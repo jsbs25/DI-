@@ -21,6 +21,11 @@
             try { return base !== undefined ? new URL(url, base) : new URL(url); } catch (e) { return null; }
           };
         }
+        if (typeof Response === 'function' && typeof Response.prototype.bytes !== 'function') {
+          Response.prototype.bytes = function () {
+            return this.arrayBuffer().then(function (buf) { return new Uint8Array(buf); });
+          };
+        }
         try {
           // 定版：默认明亮底，深色只作手动切换。v2 键一次性迁移：旧键（含旧版自动写入的 dark）不再决定默认，手动切过的 v2 值才尊重。
           var saved = localStorage.getItem('earth-one-theme-v2');

@@ -31,6 +31,7 @@ import {
   isGarbledPdfText,
   runPrecisionPageTranslation,
 } from './library/precisionTranslationService.ts';
+import { renderServerPdfPageImage } from './library/serverPdfPageRenderer.ts';
 
 type DataStore = typeof appStore;
 
@@ -2831,6 +2832,26 @@ export function registerNoorIslamicLibraryRoutes(
     return res.sendFile(filePath);
   });
 
+  const resolveLocalPdfPath = (rawUrl?: unknown, bookId?: unknown): string | null => {
+    const extractFilename = (u: unknown): string | null => {
+      if (typeof u !== 'string') return null;
+      const m = u.match(/\/api\/library\/local-pdfs\/([a-zA-Z0-9_-]+\.pdf)(?:[?#]|$)/);
+      return m?.[1] || null;
+    };
+    let filename = extractFilename(rawUrl);
+    if (!filename && typeof bookId === 'string' && bookId.trim()) {
+      try {
+        const matched = (store.books || []).find((b: Book) => b.id === bookId.trim());
+        filename = extractFilename(matched?.externalReadUrl);
+      } catch {}
+    }
+    if (!filename || !/^[a-zA-Z0-9_-]+\.pdf$/.test(filename)) return null;
+    const vaultRoot = path.resolve(PDF_VAULT_DIR);
+    const candidate = path.resolve(vaultRoot, filename);
+    if (!candidate.startsWith(vaultRoot + path.sep)) return null;
+    return fs.existsSync(candidate) ? candidate : null;
+  };
+
   app.get('/api/library/local-pdfs/:filename', (req: Request, res: Response) => {
     const rawName = String(req.params.filename || '');
     if (!/^[a-zA-Z0-9_-]+\.pdf$/.test(rawName)) {
@@ -2851,18 +2872,46 @@ export function registerNoorIslamicLibraryRoutes(
     return res.sendFile(filePath);
   });
 
+  // 5b. Server-side cached page image fallback for local PDFs (guarantees crisp page display on any browser/iOS Safari)
+  app.get('/api/library/pdf-page-image', async (req: Request, res: Response) => {
+    const rawName = typeof req.query.filename === 'string' ? req.query.filename.trim() : '';
+    const bookId = typeof req.query.bookId === 'string' ? req.query.bookId.trim() : '';
+    const pageNumber = Math.max(1, Math.min(20000, Math.floor(Number(req.query.page) || 1)));
+    const filePath =
+      rawName && /^[a-zA-Z0-9_-]+\.pdf$/.test(rawName)
+        ? path.join(PDF_VAULT_DIR, rawName)
+        : resolveLocalPdfPath(undefined, bookId);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ success: false, error: 'PDF file not found' });
+    }
+    const rendered = await renderServerPdfPageImage(filePath, pageNumber, { maxEdge: 1200 });
+    if (!rendered) {
+      return res.status(422).json({ success: false, error: 'Unable to render PDF page image.' });
+    }
+    res.setHeader('Content-Type', rendered.mimeType);
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    return res.send(rendered.buffer);
+  });
+
   // 6. AI Page Tutor ("读到这一页不会讲，让 AI 分析这一页怎么讲") — supports both PDF text & scanned image pages!
   app.post('/api/library/ai/explain-page', async (req: Request, res: Response) => {
     if (!requireLibrarySessionUser(req, res)) return;
-    const { title, bookTitle, pageNumber, pageText, passage, text, pageImageBase64, imageBase64, question, lang } = req.body || {};
+    const { title, bookTitle, bookId, pdfUrl, pageNumber, pageText, passage, text, pageImageBase64, imageBase64, question, lang } = req.body || {};
     const resolvedTitle = String(title || bookTitle || '原版书籍').slice(0, 140);
     const rawText = typeof pageText === 'string' ? pageText : typeof passage === 'string' ? passage : typeof text === 'string' ? text : '';
     const cleanText = rawText.trim().slice(0, 6500);
-    const resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.length >= 200
+    let resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.length >= 200
       ? pageImageBase64
       : typeof imageBase64 === 'string' && imageBase64.length >= 200
         ? imageBase64
         : '';
+    if (!cleanText && !resolvedImage) {
+      const localPath = resolveLocalPdfPath(pdfUrl, bookId);
+      if (localPath) {
+        const rendered = await renderServerPdfPageImage(localPath, Number(pageNumber) || 1, { maxEdge: 1100 });
+        if (rendered?.dataUrl) resolvedImage = rendered.dataUrl;
+      }
+    }
     const hasImage = resolvedImage.length >= 200;
 
     if (!cleanText && !hasImage) {
@@ -3045,17 +3094,24 @@ export function registerNoorIslamicLibraryRoutes(
 
   app.post('/api/library/ai/ocr-page', async (req: Request, res: Response) => {
     if (!requireLibrarySessionUser(req, res)) return;
-    const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash } = req.body || {};
+    const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash, bookId, pdfUrl } = req.body || {};
     // Persistent per-page cache first (fileHash + pageNumber) — returns instantly even without re-uploading image!
-    const diskCached = getOcrDiskCache(fileHash, pageNumber);
+    const diskCached = getOcrDiskCache(fileHash || bookId, pageNumber);
     if (diskCached) {
       return res.json({ success: true, text: diskCached, cached: true });
     }
-    const resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.trim().length >= 200
+    let resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.trim().length >= 200
       ? pageImageBase64.trim()
       : typeof imageBase64 === 'string' && imageBase64.trim().length >= 200
         ? imageBase64.trim()
         : '';
+    if (!resolvedImage) {
+      const localPath = resolveLocalPdfPath(pdfUrl, bookId || fileHash);
+      if (localPath) {
+        const rendered = await renderServerPdfPageImage(localPath, Number(pageNumber) || 1, { maxEdge: 1100 });
+        if (rendered?.dataUrl) resolvedImage = rendered.dataUrl;
+      }
+    }
     if (!resolvedImage) {
       return res.status(400).json({ success: false, error: '缺少待识别的页面图像。' });
     }
@@ -3111,13 +3167,21 @@ export function registerNoorIslamicLibraryRoutes(
   // 8b. Streaming Ultra-Fast Vision OCR (SSE) — renders first paragraph in < 1s while streaming the rest
   app.post('/api/library/ai/ocr-page-stream', async (req: Request, res: Response) => {
     if (!requireLibrarySessionUser(req, res)) return;
-    const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash } = req.body || {};
-    const diskCachedStream = getOcrDiskCache(fileHash, pageNumber);
-    const resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.trim().length >= 200
+    const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash, bookId, pdfUrl } = req.body || {};
+    const diskCachedStream = getOcrDiskCache(fileHash || bookId, pageNumber);
+    let resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.trim().length >= 200
       ? pageImageBase64.trim()
       : typeof imageBase64 === 'string' && imageBase64.trim().length >= 200
         ? imageBase64.trim()
         : '';
+
+    if (!diskCachedStream && !resolvedImage) {
+      const localPath = resolveLocalPdfPath(pdfUrl, bookId || fileHash);
+      if (localPath) {
+        const rendered = await renderServerPdfPageImage(localPath, Number(pageNumber) || 1, { maxEdge: 1100 });
+        if (rendered?.dataUrl) resolvedImage = rendered.dataUrl;
+      }
+    }
 
     if (!diskCachedStream && !resolvedImage) {
       return res.status(400).json({ success: false, error: '缺少待识别的页面图像。' });

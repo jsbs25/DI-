@@ -8,6 +8,11 @@ if (typeof URL === 'function' && typeof (URL as any).parse !== 'function') {
     }
   };
 }
+if (typeof Response === 'function' && typeof (Response.prototype as any).bytes !== 'function') {
+  (Response.prototype as any).bytes = function () {
+    return this.arrayBuffer().then((buf: ArrayBuffer) => new Uint8Array(buf));
+  };
+}
 import { getDocument, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import * as pdfjsWorker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs';
 
@@ -21,7 +26,7 @@ class WorkerOffscreenCanvasFactory {
     const w = Math.max(1, Math.floor(width));
     const h = Math.max(1, Math.floor(height));
     const canvas = new OffscreenCanvas(w, h);
-    const context = canvas.getContext('2d');
+    const context = canvas.getContext('2d', { willReadFrequently: true });
     return { canvas, context };
   }
 
@@ -45,6 +50,10 @@ class WorkerOffscreenCanvasFactory {
     canvasAndContext.canvas = null;
     canvasAndContext.context = null;
   }
+
+  getNoAlphaContext(canvas: OffscreenCanvas) {
+    return canvas.getContext('2d', { alpha: false, willReadFrequently: true });
+  }
 }
 
 class WorkerFilterFactory {
@@ -56,6 +65,24 @@ class WorkerFilterFactory {
   }
   addAlphaFilter() {
     return 'none';
+  }
+  addLuminosityFilter() {
+    return 'none';
+  }
+  addKnockoutFilter() {
+    return 'none';
+  }
+  addHighlightHCMFilter() {
+    return 'none';
+  }
+  addSelectionHCMFilter() {
+    return 'none';
+  }
+  addSelectionFilter() {
+    return 'none';
+  }
+  createSelectionStyle() {
+    return null;
   }
   destroy() {}
 }
@@ -150,16 +177,24 @@ async function renderCoverOffscreen(doc: PDFDocumentProxy): Promise<string | und
     const w = Math.max(1, Math.floor(vp.width));
     const h = Math.max(1, Math.floor(vp.height));
     const canvas = new OffscreenCanvas(w, h);
-    const ctx = canvas.getContext('2d', { alpha: false });
+    const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
     if (!ctx) return undefined;
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, w, h);
     await page.render({ canvasContext: ctx as any, canvas: canvas as any, viewport: vp }).promise;
-    const blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.72 });
+    let blob: Blob | null = null;
+    let mime = 'image/jpeg';
+    try {
+      blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.72 });
+    } catch {}
+    if (!blob || blob.size < 256) {
+      mime = 'image/png';
+      blob = await canvas.convertToBlob({ type: 'image/png' });
+    }
     const ab = await blob.arrayBuffer();
     canvas.width = 0;
     canvas.height = 0;
-    return `data:image/jpeg;base64,${encodeArrayBufferToBase64(ab)}`;
+    return `data:${mime};base64,${encodeArrayBufferToBase64(ab)}`;
   } catch {
     return undefined;
   }
@@ -398,20 +433,28 @@ async function handleRenderPageJpeg(
   const h = Math.max(1, Math.round(vp.height));
 
   const offscreen = new OffscreenCanvas(w, h);
-  const ctx = offscreen.getContext('2d', { alpha: false });
+  const ctx = offscreen.getContext('2d', { alpha: false, willReadFrequently: true });
   if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable');
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, w, h);
   await page.render({ canvasContext: ctx as any, canvas: offscreen as any, viewport: vp }).promise;
 
-  const blob = await offscreen.convertToBlob({
-    type: 'image/jpeg',
-    quality: payload.quality ?? 0.78,
-  });
+  let blob: Blob | null = null;
+  let mime = 'image/jpeg';
+  try {
+    blob = await offscreen.convertToBlob({
+      type: 'image/jpeg',
+      quality: payload.quality ?? 0.78,
+    });
+  } catch {}
+  if (!blob || blob.size < 256) {
+    mime = 'image/png';
+    blob = await offscreen.convertToBlob({ type: 'image/png' });
+  }
   const ab = await blob.arrayBuffer();
   offscreen.width = 0;
   offscreen.height = 0;
-  const dataUrl = `data:image/jpeg;base64,${encodeArrayBufferToBase64(ab)}`;
+  const dataUrl = `data:${mime};base64,${encodeArrayBufferToBase64(ab)}`;
 
   self.postMessage({
     type: 'result',

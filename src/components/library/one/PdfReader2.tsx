@@ -24,7 +24,7 @@ import {
   Minus,
   Plus,
 } from 'lucide-react';
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { getDocument, GlobalWorkerOptions, OPS, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { Book } from '../../../types/index.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import { containsArabic, normalizeArabicProse } from '../../../utils/arabicTextNormalize.ts';
@@ -109,6 +109,7 @@ interface PdfPageCanvasProps {
   shouldRender: boolean;
   activeWord: string | null;
   locale: LibraryLocale;
+  serverPageImageUrl?: string;
   bitmapCache: Map<string, CachedPageBitmap>;
   pageTextCache: Map<number, string>;
   pageCanvasMap: Map<number, HTMLCanvasElement>;
@@ -180,16 +181,47 @@ function computeSafeDpr(cssWidth: number, cssHeight: number, forceConservative =
   return Number(Math.max(0.75, Math.min(targetDpr, safe)).toFixed(2));
 }
 
-function buildAbsolutePdfAssetOpts() {
+function isAppleWebKit(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isIOS =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+  const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Android/i.test(ua);
+  return isIOS || isSafari;
+}
+
+function buildServerPageImageUrl(pdfUrl: string | undefined, bookId: string, pageNumber: number): string | undefined {
+  const m = typeof pdfUrl === 'string' ? pdfUrl.match(/\/api\/library\/local-pdfs\/([a-zA-Z0-9_-]+\.pdf)(?:[?#]|$)/) : null;
+  if (m?.[1]) {
+    return `/api/library/pdf-page-image?filename=${encodeURIComponent(m[1])}&page=${pageNumber}`;
+  }
+  if (bookId && pdfUrl && pdfUrl.startsWith('/api/library/local-pdfs/')) {
+    return `/api/library/pdf-page-image?bookId=${encodeURIComponent(bookId)}&page=${pageNumber}`;
+  }
+  return undefined;
+}
+
+function buildAbsolutePdfAssetOpts(overrides?: { useWasm?: boolean }) {
   const origin = typeof window !== 'undefined' ? window.location.origin.replace(/\/+$/, '') : '';
+  const appleWebKit = isAppleWebKit();
   return {
     cMapUrl: `${origin}/pdfjs-assets/cmaps/`,
     cMapPacked: true,
     standardFontDataUrl: `${origin}/pdfjs-assets/standard_fonts/`,
     wasmUrl: `${origin}/pdfjs-assets/wasm/`,
     iccUrl: `${origin}/pdfjs-assets/iccs/`,
-    useWasm: true,
+    useWasm: overrides?.useWasm ?? true,
     disableWorkerRendering: true,
+    // On Apple WebKit (macOS/iOS Safari), worker OffscreenCanvas + BMP ImageDecoder/createImageBitmap
+    // frequently fails or yields blank canvases on large 1-bit JBIG2 scanned books. Sending raw decoded
+    // pixels to main-thread putBinaryImageData avoids WebKit's worker GPU/BMP pipeline completely.
+    ...(appleWebKit
+      ? {
+          isOffscreenCanvasSupported: false,
+          isImageDecoderSupported: false,
+        }
+      : {}),
   };
 }
 
@@ -228,6 +260,127 @@ async function canvasToSafeImageDataUrl(canvas: HTMLCanvasElement, quality = 0.7
     } catch {}
   }
   return undefined;
+}
+
+/**
+ * Direct fallback for scanned PDF pages: if page.render() fails (e.g. WebKit canvas quirk),
+ * read the decoded scanned image XObject directly from page.objs and paint it onto a compact canvas.
+ */
+async function extractDirectScannedImageDataUrl(
+  page: any,
+  maxEdge = 1100,
+  quality = 0.78
+): Promise<string | undefined> {
+  try {
+    const ops = await page.getOperatorList();
+    if (!ops || !Array.isArray(ops.fnArray)) return undefined;
+    const names: string[] = [];
+    for (let i = 0; i < ops.fnArray.length; i += 1) {
+      const fn = ops.fnArray[i];
+      if (
+        fn === OPS.paintImageXObject ||
+        fn === OPS.paintImageMaskXObject ||
+        fn === OPS.paintImageXObjectRepeat
+      ) {
+        const name = ops.argsArray?.[i]?.[0];
+        if (typeof name === 'string' && !names.includes(name)) names.push(name);
+      }
+    }
+    let best: any = null;
+    let bestArea = 0;
+    for (const name of names) {
+      const obj = await new Promise<any>((resolve) => {
+        const t = window.setTimeout(() => resolve(null), 6000);
+        try {
+          page.objs.get(name, (val: any) => {
+            window.clearTimeout(t);
+            resolve(val);
+          });
+        } catch {
+          window.clearTimeout(t);
+          resolve(null);
+        }
+      });
+      if (obj && obj.width >= 32 && obj.height >= 32) {
+        const area = obj.width * obj.height;
+        if (area > bestArea) {
+          bestArea = area;
+          best = obj;
+        }
+      }
+    }
+    if (!best) return undefined;
+
+    const srcW = Number(best.width);
+    const srcH = Number(best.height);
+    const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
+    const dstW = Math.max(1, Math.round(srcW * scale));
+    const dstH = Math.max(1, Math.round(srcH * scale));
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = dstW;
+    outCanvas.height = dstH;
+    const outCtx = outCanvas.getContext('2d', { alpha: false, willReadFrequently: true });
+    if (!outCtx) return undefined;
+    outCtx.fillStyle = '#FFFFFF';
+    outCtx.fillRect(0, 0, dstW, dstH);
+
+    if (best.bitmap) {
+      outCtx.drawImage(best.bitmap, 0, 0, dstW, dstH);
+    } else if (best.data && best.data.length > 0) {
+      const kind = Number(best.kind || 1);
+      const srcData: Uint8Array = best.data;
+      const imgData = outCtx.createImageData(dstW, dstH);
+      const dst = imgData.data;
+      if (kind === 1) {
+        const rowStride = (srcW + 7) >> 3;
+        for (let y = 0; y < dstH; y += 1) {
+          const sy = Math.min(srcH - 1, Math.floor(((y + 0.5) * srcH) / dstH));
+          const rOff = sy * rowStride;
+          for (let x = 0; x < dstW; x += 1) {
+            const sx = Math.min(srcW - 1, Math.floor(((x + 0.5) * srcW) / dstW));
+            const byte = srcData[rOff + (sx >> 3)] ?? 255;
+            const v = ((byte >> (7 - (sx & 7))) & 1) ? 255 : 0;
+            const dOff = (y * dstW + x) * 4;
+            dst[dOff] = v;
+            dst[dOff + 1] = v;
+            dst[dOff + 2] = v;
+            dst[dOff + 3] = 255;
+          }
+        }
+      } else if (kind === 2 || kind === 3) {
+        const bpp = kind === 3 ? 4 : 3;
+        for (let y = 0; y < dstH; y += 1) {
+          const sy = Math.min(srcH - 1, Math.floor(((y + 0.5) * srcH) / dstH));
+          for (let x = 0; x < dstW; x += 1) {
+            const sx = Math.min(srcW - 1, Math.floor(((x + 0.5) * srcW) / dstW));
+            const sOff = (sy * srcW + sx) * bpp;
+            const dOff = (y * dstW + x) * 4;
+            dst[dOff] = srcData[sOff] ?? 255;
+            dst[dOff + 1] = srcData[sOff + 1] ?? 255;
+            dst[dOff + 2] = srcData[sOff + 2] ?? 255;
+            dst[dOff + 3] = 255;
+          }
+        }
+      } else {
+        outCanvas.width = 0;
+        outCanvas.height = 0;
+        return undefined;
+      }
+      outCtx.putImageData(imgData, 0, 0);
+    } else {
+      outCanvas.width = 0;
+      outCanvas.height = 0;
+      return undefined;
+    }
+
+    const url = await canvasToSafeImageDataUrl(outCanvas, quality);
+    outCanvas.width = 0;
+    outCanvas.height = 0;
+    return isValidPageImageDataUrl(url) ? url : undefined;
+  } catch (err) {
+    console.warn('[PdfReader2] Direct scanned image extraction failed:', err);
+    return undefined;
+  }
 }
 
 function extractStructuredTextFromItems(items: any[], viewport: any, scale: number): {
@@ -366,6 +519,39 @@ function blitCachedEntryToCanvas(canvas: HTMLCanvasElement, cached: CachedPageBi
   return true;
 }
 
+/**
+ * Fast (~0.2ms) sparse-grid check to detect silently blank white canvases
+ * (e.g. when iOS/macOS Safari WebKit drops a large JBIG2/OpenJPEG scan without throwing).
+ */
+function isCanvasVisuallyBlank(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): boolean {
+  if (width < 16 || height < 16) return true;
+  try {
+    const cols = 14;
+    const rows = 18;
+    const xStep = Math.max(1, Math.floor((width * 0.84) / cols));
+    const yStep = Math.max(1, Math.floor((height * 0.84) / rows));
+    const startX = Math.floor(width * 0.08);
+    const startY = Math.floor(height * 0.08);
+    for (let r = 0; r < rows; r += 1) {
+      const y = Math.min(height - 1, startY + r * yStep);
+      const rowData = ctx.getImageData(startX, y, Math.max(1, width - startX * 2), 1).data;
+      for (let c = 0; c < cols; c += 1) {
+        const idx = Math.min(rowData.length - 4, c * xStep * 4);
+        if (rowData[idx] < 245 || rowData[idx + 1] < 245 || rowData[idx + 2] < 245) {
+          return false;
+        }
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
   ({
     workerDocId,
@@ -376,6 +562,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
     shouldRender,
     activeWord,
     locale,
+    serverPageImageUrl,
     bitmapCache,
     pageTextCache,
     pageCanvasMap,
@@ -391,6 +578,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
     });
     const [textSpans, setTextSpans] = useState<PdfTextSpan[]>([]);
     const [rendered, setRendered] = useState(false);
+    const [fallbackImgSrc, setFallbackImgSrc] = useState<string | null>(null);
     const [renderError, setRenderError] = useState<string | null>(null);
     const [retryTick, setRetryTick] = useState(0);
 
@@ -490,7 +678,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
         activeCanvas.style.width = `${cssWidth}px`;
         activeCanvas.style.height = `${cssHeight}px`;
 
-        const ctx = activeCanvas.getContext('2d', { alpha: false });
+        const ctx = activeCanvas.getContext('2d', { alpha: false, willReadFrequently: true });
         if (!ctx) throw new Error('Canvas 2D context unavailable');
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -504,6 +692,15 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
         renderTask = page.render({ canvasContext: ctx, canvas: activeCanvas, viewport, transform });
         await renderTask.promise;
         if (cancelled) return;
+
+        // Guard against silent blank white canvas on Safari/iOS WebKit for JBIG2/scanned PDFs
+        if (serverPageImageUrl && isCanvasVisuallyBlank(ctx, pixelWidth, pixelHeight)) {
+          setFallbackImgSrc(serverPageImageUrl);
+          setRendered(true);
+          onPageRendered?.(pageNumber);
+          scheduleMainTextLayer(page, viewport);
+          return;
+        }
 
         // Cache a snapshot on desktop / non-memory-constrained devices
         if (!isAppleOrCompactDevice()) {
@@ -570,9 +767,15 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
             putBitmapCache(bitmapCache, cacheKey, entry);
             setDimensions({ w: result.w, h: result.h });
             const activeCanvas = canvasRef.current;
+            let workerBlank = false;
             if (activeCanvas) {
               blitCachedEntryToCanvas(activeCanvas, entry);
+              const wctx = activeCanvas.getContext('2d');
+              if (wctx && serverPageImageUrl) {
+                workerBlank = isCanvasVisuallyBlank(wctx, activeCanvas.width, activeCanvas.height);
+              }
             }
+            setFallbackImgSrc(workerBlank && serverPageImageUrl ? serverPageImageUrl : null);
             setRendered(true);
             onPageRendered?.(pageNumber);
             scheduleWorkerTextLayer(workerDocId);
@@ -580,6 +783,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
           }
 
           // Main-thread PDF.js canvas render (Apple WebKit/iOS/Safari & fallback; pdf.worker.min.mjs still parses off-thread!)
+          setFallbackImgSrc(null);
           try {
             await renderMainThreadPage(retryTick > 0);
           } catch (firstErr: any) {
@@ -589,6 +793,12 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
           }
         } catch (err: any) {
           if (cancelled || err?.name === 'RenderingCancelledException') return;
+          console.warn('[PdfPageCanvas] Canvas render failed, trying image fallback:', err);
+          if (serverPageImageUrl) {
+            setFallbackImgSrc(serverPageImageUrl);
+            setRendered(true);
+            return;
+          }
           setRenderError(
             locale === 'en'
               ? 'Page image failed to render.'
@@ -606,7 +816,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
           renderTask?.cancel?.();
         } catch {}
       };
-    }, [bitmapCache, locale, onPageMeasured, onPageRendered, pageNumber, pageTextCache, pdfDoc, retryTick, scale, shouldRender, workerDocId]);
+    }, [bitmapCache, locale, onPageMeasured, onPageRendered, pageNumber, pageTextCache, pdfDoc, retryTick, scale, serverPageImageUrl, shouldRender, workerDocId]);
 
     const handleMouseUp = () => {
       const sel = window.getSelection?.()?.toString()?.trim();
@@ -638,7 +848,26 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
           filter: theme === 'night' ? 'invert(0.88) hue-rotate(180deg) contrast(0.94)' : undefined,
         }}
       >
-        <canvas ref={canvasRef} className="block" />
+        {fallbackImgSrc ? (
+          <img
+            src={fallbackImgSrc}
+            alt={`Page ${pageNumber}`}
+            onError={() => {
+              setFallbackImgSrc(null);
+              setRendered(false);
+              setRenderError(
+                locale === 'en'
+                  ? 'Page image failed to render.'
+                  : locale === 'ar'
+                    ? 'تعذر عرض هذه الصفحة.'
+                    : '本页图像渲染失败，请点击重试或切换文字模式。'
+              );
+            }}
+            className="w-full h-full object-contain block bg-white"
+          />
+        ) : (
+          <canvas ref={canvasRef} className="block" />
+        )}
         {/* Warm paper tint overlay without GPU-breaking CSS filter */}
         {theme === 'paper' && rendered && (
           <div className="pointer-events-none absolute inset-0 bg-[#F3E9D2]/22 mix-blend-multiply" />
@@ -1100,12 +1329,16 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     const existingCanvas = pageCanvasMapRef.current.get(pageNum);
     if (existingCanvas && existingCanvas.width >= 32 && existingCanvas.height >= 32) {
       try {
+        const existingCtx = existingCanvas.getContext('2d');
+        const looksBlank = existingCtx
+          ? isCanvasVisuallyBlank(existingCtx, existingCanvas.width, existingCanvas.height)
+          : false;
         const maxEdge = 1200;
         const longest = Math.max(existingCanvas.width, existingCanvas.height);
-        if (longest <= maxEdge && existingCanvas.width * existingCanvas.height <= 1_400_000) {
+        if (!looksBlank && longest <= maxEdge && existingCanvas.width * existingCanvas.height <= 1_400_000) {
           const direct = await canvasToSafeImageDataUrl(existingCanvas, 0.78);
           if (isValidPageImageDataUrl(direct)) return direct;
-        } else {
+        } else if (!looksBlank) {
           const ratio = maxEdge / longest;
           const tmp = document.createElement('canvas');
           tmp.width = Math.max(1, Math.round(existingCanvas.width * ratio));
@@ -1175,7 +1408,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       } catch {}
     }
 
-    // 3. Render offscreen via Main-thread PDF.js (Apple iOS/iPadOS/Safari path) with 2-stage safe cap
+    // 3. Render offscreen via Main-thread PDF.js (Apple iOS/iPadOS/Safari path) with 2-stage safe cap + direct XObject fallback
     const doc = activePdfDocRef.current || pdfDoc;
     if (!doc) return undefined;
     for (const [maxEdge, maxArea, quality] of [
@@ -1198,16 +1431,34 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         const tmp = document.createElement('canvas');
         tmp.width = w;
         tmp.height = h;
-        const ctx = tmp.getContext('2d', { alpha: false });
+        const ctx = tmp.getContext('2d', { alpha: false, willReadFrequently: true });
         if (!ctx) continue;
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, w, h);
-        await page.render({ canvasContext: ctx, canvas: tmp, viewport: vp }).promise;
-        const dataUrl = await canvasToSafeImageDataUrl(tmp, quality);
-        tmp.width = 0;
-        tmp.height = 0;
-        if (isValidPageImageDataUrl(dataUrl)) return dataUrl;
-      } catch {}
+        try {
+          await page.render({ canvasContext: ctx, canvas: tmp, viewport: vp }).promise;
+          const blankRender = isCanvasVisuallyBlank(ctx, w, h);
+          if (!blankRender) {
+            const dataUrl = await canvasToSafeImageDataUrl(tmp, quality);
+            tmp.width = 0;
+            tmp.height = 0;
+            if (isValidPageImageDataUrl(dataUrl)) return dataUrl;
+          } else {
+            tmp.width = 0;
+            tmp.height = 0;
+            const direct = await extractDirectScannedImageDataUrl(page, maxEdge, quality);
+            if (isValidPageImageDataUrl(direct)) return direct;
+          }
+        } catch (renderErr) {
+          tmp.width = 0;
+          tmp.height = 0;
+          console.warn('[PdfReader2] page.render failed, trying direct scanned image XObject fallback:', renderErr);
+          const direct = await extractDirectScannedImageDataUrl(page, maxEdge, quality);
+          if (isValidPageImageDataUrl(direct)) return direct;
+        }
+      } catch (err) {
+        console.warn('[PdfReader2] renderPageToSafeJpeg stage failed:', err);
+      }
     }
     return undefined;
   }, [basePageSize.h, basePageSize.w, pdfDoc, workerDocId]);
@@ -1260,6 +1511,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       const payload = JSON.stringify({
         pageImageBase64,
         pageNumber: pageNum,
+        bookId: book.id,
+        pdfUrl,
         bookTitle: book.title,
         language: book.language || (rtl ? 'ar' : 'auto'),
         fileHash: book.id,
@@ -1356,7 +1609,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         };
       }
     },
-    [book.id, book.language, book.title, rtl]
+    [book.id, book.language, book.title, pdfUrl, rtl]
   );
 
   // Hydrate Native Platform Typography Mode whenever page changes (instant for digital PDFs & cached scans; streaming OCR for uncached scans)
@@ -1400,35 +1653,19 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       }
 
       // 3. Scanned PDF page -> render validated preview JPEG offscreen, then stream Vision OCR into native platform typography!
+      // Even if client canvas capture fails (e.g. Safari/iOS quirk), we still invoke streaming OCR with bookId + pdfUrl
+      // so the server renders & caches the page image directly and streams the interactive text back!
       setIsScannedNotice(true);
       const jpeg = await renderPageToSafeJpeg(targetPage);
       if (cancelled) return;
+      const serverFallbackImgUrl = buildServerPageImageUrl(pdfUrl, book.id, targetPage);
       if (isValidPageImageDataUrl(jpeg)) {
         setPageImagePreviewMap((prev) => ({ ...prev, [targetPage]: jpeg }));
-      } else {
-        // Still attempt server disk-cache lookup (server now checks disk cache before requiring image!)
-        const cacheProbe = await runStreamingOcrForPage(targetPage, '', { signal: controller.signal });
-        if (cancelled) return;
-        if (cacheProbe.text && cacheProbe.text.trim().length >= 4) {
-          const clean = cacheProbe.text.trim();
-          pageTextCacheRef.current.set(targetPage, clean);
-          writeCachedPageText(book.id, targetPage, clean);
-          setPageTextMap((prev) => ({ ...prev, [targetPage]: clean }));
-          setReaderLoadingPage(null);
-          return;
-        }
-        setReaderLoadingPage(null);
-        setReaderPageError(
-          localeRef.current === 'en'
-            ? 'Unable to capture this page image right now. Tap Retry or switch to Original PDF.'
-            : localeRef.current === 'ar'
-              ? 'تعذر التقاط صورة هذه الصفحة حالياً. أعد المحاولة أو اعرض الصفحة الأصلية.'
-              : '本页图像读取未完成，请点「重新转文字」或切换到顶部「原版」查看。'
-        );
-        return;
+      } else if (serverFallbackImgUrl) {
+        setPageImagePreviewMap((prev) => ({ ...prev, [targetPage]: serverFallbackImgUrl }));
       }
 
-      const ocrResult = await runStreamingOcrForPage(targetPage, jpeg, {
+      const ocrResult = await runStreamingOcrForPage(targetPage, isValidPageImageDataUrl(jpeg) ? jpeg : '', {
         signal: controller.signal,
         onDelta: (partial) => {
           if (!cancelled) {
@@ -1465,8 +1702,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 return;
               }
               const nextJpeg = await renderPageToSafeJpeg(nextPage);
-              if (!isValidPageImageDataUrl(nextJpeg) || cancelled) return;
-              const nextOcr = await runStreamingOcrForPage(nextPage, nextJpeg);
+              if (cancelled) return;
+              const nextServerUrl = buildServerPageImageUrl(pdfUrl, book.id, nextPage);
+              if (!isValidPageImageDataUrl(nextJpeg) && !nextServerUrl) return;
+              const nextOcr = await runStreamingOcrForPage(
+                nextPage,
+                isValidPageImageDataUrl(nextJpeg) ? nextJpeg : ''
+              );
               if (nextOcr.text && nextOcr.text.trim().length >= 4) {
                 const nextClean = nextOcr.text.trim();
                 pageTextCacheRef.current.set(nextPage, nextClean);
@@ -1506,6 +1748,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     loading,
     numPages,
     pdfDoc,
+    pdfUrl,
     readerRetryTick,
     renderPageToSafeJpeg,
     runStreamingOcrForPage,
@@ -1714,7 +1957,12 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     const pageTxt =
       selectedSnippet?.text ||
       (pageTextMap[currentPage] || pageTextCacheRef.current.get(currentPage) || '').slice(0, 2400);
-    const pageImageBase64 = !pageTxt ? activePagePreview || (await renderPageToSafeJpeg(currentPage)) : undefined;
+    const cachedPreviewDataUrl = isValidPageImageDataUrl(activePagePreview)
+      ? activePagePreview
+      : undefined;
+    const pageImageBase64 = !pageTxt
+      ? cachedPreviewDataUrl || (await renderPageToSafeJpeg(currentPage))
+      : undefined;
     onOpenAiWithSelection(pageTxt || book.title, currentPage, {
       action,
       contextPassage: pageTxt || undefined,
@@ -2351,6 +2599,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                       shouldRender={inWindow}
                       activeWord={tappedWord?.pageNumber === pg ? tappedWord.word : null}
                       locale={locale}
+                      serverPageImageUrl={buildServerPageImageUrl(pdfUrl, book.id, pg)}
                       bitmapCache={bitmapCacheRef.current}
                       pageTextCache={pageTextCacheRef.current}
                       pageCanvasMap={pageCanvasMapRef.current}
