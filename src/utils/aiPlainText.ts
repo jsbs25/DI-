@@ -4,6 +4,20 @@
  * decorative brackets, bullet glyphs, or emojis (preserving code fences only in code mode).
  */
 
+/**
+ * 只剥内部动作标记（[[BROWSER_ACTION: ...]]、[[TOOL:...]]、[[ACTION:...]] 一类大写标记，
+ * 含未闭合尾巴与流式孤儿残片），不动正文其他内容。
+ * 2026-11-30 Boss 截图实证：模型幻觉标记原样漏进正文——渲染层兜底过滤。
+ * 只认大写标记名，[[1]]、[[note]] 等普通双括号内容保留。
+ */
+export function stripInternalMarkersOnly(raw: string): string {
+  return String(raw || '')
+    .replace(/\[\[[A-Z][A-Z0-9_]*\s*(?::[\s\S]*?)?\]\]/g, '')
+    .replace(/\[\[[A-Z][\s\S]*$/g, '')
+    .replace(/\[\[$/, '')
+    .replace(/\[$/, '');
+}
+
 export function sanitizeAiPlainReply(
   raw: string,
   options?: { preserveCodeBlocks?: boolean }
@@ -23,6 +37,12 @@ export function sanitizeAiPlainReply(
     .replace(/\[\[CREATE_FILE:[\s\S]*$/i, '')
     .replace(/\[\[(?:EMO|EMOTION)(?::[a-z_-]*)?\]?\]?$/i, '')
     .replace(/\[\[ACTION:[\s\S]*$/i, '')
+    // 通用内部标记兜底（2026-11-30 标记泄漏修复）：BROWSER_ACTION/TOOL 等一切
+    // [[大写标记]] 都不许渲染，含未闭合尾巴；普通 [[1]]、[[note]] 不碰。
+    .replace(/\[\[[A-Z][A-Z0-9_]*\s*(?::[\s\S]*?)?\]\]\s*/g, '')
+    .replace(/\[\[[A-Z][\s\S]*$/g, '')
+    .replace(/\[\[$/, '')
+    .replace(/\[$/, '')
     // 语音模型内部控制标记（<no speech>、{pause}、[silence] 一类）绝不许显示/朗读：
     // 完整标签、花括号/方括号标记、流式分片留下的孤儿残片、结尾未闭合标签一律剥掉。
     .replace(/<\/?\s*(?:no[\s_-]?speech|speech|pause|silence|break|speak|prosody|emphasis|voice|audio|emotion|system|tool|function|thinking|reasoning|end[\s_-]?of[\s_-]?turn|turn)[^>]*>/gi, '')

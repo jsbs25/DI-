@@ -213,6 +213,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { buildBilibiliEmbedUrl, searchBilibiliVideos } from './server/bilibiliCrawler.ts';
 import { sanitizeAiPlainReply } from './src/utils/aiPlainText.ts';
+import {
+  markerActionToCompanionToolCall,
+  neutralizePrematureActionClaims,
+  parseActionMarkers,
+  stripInternalMarkers,
+} from './server/ai/internalMarkers.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from './src/utils/bookTextCleaner.ts';
 import { getRegisteredProviders } from './server/media/providers.ts';
 import { probeDirectMediaUrl, probeEmbedUrl } from './server/media/probe.ts';
@@ -6969,7 +6975,22 @@ function sanitizeCompanionReply(rawText: string): {
     .replace(/\[\[(?:EMO|EMOTION)(?::[a-z_-]*)?\]?\]?$/i, '')
     .replace(/^\s*\n+/, '')
     .trim();
-  const cleanReply = sanitizeAiPlainReply(stripped, { preserveCodeBlocks: false });
+  // 幻觉动作标记（2026-11-30 Boss 截图实证）：[[BROWSER_ACTION: search query="..." ...]]
+  // 此前没人解析 → 原样漏进正文 + 「查好了」假完成。这里解析成真工具调用
+  // （browser_and_search/open_browser 由前端真执行，小浏览器/工作台实时可视化），
+  // 标记从正文剥掉；动作还没跑之前把完成声称改成进行时。
+  const markerParsed = parseActionMarkers(stripped);
+  const pendingKinds: Array<'search' | 'open'> = [];
+  for (const action of markerParsed.actions) {
+    const mapped = markerActionToCompanionToolCall(action);
+    if (mapped) {
+      extractedToolCalls.push(mapped);
+      pendingKinds.push(action.kind);
+    }
+  }
+  const markerClean = stripInternalMarkers(markerParsed.cleanText);
+  const plain = sanitizeAiPlainReply(markerClean, { preserveCodeBlocks: false }) || markerClean.trim();
+  const cleanReply = pendingKinds.length > 0 ? neutralizePrematureActionClaims(plain, pendingKinds) : plain;
   return { cleanReply, extractedEmotion, extractedToolCalls };
 }
 
@@ -7111,7 +7132,10 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     taskStatus?: string;
     confirmRequest?: { tool: string; summary: string; confirmToken: string };
   }) => {
-    const cleanReply = sanitizeCompanionReply(payload.reply).cleanReply || payload.reply.trim();
+    // 标记泄漏修复（2026-11-30）：清洗后为空时绝不回退原文（原文可能全是内部标记），只回退纯文本清洗版
+    const cleanReply =
+      sanitizeCompanionReply(payload.reply).cleanReply ||
+      sanitizeAiPlainReply(payload.reply, { preserveCodeBlocks: false });
     // 分段计时（2026-11-30 延迟排查）：伙伴接口每轮总耗时+路径，生产日志可直接量首字/总耗时
     console.log(JSON.stringify({ tag: 'chat-latency', path: 'companion', model: payload.model, totalMs: Date.now() - companionTurnStartedAt }));
     const savedMemories = persistTurnAndExtractMemories({
@@ -7724,7 +7748,10 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     taskStatus?: string;
     confirmRequest?: { tool: string; summary: string; confirmToken: string };
   }) => {
-    const cleanReply = sanitizeCompanionReply(payload.reply).cleanReply || payload.reply.trim();
+    // 标记泄漏修复（2026-11-30）：清洗后为空时绝不回退原文（原文可能全是内部标记），只回退纯文本清洗版
+    const cleanReply =
+      sanitizeCompanionReply(payload.reply).cleanReply ||
+      sanitizeAiPlainReply(payload.reply, { preserveCodeBlocks: false });
     if (!payload.alreadyStreamed && cleanReply) {
       sendEvent({ type: 'delta', text: cleanReply });
     }
@@ -8244,7 +8271,10 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
 
     if (!replyText) {
       const fallback = await generateContextAwareFallbackReply(ctx, 'voice-agent');
-      replyText = sanitizeCompanionReply(fallback.text).cleanReply || instantReply || fallback.text;
+      replyText =
+        sanitizeCompanionReply(fallback.text).cleanReply ||
+        instantReply ||
+        sanitizeAiPlainReply(fallback.text, { preserveCodeBlocks: false });
       activeModel = `one-${fallback.source}`;
     }
 

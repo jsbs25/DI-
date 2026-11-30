@@ -44,6 +44,7 @@ import { FixedCompanionPicker } from '../ai/FixedCompanionPicker.tsx';
 import { useCompanionLife } from '../ai/companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { analyzeDialogueEmotion } from '../../utils/emotionEngine.ts';
+import { stripInternalMarkersOnly } from '../../utils/aiPlainText.ts';
 
 interface LiveCorrectionCard {
   hasError: boolean;
@@ -1145,10 +1146,10 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         const aiTurn: TutorTurn = {
           id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           role: 'assistant',
-          text: turn.replyAr,
-          vocalizedText: turn.replyWithHarakat,
+          text: stripInternalMarkersOnly(String(turn.replyAr || '')),
+          vocalizedText: stripInternalMarkersOnly(String(turn.replyWithHarakat || '')),
           romanization: turn.replyRomanization,
-          translationZh: turn.replyZh,
+          translationZh: stripInternalMarkersOnly(String(turn.replyZh || '')),
           nextReplySuggestions: freshSuggestions,
           timestamp: formatClock(),
         };
@@ -1190,7 +1191,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         if (autoSpeak && turn.replyAr) {
           setStatus('speaking');
           void speakExpressively({
-            text: turn.replyAr,
+            text: stripInternalMarkersOnly(String(turn.replyAr || '')),
             lang: targetLangCode,
             module: 'language',
             emotion: 'warm_tutor',
@@ -1951,7 +1952,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         if (liveUserTextRef.current.trim()) {
           flushUserDraftToTurns();
         }
-        liveTutorTextRef.current = appendTranscriptChunk(liveTutorTextRef.current, String(msg.text));
+        // 内部标记绝不进学员可见转写（2026-11-30 标记泄漏修复，只剥标记不动阿语正文）
+        liveTutorTextRef.current = appendTranscriptChunk(liveTutorTextRef.current, stripInternalMarkersOnly(String(msg.text)));
         const currentDraft = liveTutorTextRef.current.trim();
         setLiveTutorDraft(currentDraft);
 
