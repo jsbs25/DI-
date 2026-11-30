@@ -4809,6 +4809,45 @@ class DataStore {
     return item;
   }
 
+  updateBookShelfMeta(
+    userId: string,
+    bookId: string,
+    patch: { isFavorite?: boolean; collections?: string[]; status?: BookshelfStatus }
+  ): BookShelfItem {
+    const now = new Date().toISOString();
+    let item = this.bookShelf.find(s => s.userId === userId && s.bookId === bookId);
+    if (!item) {
+      item = {
+        id: `shelf_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+        userId,
+        bookId,
+        status: patch.status || (patch.isFavorite ? 'favorite' : 'want_to_read'),
+        progress: 0,
+        savedAt: now,
+        updatedAt: now,
+      };
+      this.bookShelf.push(item);
+    }
+    if (typeof patch.isFavorite === 'boolean') {
+      item.isFavorite = patch.isFavorite;
+    }
+    if (Array.isArray(patch.collections)) {
+      item.collections = Array.from(
+        new Set(
+          patch.collections
+            .map((c) => String(c || '').trim().slice(0, 60))
+            .filter(Boolean)
+        )
+      ).slice(0, 24);
+    }
+    if (patch.status && ['reading', 'finished', 'want_to_read', 'favorite'].includes(patch.status)) {
+      item.status = patch.status;
+    }
+    item.updatedAt = now;
+    this.saveToDisk();
+    return item;
+  }
+
   addAnnotation(
     bookId: string,
     chapterId: string,

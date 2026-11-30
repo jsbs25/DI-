@@ -9892,6 +9892,18 @@ app.post('/api/library/shelf/:bookId/progress', (req, res) => {
   res.json({ success: !!item, item });
 });
 
+app.post('/api/library/shelf/:bookId/meta', (req, res) => {
+  const user = requireSessionUser(req, res);
+  if (!user) return;
+  const { isFavorite, collections, status } = req.body || {};
+  const item = store.updateBookShelfMeta(user.id, req.params.bookId, {
+    isFavorite: typeof isFavorite === 'boolean' ? isFavorite : undefined,
+    collections: Array.isArray(collections) ? collections : undefined,
+    status: typeof status === 'string' ? (status as any) : undefined,
+  });
+  res.json({ success: true, item });
+});
+
 app.post('/api/library/shelf/:bookId/reading-state', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
@@ -10154,7 +10166,26 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   }
 
   const evidence = evidenceResult.evidence;
-  const { prompt, systemInstruction } = buildReadingPrompt(evidence, req.body.replyLanguage);
+  const allowedActions = new Set([
+    'explain',
+    'translate',
+    'vocabulary',
+    'grammar',
+    'arabic_grammar',
+    'background',
+    'summarize',
+    'ask',
+    'study_material',
+  ]);
+  const requestedAction = typeof req.body.action === 'string' && allowedActions.has(req.body.action)
+    ? req.body.action
+    : 'explain';
+  const { prompt, systemInstruction } = buildReadingPrompt(evidence, req.body.replyLanguage, {
+    action: requestedAction as any,
+    question: typeof req.body.question === 'string' ? req.body.question : undefined,
+    targetLanguage: typeof req.body.targetLanguage === 'string' ? req.body.targetLanguage : undefined,
+    pageNumber: typeof req.body.pageNumber === 'number' ? req.body.pageNumber : undefined,
+  });
   let replyContent = '';
   let errorMsg = '';
 
