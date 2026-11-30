@@ -3,7 +3,7 @@ import { isRtlBook } from './readerCore.ts';
 
 export type LibraryLocale = 'zh' | 'en' | 'ar';
 
-export type LibraryNavSection = 'library' | 'explore' | 'history';
+export type LibraryNavSection = 'library' | 'explore' | 'history' | 'external';
 export type ShelfFilterKey = 'all' | 'recent_read' | 'recent_added' | 'favorites' | 'finished' | `col:${string}`;
 export type LibrarySortKey = 'recent' | 'added' | 'title' | 'author' | 'progress';
 export type LibraryViewMode = 'grid' | 'list';
@@ -46,6 +46,7 @@ export interface LibraryCopy {
   myLibrary: string;
   explore: string;
   history: string;
+  externalSources: string;
   continueReading: string;
   continueBtn: string;
   startReading: string;
@@ -124,6 +125,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     myLibrary: '书架',
     explore: '探索',
     history: '阅读记录',
+    externalSources: '外部书源',
     continueReading: '继续阅读',
     continueBtn: '继续阅读',
     startReading: '开始阅读',
@@ -193,6 +195,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     myLibrary: 'Library',
     explore: 'Explore',
     history: 'History',
+    externalSources: 'External Sources',
     continueReading: 'Continue Reading',
     continueBtn: 'Continue Reading',
     startReading: 'Start Reading',
@@ -262,6 +265,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     myLibrary: 'المكتبة',
     explore: 'استكشاف',
     history: 'سجل القراءة',
+    externalSources: 'مصادر خارجية',
     continueReading: 'متابعة القراءة',
     continueBtn: 'متابعة القراءة',
     startReading: 'ابدأ القراءة',
