@@ -1,6 +1,21 @@
 #!/usr/bin/env node
 /**
- * ONE VPS Agent v6 · 网站服务端 ↔ VPS 容器对接服务（真浏览器暖机版）
+ * ONE VPS Agent v7 · 网站服务端 ↔ VPS 容器对接服务（真浏览器暖机版）
+ *
+ * 相对 v6 的改动（Round 2C 真浏览器 P2，研究 §6 第 3/4/7/9 项）：
+ * - 暖 Chromium 主动重启：按量（每 ONE_VPS_WARM_MAX_OPS 次操作，默认 100）
+ *   或按时（每 ONE_VPS_WARM_MAX_AGE_MS，默认 60 分钟且空闲 ≥30 秒）主动
+ *   重启清内存爬升；重启期 /health 如实报 state:'warming' + note「浏览器
+ *   热身中」，不假装可用；重启失败回退既有一次性路径。
+ * - CDP 探活：暖机复用前先调容器内 /ping（真开空页探活，3 秒超时），失败
+ *   自动杀实例重起并回退一次性路径；探活结果带进 /health（browserAlive
+ *   布尔 + lastPingAt）。
+ * - 资源屏蔽分级：读文本任务屏蔽 image+font+media；截图/PDF/下载任务只
+ *   屏蔽 media+广告域名小名单（不屏蔽 stylesheet）；结果带 blockMode 如实
+ *   区分。三处脚本共用同一份屏蔽片段，防漂移。
+ * - 内存埋点：周期读暖机容器 cgroup memory.current/memory.peak/
+ *   memory.events 带进 /health（增量字段 memory）；读不到如实标
+ *   available:false，不编数字。
  *
  * 相对 v5 的改动（2026-11-30 研究 §7 P1 四项，低成本代码侧）：
  * - Chromium 启动改用 chrome-headless-shell 变体（约省 150MB、冷启约减半），
@@ -50,6 +65,9 @@
  * - ONE_VPS_AGENT_IMAGE（默认 one-agent-workspace:latest）
  * - ONE_VPS_AGENT_DOCKER_BIN（默认 docker）
  * - ONE_VPS_WARM_IDLE_MS（暖机空闲自动停，默认 600000=10 分钟）
+ * - ONE_VPS_WARM_MAX_OPS（暖机按量主动重启阈值，默认 100 次操作）
+ * - ONE_VPS_WARM_MAX_AGE_MS（暖机按时主动重启阈值，默认 3600000=60 分钟，
+ *   且需空闲 ≥30 秒才触发，不打断正在跑的任务）
  */
 
 import http from 'node:http';
@@ -65,7 +83,12 @@ const REPO = String(process.env.ONE_VPS_AGENT_REPO || '/root/DI-').trim() || '/r
 const IMAGE = String(process.env.ONE_VPS_AGENT_IMAGE || 'one-agent-workspace:latest').trim() || 'one-agent-workspace:latest';
 const DOCKER_BIN = String(process.env.ONE_VPS_AGENT_DOCKER_BIN || 'docker').trim() || 'docker';
 const WARM_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_WARM_IDLE_MS || 600_000) || 600_000);
-const AGENT_VERSION = '6';
+/** 暖机主动重启（P2）：按量阈值（次操作）与按时阈值（毫秒），均可 env 调 */
+const WARM_MAX_OPS = Math.max(1, Number(process.env.ONE_VPS_WARM_MAX_OPS || 100) || 100);
+const WARM_MAX_AGE_MS = Math.max(60_000, Number(process.env.ONE_VPS_WARM_MAX_AGE_MS || 3_600_000) || 3_600_000);
+/** 按时重启还需空闲至少这么久才触发，避免打断刚跑完/正要跑的任务 */
+const WARM_RESTART_IDLE_MS = 30_000;
+const AGENT_VERSION = '7';
 
 /** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
 let lastBrowserAct = null;
@@ -142,6 +165,47 @@ function findHeadlessShell() {
     }
   }
   return null;
+}
+`;
+/**
+ * 资源屏蔽分级共用片段（P2，研究 §2.5/§6.7）：三处浏览器脚本共用同一份，
+ * 防三处漂移。分级由任务类型决定：
+ * - text（读文本/快照/纯提取）：屏蔽 image+font+media，提速省内存；
+ * - visual（截图/PDF/下载）：只屏蔽 media+广告域名小名单，
+ *   明确不屏蔽 stylesheet（屏蔽样式会丢伪元素内容与版式）。
+ * 注意：此片段会被拼进模板字符串，内部禁止出现反引号与 ${}。
+ */
+const RESOURCE_BLOCK_SNIPPET = `
+const TEXT_BLOCK_TYPES = new Set(['image', 'font', 'media']);
+const VISUAL_BLOCK_TYPES = new Set(['media']);
+const AD_BLOCK_DOMAINS = [
+  'doubleclick.net',
+  'googlesyndication.com',
+  'googleadservices.com',
+  'adservice.google.com',
+  'amazon-adsystem.com',
+  'adsrvr.org',
+  'adnxs.com',
+  'taboola.com',
+  'outbrain.com',
+];
+function isAdDomain(url) {
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    return AD_BLOCK_DOMAINS.some((d) => h === d || h.endsWith('.' + d));
+  } catch { return false; }
+}
+async function applyResourceBlocking(page, mode) {
+  await page.route('**/*', (route) => {
+    const req = route.request();
+    const t = req.resourceType();
+    if (mode === 'text') {
+      if (TEXT_BLOCK_TYPES.has(t)) return route.abort();
+    } else if (VISUAL_BLOCK_TYPES.has(t) || isAdDomain(req.url())) {
+      return route.abort();
+    }
+    return route.continue();
+  });
 }
 `;
 const ALLOWED_EXEC_BINS = new Set(['node', 'npm', 'npx', 'git', 'python3']);
@@ -381,6 +445,7 @@ const outDir = process.env.ONE_SHOT_DIR || '/one-shot';
 const timeoutMs = Number(process.env.ONE_SHOT_TIMEOUT_MS || 25000);
 const LAUNCH_ARGS = ${JSON.stringify(CHROMIUM_LAUNCH_ARGS)};
 ${HEADLESS_SHELL_FINDER_SNIPPET}
+${RESOURCE_BLOCK_SNIPPET}
 // 优先 chrome-headless-shell（约省 150MB、冷启约减半）；启动失败回退完整 Chromium，如实标变体。
 // 注：镜像钉版 Playwright 1.49.1 默认 headless 即 shell（已实测），故首选成功标 headless-shell；
 // 真回退完整版必须显式 channel:'chromium'，否则默认仍会去找 shell。
@@ -401,6 +466,9 @@ if (process.env.ONE_BROWSER_VARIANT === 'full') {
 }
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  // 屏蔽分级（P2）：截图走 visual（只屏蔽 media+广告域名），快照走 text（屏蔽 image+font+media）
+  const blockMode = mode === 'screenshot' ? 'visual' : 'text';
+  await applyResourceBlocking(page, blockMode);
   const navTimeout = Math.min(timeoutMs, 22000);
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
@@ -419,7 +487,7 @@ try {
     if (html.length > 5000000) html = html.slice(0, 5000000);
     fs.writeFileSync(outDir + '/out.html', html, 'utf8');
   }
-  fs.writeFileSync(outDir + '/meta.json', JSON.stringify({ title, url: page.url(), browserVariant }), 'utf8');
+  fs.writeFileSync(outDir + '/meta.json', JSON.stringify({ title, url: page.url(), browserVariant, blockMode }), 'utf8');
 } finally {
   await browser.close().catch(() => {});
 }
@@ -467,19 +535,20 @@ async function runBrowserShot(url, mode, timeoutMs) {
     let meta = {};
     try { meta = JSON.parse(fs.readFileSync(path.join(shotDir, 'meta.json'), 'utf8')); } catch { /* meta 可缺 */ }
     const browserVariant = meta.browserVariant === 'headless-shell' || meta.browserVariant === 'chromium' ? meta.browserVariant : undefined;
+    const blockMode = meta.blockMode === 'text' || meta.blockMode === 'visual' ? meta.blockMode : undefined;
     if (mode === 'screenshot') {
       const pngPath = path.join(shotDir, 'out.png');
       if (!fs.existsSync(pngPath)) { recordBrowserAct(false, '真浏览器没有产出截图文件。'); return { ok: false, error: '真浏览器没有产出截图文件。' }; }
       const buf = fs.readFileSync(pngPath);
       recordBrowserAct(true, undefined, browserVariant);
-      return { ok: true, imageBase64: buf.toString('base64'), title: meta.title || '', finalUrl: meta.url || url, ...(browserVariant ? { browserVariant } : {}) };
+      return { ok: true, imageBase64: buf.toString('base64'), title: meta.title || '', finalUrl: meta.url || url, ...(browserVariant ? { browserVariant } : {}), ...(blockMode ? { blockMode } : {}) };
     }
     const htmlPath = path.join(shotDir, 'out.html');
     if (!fs.existsSync(htmlPath)) { recordBrowserAct(false, '真浏览器没有产出页面内容。'); return { ok: false, error: '真浏览器没有产出页面内容。' }; }
     let html = fs.readFileSync(htmlPath, 'utf8');
     if (html.length > MAX_HTML_BYTES) html = html.slice(0, MAX_HTML_BYTES);
     recordBrowserAct(true, undefined, browserVariant);
-    return { ok: true, html, title: meta.title || '', finalUrl: meta.url || url, ...(browserVariant ? { browserVariant } : {}) };
+    return { ok: true, html, title: meta.title || '', finalUrl: meta.url || url, ...(browserVariant ? { browserVariant } : {}), ...(blockMode ? { blockMode } : {}) };
   } finally {
     try { fs.rmSync(shotDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
@@ -612,6 +681,7 @@ for (const lockName of ['SingletonLock', 'SingletonSocket', 'SingletonCookie', '
 }
 const LAUNCH_ARGS = ${JSON.stringify(CHROMIUM_LAUNCH_ARGS)};
 ${HEADLESS_SHELL_FINDER_SNIPPET}
+${RESOURCE_BLOCK_SNIPPET}
 // 优先 chrome-headless-shell（实测持久上下文可用）；启动失败回退完整 Chromium，如实标变体。
 // 注：镜像钉版 Playwright 1.49.1 默认 headless 即 shell（已实测）；真回退完整版必须显式 channel:'chromium'。
 let ctx;
@@ -650,6 +720,9 @@ try {
   const actionTimeout = Math.min(timeoutMs, 15000);
   const navTimeout = Math.min(timeoutMs, 22000);
   page.setDefaultTimeout(actionTimeout);
+  // 屏蔽分级（P2）：含截图/下载走 visual（只屏蔽 media+广告域名），纯读文本走 text（屏蔽 image+font+media）
+  const blockMode = spec.actions.some((a) => a.type === 'screenshot' || a.type === 'download') ? 'visual' : 'text';
+  await applyResourceBlocking(page, blockMode);
   try {
     await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
   } catch (navErr) {
@@ -689,7 +762,7 @@ try {
       results.push({ type: a.type, ok: false, ms: Date.now() - t0, error: String(e && e.message || e).slice(0, 300) });
     }
   }
-  fs.writeFileSync('/one-shot/result.json', JSON.stringify({ title: await page.title().catch(() => ''), finalUrl: page.url(), results, browserVariant }), 'utf8');
+  fs.writeFileSync('/one-shot/result.json', JSON.stringify({ title: await page.title().catch(() => ''), finalUrl: page.url(), results, browserVariant, blockMode }), 'utf8');
 } finally {
   await ctx.close().catch(() => {});
 }
@@ -754,8 +827,9 @@ async function runBrowserActOneShot(userId, url, actions, timeoutMs) {
     let parsed;
     try { parsed = JSON.parse(fs.readFileSync(resultPath, 'utf8')); } catch { recordBrowserAct(false, '真浏览器操作结果解析失败。'); return { ok: false, error: '真浏览器操作结果解析失败。' }; }
     const browserVariant = parsed.browserVariant === 'headless-shell' || parsed.browserVariant === 'chromium' ? parsed.browserVariant : undefined;
+    const blockMode = parsed.blockMode === 'text' || parsed.blockMode === 'visual' ? parsed.blockMode : undefined;
     recordBrowserAct(true, undefined, browserVariant);
-    const out = { ok: true, title: parsed.title || '', finalUrl: parsed.finalUrl || url, results: Array.isArray(parsed.results) ? parsed.results : [], ...(browserVariant ? { browserVariant } : {}) };
+    const out = { ok: true, title: parsed.title || '', finalUrl: parsed.finalUrl || url, results: Array.isArray(parsed.results) ? parsed.results : [], ...(browserVariant ? { browserVariant } : {}), ...(blockMode ? { blockMode } : {}) };
     const pngPath = path.join(shotDir, 'act.png');
     if (fs.existsSync(pngPath)) {
       const buf = fs.readFileSync(pngPath);
@@ -782,6 +856,7 @@ catch { ({ chromium } = require('/usr/local/lib/node_modules/playwright')); }
 const PROFILE_DIR = '/workspace/.browser-profile';
 const LAUNCH_ARGS = ${JSON.stringify(CHROMIUM_LAUNCH_ARGS)};
 ${HEADLESS_SHELL_FINDER_SNIPPET}
+${RESOURCE_BLOCK_SNIPPET}
 let ctx = null;
 let browserVariant = null;
 let chain = Promise.resolve();
@@ -839,15 +914,10 @@ async function runAct(spec) {
     const actionTimeout = Math.min(timeoutMs, 15000);
     const navTimeout = Math.min(timeoutMs, 25000);
     page.setDefaultTimeout(actionTimeout);
-    // 纯读文本（无截图/下载）时屏蔽图片/媒体/字体：更快、更省内存
-    const textOnly = !spec.actions.some((a) => a.type === 'screenshot' || a.type === 'download');
-    if (textOnly) {
-      await page.route('**/*', (route) => {
-        const t = route.request().resourceType();
-        if (t === 'image' || t === 'media' || t === 'font') return route.abort();
-        return route.continue();
-      });
-    }
+    // 屏蔽分级（P2）：含截图/下载走 visual（只屏蔽 media+广告域名，不屏蔽 stylesheet），
+    // 纯读文本走 text（屏蔽 image+font+media）：更快、更省内存
+    const blockMode = spec.actions.some((a) => a.type === 'screenshot' || a.type === 'download') ? 'visual' : 'text';
+    await applyResourceBlocking(page, blockMode);
     try {
       await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
     } catch (navErr) {
@@ -889,7 +959,7 @@ async function runAct(spec) {
       }
     }
     lastActAt = new Date().toISOString();
-    return { title: await page.title().catch(() => ''), finalUrl: page.url(), results, ...(browserVariant ? { browserVariant } : {}), ...(imageBase64 ? { imageBase64 } : {}) };
+    return { title: await page.title().catch(() => ''), finalUrl: page.url(), results, blockMode, ...(browserVariant ? { browserVariant } : {}), ...(imageBase64 ? { imageBase64 } : {}) };
   } finally {
     await page.close().catch(() => {});
   }
@@ -902,7 +972,25 @@ const server = http.createServer((req, res) => {
     res.end(body);
   };
   if (req.method === 'GET' && req.url === '/health') {
-    send(200, { ok: true, browserLaunched: Boolean(ctx), browserVariant, lastActAt });
+    send(200, { ok: true, browserLaunched: Boolean(ctx), browserAlive: Boolean(ctx), browserVariant, lastActAt });
+    return;
+  }
+  if (req.method === 'GET' && req.url === '/ping') {
+    // CDP 探活（P2）：真开空页确认浏览器活着（只测进程在不够），3 秒超时
+    const run = chain.then(async () => {
+      const context = await ensureContext();
+      const page = await context.newPage();
+      try { await page.goto('about:blank', { timeout: 3000 }); }
+      finally { await page.close().catch(() => {}); }
+    });
+    chain = run.catch(() => {});
+    Promise.race([
+      run,
+      new Promise((_, rej) => setTimeout(() => rej(new Error('ping timeout')), 3000)),
+    ]).then(
+      () => send(200, { ok: true, browserAlive: true, browserVariant }),
+      (e) => send(500, { ok: false, browserAlive: false, error: String(e && e.message || e).slice(0, 300) }),
+    );
     return;
   }
   if (req.method === 'POST' && req.url === '/shutdown') {
@@ -951,7 +1039,87 @@ try {
 }
 `;
 
-let warmSlot = null; // { userId, containerName, dir, lastUsed }
+let warmSlot = null; // { userId, containerName, dir, lastUsed, startedAt, opCount }
+/** 暖机状态（P2）：idle 未运行 / warming 正在热身（/health 如实报「浏览器热身中」）/ ready 可用 */
+let warmState = 'idle';
+/** 最近一次 CDP 探活结果（P2）：{ at, ok, error? }，/health 带 browserAlive + lastPingAt */
+let lastPing = null;
+
+/**
+ * 暖机是否该主动重启（P2，研究 §3.1）：按量（操作数达阈值）立即重启；
+ * 按时（存活达阈值）还需空闲 ≥ WARM_RESTART_IDLE_MS 才重启，不打断任务。
+ */
+function shouldRestartWarm(slot, now) {
+  if (!slot) return false;
+  if (slot.opCount >= WARM_MAX_OPS) return true;
+  return now - slot.startedAt >= WARM_MAX_AGE_MS && now - slot.lastUsed >= WARM_RESTART_IDLE_MS;
+}
+
+/** CDP 探活（P2）：调容器内 /ping 真开空页，短超时；结果记进 lastPing */
+function warmPing(containerName) {
+  const r = spawnSync(DOCKER_BIN, ['exec', containerName, 'curl', '-s', '-m', '3', 'http://127.0.0.1:9222/ping'], {
+    encoding: 'utf8',
+    timeout: 8_000,
+  });
+  const ok = !r.error && r.status === 0 && String(r.stdout || '').includes('"browserAlive":true');
+  lastPing = {
+    at: new Date().toISOString(),
+    ok,
+    ...(ok ? {} : { error: String(r.stderr || r.stdout || r.error?.message || 'ping 失败').slice(0, 200) }),
+  };
+  return ok;
+}
+
+/** 内存埋点缓存（P2）：30 秒内复用，避免 /health 每次都 docker exec 三次 */
+let memCache = { at: 0, value: { available: false } };
+
+/**
+ * 读暖机容器 cgroup v2 内存真值（P2，研究 §4.1）：memory.current/peak/events。
+ * 读不到（如 cgroup v1、文件缺失）如实返回 available:false，绝不编数字。
+ */
+function readWarmMemory() {
+  if (!warmSlot) return { available: false, reason: '暖机未运行' };
+  const now = Date.now();
+  if (now - memCache.at < 30_000) return memCache.value;
+  const read = (f) => {
+    const r = spawnSync(DOCKER_BIN, ['exec', warmSlot.containerName, 'cat', `/sys/fs/cgroup/${f}`], {
+      encoding: 'utf8',
+      timeout: 5_000,
+    });
+    return !r.error && r.status === 0 ? String(r.stdout || '').trim() : null;
+  };
+  const num = (s) => {
+    if (s === null || s === '') return undefined;
+    const n = Number(s);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  const cur = read('memory.current');
+  const peak = read('memory.peak');
+  const ev = read('memory.events');
+  if (cur === null && peak === null && ev === null) {
+    memCache = { at: now, value: { available: false } };
+    return memCache.value;
+  }
+  let oomKill;
+  let maxEvents;
+  if (ev) {
+    for (const line of ev.split('\n')) {
+      const [k, v] = line.trim().split(/\s+/);
+      if (k === 'oom_kill') oomKill = num(v);
+      if (k === 'max') maxEvents = num(v);
+    }
+  }
+  const value = {
+    available: true,
+    at: new Date().toISOString(),
+    ...(num(cur) !== undefined ? { currentBytes: num(cur) } : {}),
+    ...(num(peak) !== undefined ? { peakBytes: num(peak) } : {}),
+    ...(oomKill !== undefined ? { oomKill } : {}),
+    ...(maxEvents !== undefined ? { maxEvents } : {}),
+  };
+  memCache = { at: now, value };
+  return value;
+}
 
 function warmContainerName(userId) {
   return `one-ws-browser-${sanitizeUserId(userId)}`;
@@ -969,6 +1137,8 @@ async function stopWarm() {
   if (!warmSlot) return;
   const slot = warmSlot;
   warmSlot = null;
+  warmState = 'idle';
+  memCache = { at: 0, value: { available: false } };
   try {
     spawnSync(DOCKER_BIN, ['exec', slot.containerName, 'curl', '-s', '-m', '3', '-X', 'POST', 'http://127.0.0.1:9222/shutdown'], { timeout: 6_000 });
   } catch { /* ignore */ }
@@ -981,15 +1151,28 @@ async function stopWarm() {
 async function ensureWarm(userId) {
   const containerName = warmContainerName(userId);
   if (warmSlot && warmSlot.userId === userId && warmSlot.containerName === containerName) {
-    if (warmHealthy(containerName)) {
-      warmSlot.lastUsed = Date.now();
-      return warmSlot;
+    // 主动重启（P2）：按量/按时达阈值 → 停旧起新清内存爬升，重启期状态如实报热身中
+    if (shouldRestartWarm(warmSlot, Date.now())) {
+      log('warm browser proactive restart', containerName, `ops=${warmSlot.opCount}`, `ageMs=${Date.now() - warmSlot.startedAt}`);
+      await stopWarm();
+    } else if (warmHealthy(containerName)) {
+      // CDP 探活（P2）：浏览器已拉起过（opCount>0）才探活，避免首次冷启误判；
+      // 探活失败 → 杀实例重起（下方新建），重起再失败由调用方回退一次性路径
+      if (warmSlot.opCount > 0 && !warmPing(containerName)) {
+        log('warm browser ping failed, restarting', containerName);
+        await stopWarm();
+      } else {
+        warmSlot.lastUsed = Date.now();
+        return warmSlot;
+      }
+    } else {
+      await stopWarm();
     }
-    await stopWarm();
   } else if (warmSlot) {
     // 单槽：换用户先停旧暖机，保 1GB 内存
     await stopWarm();
   }
+  warmState = 'warming';
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'one-vps-warm-'));
   const ioDir = path.join(dir, 'io');
@@ -1029,12 +1212,14 @@ async function ensureWarm(userId) {
   const run = spawnSync(DOCKER_BIN, runArgs, { encoding: 'utf8', timeout: 30_000 });
   if (run.error || run.status !== 0) {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    warmState = 'idle';
     throw new Error(`暖机容器启动失败：${String(run.stderr || run.error?.message || '未知').slice(0, 300)}`);
   }
   const exec = spawnSync(DOCKER_BIN, ['exec', '-d', containerName, 'node', '/browser-server/server.mjs'], { encoding: 'utf8', timeout: 10_000 });
   if (exec.error || exec.status !== 0) {
     spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    warmState = 'idle';
     throw new Error(`暖机浏览器服务启动失败：${String(exec.stderr || exec.error?.message || '未知').slice(0, 300)}`);
   }
   // 等服务健康（Node 启动很快；Chromium 在第一次 act 时才拉起）
@@ -1046,16 +1231,26 @@ async function ensureWarm(userId) {
   if (!warmHealthy(containerName)) {
     spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+    warmState = 'idle';
     throw new Error('暖机浏览器服务 30 秒内未就绪。');
   }
-  warmSlot = { userId, containerName, dir, lastUsed: Date.now() };
+  warmSlot = { userId, containerName, dir, lastUsed: Date.now(), startedAt: Date.now(), opCount: 0 };
+  warmState = 'ready';
   log('warm browser up', containerName);
   return warmSlot;
 }
 
-// 空闲回收：暖机空闲超过 WARM_IDLE_MS 自动停，省内存
+// 空闲回收 + 主动重启（P2）：空闲超过 WARM_IDLE_MS 自动停省内存；
+// 按量/按时达阈值且空闲时先停（下次请求自动重起），清内存爬升
 setInterval(() => {
-  if (warmSlot && Date.now() - warmSlot.lastUsed > WARM_IDLE_MS) {
+  if (!warmSlot) return;
+  const now = Date.now();
+  if (now - warmSlot.lastUsed > WARM_IDLE_MS) {
+    void stopWarm();
+    return;
+  }
+  if (shouldRestartWarm(warmSlot, now) && now - warmSlot.lastUsed >= WARM_RESTART_IDLE_MS) {
+    log('warm browser proactive restart (idle)', warmSlot.containerName, `ops=${warmSlot.opCount}`);
     void stopWarm();
   }
 }, 60_000).unref?.();
@@ -1068,6 +1263,7 @@ async function runBrowserActWarm(userId, url, actions, timeoutMs) {
   fs.writeFileSync(path.join(ioDir, 'actions.json'), JSON.stringify({ url, actions, timeoutMs }), 'utf8');
   const outcome = await runDockerExec(slot.containerName, ['node', '/browser-server/client.mjs'], timeoutMs + 15_000);
   slot.lastUsed = Date.now();
+  slot.opCount += 1; // 按量主动重启计数（P2）：每次真操作都算一次
   if (!fs.existsSync(resultPath)) {
     const detail = (outcome.stderr || outcome.stdout || '').slice(0, 800);
     const error = outcome.timedOut
@@ -1087,6 +1283,7 @@ async function runBrowserActWarm(userId, url, actions, timeoutMs) {
     return { ok: false, error };
   }
   const browserVariant = parsed.browserVariant === 'headless-shell' || parsed.browserVariant === 'chromium' ? parsed.browserVariant : undefined;
+  const blockMode = parsed.blockMode === 'text' || parsed.blockMode === 'visual' ? parsed.blockMode : undefined;
   recordBrowserAct(true, undefined, browserVariant);
   return {
     ok: true,
@@ -1094,6 +1291,7 @@ async function runBrowserActWarm(userId, url, actions, timeoutMs) {
     finalUrl: parsed.finalUrl || url,
     results: Array.isArray(parsed.results) ? parsed.results : [],
     ...(browserVariant ? { browserVariant } : {}),
+    ...(blockMode ? { blockMode } : {}),
     ...(parsed.imageBase64 ? { imageBase64: parsed.imageBase64 } : {}),
   };
 }
@@ -1167,7 +1365,20 @@ const server = http.createServer(async (req, res) => {
         dockerVersion: d.version,
         lastBrowserAct,
         browserVariant: lastBrowserVariant,
-        warmBrowser: warmSlot ? { active: true, idleMs: Date.now() - warmSlot.lastUsed } : { active: false },
+        // P2 增量字段（不改既有字段）：探活结果 + cgroup 内存真值
+        browserAlive: Boolean(warmSlot && lastPing && lastPing.ok),
+        lastPingAt: lastPing ? lastPing.at : null,
+        memory: readWarmMemory(),
+        warmBrowser: warmSlot
+          ? {
+              active: true,
+              idleMs: Date.now() - warmSlot.lastUsed,
+              state: warmState,
+              opCount: warmSlot.opCount,
+              ageMs: Date.now() - warmSlot.startedAt,
+              ...(warmState === 'warming' ? { note: '浏览器热身中' } : {}),
+            }
+          : { active: false, state: warmState, ...(warmState === 'warming' ? { note: '浏览器热身中' } : {}) },
       });
       done(200);
       return;

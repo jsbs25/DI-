@@ -40,6 +40,14 @@ export interface RemoteBackendStatus {
   lastBrowserAct?: { ok: boolean; at: string; error?: string } | null;
   /** 最近一次真浏览器实际使用的 Chromium 变体（VPS agent v6+ /health 带回；旧版无此字段） */
   browserVariant?: string;
+  /** 暖 Chromium 最近一次 CDP 探活是否活着（VPS agent v7+ /health 带回；旧版无此字段） */
+  browserAlive?: boolean;
+  /** 最近一次 CDP 探活时间 ISO（VPS agent v7+；从未探活为 null） */
+  lastPingAt?: string | null;
+  /** 暖机状态（VPS agent v7+）：state warming 时 note 为「浏览器热身中」，不假装可用 */
+  warmBrowser?: { active: boolean; state?: string; note?: string; idleMs?: number; opCount?: number; ageMs?: number } | null;
+  /** 暖机容器 cgroup 内存真值（VPS agent v7+；读不到 available:false，不编数字） */
+  memory?: { available: boolean; currentBytes?: number; peakBytes?: number; oomKill?: number; maxEvents?: number; at?: string } | null;
 }
 
 let configOverride: { url: string; secret: string } | null = null;
@@ -165,11 +173,37 @@ async function probeRemote(): Promise<RemoteBackendStatus> {
     const lastBrowserAct = agentLastAct || lastBrowserOutcome;
     const browserVariant =
       typeof json.browserVariant === 'string' && json.browserVariant ? json.browserVariant : undefined;
+    // P2 增量字段（agent v7+；旧版无此字段时保持 undefined/null，不改既有契约）
+    const browserAlive = typeof json.browserAlive === 'boolean' ? json.browserAlive : undefined;
+    const lastPingAt = typeof json.lastPingAt === 'string' && json.lastPingAt ? json.lastPingAt : null;
+    const warmBrowser =
+      json.warmBrowser && typeof json.warmBrowser === 'object'
+        ? {
+            active: Boolean(json.warmBrowser.active),
+            state: typeof json.warmBrowser.state === 'string' ? json.warmBrowser.state : undefined,
+            note: typeof json.warmBrowser.note === 'string' ? json.warmBrowser.note : undefined,
+            idleMs: typeof json.warmBrowser.idleMs === 'number' ? json.warmBrowser.idleMs : undefined,
+            opCount: typeof json.warmBrowser.opCount === 'number' ? json.warmBrowser.opCount : undefined,
+            ageMs: typeof json.warmBrowser.ageMs === 'number' ? json.warmBrowser.ageMs : undefined,
+          }
+        : null;
+    const memory =
+      json.memory && typeof json.memory === 'object'
+        ? {
+            available: Boolean(json.memory.available),
+            currentBytes: typeof json.memory.currentBytes === 'number' ? json.memory.currentBytes : undefined,
+            peakBytes: typeof json.memory.peakBytes === 'number' ? json.memory.peakBytes : undefined,
+            oomKill: typeof json.memory.oomKill === 'number' ? json.memory.oomKill : undefined,
+            maxEvents: typeof json.memory.maxEvents === 'number' ? json.memory.maxEvents : undefined,
+            at: typeof json.memory.at === 'string' ? json.memory.at : undefined,
+          }
+        : null;
     if (!docker || !image) {
-      return { available: false, configured: true, docker, image, agentVersion, lastBrowserAct, browserVariant, reason: 'VPS 已连通但 Docker 或工作空间镜像未就绪，容器不可用。' };
+      return { available: false, configured: true, docker, image, agentVersion, lastBrowserAct, browserVariant, browserAlive, lastPingAt, warmBrowser, memory, reason: 'VPS 已连通但 Docker 或工作空间镜像未就绪，容器不可用。' };
     }
     const recentActFailed =
       lastBrowserAct && !lastBrowserAct.ok && Date.now() - Date.parse(lastBrowserAct.at || '') < 10 * 60_000;
+    const warmingNote = warmBrowser?.state === 'warming' ? '（浏览器热身中）' : '';
     return {
       available: true,
       configured: true,
@@ -178,9 +212,13 @@ async function probeRemote(): Promise<RemoteBackendStatus> {
       agentVersion,
       lastBrowserAct,
       browserVariant,
+      browserAlive,
+      lastPingAt,
+      warmBrowser,
+      memory,
       reason: recentActFailed
         ? `VPS 容器服务可用，但真浏览器最近一次操作失败（${lastBrowserAct?.error || '原因未知'}），Chromium 可能起不来。`
-        : `VPS 容器服务可用${agentVersion ? `（agent v${agentVersion}）` : '（agent 版本未知，可能是旧版）'}。`,
+        : `VPS 容器服务可用${agentVersion ? `（agent v${agentVersion}）` : '（agent 版本未知，可能是旧版）'}${warmingNote}。`,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -260,7 +298,7 @@ export async function runRemoteContainerCommand(
 /* ---------------- 远程真浏览器（供 headless.ts 对接） ---------------- */
 
 export type RemoteBrowserResult =
-  | { ok: true; imageBase64?: string; html?: string; title?: string; finalUrl?: string; browserVariant?: string }
+  | { ok: true; imageBase64?: string; html?: string; title?: string; finalUrl?: string; browserVariant?: string; blockMode?: string }
   | { ok: false; reason: string };
 
 async function remoteBrowserCall(pathName: string, url: string, timeoutMs: number): Promise<RemoteBrowserResult> {
@@ -282,6 +320,7 @@ async function remoteBrowserCall(pathName: string, url: string, timeoutMs: numbe
       title: typeof json.title === 'string' ? json.title : undefined,
       finalUrl: typeof json.finalUrl === 'string' ? json.finalUrl : undefined,
       browserVariant: typeof json.browserVariant === 'string' ? json.browserVariant : undefined,
+      blockMode: typeof json.blockMode === 'string' ? json.blockMode : undefined,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -343,6 +382,8 @@ export type RemoteBrowserActResult =
       screenshotNote?: string;
       /** 实际使用的 Chromium 变体（headless-shell / chromium，VPS agent v6+ 带回，如实报告） */
       browserVariant?: string;
+      /** 实际使用的资源屏蔽分级（text / visual，VPS agent v7+ 带回，如实区分） */
+      blockMode?: string;
     }
   | { ok: false; reason: string };
 
@@ -386,6 +427,7 @@ export async function remoteBrowserAct(
       imageBase64: typeof json.imageBase64 === 'string' ? json.imageBase64 : undefined,
       screenshotNote: typeof json.screenshotNote === 'string' ? json.screenshotNote : undefined,
       browserVariant: typeof json.browserVariant === 'string' ? json.browserVariant : undefined,
+      blockMode: typeof json.blockMode === 'string' ? json.blockMode : undefined,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

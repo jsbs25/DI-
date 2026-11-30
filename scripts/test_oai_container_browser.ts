@@ -144,6 +144,36 @@ async function main(): Promise<void> {
       'vps-agent 五处 docker run 均带 --init');
     check(vpsAgent.includes('BROWSER_MEMORY_MB = 768'), 'vps-agent 浏览器内存统一真值 768MB');
 
+    console.log('— VPS agent P2 优化（主动重启/探活/屏蔽分级/内存埋点）—');
+    check(vpsAgent.includes("AGENT_VERSION = '7'"), 'vps-agent 版本升 v7（1C v6 基础上 +1）');
+    check(vpsAgent.includes('ONE_VPS_WARM_MAX_OPS') && vpsAgent.includes('|| 100'),
+      '主动重启按量阈值默认 100 次且可 env 调');
+    check(vpsAgent.includes('ONE_VPS_WARM_MAX_AGE_MS') && vpsAgent.includes('3_600_000'),
+      '主动重启按时阈值默认 60 分钟且可 env 调');
+    check(vpsAgent.includes('shouldRestartWarm') && vpsAgent.includes('slot.opCount >= WARM_MAX_OPS'),
+      '重启计数触发：opCount 达阈值即重启');
+    check(vpsAgent.includes('opCount += 1'), '每次暖机操作计数 +1');
+    check(vpsAgent.includes('浏览器热身中') && vpsAgent.includes("warmState = 'warming'"),
+      '重启期状态如实报「浏览器热身中」');
+    check(vpsAgent.includes("'/ping'") && vpsAgent.includes('warmPing') && vpsAgent.includes('browserAlive'),
+      'CDP 探活：容器内 /ping 真开空页 + 宿主 warmPing');
+    check(vpsAgent.includes('ping failed, restarting') && vpsAgent.includes('runBrowserActOneShot'),
+      '探活失败自动杀实例重起并回退一次性路径');
+    check(vpsAgent.includes('lastPingAt') && vpsAgent.includes('browserAlive: Boolean'),
+      '/health 带 browserAlive 布尔 + lastPingAt');
+    check(vpsAgent.includes("TEXT_BLOCK_TYPES = new Set(['image', 'font', 'media'])"),
+      '屏蔽分级 text：image+font+media');
+    check(vpsAgent.includes("VISUAL_BLOCK_TYPES = new Set(['media'])"),
+      '屏蔽分级 visual：只屏蔽 media（+广告域名）');
+    check(!vpsAgent.includes("'stylesheet'"), '屏蔽分级不屏蔽 stylesheet');
+    check(vpsAgent.includes('AD_BLOCK_DOMAINS') && vpsAgent.includes('doubleclick.net'),
+      'visual 屏蔽广告域名小名单');
+    check(vpsAgent.includes('blockMode'), '结果带 blockMode 如实区分屏蔽分级');
+    check(vpsAgent.includes('memory.current') && vpsAgent.includes('memory.peak') && vpsAgent.includes('memory.events'),
+      '内存埋点读 cgroup memory.current/peak/events');
+    check(vpsAgent.includes('available: false') && vpsAgent.includes('readWarmMemory'),
+      '内存读不到如实标 available:false（不编数字）');
+
     const seccomp = JSON.parse(fs.readFileSync(
       path.join(repoRoot, 'deploy/agent-workspace/seccomp.json'), 'utf8')) as {
       defaultAction?: string;
