@@ -779,12 +779,18 @@ html.dark .eo-original-vars {
       overscroll-behavior-y: none;
     }
   }
-  /* 全局顶栏（PWA 顶部清晰修复）：实色底、禁用毛玻璃，避免半透明+模糊叠在水墨虚化层上
-     造成顶部失真；仅此一条顶栏，页面其他玻璃效果（i2-glass 等）不受影响。 */
+  /* 全局顶栏（Boss 2026-12-01 更正：玻璃保留 + 朱砂融合）：
+     顶栏保持半透明玻璃（模糊+饱和），底色里透一层朱砂微洗、下沿一条朱砂发丝边，
+     让玻璃与朱砂互相透而不是分开两块。顶部清晰仍靠状态栏跟主题+安全区统一
+     （index.html/App.tsx），不靠改实色。粉色主题顶栏走自身分支，不受此规则影响。 */
   .one-topbar {
-    background-color: var(--i2-bg);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 80%, transparent), color-mix(in srgb, var(--i2-bg) 64%, transparent)),
+      linear-gradient(115deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 42%, var(--i2-seal-soft) 135%);
+    backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
+    -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
+    border-bottom-color: color-mix(in srgb, var(--i2-seal) 18%, var(--i2-separator));
+    box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
   }
   @media (max-width: 768px) {
     input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
