@@ -236,7 +236,7 @@ export const LearningPathView: React.FC<LearningPathViewProps> = ({ lang, target
           </span>
         </div>
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label={zh ? '今日进度' : "Today's progress"}>
-          <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${progressPct}%` }} />
+          <div className="h-full w-full origin-left rounded-full bg-[var(--i2-brand)] transition-transform duration-300" style={{ transform: `scaleX(${progressPct / 100})` }} />
         </div>
         {tasks.length === 0 ? (
           <p className="mt-4 text-sm text-[color:var(--color-one-text-muted)]">
@@ -308,7 +308,7 @@ export const LearningPathView: React.FC<LearningPathViewProps> = ({ lang, target
             </span>
           </div>
           <div className="mb-5 h-1.5 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={stagePct} aria-valuemin={0} aria-valuemax={100} aria-label={zh ? '路线进度' : 'Path progress'}>
-            <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${stagePct}%` }} />
+            <div className="h-full w-full origin-left rounded-full bg-[var(--i2-brand)] transition-transform duration-300" style={{ transform: `scaleX(${stagePct / 100})` }} />
           </div>
           <div className="space-y-4">
             {path.stages.map((s, i) => (

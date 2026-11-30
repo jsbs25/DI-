@@ -73,7 +73,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
           loading="lazy"
           decoding="async"
           onError={() => setImgError(true)}
-          className="w-full h-full object-cover"
+          className="w-full h-full object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
         />
       ) : (
         <div

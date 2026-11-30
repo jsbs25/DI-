@@ -3596,7 +3596,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               <div
                 key={msg.id}
                 ref={el => { msgElRefs.current[msg.id] = el; }}
-                className={`flex items-start gap-2.5 transition-all duration-300 rounded-xl p-1 -m-1 ${isMe?'flex-row-reverse':''} ${highlightMsgId===msg.id?'bg-sky-500/10 ring-2 ring-sky-400/50':''}`}
+                className={`flex items-start gap-2.5 transition-[background-color,box-shadow] duration-300 rounded-xl p-1 -m-1 ${isMe?'flex-row-reverse':''} ${highlightMsgId===msg.id?'bg-sky-500/10 ring-2 ring-sky-400/50':''}`}
               >
                 <img src={msg.senderAvatar} className="w-8 h-8 rounded-full object-cover border border-[var(--i2-border)] mt-1"/>
                 <div className={`max-w-[min(42rem,88%)] sm:max-w-[min(42rem,85%)] ${isMe?'items-end':'items-start'}`}>
@@ -3701,7 +3701,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             <div className="h-full min-h-[220px] flex flex-col items-center justify-center text-center text-[var(--color-one-text-muted)] gap-3">
               <MessageCircle className="w-9 h-9 opacity-30" />
               <p className="text-sm">选择左侧会话，或搜索并添加好友开始对话</p>
-              <button type="button" onClick={() => { setTab('search'); setMobileShowChat(false); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 px-4 py-2 text-xs font-semibold text-[var(--i2-on-brand)] transition-all cursor-pointer">
+              <button type="button" onClick={() => { setTab('search'); setMobileShowChat(false); }} className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 px-4 py-2 text-xs font-semibold text-[var(--i2-on-brand)] transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer">
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>查找并添加好友</span>
               </button>
@@ -3744,7 +3744,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   {[0.28, 0.52, 0.82, 1.0, 0.72, 0.9, 0.6, 0.42, 0.25].map((scale, idx) => (
                     <span
                       key={idx}
-                      className="w-[3px] rounded-full bg-rose-500/85 transition-all duration-75"
+                      className="w-[3px] rounded-full bg-rose-500/85 transition-[height] duration-75"
                       style={{ height: `${Math.max(4, Math.min(20, Math.round(4 + voiceLevel * 16 * scale)))}px` }}
                     />
                   ))}
@@ -3778,7 +3778,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 rows={1}
                 className="flex-1 min-h-[44px] max-h-[120px] resize-none px-3.5 py-2.5 rounded-2xl bg-[var(--i2-surface-sunken)] border border-[var(--color-one-border)] text-base sm:text-sm text-[var(--color-one-text)] outline-none focus:border-[var(--color-one-accent)] transition-colors"
               />
-              <button type="submit" disabled={(!inputText.trim() && pendingUploads.length===0) || isSending || isUploading || !activeConv} className="px-4 rounded-2xl bg-[var(--i2-brand)] hover:brightness-110 disabled:opacity-40 text-[var(--i2-on-brand)] font-semibold text-xs flex items-center gap-1.5 h-[44px] shrink-0 cursor-pointer transition-all shadow-[var(--i2-shadow-sm)]"><Send className="w-3.5 h-3.5"/><span>{(isSending||isUploading)?'...':'发送'}</span></button>
+              <button type="submit" disabled={(!inputText.trim() && pendingUploads.length===0) || isSending || isUploading || !activeConv} className="px-4 rounded-2xl bg-[var(--i2-brand)] hover:brightness-110 disabled:opacity-40 text-[var(--i2-on-brand)] font-semibold text-xs flex items-center gap-1.5 h-[44px] shrink-0 cursor-pointer transition-[filter,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96] shadow-[var(--i2-shadow-sm)]"><Send className="w-3.5 h-3.5"/><span>{(isSending||isUploading)?'...':'发送'}</span></button>
             </div>
           )}
         </form>

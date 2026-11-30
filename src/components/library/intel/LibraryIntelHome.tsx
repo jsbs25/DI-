@@ -92,7 +92,7 @@ function ProgressBar({ percent }: { percent: number }) {
   const pct = Math.max(0, Math.min(100, Math.round(percent || 0)));
   return (
     <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--i2-fill)]" aria-label={`已读 ${pct}%`}>
-      <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${pct}%` }} />
+      <div className="h-full w-full origin-left rounded-full bg-[var(--i2-brand)] transition-transform duration-300" style={{ transform: `scaleX(${pct / 100})` }} />
     </div>
   );
 }

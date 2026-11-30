@@ -113,7 +113,7 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
 
   return (
     <div
-      className={`fixed left-1/2 -translate-x-1/2 z-[53] w-[calc(100%-1.5rem)] max-w-[380px] pointer-events-auto transition-all duration-200 ${bottomOffsetClass}`}
+      className={`fixed left-1/2 -translate-x-1/2 z-[53] w-[calc(100%-1.5rem)] max-w-[380px] pointer-events-auto ${bottomOffsetClass}`}
       role="region"
       aria-label={lang === 'zh' ? '正在播放音乐' : 'Now Playing'}
     >
@@ -156,15 +156,18 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
               type="button"
               onClick={handleToggle}
               aria-label={effectivePlaying ? 'Pause' : 'Play'}
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] hover:bg-[var(--i2-fill)] transition-colors cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] hover:bg-[var(--i2-fill)] transition-[background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
             >
-              {effectivePlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 translate-x-[0.5px]" />}
+              <span className="i2-icon-swap" aria-hidden="true">
+                <span data-state={effectivePlaying ? 'on' : 'off'} className="inline-flex"><Pause className="h-3.5 w-3.5" /></span>
+                <span data-state={effectivePlaying ? 'off' : 'on'} className="inline-flex"><Play className="h-3.5 w-3.5 translate-x-[0.5px]" /></span>
+              </span>
             </button>
             <button
               type="button"
               onClick={playNext}
               aria-label="Next track"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill)] hover:text-[var(--i2-text)] transition-colors cursor-pointer"
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill)] hover:text-[var(--i2-text)] transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
             >
               <SkipForward className="h-3.5 w-3.5" />
             </button>
@@ -172,7 +175,7 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
               type="button"
               onClick={stopPlayback}
               aria-label="Stop music"
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] transition-colors cursor-pointer"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -181,8 +184,8 @@ export const GlobalMiniPlayer: React.FC<GlobalMiniPlayerProps> = ({
 
         <div className="i2-progress h-[2px] w-full">
           <div
-            className="h-full transition-[width] duration-300"
-            style={{ width: `${progressPct}%` }}
+            className="h-full w-full origin-left transition-transform duration-300 ease-linear"
+            style={{ transform: `scaleX(${progressPct / 100})` }}
           />
         </div>
       </div>

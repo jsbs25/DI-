@@ -501,7 +501,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
         <div className="fixed inset-0 z-[70]" role="dialog" aria-label="AI 伴读">
           <button type="button" aria-label="关闭" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-[rgba(33,29,23,0.32)] backdrop-blur-[2px]" />
           <aside
-            className={`absolute bottom-0 left-0 right-0 max-h-[82vh] overflow-y-auto rounded-t-3xl border-t p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] shadow-2xl sm:left-auto sm:top-0 sm:h-full sm:max-h-none sm:w-[400px] sm:rounded-none sm:border-l sm:border-t-0 ${chrome}`}
+            className={`absolute bottom-0 left-0 right-0 max-h-[82vh] overflow-y-auto overscroll-contain rounded-t-3xl border-t p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] shadow-2xl sm:left-auto sm:top-0 sm:h-full sm:max-h-none sm:w-[400px] sm:rounded-none sm:border-l sm:border-t-0 ${chrome}`}
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="flex items-center gap-1.5 text-[15px] font-semibold">

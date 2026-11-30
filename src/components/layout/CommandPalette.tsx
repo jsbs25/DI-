@@ -99,7 +99,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTa
             />
           </div>
         )}
-        <Command.List className="max-h-[52vh] overflow-y-auto p-2.5">
+        <Command.List className="max-h-[52vh] overflow-y-auto overscroll-contain p-2.5">
           {!quickActive && (
             <Command.Empty className="px-3 py-8 text-center text-sm text-[var(--i2-text-tertiary)]">
               {lang === 'zh' ? '无匹配入口' : 'No matching destination'}

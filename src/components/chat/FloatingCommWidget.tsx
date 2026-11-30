@@ -310,7 +310,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
     const defaultTriggerClass =
       variant === 'header'
         ? 'relative inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-muted)] transition hover:border-[var(--color-one-border-strong)] hover:text-[var(--color-one-text)]'
-        : 'relative flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors active:scale-[0.96]';
+        : 'relative flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96]';
 
     return (
       <div ref={rootRef} className="relative shrink-0">
@@ -369,7 +369,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
         onClick={() => setOpen((v) => !v)}
         aria-label={isZh ? '悬浮通信入口' : 'Quick Communication'}
         aria-expanded={open}
-        className="pointer-events-auto relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full i2-glass text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] transition hover:scale-[1.03] hover:border-[var(--color-one-accent)] active:scale-95"
+        className="pointer-events-auto relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full i2-glass text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] transition hover:scale-[1.03] hover:border-[var(--color-one-accent)] active:scale-[0.96]"
         title={isZh ? '悬浮通信（联系人 / 语音通话）' : 'Floating Communication'}
       >
         {open ? (

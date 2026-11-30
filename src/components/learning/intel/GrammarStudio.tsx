@@ -325,7 +325,7 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
           </span>
         </div>
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label={zh ? '掌握进度' : 'Mastery'}>
-          <div className="h-full rounded-full bg-[var(--i2-brand)] transition-all" style={{ width: `${progressPct}%` }} />
+          <div className="h-full w-full origin-left rounded-full bg-[var(--i2-brand)] transition-transform duration-300" style={{ transform: `scaleX(${progressPct / 100})` }} />
         </div>
       </section>
 

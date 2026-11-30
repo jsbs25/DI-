@@ -89,7 +89,7 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
           e.stopPropagation();
           handlePick(ed.id);
         }}
-        className={`group flex flex-col items-center gap-1.5 rounded-2xl p-2 transition-all duration-150 cursor-pointer focus:outline-none ${
+        className={`group flex flex-col items-center gap-1.5 rounded-2xl p-2 transition-[background-color,box-shadow] duration-150 cursor-pointer focus:outline-none ${
           active
             ? isDark
               ? 'bg-sky-500/18 ring-1 ring-sky-400/50'
@@ -151,7 +151,7 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
           aria-expanded={open}
           aria-haspopup="listbox"
           title={isZh ? '点击切换 AI 形象' : 'Tap to switch companion'}
-          className="relative z-20 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1 text-[15px] font-semibold tracking-tight text-[#111827] shadow-[0_6px_20px_rgba(15,23,42,0.10)] ring-1 ring-black/[0.05] transition-all duration-150 hover:bg-slate-50 active:scale-[0.97] cursor-pointer whitespace-nowrap"
+          className="relative z-20 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-1 text-[15px] font-semibold tracking-tight text-[#111827] shadow-[0_6px_20px_rgba(15,23,42,0.10)] ring-1 ring-black/[0.05] transition-[background-color,scale] duration-150 ease-out hover:bg-slate-50 active:scale-[0.96] cursor-pointer whitespace-nowrap"
         >
           {liveDotColor && (
             <span
@@ -209,7 +209,7 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
           role="listbox"
           aria-label={isZh ? '切换伴侣形象' : 'Switch companion'}
           onClick={(e) => e.stopPropagation()}
-          className={`absolute top-full mt-2.5 z-50 w-[264px] rounded-2xl p-3.5 backdrop-blur-xl transition-all duration-150 ${popoverAlignClass} ${
+          className={`absolute top-full mt-2.5 z-50 w-[264px] rounded-2xl p-3.5 backdrop-blur-xl i2-pop-in origin-top ${popoverAlignClass} ${
             isDark
               ? 'bg-[#0f172a]/95 text-white border border-white/12 shadow-[0_18px_48px_rgba(0,0,0,0.55)]'
               : 'bg-white/98 text-slate-900 border border-slate-200/90 shadow-[0_18px_48px_rgba(15,23,42,0.16)]'

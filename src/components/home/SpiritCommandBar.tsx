@@ -165,7 +165,7 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
       {/* 1. Unified Frosted-Glass AI Response / Voice / Confirmation Sheet */}
       {hasResponseContent && (
         <div
-          className={`pointer-events-auto w-full max-h-[44vh] overflow-y-auto rounded-[22px] border px-4 py-3 transition-all ${glassSheetCls}`}
+          className={`pointer-events-auto w-full max-h-[44vh] overflow-y-auto overscroll-contain rounded-[22px] border px-4 py-3 transition-[background-color,border-color,box-shadow] ${glassSheetCls}`}
           data-testid="spirit-unified-sheet"
         >
           {/* Minimal Sheet Header */}
@@ -333,7 +333,7 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
       {/* 2. Sleek Inline Music Strip when playing music right in the Garden */}
       {snap.musicPlaying && (
         <div
-          className={`pointer-events-auto flex w-full items-center justify-between gap-2 rounded-full border px-3.5 py-1.5 text-[12px] transition-all ${glassBarCls}`}
+          className={`pointer-events-auto flex w-full items-center justify-between gap-2 rounded-full border px-3.5 py-1.5 text-[12px] transition-[background-color,border-color,box-shadow] `}
         >
           <div className="flex items-center gap-2 min-w-0">
             <Music2 className="h-3.5 w-3.5 shrink-0 opacity-80" />
@@ -365,7 +365,7 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
       {/* 3. Ultra-Quiet Single-Line Ambient Suggestion (only when idle) */}
       {showAmbientWhisper && bubble && (
         <div
-          className={`pointer-events-auto flex items-center gap-2 rounded-full border px-3.5 py-1 text-[11.5px] transition-all ${glassBarCls}`}
+          className={`pointer-events-auto flex items-center gap-2 rounded-full border px-3.5 py-1 text-[11.5px] transition-[background-color,border-color,box-shadow] `}
         >
           <span className="truncate opacity-85">{bubble.text}</span>
           {bubble.quickActions && bubble.quickActions[0] && (
@@ -428,7 +428,7 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
           e.preventDefault();
           void handleSend();
         }}
-        className={`pointer-events-auto flex h-[46px] w-full items-center gap-1 rounded-full border pl-4 pr-1.5 transition-all ${glassBarCls}`}
+        className={`pointer-events-auto flex h-[46px] w-full items-center gap-1 rounded-full border pl-4 pr-1.5 transition-[background-color,border-color,box-shadow] `}
       >
         <input
           type="text"

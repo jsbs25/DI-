@@ -652,7 +652,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                       <div key={day.dayKey} className="flex flex-col items-center gap-1" title={`${day.dayKey}: ${day.pages}p`}>
                         <div className="flex h-9 w-full items-end justify-center">
                           <span
-                            className={`w-2.5 rounded-t-[3px] transition-all duration-300 ${
+                            className={`w-2.5 rounded-t-[3px] transition-[height,background-color] duration-300 ${
                               day.isToday
                                 ? day.pages > 0
                                   ? 'bg-gradient-to-t from-[#e2b659] to-[#fff2c6]'

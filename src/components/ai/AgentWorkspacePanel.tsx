@@ -393,7 +393,7 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ isZh, 
 
         {/* 通知列表 */}
         {showNotifications && (
-          <div className="max-h-56 overflow-y-auto border-b border-black/[0.06] px-5 py-3">
+          <div className="max-h-56 overflow-y-auto overscroll-contain border-b border-black/[0.06] px-5 py-3">
             {notificationsState === 'loading' ? (
               <LoadingState isZh={isZh} />
             ) : notificationsState === 'notEnabled' ? (
@@ -455,7 +455,7 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ isZh, 
         )}
 
         {/* 主体 */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">
           {tab === 'tasks' && <TasksTab isZh={isZh} notify={notify} />}
           {tab === 'schedules' && <SchedulesTab isZh={isZh} notify={notify} />}
           {tab === 'agents' && <AgentsTab isZh={isZh} notify={notify} />}
@@ -739,7 +739,7 @@ const TasksTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ is
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
               {detailLoading ? (
                 <LoadingState isZh={isZh} />
               ) : detail ? (

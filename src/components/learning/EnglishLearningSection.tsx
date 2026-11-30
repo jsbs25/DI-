@@ -416,7 +416,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                 key={item.id}
                 type="button"
                 onClick={() => setSubMode(item.id as any)}
-                className="rounded-xl px-3.5 py-2 text-xs font-medium transition-all cursor-pointer"
+                className="rounded-xl px-3.5 py-2 text-xs font-medium transition-[background-color,color,border-color] cursor-pointer"
                 style={
                   active
                     ? {

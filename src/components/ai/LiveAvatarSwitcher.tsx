@@ -58,7 +58,7 @@ export const LiveAvatarSwitcher: React.FC<LiveAvatarSwitcherProps> = ({
         disabled={busy}
         aria-label={isZh ? '更换形象' : 'Change avatar'}
         title={isZh ? '更换形象' : 'Change avatar'}
-        className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#374151] shadow-[0_3px_10px_rgba(15,23,42,0.16)] ring-1 ring-black/[0.08] transition-transform hover:scale-105 active:scale-95 cursor-pointer disabled:opacity-60"
+        className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#374151] shadow-[0_3px_10px_rgba(15,23,42,0.16)] ring-1 ring-black/[0.08] transition-transform hover:scale-105 active:scale-[0.96] cursor-pointer disabled:opacity-60"
       >
         {busy ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin text-sky-500" />
@@ -73,7 +73,7 @@ export const LiveAvatarSwitcher: React.FC<LiveAvatarSwitcherProps> = ({
           onClick={() => clearCustomAvatar()}
           aria-label={isZh ? '恢复默认形象' : 'Restore default avatar'}
           title={isZh ? '恢复默认' : 'Restore default'}
-          className="flex h-5 w-5 items-center justify-center rounded-full bg-white/95 text-[#6b7280] shadow-[0_2px_6px_rgba(15,23,42,0.14)] ring-1 ring-black/[0.08] transition-transform hover:scale-105 hover:text-[#111827] active:scale-95 cursor-pointer"
+          className="flex h-5 w-5 items-center justify-center rounded-full bg-white/95 text-[#6b7280] shadow-[0_2px_6px_rgba(15,23,42,0.14)] ring-1 ring-black/[0.08] transition-transform hover:scale-105 hover:text-[#111827] active:scale-[0.96] cursor-pointer"
         >
           <X className="h-3 w-3" strokeWidth={2.2} />
         </button>

@@ -745,8 +745,8 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                       aria-valuemax={DAILY_GOAL}
                     >
                       <div
-                        className="h-full rounded-full bg-[var(--i2-brand)] transition-all"
-                        style={{ width: `${goalProgress}%` }}
+                        className="h-full w-full origin-left rounded-full bg-[var(--i2-brand)] transition-transform duration-300"
+                        style={{ transform: `scaleX(${goalProgress / 100})` }}
                       />
                     </div>
                     <p className="mt-3 text-xs leading-5 text-[color:var(--color-one-text-muted)]">{t.dailyLimit}</p>
@@ -756,7 +756,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                       <button
                         type="button"
                         onClick={startPractice}
-                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-4 py-2 text-xs font-semibold text-[var(--i2-on-brand)] hover:brightness-110 transition-all cursor-pointer shadow-[var(--i2-shadow-sm)]"
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-4 py-2 text-xs font-semibold text-[var(--i2-on-brand)] hover:brightness-110 transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer shadow-[var(--i2-shadow-sm)]"
                       >
                         <Headphones className="h-4 w-4" />
                         <span>{t.startPractice}</span>

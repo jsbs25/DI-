@@ -256,6 +256,10 @@ export const interface2Tokens = {
     easeAccelerate: 'cubic-bezier(0.4, 0, 1, 1)',
     easeEmphasized: 'cubic-bezier(0.16, 1, 0.3, 1)',
     easeSpring: 'cubic-bezier(0.34, 1.56, 0.64, 1)',
+    easeOutStrong: 'cubic-bezier(0.23, 1, 0.32, 1)',
+    easeInOutStrong: 'cubic-bezier(0.77, 0, 0.175, 1)',
+    easeDrawer: 'cubic-bezier(0.32, 0.72, 0, 1)',
+    easePop: 'cubic-bezier(0.2, 0, 0, 1)',
   },
   layout: {
     navHeight: '64px',
@@ -340,6 +344,10 @@ export const interface2CssVars = {
   easeAccelerate: 'var(--i2-ease-accelerate)',
   easeEmphasized: 'var(--i2-ease-emphasized)',
   easeSpring: 'var(--i2-ease-spring)',
+  easeOutStrong: 'var(--i2-ease-out-strong)',
+  easeInOutStrong: 'var(--i2-ease-in-out-strong)',
+  easeDrawer: 'var(--i2-ease-drawer)',
+  easePop: 'var(--i2-ease-pop)',
 } as const;
 
 export type Interface2CssVars = typeof interface2CssVars;

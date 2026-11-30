@@ -92,7 +92,7 @@ export const ReadingCompanion: React.FC<{
           type="button"
           onClick={tap}
           aria-label={isZh ? `让${edition.name}分析这一页` : `Ask ${edition.nameEn} to explain this page`}
-          className="pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-95"
+          className="pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-[0.96]"
         >
           <CompanionAvatar
             edition={edition}
@@ -147,7 +147,7 @@ export const ReadingCompanion: React.FC<{
               key={item.label}
               type="button"
               onClick={() => runAction(item.action)}
-              className="rounded-xl px-3.5 py-2 text-left text-[13px] font-semibold leading-none transition hover:brightness-110 active:scale-95 cursor-pointer"
+              className="rounded-xl px-3.5 py-2 text-left text-[13px] font-semibold leading-none transition hover:brightness-110 active:scale-[0.96] cursor-pointer"
               style={{
                 color: edition.theme.text,
                 background: item.active ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.18)',
