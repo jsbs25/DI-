@@ -2033,7 +2033,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
               background: aiDrawerOpen ? 'var(--i2-brand)' : palette.surface,
               color: aiDrawerOpen ? '#FFF8F0' : palette.ink,
             }}
-            title={isZh ? 'ONE AI 智能伴读与翻译' : 'ONE AI Reading'}
+            title={isZh ? 'ONE AI 伴读与翻译' : 'ONE AI Reading'}
           >
             <Sparkles className="h-3.5 w-3.5 text-[var(--i2-brand)]" style={aiDrawerOpen ? { color: '#FFF8F0' } : undefined} />
             <span>ONE AI</span>
@@ -3003,7 +3003,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
             <div className="flex items-center justify-between gap-2 border-b px-4 py-3" style={{ borderColor: palette.border }}>
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
-                <span className="text-xs font-semibold">ONE AI 智能阅读</span>
+                <span className="text-xs font-semibold">ONE AI 阅读</span>
               </div>
               <button
                 type="button"

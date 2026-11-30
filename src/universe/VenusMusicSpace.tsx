@@ -681,7 +681,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
             {p.error && (
               <div
                 data-testid="music-error-banner"
-                className="mt-3 rounded-lg border border-red-200 bg-red-50/90 px-3 py-2 text-xs text-red-700 dark:border-red-500/25 dark:bg-red-500/12 dark:text-red-200"
+                className="mt-3 rounded-lg border border-[var(--i2-border-strong)] bg-[var(--i2-fill-secondary)] px-3 py-2 text-xs text-[var(--i2-danger)] dark:border-red-500/25 dark:bg-red-500/12 dark:text-red-200"
               >
                 {p.error.message}
               </div>

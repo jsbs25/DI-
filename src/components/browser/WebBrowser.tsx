@@ -715,7 +715,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     setIsCrawlerExtracting(true);
     setIsAiPanelOpen(true);
     setAiAnalysisType('crawler');
-    setAiOutput('🕷️ 正在通过 ONE AI 全球智能调度引擎执行网页结构化知识抽取...\n正在深度分析 DOM 内容结构、提炼核心论据、实体与学科图谱...');
+    setAiOutput('正在打开网页并提取内容…');
     try {
       const res = await fetch('/api/crawler/ai-extract', {
         method: 'POST',
@@ -3105,7 +3105,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   <Sparkles className="w-4 h-4 text-[var(--i2-brand)]" />
                   <div>
                     <span className="block font-semibold text-sm text-[var(--i2-text)]">ONE AI 网页研究伴侣</span>
-                    <span className="block text-[10px] text-[var(--i2-text-tertiary)]">基于当前页面内容的分析、翻译与抽取 · 自动智能调度</span>
+                    <span className="block text-[10px] text-[var(--i2-text-tertiary)]">基于当前页面内容的分析、翻译与抽取</span>
                   </div>
                 </div>
                 <button onClick={() => setIsAiPanelOpen(false)} className="rounded-lg p-1.5 text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]" aria-label="关闭研究伴侣">
@@ -3118,7 +3118,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                 <div className="flex items-center justify-between font-semibold">
                   <span className="flex items-center gap-1.5 text-[var(--i2-text)]">
                     <span className={`h-2 w-2 rounded-full ${ollamaStatus.running ? "bg-emerald-400" : "bg-amber-400"}`} />
-                    ONE AI 智能调度状态
+                    ONE AI 状态
                   </span>
                   <button
                     onClick={() => void refreshOllamaStatus()}

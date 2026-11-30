@@ -133,7 +133,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     <div className="fixed inset-0 z-50 bg-[rgba(5,7,11,0.78)] backdrop-blur-md flex items-center justify-center p-4">
       <div className="i2-glass-strong i2-scale-in w-full max-w-lg bg-[rgba(12,16,23,0.82)] border border-white/10 rounded-[28px] overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.4)] backdrop-blur-xl relative space-y-4">
         {/* Banner */}
-        <div className="h-32 bg-gradient-to-r from-cyan-500/20 via-sky-500/10 to-transparent relative">
+        <div className="h-32 bg-gradient-to-r from-white/[0.08] via-white/[0.03] to-transparent relative">
           {user.banner && (
             <img
               src={user.banner}
@@ -167,7 +167,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   disabled={avatarBusy}
                   onClick={() => avatarInputRef.current?.click()}
                   title={isZh ? '换头像' : 'Change avatar'}
-                  className="absolute -bottom-1.5 -right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-cyan-400 text-slate-950 shadow-md transition hover:bg-cyan-300 disabled:opacity-60 cursor-pointer"
+                  className="absolute -bottom-1.5 -right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-slate-400 text-slate-950 shadow-md transition hover:bg-slate-300 disabled:opacity-60 cursor-pointer"
                 >
                   <Camera className="w-3.5 h-3.5" />
                 </button>
@@ -190,7 +190,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             {isMe ? (
               <button
                 onClick={() => (isEditing ? handleSave() : setIsEditing(true))}
-                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs cursor-pointer shadow-md"
+                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-400 hover:bg-slate-300 text-slate-950 font-bold text-xs cursor-pointer shadow-md"
               >
                 {isEditing ? <Check className="w-3.5 h-3.5" /> : <Edit3 className="w-3.5 h-3.5" />}
                 <span>{isZh ? (isEditing ? '保存' : '编辑资料') : (isEditing ? 'Save Profile' : 'Edit Profile')}</span>
@@ -205,7 +205,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                   className={`px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer transition-colors ${
                     isFollowing
                       ? 'bg-white/[0.04] text-slate-300 border border-white/10'
-                      : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950 shadow-md'
+                      : 'bg-slate-400 hover:bg-slate-300 text-slate-950 shadow-md'
                   }`}
                 >
                   {isFollowing ? t.following : t.follow}
@@ -246,7 +246,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
                     type="button"
                     disabled={avatarBusy}
                     onClick={() => avatarInputRef.current?.click()}
-                    className="px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold text-xs cursor-pointer shadow-md disabled:opacity-60"
+                    className="px-3 py-1.5 rounded-xl bg-slate-400 hover:bg-slate-300 text-slate-950 font-bold text-xs cursor-pointer shadow-md disabled:opacity-60"
                   >
                     {avatarBusy ? (isZh ? '上传中…' : 'Uploading…') : (isZh ? '换头像' : 'Change avatar')}
                   </button>
@@ -298,13 +298,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             <div className="space-y-2">
               <div className="flex items-center space-x-2">
                 <h2 className="text-lg font-bold text-slate-100">{user.displayName}</h2>
-                {user.verified && <Sparkles className="w-4 h-4 text-cyan-400 fill-cyan-400" />}
+                {user.verified && <Sparkles className="w-4 h-4 text-slate-400 fill-slate-400" />}
                 <span className="text-xs font-mono text-slate-400">@{user.username}</span>
               </div>
 
               <div className="flex items-center space-x-3 text-xs text-slate-400">
                 <span className="flex items-center space-x-1">
-                  <MapPin className="w-3.5 h-3.5 text-cyan-400" />
+                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
                   <span>
                     {user.location.cityName}, {user.location.countryName} ({user.location.countryCode})
                   </span>
@@ -332,7 +332,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
               {user.interests.map((interest, idx) => (
                 <span
                   key={idx}
-                  className="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px] font-medium text-cyan-300 border border-slate-700/60"
+                  className="px-2.5 py-1 rounded-lg bg-slate-800 text-[11px] font-medium text-slate-300 border border-slate-700/60"
                 >
                   #{interest}
                 </span>

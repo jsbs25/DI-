@@ -399,7 +399,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
               </div>
             ) : filteredKeys.length === 0 ? (
               <div className="py-10 text-center rounded-2xl border border-dashed border-sky-300/16 bg-slate-950/35 text-xs text-sky-200/65">
-                {L('暂无符合条件的钥匙码，可在上方选择时长一键生成。', 'No access keys yet. Generate one above.')}
+                {L('暂无符合条件的钥匙码，可在上方选择时长生成。', 'No access keys yet. Generate one above.')}
               </div>
             ) : (
               filteredKeys.map((item) => {

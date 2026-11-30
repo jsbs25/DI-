@@ -596,7 +596,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-400/30 dark:bg-rose-500/10 dark:text-rose-200">
+        <div className="flex items-center gap-2 rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-fill-secondary)] px-4 py-3 text-xs text-[var(--i2-danger)] dark:border-rose-400/30 dark:bg-rose-500/10 dark:text-rose-200">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -605,7 +605,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
       {/* Favorites */}
       {showFavorites &&
         (favorites.length > 0 ? (
-          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 sm:gap-5">
             {favorites.map((fav) => (
               <div key={fav.id} className="i2-card group relative flex flex-col overflow-hidden rounded-[20px] text-left">
                 <button
@@ -665,7 +665,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
 
       {/* Results: TMDB cards */}
       {!showFavorites && results.length > 0 ? (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 sm:gap-5">
           {results.map((item) => (
             <button
               key={`${item.mediaType}-${item.id}`}
@@ -732,7 +732,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
               {dailyLoading && <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--i2-text-tertiary)]" />}
             </div>
             {daily.length > 0 ? (
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 sm:gap-5">
                 {daily.map((item) => (
                   <button
                     key={`daily-${item.mediaType}-${item.id}`}
@@ -800,7 +800,7 @@ export const TmdbDramaSearch: React.FC<TmdbDramaSearchProps> = ({
                   Internet Archive · {isZh ? '公版/CC · 站内直接播' : 'Public domain / CC'}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 sm:gap-5">
+              <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 sm:gap-5">
                 {classics.map((vid) => (
                   <button
                     key={vid.id}

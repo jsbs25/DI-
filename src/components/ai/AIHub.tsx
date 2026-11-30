@@ -239,8 +239,8 @@ const FormattedMessageContent: React.FC<{
           const codeBody = firstNl > -1 ? inner.slice(firstNl + 1) : inner;
           const isHtmlOrJs = /^(html|htm|svg|js|javascript)$/i.test(codeLang);
           return (
-            <div key={idx} className="overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[#171410] text-[#f5f3ee]">
-              <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2 text-[11px] text-[#b8ae97]">
+            <div key={idx} className="overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[#17191C] text-[#F1F2F3]">
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2 text-[11px] text-[#B3B9C1]">
                 <span className="font-mono">{codeLang || 'code'}</span>
                 <div className="flex items-center gap-1.5">
                   {onSaveCodeToComputer && (
@@ -251,7 +251,7 @@ const FormattedMessageContent: React.FC<{
                         setSavedIdx(idx);
                         setTimeout(() => setSavedIdx(null), 1800);
                       }}
-                      className="inline-flex items-center gap-1 rounded-md bg-sky-500/20 px-2 py-0.5 text-[11px] text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+                      className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-[11px] text-[#E4E7EB] hover:bg-white/15 cursor-pointer"
                     >
                       {savedIdx === idx ? <Check className="h-3 w-3 text-emerald-300" /> : <Laptop className="h-3 w-3" />}
                       <span>
@@ -272,7 +272,7 @@ const FormattedMessageContent: React.FC<{
                         setTimeout(() => setCopiedIdx(null), 1800);
                       } catch {}
                     }}
-                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[#ede6d6] hover:bg-white/10 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-[#E4E7EB] hover:bg-white/10 cursor-pointer"
                   >
                     {copiedIdx === idx ? <Check className="h-3 w-3 text-[#a3bc8c]" /> : <Copy className="h-3 w-3" />}
                     <span>{copiedIdx === idx ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy')}</span>
@@ -2847,7 +2847,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   };
 
   const modes: Array<{ id: AiCapabilityMode; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'general', label: isZh ? '全能助手' : 'General', icon: Sparkles },
+    { id: 'general', label: isZh ? '日常' : 'General', icon: Bot },
     { id: 'deep', label: isZh ? '深度思考' : 'Deep', icon: Brain },
     { id: 'research', label: isZh ? '联网调研' : 'Research', icon: Search },
     { id: 'code', label: isZh ? '代码工程' : 'Code', icon: Code2 },
@@ -2951,7 +2951,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           }`}
         >
           {/* Serene Top Area: Single Floating Circular '=' Button (Top-Left) + Centered Avatar with Overlapping White Name Pill */}
-          <div className="relative mx-auto flex w-full max-w-[660px] shrink-0 flex-col items-center px-5 pt-6 pb-3 sm:pt-8">
+          <div className="relative mx-auto flex w-full max-w-[620px] shrink-0 flex-col items-center px-5 pt-6 pb-3 sm:pt-8">
             {/* Single Floating '=' Menu Button (matching Muse screenshot) */}
             <div ref={hubMenuRef} className="absolute left-5 top-6 z-30 sm:top-8">
               <button
@@ -3204,7 +3204,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             {liveVoiceActive && (
               <div className="i2-glass mt-2.5 flex items-center gap-2 rounded-full px-3 py-1 text-xs text-[var(--i2-text-secondary)]">
                 {liveActionText ? (
-                  <WorkingDots className="text-sky-500" />
+                  <WorkingDots className="text-[var(--i2-text-secondary)]" />
                 ) : (
                   <div className="flex h-3.5 items-center gap-0.5">
                     {[0.45, 0.8, 1.0, 0.75, 0.55, 0.9, 0.6].map((w, idx) => {
@@ -3215,7 +3215,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           key={idx}
                           style={{ transform: `scaleY(${scale})` }}
                           className={`h-3 w-1 rounded-full transition-transform duration-75 ${
-                            isSpeaking || livePhase === 'speaking' ? 'bg-sky-500' : 'bg-emerald-500'
+                            isSpeaking || livePhase === 'speaking' ? 'bg-[var(--i2-seal)]' : 'bg-[var(--i2-silver-2)]'
                           }`}
                         />
                       );
@@ -3248,12 +3248,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
                   title={liveMuted ? (isZh ? '取消静音' : 'Unmute') : (isZh ? '静音' : 'Mute')}
                 >
-                  {liveMuted ? <VolumeX className="h-3.5 w-3.5 text-rose-500" /> : <Volume2 className="h-3.5 w-3.5" />}
+                  {liveMuted ? <VolumeX className="h-3.5 w-3.5 text-[var(--i2-danger)]" /> : <Volume2 className="h-3.5 w-3.5" />}
                 </button>
                 <button
                   type="button"
                   onClick={stopHubLiveVoice}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[var(--i2-surface-elevated)] hover:text-rose-500 cursor-pointer"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[var(--i2-surface-elevated)] hover:text-[var(--i2-danger)] cursor-pointer"
                   title={isZh ? '结束通话' : 'End call'}
                 >
                   <X className="h-3.5 w-3.5" />
@@ -3329,7 +3329,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
                           <button type="button" onClick={() => { setEditingMemoryId(m.id); setEditingMemoryText(m.summary); }} className="p-1 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)] cursor-pointer"><Edit3 className="h-3 w-3" /></button>
-                          <button type="button" onClick={() => void handleDeleteMemory(m.id)} className="p-1 text-[var(--i2-text-tertiary)] hover:text-rose-500 cursor-pointer"><Trash2 className="h-3 w-3" /></button>
+                          <button type="button" onClick={() => void handleDeleteMemory(m.id)} className="p-1 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-danger)] cursor-pointer"><Trash2 className="h-3 w-3" /></button>
                         </div>
                       </div>
                     ))}
@@ -3354,7 +3354,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   >
                     <Globe className="h-4 w-4 text-[var(--i2-brand)]" />
                     <span className="text-[12.5px] font-semibold text-[var(--i2-text)]">{isZh ? '打开任意网页' : 'Open Webpage'}</span>
-                    <span className="text-[11px] text-[var(--i2-text-secondary)]">{isZh ? '内置全能浏览器' : 'Built-in browser'}</span>
+                    <span className="text-[11px] text-[var(--i2-text-secondary)]">{isZh ? '内置浏览器' : 'Built-in browser'}</span>
                   </button>
                   <button
                     type="button"
@@ -3366,9 +3366,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     }
                     className="i2-card flex flex-col items-start gap-1 rounded-xl px-3 py-2.5 text-left transition hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
                   >
-                    <Sparkles className="h-4 w-4 text-rose-500" />
+                    <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
                     <span className="text-[12.5px] font-semibold text-[var(--i2-text)]">{isZh ? '打开看视频' : 'Watch Videos'}</span>
-                    <span className="text-[11px] text-[var(--i2-text-secondary)]">{isZh ? '站内直播 + 语音操控' : 'Play & control inline'}</span>
+                    <span className="text-[11px] text-[var(--i2-text-secondary)]">{isZh ? '站内播放 · 语音操控' : 'Play & control inline'}</span>
                   </button>
                   <button
                     type="button"
@@ -3379,7 +3379,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     }}
                     className="i2-card flex flex-col items-start gap-1 rounded-xl px-3 py-2.5 text-left transition hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
                   >
-                    <Laptop className="h-4 w-4 text-emerald-600" />
+                    <Laptop className="h-4 w-4 text-[var(--i2-brand)]" />
                     <span className="text-[12.5px] font-semibold text-[var(--i2-text)]">{isZh ? '写/提交作业' : 'Submit Homework'}</span>
                     <span className="text-[11px] text-[var(--i2-text-secondary)]">{isZh ? '建档、查表、附档提交' : 'Draft & submit'}</span>
                   </button>
@@ -3438,7 +3438,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           </div>
                         )}
 
-                        <div className="i2-glass w-fit max-w-[92%] rounded-[26px] px-5 py-4 text-[15px] leading-[1.7] text-[var(--i2-text)]">
+                        <div className="i2-glass w-fit max-w-[92%] rounded-[26px] px-5 py-4 text-[15px] text-[var(--i2-text)]">
                           <FormattedMessageContent
                             text={answer}
                             isZh={isZh}
@@ -3503,7 +3503,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                   {m.posterUrl ? (
                                     <img src={m.posterUrl} alt={m.title} loading="lazy" className="aspect-[2/3] w-full object-cover" />
                                   ) : (
-                                    <div className="flex aspect-[2/3] w-full items-center justify-center bg-slate-800 text-[10px] text-slate-400">
+                                    <div className="flex aspect-[2/3] w-full items-center justify-center bg-[var(--i2-gray-800)] text-[10px] text-[var(--i2-gray-400)]">
                                       {m.mediaType === 'tv' ? 'TV' : 'FILM'}
                                     </div>
                                   )}
@@ -3750,7 +3750,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={!promptInput.trim() && attachedImages.length === 0}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-gray-900)] text-white hover:bg-[var(--i2-gray-800)] disabled:opacity-25 cursor-pointer transition-[background-color,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-seal,var(--i2-gray-900))] text-white hover:opacity-90 disabled:opacity-25 cursor-pointer transition-[background-color,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                   title={isZh ? '发送' : 'Send'}
                 >
                   <ArrowUp className="h-4 w-4" />
