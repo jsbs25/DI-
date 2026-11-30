@@ -13,7 +13,8 @@ import {
   EyeOff,
   Check,
   Edit3,
-  Camera
+  Camera,
+  Settings
 } from 'lucide-react';
 
 interface UserProfileModalProps {
@@ -23,6 +24,7 @@ interface UserProfileModalProps {
   onFollow: (userId: string) => void;
   onDirectMessage: (user: User) => void;
   onUpdateProfile?: (data: Partial<User>) => void;
+  onOpenSettings?: () => void;
   lang: Language;
 }
 
@@ -33,6 +35,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   onFollow,
   onDirectMessage,
   onUpdateProfile,
+  onOpenSettings,
   lang
 }) => {
   const t = translations[lang];
@@ -188,13 +191,24 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
           <div className="flex items-center space-x-2">
             {isMe ? (
-              <button
-                onClick={() => (isEditing ? handleSave() : setIsEditing(true))}
-                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-400 hover:bg-slate-300 text-slate-950 font-bold text-xs cursor-pointer shadow-md"
-              >
-                {isEditing ? <Check className="w-3.5 h-3.5" /> : <Edit3 className="w-3.5 h-3.5" />}
-                <span>{isZh ? (isEditing ? '保存' : '编辑资料') : (isEditing ? 'Save Profile' : 'Edit Profile')}</span>
-              </button>
+              <>
+                <button
+                  onClick={() => (isEditing ? handleSave() : setIsEditing(true))}
+                  className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-400 hover:bg-slate-300 text-slate-950 font-bold text-xs cursor-pointer shadow-md"
+                >
+                  {isEditing ? <Check className="w-3.5 h-3.5" /> : <Edit3 className="w-3.5 h-3.5" />}
+                  <span>{isZh ? (isEditing ? '保存' : '编辑资料') : (isEditing ? 'Save Profile' : 'Edit Profile')}</span>
+                </button>
+                {onOpenSettings && (
+                  <button
+                    onClick={onOpenSettings}
+                    className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/10 text-slate-200 font-medium text-xs cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>{isZh ? '设置' : 'Settings'}</span>
+                  </button>
+                )}
+              </>
             ) : (
               <>
                 <button
