@@ -3985,7 +3985,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           friends.find(f => f.id === incomingCall.initiatorId) ||
           conversations.find(c => c.otherUser?.id === incomingCall.initiatorId)?.otherUser;
         const callerName = callerUser?.displayName || incomingCall.initiatorName || '好友来电';
-        const callerAvatar = callerUser?.avatar || '/earth-one-symbol.png?v=one2';
+        const callerAvatar = callerUser?.avatar || '/earth-one-symbol.png?v=one3';
         const isVideoInvite = incomingCall.kind === 'video';
         return (
           <div className="fixed inset-x-3 top-[calc(3.5rem+var(--one-safe-top))] sm:top-[calc(4.5rem+var(--one-safe-top))] sm:left-auto sm:right-6 sm:w-[400px] z-[85] rounded-2xl border i2-glass-strong p-4 shadow-[var(--i2-shadow-lg)] backdrop-blur-xl space-y-3">
@@ -4031,7 +4031,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           return id?.slice(0, 8) || 'participant';
         };
         const displayTitle = activeCall.scope === 'group' ? (activeConv?.name || '群组通话') : (peerIds[0] ? nameFor(peerIds[0]) : '通话中');
-        const primaryPeerAvatar = peerIds[0] ? (userInfoFor(peerIds[0])?.avatar || '/earth-one-symbol.png?v=one2') : '/earth-one-symbol.png?v=one2';
+        const primaryPeerAvatar = peerIds[0] ? (userInfoFor(peerIds[0])?.avatar || '/earth-one-symbol.png?v=one3') : '/earth-one-symbol.png?v=one3';
         const mediaPhaseLabel = ({ idle: '准备中', acquiring: '打开设备中', connecting: '连接音视频…', connected: '已接通', reconnecting: '重连中…', disconnected: '已断开', failed: '连接异常', blocked: '仅信令' } as any)[mediaPhase] || mediaPhase;
         const isTerminal = ['ended','rejected','missed','busy','failed','canceled'].includes(activeCall.status);
 
