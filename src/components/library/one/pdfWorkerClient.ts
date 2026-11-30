@@ -228,6 +228,17 @@ export async function renderPdfPageInWorker(params: {
   return callWorker<WorkerRenderPageResult>('renderPage', params, { timeoutMs: 30000 });
 }
 
+export async function renderPdfPageJpegInWorker(params: {
+  docId: string;
+  pageNumber: number;
+  maxEdge?: number;
+  quality?: number;
+}): Promise<{ dataUrl: string; w: number; h: number }> {
+  return callWorker<{ dataUrl: string; w: number; h: number }>('renderPageJpeg', params, {
+    timeoutMs: 30000,
+  });
+}
+
 export async function getPdfPageTextInWorker(params: {
   docId: string;
   pageNumber: number;

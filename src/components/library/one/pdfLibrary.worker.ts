@@ -95,7 +95,6 @@ function buildPdfAssetUrls(origin: string) {
     useWorkerFetch: true,
     useWasm: true,
     disableWorkerRendering: true,
-    canvasMaxAreaInBytes: 16 * 1024 * 1024,
     CanvasFactory: WorkerOffscreenCanvasFactory as any,
     FilterFactory: WorkerFilterFactory as any,
     disableFontFace: true,
@@ -375,6 +374,52 @@ async function handleRenderPage(
   );
 }
 
+async function handleRenderPageJpeg(
+  id: string,
+  payload: { docId: string; pageNumber: number; maxEdge?: number; quality?: number }
+) {
+  if (typeof OffscreenCanvas === 'undefined') {
+    throw new Error('OffscreenCanvas unavailable in worker');
+  }
+  const entry = openDocs.get(payload.docId);
+  if (!entry) throw new Error('PDF document not open in worker');
+
+  const page = await entry.doc.getPage(payload.pageNumber);
+  const baseVp = page.getViewport({ scale: 1 });
+  const maxEdge = Math.max(600, Math.min(1600, payload.maxEdge || 1200));
+  const longest = Math.max(1, baseVp.width, baseVp.height);
+  let scale = Math.min(1.8, maxEdge / longest);
+  const estArea = baseVp.width * scale * (baseVp.height * scale);
+  if (estArea > 1_400_000) {
+    scale *= Math.sqrt(1_400_000 / estArea);
+  }
+  const vp = page.getViewport({ scale });
+  const w = Math.max(1, Math.round(vp.width));
+  const h = Math.max(1, Math.round(vp.height));
+
+  const offscreen = new OffscreenCanvas(w, h);
+  const ctx = offscreen.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable');
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, w, h);
+  await page.render({ canvasContext: ctx as any, canvas: offscreen as any, viewport: vp }).promise;
+
+  const blob = await offscreen.convertToBlob({
+    type: 'image/jpeg',
+    quality: payload.quality ?? 0.78,
+  });
+  const ab = await blob.arrayBuffer();
+  offscreen.width = 0;
+  offscreen.height = 0;
+  const dataUrl = `data:image/jpeg;base64,${encodeArrayBufferToBase64(ab)}`;
+
+  self.postMessage({
+    type: 'result',
+    id,
+    result: { dataUrl, w, h },
+  });
+}
+
 async function handleGetPageText(
   id: string,
   payload: { docId: string; pageNumber: number; scale: number }
@@ -570,6 +615,9 @@ self.onmessage = (event: MessageEvent) => {
         return;
       case 'renderPage':
         await handleRenderPage(id, payload);
+        return;
+      case 'renderPageJpeg':
+        await handleRenderPageJpeg(id, payload);
         return;
       case 'getPageText':
         await handleGetPageText(id, payload);

@@ -37,6 +37,7 @@ import {
   openPdfDocInWorker,
   probeAndOutlinePdfInWorker,
   renderPdfPageInWorker,
+  renderPdfPageJpegInWorker,
   searchPdfDocInWorker,
 } from './pdfWorkerClient.ts';
 import {
@@ -189,8 +190,44 @@ function buildAbsolutePdfAssetOpts() {
     iccUrl: `${origin}/pdfjs-assets/iccs/`,
     useWasm: true,
     disableWorkerRendering: true,
-    canvasMaxAreaInBytes: 16 * 1024 * 1024,
   };
+}
+
+function isValidPageImageDataUrl(url: unknown): url is string {
+  return typeof url === 'string' && url.startsWith('data:image/') && url.length >= 400;
+}
+
+async function canvasToSafeImageDataUrl(canvas: HTMLCanvasElement, quality = 0.78): Promise<string | undefined> {
+  if (!canvas || canvas.width < 16 || canvas.height < 16) return undefined;
+  try {
+    const jpg = canvas.toDataURL('image/jpeg', quality);
+    if (isValidPageImageDataUrl(jpg)) return jpg;
+  } catch {}
+  try {
+    const png = canvas.toDataURL('image/png');
+    if (isValidPageImageDataUrl(png)) return png;
+  } catch {}
+  if (typeof canvas.toBlob === 'function') {
+    try {
+      const blob = await new Promise<Blob | null>((resolve) => {
+        try {
+          canvas.toBlob((b) => resolve(b), 'image/jpeg', quality);
+        } catch {
+          resolve(null);
+        }
+      });
+      if (blob && blob.size >= 256) {
+        const dataUrl = await new Promise<string | undefined>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : undefined);
+          reader.onerror = () => resolve(undefined);
+          reader.readAsDataURL(blob);
+        });
+        if (isValidPageImageDataUrl(dataUrl)) return dataUrl;
+      }
+    } catch {}
+  }
+  return undefined;
 }
 
 function extractStructuredTextFromItems(items: any[], viewport: any, scale: number): {
@@ -1055,62 +1092,81 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   }, [pdfDoc, workerDocId]);
 
   /**
-   * Render ANY page to a safe, compact JPEG dataURL (works even when the Original PDF <canvas> is not mounted!).
-   * Strictly capped to <= 1280px longest edge so iOS Safari memory stays tiny and Vision OCR is super fast.
+   * Render ANY page to a validated, compact JPEG/PNG dataURL (works even when Original PDF <canvas> is unmounted!).
+   * Strictly caps longest edge & pixel area so iOS Safari never returns "data:," or overflows canvas RAM.
    */
   const renderPageToSafeJpeg = useCallback(async (pageNum: number): Promise<string | undefined> => {
-    // 1. Reuse already-rendered on-screen canvas if available
+    // 1. Reuse already-rendered on-screen canvas if available and valid
     const existingCanvas = pageCanvasMapRef.current.get(pageNum);
     if (existingCanvas && existingCanvas.width >= 32 && existingCanvas.height >= 32) {
       try {
-        const maxEdge = 1280;
+        const maxEdge = 1200;
         const longest = Math.max(existingCanvas.width, existingCanvas.height);
-        if (longest <= maxEdge) {
-          return existingCanvas.toDataURL('image/jpeg', 0.78);
-        }
-        const ratio = maxEdge / longest;
-        const tmp = document.createElement('canvas');
-        tmp.width = Math.max(1, Math.round(existingCanvas.width * ratio));
-        tmp.height = Math.max(1, Math.round(existingCanvas.height * ratio));
-        const tctx = tmp.getContext('2d', { alpha: false });
-        if (tctx) {
-          tctx.fillStyle = '#FFFFFF';
-          tctx.fillRect(0, 0, tmp.width, tmp.height);
-          tctx.drawImage(existingCanvas, 0, 0, tmp.width, tmp.height);
-          const url = tmp.toDataURL('image/jpeg', 0.78);
-          tmp.width = 0;
-          tmp.height = 0;
-          return url;
+        if (longest <= maxEdge && existingCanvas.width * existingCanvas.height <= 1_400_000) {
+          const direct = await canvasToSafeImageDataUrl(existingCanvas, 0.78);
+          if (isValidPageImageDataUrl(direct)) return direct;
+        } else {
+          const ratio = maxEdge / longest;
+          const tmp = document.createElement('canvas');
+          tmp.width = Math.max(1, Math.round(existingCanvas.width * ratio));
+          tmp.height = Math.max(1, Math.round(existingCanvas.height * ratio));
+          const tctx = tmp.getContext('2d', { alpha: false });
+          if (tctx) {
+            tctx.fillStyle = '#FFFFFF';
+            tctx.fillRect(0, 0, tmp.width, tmp.height);
+            tctx.drawImage(existingCanvas, 0, 0, tmp.width, tmp.height);
+            const url = await canvasToSafeImageDataUrl(tmp, 0.78);
+            tmp.width = 0;
+            tmp.height = 0;
+            if (isValidPageImageDataUrl(url)) return url;
+          }
         }
       } catch {}
     }
 
-    // 2. Render offscreen via Worker -> ImageBitmap -> tiny temporary canvas
-    const wId = activeWorkerDocIdRef.current;
+    // 2. Render offscreen directly inside Web Worker -> JPEG dataURL (zero main-thread canvas memory!)
+    const wId = activeWorkerDocIdRef.current || workerDocId;
     if (wId) {
+      for (const maxEdge of [1200, 820]) {
+        try {
+          const res = await renderPdfPageJpegInWorker({
+            docId: wId,
+            pageNumber: pageNum,
+            maxEdge,
+            quality: 0.78,
+          });
+          if (isValidPageImageDataUrl(res?.dataUrl)) {
+            return res.dataUrl;
+          }
+        } catch {}
+      }
+      // Fallback via Worker ImageBitmap -> temporary canvas
       try {
+        const longestBase = Math.max(1, basePageSize.w, basePageSize.h);
+        const safeScale = Math.min(1.6, 1100 / longestBase);
         const result = await renderPdfPageInWorker({
           docId: wId,
           pageNumber: pageNum,
-          scale: 1.45,
+          scale: safeScale,
           dpr: 1,
         });
         try {
-          const maxEdge = 1280;
+          const maxEdge = 1100;
           const longest = Math.max(result.bitmap.width, result.bitmap.height, 1);
           const ratio = longest > maxEdge ? maxEdge / longest : 1;
           const tmp = document.createElement('canvas');
           tmp.width = Math.max(1, Math.round(result.bitmap.width * ratio));
           tmp.height = Math.max(1, Math.round(result.bitmap.height * ratio));
           const ctx = tmp.getContext('2d', { alpha: false });
-          if (!ctx) return undefined;
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(0, 0, tmp.width, tmp.height);
-          ctx.drawImage(result.bitmap, 0, 0, tmp.width, tmp.height);
-          const dataUrl = tmp.toDataURL('image/jpeg', 0.78);
-          tmp.width = 0;
-          tmp.height = 0;
-          return dataUrl;
+          if (ctx) {
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, tmp.width, tmp.height);
+            ctx.drawImage(result.bitmap, 0, 0, tmp.width, tmp.height);
+            const dataUrl = await canvasToSafeImageDataUrl(tmp, 0.78);
+            tmp.width = 0;
+            tmp.height = 0;
+            if (isValidPageImageDataUrl(dataUrl)) return dataUrl;
+          }
         } finally {
           try {
             result.bitmap.close();
@@ -1119,34 +1175,42 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       } catch {}
     }
 
-    // 3. Render offscreen via Main-thread PDF.js (Apple iOS/iPadOS/Safari path)
-    const doc = activePdfDocRef.current;
+    // 3. Render offscreen via Main-thread PDF.js (Apple iOS/iPadOS/Safari path) with 2-stage safe cap
+    const doc = activePdfDocRef.current || pdfDoc;
     if (!doc) return undefined;
-    try {
-      const page = await doc.getPage(pageNum);
-      const baseVp = page.getViewport({ scale: 1 });
-      const longest = Math.max(1, baseVp.width, baseVp.height);
-      const maxEdge = 1280;
-      const scale = Math.min(1.8, Math.max(0.75, maxEdge / longest));
-      const vp = page.getViewport({ scale });
-      const w = Math.max(1, Math.round(vp.width));
-      const h = Math.max(1, Math.round(vp.height));
-      const tmp = document.createElement('canvas');
-      tmp.width = w;
-      tmp.height = h;
-      const ctx = tmp.getContext('2d', { alpha: false });
-      if (!ctx) return undefined;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, w, h);
-      await page.render({ canvasContext: ctx, canvas: tmp, viewport: vp }).promise;
-      const dataUrl = tmp.toDataURL('image/jpeg', 0.78);
-      tmp.width = 0;
-      tmp.height = 0;
-      return dataUrl;
-    } catch {
-      return undefined;
+    for (const [maxEdge, maxArea, quality] of [
+      [1200, 1_350_000, 0.78],
+      [820, 680_000, 0.72],
+    ] as const) {
+      try {
+        const page = await doc.getPage(pageNum);
+        const baseVp = page.getViewport({ scale: 1 });
+        const longest = Math.max(1, baseVp.width, baseVp.height);
+        // Never enforce a 0.75 floor: huge 300-DPI scans must scale down cleanly to fit maxEdge & maxArea!
+        let scale = Math.min(1.8, maxEdge / longest);
+        const estArea = baseVp.width * scale * (baseVp.height * scale);
+        if (estArea > maxArea) {
+          scale *= Math.sqrt(maxArea / estArea);
+        }
+        const vp = page.getViewport({ scale });
+        const w = Math.max(1, Math.round(vp.width));
+        const h = Math.max(1, Math.round(vp.height));
+        const tmp = document.createElement('canvas');
+        tmp.width = w;
+        tmp.height = h;
+        const ctx = tmp.getContext('2d', { alpha: false });
+        if (!ctx) continue;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, w, h);
+        await page.render({ canvasContext: ctx, canvas: tmp, viewport: vp }).promise;
+        const dataUrl = await canvasToSafeImageDataUrl(tmp, quality);
+        tmp.width = 0;
+        tmp.height = 0;
+        if (isValidPageImageDataUrl(dataUrl)) return dataUrl;
+      } catch {}
     }
-  }, []);
+    return undefined;
+  }, [basePageSize.h, basePageSize.w, pdfDoc, workerDocId]);
 
   /**
    * Extract embedded text from a PDF page (returns '' if scanned image page).
@@ -1312,16 +1376,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     const hydrateReaderPage = async () => {
       const targetPage = currentPage;
 
-      // 1. Check in-memory state / localStorage cache first (0ms!)
+      // 1. Check in-memory cache / localStorage cache first (0ms!)
       const existingText =
-        pageTextMap[targetPage] ||
         pageTextCacheRef.current.get(targetPage) ||
         readCachedPageText(book.id, targetPage);
       if (existingText && existingText.trim().length >= 12) {
         pageTextCacheRef.current.set(targetPage, existingText);
-        if (!pageTextMap[targetPage]) {
-          setPageTextMap((prev) => ({ ...prev, [targetPage]: existingText }));
-        }
+        setPageTextMap((prev) => (prev[targetPage] === existingText ? prev : { ...prev, [targetPage]: existingText }));
         setReaderLoadingPage(null);
         return;
       }
@@ -1338,20 +1399,31 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         return;
       }
 
-      // 3. Scanned PDF page -> render safe preview JPEG offscreen, then stream Vision OCR into native platform typography!
+      // 3. Scanned PDF page -> render validated preview JPEG offscreen, then stream Vision OCR into native platform typography!
       setIsScannedNotice(true);
       const jpeg = await renderPageToSafeJpeg(targetPage);
       if (cancelled) return;
-      if (jpeg) {
+      if (isValidPageImageDataUrl(jpeg)) {
         setPageImagePreviewMap((prev) => ({ ...prev, [targetPage]: jpeg }));
       } else {
+        // Still attempt server disk-cache lookup (server now checks disk cache before requiring image!)
+        const cacheProbe = await runStreamingOcrForPage(targetPage, '', { signal: controller.signal });
+        if (cancelled) return;
+        if (cacheProbe.text && cacheProbe.text.trim().length >= 4) {
+          const clean = cacheProbe.text.trim();
+          pageTextCacheRef.current.set(targetPage, clean);
+          writeCachedPageText(book.id, targetPage, clean);
+          setPageTextMap((prev) => ({ ...prev, [targetPage]: clean }));
+          setReaderLoadingPage(null);
+          return;
+        }
         setReaderLoadingPage(null);
         setReaderPageError(
           localeRef.current === 'en'
-            ? 'Unable to render this PDF page.'
+            ? 'Unable to capture this page image right now. Tap Retry or switch to Original PDF.'
             : localeRef.current === 'ar'
-              ? 'تعذر تحميل هذه الصفحة.'
-              : '无法读取当前页面图像，请点击重试或切换原版视图。'
+              ? 'تعذر التقاط صورة هذه الصفحة حالياً. أعد المحاولة أو اعرض الصفحة الأصلية.'
+              : '本页图像读取未完成，请点「重新转文字」或切换到顶部「原版」查看。'
         );
         return;
       }
@@ -1393,7 +1465,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 return;
               }
               const nextJpeg = await renderPageToSafeJpeg(nextPage);
-              if (!nextJpeg || cancelled) return;
+              if (!isValidPageImageDataUrl(nextJpeg) || cancelled) return;
               const nextOcr = await runStreamingOcrForPage(nextPage, nextJpeg);
               if (nextOcr.text && nextOcr.text.trim().length >= 4) {
                 const nextClean = nextOcr.text.trim();
@@ -1433,7 +1505,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     extractEmbeddedPageText,
     loading,
     numPages,
-    pageTextMap,
     pdfDoc,
     readerRetryTick,
     renderPageToSafeJpeg,

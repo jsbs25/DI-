@@ -2811,11 +2811,16 @@ export function registerNoorIslamicLibraryRoutes(
   // 6. AI Page Tutor ("读到这一页不会讲，让 AI 分析这一页怎么讲") — supports both PDF text & scanned image pages!
   app.post('/api/library/ai/explain-page', async (req: Request, res: Response) => {
     if (!requireLibrarySessionUser(req, res)) return;
-    const { title, bookTitle, pageNumber, pageText, passage, text, pageImageBase64, question, lang } = req.body || {};
+    const { title, bookTitle, pageNumber, pageText, passage, text, pageImageBase64, imageBase64, question, lang } = req.body || {};
     const resolvedTitle = String(title || bookTitle || '原版书籍').slice(0, 140);
     const rawText = typeof pageText === 'string' ? pageText : typeof passage === 'string' ? passage : typeof text === 'string' ? text : '';
     const cleanText = rawText.trim().slice(0, 6500);
-    const hasImage = typeof pageImageBase64 === 'string' && pageImageBase64.length > 200;
+    const resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.length >= 200
+      ? pageImageBase64
+      : typeof imageBase64 === 'string' && imageBase64.length >= 200
+        ? imageBase64
+        : '';
+    const hasImage = resolvedImage.length >= 200;
 
     if (!cleanText && !hasImage) {
       return res.status(400).json({ success: false, error: '当前页未提取到可分析的文本或页面图像。' });
@@ -2841,7 +2846,7 @@ export function registerNoorIslamicLibraryRoutes(
         systemInstruction,
         prompt,
         1500,
-        cleanText.length < 40 && hasImage ? pageImageBase64 : undefined,
+        cleanText.length < 40 && hasImage ? resolvedImage : undefined,
         'fast'
       );
       return res.json({ success: true, explanation, answer: explanation });
@@ -2997,18 +3002,23 @@ export function registerNoorIslamicLibraryRoutes(
 
   app.post('/api/library/ai/ocr-page', async (req: Request, res: Response) => {
     if (!requireLibrarySessionUser(req, res)) return;
-    const { pageImageBase64, pageNumber, bookTitle, language, fileHash } = req.body || {};
-    if (typeof pageImageBase64 !== 'string' || pageImageBase64.length < 200) {
-      return res.status(400).json({ success: false, error: '缺少待识别的页面图像。' });
-    }
-    // Persistent per-page cache first (fileHash + pageNumber), then memory cache.
+    const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash } = req.body || {};
+    // Persistent per-page cache first (fileHash + pageNumber) — returns instantly even without re-uploading image!
     const diskCached = getOcrDiskCache(fileHash, pageNumber);
     if (diskCached) {
       return res.json({ success: true, text: diskCached, cached: true });
     }
+    const resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.trim().length >= 200
+      ? pageImageBase64.trim()
+      : typeof imageBase64 === 'string' && imageBase64.trim().length >= 200
+        ? imageBase64.trim()
+        : '';
+    if (!resolvedImage) {
+      return res.status(400).json({ success: false, error: '缺少待识别的页面图像。' });
+    }
     const cacheKey = crypto
       .createHash('sha1')
-      .update(`${String(language || 'auto')}:${pageImageBase64}`)
+      .update(`${String(language || 'auto')}:${resolvedImage}`)
       .digest('hex');
     const cachedText = getOcrCache(cacheKey);
     if (cachedText) {
@@ -3027,7 +3037,7 @@ export function registerNoorIslamicLibraryRoutes(
         const result = await runUnifiedAiTurn({
           prompt,
           systemInstruction: OCR_SYSTEM_PROMPT,
-          imageBase64: pageImageBase64,
+          imageBase64: resolvedImage,
           maxTokens: 1500,
           temperature: 0,
           speed: 'fast',
@@ -3058,14 +3068,17 @@ export function registerNoorIslamicLibraryRoutes(
   // 8b. Streaming Ultra-Fast Vision OCR (SSE) — renders first paragraph in < 1s while streaming the rest
   app.post('/api/library/ai/ocr-page-stream', async (req: Request, res: Response) => {
     if (!requireLibrarySessionUser(req, res)) return;
-    const { pageImageBase64, pageNumber, bookTitle, language, fileHash } = req.body || {};
-    if (typeof pageImageBase64 !== 'string' || pageImageBase64.length < 200) {
+    const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash } = req.body || {};
+    const diskCachedStream = getOcrDiskCache(fileHash, pageNumber);
+    const resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.trim().length >= 200
+      ? pageImageBase64.trim()
+      : typeof imageBase64 === 'string' && imageBase64.trim().length >= 200
+        ? imageBase64.trim()
+        : '';
+
+    if (!diskCachedStream && !resolvedImage) {
       return res.status(400).json({ success: false, error: '缺少待识别的页面图像。' });
     }
-    const cacheKey = crypto
-      .createHash('sha1')
-      .update(`${String(language || 'auto')}:${pageImageBase64}`)
-      .digest('hex');
 
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -3079,12 +3092,16 @@ export function registerNoorIslamicLibraryRoutes(
       }
     };
 
-    const diskCachedStream = getOcrDiskCache(fileHash, pageNumber);
     if (diskCachedStream) {
       sendEvent({ done: true, cached: true, text: diskCachedStream });
       res.end();
       return;
     }
+
+    const cacheKey = crypto
+      .createHash('sha1')
+      .update(`${String(language || 'auto')}:${resolvedImage}`)
+      .digest('hex');
     const cachedText = getOcrCache(cacheKey);
     if (cachedText) {
       sendEvent({ done: true, cached: true, text: cachedText });
@@ -3103,7 +3120,7 @@ export function registerNoorIslamicLibraryRoutes(
       const result = await runUnifiedAiTurn({
         prompt,
         systemInstruction: OCR_SYSTEM_PROMPT,
-        imageBase64: pageImageBase64,
+        imageBase64: resolvedImage,
         maxTokens: 1500,
         temperature: 0,
         speed: 'fast',
