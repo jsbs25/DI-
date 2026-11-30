@@ -483,7 +483,7 @@ export const BrandMark: React.FC<BrandMarkProps> = ({
   const isSymbol = lockup === 'symbol';
   return (
     <img
-      src={isSymbol ? '/earth-one-symbol.png?v=one2' : '/earth-one-icon.png?v=one2'}
+      src={isSymbol ? '/earth-one-symbol.png?v=one3' : '/earth-one-icon.png?v=one3'}
       alt="ONE 独一 · 燃灯同学"
       width={size}
       height={size}
