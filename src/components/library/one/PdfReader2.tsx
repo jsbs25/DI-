@@ -1,0 +1,817 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  ZoomIn,
+  ZoomOut,
+  Search,
+  Bookmark,
+  Sparkles,
+  ListTree,
+  Rows3,
+  Square,
+  X,
+  Loader2,
+  ArrowLeft,
+  Sun,
+  Moon,
+  BookOpen,
+  FileText,
+} from 'lucide-react';
+import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import type { Book } from '../../../types/index.ts';
+import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
+import { loadLocalBookBinary } from './libraryStorage.ts';
+
+if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
+  GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
+}
+
+type PdfThemeMode = 'day' | 'paper' | 'night';
+
+interface PdfTextSpan {
+  str: string;
+  leftPct: number;
+  topPct: number;
+  fontSizePx: number;
+}
+
+interface PdfSearchHit {
+  pageNumber: number;
+  snippet: string;
+}
+
+interface PdfOutlineNode {
+  title: string;
+  pageNumber: number;
+}
+
+export interface PdfReader2Props {
+  book: Book;
+  pdfUrl?: string;
+  locale: LibraryLocale;
+  initialPage?: number;
+  hasTextFallback?: boolean;
+  onSwitchToTextView?: () => void;
+  onClose: () => void;
+  onProgressChange?: (pageNumber: number, totalPages: number) => void;
+  onOpenAiWithSelection: (selectedText: string, pageNumber: number) => void;
+  onTogglePageBookmark?: (pageNumber: number, excerpt: string) => void;
+  bookmarkedPages?: number[];
+}
+
+interface PdfPageCanvasProps {
+  pdfDoc: PDFDocumentProxy;
+  pageNumber: number;
+  scale: number;
+  theme: PdfThemeMode;
+  shouldRender: boolean;
+  onTextSelected: (text: string, pageNumber: number) => void;
+}
+
+const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
+  ({ pdfDoc, pageNumber, scale, theme, shouldRender, onTextSelected }) => {
+    const canvasRef = useRef<HTMLCanvasElement>(null);
+    const [dimensions, setDimensions] = useState<{ w: number; h: number }>({ w: 612 * scale, h: 792 * scale });
+    const [textSpans, setTextSpans] = useState<PdfTextSpan[]>([]);
+    const [rendered, setRendered] = useState(false);
+
+    useEffect(() => {
+      if (!shouldRender) {
+        setRendered(false);
+        setTextSpans([]);
+        return;
+      }
+
+      let cancelled = false;
+      let renderTask: any = null;
+      let pageRef: any = null;
+
+      (async () => {
+        try {
+          const page = await pdfDoc.getPage(pageNumber);
+          pageRef = page;
+          if (cancelled) {
+            page.cleanup();
+            return;
+          }
+          const viewport = page.getViewport({ scale });
+          setDimensions({ w: viewport.width, h: viewport.height });
+
+          const canvas = canvasRef.current;
+          if (!canvas) return;
+          // Cap DPR <= 2 to protect mobile memory & GPU bandwidth (Mozilla PDF.js research)
+          const dpr = Math.min(2, window.devicePixelRatio || 1);
+          canvas.width = Math.floor(viewport.width * dpr);
+          canvas.height = Math.floor(viewport.height * dpr);
+          canvas.style.width = `${viewport.width}px`;
+          canvas.style.height = `${viewport.height}px`;
+
+          const ctx = canvas.getContext('2d', { alpha: false });
+          if (!ctx) return;
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+          renderTask = page.render({ canvasContext: ctx, canvas, viewport });
+          await renderTask.promise;
+          if (cancelled) return;
+          setRendered(true);
+
+          // Lazy selectable text overlay so users can highlight/copy/ask AI on genuine text PDFs
+          try {
+            const tc = await page.getTextContent();
+            if (cancelled) return;
+            const spans: PdfTextSpan[] = [];
+            for (const raw of tc.items as any[]) {
+              const str = typeof raw?.str === 'string' ? raw.str : '';
+              if (!str.trim() || !Array.isArray(raw.transform)) continue;
+              const tx = raw.transform;
+              const [vx, vy] = viewport.convertToViewportPoint(tx[4], tx[5]);
+              const fontSizePx = Math.max(8, Math.hypot(tx[2], tx[3]) * scale);
+              spans.push({
+                str,
+                leftPct: (vx / viewport.width) * 100,
+                topPct: ((vy - fontSizePx * 0.85) / viewport.height) * 100,
+                fontSizePx,
+              });
+            }
+            setTextSpans(spans);
+          } catch {
+            setTextSpans([]);
+          }
+        } catch {
+          // Render cancelled on rapid page turn or zoom
+        }
+      })();
+
+      return () => {
+        cancelled = true;
+        try {
+          renderTask?.cancel?.();
+        } catch {}
+        try {
+          pageRef?.cleanup?.();
+        } catch {}
+      };
+    }, [pdfDoc, pageNumber, scale, shouldRender]);
+
+    const handleMouseUp = () => {
+      const sel = window.getSelection?.()?.toString()?.trim();
+      if (sel && sel.length >= 2) {
+        onTextSelected(sel, pageNumber);
+      }
+    };
+
+    return (
+      <div
+        onMouseUp={handleMouseUp}
+        onTouchEnd={handleMouseUp}
+        className="relative mx-auto my-3 select-text overflow-hidden rounded-[4px] bg-white shadow-[0_2px_14px_rgba(0,0,0,0.09)]"
+        style={{
+          width: `${Math.round(dimensions.w)}px`,
+          height: `${Math.round(dimensions.h)}px`,
+          filter:
+            theme === 'night'
+              ? 'invert(0.88) hue-rotate(180deg) contrast(0.94)'
+              : theme === 'paper'
+                ? 'sepia(0.14) contrast(0.98)'
+                : undefined,
+        }}
+      >
+        <canvas ref={canvasRef} className="block" />
+        {rendered && textSpans.length > 0 && (
+          <div className="absolute inset-0 overflow-hidden" aria-label={`Page ${pageNumber} text layer`}>
+            {textSpans.map((sp, idx) => (
+              <span
+                key={idx}
+                className="absolute whitespace-pre text-transparent selection:bg-[#D9A76A]/40 cursor-text"
+                style={{
+                  left: `${sp.leftPct}%`,
+                  top: `${sp.topPct}%`,
+                  fontSize: `${sp.fontSizePx}px`,
+                  lineHeight: 1.05,
+                }}
+              >
+                {sp.str}
+              </span>
+            ))}
+          </div>
+        )}
+        {!rendered && shouldRender && (
+          <div className="absolute inset-0 flex items-center justify-center bg-[#F6F3EC] text-[#8B857C]">
+            <Loader2 className="w-5 h-5 animate-spin" />
+          </div>
+        )}
+      </div>
+    );
+  }
+);
+
+export const PdfReader2: React.FC<PdfReader2Props> = ({
+  book,
+  pdfUrl,
+  locale,
+  initialPage = 1,
+  hasTextFallback = false,
+  onSwitchToTextView,
+  onClose,
+  onProgressChange,
+  onOpenAiWithSelection,
+  onTogglePageBookmark,
+  bookmarkedPages = [],
+}) => {
+  const rtl = isBookRtl(book);
+  const uiRtl = locale === 'ar';
+
+  const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [numPages, setNumPages] = useState(0);
+  const [currentPage, setCurrentPage] = useState(Math.max(1, initialPage));
+  const [pageInput, setPageInput] = useState(String(Math.max(1, initialPage)));
+  const [viewMode, setViewMode] = useState<'single' | 'scroll'>('single');
+  const [zoom, setZoom] = useState(1.1);
+  const [theme, setTheme] = useState<PdfThemeMode>('paper');
+  const [isScannedNotice, setIsScannedNotice] = useState(false);
+
+  const [outline, setOutline] = useState<PdfOutlineNode[]>([]);
+  const [showToc, setShowToc] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchHits, setSearchHits] = useState<PdfSearchHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [selectedSnippet, setSelectedSnippet] = useState<{ text: string; page: number } | null>(null);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const pageTextCacheRef = useRef<Map<number, string>>(new Map());
+  const touchStartXRef = useRef<number | null>(null);
+
+  // Auto-fit initial zoom to viewport width
+  useEffect(() => {
+    const computeFitScale = () => {
+      const width = containerRef.current?.clientWidth || window.innerWidth;
+      const target = width < 640 ? (width - 24) / 612 : Math.min(1.35, Math.max(0.85, (width - 96) / 640));
+      setZoom(Number(target.toFixed(2)));
+    };
+    computeFitScale();
+  }, []);
+
+  // Load PDF document (supports both server URL and local IndexedDB offline binary)
+  useEffect(() => {
+    let cancelled = false;
+    let activeDoc: PDFDocumentProxy | null = null;
+    setLoading(true);
+    setError(null);
+    pageTextCacheRef.current.clear();
+
+    (async () => {
+      try {
+        let task: ReturnType<typeof getDocument>;
+        const localBin = await loadLocalBookBinary(book.id);
+        if (localBin?.data && (!pdfUrl || !navigator.onLine)) {
+          task = getDocument({ data: new Uint8Array(localBin.data.slice(0)) });
+        } else if (pdfUrl) {
+          task = getDocument({ url: pdfUrl, withCredentials: true });
+        } else if (localBin?.data) {
+          task = getDocument({ data: new Uint8Array(localBin.data.slice(0)) });
+        } else {
+          throw new Error(locale === 'en' ? 'PDF file source is unavailable.' : locale === 'ar' ? 'مصدر ملف PDF غير متاح.' : 'PDF 文件源不可用。');
+        }
+
+        const doc = await task.promise;
+        activeDoc = doc;
+        if (cancelled) {
+          await (doc as any).destroy?.();
+          return;
+        }
+        setPdfDoc(doc);
+        setNumPages(doc.numPages);
+        const start = Math.min(Math.max(1, initialPage), doc.numPages);
+        setCurrentPage(start);
+        setPageInput(String(start));
+
+        // Honest scanned-PDF detection on first 3 pages
+        let textChars = 0;
+        const probeCount = Math.min(3, doc.numPages);
+        for (let p = 1; p <= probeCount; p += 1) {
+          try {
+            const pg = await doc.getPage(p);
+            const tc = await pg.getTextContent();
+            const txt = tc.items.map((it: any) => (typeof it?.str === 'string' ? it.str : '')).join(' ').trim();
+            pageTextCacheRef.current.set(p, txt);
+            textChars += txt.length;
+            pg.cleanup();
+          } catch {}
+        }
+        if (!cancelled) setIsScannedNotice(textChars < 40);
+
+        // Extract PDF outline TOC
+        try {
+          const rawOutline = await doc.getOutline();
+          if (Array.isArray(rawOutline) && rawOutline.length > 0 && !cancelled) {
+            const flat: PdfOutlineNode[] = [];
+            for (const item of rawOutline.slice(0, 60)) {
+              try {
+                let dest = item.dest;
+                if (typeof dest === 'string') dest = await doc.getDestination(dest);
+                if (Array.isArray(dest) && dest[0]) {
+                  const idx = await doc.getPageIndex(dest[0]);
+                  flat.push({ title: String(item.title || `Page ${idx + 1}`), pageNumber: idx + 1 });
+                }
+              } catch {}
+            }
+            if (!cancelled) setOutline(flat);
+          }
+        } catch {}
+      } catch (err: any) {
+        if (!cancelled) {
+          setError(err?.message || (locale === 'en' ? 'Unable to open PDF.' : locale === 'ar' ? 'تعذر فتح ملف PDF.' : '无法打开 PDF 文档。'));
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      try {
+        void (activeDoc as any)?.destroy?.();
+      } catch {}
+    };
+  }, [book.id, initialPage, locale, pdfUrl]);
+
+  // Persist progress whenever currentPage changes
+  useEffect(() => {
+    if (numPages > 0) {
+      setPageInput(String(currentPage));
+      onProgressChange?.(currentPage, numPages);
+    }
+  }, [currentPage, numPages, onProgressChange]);
+
+  const goToPage = useCallback(
+    (p: number) => {
+      if (numPages <= 0) return;
+      const clamped = Math.min(numPages, Math.max(1, Math.floor(p)));
+      setCurrentPage(clamped);
+      if (viewMode === 'scroll') {
+        const el = document.getElementById(`pdf-page-anchor-${clamped}`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    },
+    [numPages, viewMode]
+  );
+
+  // Keyboard navigation (RTL-aware)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Escape') {
+        if (showSearch) setShowSearch(false);
+        else if (showToc) setShowToc(false);
+        else if (selectedSnippet) setSelectedSnippet(null);
+      } else if (e.key === 'ArrowRight') {
+        goToPage(rtl ? currentPage - 1 : currentPage + 1);
+      } else if (e.key === 'ArrowLeft') {
+        goToPage(rtl ? currentPage + 1 : currentPage - 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentPage, goToPage, rtl, selectedSnippet, showSearch, showToc]);
+
+  // In-PDF full-text search across pages
+  const runPdfSearch = useCallback(async () => {
+    if (!pdfDoc || !searchQuery.trim()) {
+      setSearchHits([]);
+      return;
+    }
+    const q = searchQuery.trim().toLowerCase();
+    setSearching(true);
+    const hits: PdfSearchHit[] = [];
+    const maxScan = Math.min(numPages, 180);
+    for (let p = 1; p <= maxScan && hits.length < 40; p += 1) {
+      let txt = pageTextCacheRef.current.get(p);
+      if (txt === undefined) {
+        try {
+          const pg = await pdfDoc.getPage(p);
+          const tc = await pg.getTextContent();
+          txt = tc.items.map((it: any) => (typeof it?.str === 'string' ? it.str : '')).join(' ').replace(/\s+/g, ' ');
+          pageTextCacheRef.current.set(p, txt);
+          pg.cleanup();
+        } catch {
+          txt = '';
+        }
+      }
+      const idx = txt.toLowerCase().indexOf(q);
+      if (idx >= 0) {
+        const start = Math.max(0, idx - 32);
+        const end = Math.min(txt.length, idx + q.length + 52);
+        hits.push({
+          pageNumber: p,
+          snippet: `${start > 0 ? '…' : ''}${txt.slice(start, end)}${end < txt.length ? '…' : ''}`,
+        });
+      }
+    }
+    setSearchHits(hits);
+    setSearching(false);
+  }, [numPages, pdfDoc, searchQuery]);
+
+  const themeBg =
+    theme === 'night'
+      ? 'bg-[#141413] text-[#E4DFD6]'
+      : theme === 'paper'
+        ? 'bg-[#EFEBE2] text-[#1E1D1B]'
+        : 'bg-[#F5F5F4] text-[#1E1D1B]';
+
+  const chromeBg =
+    theme === 'night'
+      ? 'bg-[#1B1A18]/95 border-[#2B2925] text-[#E4DFD6]'
+      : 'bg-[#FAF8F4]/95 border-[#E5DFD5] text-[#1E1D1B]';
+
+  const visibleScrollPages = useMemo(() => {
+    if (viewMode === 'single') return [currentPage];
+    return Array.from({ length: numPages }, (_, i) => i + 1);
+  }, [currentPage, numPages, viewMode]);
+
+  const isBookmarked = bookmarkedPages.includes(currentPage);
+
+  return (
+    <div dir={uiRtl ? 'rtl' : 'ltr'} className={`fixed inset-0 z-40 flex flex-col ${themeBg}`}>
+      {/* Quiet Top Bar */}
+      <header className={`h-14 px-3 sm:px-5 border-b flex items-center justify-between gap-2 shrink-0 backdrop-blur-md ${chromeBg}`}>
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+            aria-label="Back"
+          >
+            <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-[14px] font-medium truncate">{book.title}</h1>
+            <p className="text-[11px] opacity-60 truncate">
+              PDF {numPages > 0 ? `· ${currentPage} / ${numPages}` : ''}
+              {isScannedNotice
+                ? locale === 'en'
+                  ? ' · Original Page Scan'
+                  : locale === 'ar'
+                    ? ' · نسخة مصوّرة أصلية'
+                    : ' · 原版扫描页'
+                : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 sm:gap-1.5">
+          {hasTextFallback && onSwitchToTextView && (
+            <button
+              type="button"
+              onClick={onSwitchToTextView}
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              {locale === 'en' ? 'Text View' : locale === 'ar' ? 'عرض نصي' : '切换文字版'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setViewMode((m) => (m === 'single' ? 'scroll' : 'single'))}
+            title={viewMode === 'single' ? 'Continuous scroll' : 'Single page'}
+            className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            {viewMode === 'single' ? <Rows3 className="w-4 h-4" /> : <Square className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))}
+            aria-label="Zoom out"
+            className="hidden sm:flex w-9 h-9 rounded-lg items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <ZoomOut className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.15).toFixed(2))))}
+            aria-label="Zoom in"
+            className="hidden sm:flex w-9 h-9 rounded-lg items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <ZoomIn className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowSearch((v) => !v);
+              setShowToc(false);
+            }}
+            aria-label="Search PDF"
+            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+              showSearch ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          {outline.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setShowToc((v) => !v);
+                setShowSearch(false);
+              }}
+              aria-label="Contents"
+              className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                showToc ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <ListTree className="w-4 h-4" />
+            </button>
+          )}
+          {onTogglePageBookmark && (
+            <button
+              type="button"
+              onClick={() =>
+                onTogglePageBookmark(
+                  currentPage,
+                  (pageTextCacheRef.current.get(currentPage) || `Page ${currentPage}`).slice(0, 120)
+                )
+              }
+              aria-label="Bookmark page"
+              className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                isBookmarked ? 'text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setTheme((m) => (m === 'paper' ? 'night' : m === 'night' ? 'day' : 'paper'))}
+            aria-label="Theme"
+            className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            {theme === 'night' ? <Moon className="w-4 h-4" /> : theme === 'day' ? <Sun className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const pageTxt = selectedSnippet?.text || (pageTextCacheRef.current.get(currentPage) || '').slice(0, 1500);
+              onOpenAiWithSelection(pageTxt || book.title, currentPage);
+            }}
+            aria-label="ONE AI Reading Assistant"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#8A5A32] dark:text-[#D5A776] hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <Sparkles className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <div className="relative flex-1 flex overflow-hidden">
+        {/* Optional TOC / Search Drawer */}
+        {(showToc || showSearch) && (
+          <aside className={`w-72 max-w-[85vw] border-e shrink-0 flex flex-col z-20 ${chromeBg}`}>
+            <div className="px-4 py-3 border-b border-current/10 flex items-center justify-between">
+              <span className="text-[13px] font-medium">
+                {showSearch
+                  ? locale === 'en'
+                    ? 'Search in PDF'
+                    : locale === 'ar'
+                      ? 'البحث في المستند'
+                      : 'PDF 全文搜索'
+                  : locale === 'en'
+                    ? 'Contents'
+                    : locale === 'ar'
+                      ? 'الفهرس'
+                      : '目录'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSearch(false);
+                  setShowToc(false);
+                }}
+                className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-black/5"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {showSearch ? (
+              <div className="flex-1 flex flex-col overflow-hidden p-3 gap-3">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void runPdfSearch();
+                  }}
+                  className="flex gap-1.5"
+                >
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={locale === 'en' ? 'Find in document…' : locale === 'ar' ? 'ابحث في الصفحات…' : '搜索正文关键词…'}
+                    className="flex-1 px-3 py-1.5 rounded-lg text-[13px] bg-black/5 dark:bg-white/10 outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[#1E1D1B] text-white dark:bg-[#EAE6DF] dark:text-[#181715]"
+                  >
+                    {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                  </button>
+                </form>
+                <div className="flex-1 overflow-y-auto space-y-1.5">
+                  {searchHits.map((hit, idx) => (
+                    <button
+                      key={`${hit.pageNumber}_${idx}`}
+                      type="button"
+                      onClick={() => goToPage(hit.pageNumber)}
+                      className="w-full text-start p-2.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[12.5px]"
+                    >
+                      <div className="text-[11px] font-medium text-[#9B5B2E] mb-0.5">
+                        {locale === 'en' ? `Page ${hit.pageNumber}` : locale === 'ar' ? `صفحة ${hit.pageNumber}` : `第 ${hit.pageNumber} 页`}
+                      </div>
+                      <p className="line-clamp-3 opacity-80">{hit.snippet}</p>
+                    </button>
+                  ))}
+                  {!searching && searchQuery.trim() && searchHits.length === 0 && (
+                    <p className="text-[12px] opacity-60 px-2 py-4 text-center">
+                      {isScannedNotice
+                        ? locale === 'en'
+                          ? 'This scanned PDF does not contain an embedded text layer.'
+                          : locale === 'ar'
+                            ? 'هذا الملف مصوّر ولا يحتوي على طبقة نصية قابلة للبحث.'
+                            : '该扫描版 PDF 不含内嵌文本层，无法检索文字。'
+                        : locale === 'en'
+                          ? 'No matches found.'
+                          : locale === 'ar'
+                            ? 'لم يتم العثور على نتائج.'
+                            : '未找到匹配内容。'}
+                    </p>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+                {outline.map((node, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      goToPage(node.pageNumber);
+                      setShowToc(false);
+                    }}
+                    className="w-full text-start px-3 py-2 rounded-lg text-[13px] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-between gap-2"
+                  >
+                    <span className="truncate">{node.title}</span>
+                    <span className="text-[11px] opacity-50 shrink-0">{node.pageNumber}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </aside>
+        )}
+
+        {/* PDF Canvas Viewport */}
+        <div
+          ref={containerRef}
+          onTouchStart={(e) => {
+            if (viewMode === 'single' && e.touches.length === 1) {
+              touchStartXRef.current = e.touches[0].clientX;
+            }
+          }}
+          onTouchEnd={(e) => {
+            if (viewMode === 'single' && touchStartXRef.current !== null && e.changedTouches.length === 1) {
+              const dx = e.changedTouches[0].clientX - touchStartXRef.current;
+              touchStartXRef.current = null;
+              if (Math.abs(dx) > 56) {
+                const nextDelta = dx < 0 ? 1 : -1;
+                goToPage(currentPage + (rtl ? -nextDelta : nextDelta));
+              }
+            }
+          }}
+          className="flex-1 overflow-auto px-3 py-4"
+        >
+          {loading ? (
+            <div className="h-full flex flex-col items-center justify-center gap-3 opacity-70">
+              <Loader2 className="w-6 h-6 animate-spin" />
+              <span className="text-[13px]">
+                {locale === 'en' ? 'Opening PDF…' : locale === 'ar' ? 'جارٍ فتح ملف PDF…' : '正在打开 PDF 文档…'}
+              </span>
+            </div>
+          ) : error ? (
+            <div className="h-full flex flex-col items-center justify-center gap-3 text-center px-6">
+              <p className="text-[14px] text-[#A8382B] dark:text-[#E07A6E]">{error}</p>
+              {hasTextFallback && onSwitchToTextView && (
+                <button
+                  type="button"
+                  onClick={onSwitchToTextView}
+                  className="px-4 py-2 rounded-lg text-[13px] bg-[#1E1D1B] text-white"
+                >
+                  {locale === 'en' ? 'Open Text View' : locale === 'ar' ? 'فتح العرض النصي' : '改用文字版阅读'}
+                </button>
+              )}
+            </div>
+          ) : pdfDoc ? (
+            <div className="flex flex-col items-center">
+              {visibleScrollPages.map((pg) => {
+                // Sliding-window rendering: mount canvases only within +-2 pages of currentPage
+                const inWindow = viewMode === 'single' || Math.abs(pg - currentPage) <= 2;
+                return (
+                  <div
+                    key={pg}
+                    id={`pdf-page-anchor-${pg}`}
+                    onMouseEnter={() => {
+                      if (viewMode === 'scroll' && pg !== currentPage) setCurrentPage(pg);
+                    }}
+                  >
+                    <PdfPageCanvas
+                      pdfDoc={pdfDoc}
+                      pageNumber={pg}
+                      scale={zoom}
+                      theme={theme}
+                      shouldRender={inWindow}
+                      onTextSelected={(txt, p) => setSelectedSnippet({ text: txt, page: p })}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Quiet contextual selection pill */}
+        {selectedSnippet && (
+          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#1E1D1B] text-[#FAF8F4] shadow-xl">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAiWithSelection(selectedSnippet.text, selectedSnippet.page);
+                setSelectedSnippet(null);
+              }}
+              className="inline-flex items-center gap-1.5 text-[12.5px] font-medium"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#E3B783]" />
+              {locale === 'en' ? 'Ask ONE AI' : locale === 'ar' ? 'اسأل مساعد ONE' : 'ONE AI 解读选段'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedSnippet(null)}
+              className="opacity-60 hover:opacity-100"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Quiet Bottom Page Scrubber */}
+      {numPages > 0 && (
+        <footer className={`h-13 px-4 border-t flex items-center justify-between gap-3 shrink-0 ${chromeBg}`}>
+          <button
+            type="button"
+            onClick={() => goToPage(rtl ? currentPage + 1 : currentPage - 1)}
+            disabled={rtl ? currentPage >= numPages : currentPage <= 1}
+            className="w-9 h-9 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <div className="flex-1 flex items-center gap-3 max-w-lg mx-auto">
+            <input
+              type="range"
+              min={1}
+              max={numPages}
+              value={currentPage}
+              onChange={(e) => goToPage(Number(e.target.value))}
+              className="flex-1 accent-[#9B5B2E] cursor-pointer"
+            />
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const parsed = parseInt(pageInput, 10);
+                if (Number.isFinite(parsed)) goToPage(parsed);
+              }}
+              className="flex items-center gap-1 text-[12px] shrink-0"
+            >
+              <input
+                type="text"
+                inputMode="numeric"
+                value={pageInput}
+                onChange={(e) => setPageInput(e.target.value)}
+                className="w-11 px-1.5 py-0.5 rounded border border-current/15 bg-transparent text-center text-[12px] outline-none"
+              />
+              <span className="opacity-60">/ {numPages}</span>
+            </form>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => goToPage(rtl ? currentPage - 1 : currentPage + 1)}
+            disabled={rtl ? currentPage <= 1 : currentPage >= numPages}
+            className="w-9 h-9 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </footer>
+      )}
+    </div>
+  );
+};
