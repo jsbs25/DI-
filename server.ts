@@ -144,7 +144,7 @@ import {
   type ImageAspectRatio,
   type ImageGenMode,
 } from './server/aiImageGenerator.ts';
-import { getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type LibrarySource } from './server/integrations/libraries/index.ts';
+import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
 import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
@@ -9689,14 +9689,17 @@ app.get('/api/library/connectors', (_req, res) => {
 });
 
 // Search enabled sources in parallel; metadata-only records remain externally linked.
+// External-source search fans out to third-party APIs, so it requires a signed-in session.
 app.get('/api/library/search', async (req, res) => {
+  const sessionUser = requireSessionUser(req, res);
+  if (!sessionUser) return;
   const q = req.query.q;
   if (typeof q !== 'string' || !q.trim()) {
     return res.status(400).json({ success: false, error: 'Search query required' });
   }
   if (q.trim().length > 200) return res.status(400).json({ success: false, error: 'Search query must be 200 characters or fewer' });
   try {
-    const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela'];
+    const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc'];
     let selectedSources: LibrarySource[] | undefined;
     const sourceParam = req.query.sources ?? req.query.source;
     if (typeof sourceParam === 'string' && sourceParam.trim()) {
@@ -9709,7 +9712,7 @@ app.get('/api/library/search', async (req, res) => {
     const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 8;
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(10, Math.floor(rawLimit))) : 8;
     const result = await searchLibrary(q.trim(), { sources: selectedSources, limit });
-    res.json({ success: true, query: q.trim(), results: result.results, sources: result.sources });
+    res.json({ success: true, query: q.trim(), results: result.results, sources: result.sources, facets: buildLibraryFacets(result.results) });
   } catch (err: any) {
     console.error('Library connector search failed:', err);
     res.status(502).json({ success: false, error: 'Library search failed; retry later.' });
@@ -9722,7 +9725,7 @@ app.post('/api/library/ingest', async (req, res) => {
   const sessionUser = requireSessionUser(req, res);
   if (!sessionUser) return;
   const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = req.body;
-  const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela'];
+  const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc'];
   if (typeof rawSource !== 'string' || !knownSources.includes(rawSource as LibrarySource)) {
     return res.status(400).json({ success: false, error: 'A supported source is required' });
   }
@@ -9730,6 +9733,7 @@ app.post('/api/library/ingest', async (req, res) => {
   if (!isLibraryConnectorEnabled(source)) return res.status(503).json({ success: false, error: 'This library source is disabled' });
   if (source === 'shamela') return res.status(403).json({ success: false, error: 'Shamela search is read-only and links to official book pages; full-text import or copying is not enabled.' });
   if (source === 'openlibrary') return res.status(403).json({ success: false, error: 'Open Library provides discovery metadata; open the official record for reading or borrowing options.' });
+  if (source === 'loc') return res.status(403).json({ success: false, error: 'Library of Congress provides discovery metadata; item rights vary, so read digitized items on loc.gov.' });
   if (source === 'googlebooks') return res.status(403).json({ success: false, error: 'Google Books discovery and previews remain on the official service; local full-text import is not supported.' });
   if (source === 'europeana') return res.status(403).json({ success: false, error: 'Europeana search provides cultural-heritage metadata and an official source link; item media and full-text import are not enabled.' });
   if (source === 'openalex' || source === 'crossref' || source === 'arxiv' || source === 'europepmc' || source === 'pmc' || source === 'pubmed') {

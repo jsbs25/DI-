@@ -7,6 +7,7 @@ import {
   Compass,
   ExternalLink,
   FolderPlus,
+  Globe,
   Heart,
   LayoutGrid,
   Library,
@@ -30,6 +31,7 @@ import {
   saveBookProgress,
 } from '../../utils/readerPreferences.ts';
 import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
+import { ExternalBookSearch } from './ExternalBookSearch.tsx';
 import { BookCover, LibraryBookCard } from './one/BookCover.tsx';
 import { BookImportModal } from './one/BookImportModal.tsx';
 import { BookInspector } from './one/BookInspector.tsx';
@@ -827,6 +829,21 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           <Clock className="w-4 h-4 opacity-75 shrink-0" />
           <span className="truncate">{t.history}</span>
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setNavSection('external');
+            setTabletSidebarOpen(false);
+          }}
+          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-colors ${
+            navSection === 'external'
+              ? 'bg-[#EAE4D8] dark:bg-[#262420] text-[#1E1D1B] dark:text-[#F2EFE8] font-medium'
+              : 'text-[#5A554E] dark:text-[#A49E95] hover:bg-[#EFEAE0]/70 dark:hover:bg-[#201E1B]'
+          }`}
+        >
+          <Globe className="w-4 h-4 opacity-75 shrink-0" />
+          <span className="truncate">{t.externalSources}</span>
+        </button>
       </div>
 
       {/* Custom Collections */}
@@ -1328,8 +1345,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               </section>
             )}
 
+            {/* ---- VIEW 4: EXTERNAL LEGAL SOURCES ---- */}
+            {navSection === 'external' && (
+              <ExternalBookSearch locale={locale} onImported={() => void fetchLibraryData()} />
+            )}
+
             {/* ---- BOOK COLLECTION RENDERER (Grid / List / History Timeline) ---- */}
-            {loading ? (
+            {navSection === 'external' ? null : loading ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2.5 animate-pulse">
@@ -1460,11 +1482,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           aria-label="Library navigation"
           className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[var(--i2-card-border)] dark:border-[#262420] bg-[#FAF8F4]/95 dark:bg-[#161513]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-3 h-14">
+          <div className="grid grid-cols-4 h-14">
             {(
               [
                 { id: 'library' as LibraryNavSection, label: t.myLibrary, icon: Library },
                 { id: 'explore' as LibraryNavSection, label: t.explore, icon: Compass },
+                { id: 'external' as LibraryNavSection, label: t.externalSources, icon: Globe },
                 { id: 'history' as LibraryNavSection, label: t.history, icon: Clock },
               ] as const
             ).map((item) => {

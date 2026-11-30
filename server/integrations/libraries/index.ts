@@ -19,7 +19,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'loc';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -111,6 +111,49 @@ export interface SourceSearchStatus {
 export interface LibrarySearchOptions {
   sources?: LibrarySource[];
   limit?: number;
+  /** Per-source search budget in ms; slower sources are reported as timed out so first results stay fast. */
+  timeoutMs?: number;
+}
+
+export interface LibraryFacetEntry {
+  value: string;
+  count: number;
+}
+
+export interface LibrarySearchFacets {
+  sources: LibraryFacetEntry[];
+  languages: LibraryFacetEntry[];
+  authors: LibraryFacetEntry[];
+  categories: LibraryFacetEntry[];
+}
+
+function facetCounts(values: Array<string | undefined>): LibraryFacetEntry[] {
+  const counts = new Map<string, number>();
+  for (const raw of values) {
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (!value) continue;
+    counts.set(value, (counts.get(value) || 0) + 1);
+  }
+  return [...counts.entries()]
+    .map(([value, count]) => ({ value, count }))
+    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value))
+    .slice(0, 40);
+}
+
+/** Faceted-navigation counts computed from one search result set (source / language / author / category). */
+export function buildLibraryFacets(results: ExternalLibraryRecord[]): LibrarySearchFacets {
+  const categories: string[] = [];
+  for (const record of results) {
+    const subjects = record.metadata?.subjects ?? record.metadata?.categories ?? record.metadata?.subject;
+    if (Array.isArray(subjects)) categories.push(...subjects.map(value => String(value)));
+    else if (typeof subjects === 'string') categories.push(subjects);
+  }
+  return {
+    sources: facetCounts(results.map(record => record.sourceName || record.source)),
+    languages: facetCounts(results.map(record => record.language)),
+    authors: facetCounts(results.map(record => record.author)),
+    categories: facetCounts(categories)
+  };
 }
 
 const SOURCE_NAMES: Record<LibrarySource, string> = {
@@ -127,7 +170,8 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   europepmc: 'Europe PMC',
   pmc: 'PubMed Central',
   pubmed: 'PubMed',
-  shamela: 'Shamela'
+  shamela: 'Shamela',
+  loc: 'Library of Congress'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -143,7 +187,8 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   europepmc: { env: 'EARTH_ONE_LIBRARY_EUROPEPMC_ENABLED', website: 'https://europepmc.org', api: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search' },
   pmc: { env: 'EARTH_ONE_LIBRARY_PMC_ENABLED', website: 'https://pmc.ncbi.nlm.nih.gov', api: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi' },
   pubmed: { env: 'EARTH_ONE_LIBRARY_PUBMED_ENABLED', website: 'https://pubmed.ncbi.nlm.nih.gov', api: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi' },
-  shamela: { env: 'EARTH_ONE_LIBRARY_SHAMELA_ENABLED', website: 'https://shamela.ws', api: 'https://mcp.shamela.ws' }
+  shamela: { env: 'EARTH_ONE_LIBRARY_SHAMELA_ENABLED', website: 'https://shamela.ws', api: 'https://mcp.shamela.ws' },
+  loc: { env: 'EARTH_ONE_LIBRARY_LOC_ENABLED', website: 'https://www.loc.gov', api: 'https://www.loc.gov/books/' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
@@ -2057,6 +2102,56 @@ export class ArabicWikisourceConnector extends WikisourceConnector {
   }
 }
 
+export class LocConnector implements LibraryConnector {
+  readonly source = 'loc' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    if (!query.trim()) return ok([]);
+    try {
+      const params = new URLSearchParams({ q: query.trim(), fo: 'json', c: String(cap(limit)) });
+      const response = JSON.parse(await requestText(this.source, `https://www.loc.gov/books/?${params.toString()}`));
+      const items: any[] = response?.content?.results || [];
+      return ok(items.slice(0, cap(limit)).map((item: any) => {
+        const itemUrl = typeof item.url === 'string' && item.url.startsWith('//') ? `https:${item.url}` : String(item.url || 'https://www.loc.gov/books/');
+        const subjects = textList(item.subject);
+        return baseRecord(this.source, {
+          id: `loc:${item.id || itemUrl}`,
+          externalId: String(item.id || itemUrl),
+          title: item.title || 'Untitled',
+          author: textList(item.contributor)[0] || 'Unknown Author',
+          authors: textList(item.contributor),
+          language: textList(item.language)[0] || 'und',
+          year: item.date ? String(item.date) : undefined,
+          coverImage: textList(item.image_url)[0],
+          sourceUrl: itemUrl,
+          description: textList(item.description)[0] || 'Library of Congress catalog record. Rights are stated per item on the official page.',
+          rights: RightsCategory.METADATA_ONLY,
+          rightsNote: 'Library of Congress discovery record. Item-level rights (public domain, restrictions) must be checked on the official item page; no local copy is enabled.',
+          availability: item.digitized ? 'provider-digitized' : 'official-source-only',
+          canImport: false,
+          metadata: { subjects, digitized: item.digitized === true, access_restricted: item.access_restricted === true }
+        });
+      }));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const record = locator.record;
+    if (record && record.source === this.source) return ok(record);
+    return failed(new Error('Library of Congress record lookup requires a search result record'));
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(_locator: BookLocator) { return unsupported('Library of Congress metadata does not establish borrowability or redistribution rights.'); }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('Library of Congress discovery metadata does not grant local full-text access; use the official item page.'); }
+  async getDownloadLinks(_locator: BookLocator) { return unsupported<string[]>('Download links are not exposed; item rights vary and must be checked on loc.gov.'); }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, ['Uses the public loc.gov JSON API (no key).', 'Discovery metadata only; digitized public-domain items are read on loc.gov.']);
+  }
+}
+
 export class ShamelaConnector implements LibraryConnector {
   readonly source = 'shamela' as const;
 
@@ -2148,6 +2243,7 @@ export class ShamelaConnector implements LibraryConnector {
     return enabledSourceInformation(this.source, [
       'Uses the official Shamela read-only MCP endpoint documented at https://shamela.ws/mcp-guide/.',
       'The official guide describes free read-only access without an API key or a Shamela account.',
+      'An official Shamela API key (apply via mail@shamela.ws) may optionally be configured server-side as SHAMELA_API_KEY for future official-API use; the key is never sent to the browser and the no-key MCP channel remains the fallback.',
       'Only book/author/page metadata and official citation URLs are returned; response bodies are not cached, retained, or imported, and item-level rights remain UNKNOWN.'
     ]);
   }
@@ -2197,7 +2293,8 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     europepmc: new EuropePmcConnector(),
     pmc: new PmcConnector(),
     pubmed: new PubmedConnector(),
-    shamela: new ShamelaConnector()
+    shamela: new ShamelaConnector(),
+    loc: new LocConnector()
   };
 }
 
@@ -2300,7 +2397,7 @@ function dedupeByExactIdentifier(records: ExternalLibraryRecord[]): ExternalLibr
 }
 
 export async function searchLibrary(query: string, options: LibrarySearchOptions = {}): Promise<{ results: ExternalLibraryRecord[]; sources: SourceSearchStatus[] }> {
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
@@ -2308,9 +2405,16 @@ export async function searchLibrary(query: string, options: LibrarySearchOptions
     .filter(connector => !isLibraryConnectorEnabled(connector.source))
     .map(connector => ({ source: connector.source, name: SOURCE_NAMES[connector.source], status: 'disabled', count: 0, reason: disabledSourceReason(connector.source) }));
 
+  const timeoutMs = Math.max(500, Math.min(15_000, Math.floor(options.timeoutMs ?? 2_800)));
   const settled = await Promise.all(enabled.map(async connector => {
     try {
-      return { connector, response: await connector.search(query, limit) };
+      const response = await Promise.race([
+        connector.search(query, limit),
+        new Promise<ConnectorResponse<ExternalLibraryRecord[]>>(resolve => {
+          setTimeout(() => resolve(failed<ExternalLibraryRecord[]>(new Error(`Source search timed out after ${timeoutMs}ms`))), timeoutMs);
+        })
+      ]);
+      return { connector, response };
     } catch (error) {
       // A single adapter rejection must not fail the unified search for every source.
       return { connector, response: failed<ExternalLibraryRecord[]>(error) };
