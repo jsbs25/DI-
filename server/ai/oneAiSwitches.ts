@@ -77,6 +77,12 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 统一 AI 阅读核心默认开；env ONE_READING_ENGINE=0 强关回滚（关时 /api/reading-engine/* 全 404、
   // 前端保持现行选区菜单，零行为变化）。
   ONE_READING_ENGINE: true,
+  // Round 1B（2026-11-30 后台自主研发）：FSRS 间隔重复调度（ts-fsrs）默认开；
+  // env ONE_FSRS_SCHEDULER=0 回滚 SM-2（旧列同步写回，回滚不丢数据）。
+  ONE_FSRS_SCHEDULER: true,
+  // Round 1B：书内问答引用守卫（逐句引用 + 引文 verbatim 校验 + 覆盖率门禁）默认开；
+  // env ONE_CITATION_GUARD=0 回滚为旧的仅编号组装行为。
+  ONE_CITATION_GUARD: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,

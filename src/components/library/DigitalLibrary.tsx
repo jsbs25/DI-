@@ -479,6 +479,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [intelReaderDocId, setIntelReaderDocId] = useState<string | null>(null);
   const [intelSelection, setIntelSelection] = useState<SelectionInfo | null>(null);
   const [intelAnchor, setIntelAnchor] = useState<{ x: number; y: number } | null>(null);
+  // Round 1B：点 AI 回答引用卡 → 阅读器跳回原文段
+  const [citationJumpRequest, setCitationJumpRequest] = useState<{
+    chapterId?: string;
+    quote: string;
+    nonce: number;
+  } | null>(null);
   const [selectedText, setSelectedText] = useState('');
   const [isAiExplaining, setIsAiExplaining] = useState(false);
   const [aiExplanation, setAiExplanation] = useState<string | null>(null);
@@ -5109,6 +5115,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               : (offset, limit) => fetchBookSegmentsChunk(readingBook.id, offset, limit)
           }
           initialAnnotations={annotations}
+          citationJumpRequest={citationJumpRequest}
           onSessionExitSummary={(payload) => {
             void handleReadingSessionExit(payload);
           }}
@@ -5162,6 +5169,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           }
           userLang={readingBook.language || 'zh'}
           theme={readerTheme === 'dark' || readerTheme === 'focus' ? 'dark' : 'light'}
+          onCitationJump={(citation) => {
+            setCitationJumpRequest({
+              chapterId: citation.chapterId,
+              quote: citation.quote,
+              nonce: Date.now(),
+            });
+          }}
         />
       )}
 

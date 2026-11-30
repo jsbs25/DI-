@@ -281,9 +281,10 @@ export async function createLanguageIntelServices(
 
   /* ---------- B 路：动态加载纯函数 + 名字兜底（缺失回 501） ---------- */
 
-  const [grammarMod, vocabMod] = await Promise.all([
+  const [grammarMod, vocabMod, reviewMod] = await Promise.all([
     loadModule('./grammar.ts'),
     loadModule('./vocabulary.ts'),
+    loadModule('./reviewQueue.ts'),
   ]);
 
   const learningPath: LanguageIntelServices['learningPath'] = {
@@ -450,6 +451,25 @@ export async function createLanguageIntelServices(
     },
   };
 
+  // Round 1B：今日复习队列（生词 + 错题，FSRS 排期）
+  const review: LanguageIntelServices['review'] = {
+    todayQueue: async (userId, lang, limit) => {
+      const fn = pickFn(reviewMod, ['getTodayReviewQueue']);
+      return fn
+        ? fn(userId as never, lang as never, limit as never)
+        : { ok: true, vocab: [], errors: [], counts: { vocabDue: 0, errorDue: 0, total: 0 } };
+    },
+    counts: async (userId, lang) => {
+      const fn = pickFn(reviewMod, ['todayReviewCounts']);
+      return fn ? fn(userId as never, lang as never) : { ok: true, vocabDue: 0, errorDue: 0, total: 0 };
+    },
+    reviewError: async (input) => {
+      const fn = pickFn(reviewMod, ['reviewErrorItem']);
+      if (!fn) return notWired('复习错题');
+      return toLangResult(await fn(input.userId as never, input.errorId as never, input.quality as never));
+    },
+  };
+
   /* ---------- 图书馆桥 + 工具 ---------- */
 
   // 第 4 批：listening.ts 已补 saveListeningMaterial，bridge 的听力材料真落库
@@ -490,6 +510,7 @@ export async function createLanguageIntelServices(
     writing,
     grammar,
     vocabulary,
+    review,
     assessment,
     libraryBridge,
   };

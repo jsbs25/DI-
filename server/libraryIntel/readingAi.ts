@@ -27,6 +27,12 @@ import {
   type LibChunk,
   type LibDocument,
 } from './db.ts';
+import {
+  CITATION_REFUSAL_ANSWER,
+  CITATION_RETRY_INSTRUCTION,
+  isCitationGuardEnabled,
+  verifyCitedAnswer,
+} from './citationGuard.ts';
 
 /* ---------------- 共享契约（B 模块内部共用，index.ts 负责接线） ---------------- */
 
@@ -87,6 +93,12 @@ export interface AskAnswer {
   grounded: boolean;
   /** 覆盖范围/降级说明（诚实标注，不冒充全书已读） */
   notice: string;
+  /** Round 1B 引用守卫：带有效引用的事实句占比 0-1（守卫关时缺省） */
+  citationCoverage?: number;
+  /** Round 1B 引用守卫：已逐字核验通过的引文处数 */
+  verifiedQuotes?: number;
+  /** Round 1B 引用守卫：无法在原文核验、已剔除的引文处数 */
+  droppedQuotes?: number;
 }
 
 export interface ExtractedItem {
@@ -159,7 +171,8 @@ export function buildGroundedPrompt(
     .join('\n\n');
   const prompt = [
     `请用自然温暖的${replyLanguage}回答读者的问题，像坐在灯下一起共读的好友一样讲透、讲活。`,
-    '铁律：只能依据下面编号的原文证据回答；每个关键结论后面标注证据编号，如 [1]。',
+    '铁律：只能依据下面编号的原文证据回答；每一句陈述事实的话句末都必须标注证据编号，如 [1]。',
+    '引用原文时用「」标出，且必须逐字摘自对应编号的证据段落，不得改写、缩写或凭记忆引用。',
     '证据里没有的内容必须明说「书里没有找到依据」，不许用常识或记忆补齐，不许编造页码、引文、章节或作者观点。',
     '不许声称读过全书；本次只依据下列检索到的段落。',
     '',
@@ -202,6 +215,122 @@ export function assembleCitations(
   return { citations: picked.map((n) => hits[n - 1].citation), droppedRefs };
 }
 
+/* ---------------- 引用守卫生成（Round 1B） ---------------- */
+
+export interface GuardedAnswerOutcome {
+  answer: string;
+  citations: Citation[];
+  grounded: boolean;
+  /** 守卫产生的附加说明（调用方拼到 notice 后面） */
+  noticeParts: string[];
+  citationCoverage?: number;
+  verifiedQuotes?: number;
+  droppedQuotes?: number;
+}
+
+/**
+ * 调模型生成回答并过引用守卫（citationGuard）：
+ * - 守卫关：旧行为（编号组装、越界丢弃）；
+ * - 守卫开：逐句引用覆盖率 + 引文 verbatim 校验；fail 时带更严指令重试一次，
+ *   仍 fail 换固定诚实拒答；编造引文句剔除并计数；partial 保留但标注。
+ */
+export async function generateGuardedAnswer(
+  runModel: ModelFn,
+  hits: HybridHit[],
+  prompt: string,
+  systemInstruction: string,
+): Promise<LibResult<GuardedAnswerOutcome>> {
+  const call = (p: string) =>
+    runModel({ prompt: p, systemInstruction, mode: 'library', speed: 'fast', maxTokens: 2048, temperature: 0.4 });
+
+  let res = await call(prompt);
+  if (!res.success || !res.content.trim()) {
+    return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成回答，请稍后再试。');
+  }
+
+  if (!isCitationGuardEnabled()) {
+    const { citations, droppedRefs } = assembleCitations(res.content, hits);
+    return {
+      ok: true,
+      value: {
+        answer: res.content.trim(),
+        citations,
+        grounded: true,
+        noticeParts:
+          droppedRefs > 0 ? [`回答中有 ${droppedRefs} 处引用编号不在证据范围内，已丢弃，不采信。`] : [],
+      },
+    };
+  }
+
+  let guard = verifyCitedAnswer(res.content, hits);
+  if (guard.verdict === 'fail') {
+    res = await call(`${prompt}\n\n${CITATION_RETRY_INSTRUCTION}`);
+    if (!res.success || !res.content.trim()) {
+      return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成回答，请稍后再试。');
+    }
+    guard = verifyCitedAnswer(res.content, hits);
+  }
+
+  if (guard.verdict === 'fail') {
+    return {
+      ok: true,
+      value: {
+        answer: CITATION_REFUSAL_ANSWER,
+        citations: [],
+        grounded: false,
+        noticeParts: ['引用校验未通过（回答未逐句标注依据），已换诚实拒答，未采信无依据内容。'],
+        citationCoverage: 0,
+        verifiedQuotes: guard.verifiedQuotes,
+        droppedQuotes: guard.droppedQuotes,
+      },
+    };
+  }
+
+  if (guard.verdict === 'refusal') {
+    return {
+      ok: true,
+      value: {
+        answer: guard.cleanedAnswer || res.content.trim(),
+        citations: [],
+        grounded: false,
+        noticeParts: ['模型明示证据不足，未编造内容。'],
+        citationCoverage: guard.coverage,
+        verifiedQuotes: guard.verifiedQuotes,
+        droppedQuotes: guard.droppedQuotes,
+      },
+    };
+  }
+
+  const { citations, droppedRefs } = assembleCitations(guard.cleanedAnswer, hits);
+  const noticeParts: string[] = [];
+  if (droppedRefs > 0) {
+    noticeParts.push(`回答中有 ${droppedRefs} 处引用编号不在证据范围内，已丢弃，不采信。`);
+  }
+  if (guard.droppedSentences > 0) {
+    noticeParts.push(`回答中有 ${guard.droppedSentences} 句含无法在原文逐字核验的引文，已剔除。`);
+  }
+  if (guard.verdict === 'partial') {
+    noticeParts.push(`引用覆盖率 ${Math.round(guard.coverage * 100)}%，未标注依据的句子请谨慎采信。`);
+  } else {
+    noticeParts.push(
+      `引用覆盖率 ${Math.round(guard.coverage * 100)}%` +
+        (guard.verifiedQuotes > 0 ? `，引文已逐字核验 ${guard.verifiedQuotes} 处。` : '。'),
+    );
+  }
+  return {
+    ok: true,
+    value: {
+      answer: guard.cleanedAnswer,
+      citations,
+      grounded: true,
+      noticeParts,
+      citationCoverage: guard.coverage,
+      verifiedQuotes: guard.verifiedQuotes,
+      droppedQuotes: guard.droppedQuotes,
+    },
+  };
+}
+
 function noEvidenceAnswer(scopeLabel: string): AskAnswer {
   return {
     answer: `我在${scopeLabel}里没有找到能回答这个问题的原文依据，所以不凭空猜测。你可以换个问法，或确认这本书已经入库完成后再问我。`,
@@ -224,31 +353,22 @@ export function createReadingAi(deps: ReadingAiDeps) {
   ): Promise<LibResult<AskAnswer>> {
     if (hits.length === 0) return { ok: true, value: noEvidenceAnswer(scopeLabel) };
     const { prompt, systemInstruction } = buildGroundedPrompt(hits, question, langCode);
-    const res = await runModel({
-      prompt,
-      systemInstruction,
-      mode: 'library',
-      speed: 'fast',
-      maxTokens: 2048,
-      temperature: 0.4,
-    });
-    if (!res.success || !res.content.trim()) {
-      return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成回答，请稍后再试。');
-    }
-    const { citations, droppedRefs } = assembleCitations(res.content, hits);
+    const r = await generateGuardedAnswer(runModel, hits, prompt, systemInstruction);
+    if (!r.ok) return r;
     const noticeParts = [
       `依据${scopeLabel}中检索到的 ${hits.length} 段原文生成；本次模型输入限于这些段落，不代表已分析全书。`,
+      ...r.value.noticeParts,
     ];
-    if (droppedRefs > 0) {
-      noticeParts.push(`回答中有 ${droppedRefs} 处引用编号不在证据范围内，已丢弃，不采信。`);
-    }
     return {
       ok: true,
       value: {
-        answer: res.content.trim(),
-        citations,
-        grounded: true,
+        answer: r.value.answer,
+        citations: r.value.citations,
+        grounded: r.value.grounded,
         notice: noticeParts.join(' '),
+        citationCoverage: r.value.citationCoverage,
+        verifiedQuotes: r.value.verifiedQuotes,
+        droppedQuotes: r.value.droppedQuotes,
       },
     };
   }
