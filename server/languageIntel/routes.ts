@@ -154,6 +154,16 @@ export interface LanguageIntelServices {
       quality: number;
     }) => Promise<LangResult<Record<string, unknown>>> | LangResult<Record<string, unknown>>;
   };
+  /** Round 1B：今日复习队列（生词 + 错题 FSRS 排期）；未接线时接口返回空队列 */
+  review?: {
+    todayQueue: (userId: string, lang?: string, limit?: number) => Promise<unknown> | unknown;
+    counts: (userId: string, lang?: string) => Promise<unknown> | unknown;
+    reviewError: (input: {
+      userId: string;
+      errorId: string;
+      quality: number;
+    }) => Promise<LangResult<Record<string, unknown>>> | LangResult<Record<string, unknown>>;
+  };
   assessment: {
     getOverview: (userId: string, lang: string) => Promise<unknown> | unknown;
   };
@@ -794,6 +804,66 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
       sendResult(res, await services.vocabulary.reviewCard({ userId: user.id, cardId, quality }));
     } catch (err) {
       serverError(res, err, '复习答题');
+    }
+  });
+
+  /* ---------------- 今日复习队列（Round 1B：FSRS） ---------------- */
+
+  app.get('/api/language-intel/review/today', async (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const langRaw = req.query.lang;
+    const lang = langRaw ? pickLang(langRaw, res) : undefined;
+    if (langRaw && !lang) return;
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 50));
+    try {
+      const queue = services.review
+        ? await services.review.todayQueue(user.id, lang ?? undefined, limit)
+        : { ok: true, vocab: [], errors: [], counts: { vocabDue: 0, errorDue: 0, total: 0 } };
+      res.json({ success: true, queue });
+    } catch (err) {
+      serverError(res, err, '读取今日复习队列');
+    }
+  });
+
+  app.get('/api/language-intel/review/counts', async (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const langRaw = req.query.lang;
+    const lang = langRaw ? pickLang(langRaw, res) : undefined;
+    if (langRaw && !lang) return;
+    try {
+      const counts = services.review
+        ? await services.review.counts(user.id, lang ?? undefined)
+        : { ok: true, vocabDue: 0, errorDue: 0, total: 0 };
+      res.json({ success: true, counts });
+    } catch (err) {
+      serverError(res, err, '读取今日复习计数');
+    }
+  });
+
+  app.post('/api/language-intel/review/error', async (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!checkOrigin(req, res)) return;
+    const b = body(req);
+    const errorId = str(b.errorId, 100);
+    if (!errorId) return badRequest(res, '缺少错题 id。');
+    const quality = Number(b.quality);
+    if (!Number.isFinite(quality) || quality < 0 || quality > 5) {
+      return badRequest(res, '评分无效（应为 0-5）。');
+    }
+    if (!services.review) {
+      res.status(501).json({ success: false, error: '错题复习未接线。' });
+      return;
+    }
+    try {
+      sendResult(res, await services.review.reviewError({ userId: user.id, errorId, quality }));
+    } catch (err) {
+      serverError(res, err, '复习错题');
     }
   });
 

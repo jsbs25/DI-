@@ -264,6 +264,11 @@ export class PersonaStateStore {
     const uid = String(userId || '').trim();
     const pid = String(personaId || '').trim();
     if (!uid || !pid) return null;
+    // 共享 guest 桶隔离（审查第 6 批①续，每小时检查记忆深查 2026-11-30）：
+    // 语义记忆开时 'guest' = 无有效身份，所有无令牌访客共用同一行伙伴情绪
+    // （一人惹罢工、全员跟着罢工）。与长期记忆同口径：开关开时不读不写，
+    // 开关关时保持旧行为（回滚演练依据）。Boss 后台 listStates/resetState 不受影响。
+    if (uid === 'guest' && isOneAiSwitchOn('ONE_AI_SEMANTIC_MEMORY')) return null;
     const row = this.ensureDb()
       .prepare('SELECT * FROM companion_states WHERE user_id = ? AND persona_id = ? LIMIT 1')
       .get(uid, pid);
@@ -286,6 +291,8 @@ export class PersonaStateStore {
     const uid = String(userId || '').trim();
     const pid = String(personaId || '').trim();
     if (!uid || !pid) return null;
+    // 同 getState：无身份访客不写共享 guest 情绪行（调用方对 null 均已兜底）。
+    if (uid === 'guest' && isOneAiSwitchOn('ONE_AI_SEMANTIC_MEMORY')) return null;
     const existing = this.getState(uid, pid, now);
     const startCore: PersonaStateCore = existing
       ? applyLongGapFatigue(existing, existing.lastInteractionAt, now)

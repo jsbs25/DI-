@@ -33,6 +33,12 @@ export interface ExpressiveSpeakOptions {
   rate?: number;
   /** 发音变体 locale（如 en-GB 英式、en-US 美式）；语言中心未传时自动读陪练偏好 */
   locale?: string;
+  /** 朗读高亮跟随（Round 2B）：文本分段，服务端返回每段估算时间区间 */
+  segments?: Array<{ id: string; text: string }>;
+  /** 服务端返回的时间区间（estimated:true 估算值，非精确时间戳） */
+  onTimings?: (timings: Array<{ segmentId: string; startSec: number; endSec: number; estimated: boolean }>) => void;
+  /** 播放进度回调（currentTime/duration 秒），供高亮跟随按 currentTime 定位当前段 */
+  onPlaybackProgress?: (currentTimeSec: number, durationSec: number) => void;
   onStart?: () => void;
   onEnd?: () => void;
   onError?: () => void;
@@ -188,6 +194,8 @@ async function fetchExpressiveTtsAudioUrl(params: {
   voiceName?: string;
   locale?: string;
   signal?: AbortSignal;
+  segments?: Array<{ id: string; text: string }>;
+  onTimings?: ExpressiveSpeakOptions['onTimings'];
 }): Promise<string | null> {
   const cacheKey = `${params.mod}:${params.emotion}:${params.voiceName || 'default'}:${params.locale || params.resolvedLang}:${params.cleanText}`;
   const cached = audioUrlCache.get(cacheKey);
@@ -212,11 +220,15 @@ async function fetchExpressiveTtsAudioUrl(params: {
             emotion: params.emotion,
             voiceName: params.voiceName,
             locale: params.locale || undefined,
+            segments: params.segments && params.segments.length > 0 ? params.segments : undefined,
           }),
         });
         if (res.ok) {
           const data = await res.json();
           if (data?.success && typeof data?.audioBase64 === 'string' && data.audioBase64.length > 64) {
+            if (params.onTimings && Array.isArray(data.timings)) {
+              try { params.onTimings(data.timings); } catch {}
+            }
             const wavUrl = base64ToWavUrl(data.audioBase64, data.mimeType || 'audio/wav');
             cacheAudioUrl(cacheKey, wavUrl);
             return wavUrl;
@@ -350,6 +362,15 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
           opts.onStart?.();
         }
       };
+      // 朗读高亮跟随：把 currentTime/duration 透传给调用方定位当前段
+      if (opts.onPlaybackProgress) {
+        audio.ontimeupdate = () => {
+          if (seq === activePlaySeq) opts.onPlaybackProgress?.(audio.currentTime, audio.duration || 0);
+        };
+        audio.onloadedmetadata = () => {
+          if (seq === activePlaySeq) opts.onPlaybackProgress?.(audio.currentTime, audio.duration || 0);
+        };
+      }
       audio.onended = () => {
         if (activeAudioEl === audio) {
           activeAudioEl = null;
@@ -389,6 +410,8 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
       voiceName: opts.voiceName,
       locale: locale || undefined,
       signal: controller.signal,
+      segments: opts.segments,
+      onTimings: opts.onTimings,
     });
     if (seq !== activePlaySeq) return false;
     if (wavUrl) {

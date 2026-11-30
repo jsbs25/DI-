@@ -3,19 +3,16 @@ import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, Creator
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
 import { CommandPalette } from './components/layout/CommandPalette.tsx';
-import { DesktopSidebar } from './components/layout/DesktopSidebar.tsx';
 import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
-import { LoveHomeLayer } from './components/love/LoveHomeLayer.tsx';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
-import { FloatingCommWidget } from './components/chat/FloatingCommWidget.tsx';
-import { LuxuryAdBanner } from './components/commercial/LuxuryAdBanner.tsx';
 import { HolographicAICompanion } from './components/ai/HolographicAICompanion.tsx';
 import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
 import { ShieldCheck, Sparkles, MessageCircle, X } from 'lucide-react';
 import { LoginPage } from './components/auth/LoginPage.tsx';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
+import { SwUpdatePrompt, IosInstallGuide } from './components/pwa/PwaPrompts.tsx';
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
 import { PlayerProvider } from './music/PlayerContext.tsx';
 import { GlobalMiniPlayer } from './music/GlobalMiniPlayer.tsx';
@@ -69,6 +66,15 @@ const CrawlerDashboard = lazyWithRetry(() => import('./components/crawler/Crawle
 const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNetworkCenter.tsx').then(m => ({ default: m.OneNetworkCenter })));
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
+
+// Round2 P1：非首屏/打开才用的重件改懒加载（首屏不拉）。
+// DesktopSidebar 仅桌面 lg 显示、FloatingCommWidget 只在图书馆页头、LuxuryAdBanner 在页尾、
+// LoveHomeLayer 只在爱情版主页出现。GlobalMessenger / HolographicAICompanion / CoupleCallOverlay
+// 是常驻监听件（未读/来电/悬浮伙伴），保持急加载不动（见 Round2 报告说明）。
+const DesktopSidebar = lazyWithRetry(() => import('./components/layout/DesktopSidebar.tsx').then(m => ({ default: m.DesktopSidebar })));
+const FloatingCommWidget = lazyWithRetry(() => import('./components/chat/FloatingCommWidget.tsx').then(m => ({ default: m.FloatingCommWidget })));
+const LuxuryAdBanner = lazyWithRetry(() => import('./components/commercial/LuxuryAdBanner.tsx').then(m => ({ default: m.LuxuryAdBanner })));
+const LoveHomeLayer = lazyWithRetry(() => import('./components/love/LoveHomeLayer.tsx').then(m => ({ default: m.LoveHomeLayer })));
 
 // Interface 2.0 阶段 5 性能：按需弹窗懒加载（首次打开才拉 chunk，之后常驻保状态）。
 // 常驻件保持急加载：LoginPage（未登录入口屏）、CommandPalette（自带 Cmd+K 监听）、
@@ -961,6 +967,8 @@ export default function App() {
       return (
         <>
           <OfflineIndicator lang={lang} />
+      <SwUpdatePrompt lang={lang} />
+      <IosInstallGuide lang={lang} />
           <Suspense fallback={<WorkspaceFallback />}>
             <BrandIdentitySystem
               lang={lang}
@@ -1044,6 +1052,7 @@ export default function App() {
     <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
       {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-sky-400/28 bg-white/80 dark:bg-[#071528]/86 backdrop-blur-2xl text-slate-900 dark:text-sky-50 shadow-[0_12px_36px_rgba(3,12,28,0.35)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-sky-500 dark:text-cyan-300" /><span>{welcomeToast}</span></div>}
 
+      <Suspense fallback={null}>
       <DesktopSidebar
         currentTab={currentTab}
         onSelectTab={navigateToTab}
@@ -1053,6 +1062,7 @@ export default function App() {
         hidden={!showDesktopSidebar}
         wifeNames={currentUser?.memberNumber === '00002'}
       />
+      </Suspense>
 
       <div className={showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[232px]' : 'lg:pl-[72px]') : ''}>
       {currentTab !== 'library' && currentTab !== 'aihub' && (
@@ -1183,7 +1193,7 @@ export default function App() {
             )}
           />
         )}
-        {currentTab === 'globe' && loveEdition && <LoveHomeLayer edition={loveEdition} lang={lang} />}
+        {currentTab === 'globe' && loveEdition && <Suspense fallback={null}><LoveHomeLayer edition={loveEdition} lang={lang} /></Suspense>}
 
         {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
         {currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
@@ -1245,6 +1255,7 @@ export default function App() {
               focusBookAutoRead={libraryFocusAutoRead}
               quickAction={libraryQuickAction}
               headerCommSlot={
+                <Suspense fallback={null}>
                 <FloatingCommWidget
                   variant="header"
                   lang={lang}
@@ -1286,6 +1297,7 @@ export default function App() {
                     });
                   }}
                 />
+                </Suspense>
               }
             />
           </div>
@@ -1358,7 +1370,7 @@ export default function App() {
         </WorkspaceErrorBoundary>
       </main>
 
-      {!isSpaceExperience && <div className="pb-[var(--one-safe-bottom)] md:pb-0"><LuxuryAdBanner lang={lang} /></div>}
+      {!isSpaceExperience && <div className="pb-[var(--one-safe-bottom)] md:pb-0"><Suspense fallback={null}><LuxuryAdBanner lang={lang} /></Suspense></div>}
 
       {profileModalUser && <Suspense fallback={null}><UserProfileModal user={profileModalUser} currentUser={currentUser} onClose={() => setProfileModalUser(null)} onFollow={id => { fetch(`/api/users/${id}/follow`, { method: 'POST' }).catch(() => {}); }} onDirectMessage={handleOpenDirectChat} onUpdateProfile={handleUpdateProfile} lang={lang} /></Suspense>}
       {authModalMounted && <Suspense fallback={null}><AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} theme={theme} /></Suspense>}

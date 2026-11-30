@@ -53,6 +53,7 @@
     "sqlite-vec": "^0.1.9",
     "tesseract.js": "^7.0.0",
     "three": "^0.187.0",
+    "ts-fsrs": "^6.0.1",
     "vaul": "^1.1.2",
     "vite": "^8.3.0",
     "vite-plugin-pwa": "^2.0.0",

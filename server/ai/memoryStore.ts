@@ -144,6 +144,17 @@ export class AIMemoryDatabase {
     this.initTables();
   }
 
+  /**
+   * 共享 guest 桶隔离（审查第 6 批①续，每小时检查记忆深查 2026-11-30）：
+   * 语义记忆开时落到 'guest' = 无有效身份（未登录且无签名令牌）。长期记忆的
+   * 写/召回/列表已在第 6 批守卫；会话（列表/全文/删除）、用户画像此前漏网——
+   * 无令牌访客可枚举 guest 会话并读全文（生产 /api/ai/sessions 实测可列 32 条）、
+   * 共享画像。开关开时 guest 一律不读不写持久层；开关关时保持旧行为（回滚演练依据）。
+   */
+  private isGuestBlocked(uid: string): boolean {
+    return uid === 'guest' && isSemanticMemoryEnabled();
+  }
+
   private initPragmas() {
     this.db.exec('PRAGMA journal_mode = WAL;');
     this.db.exec('PRAGMA synchronous = NORMAL;');
@@ -279,6 +290,25 @@ export class AIMemoryDatabase {
   ): AISessionRecord {
     const uid = (userId || 'guest').trim() || 'guest';
     const cleanId = typeof sessionId === 'string' && sessionId.trim() ? sessionId.trim().slice(0, 96) : '';
+    if (this.isGuestBlocked(uid)) {
+      // 无身份访客：只给本轮用的临时会话对象，不落库、不读历史共享桶；
+      // 多轮上下文靠前端随请求带来的 clientHistory（与长期记忆 guest 禁写同口径）。
+      const ephemeralNow = Date.now();
+      return {
+        id: cleanId || `aisess_${crypto.randomUUID().slice(0, 12)}`,
+        userId: uid,
+        channel,
+        title: channel === 'voice' ? '语音实时对话' : '新对话',
+        activeTopic: '',
+        activeGoal: '',
+        constraints: [],
+        decisions: [],
+        rollingSummary: '',
+        turnCount: 0,
+        createdAt: ephemeralNow,
+        updatedAt: ephemeralNow,
+      };
+    }
     if (cleanId) {
       const existing = this.db
         .prepare('SELECT * FROM ai_sessions WHERE id = ? AND user_id = ? LIMIT 1')
@@ -301,30 +331,36 @@ export class AIMemoryDatabase {
   }
 
   public getSession(userId: string, sessionId: string): AISessionRecord | null {
+    const uid = (userId || 'guest').trim() || 'guest';
+    if (this.isGuestBlocked(uid)) return null;
     const row = this.db
       .prepare('SELECT * FROM ai_sessions WHERE id = ? AND user_id = ? LIMIT 1')
-      .get(sessionId, userId);
+      .get(sessionId, uid);
     return row ? this.mapSession(row) : null;
   }
 
   public listSessions(userId: string, channel?: 'hub' | 'voice' | 'api', limit = 30): AISessionRecord[] {
+    const uid = (userId || 'guest').trim() || 'guest';
+    if (this.isGuestBlocked(uid)) return [];
     const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
     const rows = channel
       ? this.db
           .prepare(
             'SELECT * FROM ai_sessions WHERE user_id = ? AND channel = ? ORDER BY updated_at DESC LIMIT ?'
           )
-          .all(userId, channel, safeLimit)
+          .all(uid, channel, safeLimit)
       : this.db
           .prepare('SELECT * FROM ai_sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?')
-          .all(userId, safeLimit);
+          .all(uid, safeLimit);
     return rows.map((r) => this.mapSession(r));
   }
 
   public deleteSession(userId: string, sessionId: string): boolean {
+    const uid = (userId || 'guest').trim() || 'guest';
+    if (this.isGuestBlocked(uid)) return false;
     const info = this.db
       .prepare('DELETE FROM ai_sessions WHERE id = ? AND user_id = ?')
-      .run(sessionId, userId);
+      .run(sessionId, uid);
     return Number(info.changes || 0) > 0;
   }
 
@@ -340,6 +376,7 @@ export class AIMemoryDatabase {
       rollingSummary?: string;
     }
   ): AISessionRecord | null {
+    if (this.isGuestBlocked((userId || 'guest').trim() || 'guest')) return null;
     const cur = this.getSession(userId, sessionId);
     if (!cur) return null;
 
@@ -385,6 +422,8 @@ export class AIMemoryDatabase {
   }
 
   public getSessionMessages(userId: string, sessionId: string, limit = 40): AIMessageRecord[] {
+    const uid = (userId || 'guest').trim() || 'guest';
+    if (this.isGuestBlocked(uid)) return [];
     const safeLimit = Math.max(1, Math.min(200, Math.floor(limit)));
     const rows = this.db
       .prepare(
@@ -392,7 +431,7 @@ export class AIMemoryDatabase {
            SELECT * FROM ai_messages WHERE session_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT ?
          ) ORDER BY created_at ASC`
       )
-      .all(sessionId, userId, safeLimit);
+      .all(sessionId, uid, safeLimit);
 
     return rows.map((r: any) => ({
       id: String(r.id),
@@ -417,6 +456,21 @@ export class AIMemoryDatabase {
     const id = `aimsg_${crypto.randomUUID().slice(0, 12)}`;
     const now = Date.now();
     const content = input.content.trim().slice(0, 12000);
+
+    // 无身份访客不落库（会话为临时对象、无 ai_sessions 行，外键也会拒绝）；
+    // 只回本轮记录对象，调用方不依赖持久化结果。
+    if (this.isGuestBlocked((input.userId || 'guest').trim() || 'guest')) {
+      return {
+        id,
+        sessionId: input.sessionId,
+        userId: input.userId,
+        role: input.role,
+        content,
+        intent: input.intent || '',
+        model: input.model || '',
+        createdAt: now,
+      };
+    }
 
     this.db
       .prepare(
@@ -745,6 +799,7 @@ export class AIMemoryDatabase {
       status?: MemoryStatus;
     }
   ): AIMemoryRecord | null {
+    if (this.isGuestBlocked((userId || 'guest').trim() || 'guest')) return null;
     const row = this.db
       .prepare('SELECT * FROM ai_memories WHERE id = ? AND user_id = ? LIMIT 1')
       .get(memoryId, userId);
@@ -780,6 +835,7 @@ export class AIMemoryDatabase {
   }
 
   public deleteMemory(userId: string, memoryId: string): boolean {
+    if (this.isGuestBlocked((userId || 'guest').trim() || 'guest')) return false;
     this.db.prepare('DELETE FROM ai_memories_fts WHERE memory_id = ? AND user_id = ?').run(memoryId, userId);
     const info = this.db
       .prepare('DELETE FROM ai_memories WHERE id = ? AND user_id = ?')
@@ -823,6 +879,7 @@ export class AIMemoryDatabase {
 
   public getUserProfile(userId: string): AIUserProfileRecord | null {
     const uid = (userId || 'guest').trim() || 'guest';
+    if (this.isGuestBlocked(uid)) return null;
     const row = this.db.prepare('SELECT * FROM ai_user_profiles WHERE user_id = ? LIMIT 1').get(uid);
     return row ? this.mapProfile(row) : null;
   }
@@ -849,6 +906,7 @@ export class AIMemoryDatabase {
    */
   public distillUserProfile(userId: string): AIUserProfileRecord | null {
     const uid = (userId || 'guest').trim() || 'guest';
+    if (this.isGuestBlocked(uid)) return null;
     const active = this.listMemories(uid, { status: 'active', limit: 200 });
     const qualified = active.filter((m) => m.confidence >= 0.75 && m.importance >= 6);
     if (qualified.length < 3) return null;
@@ -904,6 +962,7 @@ export class AIMemoryDatabase {
   /** 画像懒刷新：不存在或来源记忆数变化/过期（>1 小时）时重蒸馏；开关关时调用方不调用 */
   public getOrRefreshUserProfile(userId: string): AIUserProfileRecord | null {
     const uid = (userId || 'guest').trim() || 'guest';
+    if (this.isGuestBlocked(uid)) return null;
     const existing = this.getUserProfile(uid);
     const activeCount = this.listMemories(uid, { status: 'active', limit: 200 }).filter(
       (m) => m.confidence >= 0.75 && m.importance >= 6

@@ -47,6 +47,11 @@ import { resolveCompanionPersona, resolveCompanionPersonaId } from './ai/compani
 import { isSelfEcho } from './ai/selfEchoFilter.ts';
 import { voiceClientToolTimeoutMs, voiceClientToolTimeoutResponse } from './ai/voiceAckPolicy.ts';
 import { detectUnbackedCompletionClaim, guardVpsReply, type StepCheck } from './ai/resultVerifier.ts';
+import {
+  classifyVoiceConfirmUtterance,
+  confirmLatestVoicePending,
+  pruneExpiredVoiceConfirms,
+} from './ai/voiceConfirmGate.ts';
 import { isSemanticMemoryEnabled, resolveSemanticMemoryOwnerId } from './ai/semanticMemory.ts';
 import {
   buildPersonaStatePromptSection,
@@ -192,11 +197,11 @@ export function attachAiLiveWs(
     const pendingToolTimers = new Map<string, ReturnType<typeof setTimeout>>();
     // 已回执过的工具调用 key：超时回执后客户端迟到的真回执不再二次转发给模型
     const respondedToolKeys = new Set<string>();
-    // 语音口头确认门（2026-11-29 Boss 下令「把所有的工具接入语音」）：新接入语音的
-    // 高风险写工具（github_write、workspace_files 的 delete）在语音里同样要过确认门——
-    // 第一次调用不执行，把摘要回给模型念给用户听；用户口头说确认/好/可以后，模型用
-    // 完全相同参数再调一次才真执行；用户说取消则作废。原有语音工具（拨号/发消息等）
-    // 保持「当场说出的指令即确认」的既有行为不变。
+    // 语音口头确认门（2026-11-29 Boss 下令「把所有的工具接入语音」）：高风险写工具
+    // （github_write、workspace_files 的 delete，以及 requiresConfirm 的拨号/发消息/
+    // 网页提交等）在语音里同样要过确认门——第一次调用不执行，把摘要回给模型念给用户
+    // 听；用户口头确认后，模型用完全相同参数再调一次才真执行；用户说取消/否定则作废。
+    // 判定口径见 voiceConfirmGate：否定优先、只确认最近一条、待确认 3 分钟过期。
     const pendingVoiceConfirms = new Map<string, { summary: string; userConfirmed: boolean; at: number }>();
     const voiceConfirmKey = (name: string, args: Record<string, unknown>) => `${name}:${JSON.stringify(args || {})}`;
     // 与文字通道确认门对齐（agentExecutor）：requiresConfirm 工具（send_to_partner/web_submit/
@@ -920,12 +925,15 @@ export function attachAiLiveWs(
                     });
                   } catch {}
                 }
-                // 口头确认门：有待确认的高风险写操作时，用户这句话若是确认/取消就落实状态
+                // 口头确认门：有待确认的高风险写操作时，用户这句话若是确认/取消就落实状态。
+                // 否定优先（「不行/不对/不好」是取消不是确认）、只确认最近一条、过期先清。
                 if (pendingVoiceConfirms.size > 0) {
-                  if (/取消|不要了|别(做|执行|提交|删)|算了|stop|cancel/i.test(bufferedUserSpeech)) {
+                  pruneExpiredVoiceConfirms(pendingVoiceConfirms);
+                  const verdict = classifyVoiceConfirmUtterance(bufferedUserSpeech);
+                  if (verdict === 'cancel') {
                     pendingVoiceConfirms.clear();
-                  } else if (/确认|可以|好的|好|行|对|是的|没问题|就这样|执行吧|提交吧|yes|okay|ok|confirm/i.test(bufferedUserSpeech)) {
-                    for (const p of pendingVoiceConfirms.values()) p.userConfirmed = true;
+                  } else if (verdict === 'confirm') {
+                    confirmLatestVoicePending(pendingVoiceConfirms);
                   }
                 }
                 safeSend(clientWs, {
@@ -1014,6 +1022,8 @@ export function attachAiLiveWs(
                   // 模型用完全相同参数再调才真执行。
                   if (name && needsVoiceConfirm(name, args)) {
                     const confirmKey = voiceConfirmKey(name, args);
+                    // 过期待确认作废：很久以前的确认不得被这次调用直接消费，须重新确认
+                    pruneExpiredVoiceConfirms(pendingVoiceConfirms);
                     const pendingConfirm = pendingVoiceConfirms.get(confirmKey);
                     if (!pendingConfirm?.userConfirmed) {
                       const summary = summarizeArgsShort(args);

@@ -1,0 +1,391 @@
+import React, { useEffect, useState } from 'react';
+import {
+  BookOpen,
+  Heart,
+  Share2,
+  Check,
+  Download,
+  WifiOff,
+  FolderPlus,
+  X,
+  ListTree,
+  Loader2,
+  ChevronRight,
+  ChevronLeft,
+} from 'lucide-react';
+import type { Book, BookChapterOutline, BookShelfItem } from '../../../types/index.ts';
+import {
+  formatBookFormat,
+  formatCategoryLabel,
+  formatLanguageLabel,
+  formatRelativeDate,
+  isBookRtl,
+  LIBRARY_COPY,
+  type CustomCollection,
+  type LibraryLocale,
+} from './libraryTypes.ts';
+import { BookCover } from './BookCover.tsx';
+
+export interface BookInspectorProps {
+  book: Book | null;
+  shelfItem?: BookShelfItem;
+  progress: number;
+  isFavorite: boolean;
+  bookCollections: string[];
+  allCollections: CustomCollection[];
+  isOfflineCached: boolean;
+  isCachingOffline?: boolean;
+  locale: LibraryLocale;
+  mode: 'pane' | 'sheet';
+  onClose?: () => void;
+  onStartReading: (book: Book, chapterId?: string, segmentIndex?: number) => void;
+  onToggleFavorite: (book: Book) => void;
+  onToggleCollection: (book: Book, collectionId: string) => void;
+  onToggleOfflineCache: (book: Book) => void;
+  onShareBook: (book: Book, progress: number) => void;
+}
+
+export const BookInspector: React.FC<BookInspectorProps> = ({
+  book,
+  shelfItem,
+  progress,
+  isFavorite,
+  bookCollections,
+  allCollections,
+  isOfflineCached,
+  isCachingOffline = false,
+  locale,
+  mode,
+  onClose,
+  onStartReading,
+  onToggleFavorite,
+  onToggleCollection,
+  onToggleOfflineCache,
+  onShareBook,
+}) => {
+  const t = LIBRARY_COPY[locale];
+  const uiRtl = locale === 'ar';
+  const [outline, setOutline] = useState<BookChapterOutline[]>([]);
+  const [loadingOutline, setLoadingOutline] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [showCollectionsPicker, setShowCollectionsPicker] = useState(false);
+
+  useEffect(() => {
+    if (!book) {
+      setOutline([]);
+      return;
+    }
+    if (Array.isArray(book.chapters) && book.chapters.length > 0) {
+      let running = 0;
+      setOutline(
+        book.chapters.map((ch, idx) => {
+          const item: BookChapterOutline = {
+            id: ch.id,
+            title: ch.title,
+            index: idx,
+            charCount: (ch.content || '').length,
+            segmentCount: Math.max(1, (ch.content || '').split(/\n{2,}/).filter(Boolean).length),
+            startSegmentIndex: running,
+          };
+          running += item.segmentCount;
+          return item;
+        })
+      );
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingOutline(true);
+    fetch(`/api/library/books/${encodeURIComponent(book.id)}/segments?start=0&limit=1`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.outline)) {
+          setOutline(data.outline);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingOutline(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [book]);
+
+  if (!book) {
+    return (
+      <div
+        dir={uiRtl ? 'rtl' : 'ltr'}
+        className="h-full flex flex-col items-center justify-center text-center px-8 text-[#8B857C] dark:text-[#7E7971]"
+      >
+        <BookOpen className="w-7 h-7 opacity-40 mb-3" />
+        <p className="text-[13.5px] leading-relaxed max-w-[220px]">{t.selectBookHint}</p>
+      </div>
+    );
+  }
+
+  const bookRtl = isBookRtl(book);
+  const fmt = formatBookFormat(book);
+  const downloadHref = book.epubUrl || (book.externalReadUrl?.startsWith('/api/library/local-') ? book.externalReadUrl : undefined);
+  const lastRead = formatRelativeDate(shelfItem?.updatedAt, locale);
+
+  const handleShare = () => {
+    onShareBook(book, progress);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <div
+      dir={uiRtl ? 'rtl' : 'ltr'}
+      className="h-full flex flex-col bg-[#FAF8F4] dark:bg-[#181715] text-[#1E1D1B] dark:text-[#EAE6DF]"
+    >
+      {/* Top header */}
+      <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#EAE4D9] dark:border-[#292723] shrink-0">
+        <span className="text-[12px] font-medium tracking-wide uppercase text-[#8B857C] dark:text-[#8E8980]">
+          {t.bookDetails}
+        </span>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.cancel}
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-[#6E6A63] hover:bg-[#EFEAE0] dark:hover:bg-[#272522]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Scrollable body */}
+      <div className="flex-1 overflow-y-auto px-5 py-6 space-y-6">
+        {/* Cover & Title */}
+        <div className="flex flex-col items-center text-center">
+          <BookCover
+            src={book.coverImage}
+            title={book.title}
+            author={book.author}
+            language={book.language}
+            size={mode === 'sheet' ? 'hero' : 'lg'}
+            progress={progress}
+          />
+          <h2
+            dir={bookRtl ? 'rtl' : 'ltr'}
+            className="mt-4 text-[19px] font-semibold leading-snug text-[#1E1D1B] dark:text-[#F0ECE5] max-w-[280px]"
+            style={{
+              fontFamily: bookRtl
+                ? '"Amiri", "Noto Naskh Arabic", serif'
+                : '"Noto Serif SC", "New York", Georgia, serif',
+            }}
+          >
+            {book.title}
+          </h2>
+          <p className="mt-1 text-[13.5px] text-[#6E6A63] dark:text-[#9A958C]">{book.author}</p>
+
+          {/* Progress indicator */}
+          <div className="mt-3 w-full max-w-[240px]">
+            <div className="flex items-center justify-between text-[11.5px] text-[#7A746C] dark:text-[#969087] mb-1.5">
+              <span>{t.progressLabel(progress)}</span>
+              {lastRead && <span>{lastRead}</span>}
+            </div>
+            <div className="h-[3px] rounded-full bg-[#E8E2D7] dark:bg-[#2D2B27] overflow-hidden">
+              <div
+                className="h-full bg-[#9B5B2E] dark:bg-[#C99B6D] transition-all"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Primary Read CTA */}
+          <button
+            type="button"
+            onClick={() => onStartReading(book)}
+            className="mt-5 w-full max-w-[240px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-[14px] font-medium bg-[#1E1D1B] text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715] hover:opacity-90 transition-opacity min-h-[44px]"
+          >
+            <BookOpen className="w-4 h-4" />
+            {progress > 0 ? t.continueBtn : t.startReading}
+          </button>
+
+          {/* Secondary quiet actions */}
+          <div className="mt-3 flex items-center justify-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(book)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border transition-colors min-h-[36px] ${
+                isFavorite
+                  ? 'border-[#C99B6D]/60 bg-[#F4ECE1] text-[#8B5324] dark:bg-[#2B231A] dark:text-[#E2B98A]'
+                  : 'border-[#E3DDD2] dark:border-[#302E2A] text-[#5C5750] dark:text-[#B5AFA6] hover:bg-[#F1ECE2] dark:hover:bg-[#252320]'
+              }`}
+            >
+              <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-current' : ''}`} />
+              {isFavorite ? t.favoriteRemove : t.favoriteAdd}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onToggleOfflineCache(book)}
+              disabled={isCachingOffline}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border transition-colors min-h-[36px] ${
+                isOfflineCached
+                  ? 'border-[#6F8F76]/50 bg-[#EEF4EF] text-[#355A3E] dark:bg-[#1E2A21] dark:text-[#96C29F]'
+                  : 'border-[#E3DDD2] dark:border-[#302E2A] text-[#5C5750] dark:text-[#B5AFA6] hover:bg-[#F1ECE2] dark:hover:bg-[#252320]'
+              }`}
+            >
+              {isCachingOffline ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <WifiOff className="w-3.5 h-3.5" />
+              )}
+              {isOfflineCached ? t.offlineSaved : t.saveOffline}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleShare}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-[#E3DDD2] dark:border-[#302E2A] text-[#5C5750] dark:text-[#B5AFA6] hover:bg-[#F1ECE2] dark:hover:bg-[#252320] min-h-[36px]"
+            >
+              {copied ? <Check className="w-3.5 h-3.5 text-[#3F6E4A]" /> : <Share2 className="w-3.5 h-3.5" />}
+              {copied ? t.copiedLink : t.shareBook}
+            </button>
+
+            {downloadHref && (
+              <a
+                href={`${downloadHref}${downloadHref.includes('?') ? '&' : '?'}download=1`}
+                download
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-[#E3DDD2] dark:border-[#302E2A] text-[#5C5750] dark:text-[#B5AFA6] hover:bg-[#F1ECE2] dark:hover:bg-[#252320] min-h-[36px]"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {t.downloadOriginal}
+              </a>
+            )}
+          </div>
+        </div>
+
+        {/* Collections */}
+        {allCollections.length > 0 && (
+          <div className="pt-4 border-t border-[#EAE4D9] dark:border-[#292723]">
+            <button
+              type="button"
+              onClick={() => setShowCollectionsPicker((v) => !v)}
+              className="w-full flex items-center justify-between text-[12.5px] font-medium text-[#5C5750] dark:text-[#B5AFA6]"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <FolderPlus className="w-3.5 h-3.5" />
+                {t.addToCollection}
+              </span>
+              <span className="text-[11px] text-[#8B857C]">
+                {bookCollections.length > 0 ? `${bookCollections.length}` : '+'}
+              </span>
+            </button>
+            {showCollectionsPicker && (
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {allCollections.map((col) => {
+                  const active = bookCollections.includes(col.id);
+                  return (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => onToggleCollection(book, col.id)}
+                      className={`px-2.5 py-1 rounded-md text-[12px] border transition-colors ${
+                        active
+                          ? 'border-[#9B5B2E] bg-[#F3E9DD] text-[#7B451F] dark:bg-[#2C2219] dark:text-[#E2B98A]'
+                          : 'border-[#E3DDD2] dark:border-[#302E2A] text-[#6E6A63] dark:text-[#9A958C]'
+                      }`}
+                    >
+                      {active ? '✓ ' : ''}
+                      {col.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Metadata Table */}
+        <div className="pt-4 border-t border-[#EAE4D9] dark:border-[#292723] grid grid-cols-2 gap-y-3 gap-x-4 text-[12.5px]">
+          <div>
+            <div className="text-[11px] text-[#8B857C]">{t.formatLabel}</div>
+            <div className="mt-0.5 font-medium">{fmt}</div>
+          </div>
+          <div>
+            <div className="text-[11px] text-[#8B857C]">{t.languageLabel}</div>
+            <div className="mt-0.5 font-medium">{formatLanguageLabel(book.language, locale)}</div>
+          </div>
+          <div>
+            <div className="text-[11px] text-[#8B857C]">{t.allCategories.replace(/全部|All |كل /, '')}</div>
+            <div className="mt-0.5 font-medium">{formatCategoryLabel(book.category, locale)}</div>
+          </div>
+          {book.pageCount ? (
+            <div>
+              <div className="text-[11px] text-[#8B857C]">{t.pagesCount(book.pageCount)}</div>
+              <div className="mt-0.5 font-medium">{book.year || '—'}</div>
+            </div>
+          ) : book.year ? (
+            <div>
+              <div className="text-[11px] text-[#8B857C]">{t.yearLabel}</div>
+              <div className="mt-0.5 font-medium">{book.year}</div>
+            </div>
+          ) : null}
+          {book.publisher && (
+            <div className="col-span-2">
+              <div className="text-[11px] text-[#8B857C]">{t.publisherLabel}</div>
+              <div className="mt-0.5 font-medium">{book.publisher}</div>
+            </div>
+          )}
+        </div>
+
+        {/* Synopsis */}
+        <div className="pt-4 border-t border-[#EAE4D9] dark:border-[#292723]">
+          <p
+            dir={bookRtl ? 'rtl' : 'ltr'}
+            className="text-[13px] leading-[1.7] text-[#524E48] dark:text-[#BDB7AE]"
+          >
+            {book.description?.trim() || t.noSynopsis}
+          </p>
+        </div>
+
+        {/* Interactive Table of Contents */}
+        {(loadingOutline || outline.length > 0) && (
+          <div className="pt-4 border-t border-[#EAE4D9] dark:border-[#292723]">
+            <div className="flex items-center justify-between mb-2.5">
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium uppercase tracking-wide text-[#8B857C]">
+                <ListTree className="w-3.5 h-3.5" />
+                {t.toc}
+              </span>
+              {outline.length > 0 && (
+                <span className="text-[11.5px] text-[#8B857C]">{t.chaptersCount(outline.length)}</span>
+              )}
+            </div>
+            {loadingOutline ? (
+              <div className="py-4 flex items-center justify-center text-[#8B857C]">
+                <Loader2 className="w-4 h-4 animate-spin" />
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#EFEAE0] dark:divide-[#262420]">
+                {outline.slice(0, 40).map((ch) => (
+                  <li key={ch.id}>
+                    <button
+                      type="button"
+                      dir={bookRtl ? 'rtl' : 'ltr'}
+                      onClick={() => onStartReading(book, ch.id, ch.startSegmentIndex)}
+                      className="w-full py-2.5 flex items-center justify-between gap-2 text-start text-[13px] text-[#34312C] dark:text-[#D5CFC6] hover:text-[#9B5B2E] dark:hover:text-[#D8A878] transition-colors"
+                    >
+                      <span className="truncate">{ch.title}</span>
+                      {uiRtl ? (
+                        <ChevronLeft className="w-3.5 h-3.5 shrink-0 opacity-40" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-40" />
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
