@@ -2936,7 +2936,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           window.dispatchEvent(new CustomEvent('eo-audio-unlock'));
         } catch {}
       }}
-      className="i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars flex h-full min-h-0 flex-col bg-[var(--i2-bg)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-[var(--i2-text)]"
+      className="i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars flex h-full min-h-0 flex-col bg-[var(--i2-bg)] pt-[var(--one-safe-top)] pb-[var(--one-safe-bottom)] text-[var(--i2-text)]"
     >
       {/* Main Split Container: Pure White Muse Canvas on Left + On-Demand Mini Browser / Mini Computer on Right */}
       <div ref={splitContainerRef} className="relative flex min-h-0 flex-1 overflow-hidden">

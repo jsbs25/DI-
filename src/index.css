@@ -779,6 +779,13 @@ html.dark .eo-original-vars {
       overscroll-behavior-y: none;
     }
   }
+  /* 全局顶栏（PWA 顶部清晰修复）：实色底、禁用毛玻璃，避免半透明+模糊叠在水墨虚化层上
+     造成顶部失真；仅此一条顶栏，页面其他玻璃效果（i2-glass 等）不受影响。 */
+  .one-topbar {
+    background-color: var(--i2-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
   @media (max-width: 768px) {
     input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
     textarea,
