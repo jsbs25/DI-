@@ -487,12 +487,36 @@ export interface BookSegmentItem {
   text: string;
 }
 
+/**
+ * 跨设备阅读位置真源（Round 2B，借鉴 Readium Locator 思想自研）：
+ * 以 segment 为锚点同步，不同步页码（页码随设备/字号变化，不可作真源）。
+ * 同步冲突按 updatedAt 做 last-write-wins；旧页码/章节进度字段保留兜底。
+ */
+export interface ReadingLocator {
+  bookId: string;
+  /** 服务端 segment id（如 `${chapterId}_seg_${paragraphIndex}`）；缺失时用 segmentIndex 定位 */
+  segmentId?: string;
+  /** 全局 segment 序号（0 起），跨设备稳定的位置锚点 */
+  segmentIndex: number;
+  /** segment 内字符偏移（0 起），缺省 0 */
+  offset: number;
+  /** 全书进度比例 0-1（segmentIndex / totalSegments 的归一化值） */
+  progression: number;
+  chapterId?: string;
+  /** 客户端产生该位置的时刻（ISO），last-write-wins 比较依据 */
+  updatedAt: string;
+  /** 产生该位置的设备标识（本地生成的匿名 id，仅用于冲突诊断） */
+  deviceId: string;
+}
+
 export interface BookShelfItem {
   id: string;
   userId: string;
   bookId: string;
   status: BookshelfStatus;
   progress: number; // 0-100
+  /** Locator 化阅读位置（增量字段，旧客户端忽略即可）；恢复位置时优先于页码/segmentIndex 旧字段 */
+  locator?: ReadingLocator;
   /** Stable chapter identifier used to resume a text book for this user. */
   lastReadChapterId?: string;
   /** Last read page number (1-indexed) for PDF or paginated books. */

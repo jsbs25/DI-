@@ -47,6 +47,7 @@ import {
   KeyApplicationRecord,
   AccountStatus
 } from '../src/types/index.ts';
+import { mergeLocator, sanitizeLocator } from './library/readingLocator.ts';
 
 // Boss 登录标识（账号/邮箱）只从服务器数据文件或环境变量读取，见 bossIdentity.ts，绝不写进源码。
 export const BOSS_PUBLIC_NUMBER = '00001';
@@ -4712,6 +4713,8 @@ class DataStore {
       segmentIndex?: number;
       cfi?: string;
       clientUpdatedAt?: string;
+      /** Locator 化位置（Round 2B 增量）：清洗后按 updatedAt last-write-wins 存入 item.locator */
+      locator?: unknown;
     }
   ): BookShelfItem {
     const now = new Date().toISOString();
@@ -4758,6 +4761,22 @@ class DataStore {
     }
     if (typeof payload.cfi === 'string' && payload.cfi.trim()) {
       item.lastReadEpubCfi = payload.cfi.trim();
+    }
+    // Locator 同步（增量）：清洗非法值直接忽略（不影响旧字段保存）；
+    // 冲突按 locator.updatedAt last-write-wins，旧的离线记录不覆盖新位置。
+    if (payload.locator !== undefined) {
+      const incomingLocator = sanitizeLocator(payload.locator, bookId);
+      if (incomingLocator) {
+        const winner = mergeLocator(item.locator, incomingLocator);
+        if (winner) {
+          item.locator = winner;
+          // Locator 胜出时同步旧锚点字段，保证旧客户端/旧恢复路径看到同一位置
+          if (winner === incomingLocator) {
+            item.lastReadSegmentIndex = winner.segmentIndex;
+            if (winner.chapterId) item.lastReadChapterId = winner.chapterId;
+          }
+        }
+      }
     }
     const incomingMs = payload.clientUpdatedAt ? Date.parse(payload.clientUpdatedAt) : NaN;
     const nowMs = Date.now();
