@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   GraduationCap,
@@ -19,6 +19,10 @@ import type {
   VideoItem,
 } from '../../types/index.ts';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
+// 每日单词舞台（含 240 词词库）懒加载拆出首屏主包：入口包体积不增，舞台 chunk 到达后无缝替换占位
+const DailyWordsStage = lazy(() =>
+  import('./DailyWordsStage.tsx').then((m) => ({ default: m.DailyWordsStage })),
+);
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import { useConsistentCompanionEdition } from '../ai/companionEditions.ts';
 
@@ -67,25 +71,6 @@ type Props = {
   onSelectLang?: (lang: Language) => void;
 };
 
-function greetingForHour(hour: number, lang: Language): string {
-  if (lang === 'en') {
-    if (hour < 5) return 'Good night';
-    if (hour < 12) return 'Good morning';
-    if (hour < 18) return 'Good afternoon';
-    return 'Good evening';
-  }
-  if (lang === 'ar') {
-    if (hour < 5) return 'ليلة سعيدة';
-    if (hour < 12) return 'صباح الخير';
-    if (hour < 18) return 'طاب يومك';
-    return 'مساء الخير';
-  }
-  if (hour < 5) return '夜深了';
-  if (hour < 12) return '早上好';
-  if (hour < 18) return '下午好';
-  return '晚上好';
-}
-
 export const OneHome: React.FC<Props> = ({
   lang,
   currentUser,
@@ -114,8 +99,6 @@ export const OneHome: React.FC<Props> = ({
   const badgeCount = Math.max(convUnread, Number(unreadCommCount || 0));
 
   const isZh = lang !== 'en' && lang !== 'ar';
-  const greeting = useMemo(() => greetingForHour(new Date().getHours(), lang), [lang]);
-  const displayName = currentUser?.displayName || currentUser?.username || '';
 
   // 主页问候区就是聊天入口（Boss 2026-11-29 定版）：活体伙伴站在问候语旁，
   // 点伙伴/点输入框/一开始打字 → 顺滑进入 AI 中心对话，输入内容带过去。
@@ -333,7 +316,7 @@ export const OneHome: React.FC<Props> = ({
           </div>
         </section>
 
-        {/* ── 主人卡：活体伙伴站在问候语旁，问候区即聊天入口（Boss 定版） ── */}
+        {/* ── 主人卡：活体伙伴旁是每日单词舞台（Boss 2026-11-30 定版，去问候废话换 20 词轮播） ── */}
         <section className="i2-enter pt-4 pb-6" style={{ animationDelay: '200ms' }}>
           <div className="i2-glass flex items-center gap-4 p-4" style={{ borderRadius: '24px' }}>
             <button
@@ -344,18 +327,9 @@ export const OneHome: React.FC<Props> = ({
             >
               <CompanionAvatar edition={companionEdition} size={88} phase="idle" livePortrait />
             </button>
-            <div className="min-w-0 flex-1">
-              <h1 className="qh-serif" style={{ fontSize: '1.7rem', lineHeight: 1.3, color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
-                {greeting}{displayName ? <>，<span style={{ color: accent }}>{displayName}</span>。</> : '。'}
-              </h1>
-              <p className="i2-text-subheadline mt-1.5" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
-                {isZh
-                  ? `我是${companionName}。庭院里都给你备好了，想先从哪儿开始？`
-                  : lang === 'ar'
-                    ? `أنا ${companionName}. كل شيء جاهز في الحديقة، من أين نبدأ؟`
-                    : `I'm ${companionName}. Everything's ready in the courtyard — where shall we start?`}
-              </p>
-            </div>
+            <Suspense fallback={<div className="min-w-0 flex-1" style={{ minHeight: 118 }} aria-hidden="true" />}>
+              <DailyWordsStage pinkTheme={pinkTheme} lang={lang} />
+            </Suspense>
           </div>
           {/* 笔锋分隔线 + 语言切换三颗药丸（切语言整套字体随之切换） */}
           <div className="qh-brushline" aria-hidden="true" />
