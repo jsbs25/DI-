@@ -270,6 +270,8 @@ userId: string,
 query: string,
 opts: HybridSearchOptions = {},
 ): Promise<SearchHit[]> {
+// 提速二轮（2026-12-01）：标记最近搜索时刻，后台嵌入循环据此让路（见 ingest.ts）
+(globalThis as any).__oneLastLibSearchAt = Date.now();
 const q = String(query || '').trim();
 if (!q ||!String(userId || '').trim()) return [];
 const limit = Math.max(1, Math.min(50, Math.trunc(opts.limit || 8)));

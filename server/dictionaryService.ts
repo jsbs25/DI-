@@ -501,16 +501,30 @@ async function enrichDictionaryInBackground(
   }
 }
 
-export async function lookupAuthoritativeDictionary(
+/**
+ * 阿语缓存键归一化（2026-12-01 提速二轮）：去符号（تشكيل/ٰ/ـ）、أإآٱ→ا、ى→ي。
+ * 带符号书与无符号书里同一个词此前是两个缓存键、首查各付一次 AI 延迟；
+ * 归一后命中同一条目（词卡内容相同，语境仍由 ctxHash 区分）。不剥 ال（防误伤词根）。
+ */
+function normalizeArabicForKey(word: string): string {
+  return word
+    .replace(/[ً-ٰٟـ]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .trim();
+}
+
+async function lookupAuthoritativeDictionaryInner(
   rawWord: string,
   contextSentence?: string
 ): Promise<AuthoritativeDictionaryEntry> {
   const cleaned = rawWord.trim().slice(0, 80);
   const detectedLang = detectLanguage(cleaned);
   const normalizedWord = detectedLang === 'en' ? cleaned.toLowerCase().replace(/[^a-z\s'-]/g, '').trim() : cleaned;
+  const keyWord = detectedLang === 'ar' ? normalizeArabicForKey(normalizedWord) : normalizedWord.toLowerCase();
   const ctxHash = contextHash(contextSentence);
-  const exactKey = `${detectedLang}:${normalizedWord.toLowerCase()}:${ctxHash}`;
-  const baseKey = `${detectedLang}:${normalizedWord.toLowerCase()}:`;
+  const exactKey = `${detectedLang}:${keyWord}:${ctxHash}`;
+  const baseKey = `${detectedLang}:${keyWord}:`;
 
   const exactHit = getCached(exactKey);
   if (exactHit) return exactHit;
@@ -653,4 +667,24 @@ export function registerAuthoritativeDictionaryRoutes(app: Express) {
       return res.json({ success: true, suggestions: [] });
     }
   });
+}
+
+/**
+ * 查词在途去重（2026-12-01 提速二轮）：同词+同语境的并发请求（连点/预取/多端）
+ * 共用同一次查询，不再各付一份免费词典往返与 AI 调用；完成后即删，不影响磁盘缓存。
+ */
+const lookupInFlight = new Map<string, Promise<AuthoritativeDictionaryEntry>>();
+
+export function lookupAuthoritativeDictionary(
+  rawWord: string,
+  contextSentence?: string
+): Promise<AuthoritativeDictionaryEntry> {
+  const key = `${rawWord.trim().toLowerCase()}|${contextHash(contextSentence)}`;
+  const existing = lookupInFlight.get(key);
+  if (existing) return existing;
+  const pending = lookupAuthoritativeDictionaryInner(rawWord, contextSentence).finally(() => {
+    lookupInFlight.delete(key);
+  });
+  lookupInFlight.set(key, pending);
+  return pending;
 }

@@ -872,6 +872,13 @@ db.exec('ROLLBACK');
 throw err;
 }
 updateLibJob(db, job.id, { status: 'running', progress: Math.min(1, (s + slice.length) / rows.length)});
+// 提速二轮（2026-12-01）：每片让出事件循环；近 2 秒内有站内搜索时主动让路，
+// 避免后台嵌入在单核生产机上抢搜索/开书的 CPU（此前争抢时搜索 2.1–2.8s）。
+await new Promise((resolve) => setImmediate(resolve));
+const lastSearchAt = (globalThis as any).__oneLastLibSearchAt as number | undefined;
+if (lastSearchAt && Date.now() - lastSearchAt < 2000) {
+await new Promise((resolve) => setTimeout(resolve, 300));
+}
 }
 updateLibJob(db, job.id, { status: 'succeeded', progress: 1});
 return { vectorized };
