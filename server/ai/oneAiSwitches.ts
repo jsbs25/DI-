@@ -83,6 +83,10 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // Round 1B：书内问答引用守卫（逐句引用 + 引文 verbatim 校验 + 覆盖率门禁）默认开；
   // env ONE_CITATION_GUARD=0 回滚为旧的仅编号组装行为。
   ONE_CITATION_GUARD: true,
+  // 工具路由（2026-11-30 token 降耗）：按问句意图只下发工具子集，
+  // 不确定/多领域回退全量，模型点名子集外工具时下一轮自动放宽。
+  // env ONE_AI_TOOL_ROUTER=0 回滚为每轮全量（与改动前一致）。
+  ONE_AI_TOOL_ROUTER: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,

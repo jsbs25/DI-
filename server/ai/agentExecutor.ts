@@ -93,6 +93,7 @@ import {
   getPersonaStateStore,
   isPersonaStateEnabled,
 } from './personaState.ts';
+import { isToolRouterEnabled, routeToolsForPrompt } from './toolRouter.ts';
 
 export interface AgentStepEvent {
   type: 'agent_step';
@@ -465,8 +466,26 @@ async function runAgentTaskInner(
 ): Promise<AgentRunResult> {
   let { taskId, existingTask, resumed, startedAt, maxSteps, deadlineMs, emit } = env;
 
-  const toolDefs = listTextAgentTools(input.memberNumber, input.allowedTools);
-  const toolSpecs = toUnifiedToolSpecs(toolDefs);
+  const fullToolDefs = listTextAgentTools(input.memberNumber, input.allowedTools);
+  // 工具路由（2026-11-30 token 降耗）：调用方未指定 allowedTools 时，
+  // 按问句意图只声明相关工具子集（schema 是决策轮输入大头，约 60–75%）；
+  // 判定不确定/多领域 → 全量。模型点名子集外真实工具或出现 unknown_tool
+  // 时，循环内自动放宽为全量（见下方放宽逻辑），能力不阉割。
+  // 开关 ONE_AI_TOOL_ROUTER=0 → 恒全量，与改动前一致。
+  let routerActive = false;
+  let toolDefs = fullToolDefs;
+  if (isToolRouterEnabled() && input.allowedTools === undefined) {
+    const routed = routeToolsForPrompt(input.prompt);
+    if (routed) {
+      const routedSet = new Set(routed);
+      const subset = fullToolDefs.filter((d) => routedSet.has(d.name));
+      if (subset.length > 0 && subset.length < fullToolDefs.length) {
+        toolDefs = subset;
+        routerActive = true;
+      }
+    }
+  }
+  let toolSpecs = toUnifiedToolSpecs(toolDefs);
   const steps: ExecutedStepRecord[] = existingTask ? restoreStepRecords(existingTask) : [];
   const clientToolCalls: AgentClientToolCall[] = [];
   const researchSources: Array<{ title: string; url: string }> = [];
@@ -1398,6 +1417,21 @@ async function runAgentTaskInner(
     }
     if (decision.invalidCalls.length > 0) {
       persistSession('running', recoveryOn ? { lastError: 'schema_error' } : undefined);
+    }
+
+    // 工具路由自愈放宽（2026-11-30 token 降耗）：本轮模型点名了子集外的
+    // 真实工具，或出现 unknown_tool → 下一轮起恢复全量声明，能力不丢。
+    // 本轮已点名的真实工具调用不拦截（执行路径与改动前一致）。
+    if (routerActive) {
+      const declared = new Set(activeToolDefs.map((d) => d.name));
+      const wantsOutside =
+        decision.toolCalls.some((c) => !declared.has(c.name) && Boolean(getToolDef(c.name))) ||
+        decision.invalidCalls.some((inv) => inv.errors.includes('unknown_tool'));
+      if (wantsOutside) {
+        toolDefs = fullToolDefs;
+        toolSpecs = toUnifiedToolSpecs(toolDefs);
+        routerActive = false;
+      }
     }
 
     if (decision.toolCalls.length === 0) {
