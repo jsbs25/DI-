@@ -1,30 +1,35 @@
-// ONE Book Reader — rebuilt 2026-11-29 (Apple Books standard).
-//
-// Segment-driven: book text comes from server segments (single source of
-// truth). Pages are measured against real DOM typography, so text always
-// fills the page like a real book. AI features run on the existing ONE AI
-// infrastructure (ai-reading / deep-explain / reading-engine endpoints) and
-// surface through one AI Reading Assistant entry + selection menu.
-
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Bookmark,
+  Check,
   ChevronLeft,
   ChevronRight,
   Highlighter,
-  List,
+  ListTree,
   Loader2,
   NotebookPen,
+  Pause,
   Play,
-  Send,
+  Rows3,
+  Search,
+  Share2,
   Sparkles,
   Square,
   Trash2,
   Type,
   Volume2,
+  WifiOff,
   X,
+  FileText,
 } from 'lucide-react';
-import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem, Language } from '../../../types/index.ts';
+import type {
+  Book,
+  BookAnnotation,
+  BookChapterOutline,
+  BookSegmentItem,
+  Language,
+} from '../../../types/index.ts';
 import {
   prefetchExpressiveSpeech,
   speakExpressively,
@@ -32,8 +37,12 @@ import {
   stopExpressiveSpeech,
 } from '../../../utils/expressiveSpeech.ts';
 import { containsArabic, normalizeArabicProse } from '../../../utils/arabicTextNormalize.ts';
-import { ReadingCompanion } from '../ReadingCompanion.tsx';
-import type { CompanionEdition } from '../../ai/companionEditions.ts';
+import { extractEpubUrlToChapters } from '../../../utils/epubTextExtractor.ts';
+import {
+  loadReaderPreferences,
+  saveReaderPreferences,
+  type ReaderPreferences,
+} from '../../../utils/readerPreferences.ts';
 import {
   buildLocalSegments,
   chapterIndexForSegment,
@@ -46,6 +55,25 @@ import {
   type ReaderBlock,
   type ReaderPage,
 } from './readerCore.ts';
+import {
+  isEpubBook,
+  isPdfBook,
+  resolveLibraryLocale,
+  searchBookSegments,
+  type BookSearchMatch,
+  type LibraryLocale,
+} from './libraryTypes.ts';
+import {
+  buildOfflineCachePayload,
+  deleteLocalAnnotation,
+  loadLocalAnnotations,
+  loadOfflineBookCache,
+  saveLocalAnnotation,
+  saveOfflineBookCache,
+} from './libraryStorage.ts';
+import { PdfReader2 } from './PdfReader2.tsx';
+import { EpubNativeFallback } from './EpubNativeFallback.tsx';
+import { AiReadingAssistant } from './AiReadingAssistant.tsx';
 
 export interface ReadingProgressDetail {
   pageNumber?: number;
@@ -91,1431 +119,1640 @@ export interface OneBookReaderProps {
     detail?: ReadingProgressDetail
   ) => void;
   onAnnotationsChange?: (annotations: BookAnnotation[]) => void;
-  companionEdition?: CompanionEdition;
+  /** Optional legacy prop kept for drop-in signature compatibility */
+  companionEdition?: unknown;
 }
 
-type ReaderThemeId = 'paper' | 'sepia' | 'dark';
-type ReaderMode = 'paged' | 'scroll';
+type ReaderThemeKey = 'day' | 'paper' | 'night';
+type ReaderFontKey = 'serif' | 'sans' | 'kai' | 'arabic';
+type ReaderMarginKey = 'compact' | 'standard' | 'generous';
+type DrawerTab = 'toc' | 'bookmarks' | 'notes' | 'search';
 
-interface ReaderPrefs {
-  theme: ReaderThemeId;
-  mode: ReaderMode;
-  fontSize: number;
-  lineHeight: number;
-  margin: number;
-  readAloudRate: number;
-}
-
-const PREFS_KEY = 'one_book_reader_prefs_v1';
-const DEFAULT_PREFS: ReaderPrefs = {
-  theme: 'paper',
-  mode: 'paged',
-  fontSize: 19,
-  lineHeight: 1.85,
-  margin: 28,
-  readAloudRate: 1,
+const THEME_STYLES: Record<
+  ReaderThemeKey,
+  { bg: string; surface: string; ink: string; muted: string; border: string; isDark: boolean }
+> = {
+  day: {
+    bg: '#FCFBF9',
+    surface: '#F6F4EF',
+    ink: '#1E1D1B',
+    muted: '#736E66',
+    border: 'rgba(30,29,27,0.10)',
+    isDark: false,
+  },
+  paper: {
+    bg: '#FAF6EE',
+    surface: '#F2ECE0',
+    ink: '#211C16',
+    muted: '#766A58',
+    border: 'rgba(33,28,22,0.10)',
+    isDark: false,
+  },
+  night: {
+    bg: '#151412',
+    surface: '#1E1D1A',
+    ink: '#E2DDD4',
+    muted: '#948D82',
+    border: 'rgba(226,221,212,0.11)',
+    isDark: true,
+  },
 };
 
-const THEMES: Record<ReaderThemeId, { bg: string; pageBg: string; ink: string; muted: string; border: string; accent: string; isDark: boolean }> = {
-  paper: { bg: '#EDE7DA', pageBg: '#FBF7EE', ink: '#2B2620', muted: '#8A7F6D', border: '#E3D9C6', accent: '#8A6D3B', isDark: false },
-  sepia: { bg: '#E4D5B8', pageBg: '#F3E9D2', ink: '#433422', muted: '#97805F', border: '#DCC9A3', accent: '#8A6D3B', isDark: false },
-  dark: { bg: '#100E0B', pageBg: '#1B1813', ink: '#E8E2D5', muted: '#9A9182', border: '#332E25', accent: '#C9A86A', isDark: true },
+const FONT_STACKS: Record<ReaderFontKey, string> = {
+  serif: '"Noto Serif SC", "Songti SC", "New York", Georgia, serif',
+  sans: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", system-ui, sans-serif',
+  kai: '"LXGW WenKai", "Kaiti SC", "STKaiti", "Noto Serif SC", serif',
+  arabic: '"Amiri", "Noto Naskh Arabic", "Scheherazade New", Georgia, serif',
 };
 
-function loadPrefs(): ReaderPrefs {
-  try {
-    const raw = localStorage.getItem(PREFS_KEY);
-    if (!raw) return DEFAULT_PREFS;
-    const p = JSON.parse(raw);
-    return {
-      theme: p.theme in THEMES ? p.theme : DEFAULT_PREFS.theme,
-      mode: p.mode === 'scroll' ? 'scroll' : 'paged',
-      fontSize: typeof p.fontSize === 'number' ? Math.min(28, Math.max(15, p.fontSize)) : DEFAULT_PREFS.fontSize,
-      lineHeight: typeof p.lineHeight === 'number' ? Math.min(2.4, Math.max(1.5, p.lineHeight)) : DEFAULT_PREFS.lineHeight,
-      margin: typeof p.margin === 'number' ? Math.min(56, Math.max(16, p.margin)) : DEFAULT_PREFS.margin,
-      readAloudRate: typeof p.readAloudRate === 'number' ? Math.min(1.75, Math.max(0.75, p.readAloudRate)) : 1,
-    };
-  } catch {
-    return DEFAULT_PREFS;
-  }
+const HIGHLIGHT_TINTS: Record<'yellow' | 'green' | 'blue' | 'pink', { bg: string; dot: string }> = {
+  yellow: { bg: 'rgba(234, 198, 108, 0.34)', dot: '#D4A53B' },
+  green: { bg: 'rgba(130, 186, 144, 0.30)', dot: '#5B9A6D' },
+  blue: { bg: 'rgba(128, 174, 219, 0.28)', dot: '#5B8EC2' },
+  pink: { bg: 'rgba(224, 152, 166, 0.30)', dot: '#C96D80' },
+};
+
+function mapPresetToTheme(preset?: string): ReaderThemeKey {
+  if (preset === 'dark' || preset === 'black' || preset === 'night') return 'night';
+  if (preset === 'white') return 'day';
+  return 'paper';
 }
-
-type AiActionKind = 'explain' | 'translate' | 'arabic' | 'ask' | 'summarize' | 'learn';
-
-interface AiPanelState {
-  open: boolean;
-  loading: boolean;
-  title: string;
-  answer: string | null;
-  error: string | null;
-  selection: string;
-}
-
-const SEGMENT_WINDOW = 40;
 
 export const OneBookReader: React.FC<OneBookReaderProps> = ({
   book,
   lang,
   initialChapterIndex = 0,
   initialSegmentIndex,
-  initialPageNumber,
+  initialPageNumber = 1,
   initialAnnotations = [],
   segmentOutline,
   initialSegments,
-  totalSegments: totalSegmentsProp,
+  totalSegments: propTotalSegments,
   onLoadSegments,
   onClose,
-  onSessionExitSummary,
   onSaveProgress,
   onAnnotationsChange,
-  companionEdition,
 }) => {
-  const isZh = lang === 'zh';
-  const [prefs, setPrefs] = useState<ReaderPrefs>(loadPrefs);
-  const theme = THEMES[prefs.theme];
+  const locale: LibraryLocale = resolveLibraryLocale(lang);
+  const uiRtl = locale === 'ar';
 
-  // ---- Segment store -------------------------------------------------------
-  const localFallback = useMemo(() => {
-    if (onLoadSegments && outlineHasBodyText(segmentOutline)) return null;
-    if (onLoadSegments && (totalSegmentsProp || 0) > 0) return null;
-    return buildLocalSegments(book);
-  }, [book, onLoadSegments, segmentOutline, totalSegmentsProp]);
+  const pdfSourceUrl = useMemo(() => {
+    if (!isPdfBook(book)) return undefined;
+    if (book.externalReadUrl) return book.externalReadUrl;
+    return undefined;
+  }, [book]);
 
-  const outline: BookChapterOutline[] = useMemo(() => {
-    if (segmentOutline && segmentOutline.length > 0) return segmentOutline;
-    if (localFallback) return localFallback.outline;
-    return (book.chapters || []).map((ch, idx) => ({
-      id: ch.id,
-      title: ch.title,
-      index: idx,
-      charCount: (ch.content || '').length,
-      segmentCount: 1,
-      startSegmentIndex: idx,
-    }));
-  }, [segmentOutline, localFallback, book.chapters]);
+  const epubSourceUrl = useMemo(() => {
+    if (book.epubUrl) return book.epubUrl;
+    if (book.externalReadUrl && /\.epub(\?|$)/i.test(book.externalReadUrl)) return book.externalReadUrl;
+    return undefined;
+  }, [book]);
 
-  const totalSegments = localFallback
-    ? localFallback.segments.length
-    : totalSegmentsProp && totalSegmentsProp > 0
-      ? totalSegmentsProp
-      : outline.reduce((acc, o) => acc + Math.max(1, o.segmentCount), 0);
+  // Decide initial engine mode: PDF opens authentically in PdfReader2 by default;
+  // optional Text View is only available when genuine extracted text exists.
+  const [pdfMode, setPdfMode] = useState<'pdf' | 'text'>(() => (isPdfBook(book) ? 'pdf' : 'text'));
+  const [useNativeEpubFallback, setUseNativeEpubFallback] = useState(false);
 
-  const [segmentsByIndex, setSegmentsByIndex] = useState<Map<number, BookSegmentItem>>(() => {
-    const map = new Map<number, BookSegmentItem>();
-    const seed = localFallback ? localFallback.segments : initialSegments || [];
-    for (const s of seed) map.set(s.index, s);
-    return map;
+  // Loaded segment store & outline
+  const [outline, setOutline] = useState<BookChapterOutline[]>(() => segmentOutline || []);
+  const [segmentsMap, setSegmentsMap] = useState<Map<number, BookSegmentItem>>(() => {
+    const m = new Map<number, BookSegmentItem>();
+    if (initialSegments) initialSegments.forEach((s) => m.set(s.index, s));
+    return m;
   });
-  const [loadingChapters, setLoadingChapters] = useState<Set<number>>(new Set());
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const inFlightRef = useRef<Set<number>>(new Set());
+  const [totalSegments, setTotalSegments] = useState<number>(propTotalSegments || initialSegments?.length || 0);
+  const [loadingContent, setLoadingContent] = useState<boolean>(false);
+  const [offlineCached, setOfflineCached] = useState<boolean>(false);
 
-  const ensureSegments = useCallback(
-    async (startIndex: number, count: number) => {
-      if (!onLoadSegments || localFallback) return;
-      const aligned = Math.floor(Math.max(0, startIndex) / SEGMENT_WINDOW) * SEGMENT_WINDOW;
-      const end = Math.min(totalSegments, aligned + Math.max(SEGMENT_WINDOW, count));
-      let missing = false;
-      setSegmentsByIndex((prev) => {
-        for (let i = aligned; i < end; i++) {
-          if (!prev.has(i)) {
-            missing = true;
-            break;
+  // Typography & reader prefs
+  const savedPrefs = useMemo<ReaderPreferences>(() => loadReaderPreferences(), []);
+  const [themeKey, setThemeKey] = useState<ReaderThemeKey>(() => mapPresetToTheme(savedPrefs.bgPreset));
+  const [fontSize, setFontSize] = useState<number>(() => Math.min(28, Math.max(14, savedPrefs.fontSize || 18)));
+  const [lineHeight, setLineHeight] = useState<number>(() => Math.min(2.3, Math.max(1.5, savedPrefs.lineHeight || 1.85)));
+  const [marginMode, setMarginMode] = useState<ReaderMarginKey>(() => savedPrefs.marginMode || 'standard');
+  const [layoutMode, setLayoutMode] = useState<'paged' | 'scroll'>(() =>
+    savedPrefs.layoutMode === 'scroll' ? 'scroll' : 'paged'
+  );
+  const [fontKey, setFontKey] = useState<ReaderFontKey>(() => {
+    if (isRtlBook(book.language, book.title)) return 'arabic';
+    if (savedPrefs.fontFamily === 'sans_zh' || savedPrefs.fontFamily === 'sf_en') return 'sans';
+    if (savedPrefs.fontFamily === 'kai_zh') return 'kai';
+    return 'serif';
+  });
+
+  // Reading navigation state
+  const [currentChapterIndex, setCurrentChapterIndex] = useState<number>(Math.max(0, initialChapterIndex));
+  const [currentPageInChapter, setCurrentPageInChapter] = useState<number>(0);
+  const [chromeVisible, setChromeVisible] = useState<boolean>(true);
+  const [showAppearance, setShowAppearance] = useState<boolean>(false);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [copiedPosition, setCopiedPosition] = useState<boolean>(false);
+
+  // Annotations (bookmarks, highlights, notes)
+  const [annotations, setAnnotations] = useState<BookAnnotation[]>(() => {
+    const local = loadLocalAnnotations(book.id);
+    const merged = new Map<string, BookAnnotation>();
+    [...initialAnnotations, ...local].forEach((a) => merged.set(a.id, a));
+    return Array.from(merged.values()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  });
+
+  // Selection & ONE AI Reading Assistant (hidden by default!)
+  const [selectionState, setSelectionState] = useState<{ text: string; segIndex: number; chapterId: string } | null>(null);
+  const [noteComposer, setNoteComposer] = useState<{ text: string; chapterId: string; draft: string } | null>(null);
+  const [aiOpen, setAiOpen] = useState<boolean>(false);
+  const [aiPayload, setAiPayload] = useState<{ text: string; chapterId: string; chapterTitle: string; pageNumber?: number }>({
+    text: '',
+    chapterId: 'ch_1',
+    chapterTitle: book.title,
+  });
+
+  // TTS Read-Aloud state (wired to expressiveSpeech.ts)
+  const [ttsPlaying, setTtsPlaying] = useState<boolean>(false);
+  const [ttsRate, setTtsRate] = useState<number>(1.0);
+  const ttsActiveRef = useRef<boolean>(false);
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 720, height: 640 });
+
+  // Persist preference changes quietly
+  useEffect(() => {
+    saveReaderPreferences({
+      ...savedPrefs,
+      bgPreset: themeKey === 'night' ? 'dark' : themeKey === 'day' ? 'white' : 'warm',
+      fontSize,
+      lineHeight,
+      marginMode,
+      layoutMode,
+      fontFamily:
+        fontKey === 'arabic'
+          ? 'amiri_ar'
+          : fontKey === 'sans'
+            ? 'sans_zh'
+            : fontKey === 'kai'
+              ? 'kai_zh'
+              : 'serif_zh',
+    });
+  }, [fontKey, fontSize, layoutMode, lineHeight, marginMode, savedPrefs, themeKey]);
+
+  // Measure viewport for accurate DOM pagination
+  useEffect(() => {
+    const updateSize = () => {
+      const el = stageRef.current;
+      if (el) {
+        setStageSize({ width: el.clientWidth, height: el.clientHeight });
+      } else {
+        setStageSize({ width: window.innerWidth, height: Math.max(320, window.innerHeight - 130) });
+      }
+    };
+    updateSize();
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, [drawerTab, aiOpen]);
+
+  // Fetch annotations from server if available
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data?.annotations)) {
+          const local = loadLocalAnnotations(book.id);
+          const merged = new Map<string, BookAnnotation>();
+          [...data.annotations, ...local].forEach((a: BookAnnotation) => merged.set(a.id, a));
+          setAnnotations(Array.from(merged.values()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id]);
+
+  // Load book segments: priority -> server segments -> IndexedDB offline cache -> book.chapters -> client EPUB extraction -> epubjs fallback
+  useEffect(() => {
+    if (pdfMode === 'pdf' && isPdfBook(book)) return;
+    let cancelled = false;
+
+    const hydrate = async () => {
+      // Check if we already have real body text loaded
+      if (segmentsMap.size > 0 && outlineHasBodyText(outline)) {
+        return;
+      }
+      setLoadingContent(true);
+      try {
+        // 1. Try local book.chapters first if populated
+        if (Array.isArray(book.chapters) && book.chapters.some((c) => (c.content || '').trim().length > 40)) {
+          const local = buildLocalSegments(book);
+          if (!cancelled) {
+            const m = new Map<number, BookSegmentItem>();
+            local.segments.forEach((s) => m.set(s.index, s));
+            setSegmentsMap(m);
+            setOutline(local.outline);
+            setTotalSegments(local.segments.length);
+            void saveOfflineBookCache(buildOfflineCachePayload(book, local.outline, local.segments)).then((ok) => {
+              if (!cancelled && ok) setOfflineCached(true);
+            });
+          }
+          return;
+        }
+
+        // 2. Try server segments endpoint (works online)
+        try {
+          const startSeg = Math.max(0, (initialSegmentIndex || 0) - 20);
+          const res = await fetch(
+            `/api/library/books/${encodeURIComponent(book.id)}/segments?start=${startSeg}&limit=260`,
+            { credentials: 'include' }
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const fetchedSegs: BookSegmentItem[] = Array.isArray(data?.segments) ? data.segments : [];
+            const fetchedOutline: BookChapterOutline[] = Array.isArray(data?.outline) ? data.outline : [];
+            if (fetchedSegs.length > 0 && outlineHasBodyText(fetchedOutline)) {
+              if (!cancelled) {
+                const m = new Map<number, BookSegmentItem>();
+                fetchedSegs.forEach((s) => m.set(s.index, s));
+                setSegmentsMap(m);
+                setOutline(fetchedOutline);
+                setTotalSegments(Number(data.totalSegments) || fetchedSegs.length);
+                void saveOfflineBookCache(buildOfflineCachePayload(book, fetchedOutline, fetchedSegs)).then((ok) => {
+                  if (!cancelled && ok) setOfflineCached(true);
+                });
+              }
+              return;
+            }
+          }
+        } catch {
+          // Offline — fall through to IndexedDB cache
+        }
+
+        // 3. Try IndexedDB offline cache
+        const cached = await loadOfflineBookCache(book.id);
+        if (cached && cached.segments.length > 0) {
+          if (!cancelled) {
+            const m = new Map<number, BookSegmentItem>();
+            cached.segments.forEach((s) => m.set(s.index, s));
+            setSegmentsMap(m);
+            setOutline(cached.outline);
+            setTotalSegments(cached.segments.length);
+            setOfflineCached(true);
+          }
+          return;
+        }
+
+        // 4. Client-side EPUB text extraction if EPUB URL exists
+        if (epubSourceUrl && isEpubBook(book)) {
+          try {
+            const extracted = await extractEpubUrlToChapters(epubSourceUrl, {
+              bookId: book.id,
+              fallbackTitle: book.title,
+            });
+            if (extracted.chapters.length > 0) {
+              const local = buildLocalSegments({ ...book, chapters: extracted.chapters });
+              if (!cancelled) {
+                const m = new Map<number, BookSegmentItem>();
+                local.segments.forEach((s) => m.set(s.index, s));
+                setSegmentsMap(m);
+                setOutline(local.outline);
+                setTotalSegments(local.segments.length);
+                void saveOfflineBookCache(buildOfflineCachePayload(book, local.outline, local.segments)).then((ok) => {
+                  if (!cancelled && ok) setOfflineCached(true);
+                });
+              }
+              return;
+            }
+          } catch {
+            // Fixed-layout / image-only EPUB -> native epubjs fallback
+          }
+          if (!cancelled) setUseNativeEpubFallback(true);
+          return;
+        }
+
+        // 5. Fallback to book description if metadata-only
+        const fallback = buildLocalSegments(book);
+        if (!cancelled) {
+          const m = new Map<number, BookSegmentItem>();
+          fallback.segments.forEach((s) => m.set(s.index, s));
+          setSegmentsMap(m);
+          setOutline(fallback.outline);
+          setTotalSegments(fallback.segments.length);
+        }
+      } finally {
+        if (!cancelled) setLoadingContent(false);
+      }
+    };
+
+    void hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [book, epubSourceUrl, initialSegmentIndex, pdfMode]);
+
+  // Lazy-load chapter segments from server when jumping to an unloaded chapter
+  const ensureChapterLoaded = useCallback(
+    async (chIdx: number) => {
+      const chOutline = outline[chIdx];
+      if (!chOutline) return;
+      if (segmentsMap.has(chOutline.startSegmentIndex)) return;
+      const limit = Math.max(120, Math.min(300, chOutline.segmentCount + 40));
+      try {
+        let fetched: BookSegmentItem[] = [];
+        if (onLoadSegments) {
+          const res = await onLoadSegments(chOutline.startSegmentIndex, limit);
+          if (res?.segments) fetched = res.segments;
+        } else {
+          const r = await fetch(
+            `/api/library/books/${encodeURIComponent(book.id)}/segments?start=${chOutline.startSegmentIndex}&limit=${limit}`,
+            { credentials: 'include' }
+          );
+          if (r.ok) {
+            const d = await r.json();
+            if (Array.isArray(d?.segments)) fetched = d.segments;
           }
         }
-        return prev;
-      });
-      if (!missing || inFlightRef.current.has(aligned)) return;
-      inFlightRef.current.add(aligned);
-      try {
-        const res = await onLoadSegments(aligned, Math.max(SEGMENT_WINDOW, count));
-        if (res && Array.isArray(res.segments) && res.segments.length > 0) {
-          setSegmentsByIndex((prev) => {
+        if (fetched.length > 0) {
+          setSegmentsMap((prev) => {
             const next = new Map(prev);
-            for (const s of res.segments) next.set(s.index, s);
+            fetched.forEach((s) => next.set(s.index, s));
             return next;
           });
-          setLoadError(null);
-        } else if (res === null) {
-          setLoadError(isZh ? '正文加载失败，请检查网络后重试。' : 'Failed to load text. Check your connection and retry.');
         }
-      } catch {
-        setLoadError(isZh ? '正文加载失败，请检查网络后重试。' : 'Failed to load text. Check your connection and retry.');
-      } finally {
-        inFlightRef.current.delete(aligned);
-      }
+      } catch {}
     },
-    [onLoadSegments, localFallback, totalSegments, isZh]
+    [book.id, onLoadSegments, outline, segmentsMap]
   );
 
-  const ensureChapter = useCallback(
-    async (chapterIdx: number) => {
-      const entry = outline[chapterIdx];
-      if (!entry || localFallback) return;
-      setLoadingChapters((prev) => new Set(prev).add(chapterIdx));
-      try {
-        await ensureSegments(entry.startSegmentIndex, Math.max(SEGMENT_WINDOW, entry.segmentCount));
-        const next = outline[chapterIdx + 1];
-        if (next) void ensureSegments(next.startSegmentIndex, SEGMENT_WINDOW);
-      } finally {
-        setLoadingChapters((prev) => {
-          const nextSet = new Set(prev);
-          nextSet.delete(chapterIdx);
-          return nextSet;
-        });
-      }
-    },
-    [outline, localFallback, ensureSegments]
-  );
-
-  const segmentsByChapter = useMemo(() => groupSegmentsByChapter(segmentsByIndex.values()), [segmentsByIndex]);
-
-  const chapterLoaded = useCallback(
-    (chapterIdx: number): boolean => {
-      const entry = outline[chapterIdx];
-      if (!entry) return false;
-      const segs = segmentsByChapter.get(chapterIdx) || [];
-      return segs.length >= Math.max(1, entry.segmentCount);
-    },
-    [outline, segmentsByChapter]
-  );
-
-  // ---- Position ------------------------------------------------------------
-  const startChapter = useMemo(() => {
+  // Resolve initial chapter from initialSegmentIndex when outline arrives
+  const initialJumpDoneRef = useRef(false);
+  useEffect(() => {
+    if (initialJumpDoneRef.current || outline.length === 0) return;
     if (typeof initialSegmentIndex === 'number' && initialSegmentIndex > 0) {
-      return chapterIndexForSegment(outline, initialSegmentIndex);
+      const ch = chapterIndexForSegment(outline, initialSegmentIndex);
+      setCurrentChapterIndex(ch);
+      initialJumpDoneRef.current = true;
     }
-    return Math.max(0, Math.min(outline.length - 1, initialChapterIndex || 0));
-  }, [initialSegmentIndex, initialChapterIndex, outline]);
+  }, [initialSegmentIndex, outline]);
 
-  const [chapterIndex, setChapterIndex] = useState(startChapter);
-  const [pageIndex, setPageIndex] = useState(0);
-  const [chromeVisible, setChromeVisible] = useState(true);
-  const [tocOpen, setTocOpen] = useState(false);
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [annotations, setAnnotations] = useState<BookAnnotation[]>(initialAnnotations);
-  const [selectedText, setSelectedText] = useState('');
-  const [selectionChapterId, setSelectionChapterId] = useState<string>('');
-  const [aiPanel, setAiPanel] = useState<AiPanelState>({ open: false, loading: false, title: '', answer: null, error: null, selection: '' });
-  const [askInput, setAskInput] = useState('');
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const [speakingBlockKey, setSpeakingBlockKey] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  const speakRunRef = useRef(0);
-  const sessionStartPageRef = useRef(1);
-  const pagesReadRef = useRef(1);
-  const scrollRef = useRef<HTMLDivElement | null>(null);
-  const scrollSegRef = useRef<number>(initialSegmentIndex || 0);
-  const [scrollChapters, setScrollChapters] = useState<number[]>([startChapter]);
+  // Group loaded segments by chapter
+  const segmentsByChapter = useMemo(() => groupSegmentsByChapter(segmentsMap.values()), [segmentsMap]);
+  const currentChapterOutline = outline[currentChapterIndex] || outline[0];
+  const currentChapterSegments = useMemo(
+    () => segmentsByChapter.get(currentChapterIndex) || [],
+    [currentChapterIndex, segmentsByChapter]
+  );
 
-  const activeOutline = outline[chapterIndex] || outline[0];
-  const activeChapterId = activeOutline?.id || book.chapters?.[chapterIndex]?.id || '';
-  const activeChapterTitle = activeOutline?.title || book.chapters?.[chapterIndex]?.title || book.title;
+  const sampleText = useMemo(
+    () => currentChapterSegments.slice(0, 3).map((s) => s.text).join(' ') || book.title,
+    [book.title, currentChapterSegments]
+  );
+  const bookRtl = useMemo(() => isRtlBook(book.language, sampleText), [book.language, sampleText]);
 
-  const sampleText = useMemo(() => {
-    const first = segmentsByIndex.get(outline[0]?.startSegmentIndex || 0);
-    return first?.text || book.description || '';
-  }, [segmentsByIndex, outline, book.description]);
-  const rtl = isRtlBook(book.language, sampleText);
-
+  // Auto-select Arabic typography when opening an Arabic book
   useEffect(() => {
-    void ensureChapter(chapterIndex);
-  }, [chapterIndex, ensureChapter]);
+    if (bookRtl) setFontKey('arabic');
+  }, [bookRtl]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-    } catch {}
-  }, [prefs]);
+  // Compute measure width & paginate current chapter deterministically using readerCore.ts
+  const contentMaxWidth = marginMode === 'compact' ? 760 : marginMode === 'generous' ? 560 : 660;
+  const horizontalPad = stageSize.width < 640 ? (marginMode === 'generous' ? 28 : 18) : 40;
+  const effectiveLineWidth = Math.max(240, Math.min(contentMaxWidth, stageSize.width - horizontalPad * 2));
+  const effectiveLineHeight = bookRtl ? Math.max(1.95, lineHeight) : lineHeight;
 
-  useEffect(() => {
-    if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 2200);
-    return () => window.clearTimeout(t);
-  }, [toast]);
-
-  // ---- Pagination (DOM-measured) ------------------------------------------
-  const pageAreaRef = useRef<HTMLDivElement | null>(null);
-  const measurerRef = useRef<HTMLDivElement | null>(null);
-  const [pageBox, setPageBox] = useState({ width: 0, height: 0 });
-
-  useEffect(() => {
-    const el = pageAreaRef.current;
-    if (!el) return;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
-      // Subtract vertical padding: rect includes it, but paginated content
-      // must fit inside the padding box or the last line clips.
-      const cs = window.getComputedStyle(el);
-      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-      setPageBox({ width: Math.floor(rect.width), height: Math.max(0, Math.floor(rect.height - padY)) });
+  const chapterPages = useMemo<ReaderPage[]>(() => {
+    if (currentChapterSegments.length === 0) return [];
+    const blocks = segmentsToBlocks(currentChapterSegments, 820);
+    const avgCharWidth = bookRtl ? fontSize * 0.56 : /[\u4E00-\u9FFF]/.test(sampleText) ? fontSize * 1.02 : fontSize * 0.54;
+    const charsPerLine = Math.max(16, Math.floor(effectiveLineWidth / avgCharWidth));
+    const paraGap = Math.round(fontSize * 0.9);
+    const measure = (block: ReaderBlock): number => {
+      const lines = Math.max(1, Math.ceil((block.text.length || 1) / charsPerLine));
+      return lines * fontSize * effectiveLineHeight;
     };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
+    const usableHeight = Math.max(260, stageSize.height - 84);
+    return paginateBlocks(blocks, measure, usableHeight, paraGap, 84);
+  }, [bookRtl, currentChapterSegments, effectiveLineHeight, effectiveLineWidth, fontSize, sampleText, stageSize.height]);
+
+  const safePageIndex = Math.min(Math.max(0, currentPageInChapter), Math.max(0, chapterPages.length - 1));
+  const activePage = chapterPages[safePageIndex];
+
+  // Auto-save reading progress
+  const onSaveProgressRef = useRef(onSaveProgress);
+  useEffect(() => {
+    onSaveProgressRef.current = onSaveProgress;
+  }, [onSaveProgress]);
+
+  const lastSavedTextKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (pdfMode === 'pdf' && isPdfBook(book)) return;
+    if (!activePage || totalSegments <= 0) return;
+    const segIdx = activePage.firstSegIndex;
+    const pct = progressPercent(segIdx, totalSegments);
+    const chId = currentChapterOutline?.id || `ch_${currentChapterIndex + 1}`;
+    const chTitle = currentChapterOutline?.title || book.title;
+    const saveKey = `${book.id}:${chId}:${segIdx}:${safePageIndex}`;
+    if (lastSavedTextKeyRef.current === saveKey) return;
+    const timer = window.setTimeout(() => {
+      lastSavedTextKeyRef.current = saveKey;
+      onSaveProgressRef.current(pct, chId, chTitle, {
+        segmentIndex: segIdx,
+        pageNumber: safePageIndex + 1,
+        totalPages: chapterPages.length,
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [activePage, book.id, book.title, chapterPages.length, currentChapterIndex, currentChapterOutline, pdfMode, safePageIndex, totalSegments]);
+
+  const goToChapter = useCallback(
+    async (chIdx: number, pageIdx = 0) => {
+      const clamped = Math.min(Math.max(0, chIdx), Math.max(0, outline.length - 1));
+      await ensureChapterLoaded(clamped);
+      setCurrentChapterIndex(clamped);
+      setCurrentPageInChapter(pageIdx);
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+    },
+    [ensureChapterLoaded, outline.length]
+  );
+
+  const turnNext = useCallback(() => {
+    if (safePageIndex < chapterPages.length - 1) {
+      setCurrentPageInChapter(safePageIndex + 1);
+    } else if (currentChapterIndex < outline.length - 1) {
+      void goToChapter(currentChapterIndex + 1, 0);
+    }
+  }, [chapterPages.length, currentChapterIndex, goToChapter, outline.length, safePageIndex]);
+
+  const turnPrev = useCallback(() => {
+    if (safePageIndex > 0) {
+      setCurrentPageInChapter(safePageIndex - 1);
+    } else if (currentChapterIndex > 0) {
+      void goToChapter(currentChapterIndex - 1, 0);
+    }
+  }, [currentChapterIndex, goToChapter, safePageIndex]);
+
+  // Keyboard shortcuts (RTL-mirrored arrows!)
+  useEffect(() => {
+    if (pdfMode === 'pdf' && isPdfBook(book)) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === 'Escape') {
+        if (aiOpen) setAiOpen(false);
+        else if (drawerTab) setDrawerTab(null);
+        else if (showAppearance) setShowAppearance(false);
+        else if (selectionState) setSelectionState(null);
+      } else if (e.key === '/') {
+        e.preventDefault();
+        setDrawerTab('search');
+      } else if (layoutMode === 'paged' && e.key === 'ArrowRight') {
+        if (bookRtl) turnPrev();
+        else turnNext();
+      } else if (layoutMode === 'paged' && e.key === 'ArrowLeft') {
+        if (bookRtl) turnNext();
+        else turnPrev();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [aiOpen, book, bookRtl, drawerTab, layoutMode, pdfMode, selectionState, showAppearance, turnNext, turnPrev]);
+
+  // Stop TTS on unmount
+  useEffect(() => {
+    return () => {
+      ttsActiveRef.current = false;
+      stopExpressiveSpeech();
+    };
   }, []);
 
-  const measureBlock = useCallback(
-    (block: ReaderBlock): number => {
-      const measurer = measurerRef.current;
-      if (!measurer) return 60;
-      const p = document.createElement('p');
-      p.textContent = block.text;
-      p.style.margin = '0';
-      p.style.whiteSpace = 'pre-line';
-      measurer.appendChild(p);
-      const h = p.getBoundingClientRect().height;
-      measurer.removeChild(p);
-      return Math.max(1, h);
-    },
-    []
-  );
-
-  const chapterBlocks = useMemo(() => {
-    const segs = segmentsByChapter.get(chapterIndex) || [];
-    return segmentsToBlocks(segs);
-  }, [segmentsByChapter, chapterIndex]);
-
-  const pages: ReaderPage[] = useMemo(() => {
-    if (prefs.mode !== 'paged' || pageBox.height <= 0 || pageBox.width <= 0) return [];
-    const gap = Math.round(prefs.fontSize * 0.9);
-    return paginateBlocks(chapterBlocks, measureBlock, pageBox.height, gap, 112);
-  }, [chapterBlocks, prefs.mode, prefs.fontSize, pageBox, measureBlock]);
-
-  const clampedPageIndex = Math.max(0, Math.min(pageIndex, Math.max(0, pages.length - 1)));
-  const currentPage = pages[clampedPageIndex];
-
-  // Anchor page when chapter loads / typography changes: keep first segment stable.
-  const anchorSegRef = useRef<number>(initialSegmentIndex || 0);
-  useEffect(() => {
-    if (currentPage) anchorSegRef.current = currentPage.firstSegIndex;
-  }, [currentPage]);
-
-  useEffect(() => {
-    if (prefs.mode !== 'paged' || pages.length === 0) return;
-    const anchor = anchorSegRef.current;
-    const idx = pages.findIndex((p) => anchor >= p.firstSegIndex && anchor <= p.lastSegIndex);
-    if (idx >= 0 && idx !== clampedPageIndex) setPageIndex(idx);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pages]);
-
-  // Estimated global page numbers (for progress display only).
-  const estimatedTotalPages = useMemo(() => {
-    const totalChars = outline.reduce((acc, o) => acc + (o.charCount || 0), 0);
-    const chapterChars = activeOutline?.charCount || 0;
-    if (pages.length > 0 && chapterChars > 0 && totalChars > 0) {
-      return Math.max(pages.length, Math.round((totalChars / chapterChars) * pages.length));
-    }
-    return Math.max(1, pages.length);
-  }, [outline, activeOutline, pages.length]);
-
-  const estimatedGlobalPage = useMemo(() => {
-    const beforeChars = outline.slice(0, chapterIndex).reduce((acc, o) => acc + (o.charCount || 0), 0);
-    const totalChars = outline.reduce((acc, o) => acc + (o.charCount || 0), 0) || 1;
-    const chapterFraction = pages.length > 0 ? clampedPageIndex / pages.length : 0;
-    const chapterChars = activeOutline?.charCount || 0;
-    const ratio = (beforeChars + chapterFraction * chapterChars) / totalChars;
-    return Math.max(1, Math.round(ratio * estimatedTotalPages));
-  }, [outline, chapterIndex, pages.length, clampedPageIndex, activeOutline, estimatedTotalPages]);
-
-  const currentSegIndex = prefs.mode === 'paged'
-    ? currentPage?.firstSegIndex ?? activeOutline?.startSegmentIndex ?? 0
-    : scrollSegRef.current;
-  const percent = progressPercent(currentSegIndex, totalSegments);
-
-  // ---- Progress saving ------------------------------------------------------
-  const saveTimerRef = useRef<number>(0);
-  const saveProgressNow = useCallback(
-    (segIndex: number, pageNumber?: number) => {
-      const pct = progressPercent(segIndex, totalSegments);
-      onSaveProgress(pct, activeChapterId, activeChapterTitle, {
-        segmentIndex: segIndex,
-        pageNumber: pageNumber ?? estimatedGlobalPage,
-        totalPages: estimatedTotalPages,
-        scrollRatio: totalSegments > 0 ? segIndex / totalSegments : 0,
-      });
-    },
-    [onSaveProgress, activeChapterId, activeChapterTitle, totalSegments, estimatedGlobalPage, estimatedTotalPages]
-  );
-
-  useEffect(() => {
-    window.clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = window.setTimeout(() => saveProgressNow(currentSegIndex), 900);
-    return () => window.clearTimeout(saveTimerRef.current);
-  }, [currentSegIndex, saveProgressNow]);
-
-  // ---- Navigation -----------------------------------------------------------
-  const goToChapter = useCallback(
-    (idx: number, toLastPage = false) => {
-      const clamped = Math.max(0, Math.min(outline.length - 1, idx));
-      setChapterIndex(clamped);
-      setPageIndex(toLastPage ? Number.MAX_SAFE_INTEGER : 0);
-      anchorSegRef.current = outline[clamped]?.startSegmentIndex || 0;
-      pagesReadRef.current += 1;
-    },
-    [outline]
-  );
-
-  const nextPage = useCallback(() => {
-    if (prefs.mode !== 'paged') return;
-    if (clampedPageIndex < pages.length - 1) {
-      setPageIndex(clampedPageIndex + 1);
-      pagesReadRef.current += 1;
-    } else if (chapterIndex < outline.length - 1) {
-      goToChapter(chapterIndex + 1);
-    }
-  }, [prefs.mode, clampedPageIndex, pages.length, chapterIndex, outline.length, goToChapter]);
-
-  const prevPage = useCallback(() => {
-    if (prefs.mode !== 'paged') return;
-    if (clampedPageIndex > 0) {
-      setPageIndex(clampedPageIndex - 1);
-      pagesReadRef.current += 1;
-    } else if (chapterIndex > 0) {
-      goToChapter(chapterIndex - 1, true);
-    }
-  }, [prefs.mode, clampedPageIndex, chapterIndex, goToChapter]);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (aiPanel.open || tocOpen) return;
-      if (e.key === 'ArrowRight') (rtl ? prevPage : nextPage)();
-      else if (e.key === 'ArrowLeft') (rtl ? nextPage : prevPage)();
-      else if (e.key === 'Escape') handleClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nextPage, prevPage, rtl, aiPanel.open, tocOpen]);
-
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const onTouchStart = (e: React.TouchEvent) => {
-    const t = e.touches[0];
-    touchStartRef.current = { x: t.clientX, y: t.clientY };
-  };
-  const onTouchEnd = (e: React.TouchEvent) => {
-    const start = touchStartRef.current;
-    touchStartRef.current = null;
-    if (!start || prefs.mode !== 'paged') return;
-    const t = e.changedTouches[0];
-    const dx = t.clientX - start.x;
-    const dy = t.clientY - start.y;
-    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-      const forward = rtl ? dx > 0 : dx < 0;
-      if (forward) nextPage();
-      else prevPage();
-    }
-  };
-
-  const onPageTap = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (prefs.mode !== 'paged') {
-      setChromeVisible((v) => !v);
+  // Gapless TTS Read-Aloud powered by expressiveSpeech.ts
+  const toggleReadAloud = useCallback(() => {
+    if (ttsPlaying) {
+      ttsActiveRef.current = false;
+      stopExpressiveSpeech();
+      setTtsPlaying(false);
       return;
     }
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const ratio = x / Math.max(1, rect.width);
-    if (ratio < 0.28) (rtl ? nextPage : prevPage)();
-    else if (ratio > 0.72) (rtl ? prevPage : nextPage)();
-    else setChromeVisible((v) => !v);
-  };
+    const rawPageText =
+      layoutMode === 'paged' && activePage
+        ? activePage.blocks.map((b) => b.text).join('\n')
+        : currentChapterSegments.slice(0, 12).map((s) => s.text).join('\n');
+    const chunks = splitTextForExpressiveSpeech(rawPageText);
+    if (chunks.length === 0) return;
 
-  // ---- Scroll mode ----------------------------------------------------------
-  useEffect(() => {
-    if (prefs.mode !== 'scroll') return;
-    setScrollChapters((prev) => (prev.includes(chapterIndex) ? prev : [...prev, chapterIndex].sort((a, b) => a - b)));
-    void ensureChapter(chapterIndex);
-  }, [prefs.mode, chapterIndex, ensureChapter]);
+    ttsActiveRef.current = true;
+    setTtsPlaying(true);
 
-  const onScrollFlow = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    // Track topmost visible segment.
-    const segEls = el.querySelectorAll<HTMLElement>('[data-seg-index]');
-    const top = el.getBoundingClientRect().top + 80;
-    let current = scrollSegRef.current;
-    segEls.forEach((node) => {
-      const r = node.getBoundingClientRect();
-      if (r.top <= top && r.bottom >= top) {
-        current = Number(node.dataset.segIndex || current);
+    const speakIdx = (idx: number) => {
+      if (!ttsActiveRef.current || idx >= chunks.length) {
+        ttsActiveRef.current = false;
+        setTtsPlaying(false);
+        return;
       }
-    });
-    if (current !== scrollSegRef.current) {
-      scrollSegRef.current = current;
-      const ch = chapterIndexForSegment(outline, current);
-      if (ch !== chapterIndex) setChapterIndex(ch);
-    }
-    // Load next chapter near bottom.
-    if (el.scrollTop + el.clientHeight > el.scrollHeight - 1200) {
-      const last = Math.max(...scrollChapters);
-      if (last < outline.length - 1) {
-        setScrollChapters((prev) => [...prev, last + 1]);
-        void ensureChapter(last + 1);
-      }
-    }
-  };
-
-  // ---- Selection ------------------------------------------------------------
-  const captureSelection = () => {
-    const sel = window.getSelection()?.toString().trim() || '';
-    if (sel.length >= 2) {
-      setSelectedText(sel.slice(0, 1200));
-      setSelectionChapterId(activeChapterId);
-    }
-  };
-
-  // ---- AI -------------------------------------------------------------------
-  const runAi = useCallback(
-    async (kind: AiActionKind, opts?: { question?: string; selection?: string }) => {
-      const selection = (opts?.selection ?? selectedText).trim();
-      const titles: Record<AiActionKind, string> = {
-        explain: isZh ? 'AI 讲解' : 'AI Explain',
-        translate: isZh ? '翻译' : 'Translate',
-        arabic: isZh ? '阿拉伯语分析' : 'Arabic Analysis',
-        ask: isZh ? '问 ONE' : 'Ask ONE',
-        summarize: isZh ? '摘要' : 'Summary',
-        learn: isZh ? '学习问题' : 'Study Questions',
-      };
-      setAiPanel({ open: true, loading: true, title: titles[kind], answer: null, error: null, selection });
-      const post = async (url: string, body: unknown) => {
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
+      if (idx + 1 < chunks.length) {
+        void prefetchExpressiveSpeech({
+          text: chunks[idx + 1],
+          lang: book.language || locale,
+          module: 'library',
+          emotion: 'storyteller',
         });
-        const data = await res.json().catch(() => null);
-        return { ok: res.ok, data };
-      };
-      try {
-        if (kind === 'explain') {
-          const r = await post(`/api/library/books/${encodeURIComponent(book.id)}/ai-reading`, {
-            chapterId: selectionChapterId || activeChapterId,
-            selectedText: selection,
-            mode: 'explain',
-          });
-          if (r.ok && r.data?.success && r.data.answer) {
-            setAiPanel((s) => ({ ...s, loading: false, answer: String(r.data.answer) }));
-            return;
-          }
-          const f = await post('/api/library/ai/deep-explain', {
-            bookId: book.id,
-            title: `${book.title} · ${activeChapterTitle}`,
-            chapterTitle: activeChapterTitle,
-            chapterIndex,
-            passage: selection,
-            pageNumber: estimatedGlobalPage,
-            lang: isZh ? 'zh' : 'en',
-          });
-          if (f.data?.success && f.data.explanation) {
-            setAiPanel((s) => ({ ...s, loading: false, answer: String(f.data.explanation) }));
-            return;
-          }
-          throw new Error(f.data?.error || r.data?.error || 'explain failed');
-        }
-        if (kind === 'translate') {
-          const targetLang = isZh ? 'zh' : 'en';
-          const r = await post('/api/reading-engine/translate', {
-            text: selection,
-            targetLang,
-            docId: book.id,
-            lang: isZh ? 'zh' : 'en',
-          });
-          if (r.data?.success && r.data.translation) {
-            const idioms = Array.isArray(r.data.idioms) && r.data.idioms.length > 0
-              ? `\n\n${isZh ? '习语：' : 'Idioms:'}\n${r.data.idioms.map((x: any) => `· ${x.phrase} — ${x.explanation}`).join('\n')}`
-              : '';
-            setAiPanel((s) => ({ ...s, loading: false, answer: `${String(r.data.translation)}${idioms}` }));
-            return;
-          }
-          throw new Error(r.data?.error || 'translate failed');
-        }
-        if (kind === 'arabic') {
-          const r = await post('/api/reading-engine/arabic-analyze', {
-            text: selection,
-            docId: book.id,
-            lang: isZh ? 'zh' : 'en',
-          });
-          if (r.data?.success) {
-            const d = r.data;
-            const parts: string[] = [];
-            if (d.translation) parts.push(`${isZh ? '译文' : 'Translation'}：${d.translation}`);
-            if (d.root) parts.push(`${isZh ? '词根' : 'Root'}：${d.root}`);
-            if (d.morphology) parts.push(`${isZh ? '词法' : 'Morphology'}：${d.morphology}`);
-            if (d.conjugation) parts.push(`${isZh ? '变位' : 'Conjugation'}：${d.conjugation}`);
-            if (d.irab) parts.push(`إعراب：${d.irab}`);
-            if (d.sentenceStructure) parts.push(`${isZh ? '句子结构' : 'Structure'}：${d.sentenceStructure}`);
-            if (Array.isArray(d.vocab) && d.vocab.length > 0) {
-              parts.push(`${isZh ? '词汇' : 'Vocabulary'}：\n${d.vocab.map((v: any) => `· ${v.word} — ${v.meaning}`).join('\n')}`);
-            }
-            if (Array.isArray(d.examples) && d.examples.length > 0) {
-              parts.push(`${isZh ? '例句' : 'Examples'}：\n${d.examples.map((x: any) => `· ${x.ar}（${x.translation}）`).join('\n')}`);
-            }
-            setAiPanel((s) => ({ ...s, loading: false, answer: parts.join('\n\n') || String(d.answer || '') }));
-            return;
-          }
-          throw new Error(r.data?.error || 'arabic failed');
-        }
-        if (kind === 'ask') {
-          const question = (opts?.question || askInput).trim();
-          if (!question) {
-            setAiPanel((s) => ({ ...s, loading: false, answer: null }));
-            return;
-          }
-          const r = await post(`/api/reading-engine/documents/${encodeURIComponent(book.id)}/ask`, {
-            question,
-            selection: selection || undefined,
-            chapterId: activeChapterId,
-            lang: isZh ? 'zh' : 'en',
-          });
-          if (r.data?.success && r.data.answer) {
-            setAiPanel((s) => ({ ...s, loading: false, answer: String(r.data.answer) }));
-            return;
-          }
-          const f = await post('/api/library/ai/deep-explain', {
-            bookId: book.id,
-            title: `${book.title} · ${activeChapterTitle}`,
-            chapterTitle: activeChapterTitle,
-            chapterIndex,
-            passage: selection ? `${selection}\n\n${question}` : question,
-            pageNumber: estimatedGlobalPage,
-            lang: isZh ? 'zh' : 'en',
-          });
-          if (f.data?.success && f.data.explanation) {
-            setAiPanel((s) => ({ ...s, loading: false, answer: String(f.data.explanation) }));
-            return;
-          }
-          throw new Error(f.data?.error || r.data?.error || 'ask failed');
-        }
-        if (kind === 'summarize') {
-          const r = await post(`/api/reading-engine/documents/${encodeURIComponent(book.id)}/summarize`, {
-            scope: selection ? 'selection' : 'chapter',
-            selection: selection || undefined,
-            chapterId: activeChapterId,
-            lang: isZh ? 'zh' : 'en',
-          });
-          if (r.data?.success && r.data.answer) {
-            setAiPanel((s) => ({ ...s, loading: false, answer: String(r.data.answer) }));
-            return;
-          }
-          const pageText = currentPage?.blocks.map((b) => b.text).join('\n').slice(0, 3200) || selection;
-          const f = await post('/api/library/ai/deep-explain', {
-            bookId: book.id,
-            title: `${book.title} · ${activeChapterTitle}`,
-            chapterTitle: activeChapterTitle,
-            chapterIndex,
-            passage: pageText,
-            pageNumber: estimatedGlobalPage,
-            lang: isZh ? 'zh' : 'en',
-          });
-          if (f.data?.success && f.data.explanation) {
-            setAiPanel((s) => ({ ...s, loading: false, answer: String(f.data.explanation) }));
-            return;
-          }
-          throw new Error(f.data?.error || r.data?.error || 'summarize failed');
-        }
-        if (kind === 'learn') {
-          const r = await post(`/api/reading-engine/documents/${encodeURIComponent(book.id)}/learn/questions`, {
-            chapterId: activeChapterId,
-            lang: isZh ? 'zh' : 'en',
-          });
-          if (r.data?.success && Array.isArray(r.data.questions) && r.data.questions.length > 0) {
-            const text = r.data.questions
-              .map((q: any, i: number) => `${i + 1}. ${q.q}${Array.isArray(q.choices) && q.choices.length ? `\n${q.choices.map((c: string, ci: number) => `   ${String.fromCharCode(65 + ci)}. ${c}`).join('\n')}` : ''}\n${isZh ? '答案' : 'Answer'}：${q.answer}${q.explanation ? `\n${q.explanation}` : ''}`)
-              .join('\n\n');
-            setAiPanel((s) => ({ ...s, loading: false, answer: text }));
-            return;
-          }
-          throw new Error(r.data?.error || 'learn failed');
-        }
-      } catch (err) {
-        setAiPanel((s) => ({
-          ...s,
-          loading: false,
-          error: isZh ? '暂时没能生成，请稍后再试。' : 'Could not generate right now. Please retry.',
-        }));
       }
-    },
-    [selectedText, selectionChapterId, activeChapterId, activeChapterTitle, book.id, book.title, chapterIndex, estimatedGlobalPage, isZh, askInput, currentPage]
-  );
+      void speakExpressively({
+        text: chunks[idx],
+        lang: book.language || locale,
+        module: 'library',
+        emotion: 'storyteller',
+        rate: ttsRate,
+        onEnd: () => {
+          if (ttsActiveRef.current) speakIdx(idx + 1);
+        },
+        onError: () => {
+          ttsActiveRef.current = false;
+          setTtsPlaying(false);
+        },
+      });
+    };
+    speakIdx(0);
+  }, [activePage, book.language, currentChapterSegments, layoutMode, locale, ttsPlaying, ttsRate]);
 
-  // ---- Annotations ----------------------------------------------------------
-  const saveAnnotation = useCallback(
-    async (payload: { selectedText: string; note?: string; aiExplanation?: string; kind: 'bookmark' | 'highlight' | 'note' }) => {
+  // Save annotation helper (Bookmark / Highlight / Note / AI Note)
+  const persistAnnotation = useCallback(
+    async (payload: {
+      chapterId: string;
+      selectedText: string;
+      note: string;
+      aiExplanation?: string;
+      color?: BookAnnotation['color'];
+      kind: 'highlight' | 'bookmark' | 'note';
+      pageIndex?: number;
+    }) => {
+      const optimistic: BookAnnotation = {
+        id: `ann_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        bookId: book.id,
+        chapterId: payload.chapterId,
+        selectedText: payload.selectedText,
+        note: payload.note,
+        aiExplanation: payload.aiExplanation,
+        color: payload.color,
+        kind: payload.kind,
+        pageIndex: payload.pageIndex,
+        createdAt: new Date().toISOString(),
+      };
       try {
         const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chapterId: selectionChapterId || activeChapterId,
-            selectedText: payload.selectedText,
-            note: payload.note || '',
-            aiExplanation: payload.aiExplanation,
-            kind: payload.kind,
-            pageIndex: estimatedGlobalPage,
-          }),
+          credentials: 'include',
+          body: JSON.stringify(payload),
         });
-        const data = await res.json();
-        if (data?.success && data.annotation) {
-          const next = [data.annotation, ...annotations];
-          setAnnotations(next);
+        const data = await res.json().catch(() => null);
+        const saved: BookAnnotation = res.ok && data?.annotation ? data.annotation : optimistic;
+        saveLocalAnnotation(book.id, saved);
+        setAnnotations((prev) => {
+          const next = [saved, ...prev.filter((a) => a.id !== saved.id)];
           onAnnotationsChange?.(next);
-          setToast(isZh ? '已保存' : 'Saved');
-          return true;
-        }
-      } catch {}
-      setToast(isZh ? '保存失败' : 'Save failed');
-      return false;
+          return next;
+        });
+      } catch {
+        saveLocalAnnotation(book.id, optimistic);
+        setAnnotations((prev) => {
+          const next = [optimistic, ...prev];
+          onAnnotationsChange?.(next);
+          return next;
+        });
+      }
     },
-    [book.id, selectionChapterId, activeChapterId, estimatedGlobalPage, annotations, onAnnotationsChange, isZh]
+    [book.id, onAnnotationsChange]
   );
 
-  const deleteAnnotation = useCallback(
+  const removeAnnotation = useCallback(
     async (annId: string) => {
+      deleteLocalAnnotation(book.id, annId);
+      setAnnotations((prev) => {
+        const next = prev.filter((a) => a.id !== annId);
+        onAnnotationsChange?.(next);
+        return next;
+      });
       try {
         await fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations/${encodeURIComponent(annId)}`, {
           method: 'DELETE',
+          credentials: 'include',
         });
       } catch {}
-      const next = annotations.filter((a) => a.id !== annId);
-      setAnnotations(next);
-      onAnnotationsChange?.(next);
     },
-    [book.id, annotations, onAnnotationsChange]
+    [book.id, onAnnotationsChange]
   );
 
-  const pageBookmark = useMemo(
+  // Bookmark current location toggle
+  const currentChapterId = currentChapterOutline?.id || `ch_${currentChapterIndex + 1}`;
+  const currentBookmark = useMemo(
     () =>
       annotations.find(
-        (a) => a.kind === 'bookmark' && a.chapterId === activeChapterId && a.pageIndex === estimatedGlobalPage
-      ) || null,
-    [annotations, activeChapterId, estimatedGlobalPage]
+        (a) =>
+          a.kind === 'bookmark' &&
+          a.chapterId === currentChapterId &&
+          (a.pageIndex === undefined || a.pageIndex === safePageIndex)
+      ),
+    [annotations, currentChapterId, safePageIndex]
   );
 
-  const toggleBookmark = async () => {
-    if (pageBookmark) {
-      await deleteAnnotation(pageBookmark.id);
-      setToast(isZh ? '已移除书签' : 'Bookmark removed');
+  const toggleCurrentBookmark = () => {
+    if (currentBookmark) {
+      void removeAnnotation(currentBookmark.id);
       return;
     }
-    const snippet = currentPage?.blocks[0]?.text.slice(0, 42) || activeChapterTitle;
-    await saveAnnotation({
-      selectedText: `书签：${activeChapterTitle}`,
-      note: `第 ${estimatedGlobalPage} 页 · ${snippet}…`,
+    const excerpt = activePage?.blocks[0]?.text.slice(0, 120) || currentChapterOutline?.title || book.title;
+    void persistAnnotation({
+      chapterId: currentChapterId,
+      selectedText: excerpt,
+      note: `${currentChapterOutline?.title || book.title} · P.${safePageIndex + 1}`,
       kind: 'bookmark',
+      pageIndex: safePageIndex,
     });
   };
 
-  // ---- Read aloud -----------------------------------------------------------
-  const stopSpeaking = useCallback(() => {
-    speakRunRef.current += 1;
-    stopExpressiveSpeech();
-    setIsSpeaking(false);
-    setSpeakingBlockKey(null);
-  }, []);
+  // In-book full-text search results
+  const searchResults = useMemo<BookSearchMatch[]>(() => {
+    if (!searchQuery.trim()) return [];
+    return searchBookSegments(segmentsMap.values(), searchQuery, 60);
+  }, [searchQuery, segmentsMap]);
 
-  const readAloud = useCallback(
-    async (overrideText?: string) => {
-      if (isSpeaking && !overrideText) {
-        stopSpeaking();
-        return;
-      }
-      const blocks = prefs.mode === 'paged' ? currentPage?.blocks || [] : chapterBlocks.slice(0, 12);
-      const rawText = overrideText?.trim() || blocks.map((b) => b.text).join('\n').slice(0, 3200);
-      const chunks = splitTextForExpressiveSpeech(rawText, 420);
-      if (chunks.length === 0) return;
-      const runId = ++speakRunRef.current;
-      setIsSpeaking(true);
-      const speechLang = rtl ? 'ar' : book.language || lang;
-      try {
-        for (let i = 0; i < chunks.length; i++) {
-          if (speakRunRef.current !== runId) break;
-          const next = chunks[i + 1];
-          if (next) {
-            void prefetchExpressiveSpeech({ text: next, lang: speechLang, module: 'library', emotion: 'storyteller' });
-          }
-          await new Promise<void>((resolve) => {
-            void speakExpressively({
-              text: chunks[i],
-              lang: speechLang,
-              module: 'library',
-              emotion: 'storyteller',
-              rate: prefs.readAloudRate,
-              onEnd: () => resolve(),
-              onError: () => resolve(),
+  // Share book + current reading position
+  const handleSharePosition = () => {
+    const pct = activePage && totalSegments > 0 ? progressPercent(activePage.firstSegIndex, totalSegments) : 0;
+    const text = `《${book.title}》 — ${book.author} (${currentChapterOutline?.title || ''}, ${pct}%)`;
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedPosition(true);
+    setTimeout(() => setCopiedPosition(false), 1800);
+  };
+
+  // Selection handler inside reflowable prose
+  const handleProseSelection = () => {
+    const sel = window.getSelection?.()?.toString()?.trim();
+    if (!sel || sel.length < 2) {
+      setSelectionState(null);
+      return;
+    }
+    setSelectionState({
+      text: sel.slice(0, 2400),
+      segIndex: activePage?.firstSegIndex ?? 0,
+      chapterId: currentChapterId,
+    });
+  };
+
+  // Save offline cache manually
+  const handleSaveOfflineNow = async () => {
+    const allSegs = Array.from(segmentsMap.values()).sort((a, b) => a.index - b.index);
+    if (allSegs.length === 0) return;
+    const ok = await saveOfflineBookCache(buildOfflineCachePayload(book, outline, allSegs));
+    if (ok) setOfflineCached(true);
+  };
+
+  // Highlight lookup map for current chapter
+  const chapterHighlights = useMemo(
+    () => annotations.filter((a) => a.kind === 'highlight' && a.chapterId === currentChapterId),
+    [annotations, currentChapterId]
+  );
+
+  const renderProseWithHighlights = (rawText: string) => {
+    const display = containsArabic(rawText) ? normalizeArabicProse(rawText) : rawText;
+    const matching = chapterHighlights.find((h) => h.selectedText && display.includes(h.selectedText));
+    if (!matching) return display;
+    const idx = display.indexOf(matching.selectedText);
+    const tint = HIGHLIGHT_TINTS[(matching.color as keyof typeof HIGHLIGHT_TINTS) || 'yellow'] || HIGHLIGHT_TINTS.yellow;
+    return (
+      <>
+        {display.slice(0, idx)}
+        <mark style={{ backgroundColor: tint.bg, color: 'inherit', borderRadius: '3px', padding: '0 2px' }}>
+          {display.slice(idx, idx + matching.selectedText.length)}
+        </mark>
+        {display.slice(idx + matching.selectedText.length)}
+      </>
+    );
+  };
+
+  // --- Branch 1: Authentic PDF Reader (respects original PDF layout) ---
+  if (isPdfBook(book) && pdfMode === 'pdf') {
+    const hasRealTextFallback =
+      (Array.isArray(book.chapters) && book.chapters.some((c) => (c.content || '').trim().length > 100)) ||
+      outlineHasBodyText(outline);
+    const bookmarkedPages = annotations
+      .filter((a) => a.kind === 'bookmark' && typeof a.pageIndex === 'number')
+      .map((a) => a.pageIndex!);
+
+    return (
+      <>
+        <PdfReader2
+          book={book}
+          pdfUrl={pdfSourceUrl}
+          locale={locale}
+          initialPage={initialPageNumber}
+          hasTextFallback={hasRealTextFallback}
+          onSwitchToTextView={() => setPdfMode('text')}
+          onClose={onClose}
+          bookmarkedPages={bookmarkedPages}
+          onProgressChange={(page, total) => {
+            const pct = Math.min(100, Math.max(1, Math.round((page / Math.max(1, total)) * 100)));
+            onSaveProgress(pct, `page_${page}`, `Page ${page}`, { pageNumber: page, totalPages: total });
+          }}
+          onTogglePageBookmark={(page, excerpt) => {
+            const existing = annotations.find((a) => a.kind === 'bookmark' && a.pageIndex === page);
+            if (existing) {
+              void removeAnnotation(existing.id);
+            } else {
+              void persistAnnotation({
+                chapterId: `page_${page}`,
+                selectedText: excerpt,
+                note: `PDF Page ${page}`,
+                kind: 'bookmark',
+                pageIndex: page,
+              });
+            }
+          }}
+          onOpenAiWithSelection={(text, page) => {
+            setAiPayload({
+              text,
+              chapterId: `page_${page}`,
+              chapterTitle: `Page ${page}`,
+              pageNumber: page,
             });
-          });
-        }
-      } finally {
-        if (speakRunRef.current === runId) {
-          setIsSpeaking(false);
-          setSpeakingBlockKey(null);
-        }
-      }
-    },
-    [isSpeaking, stopSpeaking, prefs.mode, prefs.readAloudRate, currentPage, chapterBlocks, rtl, book.language, lang]
-  );
-
-  useEffect(() => () => stopSpeaking(), [stopSpeaking]);
-
-  // ---- Close ----------------------------------------------------------------
-  const handleClose = useCallback(() => {
-    stopSpeaking();
-    saveProgressNow(currentSegIndex);
-    if (onSessionExitSummary) {
-      const excerpt = (currentPage?.blocks[0]?.text || '').slice(0, 200);
-      onSessionExitSummary({
-        bookId: book.id,
-        bookTitle: book.title,
-        author: book.author,
-        coverImage: book.coverImage,
-        formatType: book.formatType === 'pdf' ? 'pdf' : book.formatType === 'epub' ? 'epub' : 'ebook',
-        startPage: sessionStartPageRef.current,
-        endPage: estimatedGlobalPage,
-        pagesRead: Math.max(1, pagesReadRef.current),
-        totalPages: estimatedTotalPages,
-        progressPct: percent,
-        excerpt,
-      });
-    }
-    onClose();
-  }, [stopSpeaking, saveProgressNow, currentSegIndex, onSessionExitSummary, book, currentPage, estimatedGlobalPage, estimatedTotalPages, percent, onClose]);
-
-  // ---- Rendering helpers ------------------------------------------------------
-  const fontFamily = rtl
-    ? '"Amiri", "Noto Naskh Arabic", "Scheherazade New", serif'
-    : '"Noto Serif SC", "Songti SC", "STSong", Georgia, serif';
-
-  const textStyle: React.CSSProperties = {
-    fontFamily,
-    fontSize: `${rtl ? Math.max(prefs.fontSize + 3, 21) : prefs.fontSize}px`,
-    lineHeight: rtl ? Math.max(prefs.lineHeight, 2.1) : prefs.lineHeight,
-    color: theme.ink,
-    unicodeBidi: rtl ? 'plaintext' : undefined,
-  };
-
-  const renderBlock = (block: ReaderBlock, key: string) => {
-    const text = rtl || containsArabic(block.text) ? normalizeArabicProse(block.text) : block.text;
-    const headingMatch = text.match(/^(#{1,4})\s+(.+)$/);
-    if (headingMatch && !text.includes('\n')) {
-      return (
-        <h2
-          key={key}
-          data-seg-index={block.segIndex}
-          className="font-semibold"
-          style={{ fontSize: '1.14em', lineHeight: 1.5, margin: 0 }}
-          dir={rtl ? 'rtl' : 'ltr'}
-        >
-          {headingMatch[2].trim()}
-        </h2>
-      );
-    }
-    // Highlight rendering: wrap annotation matches.
-    const chapterAnns = annotations.filter(
-      (a) => a.chapterId === block.chapterId && a.kind !== 'bookmark' && a.selectedText && text.includes(a.selectedText)
+            setAiOpen(true);
+          }}
+        />
+        <AiReadingAssistant
+          open={aiOpen}
+          book={book}
+          chapterId={aiPayload.chapterId}
+          chapterTitle={aiPayload.chapterTitle}
+          pageNumber={aiPayload.pageNumber}
+          selectedText={aiPayload.text}
+          locale={locale}
+          dark={THEME_STYLES[themeKey].isDark}
+          onClose={() => setAiOpen(false)}
+          onSaveAsNote={async (p) => {
+            await persistAnnotation({
+              chapterId: aiPayload.chapterId,
+              selectedText: p.selectedText,
+              note: p.note,
+              aiExplanation: p.aiExplanation,
+              kind: 'note',
+              pageIndex: aiPayload.pageNumber,
+            });
+          }}
+        />
+      </>
     );
-    let content: React.ReactNode = text;
-    if (chapterAnns.length > 0) {
-      const ann = chapterAnns[0];
-      const idx = text.indexOf(ann.selectedText);
-      content = (
-        <>
-          {text.slice(0, idx)}
-          <mark style={{ backgroundColor: theme.isDark ? 'rgba(201,168,106,0.35)' : 'rgba(233,201,124,0.55)', color: 'inherit', borderRadius: 2 }}>
-            {ann.selectedText}
-          </mark>
-          {text.slice(idx + ann.selectedText.length)}
-        </>
-      );
-    }
-    const isSpeakingBlock = speakingBlockKey === key;
+  }
+
+  // --- Branch 2: Fixed-layout / Image-only EPUB Native Fallback ---
+  if (useNativeEpubFallback && epubSourceUrl) {
     return (
-      <p
-        key={key}
-        data-seg-index={block.segIndex}
-        dir={rtl ? 'rtl' : 'ltr'}
-        lang={rtl ? 'ar' : book.language || undefined}
-        className="break-words"
-        style={{
-          margin: 0,
-          textAlign: rtl ? 'right' : 'justify',
-          textIndent: !rtl && !block.isContinuation ? '2em' : undefined,
-          whiteSpace: 'pre-line',
-          backgroundColor: isSpeakingBlock ? (theme.isDark ? 'rgba(201,168,106,0.14)' : 'rgba(138,109,59,0.08)') : undefined,
-          borderRadius: 4,
+      <EpubNativeFallback
+        book={book}
+        epubUrl={epubSourceUrl}
+        locale={locale}
+        onClose={onClose}
+        onCfiChange={(_cfi, pct) => {
+          onSaveProgress(pct, 'epub_cfi', book.title);
         }}
-      >
-        {content}
-      </p>
+      />
     );
-  };
+  }
 
-  const chapterHeader = (
-    <header className="mb-6 pb-4" style={{ borderBottom: `1px solid ${theme.border}` }}>
-      <div className="mb-1.5 text-[11px] uppercase tracking-[0.16em]" style={{ color: theme.muted }}>
-        {isZh ? `第 ${chapterIndex + 1} 章` : `Chapter ${chapterIndex + 1}`}
-      </div>
-      <h1
-        className="font-semibold"
-        style={{ fontSize: rtl ? 27 : 25, lineHeight: rtl ? 1.85 : 1.35, color: theme.ink, margin: 0 }}
-        dir={rtl ? 'rtl' : 'ltr'}
-      >
-        {containsArabic(activeChapterTitle) ? normalizeArabicProse(activeChapterTitle) : activeChapterTitle}
-      </h1>
-    </header>
-  );
-
-  const isChapterLoading = loadingChapters.has(chapterIndex) && !chapterLoaded(chapterIndex);
-  const bookHasText = outlineHasBodyText(outline) || (localFallback?.segments.some((s) => s.text.trim().length > 0) ?? false);
-
-  const renderPagedPage = () => {
-    if (!bookHasText) {
-      return (
-        <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-          <p style={{ color: theme.muted }} className="text-[15px] leading-relaxed">
-            {isZh ? '这本书还没有可读正文。' : 'This book has no readable text yet.'}
-          </p>
-          <p style={{ color: theme.muted }} className="text-[13px]">
-            {isZh ? '回到书库重新导入或转换后再打开。' : 'Re-import or convert it from the library, then open again.'}
-          </p>
-        </div>
-      );
-    }
-    if (isChapterLoading || (chapterBlocks.length === 0 && !loadError)) {
-      return (
-        <div className="flex h-full flex-col items-center justify-center gap-3">
-          <Loader2 className="h-6 w-6 animate-spin" style={{ color: theme.accent }} />
-          <p style={{ color: theme.muted }} className="text-[13px]">
-            {isZh ? '正在加载正文…' : 'Loading text…'}
-          </p>
-        </div>
-      );
-    }
-    if (loadError && chapterBlocks.length === 0) {
-      return (
-        <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-          <p style={{ color: theme.muted }} className="text-[14px]">{loadError}</p>
-          <button
-            type="button"
-            onClick={() => void ensureChapter(chapterIndex)}
-            className="rounded-full px-4 py-2 text-[13px] font-medium cursor-pointer"
-            style={{ backgroundColor: theme.accent, color: '#FFF8F0' }}
-          >
-            {isZh ? '重试' : 'Retry'}
-          </button>
-        </div>
-      );
-    }
-    return (
-      <div className="flex h-full flex-col" style={{ gap: `${Math.round(prefs.fontSize * 0.9)}px` }}>
-        {clampedPageIndex === 0 && chapterHeader}
-        {(currentPage?.blocks || []).map((block, i) => renderBlock(block, `pg_${chapterIndex}_${clampedPageIndex}_${i}`))}
-      </div>
-    );
-  };
-
-  const renderScrollFlow = () => (
-    <div
-      ref={scrollRef}
-      onScroll={onScrollFlow}
-      className="h-full overflow-y-auto"
-      style={{ paddingLeft: `${prefs.margin}px`, paddingRight: `${prefs.margin}px` }}
-      dir={rtl ? 'rtl' : 'ltr'}
-    >
-      <div className="mx-auto w-full py-8" style={{ maxWidth: 680 }}>
-        {scrollChapters.map((chIdx) => {
-          const entry = outline[chIdx];
-          if (!entry) return null;
-          const segs = segmentsByChapter.get(chIdx) || [];
-          const blocks = segmentsToBlocks(segs);
-          return (
-            <section key={entry.id} className="mb-10">
-              <header className="mb-6 pb-4" style={{ borderBottom: `1px solid ${theme.border}` }}>
-                <div className="mb-1.5 text-[11px] uppercase tracking-[0.16em]" style={{ color: theme.muted }}>
-                  {isZh ? `第 ${chIdx + 1} 章` : `Chapter ${chIdx + 1}`}
-                </div>
-                <h1 className="font-semibold" style={{ fontSize: rtl ? 27 : 25, lineHeight: rtl ? 1.85 : 1.35, color: theme.ink, margin: 0 }}>
-                  {containsArabic(entry.title) ? normalizeArabicProse(entry.title) : entry.title}
-                </h1>
-              </header>
-              <div className="flex flex-col" style={{ gap: `${Math.round(prefs.fontSize * 0.9)}px` }}>
-                {blocks.length === 0 ? (
-                  <p style={{ color: theme.muted }} className="text-[13px]">
-                    {isZh ? '正在加载…' : 'Loading…'}
-                  </p>
-                ) : (
-                  blocks.map((block, i) => renderBlock(block, `sc_${chIdx}_${i}`))
-                )}
-              </div>
-            </section>
-          );
-        })}
-      </div>
-    </div>
-  );
-
-  const selectionActions: Array<{ label: string; run: () => void }> = [
-    { label: isZh ? '讲解' : 'Explain', run: () => void runAi('explain') },
-    { label: isZh ? '翻译' : 'Translate', run: () => void runAi('translate') },
-    ...(containsArabic(selectedText) || rtl
-      ? [{ label: isZh ? '阿拉伯语分析' : 'Arabic', run: () => void runAi('arabic') }]
-      : []),
-    { label: isZh ? '问 ONE' : 'Ask ONE', run: () => void runAi('ask', { question: isZh ? '这段话是什么意思？' : 'What does this passage mean?' }) },
-    { label: isZh ? '摘要' : 'Summarize', run: () => void runAi('summarize') },
-    { label: isZh ? '朗读' : 'Read', run: () => void readAloud(selectedText) },
-    {
-      label: isZh ? '高亮' : 'Highlight',
-      run: () => {
-        void saveAnnotation({ selectedText, kind: 'highlight' });
-        setSelectedText('');
-        window.getSelection()?.removeAllRanges();
-      },
-    },
-  ];
+  // --- Branch 3: Unified Reflowable EPUB & Ebook Quiet Reader ---
+  const tStyle = THEME_STYLES[themeKey];
+  const currentPct =
+    activePage && totalSegments > 0
+      ? progressPercent(activePage.firstSegIndex, totalSegments)
+      : outline.length > 0
+        ? Math.round(((currentChapterIndex + 1) / outline.length) * 100)
+        : 0;
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex flex-col"
-      style={{ backgroundColor: theme.bg, paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
-      role="dialog"
-      aria-label={isZh ? '阅读器' : 'Reader'}
+      dir={uiRtl ? 'rtl' : 'ltr'}
+      className="fixed inset-0 z-[120] flex flex-col select-none transition-colors duration-200"
+      style={{ backgroundColor: tStyle.bg, color: tStyle.ink }}
     >
-      {/* Top chrome */}
-      <div
-        className={`flex items-center gap-2 px-3 py-2.5 transition-opacity duration-200 ${chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
-        style={{ color: theme.ink }}
+      {/* Quiet Top Bar */}
+      <header
+        className={`h-14 px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 border-b transition-opacity duration-200 ${
+          chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+        style={{ backgroundColor: tStyle.bg, borderColor: tStyle.border }}
       >
-        <button type="button" onClick={handleClose} aria-label={isZh ? '返回' : 'Back'} className="flex h-9 w-9 items-center justify-center rounded-full cursor-pointer" style={{ backgroundColor: theme.pageBg }}>
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-        <div className="min-w-0 flex-1 text-center">
-          <div className="truncate text-[13px] font-medium">{book.title}</div>
-          <div className="truncate text-[11px]" style={{ color: theme.muted }}>{activeChapterTitle}</div>
-        </div>
-        <button type="button" onClick={() => setTocOpen(true)} aria-label={isZh ? '目录' : 'Contents'} className="flex h-9 w-9 items-center justify-center rounded-full cursor-pointer" style={{ backgroundColor: theme.pageBg }}>
-          <List className="h-5 w-5" />
-        </button>
-        <button type="button" onClick={() => void toggleBookmark()} aria-label={isZh ? '书签' : 'Bookmark'} className="flex h-9 w-9 items-center justify-center rounded-full cursor-pointer" style={{ backgroundColor: theme.pageBg, color: pageBookmark ? theme.accent : theme.ink }}>
-          <Bookmark className="h-5 w-5" fill={pageBookmark ? theme.accent : 'none'} />
-        </button>
-        <button type="button" onClick={() => setAppearanceOpen((v) => !v)} aria-label={isZh ? '外观' : 'Appearance'} className="flex h-9 w-9 items-center justify-center rounded-full cursor-pointer" style={{ backgroundColor: theme.pageBg }}>
-          <Type className="h-5 w-5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setAiPanel((s) => ({ ...s, open: true, title: isZh ? 'AI 阅读助手' : 'AI Reading Assistant', selection: selectedText }))}
-          aria-label={isZh ? 'AI 阅读助手' : 'AI Reading Assistant'}
-          className="flex h-9 w-9 items-center justify-center rounded-full cursor-pointer"
-          style={{ backgroundColor: theme.accent, color: '#FFF8F0' }}
-        >
-          <Sparkles className="h-5 w-5" />
-        </button>
-      </div>
-
-      {/* Appearance popover */}
-      {appearanceOpen && (
-        <div
-          className="absolute right-3 top-14 z-20 w-[260px] rounded-2xl border p-4 shadow-xl"
-          style={{ backgroundColor: theme.pageBg, borderColor: theme.border, color: theme.ink }}
-        >
-          <div className="mb-3 flex items-center justify-between">
-            <span className="text-[13px] font-medium">{isZh ? '阅读外观' : 'Appearance'}</span>
-            <button type="button" onClick={() => setAppearanceOpen(false)} aria-label={isZh ? '关闭' : 'Close'} className="cursor-pointer">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <div className="mb-3 flex gap-2">
-            {(Object.keys(THEMES) as ReaderThemeId[]).map((id) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setPrefs((p) => ({ ...p, theme: id }))}
-                className="flex-1 rounded-lg border px-2 py-2 text-[12px] cursor-pointer"
-                style={{
-                  backgroundColor: THEMES[id].pageBg,
-                  color: THEMES[id].ink,
-                  borderColor: prefs.theme === id ? theme.accent : THEMES[id].border,
-                  borderWidth: prefs.theme === id ? 2 : 1,
-                }}
-              >
-                {id === 'paper' ? (isZh ? '纸白' : 'Paper') : id === 'sepia' ? (isZh ? '护眼' : 'Sepia') : isZh ? '深色' : 'Dark'}
-              </button>
-            ))}
-          </div>
-          <div className="mb-3 flex gap-2">
-            {(['paged', 'scroll'] as ReaderMode[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setPrefs((p) => ({ ...p, mode: m }))}
-                className="flex-1 rounded-lg border px-2 py-2 text-[12px] cursor-pointer"
-                style={{
-                  borderColor: prefs.mode === m ? theme.accent : theme.border,
-                  borderWidth: prefs.mode === m ? 2 : 1,
-                  color: theme.ink,
-                }}
-              >
-                {m === 'paged' ? (isZh ? '分页' : 'Paged') : isZh ? '滚动' : 'Scroll'}
-              </button>
-            ))}
-          </div>
-          {[
-            { label: isZh ? '字号' : 'Font size', value: prefs.fontSize, min: 15, max: 28, step: 1, set: (v: number) => setPrefs((p) => ({ ...p, fontSize: v })) },
-            { label: isZh ? '行距' : 'Line height', value: prefs.lineHeight, min: 1.5, max: 2.4, step: 0.05, set: (v: number) => setPrefs((p) => ({ ...p, lineHeight: v })) },
-            { label: isZh ? '边距' : 'Margin', value: prefs.margin, min: 16, max: 56, step: 2, set: (v: number) => setPrefs((p) => ({ ...p, margin: v })) },
-          ].map((row) => (
-            <label key={row.label} className="mb-2 flex items-center gap-2 text-[12px]" style={{ color: theme.muted }}>
-              <span className="w-12 shrink-0">{row.label}</span>
-              <input
-                type="range"
-                min={row.min}
-                max={row.max}
-                step={row.step}
-                value={row.value}
-                onChange={(e) => row.set(Number(e.target.value))}
-                className="flex-1"
-              />
-              <span className="w-8 text-right tabular-nums">{row.value}</span>
-            </label>
-          ))}
-        </div>
-      )}
-
-      {/* Page / scroll area */}
-      <div className="relative flex-1 min-h-0 px-3 pb-2 sm:px-6" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
-        <div
-          className="relative mx-auto h-full w-full max-w-[860px] overflow-hidden rounded-[4px]"
-          style={{
-            backgroundColor: theme.pageBg,
-            boxShadow: theme.isDark
-              ? '0 10px 40px rgba(0,0,0,0.55)'
-              : '0 10px 40px rgba(60,50,35,0.18), inset 0 0 0 1px rgba(60,50,35,0.05)',
-          }}
-        >
-          {prefs.mode === 'paged' ? (
-            <div
-              ref={pageAreaRef}
-              className="h-full cursor-text overflow-hidden py-7 sm:py-9"
-              style={{ paddingLeft: `${prefs.margin}px`, paddingRight: `${prefs.margin}px`, ...textStyle }}
-              dir={rtl ? 'rtl' : 'ltr'}
-              onClick={onPageTap}
-              onMouseUp={captureSelection}
-              onTouchEnd={captureSelection}
-            >
-              {renderPagedPage()}
-            </div>
-          ) : (
-            <div className="h-full" style={textStyle} onMouseUp={captureSelection} onTouchEnd={captureSelection} onClick={() => setChromeVisible((v) => !v)}>
-              {renderScrollFlow()}
-            </div>
-          )}
-          {/* Spine shading for paper feel */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 w-10"
-            style={{
-              [rtl ? 'right' : 'left']: 0,
-              background: theme.isDark
-                ? 'linear-gradient(to right, rgba(0,0,0,0.35), transparent)'
-                : 'linear-gradient(to right, rgba(60,50,35,0.07), transparent)',
-              transform: rtl ? 'scaleX(-1)' : undefined,
-            }}
-          />
-        </div>
-
-        {/* Hidden measurer (same typography as page) */}
-        <div
-          ref={measurerRef}
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-0 -z-10 opacity-0"
-          style={{
-            width: Math.max(200, pageBox.width || 600),
-            paddingLeft: `${prefs.margin}px`,
-            paddingRight: `${prefs.margin}px`,
-            ...textStyle,
-          }}
-        />
-      </div>
-
-      {/* Bottom chrome */}
-      <div
-        className={`px-4 pb-3 pt-1 transition-opacity duration-200 ${chromeVisible ? 'opacity-100' : 'pointer-events-none opacity-0'}`}
-        style={{ color: theme.muted }}
-      >
-        <div className="mx-auto flex w-full max-w-[860px] items-center gap-3">
-          <button type="button" onClick={rtl ? nextPage : prevPage} aria-label={isZh ? '上一页' : 'Previous page'} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full cursor-pointer" style={{ backgroundColor: theme.pageBg, color: theme.ink }}>
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <div className="flex-1">
-            <div className="h-1 overflow-hidden rounded-full" style={{ backgroundColor: theme.border }}>
-              <div className="h-full rounded-full transition-all" style={{ width: `${percent}%`, backgroundColor: theme.accent }} />
-            </div>
-            <div className="mt-1.5 flex items-center justify-between text-[11px] tabular-nums">
-              <span>
-                {isZh ? `第 ${estimatedGlobalPage} 页` : `Page ${estimatedGlobalPage}`}
-                {prefs.mode === 'paged' && pages.length > 0 ? ` · ${clampedPageIndex + 1}/${pages.length}` : ''}
-              </span>
-              <span>{percent}%</span>
-            </div>
-          </div>
-          <button type="button" onClick={() => void readAloud()} aria-label={isZh ? '朗读' : 'Read aloud'} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full cursor-pointer" style={{ backgroundColor: isSpeaking ? theme.accent : theme.pageBg, color: isSpeaking ? '#FFF8F0' : theme.ink }}>
-            {isSpeaking ? <Square className="h-3.5 w-3.5" /> : <Volume2 className="h-4 w-4" />}
-          </button>
-          <button type="button" onClick={rtl ? prevPage : nextPage} aria-label={isZh ? '下一页' : 'Next page'} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full cursor-pointer" style={{ backgroundColor: theme.pageBg, color: theme.ink }}>
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Selection menu */}
-      {selectedText && !aiPanel.open && (
-        <div
-          className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-[860px] px-3 pb-[calc(env(safe-area-inset-bottom)+10px)]"
-          style={{ color: theme.ink }}
-        >
-          <div
-            className="flex flex-wrap items-center gap-1.5 rounded-2xl border p-2 shadow-xl"
-            style={{ backgroundColor: theme.pageBg, borderColor: theme.border }}
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back to Library"
+            className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
           >
-            {selectionActions.map((a) => (
-              <button
-                key={a.label}
-                type="button"
-                onClick={a.run}
-                className="rounded-full px-3 py-1.5 text-[13px] font-medium cursor-pointer"
-                style={{ backgroundColor: theme.bg, color: theme.ink }}
-              >
-                {a.label}
-              </button>
-            ))}
+            <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
+          </button>
+          <div className="min-w-0">
+            <h1 className="text-[14px] font-medium truncate">{book.title}</h1>
+            <p className="text-[11px] truncate" style={{ color: tStyle.muted }}>
+              {currentChapterOutline?.title || book.author}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-0.5 sm:gap-1">
+          {isPdfBook(book) && (
             <button
               type="button"
-              onClick={() => {
-                setSelectedText('');
-                window.getSelection()?.removeAllRanges();
-              }}
-              aria-label={isZh ? '关闭' : 'Close'}
-              className="ml-auto flex h-7 w-7 items-center justify-center rounded-full cursor-pointer"
-              style={{ color: theme.muted }}
+              onClick={() => setPdfMode('pdf')}
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] border"
+              style={{ borderColor: tStyle.border }}
             >
-              <X className="h-4 w-4" />
+              <FileText className="w-3.5 h-3.5" />
+              PDF
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* AI Reading Assistant panel */}
-      {aiPanel.open && (
-        <div className="fixed inset-0 z-40 flex items-end justify-center sm:items-center" role="dialog" aria-label={isZh ? 'AI 阅读助手' : 'AI Reading Assistant'}>
-          <button type="button" aria-label={isZh ? '关闭' : 'Close'} className="absolute inset-0 cursor-pointer" style={{ backgroundColor: 'rgba(20,16,10,0.45)' }} onClick={() => setAiPanel((s) => ({ ...s, open: false }))} />
-          <div
-            className="relative flex max-h-[82dvh] w-full max-w-[640px] flex-col rounded-t-3xl border p-5 shadow-2xl sm:rounded-3xl"
-            style={{ backgroundColor: theme.pageBg, borderColor: theme.border, color: theme.ink }}
+          )}
+          <button
+            type="button"
+            onClick={() => setDrawerTab((prev) => (prev === 'toc' ? null : 'toc'))}
+            aria-label="Contents & Notes"
+            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+              drawerTab === 'toc' || drawerTab === 'bookmarks' || drawerTab === 'notes' ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5'
+            }`}
           >
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4" style={{ color: theme.accent }} />
-                <span className="text-[15px] font-semibold">{aiPanel.title}</span>
-              </div>
-              <button type="button" onClick={() => setAiPanel((s) => ({ ...s, open: false }))} aria-label={isZh ? '关闭' : 'Close'} className="cursor-pointer">
-                <X className="h-5 w-5" />
+            <ListTree className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setDrawerTab((prev) => (prev === 'search' ? null : 'search'))}
+            aria-label="Search in Book"
+            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+              drawerTab === 'search' ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5'
+            }`}
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleReadAloud}
+            aria-label="Read Aloud"
+            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+              ttsPlaying ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5'
+            }`}
+          >
+            {ttsPlaying ? <Pause className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAppearance((v) => !v)}
+            aria-label="Typography & Theme"
+            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+              showAppearance ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5'
+            }`}
+          >
+            <Type className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleCurrentBookmark}
+            aria-label="Bookmark"
+            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+              currentBookmark ? 'text-[#9B5B2E]' : 'hover:bg-black/5'
+            }`}
+          >
+            <Bookmark className={`w-4 h-4 ${currentBookmark ? 'fill-current' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={handleSharePosition}
+            aria-label="Share Position"
+            className="hidden sm:flex w-9 h-9 rounded-lg items-center justify-center hover:bg-black/5"
+          >
+            {copiedPosition ? <Check className="w-4 h-4 text-[#3F6E4A]" /> : <Share2 className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const passage =
+                selectionState?.text ||
+                activePage?.blocks.map((b) => b.text).join('\n').slice(0, 1400) ||
+                currentChapterSegments.slice(0, 3).map((s) => s.text).join('\n').slice(0, 1400);
+              setAiPayload({
+                text: passage,
+                chapterId: currentChapterId,
+                chapterTitle: currentChapterOutline?.title || book.title,
+                pageNumber: safePageIndex + 1,
+              });
+              setAiOpen(true);
+            }}
+            aria-label="ONE AI Reading Assistant"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9B5B2E] dark:text-[#D8A878] hover:bg-black/5"
+          >
+            <Sparkles className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Typography & Reading Mode Popover */}
+      {showAppearance && (
+        <div
+          className={`fixed top-16 ${uiRtl ? 'left-4' : 'right-4'} z-[130] w-80 max-w-[92vw] rounded-2xl p-4 shadow-2xl border space-y-4`}
+          style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border }}
+        >
+          {/* Theme */}
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'day', label: locale === 'en' ? 'Day' : locale === 'ar' ? 'نهاري' : '白天', bg: '#FCFBF9', ink: '#1E1D1B' },
+                { id: 'paper', label: locale === 'en' ? 'Paper' : locale === 'ar' ? 'ورقي' : '纸张', bg: '#FAF6EE', ink: '#211C16' },
+                { id: 'night', label: locale === 'en' ? 'Night' : locale === 'ar' ? 'ليلي' : '夜间', bg: '#151412', ink: '#E2DDD4' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setThemeKey(opt.id)}
+                className={`py-2 rounded-xl text-[12.5px] font-medium border transition-all ${
+                  themeKey === opt.id ? 'ring-2 ring-[#9B5B2E]' : ''
+                }`}
+                style={{ backgroundColor: opt.bg, color: opt.ink, borderColor: 'rgba(128,120,110,0.25)' }}
+              >
+                {opt.label}
               </button>
-            </div>
+            ))}
+          </div>
 
-            {aiPanel.selection && (
-              <div className="mb-3 max-h-24 overflow-y-auto rounded-xl px-3 py-2 text-[13px] leading-relaxed" style={{ backgroundColor: theme.bg, color: theme.muted }}>
-                {aiPanel.selection}
-              </div>
-            )}
-
-            <div className="min-h-[120px] flex-1 overflow-y-auto">
-              {aiPanel.loading ? (
-                <div className="flex items-center gap-2 py-6 text-[13px]" style={{ color: theme.muted }}>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {isZh ? '正在思考…' : 'Thinking…'}
-                </div>
-              ) : aiPanel.error ? (
-                <p className="py-4 text-[14px]" style={{ color: '#B3261E' }}>{aiPanel.error}</p>
-              ) : aiPanel.answer ? (
-                <p className="whitespace-pre-line text-[14.5px] leading-[1.85]">{aiPanel.answer}</p>
-              ) : (
-                <div className="flex flex-wrap gap-1.5 py-2">
-                  {[
-                    { label: isZh ? '解释这一页' : 'Explain this page', run: () => void runAi('explain', { selection: currentPage?.blocks.map((b) => b.text).join('\n').slice(0, 2400) || activeChapterTitle }) },
-                    { label: isZh ? '本章摘要' : 'Chapter summary', run: () => void runAi('summarize', { selection: '' }) },
-                    { label: isZh ? '翻译这一页' : 'Translate page', run: () => void runAi('translate', { selection: currentPage?.blocks.map((b) => b.text).join('\n').slice(0, 2400) || '' }) },
-                    { label: isZh ? '出几道学习题' : 'Study questions', run: () => void runAi('learn', { selection: '' }) },
-                  ].map((a) => (
-                    <button
-                      key={a.label}
-                      type="button"
-                      onClick={a.run}
-                      className="rounded-full px-3 py-1.5 text-[13px] font-medium cursor-pointer"
-                      style={{ backgroundColor: theme.bg, color: theme.ink }}
-                    >
-                      {a.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {aiPanel.answer && !aiPanel.loading && (
-              <div className="mt-3 flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => void readAloud(aiPanel.answer || '')}
-                  className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium cursor-pointer"
-                  style={{ backgroundColor: theme.bg, color: theme.ink }}
-                >
-                  <Play className="h-3.5 w-3.5" /> {isZh ? '朗读' : 'Listen'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void saveAnnotation({
-                      selectedText: aiPanel.selection || activeChapterTitle,
-                      note: '',
-                      aiExplanation: aiPanel.answer || undefined,
-                      kind: 'note',
-                    });
-                  }}
-                  className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium cursor-pointer"
-                  style={{ backgroundColor: theme.bg, color: theme.ink }}
-                >
-                  <NotebookPen className="h-3.5 w-3.5" /> {isZh ? '存为笔记' : 'Save as note'}
-                </button>
-              </div>
-            )}
-
-            <div className="mt-4 flex items-center gap-2">
-              <input
-                value={askInput}
-                onChange={(e) => setAskInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && askInput.trim()) {
-                    void runAi('ask', { question: askInput });
-                    setAskInput('');
-                  }
-                }}
-                placeholder={isZh ? '就这本书提问…' : 'Ask about this book…'}
-                className="flex-1 rounded-full border px-4 py-2.5 text-[14px] outline-none"
-                style={{ borderColor: theme.border, backgroundColor: theme.bg, color: theme.ink }}
-              />
+          {/* Layout Mode: Paged vs Continuous Scroll */}
+          <div className="flex items-center justify-between gap-2 text-[12.5px]">
+            <span style={{ color: tStyle.muted }}>
+              {locale === 'en' ? 'Reading Mode' : locale === 'ar' ? 'وضع القراءة' : '翻页模式'}
+            </span>
+            <div className="flex rounded-lg overflow-hidden border" style={{ borderColor: tStyle.border }}>
               <button
                 type="button"
-                onClick={() => {
-                  if (!askInput.trim()) return;
-                  void runAi('ask', { question: askInput });
-                  setAskInput('');
-                }}
-                aria-label={isZh ? '发送' : 'Send'}
-                className="flex h-10 w-10 items-center justify-center rounded-full cursor-pointer"
-                style={{ backgroundColor: theme.accent, color: '#FFF8F0' }}
+                onClick={() => setLayoutMode('paged')}
+                className={`px-3 py-1.5 text-[12px] inline-flex items-center gap-1 ${
+                  layoutMode === 'paged' ? 'bg-[#9B5B2E] text-white' : ''
+                }`}
               >
-                <Send className="h-4 w-4" />
+                <Square className="w-3 h-3" />
+                {locale === 'en' ? 'Paged' : locale === 'ar' ? 'صفحات' : '自动分页'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayoutMode('scroll')}
+                className={`px-3 py-1.5 text-[12px] inline-flex items-center gap-1 ${
+                  layoutMode === 'scroll' ? 'bg-[#9B5B2E] text-white' : ''
+                }`}
+              >
+                <Rows3 className="w-3 h-3" />
+                {locale === 'en' ? 'Scroll' : locale === 'ar' ? 'تمرير' : '连续滚动'}
               </button>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* TOC drawer */}
-      {tocOpen && (
-        <div className="fixed inset-0 z-40 flex" role="dialog" aria-label={isZh ? '目录' : 'Contents'}>
-          <button type="button" aria-label={isZh ? '关闭' : 'Close'} className="absolute inset-0 cursor-pointer" style={{ backgroundColor: 'rgba(20,16,10,0.45)' }} onClick={() => setTocOpen(false)} />
-          <div
-            className="relative flex h-full w-[86%] max-w-[380px] flex-col border-r shadow-2xl"
-            style={{ backgroundColor: theme.pageBg, borderColor: theme.border, color: theme.ink }}
-          >
-            <div className="flex items-center justify-between px-4 py-3.5" style={{ borderBottom: `1px solid ${theme.border}` }}>
-              <span className="text-[15px] font-semibold">{isZh ? '目录' : 'Contents'}</span>
-              <button type="button" onClick={() => setTocOpen(false)} aria-label={isZh ? '关闭' : 'Close'} className="cursor-pointer">
-                <X className="h-5 w-5" />
+          {/* Font Family */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {(
+              [
+                { id: 'serif', label: locale === 'en' ? 'Serif' : locale === 'ar' ? 'نسخ' : '宋体' },
+                { id: 'sans', label: locale === 'en' ? 'Sans' : locale === 'ar' ? 'حديث' : '黑体' },
+                { id: 'kai', label: locale === 'en' ? 'Kai' : locale === 'ar' ? 'كلاسيك' : '楷体' },
+                { id: 'arabic', label: 'عربي' },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setFontKey(f.id)}
+                className={`py-1.5 rounded-lg text-[12px] border ${
+                  fontKey === f.id ? 'border-[#9B5B2E] bg-[#9B5B2E]/15 text-[#9B5B2E] font-medium' : ''
+                }`}
+                style={fontKey === f.id ? undefined : { borderColor: tStyle.border }}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Font Size */}
+          <div className="flex items-center justify-between gap-3 text-[12.5px]">
+            <span style={{ color: tStyle.muted }}>{locale === 'en' ? 'Size' : locale === 'ar' ? 'الحجم' : '字号'}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.max(14, s - 1))}
+                className="w-8 h-8 rounded-lg border flex items-center justify-center text-[13px]"
+                style={{ borderColor: tStyle.border }}
+              >
+                A-
+              </button>
+              <span className="w-9 text-center tabular-nums text-[12.5px]">{fontSize}</span>
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.min(28, s + 1))}
+                className="w-8 h-8 rounded-lg border flex items-center justify-center text-[14px]"
+                style={{ borderColor: tStyle.border }}
+              >
+                A+
               </button>
             </div>
-            <div className="flex-1 overflow-y-auto px-2 py-2">
-              {outline.map((o) => (
+          </div>
+
+          {/* Line Spacing */}
+          <div className="flex items-center justify-between gap-3 text-[12.5px]">
+            <span style={{ color: tStyle.muted }}>{locale === 'en' ? 'Spacing' : locale === 'ar' ? 'تباعد الأسطر' : '行距'}</span>
+            <input
+              type="range"
+              min={1.5}
+              max={2.3}
+              step={0.05}
+              value={lineHeight}
+              onChange={(e) => setLineHeight(Number(e.target.value))}
+              className="w-36 accent-[#9B5B2E]"
+            />
+          </div>
+
+          {/* Margins */}
+          <div className="flex items-center justify-between gap-2 text-[12.5px]">
+            <span style={{ color: tStyle.muted }}>{locale === 'en' ? 'Margins' : locale === 'ar' ? 'الهوامش' : '页边距'}</span>
+            <div className="flex gap-1">
+              {(['compact', 'standard', 'generous'] as const).map((m) => (
                 <button
-                  key={o.id}
+                  key={m}
                   type="button"
-                  onClick={() => {
-                    goToChapter(o.index);
-                    setTocOpen(false);
-                  }}
-                  className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left cursor-pointer"
-                  style={{
-                    backgroundColor: o.index === chapterIndex ? theme.bg : 'transparent',
-                    color: theme.ink,
-                  }}
+                  onClick={() => setMarginMode(m)}
+                  className={`px-2.5 py-1 rounded-md text-[11.5px] border ${
+                    marginMode === m ? 'border-[#9B5B2E] bg-[#9B5B2E]/15 text-[#9B5B2E]' : ''
+                  }`}
+                  style={marginMode === m ? undefined : { borderColor: tStyle.border }}
                 >
-                  <span className="min-w-0 flex-1 truncate text-[13.5px]" dir={containsArabic(o.title) ? 'rtl' : 'ltr'}>
-                    {containsArabic(o.title) ? normalizeArabicProse(o.title) : o.title}
-                  </span>
-                  <span className="shrink-0 text-[11px] tabular-nums" style={{ color: theme.muted }}>
-                    {o.charCount > 0 ? `${Math.max(1, Math.round(o.charCount / 380))}${isZh ? ' 页' : ' pp'}` : ''}
-                  </span>
+                  {m === 'compact'
+                    ? locale === 'en' ? 'Narrow' : locale === 'ar' ? 'ضيق' : '窄'
+                    : m === 'standard'
+                      ? locale === 'en' ? 'Medium' : locale === 'ar' ? 'متوسط' : '适中'
+                      : locale === 'en' ? 'Wide' : locale === 'ar' ? 'واسع' : '宽'}
                 </button>
               ))}
             </div>
-            {annotations.length > 0 && (
-              <div className="max-h-[38%] overflow-y-auto px-4 py-3" style={{ borderTop: `1px solid ${theme.border}` }}>
-                <div className="mb-2 flex items-center gap-1.5 text-[12px] font-medium" style={{ color: theme.muted }}>
-                  <Highlighter className="h-3.5 w-3.5" /> {isZh ? '书签与笔记' : 'Bookmarks & notes'} · {annotations.length}
-                </div>
-                {annotations.map((a) => (
-                  <div key={a.id} className="group mb-2 flex items-start gap-2 rounded-xl px-3 py-2" style={{ backgroundColor: theme.bg }}>
-                    <button
-                      type="button"
-                      className="min-w-0 flex-1 text-left cursor-pointer"
-                      onClick={() => {
-                        const idx = outline.findIndex((o) => o.id === a.chapterId);
-                        if (idx >= 0) goToChapter(idx);
-                        setTocOpen(false);
-                      }}
-                    >
-                      <div className="truncate text-[12.5px] font-medium">{a.selectedText}</div>
-                      {a.note && <div className="truncate text-[11.5px]" style={{ color: theme.muted }}>{a.note}</div>}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void deleteAnnotation(a.id)}
-                      aria-label={isZh ? '删除' : 'Delete'}
-                      className="shrink-0 cursor-pointer opacity-60 hover:opacity-100"
-                      style={{ color: theme.muted }}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+          </div>
+
+          {/* TTS Speed + Offline Cache */}
+          <div className="pt-2 border-t flex items-center justify-between gap-2 text-[12px]" style={{ borderColor: tStyle.border }}>
+            <div className="flex items-center gap-1.5">
+              <Play className="w-3.5 h-3.5 opacity-60" />
+              {([0.8, 1.0, 1.25, 1.5] as const).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setTtsRate(r)}
+                  className={`px-1.5 py-0.5 rounded text-[11px] ${
+                    ttsRate === r ? 'bg-[#9B5B2E] text-white' : 'opacity-65'
+                  }`}
+                >
+                  {r}x
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleSaveOfflineNow()}
+              className="inline-flex items-center gap-1 text-[11.5px] opacity-80 hover:opacity-100"
+            >
+              <WifiOff className="w-3.5 h-3.5" />
+              {offlineCached
+                ? locale === 'en' ? 'Offline Ready' : locale === 'ar' ? 'متاح محلياً' : '已离线缓存'
+                : locale === 'en' ? 'Cache' : locale === 'ar' ? 'حفظ' : '缓存'}
+            </button>
           </div>
         </div>
       )}
 
-      {/* Companion sitting on the page */}
-      {companionEdition && (
-        <ReadingCompanion
-          edition={companionEdition}
-          lang={lang}
-          busy={aiPanel.loading}
-          speaking={isSpeaking}
-          onAnalyze={() => void runAi('explain', { selection: currentPage?.blocks.map((b) => b.text).join('\n').slice(0, 2400) || activeChapterTitle })}
-          onReadAloud={() => void readAloud()}
-          onTranslatePage={() => void runAi('translate', { selection: currentPage?.blocks.map((b) => b.text).join('\n').slice(0, 2400) || '' })}
-          onAsk={() => setAiPanel((s) => ({ ...s, open: true, title: isZh ? 'AI 阅读助手' : 'AI Reading Assistant' }))}
-        />
-      )}
+      {/* Main Reading Workspace */}
+      <div className="relative flex-1 flex overflow-hidden">
+        {/* Collapsible Left Drawer: TOC / Bookmarks / Notes / In-Book Search */}
+        {drawerTab && (
+          <aside
+            className="w-80 max-w-[88vw] border-e flex flex-col shrink-0 z-30"
+            style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border }}
+          >
+            <div className="px-3 pt-3 pb-2 border-b flex items-center justify-between gap-2" style={{ borderColor: tStyle.border }}>
+              <div className="flex items-center gap-1 text-[12px]">
+                {(
+                  [
+                    { id: 'toc', zh: '目录', en: 'Contents', ar: 'الفهرس' },
+                    { id: 'bookmarks', zh: '书签', en: 'Bookmarks', ar: 'العلامات' },
+                    { id: 'notes', zh: '笔记', en: 'Notes', ar: 'الملاحظات' },
+                    { id: 'search', zh: '搜索', en: 'Search', ar: 'بحث' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setDrawerTab(tab.id)}
+                    className={`px-2.5 py-1.5 rounded-lg font-medium transition-colors ${
+                      drawerTab === tab.id ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'opacity-65 hover:opacity-100'
+                    }`}
+                  >
+                    {tab[locale]}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerTab(null)}
+                className="w-7 h-7 rounded-md flex items-center justify-center opacity-70 hover:opacity-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-      {toast && (
-        <div
-          className="fixed left-1/2 top-[calc(env(safe-area-inset-top)+64px)] z-50 -translate-x-1/2 rounded-full px-4 py-2 text-[13px] font-medium shadow-lg"
-          style={{ backgroundColor: theme.ink, color: theme.pageBg }}
+            <div className="flex-1 overflow-y-auto p-3 space-y-1">
+              {drawerTab === 'toc' &&
+                outline.map((ch) => (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    dir={bookRtl ? 'rtl' : 'ltr'}
+                    onClick={() => {
+                      void goToChapter(ch.index, 0);
+                      if (window.innerWidth < 1024) setDrawerTab(null);
+                    }}
+                    className={`w-full text-start px-3 py-2.5 rounded-lg text-[13px] transition-colors truncate ${
+                      ch.index === currentChapterIndex ? 'bg-[#9B5B2E]/15 text-[#9B5B2E] font-medium' : 'hover:bg-black/5'
+                    }`}
+                  >
+                    {ch.title}
+                  </button>
+                ))}
+
+              {drawerTab === 'bookmarks' &&
+                (annotations.filter((a) => a.kind === 'bookmark').length === 0 ? (
+                  <p className="py-8 text-center text-[12.5px] opacity-60">
+                    {locale === 'en' ? 'No bookmarks yet.' : locale === 'ar' ? 'لا توجد علامات مرجعية بعد.' : '还没有添加书签。'}
+                  </p>
+                ) : (
+                  annotations
+                    .filter((a) => a.kind === 'bookmark')
+                    .map((bm) => (
+                      <div
+                        key={bm.id}
+                        className="p-2.5 rounded-lg border flex items-start justify-between gap-2"
+                        style={{ borderColor: tStyle.border }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const idx = outline.findIndex((o) => o.id === bm.chapterId);
+                            if (idx >= 0) void goToChapter(idx, bm.pageIndex || 0);
+                          }}
+                          className="text-start flex-1 min-w-0"
+                        >
+                          <div className="text-[12px] font-medium text-[#9B5B2E] truncate">{bm.note}</div>
+                          <p className="text-[12px] opacity-75 line-clamp-2 mt-0.5">{bm.selectedText}</p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void removeAnnotation(bm.id)}
+                          className="p-1 opacity-50 hover:opacity-100"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))
+                ))}
+
+              {drawerTab === 'notes' &&
+                (annotations.filter((a) => a.kind !== 'bookmark').length === 0 ? (
+                  <p className="py-8 text-center text-[12.5px] opacity-60">
+                    {locale === 'en'
+                      ? 'Highlight text or save an AI explanation to create reading notes.'
+                      : locale === 'ar'
+                        ? 'ظلّل نصاً أو احفظ شرح المساعد لإنشاء ملاحظات القراءة.'
+                        : '选中文字高亮、批注或保存 AI 解释后，会汇总在这里。'}
+                  </p>
+                ) : (
+                  annotations
+                    .filter((a) => a.kind !== 'bookmark')
+                    .map((nt) => (
+                      <div
+                        key={nt.id}
+                        className="p-3 rounded-xl border space-y-1.5"
+                        style={{ borderColor: tStyle.border }}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-[12px] italic opacity-75 line-clamp-2">“{nt.selectedText}”</p>
+                          <button
+                            type="button"
+                            onClick={() => void removeAnnotation(nt.id)}
+                            className="p-1 opacity-50 hover:opacity-100 shrink-0"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                        {nt.note && <p className="text-[12.5px] font-medium">{nt.note}</p>}
+                        {nt.aiExplanation && (
+                          <p className="text-[12px] opacity-80 whitespace-pre-wrap line-clamp-6 pt-1 border-t" style={{ borderColor: tStyle.border }}>
+                            {nt.aiExplanation}
+                          </p>
+                        )}
+                      </div>
+                    ))
+                ))}
+
+              {drawerTab === 'search' && (
+                <div className="space-y-3">
+                  <input
+                    type="search"
+                    autoFocus
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder={locale === 'en' ? 'Search in this book…' : locale === 'ar' ? 'ابحث داخل الكتاب…' : '全书正文搜索…'}
+                    className="w-full px-3 py-2 rounded-lg text-[13px] bg-black/[0.05] dark:bg-white/[0.08] outline-none"
+                  />
+                  {searchQuery.trim() && searchResults.length === 0 && (
+                    <p className="py-6 text-center text-[12.5px] opacity-60">
+                      {locale === 'en' ? 'No matches in loaded chapters.' : locale === 'ar' ? 'لا توجد نتائج مطابقة.' : '未找到匹配段落。'}
+                    </p>
+                  )}
+                  <div className="space-y-1.5">
+                    {searchResults.map((hit, idx) => (
+                      <button
+                        key={`${hit.segIndex}_${idx}`}
+                        type="button"
+                        dir={bookRtl ? 'rtl' : 'ltr'}
+                        onClick={() => {
+                          void goToChapter(hit.chapterIndex, 0);
+                          if (window.innerWidth < 1024) setDrawerTab(null);
+                        }}
+                        className="w-full text-start p-2.5 rounded-lg hover:bg-black/5 text-[12.5px]"
+                      >
+                        <div className="text-[11px] font-medium text-[#9B5B2E] truncate">{hit.chapterTitle}</div>
+                        <p className="mt-0.5 opacity-80 line-clamp-3">{hit.snippet}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
+
+        {/* Quiet Reading Canvas */}
+        <main
+          ref={stageRef}
+          onTouchStart={(e) => {
+            if (layoutMode === 'paged' && e.touches.length === 1) {
+              touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            }
+          }}
+          onTouchEnd={(e) => {
+            if (layoutMode === 'paged' && touchStartRef.current && e.changedTouches.length === 1) {
+              const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
+              const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
+              touchStartRef.current = null;
+              if (Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+                if (dx < 0) {
+                  if (bookRtl) turnPrev();
+                  else turnNext();
+                } else {
+                  if (bookRtl) turnNext();
+                  else turnPrev();
+                }
+              }
+            }
+          }}
+          onMouseUp={handleProseSelection}
+          onClick={(e) => {
+            const sel = window.getSelection?.()?.toString()?.trim();
+            if (sel) return;
+            if (showAppearance) {
+              setShowAppearance(false);
+              return;
+            }
+            const rect = stageRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            const relX = (e.clientX - rect.left) / rect.width;
+            if (layoutMode === 'paged' && relX < 0.16) {
+              if (bookRtl) turnNext();
+              else turnPrev();
+            } else if (layoutMode === 'paged' && relX > 0.84) {
+              if (bookRtl) turnPrev();
+              else turnNext();
+            } else if (window.innerWidth < 768) {
+              setChromeVisible((v) => !v);
+            }
+          }}
+          className="relative flex-1 overflow-hidden flex flex-col"
         >
-          {toast}
+          {loadingContent ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-3 opacity-65">
+              <Loader2 className="w-6 h-6 animate-spin" />
+              <span className="text-[13px]">
+                {locale === 'en' ? 'Preparing pages…' : locale === 'ar' ? 'جارٍ تجهيز الصفحات…' : '正在排布书页…'}
+              </span>
+            </div>
+          ) : layoutMode === 'paged' ? (
+            <div className="flex-1 flex items-center justify-center px-4 sm:px-10 py-6 overflow-hidden">
+              <article
+                dir={bookRtl ? 'rtl' : 'ltr'}
+                lang={book.language || undefined}
+                className="w-full h-full select-text overflow-y-auto"
+                style={{
+                  maxWidth: `${contentMaxWidth}px`,
+                  fontFamily: FONT_STACKS[bookRtl ? 'arabic' : fontKey],
+                  fontSize: `${fontSize}px`,
+                  lineHeight: effectiveLineHeight,
+                  letterSpacing: bookRtl ? '0' : undefined,
+                  unicodeBidi: 'plaintext',
+                }}
+              >
+                {safePageIndex === 0 && currentChapterOutline && (
+                  <h2
+                    className="font-semibold mb-6 tracking-tight"
+                    style={{
+                      fontSize: `${Math.round(fontSize * 1.32)}px`,
+                      lineHeight: 1.35,
+                    }}
+                  >
+                    {currentChapterOutline.title}
+                  </h2>
+                )}
+                <div className="space-y-4">
+                  {(activePage?.blocks || []).map((blk, i) => (
+                    <p key={`${blk.segIndex}_${i}`} className="text-pretty">
+                      {renderProseWithHighlights(blk.text)}
+                    </p>
+                  ))}
+                </div>
+              </article>
+            </div>
+          ) : (
+            <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-10 py-8">
+              <article
+                dir={bookRtl ? 'rtl' : 'ltr'}
+                lang={book.language || undefined}
+                className="mx-auto select-text pb-20"
+                style={{
+                  maxWidth: `${contentMaxWidth}px`,
+                  fontFamily: FONT_STACKS[bookRtl ? 'arabic' : fontKey],
+                  fontSize: `${fontSize}px`,
+                  lineHeight: effectiveLineHeight,
+                  letterSpacing: bookRtl ? '0' : undefined,
+                  unicodeBidi: 'plaintext',
+                }}
+              >
+                {currentChapterOutline && (
+                  <h2
+                    className="font-semibold mb-7"
+                    style={{ fontSize: `${Math.round(fontSize * 1.35)}px`, lineHeight: 1.35 }}
+                  >
+                    {currentChapterOutline.title}
+                  </h2>
+                )}
+                <div className="space-y-4">
+                  {currentChapterSegments.map((seg) => (
+                    <p key={seg.id} className="text-pretty">
+                      {renderProseWithHighlights(seg.text)}
+                    </p>
+                  ))}
+                </div>
+                <div className="mt-12 pt-6 border-t flex items-center justify-between text-[13px]" style={{ borderColor: tStyle.border }}>
+                  <button
+                    type="button"
+                    disabled={currentChapterIndex <= 0}
+                    onClick={() => void goToChapter(currentChapterIndex - 1, 0)}
+                    className="px-4 py-2 rounded-lg border disabled:opacity-30"
+                    style={{ borderColor: tStyle.border }}
+                  >
+                    {locale === 'en' ? 'Previous Chapter' : locale === 'ar' ? 'الفصل السابق' : '上一章'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={currentChapterIndex >= outline.length - 1}
+                    onClick={() => void goToChapter(currentChapterIndex + 1, 0)}
+                    className="px-4 py-2 rounded-lg border disabled:opacity-30"
+                    style={{ borderColor: tStyle.border }}
+                  >
+                    {locale === 'en' ? 'Next Chapter' : locale === 'ar' ? 'الفصل التالي' : '下一章'}
+                  </button>
+                </div>
+              </article>
+            </div>
+          )}
+
+          {/* Contextual Selection Toolbar (Highlight / Note / ONE AI) */}
+          {selectionState && (
+            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#1E1D1B] text-[#FAF8F4] shadow-2xl">
+              {(['yellow', 'green', 'blue', 'pink'] as const).map((color) => (
+                <button
+                  key={color}
+                  type="button"
+                  aria-label={`Highlight ${color}`}
+                  onClick={() => {
+                    void persistAnnotation({
+                      chapterId: selectionState.chapterId,
+                      selectedText: selectionState.text,
+                      note: '',
+                      color,
+                      kind: 'highlight',
+                      pageIndex: safePageIndex,
+                    });
+                    setSelectionState(null);
+                  }}
+                  className="w-6 h-6 rounded-full flex items-center justify-center hover:scale-110 transition-transform"
+                >
+                  <span className="w-4 h-4 rounded-full" style={{ backgroundColor: HIGHLIGHT_TINTS[color].dot }} />
+                </button>
+              ))}
+              <div className="w-px h-4 bg-white/20 mx-1" />
+              <button
+                type="button"
+                onClick={() => {
+                  setNoteComposer({ text: selectionState.text, chapterId: selectionState.chapterId, draft: '' });
+                  setSelectionState(null);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] hover:bg-white/10"
+              >
+                <NotebookPen className="w-3.5 h-3.5" />
+                {locale === 'en' ? 'Note' : locale === 'ar' ? 'ملاحظة' : '批注'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAiPayload({
+                    text: selectionState.text,
+                    chapterId: selectionState.chapterId,
+                    chapterTitle: currentChapterOutline?.title || book.title,
+                    pageNumber: safePageIndex + 1,
+                  });
+                  setAiOpen(true);
+                  setSelectionState(null);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium bg-[#9B5B2E] text-white"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                ONE AI
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectionState(null)}
+                className="p-1 opacity-60 hover:opacity-100"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Lightweight Mobile Floating AI Entry (only when selection bar & AI panel are closed) */}
+          {!aiOpen && !selectionState && (
+            <button
+              type="button"
+              onClick={() => {
+                const passage =
+                  activePage?.blocks.map((b) => b.text).join('\n').slice(0, 1400) ||
+                  currentChapterSegments.slice(0, 3).map((s) => s.text).join('\n').slice(0, 1400);
+                setAiPayload({
+                  text: passage,
+                  chapterId: currentChapterId,
+                  chapterTitle: currentChapterOutline?.title || book.title,
+                  pageNumber: safePageIndex + 1,
+                });
+                setAiOpen(true);
+              }}
+              aria-label="Open ONE AI Reading Assistant"
+              className={`sm:hidden fixed bottom-16 ${uiRtl ? 'left-4' : 'right-4'} z-30 w-11 h-11 rounded-full shadow-lg flex items-center justify-center border`}
+              style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border, color: '#9B5B2E' }}
+            >
+              <Sparkles className="w-4 h-4" />
+            </button>
+          )}
+        </main>
+      </div>
+
+      {/* Inline Note Composer Sheet */}
+      {noteComposer && (
+        <div
+          className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-black/40 p-3"
+          onClick={() => setNoteComposer(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl p-4 shadow-2xl border space-y-3"
+            style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border }}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[13.5px] font-medium inline-flex items-center gap-1.5">
+                <Highlighter className="w-4 h-4 text-[#9B5B2E]" />
+                {locale === 'en' ? 'Add Reading Note' : locale === 'ar' ? 'إضافة ملاحظة' : '添加阅读批注'}
+              </span>
+              <button type="button" onClick={() => setNoteComposer(null)}>
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-[12px] italic opacity-75 line-clamp-3 border-s-2 border-[#9B5B2E] ps-2.5">
+              “{noteComposer.text}”
+            </p>
+            <textarea
+              autoFocus
+              rows={3}
+              value={noteComposer.draft}
+              onChange={(e) => setNoteComposer({ ...noteComposer, draft: e.target.value })}
+              placeholder={locale === 'en' ? 'Write your thoughts…' : locale === 'ar' ? 'اكتب ملاحظتك هنا…' : '写下你的想法…'}
+              className="w-full rounded-xl p-3 text-[13px] bg-black/[0.04] dark:bg-white/[0.06] outline-none resize-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setNoteComposer(null)}
+                className="px-3.5 py-1.5 rounded-lg text-[12.5px] opacity-75"
+              >
+                {locale === 'en' ? 'Cancel' : locale === 'ar' ? 'إلغاء' : '取消'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void persistAnnotation({
+                    chapterId: noteComposer.chapterId,
+                    selectedText: noteComposer.text,
+                    note: noteComposer.draft.trim(),
+                    color: 'yellow',
+                    kind: 'note',
+                    pageIndex: safePageIndex,
+                  });
+                  setNoteComposer(null);
+                }}
+                className="px-4 py-1.5 rounded-lg text-[12.5px] font-medium bg-[#1E1D1B] text-white dark:bg-[#EAE6DF] dark:text-[#181715]"
+              >
+                {locale === 'en' ? 'Save Note' : locale === 'ar' ? 'حفظ' : '保存批注'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
+
+      {/* Quiet Footer Progress Bar & Page Controls */}
+      <footer
+        className={`h-12 px-3 sm:px-5 border-t flex items-center justify-between gap-3 shrink-0 transition-opacity duration-200 ${
+          chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        }`}
+        style={{ backgroundColor: tStyle.bg, borderColor: tStyle.border }}
+      >
+        <button
+          type="button"
+          onClick={bookRtl ? turnNext : turnPrev}
+          aria-label="Previous page"
+          className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+
+        <div className="flex-1 max-w-lg mx-auto flex items-center gap-3 text-[11.5px]" style={{ color: tStyle.muted }}>
+          <span className="tabular-nums shrink-0">{currentPct}%</span>
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0, chapterPages.length - 1)}
+            value={safePageIndex}
+            onChange={(e) => setCurrentPageInChapter(Number(e.target.value))}
+            className="flex-1 accent-[#9B5B2E] cursor-pointer"
+          />
+          <span className="tabular-nums shrink-0">
+            {layoutMode === 'paged' && chapterPages.length > 0
+              ? `${safePageIndex + 1} / ${chapterPages.length}`
+              : `${currentChapterIndex + 1} / ${Math.max(1, outline.length)}`}
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={bookRtl ? turnPrev : turnNext}
+          aria-label="Next page"
+          className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
+      </footer>
+
+      {/* ONE AI Reading Assistant (Hidden by default; contextual) */}
+      <AiReadingAssistant
+        open={aiOpen}
+        book={book}
+        chapterId={aiPayload.chapterId}
+        chapterTitle={aiPayload.chapterTitle}
+        pageNumber={aiPayload.pageNumber}
+        selectedText={aiPayload.text}
+        locale={locale}
+        dark={tStyle.isDark}
+        onClose={() => setAiOpen(false)}
+        onSaveAsNote={async (p) => {
+          await persistAnnotation({
+            chapterId: aiPayload.chapterId,
+            selectedText: p.selectedText,
+            note: p.note,
+            aiExplanation: p.aiExplanation,
+            kind: 'note',
+            pageIndex: aiPayload.pageNumber,
+          });
+        }}
+      />
     </div>
   );
 };

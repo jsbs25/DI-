@@ -1123,8 +1123,8 @@ export const DuolingoImmersionPlatform: React.FC<{
     const pct = unitDone ? 100 : Math.round(((stepIdx + (checkState === 'correct' ? 1 : 0)) / totalSteps) * 100);
 
     return (
-      <div className="i2-card-elevated mx-auto max-w-3xl overflow-hidden">
-        <div className="flex items-center gap-4 border-b px-5 py-4" style={{ borderColor: 'var(--color-one-border)' }}>
+      <div className="i2-card-elevated mx-auto max-w-3xl overflow-clip">
+        <div className="sticky top-0 z-10 flex items-center gap-4 border-b px-5 py-4" style={{ borderColor: 'var(--color-one-border)', background: 'var(--color-one-surface)' }}>
           <button
             type="button"
             onClick={() => setActiveUnit(null)}
@@ -1282,9 +1282,13 @@ export const DuolingoImmersionPlatform: React.FC<{
                           }
                         }}
                         className={`flex w-full items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-left transition ${
-                          picked
-                            ? 'border-[color:var(--color-one-accent)] bg-[color:var(--color-one-accent-soft)]'
-                            : 'hover:bg-[color:var(--color-one-surface-soft)]'
+                          checkState !== 'idle' && picked
+                            ? checkState === 'correct'
+                              ? 'border-[var(--i2-success)] bg-[var(--i2-success)]/10'
+                              : 'border-[var(--i2-danger)] bg-[var(--i2-danger)]/10'
+                            : picked
+                              ? 'border-[color:var(--color-one-accent)] bg-[color:var(--color-one-accent-soft)]'
+                              : 'hover:bg-[color:var(--color-one-surface-soft)]'
                         }`}
                         style={!picked ? { borderColor: 'var(--color-one-border)' } : undefined}
                       >
@@ -1356,7 +1360,7 @@ export const DuolingoImmersionPlatform: React.FC<{
               )}
             </div>
 
-            <div className="mt-7 border-t pt-5" style={{ borderColor: 'var(--color-one-border)' }}>
+            <div className="sticky bottom-0 z-10 mt-7 border-t px-0 pt-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]" style={{ borderColor: 'var(--color-one-border)', background: 'var(--color-one-surface)' }}>
               {checkState === 'idle' ? (
                 <div className="flex items-center justify-between gap-3">
                   <button

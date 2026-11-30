@@ -15,6 +15,13 @@ import {
   Users2,
 } from 'lucide-react';
 import { Language, User, Post, Book, Community, KnowledgeNode, CreatorArticle, VideoItem } from '../../types/index.ts';
+import {
+  MediaQuickSuggestItem,
+  MediaQuickSuggestPopover,
+  MovieQuickActionInput,
+  toMovieQuickActionInput,
+  useMediaQuickSuggest,
+} from './MediaQuickSuggest.tsx';
 
 interface MercurySearchProps {
   lang: Language;
@@ -22,6 +29,7 @@ interface MercurySearchProps {
   onOpenBook: (bookId: string) => void;
   onOpenKnowledge: (nodeId: string) => void;
   onSelectTab: (tab: string) => void;
+  onOpenMedia?: (action: MovieQuickActionInput) => void;
 }
 
 interface SearchResults {
@@ -64,8 +72,10 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
   onOpenBook,
   onOpenKnowledge,
   onSelectTab,
+  onOpenMedia,
 }) => {
   const [query, setQuery] = useState('');
+  const [quickOpen, setQuickOpen] = useState(false);
   const [category, setCategory] = useState<Category>('all');
   const [results, setResults] = useState<SearchResults | null>(null);
   const [searching, setSearching] = useState(false);
@@ -74,13 +84,32 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
   const [history, setHistory] = useState<string[]>([]);
   const [submittedQuery, setSubmittedQuery] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const searchFormRef = useRef<HTMLFormElement>(null);
   const searchSeqRef = useRef(0);
   const isZh = lang === 'zh';
+  const { items: quickItems, loading: quickLoading, active: quickActive } = useMediaQuickSuggest(query, lang, quickOpen);
 
   useEffect(() => {
     setHistory(loadHistory());
     inputRef.current?.focus();
+    const onDocDown = (e: MouseEvent) => {
+      if (searchFormRef.current && !searchFormRef.current.contains(e.target as Node)) {
+        setQuickOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    return () => document.removeEventListener('mousedown', onDocDown);
   }, []);
+
+  const handleSelectQuickSuggest = (item: MediaQuickSuggestItem) => {
+    setQuickOpen(false);
+    const action = toMovieQuickActionInput(item);
+    if (action && onOpenMedia) {
+      onOpenMedia(action);
+      return;
+    }
+    onSelectTab('video');
+  };
 
   const runSearch = async (q: string) => {
     const trimmed = q.trim();
@@ -143,6 +172,7 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setQuickOpen(false);
     const trimmed = query.trim();
     if (!trimmed) return;
     setHistory((prev) => {
@@ -205,15 +235,22 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
               : 'Instant synthesis from the unified ONE AI core alongside books, knowledge, people, and communities.'}
           </p>
 
-          <form onSubmit={onSubmit} className="mt-6">
+          <form ref={searchFormRef} onSubmit={onSubmit} className="relative mt-6">
             <div className="flex flex-col gap-2 rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-bg)] p-2 shadow-xs sm:flex-row sm:items-center sm:px-3.5 sm:py-2">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <Search className="h-4.5 w-4.5 shrink-0 text-[var(--color-one-text-dim)]" />
                 <input
                   ref={inputRef}
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={isZh ? '输入问题、书名、作者或关键词…' : 'Ask a question or search books, knowledge, people…'}
+                  onFocus={() => setQuickOpen(true)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setQuickOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') setQuickOpen(false);
+                  }}
+                  placeholder={isZh ? '输入问题、片名、书名或关键词…' : 'Ask a question or search movies, books, people…'}
                   className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-[var(--color-one-text)] outline-none placeholder:text-[var(--color-one-text-dim)]"
                 />
               </div>
@@ -224,6 +261,13 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
                 {isZh ? '搜索' : 'Search'}
               </button>
             </div>
+            <MediaQuickSuggestPopover
+              visible={quickActive}
+              items={quickItems}
+              loading={quickLoading}
+              lang={lang}
+              onSelect={handleSelectQuickSuggest}
+            />
           </form>
 
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[var(--color-one-border)] pt-3">

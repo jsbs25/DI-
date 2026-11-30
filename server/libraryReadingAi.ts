@@ -162,24 +162,92 @@ export function resolveReadingEvidence(book: Book, chapterId: unknown, selectedT
   return { ok: false, status: 422, code: 'SELECTION_NOT_IN_SOURCE', error: '所选文字与服务器保存的本章原文不匹配；未向 AI 发送请求。请从当前阅读器正文重新选择。' };
 }
 
-export function buildReadingPrompt(evidence: ReadingEvidence, replyLanguageCode = 'zh'): { prompt: string; systemInstruction: string } {
+export type ReadingAiAction =
+  | 'explain'
+  | 'translate'
+  | 'vocabulary'
+  | 'grammar'
+  | 'arabic_grammar'
+  | 'background'
+  | 'summarize'
+  | 'ask'
+  | 'study_material';
+
+export interface BuildReadingPromptOptions {
+  action?: ReadingAiAction;
+  question?: string;
+  targetLanguage?: string;
+  pageNumber?: number;
+}
+
+export function buildReadingPrompt(
+  evidence: ReadingEvidence,
+  replyLanguageCode = 'zh',
+  options?: BuildReadingPromptOptions
+): { prompt: string; systemInstruction: string } {
   const replyLanguage = SUPPORTED_REPLY_LANGUAGES[replyLanguageCode] || 'Chinese';
-  const prompt = [
+  const action: ReadingAiAction = options?.action || 'explain';
+  const targetLang = options?.targetLanguage
+    ? (SUPPORTED_REPLY_LANGUAGES[options.targetLanguage] || options.targetLanguage)
+    : replyLanguage;
+  const userQuestion = typeof options?.question === 'string' ? options.question.trim().slice(0, 800) : '';
+  const pageHint = typeof options?.pageNumber === 'number' && options.pageNumber > 0
+    ? ` · 第 ${options.pageNumber} 页`
+    : '';
+
+  let taskDirective = [
     `请用自然温暖的${replyLanguage}，像坐在灯下一起共读的好友一样，把用户选出的这段书页讲透、讲活。`,
     '顺着这段话自然讲清楚：如果涉及外语或古语先给地道传神的翻译，再点破关键表达与语境里的深意，让人一读就豁然开朗。',
-    '所有结论严格忠于下面提供的原文与邻近上下文；如果片段信息不足，坦诚温柔说明即可，不要编造页码、未读章节或引文。',
-    '所选原文（来自服务器保存的正文）：',
-    JSON.stringify(evidence.selectedPassage),
-    '服务器核验的邻近上下文（同一章节）：',
-    JSON.stringify(evidence.context),
-    `章节定位：${evidence.chapter.title}`
   ].join('\n');
+
+  switch (action) {
+    case 'translate':
+      taskDirective = `请将所选原文准确、自然、优美地翻译为${targetLang}。保留原作者的语气、修辞与文化意象，并在必要时用一两句话简明说明关键译法。`;
+      break;
+    case 'vocabulary':
+      taskDirective = `请用${replyLanguage}为所选原文中的核心生词、专有名词或经典表达做精炼词汇解析：列出词条、读音/词根（若为阿拉伯语请标注词根 الجذر 与词性）、在本句中的确切含义，以及一个简短例句。`;
+      break;
+    case 'grammar':
+      taskDirective = `请用${replyLanguage}清晰解析所选句子的语法结构、句式成分与修辞逻辑，让读者既看懂主谓宾/从句关系，也体会作者为何这样组织句子。`;
+      break;
+    case 'arabic_grammar':
+      taskDirective = `请用${replyLanguage}对所选阿拉伯语文本进行专业而易懂的语言学解析：1）地道意译；2）重点词的词根（الجذر）与词形变化（الصرف）；3）关键句法成分与格位分析（الإعراب）；4）如有古典修辞或语境细微差别，简要点明。`;
+      break;
+    case 'background':
+      taskDirective = `请用${replyLanguage}结合所选原文与邻近上下文，阐释这段内容背后的思想脉络、历史或文化语境，以及作者的立场与用意。凡涉及原文之外的背景常识，请明确区分哪些来自当前文本、哪些是一般历史文化背景。`;
+      break;
+    case 'summarize':
+      taskDirective = `请用${replyLanguage}对所选章节或段落做凝练清晰的结构化摘要：提炼核心论点/情节、关键概念与逻辑脉络，严格忠于给定文本，不推断未给出的章节。`;
+      break;
+    case 'study_material':
+      taskDirective = `请用${replyLanguage}将所选章节或段落转化为一份高质量学习材料，包含：1）核心要点（3–5条）；2）值得记忆的重点词汇/概念（含简洁释义）；3）2–3道启发思考的自测题与参考提示。所有内容严格基于所提供文本。`;
+      break;
+    case 'ask':
+      taskDirective = userQuestion
+        ? `请用${replyLanguage}紧扣所选原文和邻近上下文，直接、清晰、真诚地回答读者的提问：「${userQuestion}」。`
+        : taskDirective;
+      break;
+    default:
+      break;
+  }
+
+  const prompt = [
+    taskDirective,
+    '所有结论严格忠于下面提供的原文与邻近上下文；如果片段信息不足，坦诚温柔说明即可，不要编造页码、未读章节或引文。',
+    `书名：《${evidence.book.title}》 · 作者：${evidence.book.author}`,
+    `章节定位：${evidence.chapter.title}${pageHint}`,
+    '所选原文（来自已核验的正文）：',
+    JSON.stringify(evidence.selectedPassage),
+    '邻近上下文（同一章节）：',
+    JSON.stringify(evidence.context),
+  ].join('\n');
+
   const systemInstruction = [
     'You are a deeply warm, insightful, real human reading companion and scholar-friend sitting beside the reader by lamplight.',
     'Speak with genuine human warmth, literary sensitivity, and effortless clarity—never dry, mechanical, or robotic.',
     'Stay strictly faithful to the supplied source passage and its adjacent context as evidence for claims about this book.',
-    'Never claim to have read the whole book and never fabricate missing text, page numbers, editions, or citations.',
-    'Output clean, flowing natural prose without stiff AI clichés or cluttered Markdown symbols.',
+    'Do not claim to have read the whole book. Do not infer missing text, page numbers, editions, or citations.',
+    'Output clean, readable prose without stiff AI clichés.',
     `Answer in ${replyLanguage}.`
   ].join(' ');
   return { prompt, systemInstruction };

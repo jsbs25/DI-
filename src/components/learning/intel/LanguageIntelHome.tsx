@@ -41,6 +41,7 @@ export type IntelView =
   | 'vocabulary'
   | 'pronunciation'
   | 'reading'
+  | 'review'
   | 'archive';
 
 export interface LanguageIntelHomeProps {
@@ -69,6 +70,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
   const [path, setPath] = useState<LearningPath | null>(null);
   const [tasks, setTasks] = useState<DailyTask[]>([]);
   const [dueCount, setDueCount] = useState<number | null>(null);
+  const [errorDueCount, setErrorDueCount] = useState<number | null>(null);
   const [overview, setOverview] = useState<AssessmentOverview | null>(null);
   const [suggestion, setSuggestion] = useState('');
   const [loading, setLoading] = useState(true);
@@ -78,17 +80,19 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
     setLoading(true);
     setError('');
     try {
-      const [p, pa, t, due, ov] = await Promise.all([
+      const [p, pa, t, due, ov, reviewCounts] = await Promise.all([
         languageIntelApi.getProfile(targetLang).catch(() => null),
         languageIntelApi.getPath(targetLang).catch(() => null),
         languageIntelApi.getTodayTasks(targetLang).catch(() => [] as DailyTask[]),
         languageIntelApi.getDueVocabulary(targetLang).catch(() => ({ cards: [] })),
         languageIntelApi.getAssessmentOverview(targetLang).catch(() => null),
+        languageIntelApi.getReviewCounts(targetLang).catch(() => null),
       ]);
       setProfile(p);
       setPath(pa);
       setTasks(t);
-      setDueCount(due.cards.length);
+      setDueCount(reviewCounts ? reviewCounts.vocabDue : due.cards.length);
+      setErrorDueCount(reviewCounts ? reviewCounts.errorDue : null);
       setOverview(ov);
 
       // ONE AI 教师建议：把档案薄弱项交给教师生成一句今日建议；失败时用档案数据本身兜底，不编造
@@ -209,15 +213,20 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
             <div className="i2-card p-5">
               <p className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
                 <Layers className="h-3.5 w-3.5" />
-                {zh ? '待复习词汇' : 'Words due'}
+                {zh ? '今日复习（FSRS）' : 'Review due (FSRS)'}
               </p>
               <p className="mt-2 text-3xl font-semibold tabular-nums text-[color:var(--color-one-text)]">
-                {dueCount ?? '—'}
-                <span className="ml-1 text-sm font-normal text-[color:var(--color-one-text-muted)]">{zh ? '个' : ''}</span>
+                {dueCount === null && errorDueCount === null ? '—' : (dueCount ?? 0) + (errorDueCount ?? 0)}
+                <span className="ml-1 text-sm font-normal text-[color:var(--color-one-text-muted)]">{zh ? '项' : ''}</span>
+              </p>
+              <p className="mt-1 text-xs tabular-nums text-[color:var(--color-one-text-muted)]">
+                {zh
+                  ? `生词 ${dueCount ?? '—'} · 错题 ${errorDueCount ?? '—'}`
+                  : `Words ${dueCount ?? '—'} · Mistakes ${errorDueCount ?? '—'}`}
               </p>
               <button
                 type="button"
-                onClick={() => go('vocabulary')}
+                onClick={() => go('review')}
                 className="mt-2 inline-flex min-h-[38px] items-center gap-1 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
               >
                 {zh ? '开始复习' : 'Start review'}
@@ -289,6 +298,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
               { view: 'pronunciation' as const, icon: Mic, zh: '发音训练', en: 'Pronunciation' },
               { view: 'grammar' as const, icon: GraduationCap, zh: '语法系统', en: 'Grammar' },
               { view: 'vocabulary' as const, icon: Layers, zh: '词汇记忆', en: 'Vocabulary' },
+              { view: 'review' as const, icon: CalendarCheck, zh: '今日复习', en: 'Today’s Review' },
             ]).map((item) => {
               const Icon = item.icon;
               return (

@@ -3,6 +3,31 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+import {gzipSync} from 'node:zlib';
+
+
+// Round2 P1：首屏 JS 预算报警（只警告，不让构建失败）。首屏 = index 入口 + vendor-react + vendor-icons。
+const bundleBudgetWarn = () => ({
+  name: 'one-bundle-budget-warn',
+  apply: 'build' as const,
+  generateBundle(_options: unknown, bundle: Record<string, { type: string; fileName: string; code?: string }>) {
+    try {
+      const firstScreen = Object.values(bundle).filter(
+        (c) => c.type === 'chunk' && /(^|\/)(index|vendor-react|vendor-icons)-[^/]+\.js$/.test(c.fileName),
+      );
+      const totalGzip = firstScreen.reduce((sum, c) => sum + (c.code ? gzipSync(c.code).length : 0), 0);
+      const BUDGET = 200 * 1024;
+      const kb = (totalGzip / 1024).toFixed(1);
+      if (totalGzip > BUDGET) {
+        console.warn(`[one-bundle-budget] 警告：首屏 JS gzip 约 ${kb} kB，超过预算 200 kB（${firstScreen.map((c) => c.fileName).join(', ')}）。请考虑继续拆分懒加载。`);
+      } else {
+        console.log(`[one-bundle-budget] 首屏 JS gzip 约 ${kb} kB，在预算 200 kB 内。`);
+      }
+    } catch {
+      // 预算统计失败不影响构建
+    }
+  },
+});
 
 export default defineConfig(() => {
   const isAndroidBuild = process.env.CAPACITOR_PLATFORM === 'android' || process.env.VITE_PLATFORM === 'android';
@@ -11,11 +36,12 @@ export default defineConfig(() => {
     base: process.env.VITE_BASE || '/',
     plugins: [
       react(),
+      bundleBudgetWarn(),
       tailwindcss(),
       ...(!isAndroidBuild
         ? [
             VitePWA({
-              registerType: 'autoUpdate',
+              registerType: 'prompt', // Round2 P1：新版就绪出提示条，用户点刷新才更新（main.tsx onNeedRefresh 派发事件）
               includeAssets: [
                 'favicon.ico',
                 'favicon.svg',
@@ -144,6 +170,22 @@ export default defineConfig(() => {
                     urlPattern: /\.(?:png|jpg|jpeg|svg|webp)$/i,
                     handler: 'CacheFirst',
                     options: {
+                      cacheName: 'one-fonts',
+                      expiration: { maxEntries: 60, maxAgeSeconds: 60 * 60 * 24 * 365 },
+                      cacheableResponse: { statuses: [0, 200] },
+                    },
+                  },
+                  {
+                    // Round2 P1：账号/钥匙码等接口绝不缓存（显式 NetworkOnly，不依赖默认行为）
+                    urlPattern: /\/api\//i,
+                    handler: 'NetworkOnly',
+                  },
+                  {
+                    // Round2 P1：图片改 StaleWhileRevalidate——先出缓存图保速度，后台拉新图，
+                    // 避免 CacheFirst 30 天内换图不生效（书封/伙伴图会更新）。
+                    urlPattern: /\.(?:png|jpg|jpeg|svg|webp)$/i,
+                    handler: 'StaleWhileRevalidate',
+                    options: {
                       cacheName: 'one-images',
                       expiration: { maxEntries: 300, maxAgeSeconds: 60 * 60 * 24 * 30 },
                       cacheableResponse: { statuses: [0, 200] },
@@ -182,6 +224,7 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.includes('node_modules/react/') || id.includes('node_modules/react-dom/') || id.includes('node_modules/scheduler/')) return 'vendor-react';
             if (id.includes('node_modules/three/')) return 'vendor-three';
             if (id.includes('node_modules/livekit-client/')) return 'vendor-livekit';
             if (id.includes('node_modules/pdfjs-dist/')) return 'vendor-pdfjs';
