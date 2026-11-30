@@ -260,7 +260,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   return (
     <aside
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className={`fixed inset-y-0 ${uiRtl ? 'left-0 border-r' : 'right-0 border-l'} z-50 w-full sm:w-[390px] flex flex-col shadow-2xl ${surface}`}
+      className={`fixed inset-y-0 ${uiRtl ? 'left-0 border-r' : 'right-0 border-l'} z-[135] w-full sm:w-[390px] flex flex-col shadow-2xl ${surface}`}
     >
       {/* Header */}
       <div className="px-4 py-3.5 border-b border-current/10 flex items-center justify-between gap-2 shrink-0">

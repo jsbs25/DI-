@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   BookOpen,
@@ -700,9 +701,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     [books, filteredBooks, selectedBookId]
   );
 
-  // Full-screen Reader View when active
+  // Full-screen Reader View when active — portal to document.body to escape stacking contexts
   if (readingSession) {
-    return (
+    const readerNode = (
       <OneBookReader
         book={readingSession.book}
         lang={lang}
@@ -715,6 +716,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         }
       />
     );
+    return typeof document !== 'undefined' ? createPortal(readerNode, document.body) : readerNode;
   }
 
   const isDark = theme === 'dark';

@@ -118,7 +118,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         : 'bg-[#FAF7F0] text-[#211C16]';
 
   return (
-    <div dir={uiRtl ? 'rtl' : 'ltr'} className={`fixed inset-0 z-40 flex flex-col ${bgClass}`}>
+    <div dir={uiRtl ? 'rtl' : 'ltr'} className={`fixed inset-0 z-[120] flex flex-col ${bgClass}`}>
       <header className="h-14 px-4 border-b border-current/10 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button type="button" onClick={onClose} className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5">

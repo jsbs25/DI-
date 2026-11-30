@@ -930,7 +930,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-40 flex flex-col select-none transition-colors duration-200"
+      className="fixed inset-0 z-[120] flex flex-col select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink }}
     >
       {/* Quiet Top Bar */}
@@ -1053,7 +1053,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       {/* Typography & Reading Mode Popover */}
       {showAppearance && (
         <div
-          className={`fixed top-16 ${uiRtl ? 'left-4' : 'right-4'} z-50 w-80 max-w-[92vw] rounded-2xl p-4 shadow-2xl border space-y-4`}
+          className={`fixed top-16 ${uiRtl ? 'left-4' : 'right-4'} z-[130] w-80 max-w-[92vw] rounded-2xl p-4 shadow-2xl border space-y-4`}
           style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border }}
         >
           {/* Theme */}
@@ -1630,7 +1630,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       {/* Inline Note Composer Sheet */}
       {noteComposer && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-3"
+          className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center bg-black/40 p-3"
           onClick={() => setNoteComposer(null)}
         >
           <div

@@ -271,6 +271,8 @@ export async function parseImportFile(
       cMapUrl: '/pdfjs-assets/cmaps/',
       cMapPacked: true,
       standardFontDataUrl: '/pdfjs-assets/standard_fonts/',
+      wasmUrl: '/pdfjs-assets/wasm/',
+      iccUrl: '/pdfjs-assets/iccs/',
       disableFontFace: true,
     });
     const pdfDoc = await loadingTask.promise;

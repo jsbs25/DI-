@@ -132,7 +132,6 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
 
       let cancelled = false;
       let renderTask: any = null;
-      let pageRef: any = null;
       let idleTimer: number | null = null;
 
       const dpr = getTargetDpr();
@@ -190,7 +189,6 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
 
             // Lazily hydrate selectable text overlay without blocking instant canvas blit
             const page = await pdfDoc.getPage(pageNumber);
-            pageRef = page;
             if (!cancelled) {
               const viewport = page.getViewport({ scale });
               scheduleTextLayer(page, viewport);
@@ -200,41 +198,49 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
 
           setRendered(false);
           const page = await pdfDoc.getPage(pageNumber);
-          pageRef = page;
           if (cancelled) return;
 
           const viewport = page.getViewport({ scale });
-          setDimensions({ w: viewport.width, h: viewport.height });
+          const cssWidth = Math.max(1, Math.round(viewport.width));
+          const cssHeight = Math.max(1, Math.round(viewport.height));
+          const pixelWidth = Math.max(1, Math.floor(cssWidth * dpr));
+          const pixelHeight = Math.max(1, Math.floor(cssHeight * dpr));
+          setDimensions({ w: cssWidth, h: cssHeight });
 
           const activeCanvas = canvasRef.current;
           if (!activeCanvas) return;
-          activeCanvas.width = Math.floor(viewport.width * dpr);
-          activeCanvas.height = Math.floor(viewport.height * dpr);
-          activeCanvas.style.width = `${viewport.width}px`;
-          activeCanvas.style.height = `${viewport.height}px`;
+          activeCanvas.width = pixelWidth;
+          activeCanvas.height = pixelHeight;
+          activeCanvas.style.width = `${cssWidth}px`;
+          activeCanvas.style.height = `${cssHeight}px`;
 
           const ctx = activeCanvas.getContext('2d', { alpha: false });
           if (!ctx) return;
+          ctx.save();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
           ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(0, 0, activeCanvas.width, activeCanvas.height);
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.fillRect(0, 0, pixelWidth, pixelHeight);
+          ctx.restore();
 
-          renderTask = page.render({ canvasContext: ctx, canvas: activeCanvas, viewport });
+          const transform = dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined;
+          renderTask = page.render({ canvasContext: ctx, canvas: activeCanvas, viewport, transform });
           await renderTask.promise;
           if (cancelled) return;
 
           // Snapshot rendered canvas into fast LRU cache for instant revisit
           try {
             const offscreen = document.createElement('canvas');
-            offscreen.width = activeCanvas.width;
-            offscreen.height = activeCanvas.height;
+            offscreen.width = pixelWidth;
+            offscreen.height = pixelHeight;
             const octx = offscreen.getContext('2d', { alpha: false });
             if (octx) {
               octx.drawImage(activeCanvas, 0, 0);
               putBitmapCache(bitmapCache, cacheKey, {
                 canvas: offscreen,
-                w: viewport.width,
-                h: viewport.height,
+                w: cssWidth,
+                h: cssHeight,
                 dpr,
               });
             }
@@ -253,9 +259,6 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
         if (idleTimer !== null) window.clearTimeout(idleTimer);
         try {
           renderTask?.cancel?.();
-        } catch {}
-        try {
-          pageRef?.cleanup?.();
         } catch {}
       };
     }, [bitmapCache, onPageRendered, pageNumber, pageTextCache, pdfDoc, scale, shouldRender]);
@@ -399,6 +402,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           cMapUrl: '/pdfjs-assets/cmaps/',
           cMapPacked: true,
           standardFontDataUrl: '/pdfjs-assets/standard_fonts/',
+          wasmUrl: '/pdfjs-assets/wasm/',
+          iccUrl: '/pdfjs-assets/iccs/',
         };
         if (localBin?.data) {
           // 0ms RAM / ~15ms IndexedDB open — never re-download an already-local PDF!
@@ -433,6 +438,17 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           return;
         }
         const start = Math.min(Math.max(1, initialPageRef.current), doc.numPages);
+        // Auto-fit zoom to actual page width (scanned books often have custom widths)
+        try {
+          const firstPage = await doc.getPage(start);
+          const baseVp = firstPage.getViewport({ scale: 1 });
+          if (baseVp.width > 50 && !cancelled) {
+            const availW = Math.max(280, (containerRef.current?.clientWidth || window.innerWidth) - (window.innerWidth < 640 ? 24 : 80));
+            const fit = Math.min(window.innerWidth < 640 ? 1.5 : 1.45, Math.max(0.45, availW / baseVp.width));
+            setZoom(Number(fit.toFixed(2)));
+          }
+        } catch {}
+        if (cancelled) return;
         setPdfDoc(doc);
         setNumPages(doc.numPages);
         setCurrentPage(start);
@@ -455,7 +471,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                   const tc = await pg.getTextContent();
                   txt = tc.items.map((it: any) => (typeof it?.str === 'string' ? it.str : '')).join(' ').trim();
                   pageTextCacheRef.current.set(p, txt);
-                  pg.cleanup();
                 } catch {
                   txt = '';
                 }
@@ -537,6 +552,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     };
   }, [pdfDoc]);
 
+  const prefetchInFlightRef = useRef<Set<string>>(new Set());
+
   const prefetchAdjacentPages = useCallback(
     (renderedPage: number) => {
       if (!pdfDoc || numPages <= 1) return;
@@ -545,24 +562,31 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       const targets = [renderedPage + 1, renderedPage - 1].filter((p) => p >= 1 && p <= numPages);
       for (const pNum of targets) {
         const key = `${pNum}@${zoom.toFixed(2)}@${dpr.toFixed(2)}`;
-        if (bitmapCacheRef.current.has(key)) continue;
+        if (bitmapCacheRef.current.has(key) || prefetchInFlightRef.current.has(key)) continue;
+        prefetchInFlightRef.current.add(key);
         window.setTimeout(async () => {
-          if (activePdfDocRef.current !== targetDoc) return;
-          if (bitmapCacheRef.current.has(key)) return;
-          let pg: any = null;
           try {
-            pg = await targetDoc.getPage(pNum);
+            if (activePdfDocRef.current !== targetDoc) return;
+            if (bitmapCacheRef.current.has(key)) return;
+            const pg = await targetDoc.getPage(pNum);
             if (activePdfDocRef.current !== targetDoc) return;
             const vp = pg.getViewport({ scale: zoom });
+            const cssWidth = Math.max(1, Math.round(vp.width));
+            const cssHeight = Math.max(1, Math.round(vp.height));
+            const pixelWidth = Math.max(1, Math.floor(cssWidth * dpr));
+            const pixelHeight = Math.max(1, Math.floor(cssHeight * dpr));
             const offscreen = document.createElement('canvas');
-            offscreen.width = Math.floor(vp.width * dpr);
-            offscreen.height = Math.floor(vp.height * dpr);
+            offscreen.width = pixelWidth;
+            offscreen.height = pixelHeight;
             const octx = offscreen.getContext('2d', { alpha: false });
             if (!octx) return;
+            octx.setTransform(1, 0, 0, 1, 0, 0);
+            octx.imageSmoothingEnabled = true;
+            octx.imageSmoothingQuality = 'high';
             octx.fillStyle = '#FFFFFF';
-            octx.fillRect(0, 0, offscreen.width, offscreen.height);
-            octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            await pg.render({ canvasContext: octx, canvas: offscreen, viewport: vp }).promise;
+            octx.fillRect(0, 0, pixelWidth, pixelHeight);
+            const transform = dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined;
+            await pg.render({ canvasContext: octx, canvas: offscreen, viewport: vp, transform }).promise;
             if (activePdfDocRef.current !== targetDoc) {
               offscreen.width = 0;
               offscreen.height = 0;
@@ -570,18 +594,16 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             }
             putBitmapCache(bitmapCacheRef.current, key, {
               canvas: offscreen,
-              w: vp.width,
-              h: vp.height,
+              w: cssWidth,
+              h: cssHeight,
               dpr,
             });
           } catch {
             // Prefetch is best-effort
           } finally {
-            try {
-              pg?.cleanup?.();
-            } catch {}
+            prefetchInFlightRef.current.delete(key);
           }
-        }, pNum === renderedPage + 1 ? 60 : 180);
+        }, pNum === renderedPage + 1 ? 80 : 220);
       }
     },
     [numPages, pdfDoc, zoom]
@@ -679,9 +701,9 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const isBookmarked = bookmarkedPages.includes(currentPage);
 
   return (
-    <div dir={uiRtl ? 'rtl' : 'ltr'} className={`fixed inset-0 z-40 flex flex-col ${themeBg}`}>
+    <div dir={uiRtl ? 'rtl' : 'ltr'} className={`fixed inset-0 z-[120] flex flex-col ${themeBg}`}>
       {/* Quiet Top Bar */}
-      <header className={`h-14 px-3 sm:px-5 border-b flex items-center justify-between gap-2 shrink-0 backdrop-blur-md ${chromeBg}`}>
+      <header className={`min-h-14 pt-[env(safe-area-inset-top)] px-3 sm:px-5 border-b flex items-center justify-between gap-2 shrink-0 backdrop-blur-md ${chromeBg}`}>
         <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
@@ -1011,7 +1033,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
       {/* Quiet Bottom Page Scrubber */}
       {numPages > 0 && (
-        <footer className={`h-13 px-4 border-t flex items-center justify-between gap-3 shrink-0 ${chromeBg}`}>
+        <footer className={`min-h-[52px] pb-[env(safe-area-inset-bottom)] px-4 py-1.5 border-t flex items-center justify-between gap-3 shrink-0 ${chromeBg}`}>
           <button
             type="button"
             onClick={() => goToPage(rtl ? currentPage + 1 : currentPage - 1)}
