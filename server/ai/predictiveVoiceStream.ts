@@ -235,7 +235,7 @@ export async function streamTtsPcmChunks(params: {
 
   const langMeta = resolveLangMeta(params.lang);
   const resolvedVoice =
-    params.voiceName && ALLOWED_TTS_VOICES.has(params.voiceName) ? params.voiceName : 'Kore';
+    params.voiceName && ALLOWED_TTS_VOICES.has(params.voiceName) ? params.voiceName : 'Charon';
 
   const ttsModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
 
@@ -613,7 +613,7 @@ export function createPredictiveTutorController(
     const scenario = String(params.scenario || '日常温柔聊天').slice(0, 80);
     const level: StudyLevel =
       params.level === 'beginner' || params.level === 'advanced' ? params.level : 'intermediate';
-    const voiceName = params.voiceName && ALLOWED_TTS_VOICES.has(params.voiceName) ? params.voiceName : 'Kore';
+    const voiceName = params.voiceName && ALLOWED_TTS_VOICES.has(params.voiceName) ? params.voiceName : 'Charon';
 
     // Keep existing speculation if it is already very close to the current draft!
     if (
@@ -651,7 +651,7 @@ export function createPredictiveTutorController(
     const scenario = String(params.scenario || '日常温柔聊天').slice(0, 80);
     const level: StudyLevel =
       params.level === 'beginner' || params.level === 'advanced' ? params.level : 'intermediate';
-    const voiceName = params.voiceName && ALLOWED_TTS_VOICES.has(params.voiceName) ? params.voiceName : 'Kore';
+    const voiceName = params.voiceName && ALLOWED_TTS_VOICES.has(params.voiceName) ? params.voiceName : 'Charon';
     const history = Array.isArray(params.history) ? params.history : [];
     const previousSuggestions = Array.isArray(params.previousSuggestions) ? params.previousSuggestions : [];
 

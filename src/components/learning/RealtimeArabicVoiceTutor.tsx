@@ -387,13 +387,13 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     applyAdaptiveTutor();
   }, [applyAdaptiveTutor]);
   // 陪练声音默认低沉男声 Charon（用户定版：像真人一样低沉自然），用户在下拉里改过才用改过的
-  const [tutorVoice, setTutorVoice] = useState<string>(() => { try { return localStorage.getItem('eo-tutor-voice-v2') || 'Charon'; } catch { return 'Charon'; } });
+  const [tutorVoice, setTutorVoice] = useState<string>(() => { try { return localStorage.getItem('eo-tutor-voice-v3') || 'Charon'; } catch { return 'Charon'; } });
   const lastTutorEditionIdRef = useRef<string | null>(tutorCompanionEdition.id);
   useEffect(() => {
     if (tutorCompanionEdition.id !== lastTutorEditionIdRef.current) {
       lastTutorEditionIdRef.current = tutorCompanionEdition.id;
       try {
-        if (!localStorage.getItem('eo-tutor-voice-v2')) setTutorVoice('Charon');
+        if (!localStorage.getItem('eo-tutor-voice-v3')) setTutorVoice('Charon');
       } catch { setTutorVoice('Charon'); }
     }
   }, [tutorCompanionEdition]);
@@ -2349,7 +2349,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     const nextVoice = e.target.value;
                     setTutorVoice(nextVoice);
                     tutorVoiceRef.current = nextVoice;
-                    try { localStorage.setItem('eo-tutor-voice-v2', nextVoice); } catch {}
+                    try { localStorage.setItem('eo-tutor-voice-v3', nextVoice); } catch {}
                     // 实时会话进行中换声：重新 init，让服务端用新声音重连 Gemini Live
                     const liveWs = wsRef.current;
                     if (liveWs && liveWs.readyState === WebSocket.OPEN && activeSessionRef.current && liveModeRef.current === 'gemini_live') {
@@ -2370,7 +2370,6 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                   }}
                   className="rounded-full border border-[var(--color-one-border)] bg-[var(--color-one-surface-elevated)] px-3 py-1.5 text-sm"
                 >
-                  <option value="Kore">温柔女声</option>
                   <option value="Charon">低沉男声</option>
                   <option value="Zephyr">清亮声</option>
                   <option value="Puck">活泼声</option>

@@ -175,7 +175,7 @@ export function attachAiLiveWs(
     let isClosing = false;
     let latestLang = 'zh';
     let latestAiName = 'ONE';
-    let latestVoice = 'Kore';
+    let latestVoice = 'Charon';
     let latestSessionMode: 'companion' | 'arabic-tutor' | 'world-tutor' = 'companion';
     let latestTutorLang = 'ar';
     let latestTutorScenario = '日常轻松聊天';
@@ -736,7 +736,7 @@ export function attachAiLiveWs(
           ? 'Charon'
           : ALLOWED_VOICES.has(floatingCfg.voiceName)
             ? floatingCfg.voiceName
-            : 'Kore';
+            : 'Charon';
       const liveModel = floatingCfg.liveVoiceModel || 'gemini-3.8-live';
       const liveConnectStartedAt = Date.now();
       const uid = resolveMemoryUserId();
@@ -1286,7 +1286,7 @@ export function attachAiLiveWs(
             scenario: msg.scenario || msg.tutorScenario || latestTutorScenario,
             level: msg.level || msg.tutorLevel || latestTutorLevel,
             history: hist,
-            voiceName: msg.voiceName || latestVoice || 'Kore',
+            voiceName: msg.voiceName || latestVoice || 'Charon',
             // 第 3 批：口音/语速进预测通道（消息带了就用消息的，否则用 init 存的）
             accentLocale: msg.tutorAccent || latestTutorAccent || undefined,
             speed: msg.tutorSpeed || latestTutorSpeed,
@@ -1335,7 +1335,7 @@ export function attachAiLiveWs(
           level: msg.level || msg.tutorLevel || latestTutorLevel,
           history: hist,
           previousSuggestions: prevSugs,
-          voiceName: msg.voiceName || latestVoice || 'Kore',
+          voiceName: msg.voiceName || latestVoice || 'Charon',
           accentLocale: msg.tutorAccent || latestTutorAccent || undefined,
           speed: msg.tutorSpeed || latestTutorSpeed,
         }).catch((err) => {
