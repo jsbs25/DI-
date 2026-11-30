@@ -256,7 +256,7 @@ export const LanguageBasics: React.FC<{ lang: Language }> = ({ lang }) => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => speak(selectedLetter.id)}
+                    onClick={() => speak(selectedLetter.nameArabic)}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-3 py-1.5 text-xs font-medium text-[color:var(--color-one-text)] transition hover:bg-[var(--color-one-surface-soft)] cursor-pointer"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
@@ -340,7 +340,7 @@ export const LanguageBasics: React.FC<{ lang: Language }> = ({ lang }) => {
                   </div>
                   <button
                     type="button"
-                    onClick={() => speak(selectedEn.letter)}
+                    onClick={() => speak(selectedEn.name)}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-3 py-1.5 text-xs font-medium text-[color:var(--color-one-text)] transition hover:bg-[var(--color-one-surface-soft)] cursor-pointer"
                   >
                     <Volume2 className="h-3.5 w-3.5" />
