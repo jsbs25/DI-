@@ -2875,7 +2875,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     return () => document.removeEventListener('mousedown', onPointerDown);
   }, [showHubMenu]);
 
-  const companionDisplayName = isZh ? hubCompanionEdition.name : hubCompanionEdition.nameEn;
+  const companionDisplayName = 'ONE AI'; // Boss 2026-12-01：旧伙伴名全删，AI 中心只用 ONE AI
 
   // 状态条实时动作：工具执行中的动作文字优先；小浏览器找视频/打开视频中也算真实动作。
   // 播放器未开始（-1）/已载入未播（5）/缓冲（3）都算「正在打开」，此前只认缓冲，

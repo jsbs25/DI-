@@ -489,7 +489,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const [roamPhase, setRoamPhase] = useState<'in' | 'sliding-down' | 'roaming' | 'sliding-up'>('in');
   const roamPhaseRef = useRef(roamPhase);
   roamPhaseRef.current = roamPhase;
-  const aiName = companionEdition ? companionEdition.name : (agentSnap.aiName || 'ONE');
+  const aiName = 'ONE AI'; // Boss 2026-12-01：旧伙伴名全删，界面与自称只用 ONE AI
   const isGardenHome = currentTab === 'globe';
   const isGardenDay = isGardenHome && agentSnap.gardenDaylight > 0.44;
 
@@ -2788,8 +2788,8 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
       handleLauncherClick();
       if (companionEdition) {
         const greet = isZh
-          ? `${companionEdition.name}回来啦！想我了没？`
-          : `${companionEdition.nameEn} is back! Miss me?`;
+          ? 'ONE AI 回来啦！想我了没？'
+          : 'ONE AI is back! Miss me?';
         showCompanionLine(greet);
       }
     }, 1100);
@@ -3284,7 +3284,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 <button
                   type="button"
                   onClick={() => wakeCompanionRef.current()}
-                  aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
+                  aria-label={isZh ? '喊 ONE AI 回来' : 'Call ONE AI back'}
                   className="eo-roam-walk pointer-events-auto absolute bottom-[96px] left-0 cursor-pointer"
                 >
                   <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} walking frameless behavior={companionBehavior === 'normal' ? 'walking' : companionBehavior} />
@@ -3307,7 +3307,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                     <button
                       type="button"
                       onClick={() => wakeCompanionRef.current()}
-                      aria-label={isZh ? `喊${companionEdition.name}回来` : `Call ${companionEdition.nameEn} back`}
+                      aria-label={isZh ? '喊 ONE AI 回来' : 'Call ONE AI back'}
                       className="pointer-events-auto block cursor-pointer"
                     >
                       <CompanionAvatar edition={companionEdition} size={66} phase="idle" srcOverride={effectiveAvatarSrc} outfitKey={effectiveOutfitKey} activity={effectiveActivity} walking frameless behavior={companionBehavior === 'normal' ? 'walking' : companionBehavior} />
