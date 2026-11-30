@@ -27,6 +27,7 @@ import { createCompanionLipSyncSource, createCompanionVisemeSource } from './vis
 import { CoupleChatPanel } from './CoupleChatPanel.tsx';
 import { AudioLiveClient } from './audioLiveClient.ts';
 import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
+import OneKeyboard from '../keyboard/OneKeyboard.tsx';
 import {
   AiWorkspaceDock,
   type WorkspaceActivityPanel,
@@ -67,6 +68,7 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
+  Keyboard,
   Sparkles,
   Square,
   Trash2,
@@ -379,6 +381,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   } | null>(null);
   const [taskConfirmBusy, setTaskConfirmBusy] = useState(false);
   const [promptInput, setPromptInput] = useState('');
+  const [kbOpen, setKbOpen] = useState(false);
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [strictPrivacyMode, setStrictPrivacyMode] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -572,6 +575,41 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const miniVideoSlotRef = useRef<HTMLDivElement>(null);
   const miniDockRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const kbInsert = useCallback((text: string) => {
+    const el = inputRef.current;
+    setPromptInput((prev) => {
+      const start = el?.selectionStart ?? prev.length;
+      const end = el?.selectionEnd ?? prev.length;
+      const next = prev.slice(0, start) + text + prev.slice(end);
+      requestAnimationFrame(() => {
+        if (el) {
+          const pos = start + text.length;
+          el.focus();
+          el.setSelectionRange(pos, pos);
+          el.style.height = 'auto';
+          el.style.height = `${Math.min(130, Math.max(36, el.scrollHeight))}px`;
+        }
+      });
+      return next;
+    });
+  }, []);
+  const kbBackspace = useCallback(() => {
+    const el = inputRef.current;
+    setPromptInput((prev) => {
+      const start = el?.selectionStart ?? prev.length;
+      const end = el?.selectionEnd ?? prev.length;
+      if (start === end && start === 0) return prev;
+      const cut = start === end ? start - 1 : start;
+      const next = prev.slice(0, cut) + prev.slice(end);
+      requestAnimationFrame(() => {
+        if (el) {
+          el.focus();
+          el.setSelectionRange(cut, cut);
+        }
+      });
+      return next;
+    });
+  }, []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const requestAbortRef = useRef<AbortController | null>(null);
   const browserSearchAbortRef = useRef<AbortController | null>(null);
@@ -3706,6 +3744,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <textarea
                 ref={inputRef}
                 rows={1}
+                inputMode={kbOpen ? 'none' : undefined}
                 value={promptInput}
                 onChange={(e) => {
                   setPromptInput(e.target.value);
@@ -3722,6 +3761,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 placeholder={isZh ? `给 ${companionDisplayName} 发消息…` : `Message ${companionDisplayName}…`}
                 className="max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[16px] sm:text-[15px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
               />
+
+              <button
+                type="button"
+                onClick={() => setKbOpen((v) => !v)}
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                  kbOpen ? 'bg-[rgba(184,56,31,0.14)] text-[#B8381F]' : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
+                }`}
+                title={kbOpen ? (isZh ? '收起 ONE 键盘' : 'Hide ONE keyboard') : isZh ? 'ONE 键盘' : 'ONE keyboard'}
+              >
+                <Keyboard className="h-4 w-4" />
+              </button>
 
               <button
                 type="button"
@@ -3758,6 +3808,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               )}
             </div>
           </div>
+          {kbOpen && (
+            <OneKeyboard
+              onInsert={kbInsert}
+              onBackspace={kbBackspace}
+              onEnter={() => void handleSend()}
+              onClose={() => setKbOpen(false)}
+            />
+          )}
         </section>
 
         {/* Right Pane: Built-in Mini Browser & Mini Computer Workspace.
