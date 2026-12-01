@@ -1196,23 +1196,40 @@ html.dark .eo-original-vars {
     border-bottom-color: color-mix(in srgb, var(--i2-seal) 18%, var(--i2-separator));
     box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
 
-  /* ONE 专属聊天输入框（AI 中心）：清透玻璃里透一层朱砂——玻璃不去、
-     朱砂落在玻璃上，与主界面 F 朱砂印同一套语言。只叠在
-     .i2-glass-strong 之上改底色层与聚焦态，不动玻璃本体。 */
-  .one-composer {
-    background: linear-gradient(160deg, rgba(184, 56, 31, 0.055) 0%, rgba(184, 56, 31, 0.012) 42%, rgba(184, 56, 31, 0) 62%), linear-gradient(115deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.09) 32%, rgba(255, 255, 255, 0.03) 55%, rgba(255, 255, 255, 0.24) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.18) 45%, rgba(255, 255, 255, 0.36)), var(--i2-glass-bg-strong);
-    transition: border-color 150ms var(--i2-ease-out-strong), box-shadow 150ms var(--i2-ease-out-strong);
+  /* ONE 专属聊天输入框（AI 中心）· 方案 C 银环朱砂点（用户 2026-12-01 选定）：
+     整圈银边像 logo 的 O 环，环里是清透玻璃（玻璃不去），左侧一颗朱砂点
+     就是环心那颗点；红色只占一颗点，其余全是银和玻璃。外环 1.5px 银渐变，
+     内外圆角同心（外 29.5 = 内 28 + 1.5）。 */
+  .one-composer-ring {
+    background: linear-gradient(135deg, var(--i2-silver-1), var(--i2-silver-2) 45%, var(--i2-silver-3) 70%, var(--i2-silver-2));
+    box-shadow: 0 10px 26px rgba(70, 76, 84, 0.12);
+    transition: box-shadow 150ms var(--i2-ease-out-strong);
   }
-  .one-composer:focus-within {
-    border-color: color-mix(in srgb, var(--i2-seal) 42%, var(--i2-glass-border));
-    box-shadow: 0 4px 12px rgba(70, 76, 84, 0.06), 0 14px 34px rgba(184, 56, 31, 0.1), inset 0 1px 0 var(--i2-glass-highlight), inset 0 -1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px color-mix(in srgb, var(--i2-seal) 16%, transparent);
+  .one-composer-ring:focus-within {
+    box-shadow: 0 4px 12px rgba(70, 76, 84, 0.06), 0 14px 34px rgba(70, 76, 84, 0.12);
   }
-  html.dark .one-composer {
-    background: linear-gradient(160deg, rgba(213, 90, 60, 0.075) 0%, rgba(213, 90, 60, 0.016) 42%, rgba(213, 90, 60, 0) 62%), linear-gradient(115deg, rgba(255, 255, 255, 0.19) 0%, rgba(255, 255, 255, 0.03) 35%, rgba(255, 255, 255, 0.11) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03) 45%, rgba(255, 255, 255, 0.08)), var(--i2-glass-bg-strong);
+  html.dark .one-composer-ring {
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
   }
-  html.dark .one-composer:focus-within {
-    border-color: color-mix(in srgb, var(--i2-seal) 48%, var(--i2-glass-border));
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 14px 34px rgba(213, 90, 60, 0.12), inset 0 1px 0 var(--i2-glass-highlight), inset 0 0 0 1px color-mix(in srgb, var(--i2-seal) 20%, transparent);
+  html.dark .one-composer-ring:focus-within {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 14px 34px rgba(0, 0, 0, 0.5);
+  }
+  /* 环心朱砂点：聚焦时微微放大（150ms，只动 scale） */
+  .one-composer-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    background: var(--i2-seal);
+    box-shadow: 0 0 0 3px var(--i2-seal-soft);
+    transition: scale 150ms var(--i2-ease-out-strong);
+  }
+  .one-composer-ring:focus-within .one-composer-dot {
+    scale: 1.3;
+  }
+  /* 发送钮：银面 + 石墨箭头（银渐变 token，深色主题同值） */
+  .one-composer-send {
+    background: linear-gradient(150deg, var(--i2-silver-1), var(--i2-silver-2));
+    color: var(--i2-on-metal);
   }
   /* 输入区文字：光标与选区走朱砂，不走系统蓝 */
   .one-composer-field {
