@@ -217,7 +217,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-sky-300/14 bg-slate-950/40 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-10 w-10 rounded-2xl bg-gradient-to-br from-amber-400/25 via-sky-400/20 to-cyan-400/20 border border-amber-300/35 flex items-center justify-center shrink-0">
+            <div className="h-10 w-10 rounded-2xl bg-amber-400/10 border border-amber-300/35 flex items-center justify-center shrink-0">
               <Crown className="w-5 h-5 text-amber-300" />
             </div>
             <div className="min-w-0">
@@ -291,7 +291,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
                     onClick={() => setDuration(opt.id)}
                     className={`rounded-xl px-3 py-2.5 text-left border transition cursor-pointer ${
                       selected
-                        ? 'border-amber-300/65 bg-amber-400/16 text-white shadow-[0_0_20px_rgba(251,191,36,0.16)]'
+                        ? 'border-amber-300/65 bg-amber-400/16 text-white'
                         : 'border-sky-300/16 bg-white/[0.03] text-slate-300 hover:bg-white/[0.07] hover:text-white'
                     }`}
                   >
@@ -316,7 +316,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
               <button
                 type="submit"
                 disabled={creating}
-                className="h-11 px-5 rounded-xl bg-gradient-to-r from-amber-300 via-sky-300 to-cyan-300 text-slate-950 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.96] transition cursor-pointer disabled:opacity-50 shrink-0"
+                className="h-11 px-5 rounded-xl bg-amber-300 text-slate-950 text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 hover:brightness-110 active:scale-[0.96] transition cursor-pointer disabled:opacity-50 shrink-0"
               >
                 {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                 <span>{L('生成钥匙码', 'Generate Key')}</span>
@@ -324,7 +324,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
             </div>
 
             {latestKey && (
-              <div className="rounded-xl border border-amber-300/35 bg-gradient-to-r from-amber-500/12 via-sky-500/10 to-cyan-500/10 p-3.5 space-y-2.5">
+              <div className="rounded-xl border border-amber-300/35 bg-white/[0.04] p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-semibold text-amber-200">
                     {L('最新生成的钥匙码', 'Latest Generated Key')} · {latestKey.durationLabel}

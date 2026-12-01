@@ -1894,7 +1894,7 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
 
   /* 26 Morph — 图标形变（播放/暂停） */
   .one-morph-icon { position: relative; display: inline-block; width: 18px; height: 18px; }
-  .one-morph-icon > span { position: absolute; top: 2px; width: 5px; height: 14px; background: currentColor; transition: all 220ms var(--i2-ease-out-strong, ease-out); }
+  .one-morph-icon > span { position: absolute; top: 2px; width: 5px; height: 14px; background: currentColor; transition: left 220ms var(--i2-ease-out-strong, ease-out), width 220ms var(--i2-ease-out-strong, ease-out), height 220ms var(--i2-ease-out-strong, ease-out), top 220ms var(--i2-ease-out-strong, ease-out), opacity 220ms var(--i2-ease-out-strong, ease-out), transform 220ms var(--i2-ease-out-strong, ease-out), background-color 220ms var(--i2-ease-out-strong, ease-out), border-top-width 220ms var(--i2-ease-out-strong, ease-out), border-bottom-width 220ms var(--i2-ease-out-strong, ease-out), border-left-width 220ms var(--i2-ease-out-strong, ease-out); }
   .one-morph-icon > span:first-child { left: 3px; border-radius: 1px; }
   .one-morph-icon > span:last-child { right: 3px; border-radius: 1px; }
   .one-morph-icon.is-play > span:first-child { left: 4px; width: 0; height: 0; top: 2px; background: transparent; border-top: 7px solid transparent; border-bottom: 7px solid transparent; border-left: 11px solid currentColor; }
@@ -1902,6 +1902,7 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
 
   /* 27 Bulge Volume — 音量鼓包滑杆 */
   .one-bulge-vol { -webkit-appearance: none; appearance: none; height: 6px; border-radius: 999px; background: rgba(20,18,16,.14); outline: none; cursor: pointer; }
+  .one-bulge-vol:focus-visible { outline: 2px solid var(--i2-seal, #B8381F); outline-offset: 3px; }
   .one-bulge-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 22px; border-radius: 8px; background: #fff; border: 1px solid rgba(20,18,16,.12); box-shadow: 0 2px 8px rgba(20,18,16,.18); transition: transform 150ms var(--i2-ease-out-strong, ease-out); }
   .one-bulge-vol:active::-webkit-slider-thumb { transform: scaleY(1.3); }
 
@@ -2486,4 +2487,16 @@ h1::after, h2::after {
   color: #fff;
   font-family: 'ONE UI CJK', 'Ma Shan Zheng', serif;
   line-height: 1.15;
+}
+
+/* 全站 UI 统一（2026-12-01）：独立带边框的输入框键盘聚焦兜底。
+   组件普遍用 outline-none 去掉浏览器默认环，且 @layer base 的全局
+   :focus-visible 被 utilities 层的 outline-none 覆盖；这里在无层级
+   （最高优先级）给「自身带 border 的输入框」补朱砂焦点环。
+   胶囊内层输入（无 border 类）不受影响，仍走外层 focus-within。 */
+input[class*="border"]:focus-visible,
+textarea[class*="border"]:focus-visible,
+select[class*="border"]:focus-visible {
+  outline: 2px solid var(--i2-seal, #B8381F);
+  outline-offset: 1px;
 }

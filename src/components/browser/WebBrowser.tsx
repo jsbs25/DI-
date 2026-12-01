@@ -753,11 +753,11 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       });
       const data = await res.json();
       if (data.success) {
-        setCrawlerEnqueuedToast(`🕷️ 已将「${title || url}」加入后台分布式爬虫任务池！`);
+        setCrawlerEnqueuedToast(`已将「${title || url}」加入后台抓取队列`);
         setTimeout(() => setCrawlerEnqueuedToast(null), 4000);
       }
     } catch {
-      setCrawlerEnqueuedToast(`🕷️ 已将目标加入后台爬虫任务池！`);
+      setCrawlerEnqueuedToast(`已将目标加入后台抓取队列`);
       setTimeout(() => setCrawlerEnqueuedToast(null), 4000);
     }
   };
@@ -2014,7 +2014,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
             e.preventDefault();
             handleNavigate(inputUrl);
           }}
-          className="flex min-h-11 min-w-0 w-full sm:w-auto sm:min-w-[220px] flex-1 items-center rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] px-3 sm:px-4 transition-all focus-within:border-[var(--i2-brand)] focus-within:ring-2 focus-within:ring-[var(--i2-brand-soft)] hover:border-[var(--i2-border-strong)]"
+          className="flex min-h-11 min-w-0 w-full sm:w-auto sm:min-w-[220px] flex-1 items-center rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] px-3 sm:px-4 transition-[border-color,box-shadow] focus-within:border-[var(--i2-brand)] focus-within:ring-2 focus-within:ring-[var(--i2-brand-soft)] hover:border-[var(--i2-border-strong)]"
         >
           {browserEngine && !activeTab?.readerMode ? (
             <span
@@ -2349,7 +2349,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
             onClick={() => setIsAiPanelOpen(!isAiPanelOpen)}
             aria-label={isAiPanelOpen ? '关闭 AI 伴侣' : '打开 AI 伴侣'}
             title="打开 ONE AI 网页研究伴侣"
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-all ${
+            className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-[background-color,border-color,color,box-shadow] ${
               isAiPanelOpen
                 ? 'border-violet-300/25 bg-violet-300/10 text-violet-100 shadow-sm shadow-violet-950/30'
                 : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill)]'
@@ -2576,7 +2576,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               ) : (
                 <div className="space-y-3">
                   {visibleSearchResults.map((result, idx) => result.source === 'github' ? (
-                    <div key={idx} className="group w-full rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-5 text-left transition-all hover:border-[var(--i2-brand)] hover:bg-[var(--i2-fill-secondary)] sm:p-6">
+                    <div key={idx} className="group w-full rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-5 text-left transition-[border-color,background-color] hover:border-[var(--i2-brand)] hover:bg-[var(--i2-fill-secondary)] sm:p-6">
                       <div className="flex items-start justify-between gap-4">
                         <button onClick={() => openJupiterResult(result)} className="min-w-0 text-left">
                           <div className="flex min-w-0 items-center gap-2 truncate font-mono text-[11px] text-[var(--i2-brand)]/80"><Code2 className="h-3.5 w-3.5 shrink-0" /><span className="truncate">github.com/{result.repository}</span></div>
@@ -2597,7 +2597,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       </div>
                     </div>
                   ) : (
-                    <button key={idx} onClick={() => openJupiterResult(result)} className="group w-full cursor-pointer rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-5 text-left transition-all hover:border-[var(--i2-brand)] hover:bg-[var(--i2-fill-secondary)] sm:p-6">
+                    <button key={idx} onClick={() => openJupiterResult(result)} className="group w-full cursor-pointer rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-5 text-left transition-[border-color,background-color] hover:border-[var(--i2-brand)] hover:bg-[var(--i2-fill-secondary)] sm:p-6">
                       {(result.category === 'images' || result.category === 'videos') && result.thumbnailUrl && (
                         <div className="mb-4 flex max-h-72 items-center justify-center overflow-hidden rounded-xl bg-[var(--i2-surface-sunken)]">
                           <img
@@ -2763,7 +2763,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     event.preventDefault();
                     void handleNavigate(inputUrl);
                   }}
-                  className="mt-8 w-full max-w-2xl flex items-center gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] px-4 py-3.5 transition-all hover:border-[var(--i2-border-strong)] focus-within:border-[var(--i2-brand)] focus-within:ring-2 focus-within:ring-[var(--i2-brand-soft)]"
+                  className="mt-8 w-full max-w-2xl flex items-center gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] px-4 py-3.5 transition-[border-color,box-shadow] hover:border-[var(--i2-border-strong)] focus-within:border-[var(--i2-brand)] focus-within:ring-2 focus-within:ring-[var(--i2-brand-soft)]"
                 >
                   <Search className="h-5 w-5 shrink-0 text-[var(--i2-text-tertiary)]" />
                   <input
@@ -2801,7 +2801,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     <div className="flex items-center space-x-2 text-xs">
                       <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-3 py-1 font-medium text-[var(--i2-brand)] flex items-center gap-1.5">
                         <Compass className="w-3.5 h-3.5 text-amber-300" />
-                        <span>🕷️ 爬虫数据探针 · 结构化解析</span>
+                        <span>网页结构解析</span>
                       </span>
                       <span className="rounded-full border border-emerald-400/30 bg-emerald-400/10 px-2.5 py-1 font-mono text-[11px] text-emerald-300">
                         HTTP {activeTab.crawlerData?.httpStatus || 200} OK
@@ -2832,14 +2832,14 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     <button
                       onClick={handleDeepCrawlerExtract}
                       disabled={isCrawlerExtracting}
-                      className="inline-flex min-h-9 items-center gap-2 rounded-full bg-gradient-to-r from-amber-400 to-amber-300 px-4 py-2 text-xs font-bold text-slate-950 shadow-md shadow-amber-950/30 transition hover:brightness-110 disabled:opacity-50"
+                      className="inline-flex min-h-9 items-center gap-2 rounded-full bg-amber-300 px-4 py-2 text-xs font-bold text-slate-950 shadow-md shadow-amber-950/30 transition hover:brightness-110 disabled:opacity-50"
                     >
                       {isCrawlerExtracting ? (
                         <RotateCw className="w-3.5 h-3.5 animate-spin" />
                       ) : (
                         <Sparkles className="w-3.5 h-3.5 text-slate-950" />
                       )}
-                      <span>🤖 本地 Ollama 深度大模型结构化抽取</span>
+                      <span>用本地模型整理这个页面</span>
                     </button>
 
                     <button
@@ -2847,7 +2847,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       className="inline-flex min-h-9 items-center gap-2 rounded-full border border-amber-300/30 bg-amber-400/10 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/20"
                     >
                       <Compass className="w-3.5 h-3.5 text-amber-300" />
-                      <span>🕷️ 派发后台自动化抓取任务</span>
+                      <span>在后台抓取这个页面</span>
                     </button>
 
                     <button
@@ -3138,7 +3138,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
             <div className="grid grid-cols-4 gap-1 p-2 bg-[var(--i2-fill-secondary)] border-b border-[var(--i2-border)] text-xs">
               <button
                 onClick={() => handleRunAiAnalysis('summary')}
-                className={`py-1.5 px-1 rounded-lg font-medium text-center transition-all ${
+                className={`py-1.5 px-1 rounded-lg font-medium text-center transition-[background-color,color] ${
                   aiAnalysisType === 'summary' ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] font-semibold' : 'text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
                 }`}
               >
@@ -3146,7 +3146,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               </button>
               <button
                 onClick={() => handleRunAiAnalysis('crawler')}
-                className={`py-1.5 px-1 rounded-lg font-medium text-center transition-all ${
+                className={`py-1.5 px-1 rounded-lg font-medium text-center transition-[background-color,color] ${
                   aiAnalysisType === 'crawler' ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] font-semibold' : 'text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
                 }`}
               >
@@ -3154,7 +3154,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               </button>
               <button
                 onClick={() => handleRunAiAnalysis('entities')}
-                className={`py-1.5 px-1 rounded-lg font-medium text-center transition-all ${
+                className={`py-1.5 px-1 rounded-lg font-medium text-center transition-[background-color,color] ${
                   aiAnalysisType === 'entities' ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] font-semibold' : 'text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
                 }`}
               >
@@ -3162,7 +3162,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               </button>
               <button
                 onClick={() => setAiAnalysisType('qa')}
-                className={`py-1.5 px-1 rounded-lg font-medium text-center transition-all ${
+                className={`py-1.5 px-1 rounded-lg font-medium text-center transition-[background-color,color] ${
                   aiAnalysisType === 'qa' ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] font-semibold' : 'text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
                 }`}
               >
@@ -3568,7 +3568,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                 savedArticles.map(art => (
                   <div
                     key={art.id}
-                    className="p-3.5 rounded-xl bg-[var(--i2-surface-sunken)]/80 border border-slate-800 hover:border-cyan-500/50 transition-all space-y-2"
+                    className="p-3.5 rounded-xl bg-[var(--i2-surface-sunken)]/80 border border-slate-800 hover:border-cyan-500/50 transition-[border-color] space-y-2"
                   >
                     <div className="flex items-start justify-between">
                       <h4 className="text-xs font-semibold text-[var(--i2-text)] line-clamp-1">{art.title}</h4>

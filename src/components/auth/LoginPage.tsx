@@ -2384,7 +2384,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               className={`w-full h-11 mt-1 rounded-xl text-sm font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
                 isLight
                   ? 'bg-sky-600 hover:bg-sky-500 text-white shadow-[0_8px_24px_rgba(178,58,38,0.28)]'
-                  : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 shadow-[0_8px_28px_rgba(198,204,213,0.34)] hover:brightness-110'
+                  : 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-[0_8px_28px_rgba(198,204,213,0.34)] hover:brightness-110'
               }`}
             >
               {(loading || isTransitioning) && <Loader2 className="w-4 h-4 animate-spin" />}

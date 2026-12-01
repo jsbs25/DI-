@@ -124,7 +124,10 @@ const PlaqueChat: React.FC<{ isZh: boolean; companionName?: string; onClose: () 
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void send(); }}
             placeholder={isZh ? '想说什么？' : 'Type a message…'}
-            className="h-11 flex-1 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3.5 text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
+            aria-label={isZh ? '给 ONE AI 发消息' : 'Message ONE AI'}
+            name="daily-study-message"
+            autoComplete="off"
+            className="h-11 flex-1 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3.5 text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)] focus-visible:border-[var(--i2-seal)]"
           />
           <button
             type="button"
@@ -615,7 +618,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                         <span
                           className={`h-[2.5px] w-full rounded-full ${
                             lamp.lit
-                              ? 'bg-gradient-to-r from-[#fff1c7] via-[#f0ca76] to-[#AAB1BC]'
+                              ? 'bg-[#e8c877]'
                               : 'bg-[var(--i2-fill)]'
                           }`}
                         />
@@ -655,7 +658,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                             className={`w-2.5 rounded-t-[3px] transition-[height,background-color] duration-300 ${
                               day.isToday
                                 ? day.pages > 0
-                                  ? 'bg-gradient-to-t from-[#e2b659] to-[#fff2c6]'
+                                  ? 'bg-[#e2b659]'
                                   : 'bg-[#f5dfa8]/55'
                                 : day.pages > 0
                                   ? 'bg-[var(--color-one-gold)]'

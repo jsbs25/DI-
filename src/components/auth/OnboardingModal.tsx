@@ -144,7 +144,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
           </div>
           <div className="w-full h-1.5 bg-sky-950/10 dark:bg-sky-200/10 rounded-full overflow-hidden">
             <div
-              className="h-full w-full origin-left bg-gradient-to-r from-sky-500 to-cyan-400 transition-transform duration-300"
+              className="h-full w-full origin-left bg-[var(--i2-brand)] transition-transform duration-300"
               style={{ transform: `scaleX(${step / 3})` }}
             />
           </div>
@@ -226,7 +226,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       onClick={() => {
                         if (customAvatarUrl.trim()) setAvatar(customAvatarUrl.trim());
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 font-semibold text-xs cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-[var(--i2-brand)] text-[var(--i2-on-brand)] font-semibold text-xs cursor-pointer"
                     >
                       {isZh ? '应用' : 'Apply'}
                     </button>
@@ -267,7 +267,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 type="button"
                 disabled={!displayName.trim() || !username.trim()}
                 onClick={() => setStep(2)}
-                className="flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 disabled:opacity-40 text-slate-950 font-semibold text-xs shadow-md shadow-sky-500/20 transition-[filter,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96] cursor-pointer"
+                className="flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 disabled:opacity-40 text-[var(--i2-on-brand)] font-semibold text-xs shadow-md transition-[filter,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96] cursor-pointer"
               >
                 <span>{isZh ? '下一步：所在城市' : 'Continue to Location'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -388,7 +388,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
               <button
                 type="button"
                 onClick={() => setStep(3)}
-                className="flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 text-slate-950 font-semibold text-xs shadow-md shadow-sky-500/20 transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
+                className="flex items-center space-x-1.5 px-5 py-2.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 text-[var(--i2-on-brand)] font-semibold text-xs shadow-md transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
               >
                 <span>{isZh ? '下一步：兴趣与简介' : 'Continue to Bio'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -405,7 +405,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 {isZh ? '分享你的兴趣与灵感' : 'Share Your Voice & Interests'}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                {isZh ? '帮助同好与智能向导更懂你的探索方向。' : 'Helps fellow explorers and your guide personalize your space.'}
+                {isZh ? '写几句你在学什么，同好和向导一看就明白。' : 'Helps fellow explorers and your guide personalize your space.'}
               </p>
             </div>
 
@@ -432,7 +432,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                       onClick={() => toggleInterest(item)}
                       className={`px-3 py-1.5 rounded-xl text-xs font-medium border cursor-pointer transition-[background-color,border-color,color,box-shadow] ${
                         isSelected
-                          ? 'bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 border-sky-400 font-semibold shadow-sm'
+                          ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] border-[var(--i2-brand)] font-semibold shadow-sm'
                           : 'bg-white/55 dark:bg-slate-900/55 text-slate-700 dark:text-slate-300 border-sky-900/12 dark:border-sky-300/15 hover:border-sky-400/50'
                       }`}
                     >
@@ -457,7 +457,7 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 type="button"
                 disabled={isLoading}
                 onClick={handleFinalSubmit}
-                className="flex items-center space-x-1.5 px-6 py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 hover:brightness-110 text-slate-950 font-semibold text-xs shadow-lg shadow-sky-500/25 transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
+                className="flex items-center space-x-1.5 px-6 py-2.5 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 text-[var(--i2-on-brand)] font-semibold text-xs shadow-md transition-[filter,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 <span>{isLoading ? (isZh ? '正在进入…' : 'Entering…') : (isZh ? '步入 ONE' : 'Enter ONE')}</span>

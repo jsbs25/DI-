@@ -571,7 +571,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             visible: true,
             isLoading: false,
             badge: '正在播放音乐',
-            text: `♪ ${picked.title || '轻音乐'}${picked.artist ? ` · ${picked.artist}` : ''}`,
+            text: `${picked.title || '轻音乐'}${picked.artist ? ` · ${picked.artist}` : ''}`,
             quickActions: [
               { label: '换一首', action: 'next_music' },
               { label: '停止播放', action: 'stop_music' },
