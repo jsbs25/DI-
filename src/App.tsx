@@ -1472,7 +1472,7 @@ export default function App() {
           pinkTheme={currentUser?.memberNumber === '00002' && currentTab === 'globe'}
           wifeNames={currentUser?.memberNumber === '00002'}
           companionEdition={navCompanionEdition}
-          onOpenAiChat={() => window.dispatchEvent(new CustomEvent('one-open-ai-chat'))}
+          onOpenAiChat={() => navigateToTab('aihub')}
         />
       )}
     </div>
