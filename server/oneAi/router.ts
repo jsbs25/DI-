@@ -288,7 +288,7 @@ export class OneAiRouterEngine {
         totalMs,
         errorCategory: 'quota_exhausted',
         // 身份锁/保密锁：配额/节点配置细节不露给用户，只回 ONE AI 口径提示
-        errorMessage: 'ONE AI 核心暂忙，请稍后重试。',
+        errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。',
       };
     }
 
@@ -520,7 +520,7 @@ export class OneAiRouterEngine {
       totalMs,
       errorCategory: lastError?.category || 'upstream_5xx',
       // 身份锁/保密锁：上游原始错误只留在遥测/账本（服务端），不回给调用方展示
-      errorMessage: 'ONE AI 核心暂忙，请稍后重试。',
+      errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。',
     };
   }
 }

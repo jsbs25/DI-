@@ -580,7 +580,7 @@ export async function explainGrammarTopic(
     };
   } else if (topic.id === 'adhoc') {
     // 自由语法点没有静态内容可降级：诚实报错，不编造讲解
-    return { ok: false, reason: 'ai_unavailable', messageZh: 'ONE AI 免费额度暂时繁忙，这个语法点没有讲成，请稍后再试。' };
+    return { ok: false, reason: 'ai_unavailable', messageZh: 'ONE AI 这会儿有点忙，这个语法点没讲成，你再点一次试试。' };
   } else {
     // 降级：静态主题内容本身就是真内容，如实标注来源
     out = {
@@ -691,7 +691,7 @@ export async function generateGrammarExercise(
     .slice(0, n);
 
   if (exercises.length < 3) {
-    return { ok: false, reason: 'ai_unavailable', messageZh: 'ONE AI 免费额度暂时繁忙，语法练习没有生成成功，请稍后再试。' };
+    return { ok: false, reason: 'ai_unavailable', messageZh: 'ONE AI 这会儿有点忙，语法练习没生成出来，你再点一次试试。' };
   }
 
   await safeProfileWrite(() =>

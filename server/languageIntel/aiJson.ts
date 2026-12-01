@@ -178,7 +178,7 @@ export function aiUnavailable(): AiFail {
   return {
     ok: false,
     reason: 'ai_unavailable',
-    messageZh: 'ONE AI 免费额度暂时繁忙，这次没有生成成功，请稍后再试。',
+    messageZh: 'ONE AI 这会儿有点忙，这次没生成出来，你再点一次试试。',
   };
 }
 

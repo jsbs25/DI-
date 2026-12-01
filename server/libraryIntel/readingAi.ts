@@ -245,7 +245,7 @@ export async function generateGuardedAnswer(
 
   let res = await call(prompt);
   if (!res.success || !res.content.trim()) {
-    return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成回答，请稍后再试。');
+    return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成回答，你再点一次试试。');
   }
 
   if (!isCitationGuardEnabled()) {
@@ -266,7 +266,7 @@ export async function generateGuardedAnswer(
   if (guard.verdict === 'fail') {
     res = await call(`${prompt}\n\n${CITATION_RETRY_INSTRUCTION}`);
     if (!res.success || !res.content.trim()) {
-      return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成回答，请稍后再试。');
+      return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成回答，你再点一次试试。');
     }
     guard = verifyCitedAnswer(res.content, hits);
   }
@@ -571,7 +571,7 @@ export function createReadingAi(deps: ReadingAiDeps) {
       temperature: 0.4,
     });
     if (!res.success || !res.content.trim()) {
-      return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成全书摘要，请稍后再试。');
+      return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成全书摘要，你再点一次试试。');
     }
     const covered =
       picked.length < chapters.length
@@ -643,7 +643,7 @@ export function createReadingAi(deps: ReadingAiDeps) {
       temperature: 0.2,
     });
     if (!res.success || !res.content.trim()) {
-      return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能提取知识，请稍后再试。');
+      return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能提取知识，你再点一次试试。');
     }
     const parsed = parseExtractionJson(res.content);
     if (!parsed) {

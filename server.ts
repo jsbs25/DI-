@@ -5585,7 +5585,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       }
     : checkUserQuota(sessionUser, req.ip || 'unknown');
   if (!quota.allowed) {
-    return res.status(429).json({ success: false, error: quota.reason || '配额已达上限，请稍后再试。' });
+    return res.status(429).json({ success: false, error: quota.reason || '这会儿有点忙，你再说一遍，我马上接着。' });
   }
 
   const cleanIdem = typeof idempotencyKey === 'string' && idempotencyKey.trim() ? idempotencyKey.trim().slice(0, 80) : undefined;
@@ -6812,7 +6812,7 @@ app.post(['/api/ai/translate', '/api/one-ai/translate'], async (req, res) => {
     res.json({ success: true, translation: result.content.trim() });
   } else {
     // 身份锁/保密锁：不把底层错误原文露给用户，只回 ONE AI 口径提示
-    res.json({ success: false, error: 'ONE AI 翻译暂时不可用，请稍后再试。' });
+    res.json({ success: false, error: 'ONE AI 翻译这会儿没出来，你再点一次试试。' });
   }
 });
 
@@ -7712,7 +7712,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     return res.status(500).json({
       success: false,
       // 身份锁/保密锁：底层错误只记服务端日志，不露给用户
-      error: 'ONE AI 暂时无法回应，请稍后再试。',
+      error: 'ONE AI 这会儿没接上，你再说一遍，我马上接着。',
     });
   }
 });
@@ -8418,7 +8418,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
   } catch (err: any) {
     // 身份锁/保密锁：底层错误只记服务端日志，不露给用户
     console.warn('[CompanionStream] turn failed:', String(err?.message || err).slice(0, 220));
-    sendEvent({ type: 'error', error: 'ONE AI 暂时无法回应，请稍后再试。' });
+    sendEvent({ type: 'error', error: 'ONE AI 这会儿没接上，你再说一遍，我马上接着。' });
   } finally {
     if (!res.writableEnded) res.end();
   }
@@ -10675,7 +10675,7 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   }
   const quota = checkUserQuota(reqUser, req.ip || 'unknown');
   if (!quota.allowed) {
-    return res.status(429).json({ success: false, error: quota.reason || '今日 AI 额度已达上限。' });
+    return res.status(429).json({ success: false, error: quota.reason || '今天的免费次数用完了，明天会自动恢复。' });
   }
   const book = store.books.find(item => item.id === req.params.id);
   if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
@@ -10723,7 +10723,7 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   if (!replyContent) {
     return res.status(503).json({
       success: false,
-      error: 'ONE AI 阅读助手暂时不可用，请稍后再试。',
+      error: 'ONE AI 阅读助手这会儿没出来，你再点一次试试。',
       citation: evidence.citation,
       coverage: evidence.coverage,
       notice: evidence.notice
@@ -11527,6 +11527,15 @@ app.get('/api/learning/language/catalog', (_req, res) => {
   });
 });
 
+// 2026-12-01 Boss 定版：语言中心用户侧永不出现额度墙与内部报错原文。
+// 凡额度/配额/密钥/限流/模型名类内部状态一律换成本路由的自然兜底文案。
+const sanitizeCoachErrorMessage = (err: any, fallback: string): string => {
+  const msg = String(err?.message || '').trim();
+  if (!msg || msg.length > 60) return fallback;
+  if (/额度|配额|quota|RESOURCE_EXHAUSTED|rate[- ]?limit|DEEPSEEK_API_KEY|API Key|429|gemini|deepseek|openrouter|ollama|http|fetch|ECONN|timeout/i.test(msg)) return fallback;
+  return msg;
+};
+
 app.post('/api/learning/language/quiz-pack', async (req, res) => {
   try {
     const targetLang = normalizeStudyLang(req.body?.targetLang || req.body?.language || 'en');
@@ -11539,7 +11548,7 @@ app.post('/api/learning/language/quiz-pack', async (req, res) => {
   } catch (err: any) {
     return res.status(500).json({
       success: false,
-      error: err?.message || '生成题目失败，请稍后重试。',
+      error: sanitizeCoachErrorMessage(err, '题目这会儿没生成出来，你再点一次试试。'),
     });
   }
 });
@@ -11556,7 +11565,7 @@ app.post('/api/learning/language/roleplay/start', async (req, res) => {
   } catch (err: any) {
     return res.status(500).json({
       success: false,
-      error: err?.message || '启动实景口语对话失败，请稍后重试。',
+      error: sanitizeCoachErrorMessage(err, '实景对话这会儿没打开，你再点一次试试。'),
     });
   }
 });
@@ -11589,7 +11598,7 @@ app.post('/api/learning/language/roleplay/turn', async (req, res) => {
   } catch (err: any) {
     return res.status(500).json({
       success: false,
-      error: err?.message || '实景对话回复生成失败，请稍后重试。',
+      error: sanitizeCoachErrorMessage(err, '这句回复这会儿没生成出来，你再说一遍试试。'),
     });
   }
 });
@@ -11607,7 +11616,7 @@ app.post('/api/learning/language/rescue', async (req, res) => {
   } catch (err: any) {
     return res.status(500).json({
       success: false,
-      error: err?.message || '口语急救提示生成失败，请稍后重试。',
+      error: sanitizeCoachErrorMessage(err, '急救提示这会儿没生成出来，你再点一次试试。'),
     });
   }
 });
@@ -11626,7 +11635,7 @@ app.post('/api/learning/arabic-live/analyze', async (req, res) => {
   } catch (err: any) {
     return res.status(500).json({
       success: false,
-      error: err?.message || '阿语温柔纠错分析暂时繁忙，请稍后再试。',
+      error: sanitizeCoachErrorMessage(err, '纠错分析这会儿没出来，你再说一遍试试。'),
     });
   }
 });
@@ -11654,7 +11663,7 @@ app.post('/api/learning/arabic-live/turn', async (req, res) => {
   } catch (err: any) {
     return res.status(500).json({
       success: false,
-      error: err?.message || '阿语实时对话响应暂时繁忙，请稍后再试。',
+      error: sanitizeCoachErrorMessage(err, '这句回复这会儿没出来，你再说一遍试试。'),
     });
   }
 });
@@ -11709,7 +11718,7 @@ app.post('/api/learning/world-live/coach', async (req, res) => {
     return res.status(isQuota ? 429 : 500).json({
       success: false,
       isQuotaExceeded: isQuota,
-      error: err?.message || '实时翻译与下一句提示生成暂时繁忙，请稍后再试。',
+      error: sanitizeCoachErrorMessage(err, '下一句提示这会儿没出来，点「换一批教我」马上就有。'),
     });
   }
 });
@@ -11743,7 +11752,7 @@ app.post('/api/learning/world-live/fast-next', async (req, res) => {
     return res.status(isQuota ? 429 : 500).json({
       success: false,
       isQuotaExceeded: isQuota,
-      error: err?.message || '极速下一句生成暂时繁忙。',
+      error: sanitizeCoachErrorMessage(err, '下一句提示这会儿没出来，马上就好。'),
     });
   }
 });
@@ -11773,7 +11782,7 @@ app.post('/api/learning/world-live/analyze', async (req, res) => {
     return res.status(isQuota ? 429 : 500).json({
       success: false,
       isQuotaExceeded: isQuota,
-      error: err?.message || '温柔纠错与鼓励生成暂时繁忙，请稍后再试。',
+      error: sanitizeCoachErrorMessage(err, '纠错鼓励这会儿没出来，你再说一遍试试。'),
     });
   }
 });
@@ -11803,7 +11812,7 @@ app.post('/api/learning/world-live/turn', async (req, res) => {
     return res.status(isQuota ? 429 : 500).json({
       success: false,
       isQuotaExceeded: isQuota,
-      error: err?.message || '世界语言实时对话响应暂时繁忙，请稍后再试。',
+      error: sanitizeCoachErrorMessage(err, '这句回复这会儿没出来，你再说一遍试试。'),
     });
   }
 });
@@ -11839,14 +11848,14 @@ app.post('/api/learning/basics/unit', async (req, res) => {
     if (!content) {
       return res.status(503).json({
         success: false,
-        error: '课程生成暂时繁忙，请稍后再试。',
+        error: '课程这会儿没生成出来，你再点一次试试。',
       });
     }
     return res.json({ success: true, unit: content });
   } catch (err: any) {
     return res.status(500).json({
       success: false,
-      error: err?.message || '课程生成暂时繁忙，请稍后再试。',
+      error: sanitizeCoachErrorMessage(err, '课程这会儿没生成出来，你再点一次试试。'),
     });
   }
 });
@@ -11883,7 +11892,7 @@ app.post('/api/ai/generate-image', async (req, res) => {
   } catch (err: any) {
     return res.status(503).json({
       success: false,
-      error: err?.message || '免费图像生成池当前繁忙，请稍后再试。',
+      error: sanitizeCoachErrorMessage(err, '画这会儿没画出来，你再点一次试试。'),
     });
   }
 });

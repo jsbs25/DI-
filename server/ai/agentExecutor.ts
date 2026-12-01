@@ -328,7 +328,7 @@ function composeHonestClose(params: {
     completed: '',
     max_steps: '这轮步数用完了',
     deadline: '这轮时间到了',
-    quota: 'ONE AI 额度不足，这轮先停在这里',
+    quota: '这轮先停在这里',
     repeat: '我发现自己在重复同一步，先停下来避免打转',
     confirm_required: '有一步需要你确认后才能继续',
     model_error: '思考引擎刚才没接上',

@@ -1057,9 +1057,9 @@ async function generateStructuredJson<T>(opts: {
     error: sawQuotaError ? 'Gemini free-tier quota exhausted (429)' : 'All language coach models unavailable',
   });
   if (sawQuotaError) {
-    throw new LanguageCoachQuotaError(
-      'ONE AI 语言教练当前额度已达上限，请稍候 1 分钟再试。'
-    );
+    // 2026-12-01 Boss 定版：用户侧永不出现额度墙。错误类只作内部遥测分类，
+    // 文案中性化；各陪练函数均已 catch 后走内置兜底，本消息不应到达用户。
+    throw new LanguageCoachQuotaError('语言教练这会儿有点忙。');
   }
   throw new Error('语言教练响应繁忙，请再试一次。');
 }
@@ -1484,7 +1484,279 @@ function buildInstantRescueFallback(targetLang: SupportedStudyLang): SpokenRescu
       ],
     };
   }
+  if (targetLang === 'fr') {
+    return {
+      targetLang,
+      coachReplyZh,
+      expressions: [
+        {
+          level: 'simple',
+          labelZh: '新手最稳',
+          targetText: 'Pardon, tu peux répéter ?',
+          translationZh: '不好意思，你能再说一遍吗？',
+          phonetic: '/paʁ.dɔ̃ ty pø ʁe.pe.te/',
+          chunkGuide: 'Pardon | tu peux répéter ?',
+        },
+        {
+          level: 'natural',
+          labelZh: '日常自然',
+          targetText: "J'apprends le français, tu peux parler plus lentement ?",
+          translationZh: '我在学法语，你能说慢一点吗？',
+          phonetic: '/ʒa.pʁɑ̃ lə fʁɑ̃.sɛ ty pø paʁ.le ply lɑ̃t.mɑ̃/',
+          chunkGuide: "J'apprends le français | tu peux parler plus lentement ?",
+        },
+        {
+          level: 'native',
+          labelZh: '母语地道',
+          targetText: 'Merci, je vais très bien ! Et toi ?',
+          translationZh: '谢谢，我很好！你呢？',
+          phonetic: '/mɛʁ.si ʒə vɛ tʁɛ bjɛ̃ e twa/',
+          chunkGuide: 'Merci | je vais très bien ! | Et toi ?',
+        },
+      ],
+    };
+  }
+  if (targetLang === 'es') {
+    return {
+      targetLang,
+      coachReplyZh,
+      expressions: [
+        {
+          level: 'simple',
+          labelZh: '新手最稳',
+          targetText: 'Perdón, ¿puedes repetirlo?',
+          translationZh: '不好意思，你能再说一遍吗？',
+          phonetic: '/peɾˈðon ˈpweðes repeˈtiɾlo/',
+          chunkGuide: 'Perdón | ¿puedes repetirlo?',
+        },
+        {
+          level: 'natural',
+          labelZh: '日常自然',
+          targetText: 'Estoy aprendiendo español, ¿puedes hablar más despacio?',
+          translationZh: '我在学西班牙语，你能说慢一点吗？',
+          phonetic: '/esˈtoj apɾenˈdjendo espaˈɲol ˈpweðes aˈβlaɾ mas desˈpasjo/',
+          chunkGuide: 'Estoy aprendiendo español | ¿puedes hablar más despacio?',
+        },
+        {
+          level: 'native',
+          labelZh: '母语地道',
+          targetText: '¡Gracias, estoy muy bien! ¿Y tú?',
+          translationZh: '谢谢，我很好！你呢？',
+          phonetic: '/ˈɡɾasjas esˈtoj muj bjen i tu/',
+          chunkGuide: '¡Gracias | estoy muy bien! | ¿Y tú?',
+        },
+      ],
+    };
+  }
+  if (targetLang === 'ja') {
+    return {
+      targetLang,
+      coachReplyZh,
+      expressions: [
+        {
+          level: 'simple',
+          labelZh: '新手最稳',
+          targetText: 'すみません、もう一度言ってくれますか？',
+          translationZh: '不好意思，你能再说一遍吗？',
+          phonetic: 'sumimasen, mō ichido itte kuremasu ka?',
+          chunkGuide: 'すみません | もう一度 | 言ってくれますか？',
+        },
+        {
+          level: 'natural',
+          labelZh: '日常自然',
+          targetText: '日本語を勉強中です。ゆっくり話してくれますか？',
+          translationZh: '我在学日语，你能说慢一点吗？',
+          phonetic: 'nihongo o benkyōchū desu. yukkuri hanashite kuremasu ka?',
+          chunkGuide: '日本語を勉強中です | ゆっくり | 話してくれますか？',
+        },
+        {
+          level: 'native',
+          labelZh: '母语地道',
+          targetText: 'ありがとう、元気です！あなたは？',
+          translationZh: '谢谢，我很好！你呢？',
+          phonetic: 'arigatō, genki desu! anata wa?',
+          chunkGuide: 'ありがとう | 元気です！ | あなたは？',
+        },
+      ],
+    };
+  }
+  if (targetLang === 'ko') {
+    return {
+      targetLang,
+      coachReplyZh,
+      expressions: [
+        {
+          level: 'simple',
+          labelZh: '新手最稳',
+          targetText: '죄송한데, 다시 말해 주실 수 있어요?',
+          translationZh: '不好意思，你能再说一遍吗？',
+          phonetic: 'joesonghande, dasi malhae jusil su isseoyo?',
+          chunkGuide: '죄송한데 | 다시 | 말해 주실 수 있어요?',
+        },
+        {
+          level: 'natural',
+          labelZh: '日常自然',
+          targetText: '한국어를 배우고 있어요. 천천히 말해 주실 수 있어요?',
+          translationZh: '我在学韩语，你能说慢一点吗？',
+          phonetic: 'hangugeoreul baeugo isseoyo. cheoncheonhi malhae jusil su isseoyo?',
+          chunkGuide: '한국어를 배우고 있어요 | 천천히 | 말해 주실 수 있어요?',
+        },
+        {
+          level: 'native',
+          labelZh: '母语地道',
+          targetText: '감사합니다, 잘 지내요! 당신은요?',
+          translationZh: '谢谢，我很好！你呢？',
+          phonetic: 'gamsahamnida, jal jinaeyo! dangsineunyo?',
+          chunkGuide: '감사합니다 | 잘 지내요! | 당신은요?',
+        },
+      ],
+    };
+  }
   return null;
+}
+
+/**
+ * 「下一句你可以这样说」内置精选句兜底（2026-12-01 Boss 定版：不要设上限，
+ * 用户侧永不出现额度墙）。免费端点全忙/全失败时立即给通用接话句，
+ * 保证每一次点开都有下一句可说；阿语全标符号。内容为日常万能接话：
+ * 直接回答 / 分享细节 / 顺势反问 / 没听清请重复，轮换避开已展示过的。
+ */
+const BUILTIN_NEXT_SUGGESTIONS: Record<string, WorldNextReplySuggestion[]> = {
+  ar: [
+    { targetText: 'نعم، هذا صحيح تمامًا.', vocalizedText: 'نَعَمْ، هٰذَا صَحِيحٌ تَمَامًا.', romanization: 'naʿam, hādhā ṣaḥīḥun tamāman.', translationZh: '是的，完全正确。', toneTagZh: '直接回答' },
+    { targetText: 'أنا أتعلم العربية الآن، هل يمكنك أن تتحدث ببطء؟', vocalizedText: 'أَنَا أَتَعَلَّمُ الْعَرَبِيَّةَ الْآنَ، هَلْ يُمْكِنُكَ أَنْ تَتَحَدَّثَ بِبُطْءٍ؟', romanization: 'anā ataʿallamu al-ʿarabiyyata al-ʾāna, hal yumkinuka an tataḥaddatha bi-buṭʾin?', translationZh: '我正在学阿拉伯语，你能说慢一点吗？', toneTagZh: '分享细节' },
+    { targetText: 'وأنت، ماذا تفعل اليوم؟', vocalizedText: 'وَأَنْتَ، مَاذَا تَفْعَلُ الْيَوْمَ؟', romanization: 'wa-anta, mādhā tafʿalu al-yawma?', translationZh: '你呢，你今天在做什么？', toneTagZh: '顺势反问' },
+    { targetText: 'عفوًا، هل يمكنك أن تعيد ما قلته؟', vocalizedText: 'عَفْوًا، هَلْ يُمْكِنُكَ أَنْ تُعِيدَ مَا قُلْتَهُ؟', romanization: 'ʿafwan, hal yumkinuka an tuʿīda mā qultahu?', translationZh: '不好意思，你能再说一遍吗？', toneTagZh: '没听清' },
+    { targetText: 'أنا بخير والحمد لله، شكرًا لك.', vocalizedText: 'أَنَا بِخَيْرٍ وَالْحَمْدُ لِلَّهِ، شُكْرًا لَكَ.', romanization: 'anā bi-khayrin wa-l-ḥamdu lillāhi, shukran laka.', translationZh: '我很好，感谢真主，谢谢你。', toneTagZh: '直接回答' },
+    { targetText: 'هذا جميل جدًا، أخبرني المزيد.', vocalizedText: 'هٰذَا جَمِيلٌ جِدًّا، أَخْبِرْنِي الْمَزِيدَ.', romanization: 'hādhā jamīlun jiddan, akhbirnī al-mazīda.', translationZh: '这太好了，跟我多说说。', toneTagZh: '顺势反问' },
+  ],
+  en: [
+    { targetText: "Yes, that's exactly right.", vocalizedText: "Yes, that's exactly right.", romanization: '/jes, ðæts ɪɡˈzæktli raɪt/', translationZh: '是的，完全正确。', toneTagZh: '直接回答' },
+    { targetText: "I'm still learning English. Could you speak a little slower?", vocalizedText: "I'm still learning English. Could you speak a little slower?", romanization: '/aɪm stɪl ˈlɜːnɪŋ ˈɪŋɡlɪʃ. kʊd juː spiːk ə ˈlɪtl ˈsləʊə/', translationZh: '我还在学英语，你能说慢一点吗？', toneTagZh: '分享细节' },
+    { targetText: 'And you? What are you up to today?', vocalizedText: 'And you? What are you up to today?', romanization: '/ənd juː wɒt ɑː juː ʌp tuː təˈdeɪ/', translationZh: '你呢？你今天在忙什么？', toneTagZh: '顺势反问' },
+    { targetText: 'Sorry, could you say that again?', vocalizedText: 'Sorry, could you say that again?', romanization: '/ˈsɒri, kʊd juː seɪ ðæt əˈɡen/', translationZh: '不好意思，你能再说一遍吗？', toneTagZh: '没听清' },
+    { targetText: "I'm doing well, thanks!", vocalizedText: "I'm doing well, thanks!", romanization: '/aɪm ˈduːɪŋ wel θæŋks/', translationZh: '我很好，谢谢！', toneTagZh: '直接回答' },
+    { targetText: "That's wonderful! Tell me more.", vocalizedText: "That's wonderful! Tell me more.", romanization: '/ðæts ˈwʌndəfʊl tel miː mɔː/', translationZh: '太棒了！跟我多说说。', toneTagZh: '顺势反问' },
+  ],
+  fr: [
+    { targetText: "Oui, c'est tout à fait vrai.", vocalizedText: "Oui, c'est tout à fait vrai.", romanization: '/wi sɛ tu ta fɛ vʁɛ/', translationZh: '是的，完全正确。', toneTagZh: '直接回答' },
+    { targetText: "J'apprends le français, tu peux parler plus lentement ?", vocalizedText: "J'apprends le français, tu peux parler plus lentement ?", romanization: '/ʒa.pʁɑ̃ lə fʁɑ̃.sɛ ty pø paʁ.le ply lɑ̃t.mɑ̃/', translationZh: '我在学法语，你能说慢一点吗？', toneTagZh: '分享细节' },
+    { targetText: "Et toi, qu'est-ce que tu fais aujourd'hui ?", vocalizedText: "Et toi, qu'est-ce que tu fais aujourd'hui ?", romanization: '/e twa kɛs kə ty fɛ o.ʒuʁ.dɥi/', translationZh: '你呢？你今天在做什么？', toneTagZh: '顺势反问' },
+    { targetText: 'Pardon, tu peux répéter ?', vocalizedText: 'Pardon, tu peux répéter ?', romanization: '/paʁ.dɔ̃ ty pø ʁe.pe.te/', translationZh: '不好意思，你能再说一遍吗？', toneTagZh: '没听清' },
+    { targetText: 'Je vais très bien, merci !', vocalizedText: 'Je vais très bien, merci !', romanization: '/ʒə vɛ tʁɛ bjɛ̃ mɛʁ.si/', translationZh: '我很好，谢谢！', toneTagZh: '直接回答' },
+    { targetText: "C'est super ! Raconte-moi.", vocalizedText: "C'est super ! Raconte-moi.", romanization: '/sɛ sy.pɛʁ ʁa.kɔ̃t mwa/', translationZh: '太棒了！跟我讲讲。', toneTagZh: '顺势反问' },
+  ],
+  es: [
+    { targetText: 'Sí, es totalmente cierto.', vocalizedText: 'Sí, es totalmente cierto.', romanization: '/si es totalˈmente ˈθjeɾto/', translationZh: '是的，完全正确。', toneTagZh: '直接回答' },
+    { targetText: 'Estoy aprendiendo español, ¿puedes hablar más despacio?', vocalizedText: 'Estoy aprendiendo español, ¿puedes hablar más despacio?', romanization: '/esˈtoj apɾenˈdjendo espaˈɲol ˈpweðes aˈβlaɾ mas desˈpasjo/', translationZh: '我在学西班牙语，你能说慢一点吗？', toneTagZh: '分享细节' },
+    { targetText: '¿Y tú? ¿Qué haces hoy?', vocalizedText: '¿Y tú? ¿Qué haces hoy?', romanization: '/i tu ke ˈaθes oj/', translationZh: '你呢？你今天在做什么？', toneTagZh: '顺势反问' },
+    { targetText: 'Perdón, ¿puedes repetirlo?', vocalizedText: 'Perdón, ¿puedes repetirlo?', romanization: '/peɾˈðon ˈpweðes repeˈtiɾlo/', translationZh: '不好意思，你能再说一遍吗？', toneTagZh: '没听清' },
+    { targetText: 'Estoy muy bien, ¡gracias!', vocalizedText: 'Estoy muy bien, ¡gracias!', romanization: '/esˈtoj muj bjen ˈɡɾasjas/', translationZh: '我很好，谢谢！', toneTagZh: '直接回答' },
+    { targetText: '¡Qué bonito! Cuéntame más.', vocalizedText: '¡Qué bonito! Cuéntame más.', romanization: '/ke βoˈnito ˈkwentame mas/', translationZh: '太好了！跟我多说说。', toneTagZh: '顺势反问' },
+  ],
+  ja: [
+    { targetText: 'はい、その通りです。', vocalizedText: 'はい、その通りです。', romanization: 'hai, sono tōri desu.', translationZh: '是的，完全正确。', toneTagZh: '直接回答' },
+    { targetText: '日本語を勉強中です。ゆっくり話してくれますか？', vocalizedText: '日本語を勉強中です。ゆっくり話してくれますか？', romanization: 'nihongo o benkyōchū desu. yukkuri hanashite kuremasu ka?', translationZh: '我在学日语，你能说慢一点吗？', toneTagZh: '分享细节' },
+    { targetText: 'あなたは今日、何をしていますか？', vocalizedText: 'あなたは今日、何をしていますか？', romanization: 'anata wa kyō, nani o shite imasu ka?', translationZh: '你今天在做什么？', toneTagZh: '顺势反问' },
+    { targetText: 'すみません、もう一度言ってくれますか？', vocalizedText: 'すみません、もう一度言ってくれますか？', romanization: 'sumimasen, mō ichido itte kuremasu ka?', translationZh: '不好意思，你能再说一遍吗？', toneTagZh: '没听清' },
+    { targetText: '元気です、ありがとう！', vocalizedText: '元気です、ありがとう！', romanization: 'genki desu, arigatō!', translationZh: '我很好，谢谢！', toneTagZh: '直接回答' },
+    { targetText: 'すごいですね！もっと聞かせてください。', vocalizedText: 'すごいですね！もっと聞かせてください。', romanization: 'sugoi desu ne! motto kikasete kudasai.', translationZh: '太棒了！跟我多说说。', toneTagZh: '顺势反问' },
+  ],
+  ko: [
+    { targetText: '네, 맞아요.', vocalizedText: '네, 맞아요.', romanization: 'ne, majayo.', translationZh: '是的，没错。', toneTagZh: '直接回答' },
+    { targetText: '한국어를 배우고 있어요. 천천히 말해 주실 수 있어요?', vocalizedText: '한국어를 배우고 있어요. 천천히 말해 주실 수 있어요?', romanization: 'hangugeoreul baeugo isseoyo. cheoncheonhi malhae jusil su isseoyo?', translationZh: '我在学韩语，你能说慢一点吗？', toneTagZh: '分享细节' },
+    { targetText: '당신은 오늘 뭐 해요?', vocalizedText: '당신은 오늘 뭐 해요?', romanization: 'dangsineun oneul mwo haeyo?', translationZh: '你今天做什么？', toneTagZh: '顺势反问' },
+    { targetText: '죄송한데, 다시 말해 주실 수 있어요?', vocalizedText: '죄송한데, 다시 말해 주실 수 있어요?', romanization: 'joesonghande, dasi malhae jusil su isseoyo?', translationZh: '不好意思，你能再说一遍吗？', toneTagZh: '没听清' },
+    { targetText: '잘 지내요, 감사합니다!', vocalizedText: '잘 지내요, 감사합니다!', romanization: 'jal jinaeyo, gamsahamnida!', translationZh: '我很好，谢谢！', toneTagZh: '直接回答' },
+    { targetText: '정말 좋아요! 더 얘기해 주세요.', vocalizedText: '정말 좋아요! 더 얘기해 주세요.', romanization: 'jeongmal joayo! deo yaegihae juseyo.', translationZh: '太好了！跟我多说说。', toneTagZh: '顺势反问' },
+  ],
+  ru: [
+    { targetText: 'Да, это совершенно верно.', vocalizedText: 'Да, это совершенно верно.', romanization: "da, eto sovershenno verno.", translationZh: '是的，完全正确。', toneTagZh: '直接回答' },
+    { targetText: 'Я учу русский язык. Можете говорить медленнее?', vocalizedText: 'Я учу русский язык. Можете говорить медленнее?', romanization: "ya uchu russkiy yazyk. mozhete govorit' medlennee?", translationZh: '我在学俄语，你能说慢一点吗？', toneTagZh: '分享细节' },
+    { targetText: 'А вы? Что вы делаете сегодня?', vocalizedText: 'А вы? Что вы делаете сегодня?', romanization: 'a vy? chto vy delaete segodnya?', translationZh: '您呢？您今天在做什么？', toneTagZh: '顺势反问' },
+    { targetText: 'Извините, можете повторить?', vocalizedText: 'Извините, можете повторить?', romanization: "izvinite, mozhete povtorit'?", translationZh: '不好意思，您能再说一遍吗？', toneTagZh: '没听清' },
+    { targetText: 'У меня всё хорошо, спасибо!', vocalizedText: 'У меня всё хорошо, спасибо!', romanization: "u menya vsyo khorosho, spasibo!", translationZh: '我很好，谢谢！', toneTagZh: '直接回答' },
+    { targetText: 'Как здорово! Расскажите ещё.', vocalizedText: 'Как здорово! Расскажите ещё.', romanization: "kak zdorovo! rasskazhite eshchyo.", translationZh: '太棒了！跟我多说说。', toneTagZh: '顺势反问' },
+  ],
+  de: [
+    { targetText: 'Ja, das stimmt genau.', vocalizedText: 'Ja, das stimmt genau.', romanization: 'ja, das stimmt genau.', translationZh: '是的，完全正确。', toneTagZh: '直接回答' },
+    { targetText: 'Ich lerne Deutsch. Kannst du langsamer sprechen?', vocalizedText: 'Ich lerne Deutsch. Kannst du langsamer sprechen?', romanization: 'ich lerne Deutsch. kannst du langsamer sprechen?', translationZh: '我在学德语，你能说慢一点吗？', toneTagZh: '分享细节' },
+    { targetText: 'Und du? Was machst du heute?', vocalizedText: 'Und du? Was machst du heute?', romanization: 'und du? was machst du heute?', translationZh: '你呢？你今天在做什么？', toneTagZh: '顺势反问' },
+    { targetText: 'Entschuldigung, kannst du das wiederholen?', vocalizedText: 'Entschuldigung, kannst du das wiederholen?', romanization: 'entschuldigung, kannst du das wiederholen?', translationZh: '不好意思，你能再说一遍吗？', toneTagZh: '没听清' },
+    { targetText: 'Mir geht es gut, danke!', vocalizedText: 'Mir geht es gut, danke!', romanization: 'mir geht es gut, danke!', translationZh: '我很好，谢谢！', toneTagZh: '直接回答' },
+    { targetText: 'Das ist toll! Erzähl mir mehr.', vocalizedText: 'Das ist toll! Erzähl mir mehr.', romanization: 'das ist toll! erzähl mir mehr.', translationZh: '太棒了！跟我多说说。', toneTagZh: '顺势反问' },
+  ],
+  it: [
+    { targetText: 'Sì, è proprio vero.', vocalizedText: 'Sì, è proprio vero.', romanization: 'sì, è proprio vero.', translationZh: '是的，完全正确。', toneTagZh: '直接回答' },
+    { targetText: "Sto imparando l'italiano. Puoi parlare più lentamente?", vocalizedText: "Sto imparando l'italiano. Puoi parlare più lentamente?", romanization: "sto imparando l'italiano. puoi parlare più lentamente?", translationZh: '我在学意大利语，你能说慢一点吗？', toneTagZh: '分享细节' },
+    { targetText: 'E tu? Cosa fai oggi?', vocalizedText: 'E tu? Cosa fai oggi?', romanization: 'e tu? cosa fai oggi?', translationZh: '你呢？你今天在做什么？', toneTagZh: '顺势反问' },
+    { targetText: 'Scusa, puoi ripetere?', vocalizedText: 'Scusa, puoi ripetere?', romanization: 'scusa, puoi ripetere?', translationZh: '不好意思，你能再说一遍吗？', toneTagZh: '没听清' },
+    { targetText: 'Sto bene, grazie!', vocalizedText: 'Sto bene, grazie!', romanization: 'sto bene, grazie!', translationZh: '我很好，谢谢！', toneTagZh: '直接回答' },
+    { targetText: 'Che bello! Raccontami di più.', vocalizedText: 'Che bello! Raccontami di più.', romanization: 'che bello! raccontami di più.', translationZh: '太棒了！跟我多说说。', toneTagZh: '顺势反问' },
+  ],
+  zh: [
+    { targetText: '对，你说得对。', vocalizedText: '对，你说得对。', romanization: 'duì, nǐ shuō de duì.', translationZh: 'Yes, you are right.', toneTagZh: '直接回答' },
+    { targetText: '我在学中文，你能说慢一点吗？', vocalizedText: '我在学中文，你能说慢一点吗？', romanization: 'wǒ zài xué zhōngwén, nǐ néng shuō màn yīdiǎn ma?', translationZh: 'I am learning Chinese, can you speak slower?', toneTagZh: '分享细节' },
+    { targetText: '你呢？你今天在做什么？', vocalizedText: '你呢？你今天在做什么？', romanization: 'nǐ ne? nǐ jīntiān zài zuò shénme?', translationZh: 'And you? What are you doing today?', toneTagZh: '顺势反问' },
+    { targetText: '不好意思，你能再说一遍吗？', vocalizedText: '不好意思，你能再说一遍吗？', romanization: 'bù hǎoyìsi, nǐ néng zài shuō yī biàn ma?', translationZh: 'Sorry, can you say that again?', toneTagZh: '没听清' },
+    { targetText: '我很好，谢谢！', vocalizedText: '我很好，谢谢！', romanization: 'wǒ hěn hǎo, xièxie!', translationZh: 'I am well, thanks!', toneTagZh: '直接回答' },
+    { targetText: '太好了！跟我多说说。', vocalizedText: '太好了！跟我多说说。', romanization: 'tài hǎo le! gēn wǒ duō shuōshuo.', translationZh: 'Wonderful! Tell me more.', toneTagZh: '顺势反问' },
+  ],
+};
+
+/** 内置兜底轮换：按上下文种子轮转起点，避开学员已见过的句子，恒返回 3 条。 */
+function buildBuiltinNextSuggestions(
+  targetLang: string | undefined,
+  previousSuggestions?: string[],
+  seedText?: string
+): WorldNextReplySuggestion[] {
+  const code = getWorldLangLabel(targetLang).code;
+  const pool = BUILTIN_NEXT_SUGGESTIONS[code] || BUILTIN_NEXT_SUGGESTIONS.ar;
+  const prev = new Set((previousSuggestions || []).map((s) => normalizeCacheText(s)));
+  const fresh = pool.filter((s) => !prev.has(normalizeCacheText(s.targetText)));
+  const usable = fresh.length >= 3 ? fresh : pool;
+  let hash = 0;
+  const seed = String(seedText || '');
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  const start = usable.length > 0 ? hash % usable.length : 0;
+  const rotated = [...usable.slice(start), ...usable.slice(0, start)];
+  return rotated.slice(0, 3).map((s) => ({ ...s }));
+}
+
+/** 生成结果不足 3 条时用内置精选句补齐（避开已展示与本次已有，恒有内容）。 */
+function topUpNextSuggestions(
+  existing: WorldNextReplySuggestion[],
+  targetLang: string | undefined,
+  previousSuggestions?: string[],
+  seedText?: string
+): WorldNextReplySuggestion[] {
+  if (existing.length >= 3) return existing.slice(0, 3);
+  const seen = new Set(existing.map((s) => normalizeCacheText(s.targetText)));
+  const fillers = buildBuiltinNextSuggestions(
+    targetLang,
+    [...(previousSuggestions || []), ...existing.map((s) => s.targetText)],
+    seedText
+  ).filter((s) => !seen.has(normalizeCacheText(s.targetText)));
+  return [...existing, ...fillers].slice(0, 3);
+}
+
+/** 实时对话回合兜底回复（免费端点全忙时伙伴先 warm 地接一句，绝不冷场报错）。 */
+const BUILTIN_TURN_REPLIES: Record<string, { replyAr: string; replyWithHarakat: string; replyRomanization: string; replyZh: string }> = {
+  ar: { replyAr: 'أهلًا بك! سعيد جدًا بالتحدث معك. كيف حالك اليوم؟', replyWithHarakat: 'أَهْلًا بِكَ! سَعِيدٌ جِدًّا بِالتَّحَدُّثِ مَعَكَ. كَيْفَ حَالُكَ الْيَوْمَ؟', replyRomanization: 'ahlan bika! saʿīdun jiddan bi-t-taḥadduthi maʿaka. kayfa ḥāluka al-yawma?', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
+  en: { replyAr: "Hi there! I'm so happy to chat with you. How are you today?", replyWithHarakat: "Hi there! I'm so happy to chat with you. How are you today?", replyRomanization: '/haɪ ðeə aɪm səʊ ˈhæpi tuː tʃæt wɪð juː haʊ ɑː juː təˈdeɪ/', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
+  fr: { replyAr: 'Salut ! Je suis très content de discuter avec toi. Comment vas-tu aujourd’hui ?', replyWithHarakat: 'Salut ! Je suis très content de discuter avec toi. Comment vas-tu aujourd’hui ?', replyRomanization: '/sa.ly ʒə sɥi tʁɛ kɔ̃.tɑ̃ də dis.ky.te a.vɛk twa kɔ.mɑ̃ va ty o.ʒuʁ.dɥi/', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
+  es: { replyAr: '¡Hola! Me alegra mucho hablar contigo. ¿Cómo estás hoy?', replyWithHarakat: '¡Hola! Me alegra mucho hablar contigo. ¿Cómo estás hoy?', replyRomanization: '/ˈola me aˈleɣɾa ˈmutʃo aˈβlaɾ konˈtiɣo ˈkomo esˈtas oj/', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
+  ja: { replyAr: 'こんにちは！お話しできてうれしいです。今日は元気ですか？', replyWithHarakat: 'こんにちは！お話しできてうれしいです。今日は元気ですか？', replyRomanization: 'konnichiwa! ohanashi dekite ureshii desu. kyō wa genki desu ka?', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
+  ko: { replyAr: '안녕하세요! 이야기 나눠서 기뻐요. 오늘 기분 어때요?', replyWithHarakat: '안녕하세요! 이야기 나눠서 기뻐요. 오늘 기분 어때요?', replyRomanization: 'annyeonghaseyo! iyagi nanwoseo gippeoyo. oneul gibun eottaeyo?', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
+  ru: { replyAr: 'Привет! Очень рад с вами поговорить. Как у вас дела сегодня?', replyWithHarakat: 'Привет! Очень рад с вами поговорить. Как у вас дела сегодня?', replyRomanization: 'privet! ochen rad s vami pogovorit. kak u vas dela segodnya?', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
+  de: { replyAr: 'Hallo! Ich freue mich sehr, mit dir zu sprechen. Wie geht es dir heute?', replyWithHarakat: 'Hallo! Ich freue mich sehr, mit dir zu sprechen. Wie geht es dir heute?', replyRomanization: 'hallo! ich freue mich sehr, mit dir zu sprechen. wie geht es dir heute?', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
+  it: { replyAr: 'Ciao! Sono molto felice di parlare con te. Come stai oggi?', replyWithHarakat: 'Ciao! Sono molto felice di parlare con te. Come stai oggi?', replyRomanization: 'ciao! sono molto felice di parlare con te. come stai oggi?', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
+  zh: { replyAr: '你好！很高兴和你聊天。你今天怎么样？', replyWithHarakat: '你好！很高兴和你聊天。你今天怎么样？', replyRomanization: 'nǐ hǎo! hěn gāoxìng hé nǐ liáotiān. nǐ jīntiān zěnmeyàng?', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
+};
+
+function buildBuiltinTurnReply(targetLang: string | undefined) {
+  const code = getWorldLangLabel(targetLang).code;
+  return { ...(BUILTIN_TURN_REPLIES[code] || BUILTIN_TURN_REPLIES.ar) };
 }
 
 export async function generateSpokenRescue(params: {
@@ -1520,7 +1792,7 @@ The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natur
       responseSchema: schema,
     });
   } catch (err) {
-    // 额度耗尽/模型链全失败：阿/英立即给内置兜底卡，其余语言保持原报错
+    // 额度耗尽/模型链全失败：六种语言全部给内置兜底卡（2026-12-01 补齐法/西/日/韩）
     const fallback = buildInstantRescueFallback(params.targetLang);
     if (fallback) return fallback;
     throw err;
@@ -1785,18 +2057,29 @@ Immediately produce:
     prevSugStr ? `DO_NOT_REPEAT: ${prevSugStr}` : '',
   ].filter(Boolean);
 
-  const out = await generateStructuredJson<any>({
-    systemInstruction,
-    prompt: promptParts.join('\n'),
-    responseSchema: schema,
-    maxTokens: 720,
-    timeoutMs: 20_000,
-    hedgeAfterMs: 1000,
-  });
+  let out: any = null;
+  try {
+    out = await generateStructuredJson<any>({
+      systemInstruction,
+      prompt: promptParts.join('\n'),
+      responseSchema: schema,
+      maxTokens: 720,
+      timeoutMs: 20_000,
+      hedgeAfterMs: 1000,
+    });
+  } catch {
+    // 免费端点全忙：内置精选句立即兜底，学员永远有下一句可说（2026-12-01 定版）
+    out = null;
+  }
 
   const result = {
     partialTranslationZh: String(out?.partialTranslationZh || '').trim(),
-    nextReplySuggestions: normalizeNextSuggestions(out?.nextReplySuggestions),
+    nextReplySuggestions: topUpNextSuggestions(
+      normalizeNextSuggestions(out?.nextReplySuggestions),
+      params.targetLang,
+      params.previousSuggestions,
+      `${tutorDraft}|${lastUserText}`
+    ),
   };
   if (result.nextReplySuggestions.length >= 2) {
     writeSuggestionCache(fastNextSuggestionCache, cacheKey, result);
@@ -1875,16 +2158,27 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
     prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
   ].filter(Boolean);
 
-  const out = await generateStructuredJson<any>({
-    systemInstruction,
-    prompt: promptParts.join('\n\n'),
-    responseSchema: schema,
-    maxTokens: 900,
-    timeoutMs: 22_000,
-    hedgeAfterMs: 1500,
-  });
+  let out: any = null;
+  try {
+    out = await generateStructuredJson<any>({
+      systemInstruction,
+      prompt: promptParts.join('\n\n'),
+      responseSchema: schema,
+      maxTokens: 900,
+      timeoutMs: 22_000,
+      hedgeAfterMs: 1500,
+    });
+  } catch {
+    // 免费端点全忙：内置精选句兜底，原文照常展示（2026-12-01 定版）
+    out = null;
+  }
 
-  const nextReplySuggestions = normalizeNextSuggestions(out?.nextReplySuggestions);
+  const nextReplySuggestions = topUpNextSuggestions(
+    normalizeNextSuggestions(out?.nextReplySuggestions),
+    params.targetLang,
+    params.previousSuggestions,
+    `${tutorText}|${params.lastUserText || ''}`
+  );
 
   const result: WorldTutorCoachResult = {
     vocalizedText: String(out?.vocalizedText || tutorText).trim(),
@@ -1968,14 +2262,20 @@ Rules:
     prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
   ].filter(Boolean);
 
-  const out = await generateStructuredJson<any>({
-    systemInstruction,
-    prompt: promptParts.join('\n\n'),
-    responseSchema: schema,
-    maxTokens: 950,
-    timeoutMs: 22_000,
-    hedgeAfterMs: 1500,
-  });
+  let out: any = null;
+  try {
+    out = await generateStructuredJson<any>({
+      systemInstruction,
+      prompt: promptParts.join('\n\n'),
+      responseSchema: schema,
+      maxTokens: 950,
+      timeoutMs: 22_000,
+      hedgeAfterMs: 1500,
+    });
+  } catch {
+    // 免费端点全忙：温柔鼓励 + 内置精选句兜底，绝不把报错给学员（2026-12-01 定版）
+    out = null;
+  }
 
   return {
     hasError: Boolean(out?.hasError),
@@ -1986,7 +2286,12 @@ Rules:
     meaningZh: String(out?.meaningZh || '').trim(),
     gentleTipZh: String(out?.gentleTipZh || '').trim(),
     praiseZh: String(out?.praiseZh || '说得太棒啦！这句话接得又自然又温柔，继续大胆说下去哦。').trim(),
-    nextReplySuggestions: normalizeNextSuggestions(out?.nextReplySuggestions),
+    nextReplySuggestions: topUpNextSuggestions(
+      normalizeNextSuggestions(out?.nextReplySuggestions),
+      params.targetLang,
+      params.previousSuggestions,
+      userText
+    ),
   };
 }
 
@@ -2103,22 +2408,34 @@ Rules:
     prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
   ].filter(Boolean);
 
-  const out = await generateStructuredJson<any>({
-    systemInstruction,
-    prompt: promptParts.join('\n\n'),
-    responseSchema: schema,
-    maxTokens: 1200,
-    timeoutMs: 24_000,
-    hedgeAfterMs: 2000,
-  });
+  let out: any = null;
+  try {
+    out = await generateStructuredJson<any>({
+      systemInstruction,
+      prompt: promptParts.join('\n\n'),
+      responseSchema: schema,
+      maxTokens: 1200,
+      timeoutMs: 24_000,
+      hedgeAfterMs: 2000,
+    });
+  } catch {
+    // 免费端点全忙：伙伴用内置暖句接话 + 内置精选句，绝不冷场报错（2026-12-01 定版）
+    out = null;
+  }
 
-  const nextReplySuggestions = normalizeNextSuggestions(out?.nextReplySuggestions);
+  const nextReplySuggestions = topUpNextSuggestions(
+    normalizeNextSuggestions(out?.nextReplySuggestions),
+    params.targetLang,
+    params.previousSuggestions,
+    userText
+  );
+  const builtinReply = buildBuiltinTurnReply(params.targetLang);
 
   return {
-    replyAr: String(out?.replyAr || '').trim(),
-    replyWithHarakat: String(out?.replyWithHarakat || out?.replyAr || '').trim(),
-    replyRomanization: String(out?.replyRomanization || '').trim(),
-    replyZh: String(out?.replyZh || '').trim(),
+    replyAr: String(out?.replyAr || builtinReply.replyAr).trim(),
+    replyWithHarakat: String(out?.replyWithHarakat || out?.replyAr || builtinReply.replyWithHarakat).trim(),
+    replyRomanization: String(out?.replyRomanization || builtinReply.replyRomanization).trim(),
+    replyZh: String(out?.replyZh || builtinReply.replyZh).trim(),
     correction: {
       hasError: Boolean(out?.hasError),
       userSaid: userText,
@@ -2237,16 +2554,27 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
     prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
   ].filter(Boolean);
 
-  const out = await generateStructuredJson<any>({
-    systemInstruction,
-    prompt: promptParts.join('\n\n'),
-    responseSchema: schema,
-    maxTokens: 1100,
-    timeoutMs: 18_000,
-    hedgeAfterMs: 1500,
-  });
+  let out: any = null;
+  try {
+    out = await generateStructuredJson<any>({
+      systemInstruction,
+      prompt: promptParts.join('\n\n'),
+      responseSchema: schema,
+      maxTokens: 1100,
+      timeoutMs: 18_000,
+      hedgeAfterMs: 1500,
+    });
+  } catch {
+    // 免费端点全忙：原文照常展示 + 内置精选句兜底（2026-12-01 定版）
+    out = null;
+  }
 
-  const nextReplySuggestions = normalizeNextSuggestions(out?.nextReplySuggestions);
+  const nextReplySuggestions = topUpNextSuggestions(
+    normalizeNextSuggestions(out?.nextReplySuggestions),
+    params.targetLang,
+    params.previousSuggestions,
+    `${userText}|${assistantReplyText}`
+  );
 
   return {
     vocalizedText: String(out?.vocalizedText || assistantReplyText).trim(),

@@ -546,9 +546,10 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     content: '',
     tokens: 0,
     modelLabel: 'ONE AI',
+    // 2026-12-01 Boss 定版：用户侧永不出现额度墙，一律自然说法
     errorMessage: sawQuotaExhausted
-      ? 'ONE AI 当前额度已达上限，请稍后再试。'
-      : 'ONE AI 核心暂忙，请稍后重试。',
+      ? 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。'
+      : 'ONE AI 这会儿没接上，你再说一遍试试。',
   };
 }
 
@@ -652,7 +653,7 @@ export async function runLibraryAiRace(req: UnifiedAiRequest): Promise<UnifiedAi
       content: '',
       tokens: 0,
       modelLabel: 'ONE AI',
-      errorMessage: 'ONE AI 阅读助手暂时不可用，请稍后再试。',
+      errorMessage: 'ONE AI 阅读助手这会儿没出来，你再点一次试试。',
     };
   } finally {
     controller.abort();
@@ -816,7 +817,7 @@ export async function runStructuredEngineeringTurn<T = Record<string, any>>(opts
     tokens: 0,
     providerUsed: 'none',
     // 审查第 6 批②：全兜底文案只用 ONE AI 自家口径，不出现任何模型/厂商名、不提计费 Key
-    errorMessage: 'ONE AI 代码推理核心暂不可用，请稍后重试。',
+    errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。',
   };
 }
 

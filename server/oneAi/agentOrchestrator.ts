@@ -515,7 +515,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
     const subjectId = authUser?.id || 'guest';
     const quota = checkUserQuota(authUser, req.ip || 'unknown');
     if (!quota.allowed) {
-      return res.status(429).json({ success: false, error: quota.reason || '配额已达上限，请稍后再试。' });
+      return res.status(429).json({ success: false, error: quota.reason || '这会儿有点忙，你再说一遍，我马上接着。' });
     }
 
     const cleanPrompt = stripWakePrefix(rawPrompt, customAiName) || rawPrompt;
