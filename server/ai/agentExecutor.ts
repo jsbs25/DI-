@@ -633,7 +633,9 @@ async function runAgentTaskInner(
     confirmed: true,
     sendToClient: (payload) => {
       // 工具内部进度（查资料搜/开/读）转发为 agent_step，前端小浏览器可见
-      if (payload?.type === 'tool_activity') {
+      // 带 phase 的是 toolExecutor 的通用开始/完成动态（2026-12-01）：本执行器自己
+      // 已 emit 同口径的 started/done 步，转发会重复建步，故跳过（语音通道不受影响）。
+      if (payload?.type === 'tool_activity' && !payload.phase) {
         // 实时动态（2026-12-01）：优先用人话标签（activityLabel），没有才退回标题/查询词
         const stepLabel = String(payload.label || payload.title || payload.query || payload.url || '').slice(0, 80);
         emit({
