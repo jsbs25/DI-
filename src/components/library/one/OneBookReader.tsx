@@ -1125,7 +1125,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 key={opt.id}
                 type="button"
                 onClick={() => setThemeKey(opt.id)}
-                className={`py-2 rounded-xl text-[12.5px] font-medium border transition-all ${
+                className={`py-2 rounded-xl text-[12.5px] font-medium border transition-[color,background-color,border-color,box-shadow] ${
                   themeKey === opt.id ? 'ring-2 ring-[#9B5B2E]' : ''
                 }`}
                 style={{ backgroundColor: opt.bg, color: opt.ink, borderColor: 'rgba(128,120,110,0.25)' }}

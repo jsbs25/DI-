@@ -463,6 +463,20 @@ function buildMultilingualEntry(
 /** 后台富集防重：同一精确键同时只跑一份 */
 const enrichInFlight = new Set<string>();
 
+/**
+ * AI 富集竞速预算（2026-12-01 全站审查）：点词查词硬指标 3 秒内先出结果。
+ * 超过预算即先返回 partial 条目（词卡立即弹出来），AI 继续在后台跑完写缓存，
+ * 客户端重取时升级为完整条目。此前非英文词无竞速，整段等 AI 生成（免费模型
+ * idle 15s / hard 30s + 路由切换），是「点词等十几秒」的主因。
+ */
+const AI_ENRICH_BUDGET_MS = 2800;
+function raceAiBudget<T>(p: Promise<T>): Promise<T | null> {
+  return Promise.race([
+    p,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), AI_ENRICH_BUDGET_MS)),
+  ]);
+}
+
 /** 基础条目命中后后台补语境富集：跑一次完整查询（绕过缓存直查），结果写精确键。 */
 async function enrichDictionaryInBackground(
   normalizedWord: string,
@@ -579,9 +593,30 @@ async function lookupAuthoritativeDictionaryInner(
         })();
       }
     } else {
-      // 免费词典无结果：只能等 AI（无快速通道可用）
-      aiRich = await aiPromise;
-      related = await relatedPromise;
+      // 免费词典无结果：AI 竞速 2.8s 预算，超时先返回 partial，AI 后台跑完写缓存
+      aiRich = await raceAiBudget(aiPromise);
+      if (aiRich) {
+        related = await Promise.race([
+          relatedPromise,
+          new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 300)),
+        ]);
+      } else if (!enrichInFlight.has(exactKey)) {
+        enrichInFlight.add(exactKey);
+        void (async () => {
+          try {
+            const [aiDone, relatedDone] = await Promise.all([aiPromise, relatedPromise]);
+            if (!aiDone) return;
+            const full = buildEnglishEntry(normalizedWord, freeDict, aiDone, relatedDone);
+            if (full.senses.length > 0) {
+              setCached(exactKey, full);
+              setCached(baseKey, { ...full, contextMeaning: undefined });
+            }
+          } catch {
+          } finally {
+            enrichInFlight.delete(exactKey);
+          }
+        })();
+      }
     }
 
     if (freeDict) sources.push('Oxford/Wiktionary Phonetics');
@@ -589,7 +624,7 @@ async function lookupAuthoritativeDictionaryInner(
     if (aiRich) sources.push('Cambridge Bilingual Standard');
 
     const entry = buildEnglishEntry(normalizedWord, freeDict, aiRich, related, sources);
-    if (!aiRich && freeDict) entry.partial = true;
+    if (!aiRich) entry.partial = true;
     if (entry.senses.length > 0 && !entry.partial) {
       setCached(exactKey, entry);
       setCached(baseKey, { ...entry, contextMeaning: undefined });
@@ -602,11 +637,36 @@ async function lookupAuthoritativeDictionaryInner(
   }
 
 
-  // Non-English (Arabic, Chinese, etc.)
-  const aiRich = await fetchAiCambridgeEnrichment(normalizedWord, detectedLang, contextSentence);
+  // Non-English (Arabic, Chinese, etc.)：AI 竞速 2.8s 预算（2026-12-01 全站审查）。
+  // 此前整段等 AI 生成，阿语首查常 10–30s；现超时先返回 partial（词卡立即弹出），
+  // AI 后台跑完写缓存，客户端重取升级。
+  const aiPromise = fetchAiCambridgeEnrichment(normalizedWord, detectedLang, contextSentence);
+  const aiRich = await raceAiBudget(aiPromise);
   if (aiRich) sources.push('ONE Multilingual Lexicon');
 
   const entry = buildMultilingualEntry(normalizedWord, detectedLang, aiRich, sources);
+
+  if (!aiRich) {
+    entry.partial = true;
+    if (!enrichInFlight.has(exactKey)) {
+      enrichInFlight.add(exactKey);
+      void (async () => {
+        try {
+          const aiDone = await aiPromise;
+          if (!aiDone) return;
+          const full = buildMultilingualEntry(normalizedWord, detectedLang, aiDone, ['ONE Multilingual Lexicon']);
+          if (full.senses.length > 0) {
+            setCached(exactKey, full);
+            setCached(baseKey, { ...full, contextMeaning: undefined });
+          }
+        } catch {
+        } finally {
+          enrichInFlight.delete(exactKey);
+        }
+      })();
+    }
+    return entry;
+  }
 
   if (entry.senses.length > 0) {
     setCached(exactKey, entry);

@@ -25,6 +25,7 @@ import {
   type TranslateResult,
 } from './api.ts';
 import { isWordSelection, splitSentences } from '../../../utils/sentenceSplit.ts';
+import { cleanAiText } from '../../../utils/cleanAiText.ts';
 
 export interface SelectionInfo {
   text: string;
@@ -577,13 +578,13 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
             {translateResult && !busy && (
               <div>
                 <p dir={isRtlText(translateResult.translation) ? 'rtl' : 'ltr'} className={`whitespace-pre-wrap text-[14px] leading-relaxed ${isRtlText(translateResult.translation) ? ARABIC_TEXT_CLASS : ''}`}>
-                  {translateResult.translation}
+                  {cleanAiText(translateResult.translation)}
                 </p>
                 {translateResult.alternative && (
                   <div className="mt-3 rounded-xl bg-[var(--i2-surface-grouped)] p-3">
                     <p className="mb-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">备选译文</p>
                     <p dir={isRtlText(translateResult.alternative) ? 'rtl' : 'ltr'} className={`whitespace-pre-wrap text-[13px] leading-relaxed ${isRtlText(translateResult.alternative) ? ARABIC_TEXT_CLASS : ''}`}>
-                      {translateResult.alternative}
+                      {cleanAiText(translateResult.alternative)}
                     </p>
                   </div>
                 )}
@@ -625,13 +626,13 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
                 {arabicResult.irab && (
                   <div className="mt-3">
                     <h4 className="mb-1 text-[12px] font-medium text-[var(--i2-text-tertiary)]">إعراب</h4>
-                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{arabicResult.irab}</p>
+                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{cleanAiText(arabicResult.irab)}</p>
                   </div>
                 )}
                 {arabicResult.sentenceStructure && (
                   <div className="mt-3">
                     <h4 className="mb-1 text-[12px] font-medium text-[var(--i2-text-tertiary)]">句子结构</h4>
-                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{arabicResult.sentenceStructure}</p>
+                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed">{cleanAiText(arabicResult.sentenceStructure)}</p>
                   </div>
                 )}
                 {arabicResult.examples.length > 0 && (
@@ -652,12 +653,12 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
               <div>
                 {answer.noEvidence || !answer.grounded ? (
                   <div className="rounded-xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-3 py-3 text-[13px] leading-relaxed text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">
-                    {answer.answer || '书中未找到相关依据，无法基于原文回答。'}
+                    {cleanAiText(answer.answer || '') || '书中未找到相关依据，无法基于原文回答。'}
                   </div>
                 ) : (
                   <>
                     <p dir={isRtlText(answer.answer) ? 'rtl' : 'ltr'} className={`whitespace-pre-wrap text-[14px] leading-relaxed ${isRtlText(answer.answer) ? ARABIC_TEXT_CLASS : ''}`}>
-                      {answer.answer}
+                      {cleanAiText(answer.answer)}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {onSpeak && (

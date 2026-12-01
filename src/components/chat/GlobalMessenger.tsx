@@ -2989,7 +2989,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         {showIntegrations && (
           <div className="mb-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] backdrop-blur-xl p-3 space-y-2">
             <p className="text-[11px] text-[var(--color-one-text-muted)] leading-relaxed">官方接口接入；不支持个人微信/WhatsApp 聊天同步或非官方自动化。</p>
-            <div className="space-y-1.5 max-h-40 overflow-y-auto">
+            <div className="space-y-1.5 max-h-40 overflow-y-auto overscroll-contain">
               {integrations.map(it => (
                 <div key={it.id} className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-bg)]/50 p-2 text-[11px]">
                   <div className="flex items-center justify-between gap-2"><span className="font-medium text-[var(--color-one-text)]">{it.name}</span>
@@ -3015,7 +3015,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 className="w-full min-h-[38px] pl-9 pr-3 py-1.5 rounded-xl bg-[var(--color-one-surface)] border border-[var(--color-one-border)] text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] outline-none focus:border-sky-400 transition-colors"
               />
             </div>
-            <div className="flex-1 overflow-y-auto space-y-1 min-h-0 pr-0.5">
+            <div className="flex-1 overflow-y-auto overscroll-contain space-y-1 min-h-0 pr-0.5">
               {sorted.map(conv => {
                 const isSelected = conv.id === activeConv?.id;
                 return (
@@ -3105,7 +3105,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         )}
 
         {tab === 'friends' && (
-          <div className="flex-1 overflow-y-auto space-y-2 min-h-0 pr-0.5">
+          <div className="flex-1 overflow-y-auto overscroll-contain space-y-2 min-h-0 pr-0.5">
             <div className="flex items-center justify-between gap-2 pb-1">
               <p className="text-xs text-[var(--color-one-text-muted)] tabular-nums">联系人 · {friends.length}</p>
               <div className="flex items-center gap-2">
@@ -3153,7 +3153,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         )}
 
         {tab === 'requests' && (
-          <div className="flex-1 overflow-y-auto space-y-2.5 min-h-0 pr-0.5">
+          <div className="flex-1 overflow-y-auto overscroll-contain space-y-2.5 min-h-0 pr-0.5">
             <div className="flex items-center justify-between"><p className="text-xs text-slate-500 dark:text-slate-400">收到的好友申请 ({incomingReqs.length})</p><button onClick={()=>void loadRequests()} className="text-xs text-sky-600 dark:text-sky-300 px-2 py-1">刷新</button></div>
             {incomingReqs.map(r => (
               <div key={r.id} className="p-3 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] space-y-2.5 shadow-2xs">
@@ -3183,7 +3183,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         )}
 
         {tab === 'search' && (
-          <div className="flex-1 overflow-y-auto space-y-2.5 min-h-0 pr-0.5">
+          <div className="flex-1 overflow-y-auto overscroll-contain space-y-2.5 min-h-0 pr-0.5">
             {currentUser && (
               <div className="rounded-xl border border-sky-200 bg-sky-50/75 dark:border-sky-400/25 dark:bg-sky-500/10 p-2.5 flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -3253,7 +3253,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         )}
 
         {tab === 'msgsearch' && (
-          <div className="flex-1 overflow-y-auto space-y-2 min-h-0">
+          <div className="flex-1 overflow-y-auto overscroll-contain space-y-2 min-h-0">
             <input value={msgQuery} onChange={e=>setMsgQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter') void doSearchMessages();}} placeholder="关键词（消息内容/附件名）" className="w-full min-h-[42px] px-3 py-2 rounded-xl bg-[var(--i2-surface-sunken)] border border-[var(--i2-border)] text-sm sm:text-xs text-slate-900 dark:text-slate-200"/>
             <div className="grid grid-cols-2 gap-2">
               <select value={msgConvId} onChange={e=>{setMsgConvId(e.target.value); setMsgSender('');}} className="min-h-[40px] px-2 py-2 rounded-xl bg-[var(--i2-surface-sunken)] border border-[var(--i2-border)] text-xs text-slate-800 dark:text-slate-200">
@@ -3290,7 +3290,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           </div>
         )}
         {tab === 'privacy' && (
-          <div className="flex-1 overflow-y-auto space-y-3 min-h-0" dir={lang==='ar'?'rtl':'ltr'}>
+          <div className="flex-1 overflow-y-auto overscroll-contain space-y-3 min-h-0" dir={lang==='ar'?'rtl':'ltr'}>
             {(() => {
               const L = (zh:string,en:string,ar:string) => lang==='ar'?ar:lang==='en'?en:zh;
               const draft = normalizePrivacy(privacyDraft || privacy || defaultPrivacy());
@@ -3356,7 +3356,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
                 <Section title={L('屏蔽名单','Blocked users','المستخدمون المحظورون')}>
                   <p className="text-[10px] text-slate-500">{L('屏蔽会阻止新的好友申请和受限的私聊互动，抑制对方通知，并隐藏相应在线状态；不会自动删除历史记录或移除共同群组。','Blocking prevents new friend requests and restricted direct interactions, suppresses notifications, and hides presence; it does not auto-delete history or remove mutual groups.','يمنع الحظر طلبات الصداقة الجديدة والتفاعلات المباشرة المقيدة ويخفي الحالة؛ ولا يحذف السجل تلقائيًا ولا يزيل المجموعات المشتركة.')}</p>
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  <div className="space-y-1.5 max-h-48 overflow-y-auto overscroll-contain">
                     {blocked.map(b => (
                       <div key={b.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--i2-fill-secondary)] border border-[var(--i2-border)] text-xs">
                         <button onClick={()=>void openProfile(b.id)} className="flex items-center gap-2 min-w-0 text-left">
@@ -3409,7 +3409,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         )}
 
         {tab === 'notifs' && (
-          <div className="flex-1 overflow-y-auto space-y-2 min-h-0">
+          <div className="flex-1 overflow-y-auto overscroll-contain space-y-2 min-h-0">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">{lang==='ar' ? 'مركز الإشعارات' : lang==='en' ? 'Notification Center' : '通知中心'} · {lang==='ar' ? 'غير مقروء' : lang==='en' ? 'Unread' : '未读'} {notifUnread}</p>
@@ -3559,7 +3559,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               <button type="button" onClick={()=>{ setInChatSearchOpen(false); setInChatQuery(''); setInChatResults([]); }} className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"><X className="w-4 h-4"/></button>
             </div>
             {inChatQuery.trim() && (
-              <div className="max-h-36 overflow-y-auto space-y-1 text-xs">
+              <div className="max-h-36 overflow-y-auto overscroll-contain space-y-1 text-xs">
                 {inChatSearching && <p className="text-slate-400 py-1">查找中…</p>}
                 {!inChatSearching && inChatResults.length === 0 && <p className="text-slate-400 py-1">未找到匹配消息</p>}
                 {inChatResults.map(r => (
@@ -3716,7 +3716,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           {pendingUploads.length > 0 && (
             <div className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-2.5 space-y-2">
               <div className="flex items-center justify-between text-[11px] text-slate-700 dark:text-slate-300"><span>待发送附件 ({pendingUploads.length})</span><button type="button" onClick={()=>void sendPendingUploads()} disabled={isUploading || pendingUploads.every(p=>p.status==='error')} className="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-semibold disabled:opacity-40">上传并发送</button></div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto overscroll-contain">
                 {pendingUploads.map(p => (
                   <div key={p.id} className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-2 space-y-1.5">
                     <div className="flex items-start gap-2">
@@ -3913,7 +3913,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             </div>
             <input value={newGroupName} onChange={e=>setNewGroupName(e.target.value)} placeholder="输入群聊名称" className="w-full min-h-[44px] px-3 py-2 rounded-xl bg-slate-50 dark:bg-black/20 border border-[var(--i2-border)] text-sm text-slate-900 dark:text-slate-100" />
             <div className="text-xs text-slate-500 dark:text-slate-400">选择好友成员 ({newGroupMembers.length} 已选)</div>
-            <div className="flex-1 overflow-y-auto space-y-1.5 min-h-[120px] max-h-60">
+            <div className="flex-1 overflow-y-auto overscroll-contain space-y-1.5 min-h-[120px] max-h-60">
               {friends.map(f => {
                 const checked = newGroupMembers.includes(f.id);
                 return (
@@ -3937,7 +3937,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
       {/* Group Detail Modal */}
       {showGroupPanel && activeConv?.type === 'group' && (
         <div className="i2-modal-backdrop fixed inset-0 z-[75] bg-slate-900/50 dark:bg-[rgba(20,17,12,0.62)] backdrop-blur-sm flex items-center justify-center p-4" onClick={()=>setShowGroupPanel(false)}>
-          <div className="w-full max-w-md rounded-2xl i2-glass-strong border border-[var(--i2-border)] p-4 sm:p-5 space-y-4 max-h-[85vh] overflow-y-auto shadow-xl" onClick={e=>e.stopPropagation()}>
+          <div className="w-full max-w-md rounded-2xl i2-glass-strong border border-[var(--i2-border)] p-4 sm:p-5 space-y-4 max-h-[85vh] overflow-y-auto overscroll-contain shadow-xl" onClick={e=>e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">{groupDetail?.name || activeConv.name}</h3>
               <button onClick={()=>setShowGroupPanel(false)} className="p-1.5 rounded-lg border border-[var(--i2-border)] text-slate-500 dark:text-slate-300"><X className="w-4 h-4"/></button>

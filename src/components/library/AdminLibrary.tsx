@@ -151,7 +151,7 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
           {filtered.map(book => (
             <div key={book.id} className="i2-card flex items-center gap-3 p-3 transition-[border-color] hover:border-[var(--i2-brand)]/35">
               {book.coverImage && (
-                <img src={book.coverImage} alt={book.title} className="w-10 h-14 object-cover rounded-lg shrink-0 ring-1 ring-[var(--i2-border)]" />
+                <img src={book.coverImage} alt={book.title} loading="lazy" decoding="async" className="w-10 h-14 object-cover rounded-lg shrink-0 ring-1 ring-[var(--i2-border)]" />
               )}
               <div className="flex-1 min-w-0">
                 <h4 className="qh-serif text-[13px] font-medium text-[var(--i2-text)] line-clamp-1">{book.title}</h4>

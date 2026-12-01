@@ -2986,7 +2986,9 @@ export function registerNoorIslamicLibraryRoutes(
         .join(' · ');
 
       const authEntry = await lookupAuthoritativeDictionary(cleanWord, ctxStr || undefined);
-      if (authEntry && authEntry.senses.length > 0) {
+      // partial 条目（AI 富集超时先行）也直接返回：词卡立即弹出、客户端重取升级；
+      // 此前 senses 为空会落入下方第二次完整 AI 调用，等待翻倍（2026-12-01 全站审查）。
+      if (authEntry && (authEntry.senses.length > 0 || authEntry.partial)) {
         const primarySense = authEntry.senses[0];
         const summaryMeaning = authEntry.senses
           .slice(0, 3)

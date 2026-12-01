@@ -16,6 +16,7 @@ import {
 import type { Book } from '../../../types/index.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import type { LibraryLocale } from './libraryTypes.ts';
+import { cleanAiText } from '../../../utils/cleanAiText.ts';
 
 export interface AiReadingAssistantProps {
   open: boolean;
@@ -390,7 +391,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+      <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-4">
         {/* Selected Passage Quote */}
         <div
           dir={selectionIsArabic ? 'rtl' : 'ltr'}
@@ -485,7 +486,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
         {answer && !loading && (
           <div className="space-y-3">
             <div className="rounded-xl p-4 bg-white dark:bg-[#22201D] border border-current/10 text-[13.5px] leading-[1.78] whitespace-pre-wrap">
-              {answer}
+              {cleanAiText(answer)}
             </div>
             {notice && <p className="text-[11px] opacity-55 leading-relaxed">{notice}</p>}
 

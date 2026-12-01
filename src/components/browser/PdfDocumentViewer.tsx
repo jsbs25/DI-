@@ -2049,7 +2049,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
       {/* Minimal Apple Books-Grade Top Navigation Bar (auto-hides on tap in immersive reading) */}
       <header
-        className={`shrink-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-5 min-h-[52px] border-b transition-all duration-200 ${
+        className={`shrink-0 z-30 flex items-center justify-between gap-2 px-3 sm:px-5 min-h-[52px] border-b transition-[transform,opacity,background-color,border-color] duration-200 ${
           showChrome ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none absolute inset-x-0 top-0'
         }`}
         style={{
@@ -2944,9 +2944,9 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--i2-fill)]">
                     <div
-                      className="h-full rounded-full bg-[#2B2B2E] transition-all duration-300"
+                      className="h-full w-full origin-left rounded-full bg-[#2B2B2E] transition-transform duration-300"
                       style={{
-                        width: `${Math.max(4, Math.round((convertingEbook.currentPage / Math.max(1, convertingEbook.totalPages)) * 100))}%`,
+                        transform: `scaleX(${Math.max(0.04, convertingEbook.currentPage / Math.max(1, convertingEbook.totalPages))})`,
                       }}
                     />
                   </div>
@@ -2963,7 +2963,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                 </div>
               )}
               <article
-                className="mx-auto w-full rounded-[16px] py-9 sm:py-12 transition-all"
+                className="mx-auto w-full rounded-[16px] py-9 sm:py-12 transition-[max-width,padding,background-color,border-color,box-shadow]"
                 style={{
                   maxWidth: colMaxWidth,
                   paddingLeft: horizPad,
@@ -4050,7 +4050,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
       {/* Precision Bottom Progress, Scrubber, Layout & Theme Bar (auto-hides in immersive reading) */}
       <footer
-        className={`shrink-0 z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 min-h-[50px] border-t text-xs select-none transition-all duration-200 ${
+        className={`shrink-0 z-30 flex items-center justify-between gap-2 sm:gap-3 px-3 sm:px-5 min-h-[50px] border-t text-xs select-none transition-[transform,opacity,background-color,border-color] duration-200 ${
           showChrome ? 'translate-y-0 opacity-100' : 'translate-y-full opacity-0 pointer-events-none absolute inset-x-0 bottom-0'
         }`}
         style={{
