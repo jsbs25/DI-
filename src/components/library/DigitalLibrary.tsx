@@ -34,7 +34,8 @@ import { ProfileAvatarButton } from '../layout/ProfileAvatarButton.tsx';
 import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
 import { ExternalBookSearch } from './ExternalBookSearch.tsx';
 import { OpenCatalogResults } from './OpenCatalogResults.tsx';
-import { BookCover, LibraryBookCard } from './one/BookCover.tsx';
+import { BookCover, CLOTH_PALETTES, hashTitle, LibraryBookCard } from './one/BookCover.tsx';
+import { Bookshelf, type BookshelfBook } from './one/OneBookshelf.tsx';
 import { BookImportModal } from './one/BookImportModal.tsx';
 import { BookInspector } from './one/BookInspector.tsx';
 import {
@@ -170,6 +171,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const initialPrefs = useMemo(() => loadLibraryViewPrefs(), []);
   const [viewMode, setViewMode] = useState<LibraryViewMode>(initialPrefs.viewMode);
+  const [shelfOpenId, setShelfOpenId] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<LibrarySortKey>((initialPrefs.sortBy as LibrarySortKey) || 'recent');
 
   // Explore filters
@@ -710,6 +712,27 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     sortBy,
   ]);
 
+  // Shelf view: same filtered books, mapped to cloth spines (ONE palettes).
+  const shelfBooks = useMemo<BookshelfBook[]>(
+    () =>
+      filteredBooks.map((book) => {
+        const hash = hashTitle(book.title);
+        const palette = CLOTH_PALETTES[hash % CLOTH_PALETTES.length];
+        return {
+          id: book.id,
+          title: book.title,
+          author: book.author || undefined,
+          color: palette.bg,
+          textColor: palette.ink,
+          coverImage: book.coverImage || undefined,
+          thickness: 34 + (hash % 5) * 4,
+        };
+      }),
+    [filteredBooks],
+  );
+
+  const shelfOpenBook = shelfOpenId ? filteredBooks.find((b) => b.id === shelfOpenId) : undefined;
+
   const selectedBook = useMemo(
     () => books.find((b) => b.id === selectedBookId) || filteredBooks[0] || null,
     [books, filteredBooks, selectedBookId]
@@ -1239,6 +1262,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         >
                           <List className="w-3.5 h-3.5" />
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setViewMode('shelf')}
+                          aria-label={t.shelfView}
+                          className={`w-8 h-8 flex items-center justify-center ${
+                            viewMode === 'shelf' ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)]' : 'opacity-55 hover:opacity-100'
+                          }`}
+                        >
+                          <Library className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -1399,6 +1432,42 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <Upload className="w-4 h-4" />
                     {t.importBooks}
                   </button>
+                )}
+              </div>
+            ) : viewMode === 'shelf' && navSection !== 'history' ? (
+              <div>
+                <Bookshelf
+                  books={shelfBooks}
+                  value={shelfOpenId}
+                  onValueChange={(id) => {
+                    setShelfOpenId(id);
+                    if (id) setSelectedBookId(id);
+                  }}
+                  height={260}
+                  labels={{ label: t.shelfView }}
+                />
+                {shelfOpenBook && (
+                  <div className="mt-1 flex items-center gap-4 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-2 py-3.5">
+                    <div dir={isBookRtl(shelfOpenBook) ? 'rtl' : 'ltr'} className="flex-1 min-w-0">
+                      <h3 className="text-[14.5px] font-medium truncate">{shelfOpenBook.title}</h3>
+                      <p className="text-[12.5px] text-[var(--i2-text-secondary)] truncate mt-0.5">
+                        {shelfOpenBook.author} · {formatLanguageLabel(shelfOpenBook.language, locale)} · {formatBookFormat(shelfOpenBook)}
+                      </p>
+                      <div className="mt-2 flex items-center gap-3 max-w-xs">
+                        <div className="flex-1 h-[3px] rounded-full bg-[var(--i2-separator-opaque)] overflow-hidden">
+                          <div className="h-full bg-[var(--i2-seal)]" style={{ width: `${getProgress(shelfOpenBook)}%` }} />
+                        </div>
+                        <span className="text-[11.5px] text-[var(--i2-text-tertiary)] tabular-nums">{getProgress(shelfOpenBook)}%</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openReader(shelfOpenBook)}
+                      className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] hover:bg-[var(--i2-brand)] hover:text-white dark:hover:text-[var(--i2-on-brand)] transition-colors shrink-0"
+                    >
+                      {getProgress(shelfOpenBook) >= 99 ? t.readAgain : t.openBook}
+                    </button>
+                  </div>
                 )}
               </div>
             ) : navSection === 'history' || viewMode === 'list' ? (

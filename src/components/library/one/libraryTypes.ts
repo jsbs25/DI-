@@ -6,7 +6,7 @@ export type LibraryLocale = 'zh' | 'en' | 'ar';
 export type LibraryNavSection = 'library' | 'explore' | 'history' | 'external';
 export type ShelfFilterKey = 'all' | 'recent_read' | 'recent_added' | 'favorites' | 'finished' | `col:${string}`;
 export type LibrarySortKey = 'recent' | 'added' | 'title' | 'author' | 'progress';
-export type LibraryViewMode = 'grid' | 'list';
+export type LibraryViewMode = 'grid' | 'list' | 'shelf';
 
 export interface CustomCollection {
   id: string;
@@ -70,6 +70,7 @@ export interface LibraryCopy {
   sortProgress: string;
   gridView: string;
   listView: string;
+  shelfView: string;
   bookDetails: string;
   selectBookHint: string;
   chaptersCount: (n: number) => string;
@@ -149,6 +150,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     sortProgress: '按阅读进度',
     gridView: '封面视图',
     listView: '列表视图',
+    shelfView: '书架视图',
     bookDetails: '书籍详情',
     selectBookHint: '选择一本书查看简介、目录与阅读进度',
     chaptersCount: (n) => `${n} 章`,
@@ -219,6 +221,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     sortProgress: 'Progress',
     gridView: 'Grid View',
     listView: 'List View',
+    shelfView: 'Shelf View',
     bookDetails: 'Book Details',
     selectBookHint: 'Select a book to inspect its details, contents, and progress',
     chaptersCount: (n) => `${n} chapters`,
@@ -289,6 +292,7 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     sortProgress: 'نسبة التقدم',
     gridView: 'عرض الأغلفة',
     listView: 'عرض القائمة',
+    shelfView: 'عرض الرف',
     bookDetails: 'تفاصيل الكتاب',
     selectBookHint: 'اختر كتاباً لعرض الملخص والفهرس وتقدم القراءة',
     chaptersCount: (n) => `${n} فصول`,

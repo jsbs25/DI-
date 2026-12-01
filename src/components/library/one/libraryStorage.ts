@@ -287,15 +287,15 @@ export function saveShelfMetaFallback(bookId: string, patch: Partial<ShelfMetaFa
   return map;
 }
 
-export function loadLibraryViewPrefs(): { viewMode: 'grid' | 'list'; sortBy: string } {
-  const prefs = safeReadJson<{ viewMode?: 'grid' | 'list'; sortBy?: string }>(VIEW_PREFS_KEY, {});
+export function loadLibraryViewPrefs(): { viewMode: 'grid' | 'list' | 'shelf'; sortBy: string } {
+  const prefs = safeReadJson<{ viewMode?: 'grid' | 'list' | 'shelf'; sortBy?: string }>(VIEW_PREFS_KEY, {});
   return {
-    viewMode: prefs.viewMode === 'list' ? 'list' : 'grid',
+    viewMode: prefs.viewMode === 'list' || prefs.viewMode === 'shelf' ? prefs.viewMode : 'grid',
     sortBy: typeof prefs.sortBy === 'string' ? prefs.sortBy : 'recent',
   };
 }
 
-export function saveLibraryViewPrefs(prefs: { viewMode: 'grid' | 'list'; sortBy: string }): void {
+export function saveLibraryViewPrefs(prefs: { viewMode: 'grid' | 'list' | 'shelf'; sortBy: string }): void {
   safeWriteJson(VIEW_PREFS_KEY, prefs);
 }
 

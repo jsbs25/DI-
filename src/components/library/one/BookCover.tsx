@@ -7,7 +7,7 @@ import { formatBookFormat, isBookRtl } from './libraryTypes.ts';
  * Quiet editorial cloth/paper palettes for typographic fallback covers.
  * Restrained museum tones—no neon, no gaudy gradients.
  */
-const CLOTH_PALETTES = [
+export const CLOTH_PALETTES = [
   { bg: '#2C343A', accent: '#C6A87C', ink: '#F5F1E8' }, // Slate Linen
   { bg: '#3C2F2B', accent: '#D1B38A', ink: '#F7F3EA' }, // Espresso Buckram
   { bg: '#263830', accent: '#C5B083', ink: '#F3F0E6' }, // Botanical Pine
@@ -17,7 +17,7 @@ const CLOTH_PALETTES = [
   { bg: '#333C35', accent: '#C7B89A', ink: '#F4F1E9' }, // Sage Folio
 ];
 
-function hashTitle(title: string): number {
+export function hashTitle(title: string): number {
   let h = 0;
   for (let i = 0; i < title.length; i += 1) {
     h = (h * 31 + title.charCodeAt(i)) | 0;
