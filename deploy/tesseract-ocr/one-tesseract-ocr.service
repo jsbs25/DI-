@@ -1,0 +1,15 @@
+[Unit]
+Description=ONE Tesseract OCR (open-source Arabic OCR for library scanned pages)
+After=network.target
+
+[Service]
+EnvironmentFile=/root/one-vps-agent.env
+ExecStart=/usr/bin/python3 /root/one-tesseract-ocr/ocr_service.py
+Restart=always
+RestartSec=3
+Nice=10
+CPUWeight=50
+MemoryMax=300M
+
+[Install]
+WantedBy=multi-user.target
