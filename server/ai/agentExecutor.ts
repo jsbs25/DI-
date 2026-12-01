@@ -83,6 +83,7 @@ import {
   type StepCheck,
   type VerifyConclusion,
 } from './resultVerifier.ts';
+import { filterIdentityLeak } from './identityLock.ts';
 import {
   distillKnowledgeEntry,
   isTeacherDistillEnabled,
@@ -1838,6 +1839,11 @@ async function runAgentTaskInner(
         gaps: [...verification.gaps, gap],
       };
     }
+  }
+  // 身份锁输出过滤（2026-12-01）：回复里的旧人物自称/模型名自称交付前改写为 ONE AI
+  if (stoppedReason !== 'confirm_required') {
+    const identityFiltered = filterIdentityLeak(rawReply);
+    if (identityFiltered.filtered) rawReply = identityFiltered.text;
   }
   // 里程碑④：声称核对（没调工具就声称存好了/发了也算假完成）+ 无证据宣称降级为"未确认"
   if (stoppedReason !== 'confirm_required') {

@@ -3,6 +3,7 @@ import { getGeminiClient } from './geminiClient.ts';
 import { oneAiRouter } from './oneAi/router.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
 import { isGeminiModelInCooldown, recordGeminiModelFailure } from './ai/unifiedAiCore.ts';
+import { IDENTITY_LOCK_PROMPT_EN } from './ai/identityLock.ts';
 import { buildClockPromptSection } from '../src/utils/clockContext.ts';
 
 export type SupportedStudyLang = 'en' | 'ar' | 'ja' | 'fr' | 'es' | 'ko';
@@ -1114,7 +1115,8 @@ STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, tex
 - Create ${count} practical real-life questions mixing: "multiple_choice", "fill_blank", "listen_choose", and "speak_aloud".
 - For "multiple_choice", "fill_blank", and "listen_choose": 4 distinct options, one exact match to correctAnswer.
 - For "speak_aloud": options=[], correctAnswer=targetAudioText.
-- Keep explanations (explanationZh) and spokenTipZh crisp and concise.`;
+- Keep explanations (explanationZh) and spokenTipZh crisp and concise.
+${IDENTITY_LOCK_PROMPT_EN}`;
 
   const prompt = `Create ${count} ${langMeta.nameEn} (${langMeta.nativeName}) interactive exercises. Level: ${level}. Topic: ${topic}.`;
 
@@ -1252,7 +1254,7 @@ export async function startRoleplaySession(params: {
   const systemInstruction = `Play a genuinely warm, lively, emotionally real ${langMeta.nameEn} (${langMeta.nativeName}) person in "${scenarioSetting}" chatting with a Chinese learner (level: ${level}).
 STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
 - Sound like a real smiling local person—never stiff or textbook-like.
-- Output 1–2 crisp natural spoken sentences (npcLine), heartfelt natural Chinese translation (npcTranslationZh), clean phonetic guide (npcPhonetic), 3 distinct graded rescueSuggestions (simple/natural/native) that DIRECTLY answer your opening question, and 3 missions. Be fast, warm, and concise.\n${buildClockPromptSection(new Date(), undefined, 'en')}`;
+- Output 1–2 crisp natural spoken sentences (npcLine), heartfelt natural Chinese translation (npcTranslationZh), clean phonetic guide (npcPhonetic), 3 distinct graded rescueSuggestions (simple/natural/native) that DIRECTLY answer your opening question, and 3 missions. Be fast, warm, and concise.\n${buildClockPromptSection(new Date(), undefined, 'en')}\n${IDENTITY_LOCK_PROMPT_EN}`;
 
   const prompt = `Start roleplay in ${langMeta.nameEn}. Scenario: ${scenarioSetting}. Role: ${npcRole}.`;
 

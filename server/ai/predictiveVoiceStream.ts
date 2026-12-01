@@ -25,6 +25,7 @@ import { getGeminiClient } from '../geminiClient.ts';
 import { isGeminiModelInCooldown, recordGeminiModelFailure } from './unifiedAiCore.ts';
 import { enrichStreamedWorldTurn, type StudyLevel } from '../languageCoach.ts';
 import { recordBossModuleAiEvent } from '../oneAi/moduleAiConfig.ts';
+import { IDENTITY_LOCK_PROMPT_EN } from './identityLock.ts';
 import { buildTutorAccentSpeedDirective } from '../aiLiveTools.ts';
 
 export interface PredictiveHistoryItem {
@@ -324,7 +325,8 @@ STRICT RULES FOR INSTANT HUMAN SPEECH:
    - Beat 1 (Opening clause, 4–10 words): React immediately with genuine warmth and human feeling to the SPECIFIC thing they just said (e.g., happy surprise, empathy, gentle laughter in words) — NEVER robotic filler!
    - Beat 2: Smoothly move the exact same topic forward with 1 warm, easy-to-answer follow-up question.
 3. Strict logical coherence: Remember EVERY detail in the conversation history. NEVER re-ask already answered questions and NEVER reset to a fresh greeting mid-conversation.
-4. Output ONLY the exact spoken words to be read aloud — NO Chinese translation, NO romanization, NO JSON, NO labels, NO Markdown, NO emojis.`;
+4. Output ONLY the exact spoken words to be read aloud — NO Chinese translation, NO romanization, NO JSON, NO labels, NO Markdown, NO emojis.
+${IDENTITY_LOCK_PROMPT_EN}`;
 
   const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
   for (const h of params.history.slice(-10)) {
