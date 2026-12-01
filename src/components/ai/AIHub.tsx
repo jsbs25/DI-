@@ -1699,6 +1699,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
       if (!streamResult) throw lastSendError || new Error(isZh ? '没发成功，再试一次。' : 'Failed to send. Please try again.');
       replyContent = stripAiTags(streamResult.reply || replyContent, true).trim();
+      // 空回复绝不静默吞掉（2026-12-01 实证：服务端回空时气泡渲染为 null，
+      // 用户连发三遍只看见自己的消息）：如实给一条可重试提示气泡。
+      if (!replyContent) {
+        replyContent = isZh ? '这条没收到回复，再试一次。' : 'No reply came through — please try again.';
+      }
       if (streamResult.sessionId && streamResult.sessionId !== sessionId) setSessionId(streamResult.sessionId);
       // 里程碑③：同步任务状态——等确认弹确认卡，暂停/失败保留 taskId 下轮续跑，完成/取消清掉
       if (streamResult.taskId) {
@@ -3412,7 +3417,22 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       Boolean(msg.createdFile) ||
                       (Array.isArray(msg.movies) && msg.movies.length > 0) ||
                       (Array.isArray(msg.sources) && msg.sources.length > 0);
-                    if (!hasAssistantBody) return null;
+                    if (!hasAssistantBody) {
+                      // 正在生成的空占位不能渲染成空气（2026-12-01 实证：回复没到时
+                      // 气泡 return null，用户只看见自己的消息、以为 AI 没反应）：
+                      // 流式中的那条显示思考点气泡，其余空占位才隐藏。
+                      if (msg.id === streamingMessageId || (isLoading && msg.id === messages[messages.length - 1]?.id)) {
+                        return (
+                          <div key={msg.id} className="flex flex-col items-start">
+                            <div className="i2-glass inline-flex items-center gap-2 rounded-[26px] px-5 py-4 text-[15px] text-[var(--i2-text-secondary)]">
+                              <WorkingDots className="text-[var(--i2-text)]" />
+                              <span>{liveActionText || (isZh ? '正在思考…' : 'Thinking…')}</span>
+                            </div>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }
 
                     return (
                       <div key={msg.id} className="group flex flex-col items-start space-y-2">

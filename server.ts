@@ -6028,7 +6028,10 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   // 直接走下方真流式链路；动作/资料类、深度、带附件、续跑任务一律不走快速通道。
   const plainChatFastLane =
     cleanAttachments.length === 0 &&
-    !requestedTaskId &&
+    // 前端每轮都带 taskId（新建任务 id），按「带 taskId 就不走快速通道」会让
+    // 真实用户永远走慢的执行引擎（2026-12-01 登录态复查：沙箱无 taskId 测出
+    // 1.8s，用户带 taskId 实测 6–14s+尖峰）。只有真有可续跑任务时才禁用快速通道。
+    !resumableTask &&
     (mode === 'general' || mode === 'voice-agent') &&
     isPlainConversationalTurn({
       prompt: userPrompt,
@@ -6190,11 +6193,18 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         const extracted = extractAndSaveAiCreatedFile(result.content || streamedText, workspaceScope?.dir || null, workspaceProfileParam);
         // 引擎失败回退旧链路直答时至少过一遍声称核对（第 1 批）：直答无工具步骤，
         // 声称已完成一律补未确认说明，云端动作散文编造直接换诚实收尾。
-        const finalContent = guardUnbackedClaimsInDirectReply(
+        let finalContent = guardUnbackedClaimsInDirectReply(
           stripAiControlTags(extracted.cleanedText, { preserveCodeBlocks }).reply ||
             extracted.cleanedText.trim(),
           userPrompt
         );
+        // 空回复兜底（2026-12-01 登录态复查）：模型只回标记/空文本时清洗后为空，
+        // 绝不把空回复发给前端（前端空占位不可见，用户以为没反应），改走上下文兜底答复。
+        if (!finalContent.trim()) {
+          const fb = await generateContextAwareFallbackReply(ctx, mode);
+          finalContent =
+            stripAiControlTags(fb.text, { preserveCodeBlocks }).reply || fb.text || '在的，有什么想聊的直接说就行。';
+        }
         const workspaceAction = buildWorkspaceAction(extracted.createdFile);
         const savedMemories = persistTurnAndExtractMemories({
           ctx,
@@ -6333,11 +6343,17 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   if (result.success) {
     const extracted = extractAndSaveAiCreatedFile(result.content, workspaceScope?.dir || null, workspaceProfileParam);
     // 同上：旧链路直答过声称核对再发（第 1 批）
-    const cleanReply = guardUnbackedClaimsInDirectReply(
+    let cleanReply = guardUnbackedClaimsInDirectReply(
       stripAiControlTags(extracted.cleanedText, { preserveCodeBlocks }).reply ||
         extracted.cleanedText.trim(),
       userPrompt
     );
+    // 空回复兜底（同流式路径）：清洗后为空改走上下文兜底，绝不回空。
+    if (!cleanReply.trim()) {
+      const fb = await generateContextAwareFallbackReply(ctx, mode);
+      cleanReply =
+        stripAiControlTags(fb.text, { preserveCodeBlocks }).reply || fb.text || '在的，有什么想聊的直接说就行。';
+    }
     const workspaceAction = buildWorkspaceAction(extracted.createdFile);
     const savedMemories = persistTurnAndExtractMemories({
       ctx,
