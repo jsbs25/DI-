@@ -287,8 +287,8 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
   };
 
   const surface = dark
-    ? 'bg-[#1D1C19]/98 text-[#EAE5DC] border-[#33302A]'
-    : 'bg-[#FCFBF8]/98 text-[#1E1D1B] border-[#E4DDD1]';
+    ? 'bg-[var(--i2-surface-elevated)]/98 text-[var(--i2-text)] border-[var(--i2-border)]'
+    : 'bg-[var(--i2-surface-elevated)]/98 text-[var(--i2-text)] border-[var(--i2-border)]';
 
   return (
     <div
@@ -316,13 +316,13 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               onClick={handlePlayAudio}
               aria-label="Pronounce word"
               className={`w-7 h-7 rounded-full flex items-center justify-center border border-current/15 transition-colors ${
-                speaking ? 'bg-[#9B5B2E] text-white border-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                speaking ? 'bg-[var(--i2-seal)] text-white border-[var(--i2-seal)]' : 'hover:bg-black/5 dark:hover:bg-white/10'
               }`}
             >
               <Volume2 className="w-3.5 h-3.5" />
             </button>
             {entry?.partOfSpeech && (
-              <span className="text-[11px] px-1.5 py-0.5 rounded bg-[#9B5B2E]/12 text-[#8C4E22] dark:text-[#E2B98A] font-medium">
+              <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--i2-seal)]/12 text-[var(--i2-seal)] font-medium">
                 {entry.partOfSpeech}
               </span>
             )}
@@ -336,7 +336,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
             <div className="mt-1 flex items-center gap-2 flex-wrap text-[12px] opacity-70">
               {entry.reading && <span>{entry.reading}</span>}
               {entry.root && (
-                <span className="text-[#8C4E22] dark:text-[#DFB384]">
+                <span className="text-[var(--i2-seal)]">
                   {wordIsArabic ? `الجذر: ${entry.root}` : `词根: ${entry.root}`}
                 </span>
               )}
@@ -367,7 +367,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
             </div>
           </div>
         ) : error ? (
-          <p className="text-[12.5px] text-[#A8382B] dark:text-[#E07A6E]">{error}</p>
+          <p className="text-[12.5px] text-[var(--i2-danger)]">{error}</p>
         ) : entry ? (
           <>
             {entry.meaning ? (
@@ -377,8 +377,8 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
             ) : null}
 
             {entry.contextMeaning && (
-              <div className="rounded-xl px-3 py-2 bg-[#9B5B2E]/[0.08] border-s-2 border-[#9B5B2E] text-[12.5px]">
-                <span className="font-medium text-[#8C4E22] dark:text-[#E2B98A] me-1.5">
+              <div className="rounded-xl px-3 py-2 bg-[var(--i2-seal)]/[0.08] border-s-2 border-[var(--i2-seal)] text-[12.5px]">
+                <span className="font-medium text-[var(--i2-seal)] me-1.5">
                   {locale === 'en' ? 'In this sentence:' : locale === 'ar' ? 'في هذا السياق:' : '本句语境义：'}
                 </span>
                 <span>{entry.contextMeaning}</span>
@@ -404,11 +404,11 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               <div className="border-t border-current/10 pt-2.5 space-y-1.5">
                 {entry.synonyms && entry.synonyms.length > 0 && (
                   <div className="flex items-start gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-medium text-[#3F6E4A] dark:text-[#9CC5A8] shrink-0 pt-0.5">
+                    <span className="text-[11px] font-medium text-[var(--i2-success)] shrink-0 pt-0.5">
                       {locale === 'en' ? 'Synonyms' : locale === 'ar' ? 'مرادفات' : '近义词'}
                     </span>
                     {entry.synonyms.slice(0, 6).map((s) => (
-                      <span key={`syn-${s}`} dir={/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'} className="text-[11.5px] px-1.5 py-0.5 rounded-full bg-[#3F6E4A]/10 text-[#33593E] dark:text-[#A9CBAF]">
+                      <span key={`syn-${s}`} dir={/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'} className="text-[11.5px] px-1.5 py-0.5 rounded-full bg-[var(--i2-success)]/10 text-[var(--i2-success)]">
                         {s}
                       </span>
                     ))}
@@ -416,11 +416,11 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
                 )}
                 {entry.antonyms && entry.antonyms.length > 0 && (
                   <div className="flex items-start gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-medium text-[#A8382B] dark:text-[#E07A6E] shrink-0 pt-0.5">
+                    <span className="text-[11px] font-medium text-[var(--i2-danger)] shrink-0 pt-0.5">
                       {locale === 'en' ? 'Antonyms' : locale === 'ar' ? 'أضداد' : '反义词'}
                     </span>
                     {entry.antonyms.slice(0, 4).map((s) => (
-                      <span key={`ant-${s}`} dir={/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'} className="text-[11.5px] px-1.5 py-0.5 rounded-full bg-[#A8382B]/10 text-[#8F3226] dark:text-[#E59A8E]">
+                      <span key={`ant-${s}`} dir={/[\u0600-\u06FF]/.test(s) ? 'rtl' : 'ltr'} className="text-[11.5px] px-1.5 py-0.5 rounded-full bg-[var(--i2-danger)]/10 text-[var(--i2-danger)]">
                         {s}
                       </span>
                     ))}
@@ -462,9 +462,9 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         <button
           type="button"
           onClick={() => onDeepDive('explain', word, contextSentence)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[#1E1D1B] text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715] hover:opacity-90"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] hover:opacity-90"
         >
-          <Sparkles className="w-3.5 h-3.5 text-[#E5B883] dark:text-[#8C4E22]" />
+          <Sparkles className="w-3.5 h-3.5 text-[var(--i2-seal)]" />
           {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : 'AI 精讲'}
         </button>
 
@@ -505,7 +505,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
           {savingVocab ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
           ) : vocabSaved ? (
-            <Check className="w-3.5 h-3.5 text-[#3F6E4A]" />
+            <Check className="w-3.5 h-3.5 text-[var(--i2-success)]" />
           ) : (
             <BookMarked className="w-3.5 h-3.5" />
           )}

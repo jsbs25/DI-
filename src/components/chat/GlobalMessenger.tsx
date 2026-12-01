@@ -3740,7 +3740,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           <div ref={messagesEndRef} />
         </div>
 
-        <form onSubmit={handleSendMessage} className="p-2.5 sm:p-3 bg-[var(--i2-surface-sunken)] border-t border-[var(--i2-border)] space-y-2 shrink-0">
+        <form onSubmit={handleSendMessage} className="p-2.5 sm:p-3 space-y-2 shrink-0">
           {replyTo && <div className="text-[11px] text-slate-700 dark:text-slate-300 flex items-center justify-between bg-[var(--i2-surface-sunken)] border border-[var(--i2-border)] rounded-lg px-3 py-1.5"><span className="truncate">回复：{replyTo.content || '[附件]'}</span><button type="button" onClick={()=>setReplyTo(null)}><X className="w-3.5 h-3.5"/></button></div>}
           {pendingUploads.length > 0 && (
             <div className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-2.5 space-y-2">
@@ -3787,12 +3787,16 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               </div>
             </div>
           ) : (
-            <div className="flex items-end gap-1.5 sm:gap-2">
+            <div className="one-composer-ring rounded-[29.5px] p-[1.5px]">{/* ONE 输入框方案 C 银环朱砂点（与 AI 中心同一套）：外层银环 + 内层玻璃 + 朱砂点 + 银面发送钮 */}
+            <div className="i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2">
+              <span aria-hidden="true" className="flex h-10 w-5 shrink-0 items-center justify-center">
+                <span className="one-composer-dot" />
+              </span>
               <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple className="hidden" onChange={e=>{ if(e.target.files?.length) queueFiles(e.target.files); e.currentTarget.value=''; }} />
               <input ref={fileInputRef} type="file" multiple className="hidden" onChange={e=>{ if(e.target.files?.length) queueFiles(e.target.files); e.currentTarget.value=''; }} />
-              <button type="button" onClick={()=>imageInputRef.current?.click()} title="发送图片" className="min-h-[44px] min-w-[40px] px-2 rounded-xl border border-[var(--color-one-border)] text-slate-600 dark:text-slate-300 hover:bg-[var(--i2-fill)] inline-flex items-center justify-center shrink-0 cursor-pointer"><ImagePlus className="w-4 h-4"/></button>
-              <button type="button" onClick={()=>fileInputRef.current?.click()} title="发送文件" className="min-h-[44px] min-w-[40px] px-2 rounded-xl border border-[var(--color-one-border)] text-slate-600 dark:text-slate-300 hover:bg-[var(--i2-fill)] inline-flex items-center justify-center shrink-0 cursor-pointer"><Paperclip className="w-4 h-4"/></button>
-              <button type="button" onClick={()=>void startVoiceRecording()} disabled={!activeConv || voiceSending} title="录制高清语音消息" className="min-h-[44px] min-w-[40px] px-2 rounded-xl border border-[var(--color-one-border)] text-slate-600 dark:text-slate-300 hover:bg-[var(--i2-fill)] inline-flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer"><Mic className="w-4 h-4"/></button>
+              <button type="button" onClick={()=>imageInputRef.current?.click()} title="发送图片" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer transition-[background-color,color,scale] duration-150 ease-out enabled:active:scale-[0.96]"><ImagePlus className="w-4 h-4"/></button>
+              <button type="button" onClick={()=>fileInputRef.current?.click()} title="发送文件" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer transition-[background-color,color,scale] duration-150 ease-out enabled:active:scale-[0.96]"><Paperclip className="w-4 h-4"/></button>
+              <button type="button" onClick={()=>void startVoiceRecording()} disabled={!activeConv || voiceSending} title="录制高清语音消息" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer transition-[background-color,color,scale] duration-150 ease-out enabled:active:scale-[0.96] disabled:opacity-40"><Mic className="w-4 h-4"/></button>
               <textarea
                 value={inputText}
                 onChange={e=>{
@@ -3800,15 +3804,16 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   sendTyping(true);
                   const el = e.currentTarget;
                   el.style.height = 'auto';
-                  el.style.height = `${Math.min(120, Math.max(44, el.scrollHeight))}px`;
+                  el.style.height = `${Math.min(120, Math.max(40, el.scrollHeight))}px`;
                 }}
                 onBlur={()=>sendTyping(false)}
                 onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); void handleSendMessage(); } }}
                 placeholder="输入消息…（Enter 发送，Shift+Enter 换行）"
                 rows={1}
-                className="flex-1 min-h-[44px] max-h-[120px] resize-none px-3.5 py-2.5 rounded-2xl bg-[var(--i2-surface-sunken)] border border-[var(--color-one-border)] text-base sm:text-sm text-[var(--color-one-text)] outline-none focus:border-[var(--color-one-accent)] transition-colors"
+                className="one-composer-field flex-1 min-h-[40px] max-h-[120px] resize-none bg-transparent px-1.5 py-2 text-base sm:text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
               />
-              <button type="submit" disabled={(!inputText.trim() && pendingUploads.length===0) || isSending || isUploading || !activeConv} className="px-4 rounded-2xl bg-[var(--i2-brand)] hover:brightness-110 disabled:opacity-40 text-[var(--i2-on-brand)] font-semibold text-xs flex items-center gap-1.5 h-[44px] shrink-0 cursor-pointer transition-[filter,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96] shadow-[var(--i2-shadow-sm)]"><Send className="w-3.5 h-3.5"/><span>{(isSending||isUploading)?'...':'发送'}</span></button>
+              <button type="submit" disabled={(!inputText.trim() && pendingUploads.length===0) || isSending || isUploading || !activeConv} title="发送" className="one-composer-send flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:opacity-90 disabled:opacity-25 cursor-pointer transition-[opacity,scale] duration-150 ease-out enabled:active:scale-[0.96]"><Send className="w-4 h-4"/></button>
+            </div>
             </div>
           )}
         </form>

@@ -61,7 +61,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden select-none shrink-0 bg-[#ECE7DD] dark:bg-[#23211E] ${SIZE_CLASSES[size]} ${className}`}
+      className={`relative overflow-hidden select-none shrink-0 bg-[var(--i2-surface-elevated)] dark:bg-[var(--i2-fill-secondary)] ${SIZE_CLASSES[size]} ${className}`}
       style={{
         boxShadow: '0 2px 8px rgba(24, 20, 14, 0.12), 0 1px 2px rgba(24, 20, 14, 0.08)',
       }}
@@ -123,7 +123,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
 
       {pct > 0 && size !== 'xs' && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-black/25">
-          <div className="h-full bg-[#D8B480]" style={{ width: `${pct}%` }} />
+          <div className="h-full bg-[var(--i2-seal)]" style={{ width: `${pct}%` }} />
         </div>
       )}
     </div>
@@ -167,10 +167,10 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
           onSelect();
         }
       }}
-      className={`group flex flex-col text-left cursor-pointer rounded-xl p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[#9B5B2E]/50 ${
+      className={`group flex flex-col text-left cursor-pointer rounded-xl p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-seal)]/50 ${
         isSelected
-          ? 'bg-[#EFEAE0] dark:bg-[#23221F]'
-          : 'hover:bg-[#F3EFE7]/80 dark:hover:bg-[#1E1D1A]'
+          ? 'bg-[var(--i2-fill-secondary)] dark:bg-[var(--i2-fill-secondary)]'
+          : 'hover:bg-[var(--i2-surface-elevated)]/80 dark:hover:bg-[var(--i2-surface-elevated)]'
       }`}
     >
       <div className="relative w-full aspect-[2/3] mb-2.5">
@@ -189,7 +189,7 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
             aria-label={isFavorite ? 'Remove favorite' : 'Add favorite'}
             className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center transition-opacity ${
               isFavorite
-                ? 'opacity-100 bg-black/55 text-[#F2B56B]'
+                ? 'opacity-100 bg-black/55 text-[var(--i2-warning)]'
                 : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-black/45 text-white/90 hover:bg-black/65'
             }`}
           >
@@ -200,17 +200,17 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
 
       <div dir={rtl ? 'rtl' : 'ltr'} className="min-w-0">
         <h3
-          className="text-[13.5px] font-medium leading-snug text-[#1E1D1B] dark:text-[#EAE6DF] line-clamp-2"
+          className="text-[13.5px] font-medium leading-snug text-[var(--i2-text)] line-clamp-2"
           style={rtl ? { fontFamily: '"Amiri", "Noto Naskh Arabic", serif', fontSize: '15px' } : undefined}
         >
           {book.title}
         </h3>
-        <p className="mt-0.5 text-[12px] text-[#6E6A63] dark:text-[#9A958C] truncate">
+        <p className="mt-0.5 text-[12px] text-[var(--i2-text-secondary)] truncate">
           {book.author || '—'}
         </p>
-        <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#8B857C] dark:text-[#7E7971]">
+        <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[var(--i2-text-tertiary)]">
           <span>{pct > 0 ? `${pct}%` : fmt}</span>
-          {isOfflineCached && <span className="text-[#7A6A53] dark:text-[#B8A283]">• Offline</span>}
+          {isOfflineCached && <span className="text-[var(--i2-text-tertiary)] dark:text-[var(--i2-seal)]">• Offline</span>}
         </div>
       </div>
     </div>

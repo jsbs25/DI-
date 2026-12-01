@@ -296,18 +296,18 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
       <div
         dir={rtl ? 'rtl' : 'ltr'}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-xl max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[#FAF8F4] dark:bg-[#1B1A18] text-[#1E1D1B] dark:text-[#EAE6DF] border border-[#E5DFD5] dark:border-[#2E2C28] shadow-2xl overflow-hidden"
+        className="w-full sm:max-w-xl max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] border border-[var(--i2-border)] shadow-2xl overflow-hidden"
       >
-        <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-4 border-b border-[#EAE4D9] dark:border-[#2A2824]">
+        <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-4 border-b border-[var(--i2-border)]">
           <div>
             <h2 className="text-[18px] font-semibold tracking-tight">{t.title}</h2>
-            <p className="mt-1 text-[13px] text-[#6E6A63] dark:text-[#9A958C]">{t.subtitle}</p>
+            <p className="mt-1 text-[13px] text-[var(--i2-text-secondary)]">{t.subtitle}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label={t.close}
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#6E6A63] hover:bg-[#EFEAE0] dark:hover:bg-[#272522] transition-colors"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -328,13 +328,13 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
             }}
             className={`rounded-xl border border-dashed px-5 py-7 text-center transition-colors ${
               isDragging
-                ? 'border-[#9B5B2E] bg-[#F4ECE2] dark:bg-[#2A231C]'
-                : 'border-[#D5CEC2] dark:border-[#3A3731] bg-[#F5F1E9]/60 dark:bg-[#22201D]'
+                ? 'border-[var(--i2-seal)] bg-[var(--i2-surface-elevated)] dark:bg-[var(--i2-surface-elevated)]'
+                : 'border-[var(--i2-border)] dark:border-[var(--i2-border-strong)] bg-[var(--i2-surface-elevated)]/60 dark:bg-[var(--i2-fill-secondary)]'
             }`}
           >
-            <Upload className="w-6 h-6 mx-auto text-[#8A6240] dark:text-[#C99B6D]" />
+            <Upload className="w-6 h-6 mx-auto text-[var(--i2-seal)]" />
             <p className="mt-2.5 text-[14px] font-medium">{t.dropHint}</p>
-            <p className="mt-1 text-[12px] text-[#7A746C] dark:text-[#969087]">{t.supported}</p>
+            <p className="mt-1 text-[12px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)]">{t.supported}</p>
             <div className="mt-4">
               <input
                 ref={fileInputRef}
@@ -350,7 +350,7 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-[13px] font-medium bg-[#1E1D1B] text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715] hover:opacity-90 transition-opacity min-h-[42px]"
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-[13px] font-medium bg-[var(--i2-text)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] hover:opacity-90 transition-opacity min-h-[42px]"
               >
                 <FileText className="w-4 h-4" />
                 {t.pickFiles}
@@ -361,11 +361,11 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
           {/* Optional Collection Selector */}
           {collections.length > 0 && (
             <div className="flex items-center justify-between gap-3 text-[13px]">
-              <label className="text-[#6E6A63] dark:text-[#9A958C]">{t.collectionLabel}</label>
+              <label className="text-[var(--i2-text-secondary)]">{t.collectionLabel}</label>
               <select
                 value={selectedCollection}
                 onChange={(e) => setSelectedCollection(e.target.value)}
-                className="rounded-lg border border-[#DCD6CB] dark:border-[#35322D] bg-white dark:bg-[#23211E] px-3 py-1.5 text-[13px] outline-none"
+                className="rounded-lg border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-white dark:bg-[var(--i2-fill-secondary)] px-3 py-1.5 text-[13px] outline-none"
               >
                 <option value="">{t.noneCollection}</option>
                 {collections.map((c) => (
@@ -383,23 +383,23 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
               {queue.map((item) => (
                 <div
                   key={item.key}
-                  className="rounded-xl border border-[#E6E0D6] dark:border-[#2E2C28] bg-white dark:bg-[#22201D] p-3.5"
+                  className="rounded-xl border border-[var(--i2-border)] bg-white dark:bg-[var(--i2-fill-secondary)] p-3.5"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="text-[13.5px] font-medium truncate">
                         {item.parsed?.title || item.file.name}
                       </p>
-                      <p className="text-[11.5px] text-[#7A746C] dark:text-[#969087] mt-0.5">
+                      <p className="text-[11.5px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] mt-0.5">
                         {(item.file.size / (1024 * 1024)).toFixed(2)} MB
                         {item.stage ? ` · ${item.stage}` : ''}
                       </p>
                     </div>
                     {item.status === 'parsing' || item.status === 'uploading' || item.status === 'queued' ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-[#8A6240]" />
+                      <Loader2 className="w-4 h-4 animate-spin text-[var(--i2-seal)]" />
                     ) : item.status === 'done' ? (
                       <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center gap-1 text-[12px] text-[#3F6E4A] dark:text-[#86B892]">
+                        <span className="inline-flex items-center gap-1 text-[12px] text-[var(--i2-success)]">
                           <Check className="w-3.5 h-3.5" />
                           {t.done}
                         </span>
@@ -410,7 +410,7 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
                               onOpenExistingBook(item.importedBook!);
                               onClose();
                             }}
-                            className="px-2.5 py-1 rounded-md text-[12px] font-medium bg-[#1E1D1B] text-white dark:bg-[#EAE6DF] dark:text-[#181715]"
+                            className="px-2.5 py-1 rounded-md text-[12px] font-medium bg-[var(--i2-text)] text-white dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)]"
                           >
                             {t.openNow}
                           </button>
@@ -420,7 +420,7 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
                       <button
                         type="button"
                         onClick={() => void processFile(item.key, item.file)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[12px] border border-[#DCD6CB] dark:border-[#3A3731] hover:bg-[#F3EFE7] dark:hover:bg-[#2C2A26]"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[12px] border border-[var(--i2-card-border)] dark:border-[var(--i2-border-strong)] hover:bg-[var(--i2-surface-elevated)] dark:hover:bg-[var(--i2-fill-secondary)]"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
                         {t.retry}
@@ -432,9 +432,9 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
                     <div className="mt-2.5 flex items-center gap-2.5">
                       {/* Interactions 36 · 24 Upload：环形进度 + 条形进度 */}
                       <UploadRing progress={Math.max(8, item.progress) / 100} size={26} />
-                      <div className="h-1 flex-1 rounded-full bg-[#ECE7DD] dark:bg-[#32302B] overflow-hidden">
+                      <div className="h-1 flex-1 rounded-full bg-[var(--i2-surface-elevated)] dark:bg-[var(--i2-fill-secondary)] overflow-hidden">
                         <div
-                          className="h-full w-full origin-left bg-[#9B5B2E] transition-transform duration-200"
+                          className="h-full w-full origin-left bg-[var(--i2-seal)] transition-transform duration-200"
                           style={{ transform: `scaleX(${Math.max(8, item.progress) / 100})` }}
                         />
                       </div>
@@ -442,15 +442,15 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
                   )}
 
                   {item.status === 'error' && item.error && (
-                    <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[#A8382B] dark:text-[#E07A6E]">
+                    <div className="mt-2 flex items-center gap-1.5 text-[12px] text-[var(--i2-danger)]">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>{item.error}</span>
                     </div>
                   )}
 
                   {item.status === 'duplicate' && item.duplicateBook && item.parsed && (
-                    <div className="mt-2.5 pt-2.5 border-t border-[#EFEAE0] dark:border-[#32302B]">
-                      <p className="text-[12px] text-[#7B5A37] dark:text-[#D5B285]">
+                    <div className="mt-2.5 pt-2.5 border-t border-[var(--i2-fill-secondary)] dark:border-[var(--i2-border)]">
+                      <p className="text-[12px] text-[var(--i2-seal)]">
                         {t.duplicateTitle} <strong className="font-medium">{item.duplicateBook.title}</strong>
                       </p>
                       <div className="mt-2.5 flex flex-wrap gap-2">
@@ -460,7 +460,7 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
                             onOpenExistingBook(item.duplicateBook!);
                             onClose();
                           }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[#1E1D1B] text-white dark:bg-[#EAE6DF] dark:text-[#181715]"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-white dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)]"
                         >
                           <BookOpen className="w-3.5 h-3.5" />
                           {t.openExisting}
@@ -468,7 +468,7 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
                         <button
                           type="button"
                           onClick={() => void persistBook(item.key, item.parsed!, 'keep_both')}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border border-[#D5CEC2] dark:border-[#3A3731] hover:bg-[#F3EFE7] dark:hover:bg-[#2B2925]"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border border-[var(--i2-border)] dark:border-[var(--i2-border-strong)] hover:bg-[var(--i2-surface-elevated)] dark:hover:bg-[var(--i2-fill-secondary)]"
                         >
                           <Copy className="w-3.5 h-3.5" />
                           {t.importCopy}
@@ -482,11 +482,11 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
           )}
         </div>
 
-        <div className="px-5 py-3.5 border-t border-[#EAE4D9] dark:border-[#2A2824] flex justify-end">
+        <div className="px-5 py-3.5 border-t border-[var(--i2-border)] flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-lg text-[13px] font-medium text-[#524E48] dark:text-[#C5BFB6] hover:bg-[#EFEAE0] dark:hover:bg-[#272522] min-h-[40px]"
+            className="px-4 py-2 rounded-lg text-[13px] font-medium text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] min-h-[40px]"
           >
             {t.close}
           </button>

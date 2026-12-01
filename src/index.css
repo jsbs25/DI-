@@ -1203,7 +1203,7 @@ html.dark .eo-original-vars {
      （index.html/App.tsx），不靠改实色。粉色主题顶栏走自身分支，不受此规则影响。
      放在 components 层 .i2-glass 之后：header 同时带 i2-glass 与 one-topbar，
      同层后写者胜，朱砂微洗才能盖过普通玻璃底（原在 base 层被层级覆盖、没生效）。 */
-  .one-topbar {
+  .one-topbar, .one-lib-topbar {
     /* 2026-12-01 顶部恢复（Boss 对照 11:22 好版截图定版）：
        恢复 #304 的 80%/64% 半透明 + blur-md——顶栏与页面同底、水墨层连续透过，
        顶部与页面自然衔接无横条。#332 的 94%/90%+6px 使顶栏变成近实色独立带，
@@ -1225,7 +1225,8 @@ html.dark .eo-original-vars {
      （网页视图延伸入状态区），按规格该区不使用 backdrop-filter——深色独立模式
      顶栏去 backdrop，底色仍为半透明同底（水墨层本身已虚化，无双层模糊），
      与 Safe Area 内边距（--one-safe-top）配合。002 粉色分支不碰。 */
-  html.dark.pwa-standalone:not(.pink-theme) .one-topbar {
+  html.dark.pwa-standalone:not(.pink-theme) .one-topbar,
+  html.dark.pwa-standalone:not(.pink-theme) .one-lib-topbar {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -1233,11 +1234,14 @@ html.dark .eo-original-vars {
      此前深色顶栏底色实际走 i2-glass 深色渐变（更透），与顶栏定版不一致。
      补同特异性规则并靠后写取胜，深色顶栏回到定版底色（80%/64%，与浅色同构）；
      深色独立模式由上一条 (0,3,1) 去 backdrop，不受影响。 */
-  html.dark .one-topbar {
+  html.dark .one-topbar, html.dark .one-lib-topbar {
     background:
       linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 80%, transparent), color-mix(in srgb, var(--i2-bg) 64%, transparent)),
       linear-gradient(115deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 42%, var(--i2-seal-soft) 135%);
   }
+  /* 书库顶栏与庭院/通讯中心全局顶栏统一（Boss 2026-12-01 17:57 定版）：
+     书库自带 header 不再用 #FAF8F4/90 暖白半透明带（与页面底色不同色 = 白雾），
+     改挂 .one-lib-topbar，与 .one-topbar 同一套声明（同底 80%/64%+朱砂微洗+发丝边）。 */
 
   /* ONE 专属聊天输入框（AI 中心）· 方案 C 银环朱砂点（用户 2026-12-01 选定）：
      整圈银边像 logo 的 O 环，环里是清透玻璃（玻璃不去），左侧一颗朱砂点
