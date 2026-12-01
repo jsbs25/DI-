@@ -1306,7 +1306,7 @@ export default function App() {
         />
         {hasOpenedAiHub && (
           <div className={currentTab === 'aihub' ? `h-full w-full max-w-full bg-[var(--i2-bg)] text-[var(--i2-text)] ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
-            <AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} />
+            <AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
           </div>
         )}
         {hasOpenedLibrary && (
@@ -1322,6 +1322,7 @@ export default function App() {
               focusBookSeq={libraryFocusSeq}
               focusBookAutoRead={libraryFocusAutoRead}
               quickAction={libraryQuickAction}
+              onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
               headerCommSlot={
                 <Suspense fallback={null}>
                 <FloatingCommWidget

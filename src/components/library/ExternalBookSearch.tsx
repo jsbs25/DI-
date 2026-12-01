@@ -251,16 +251,16 @@ export function ExternalRecordCard({
 
   const arabic = isArabicText(record.title) || record.language === 'ar';
   return (
-    <article className="rounded-[20px] border border-[rgba(70,76,84,.22)] dark:border-[#2E2C27] bg-white/60 dark:bg-[#1B1A17] backdrop-blur-md p-3 flex gap-3 shadow-[0_1px_2px_rgba(38,41,46,.04),0_10px_28px_-16px_rgba(38,41,46,.16)]">
+    <article className="rounded-[20px] border border-[rgba(70,76,84,.22)] dark:border-[var(--i2-border)] bg-white/60 dark:bg-[var(--i2-surface-elevated)] backdrop-blur-md p-3 flex gap-3 shadow-[0_1px_2px_rgba(38,41,46,.04),0_10px_28px_-16px_rgba(38,41,46,.16)]">
       {record.coverImage ? (
         <img
           src={record.coverImage}
           alt=""
           loading="lazy"
-          className="w-16 h-24 object-cover rounded-lg shrink-0 bg-[#E7E9EB] outline outline-black/10 dark:outline-white/10 -outline-offset-1"
+          className="w-16 h-24 object-cover rounded-lg shrink-0 bg-[var(--i2-bg-secondary)] outline outline-black/10 dark:outline-white/10 -outline-offset-1"
         />
       ) : (
-        <div className="w-16 h-24 rounded-lg shrink-0 bg-[#E7E9EB] dark:bg-[#262420] flex items-center justify-center text-[#565C64] dark:text-[#9A958C]">
+        <div className="w-16 h-24 rounded-lg shrink-0 bg-[var(--i2-bg-secondary)] dark:bg-[var(--i2-fill-secondary)] flex items-center justify-center text-[var(--i2-text-tertiary)] dark:text-[var(--i2-text-secondary)]">
           <BookOpen className="w-6 h-6" />
         </div>
       )}
@@ -268,36 +268,36 @@ export function ExternalRecordCard({
         <h3
           dir="auto"
           style={arabic ? { fontFamily: ARABIC_FONT, lineHeight: 1.9 } : undefined}
-          className="text-[14px] font-semibold text-[#26292E] dark:text-[#F0ECE5] line-clamp-2"
+          className="text-[14px] font-semibold text-[var(--i2-text)] line-clamp-2"
         >
           {record.title}
         </h3>
-        <p dir="auto" style={arabic ? { fontFamily: ARABIC_FONT } : undefined} className="text-[12px] text-[#4F555E] dark:text-[#A49E95] truncate">
+        <p dir="auto" style={arabic ? { fontFamily: ARABIC_FONT } : undefined} className="text-[12px] text-[var(--i2-text-secondary)] truncate">
           {record.author}
           {record.year ? ` · ${record.year}` : ''}
         </p>
         <div className="mt-1.5 flex flex-wrap gap-1">
           {record.language && (
-            <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[#E7E9EB] dark:bg-[#262420] text-[#26292E] dark:text-[#F0ECE5]">
+            <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[var(--i2-bg-secondary)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]">
               {record.language}
             </span>
           )}
           <span
             className={`rounded px-1.5 py-0.5 text-[10.5px] ${
-              record.canImport ? 'bg-[#B8381F] text-white' : 'bg-[#E7E9EB] dark:bg-[#262420] text-[#4F555E] dark:text-[#A49E95]'
+              record.canImport ? 'bg-[var(--i2-seal)] text-white' : 'bg-[var(--i2-bg-secondary)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)]'
             }`}
             title={record.rightsNote}
           >
             {t.rights[record.rights] || record.rights}
           </span>
           {record.pdfUrl && (
-            <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[#B8381F] text-white">
+            <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[var(--i2-seal)] text-white">
               {t.pdfBadge}
             </span>
           )}
         </div>
         {record.description && (
-          <p dir="auto" className="mt-1.5 text-[12px] leading-relaxed text-[#565C64] dark:text-[#9A958C] line-clamp-3">
+          <p dir="auto" className="mt-1.5 text-[12px] leading-relaxed text-[var(--i2-text-tertiary)] dark:text-[var(--i2-text-secondary)] line-clamp-3">
             {record.description}
           </p>
         )}
@@ -307,7 +307,7 @@ export function ExternalRecordCard({
               type="button"
               disabled={importing}
               onClick={() => void handleImport()}
-              className="rounded-lg bg-[#B8381F] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1 shadow-[0_1px_2px_rgba(184,56,31,.25)] transition-transform duration-150 active:scale-[0.96]"
+              className="rounded-lg bg-[var(--i2-seal)] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1 shadow-[0_1px_2px_rgba(184,56,31,.25)] transition-transform duration-150 active:scale-[0.96]"
             >
               {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               {importing ? t.importing : t.importBtn}
@@ -317,13 +317,13 @@ export function ExternalRecordCard({
               href={record.officialUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="rounded-lg border border-[rgba(70,76,84,.3)] dark:border-[#2E2C27] ps-2.5 pe-3 py-1.5 text-[12.5px] text-[#26292E] dark:text-[#F0ECE5] flex items-center gap-1 transition-[border-color,transform] duration-150 hover:border-[#B8381F] active:scale-[0.96]"
+              className="rounded-lg border border-[rgba(70,76,84,.3)] dark:border-[var(--i2-border)] ps-2.5 pe-3 py-1.5 text-[12.5px] text-[var(--i2-text)] flex items-center gap-1 transition-[border-color,transform] duration-150 hover:border-[var(--i2-seal)] active:scale-[0.96]"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               {t.viewOfficial}
             </a>
           )}
-          {msg && <span className="text-[11.5px] text-[#4F555E] dark:text-[#A49E95] line-clamp-2">{msg}</span>}
+          {msg && <span className="text-[11.5px] text-[var(--i2-text-secondary)] line-clamp-2">{msg}</span>}
         </div>
       </div>
     </article>
@@ -422,12 +422,12 @@ export function ExternalBookSearch({
   ) => {
     if (!entries || entries.length < 2) return null;
     return (
-      <label className="flex items-center gap-1.5 text-[12px] text-[#4F555E] dark:text-[#A49E95]">
+      <label className="flex items-center gap-1.5 text-[12px] text-[var(--i2-text-secondary)]">
         <span>{label}</span>
         <select
           value={value}
           onChange={e => setValue(e.target.value)}
-          className="rounded-lg border border-[rgba(70,76,84,.22)] dark:border-[#2E2C27] bg-white/70 dark:bg-[#1B1A17] px-2 py-1.5 text-[12.5px] text-[#26292E] dark:text-[#F0ECE5] outline-none max-w-[180px] transition-colors focus:border-[#B8381F]"
+          className="rounded-lg border border-[rgba(70,76,84,.22)] dark:border-[var(--i2-border)] bg-white/70 dark:bg-[var(--i2-surface-elevated)] px-2 py-1.5 text-[12.5px] text-[var(--i2-text)] outline-none max-w-[180px] transition-colors focus:border-[var(--i2-seal)]"
         >
           <option value="all">{t.all}</option>
           {entries.map(entry => (
@@ -443,19 +443,19 @@ export function ExternalBookSearch({
   return (
     <section className="space-y-4">
       <div>
-        <h2 className="text-[22px] font-semibold tracking-tight text-[#26292E] dark:text-[#F0ECE5]">{t.title}</h2>
-        <p className="mt-1 text-[13.5px] leading-relaxed text-[#4F555E] dark:text-[#9A958C]">{t.subtitle}</p>
+        <h2 className="text-[22px] font-semibold tracking-tight text-[var(--i2-text)]">{t.title}</h2>
+        <p className="mt-1 text-[13.5px] leading-relaxed text-[var(--i2-text-secondary)]">{t.subtitle}</p>
       </div>
 
       <form
-        className="sticky top-2 z-20 flex gap-2 rounded-3xl bg-[#F4F5F6]/85 dark:bg-[#141312]/85 backdrop-blur-xl p-1.5 -m-1.5 shadow-[0_10px_30px_-14px_rgba(38,41,46,.28)]"
+        className="sticky top-2 z-20 flex gap-2 rounded-3xl bg-[var(--i2-surface-elevated)]/85 backdrop-blur-xl p-1.5 -m-1.5 shadow-[0_10px_30px_-14px_rgba(38,41,46,.28)]"
         onSubmit={e => {
           e.preventDefault();
           void runSearch();
         }}
       >
         <div className="relative flex-1">
-          <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[#B8381F]" />
+          <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[var(--i2-seal)]" />
           <input
             type="search"
             dir="auto"
@@ -463,13 +463,13 @@ export function ExternalBookSearch({
             onChange={e => handleQueryChange(e.target.value)}
             placeholder={t.placeholder}
             style={isArabicText(query) ? { fontFamily: ARABIC_FONT } : undefined}
-            className="w-full min-h-[50px] rounded-2xl border-2 border-[rgba(70,76,84,.35)] dark:border-[#3A382F] bg-white dark:bg-[#1B1A17] ps-11 pe-3.5 py-3 text-[16px] text-[#26292E] dark:text-[#F0ECE5] placeholder:text-[#6B7280] dark:placeholder:text-[#8A8578] outline-none shadow-[0_1px_2px_rgba(38,41,46,.06),0_8px_24px_-12px_rgba(38,41,46,.18)] transition-[border-color,box-shadow] duration-150 focus:border-[#B8381F] focus:shadow-[0_0_0_3px_rgba(184,56,31,.16),0_8px_24px_-12px_rgba(38,41,46,.18)]"
+            className="w-full min-h-[50px] rounded-2xl border-2 border-[rgba(70,76,84,.35)] dark:border-[var(--i2-border)] bg-white dark:bg-[var(--i2-surface-elevated)] ps-11 pe-3.5 py-3 text-[16px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] dark:placeholder:text-[var(--i2-text-tertiary)] outline-none shadow-[0_1px_2px_rgba(38,41,46,.06),0_8px_24px_-12px_rgba(38,41,46,.18)] transition-[border-color,box-shadow] duration-150 focus:border-[var(--i2-seal)] focus:shadow-[0_0_0_3px_rgba(184,56,31,.16),0_8px_24px_-12px_rgba(38,41,46,.18)]"
           />
         </div>
         <button
           type="submit"
           disabled={loading || !query.trim()}
-          className="shrink-0 rounded-2xl bg-[#B8381F] text-white ps-3.5 pe-4 py-3 text-[13.5px] font-medium disabled:opacity-50 flex items-center gap-1.5 shadow-[0_1px_2px_rgba(184,56,31,.25),0_8px_20px_-8px_rgba(184,56,31,.45)] transition-transform duration-150 active:scale-[0.96]"
+          className="shrink-0 rounded-2xl bg-[var(--i2-seal)] text-white ps-3.5 pe-4 py-3 text-[13.5px] font-medium disabled:opacity-50 flex items-center gap-1.5 shadow-[0_1px_2px_rgba(184,56,31,.25),0_8px_20px_-8px_rgba(184,56,31,.45)] transition-transform duration-150 active:scale-[0.96]"
         >
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
           {t.search}
@@ -477,17 +477,17 @@ export function ExternalBookSearch({
       </form>
 
       {loading && (
-        <p className="flex items-center gap-2 text-[13px] text-[#4F555E] dark:text-[#9A958C]">
+        <p className="flex items-center gap-2 text-[13px] text-[var(--i2-text-secondary)]">
           {/* Interactions 36 · 19 Orbit：多源并行搜索轨道点 */}
-          <OrbitDots className="text-[#B8381F]" />
+          <OrbitDots className="text-[var(--i2-seal)]" />
           {t.searching}
         </p>
       )}
-      {error && <p className="text-[13px] text-[#B8381F]">{error}</p>}
+      {error && <p className="text-[13px] text-[var(--i2-seal)]">{error}</p>}
 
       {facets && results.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <span className="text-[12.5px] font-medium text-[#4F555E] dark:text-[#A49E95]">{t.resultsCount(filtered.length)}</span>
+          <span className="text-[12.5px] font-medium text-[var(--i2-text-secondary)]">{t.resultsCount(filtered.length)}</span>
           {facetSelect(t.language, filterLanguage, setFilterLanguage, facets.languages)}
           {facetSelect(t.author, filterAuthor, setFilterAuthor, facets.authors)}
           {facetSelect(t.category, filterCategory, setFilterCategory, facets.categories)}
@@ -495,7 +495,7 @@ export function ExternalBookSearch({
       )}
 
       {searched && !loading && !error && filtered.length === 0 && (
-        <p className="text-[13.5px] text-[#4F555E] dark:text-[#9A958C] py-6 text-center">{t.noResults}</p>
+        <p className="text-[13.5px] text-[var(--i2-text-secondary)] py-6 text-center">{t.noResults}</p>
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">

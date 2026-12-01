@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Language } from '../../types/index.ts';
+import { Language, type User } from '../../types/index.ts';
+import { ProfileAvatarButton } from '../layout/ProfileAvatarButton.tsx';
 import {
   readAIStream,
   type AIAgentStepEvent,
@@ -90,6 +91,8 @@ interface AIHubProps {
   isBoss?: boolean;
   onBack?: () => void;
   onNavigateTab?: (tab: string) => void;
+  currentUser?: (Partial<User> & { memberNumber?: string }) | null;
+  onOpenProfile?: () => void;
 }
 
 type AiCapabilityMode = 'general' | 'deep' | 'research' | 'code' | 'translate';
@@ -297,7 +300,7 @@ const FormattedMessageContent: React.FC<{
   );
 };
 
-export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack, onNavigateTab }) => {
+export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack, onNavigateTab, currentUser, onOpenProfile }) => {
   const [isSpeaking, setIsSpeaking] = useState(false);
   // 客户端工具执行（放音乐/导航等）：服务端下发的 clientToolCalls 必须真正在本页执行
   const player = useOptionalPlayerContext();
@@ -3121,6 +3124,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               >
                 <X className="h-[18px] w-[18px]" strokeWidth={2} />
               </button>
+            )}
+
+            {/* 个人中心入口（与庭院/通讯中心顶栏右上角头像一致，位于关闭钮左侧） */}
+            {onOpenProfile && currentUser && (
+              <ProfileAvatarButton
+                currentUser={currentUser}
+                onOpenProfile={onOpenProfile}
+                size={44}
+                className="absolute right-[4.75rem] top-6 z-30 i2-glass-strong shadow-[var(--i2-shadow-sm)] sm:top-8"
+              />
             )}
 
             {/* Centered Living Avatar + Overlapping Pure-White Name Pill (Clickable for Live Voice) + Live Photo/Expression Switcher */}

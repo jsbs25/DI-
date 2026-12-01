@@ -360,8 +360,8 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   if (!open) return null;
 
   const surface = dark
-    ? 'bg-[#191816] text-[#E6E1D8] border-[#2C2A25]'
-    : 'bg-[#FAF8F4] text-[#1E1D1B] border-[#E6E0D6]';
+    ? 'bg-[var(--i2-surface-elevated)] text-[var(--i2-border)] border-[var(--i2-border)]'
+    : 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] border-[var(--i2-border)]';
 
   return (
     <aside
@@ -371,7 +371,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
       {/* Header */}
       <div className="px-4 py-3.5 border-b border-current/10 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-[#9B5B2E] dark:text-[#D5A776] shrink-0" />
+          <Sparkles className="w-4 h-4 text-[var(--i2-seal)] shrink-0" />
           <div className="min-w-0">
             <h2 className="text-[14px] font-semibold truncate">ONE AI Reading Assistant</h2>
             <p className="text-[11px] opacity-60 truncate">
@@ -395,7 +395,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
         {/* Selected Passage Quote */}
         <div
           dir={selectionIsArabic ? 'rtl' : 'ltr'}
-          className="rounded-xl px-3.5 py-3 text-[13px] leading-relaxed bg-black/[0.035] dark:bg-white/[0.05] border-s-2 border-[#9B5B2E]"
+          className="rounded-xl px-3.5 py-3 text-[13px] leading-relaxed bg-black/[0.035] dark:bg-white/[0.05] border-s-2 border-[var(--i2-seal)]"
           style={selectionIsArabic ? { fontFamily: '"Amiri", "Noto Naskh Arabic", serif', fontSize: '15.5px', lineHeight: 1.9 } : undefined}
         >
           <p className="line-clamp-5">{selectedText || book.title}</p>
@@ -414,7 +414,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
                   onClick={() => void runAction(act.id)}
                   className={`px-2.5 py-1.5 rounded-lg text-[12px] border transition-colors ${
                     active
-                      ? 'border-[#9B5B2E] bg-[#9B5B2E]/12 text-[#8C4E22] dark:text-[#E2B98A]'
+                      ? 'border-[var(--i2-seal)] bg-[var(--i2-seal)]/12 text-[var(--i2-seal)] dark:text-[var(--i2-seal)]'
                       : 'border-current/12 hover:bg-black/5 dark:hover:bg-white/10'
                   }`}
                 >
@@ -437,7 +437,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
                   type="button"
                   onClick={() => setTargetLang(code)}
                   className={`px-2 py-0.5 rounded text-[11px] ${
-                    targetLang === code ? 'bg-[#1E1D1B] text-white dark:bg-[#EAE6DF] dark:text-[#181715]' : 'opacity-65 hover:opacity-100'
+                    targetLang === code ? 'bg-[var(--i2-text)] text-white dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)]' : 'opacity-65 hover:opacity-100'
                   }`}
                 >
                   {code === 'zh' ? '中文' : code === 'en' ? 'EN' : 'العربية'}
@@ -469,7 +469,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
         {/* Loading / Error / Answer */}
         {loading && (
           <div className="py-8 flex flex-col items-center justify-center gap-2 opacity-70">
-            <Loader2 className="w-5 h-5 animate-spin text-[#9B5B2E]" />
+            <Loader2 className="w-5 h-5 animate-spin text-[var(--i2-seal)]" />
             <span className="text-[12.5px]">
               {locale === 'en' ? 'Reading passage carefully…' : locale === 'ar' ? 'جارٍ تحليل النص…' : '正在细读这段文字…'}
             </span>
@@ -477,7 +477,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
         )}
 
         {error && (
-          <div className="rounded-xl p-3 text-[12.5px] bg-[#A8382B]/10 text-[#9B2F23] dark:text-[#E88C82] flex items-start gap-2">
+          <div className="rounded-xl p-3 text-[12.5px] bg-[var(--i2-danger)]/10 text-[var(--i2-danger)] flex items-start gap-2">
             <WifiOff className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
@@ -485,7 +485,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
 
         {answer && !loading && (
           <div className="space-y-3">
-            <div className="rounded-xl p-4 bg-white dark:bg-[#22201D] border border-current/10 text-[13.5px] leading-[1.78] whitespace-pre-wrap">
+            <div className="rounded-xl p-4 bg-white dark:bg-[var(--i2-fill-secondary)] border border-current/10 text-[13.5px] leading-[1.78] whitespace-pre-wrap">
               {cleanAiText(answer)}
             </div>
             {notice && <p className="text-[11px] opacity-55 leading-relaxed">{notice}</p>}
@@ -498,7 +498,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
                   onClick={() => void handleSaveNote()}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
                 >
-                  {noteSaved ? <Check className="w-3.5 h-3.5 text-[#3F6E4A]" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
+                  {noteSaved ? <Check className="w-3.5 h-3.5 text-[var(--i2-success)]" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
                   {noteSaved
                     ? locale === 'en'
                       ? 'Saved to Notes'
@@ -524,7 +524,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
               {/* Send Vocabulary directly to ONE Language Center */}
               <div className="rounded-xl p-2.5 bg-black/[0.03] dark:bg-white/[0.04] space-y-2">
                 <div className="flex items-center gap-1.5 text-[11.5px] opacity-75">
-                  <GraduationCap className="w-3.5 h-3.5 text-[#9B5B2E]" />
+                  <GraduationCap className="w-3.5 h-3.5 text-[var(--i2-seal)]" />
                   <span>
                     {locale === 'en'
                       ? 'Send word to Language Center'
@@ -543,13 +543,13 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
                       setVocabSent(false);
                     }}
                     placeholder={locale === 'en' ? 'Word or phrase…' : locale === 'ar' ? 'الكلمة أو العبارة…' : '输入要加入复习的生词…'}
-                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-[12.5px] bg-white dark:bg-[#191816] border border-current/12 outline-none"
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-[12.5px] bg-white dark:bg-[var(--i2-surface-elevated)] border border-current/12 outline-none"
                   />
                   <button
                     type="button"
                     disabled={sendingVocab || !vocabInput.trim()}
                     onClick={() => void handleSendToLanguageCenter()}
-                    className="px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[#1E1D1B] text-white dark:bg-[#EAE6DF] dark:text-[#181715] disabled:opacity-40 shrink-0 inline-flex items-center gap-1"
+                    className="px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-white dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)] disabled:opacity-40 shrink-0 inline-flex items-center gap-1"
                   >
                     {sendingVocab ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -602,7 +602,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
           type="submit"
           disabled={loading || !question.trim()}
           aria-label="Send question"
-          className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#1E1D1B] text-white dark:bg-[#EAE6DF] dark:text-[#181715] disabled:opacity-35 shrink-0"
+          className="w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--i2-text)] text-white dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)] disabled:opacity-35 shrink-0"
         >
           <Send className="w-4 h-4" />
         </button>

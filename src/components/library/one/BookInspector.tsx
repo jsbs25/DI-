@@ -125,7 +125,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
     return (
       <div
         dir={uiRtl ? 'rtl' : 'ltr'}
-        className="h-full flex flex-col items-center justify-center text-center px-8 text-[#8B857C] dark:text-[#7E7971]"
+        className="h-full flex flex-col items-center justify-center text-center px-8 text-[var(--i2-text-tertiary)]"
       >
         <BookOpen className="w-7 h-7 opacity-40 mb-3" />
         <p className="text-[13.5px] leading-relaxed max-w-[220px]">{t.selectBookHint}</p>
@@ -147,11 +147,11 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className="h-full flex flex-col bg-[#FAF8F4] dark:bg-[#181715] text-[#1E1D1B] dark:text-[#EAE6DF]"
+      className="h-full flex flex-col bg-[var(--i2-surface-elevated)] dark:bg-[var(--i2-on-brand)] text-[var(--i2-text)]"
     >
       {/* Top header */}
-      <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#EAE4D9] dark:border-[#292723] shrink-0">
-        <span className="text-[12px] font-medium tracking-wide uppercase text-[#8B857C] dark:text-[#8E8980]">
+      <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--i2-border)] shrink-0">
+        <span className="text-[12px] font-medium tracking-wide uppercase text-[var(--i2-text-tertiary)]">
           {t.bookDetails}
         </span>
         {onClose && (
@@ -159,7 +159,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t.cancel}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-[#6E6A63] hover:bg-[#EFEAE0] dark:hover:bg-[#272522]"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -180,7 +180,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
           />
           <h2
             dir={bookRtl ? 'rtl' : 'ltr'}
-            className="mt-4 text-[19px] font-semibold leading-snug text-[#1E1D1B] dark:text-[#F0ECE5] max-w-[280px]"
+            className="mt-4 text-[19px] font-semibold leading-snug text-[var(--i2-text)] max-w-[280px]"
             style={{
               fontFamily: bookRtl
                 ? '"Amiri", "Noto Naskh Arabic", serif'
@@ -189,17 +189,17 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
           >
             {book.title}
           </h2>
-          <p className="mt-1 text-[13.5px] text-[#6E6A63] dark:text-[#9A958C]">{book.author}</p>
+          <p className="mt-1 text-[13.5px] text-[var(--i2-text-secondary)]">{book.author}</p>
 
           {/* Progress indicator */}
           <div className="mt-3 w-full max-w-[240px]">
-            <div className="flex items-center justify-between text-[11.5px] text-[#7A746C] dark:text-[#969087] mb-1.5">
+            <div className="flex items-center justify-between text-[11.5px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] mb-1.5">
               <span>{t.progressLabel(progress)}</span>
               {lastRead && <span>{lastRead}</span>}
             </div>
-            <div className="h-[3px] rounded-full bg-[#E8E2D7] dark:bg-[#2D2B27] overflow-hidden">
+            <div className="h-[3px] rounded-full bg-[var(--i2-separator-opaque)] dark:bg-[var(--i2-fill-secondary)] overflow-hidden">
               <div
-                className="h-full w-full origin-left bg-[#9B5B2E] dark:bg-[#C99B6D] transition-transform duration-300"
+                className="h-full w-full origin-left bg-[var(--i2-seal)] transition-transform duration-300"
                 style={{ transform: `scaleX(${progress / 100})` }}
               />
             </div>
@@ -209,7 +209,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
           <button
             type="button"
             onClick={() => onStartReading(book)}
-            className="mt-5 w-full max-w-[240px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-[14px] font-medium bg-[#1E1D1B] text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715] hover:opacity-90 transition-opacity min-h-[44px]"
+            className="mt-5 w-full max-w-[240px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-[14px] font-medium bg-[var(--i2-text)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] hover:opacity-90 transition-opacity min-h-[44px]"
           >
             <BookOpen className="w-4 h-4" />
             {progress > 0 ? t.continueBtn : t.startReading}
@@ -217,8 +217,8 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
 
           {/* Interactions 36 · 22 Like + 23 Star Rating：收藏迸发与我的评分 */}
           <div className="mt-3 flex items-center justify-center gap-3">
-            <LikeButton liked={isFavorite} onToggle={() => onToggleFavorite(book)} className="text-[#8B5324] dark:text-[#E2B98A]" />
-            <StarRating value={myRating} onChange={(v) => { setMyRating(v); try { localStorage.setItem(`one-book-rating-${book.id}`, String(v)); } catch { /* ignore */ } }} className="text-[#B5AFA6]" />
+            <LikeButton liked={isFavorite} onToggle={() => onToggleFavorite(book)} className="text-[var(--i2-seal)]" />
+            <StarRating value={myRating} onChange={(v) => { setMyRating(v); try { localStorage.setItem(`one-book-rating-${book.id}`, String(v)); } catch { /* ignore */ } }} className="text-[var(--i2-text-quaternary)]" />
           </div>
 
           {/* Secondary quiet actions */}
@@ -228,8 +228,8 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
               onClick={() => onToggleFavorite(book)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border transition-colors min-h-[36px] ${
                 isFavorite
-                  ? 'border-[#C99B6D]/60 bg-[#F4ECE1] text-[#8B5324] dark:bg-[#2B231A] dark:text-[#E2B98A]'
-                  : 'border-[#E3DDD2] dark:border-[#302E2A] text-[#5C5750] dark:text-[#B5AFA6] hover:bg-[#F1ECE2] dark:hover:bg-[#252320]'
+                  ? 'border-[var(--i2-seal)]/60 bg-[var(--i2-surface-elevated)] text-[var(--i2-seal)] dark:bg-[var(--i2-surface-elevated)] dark:text-[var(--i2-seal)]'
+                  : 'border-[var(--i2-border)] dark:border-[var(--i2-border)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] hover:bg-[var(--i2-surface-elevated)] dark:hover:bg-[var(--i2-fill-secondary)]'
               }`}
             >
               <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-current' : ''}`} />
@@ -242,8 +242,8 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
               disabled={isCachingOffline}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border transition-colors min-h-[36px] ${
                 isOfflineCached
-                  ? 'border-[#6F8F76]/50 bg-[#EEF4EF] text-[#355A3E] dark:bg-[#1E2A21] dark:text-[#96C29F]'
-                  : 'border-[#E3DDD2] dark:border-[#302E2A] text-[#5C5750] dark:text-[#B5AFA6] hover:bg-[#F1ECE2] dark:hover:bg-[#252320]'
+                  ? 'border-[var(--i2-success)]/50 bg-[#EEF4EF] text-[var(--i2-success)] dark:bg-[#1E2A21] dark:text-[var(--i2-success)]'
+                  : 'border-[var(--i2-border)] dark:border-[var(--i2-border)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] hover:bg-[var(--i2-surface-elevated)] dark:hover:bg-[var(--i2-fill-secondary)]'
               }`}
             >
               {isCachingOffline ? (
@@ -257,9 +257,9 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
             <button
               type="button"
               onClick={handleShare}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-[#E3DDD2] dark:border-[#302E2A] text-[#5C5750] dark:text-[#B5AFA6] hover:bg-[#F1ECE2] dark:hover:bg-[#252320] min-h-[36px]"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-[var(--i2-border)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] hover:bg-[var(--i2-surface-elevated)] dark:hover:bg-[var(--i2-fill-secondary)] min-h-[36px]"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-[#3F6E4A]" /> : <Share2 className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-[var(--i2-success)]" /> : <Share2 className="w-3.5 h-3.5" />}
               {copied ? t.copiedLink : t.shareBook}
             </button>
 
@@ -267,7 +267,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
               <a
                 href={`${downloadHref}${downloadHref.includes('?') ? '&' : '?'}download=1`}
                 download
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-[#E3DDD2] dark:border-[#302E2A] text-[#5C5750] dark:text-[#B5AFA6] hover:bg-[#F1ECE2] dark:hover:bg-[#252320] min-h-[36px]"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-[var(--i2-border)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] hover:bg-[var(--i2-surface-elevated)] dark:hover:bg-[var(--i2-fill-secondary)] min-h-[36px]"
               >
                 <Download className="w-3.5 h-3.5" />
                 {t.downloadOriginal}
@@ -278,17 +278,17 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
 
         {/* Collections */}
         {allCollections.length > 0 && (
-          <div className="pt-4 border-t border-[#EAE4D9] dark:border-[#292723]">
+          <div className="pt-4 border-t border-[var(--i2-border)]">
             <button
               type="button"
               onClick={() => setShowCollectionsPicker((v) => !v)}
-              className="w-full flex items-center justify-between text-[12.5px] font-medium text-[#5C5750] dark:text-[#B5AFA6]"
+              className="w-full flex items-center justify-between text-[12.5px] font-medium text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)]"
             >
               <span className="inline-flex items-center gap-1.5">
                 <FolderPlus className="w-3.5 h-3.5" />
                 {t.addToCollection}
               </span>
-              <span className="text-[11px] text-[#8B857C]">
+              <span className="text-[11px] text-[var(--i2-text-tertiary)]">
                 {bookCollections.length > 0 ? `${bookCollections.length}` : '+'}
               </span>
             </button>
@@ -303,8 +303,8 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
                       onClick={() => onToggleCollection(book, col.id)}
                       className={`px-2.5 py-1 rounded-md text-[12px] border transition-colors ${
                         active
-                          ? 'border-[#9B5B2E] bg-[#F3E9DD] text-[#7B451F] dark:bg-[#2C2219] dark:text-[#E2B98A]'
-                          : 'border-[#E3DDD2] dark:border-[#302E2A] text-[#6E6A63] dark:text-[#9A958C]'
+                          ? 'border-[var(--i2-seal)] bg-[var(--i2-surface-elevated)] text-[var(--i2-seal)] dark:bg-[var(--i2-surface-elevated)] dark:text-[var(--i2-seal)]'
+                          : 'border-[var(--i2-border)] dark:border-[var(--i2-border)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)]'
                       }`}
                     >
                       {active ? '✓ ' : ''}
@@ -318,43 +318,43 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
         )}
 
         {/* Metadata Table */}
-        <div className="pt-4 border-t border-[#EAE4D9] dark:border-[#292723] grid grid-cols-2 gap-y-3 gap-x-4 text-[12.5px]">
+        <div className="pt-4 border-t border-[var(--i2-border)] grid grid-cols-2 gap-y-3 gap-x-4 text-[12.5px]">
           <div>
-            <div className="text-[11px] text-[#8B857C]">{t.formatLabel}</div>
+            <div className="text-[11px] text-[var(--i2-text-tertiary)]">{t.formatLabel}</div>
             <div className="mt-0.5 font-medium">{fmt}</div>
           </div>
           <div>
-            <div className="text-[11px] text-[#8B857C]">{t.languageLabel}</div>
+            <div className="text-[11px] text-[var(--i2-text-tertiary)]">{t.languageLabel}</div>
             <div className="mt-0.5 font-medium">{formatLanguageLabel(book.language, locale)}</div>
           </div>
           <div>
-            <div className="text-[11px] text-[#8B857C]">{t.allCategories.replace(/全部|All |كل /, '')}</div>
+            <div className="text-[11px] text-[var(--i2-text-tertiary)]">{t.allCategories.replace(/全部|All |كل /, '')}</div>
             <div className="mt-0.5 font-medium">{formatCategoryLabel(book.category, locale)}</div>
           </div>
           {book.pageCount ? (
             <div>
-              <div className="text-[11px] text-[#8B857C]">{t.pagesCount(book.pageCount)}</div>
+              <div className="text-[11px] text-[var(--i2-text-tertiary)]">{t.pagesCount(book.pageCount)}</div>
               <div className="mt-0.5 font-medium">{book.year || '—'}</div>
             </div>
           ) : book.year ? (
             <div>
-              <div className="text-[11px] text-[#8B857C]">{t.yearLabel}</div>
+              <div className="text-[11px] text-[var(--i2-text-tertiary)]">{t.yearLabel}</div>
               <div className="mt-0.5 font-medium">{book.year}</div>
             </div>
           ) : null}
           {book.publisher && (
             <div className="col-span-2">
-              <div className="text-[11px] text-[#8B857C]">{t.publisherLabel}</div>
+              <div className="text-[11px] text-[var(--i2-text-tertiary)]">{t.publisherLabel}</div>
               <div className="mt-0.5 font-medium">{book.publisher}</div>
             </div>
           )}
         </div>
 
         {/* Synopsis */}
-        <div className="pt-4 border-t border-[#EAE4D9] dark:border-[#292723]">
+        <div className="pt-4 border-t border-[var(--i2-border)]">
           <p
             dir={bookRtl ? 'rtl' : 'ltr'}
-            className="text-[13px] leading-[1.7] text-[#524E48] dark:text-[#BDB7AE]"
+            className="text-[13px] leading-[1.7] text-[var(--i2-text-secondary)] dark:text-[var(--i2-border-strong)]"
           >
             {book.description?.trim() || t.noSynopsis}
           </p>
@@ -362,29 +362,29 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
 
         {/* Interactive Table of Contents */}
         {(loadingOutline || outline.length > 0) && (
-          <div className="pt-4 border-t border-[#EAE4D9] dark:border-[#292723]">
+          <div className="pt-4 border-t border-[var(--i2-border)]">
             <div className="flex items-center justify-between mb-2.5">
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium uppercase tracking-wide text-[#8B857C]">
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-medium uppercase tracking-wide text-[var(--i2-text-tertiary)]">
                 <ListTree className="w-3.5 h-3.5" />
                 {t.toc}
               </span>
               {outline.length > 0 && (
-                <span className="text-[11.5px] text-[#8B857C]">{t.chaptersCount(outline.length)}</span>
+                <span className="text-[11.5px] text-[var(--i2-text-tertiary)]">{t.chaptersCount(outline.length)}</span>
               )}
             </div>
             {loadingOutline ? (
-              <div className="py-4 flex items-center justify-center text-[#8B857C]">
+              <div className="py-4 flex items-center justify-center text-[var(--i2-text-tertiary)]">
                 <Loader2 className="w-4 h-4 animate-spin" />
               </div>
             ) : (
-              <ul className="divide-y divide-[#EFEAE0] dark:divide-[#262420]">
+              <ul className="divide-y divide-[var(--i2-fill-secondary)] dark:divide-[var(--i2-border)]">
                 {outline.slice(0, 40).map((ch) => (
                   <li key={ch.id}>
                     <button
                       type="button"
                       dir={bookRtl ? 'rtl' : 'ltr'}
                       onClick={() => onStartReading(book, ch.id, ch.startSegmentIndex)}
-                      className="w-full py-2.5 flex items-center justify-between gap-2 text-start text-[13px] text-[#34312C] dark:text-[#D5CFC6] hover:text-[#9B5B2E] dark:hover:text-[#D8A878] transition-colors"
+                      className="w-full py-2.5 flex items-center justify-between gap-2 text-start text-[13px] text-[var(--i2-border)] hover:text-[var(--i2-seal)] transition-colors"
                     >
                       <span className="truncate">{ch.title}</span>
                       {uiRtl ? (

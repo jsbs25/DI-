@@ -30,6 +30,7 @@ import {
   queuePendingProgressSync,
   saveBookProgress,
 } from '../../utils/readerPreferences.ts';
+import { ProfileAvatarButton } from '../layout/ProfileAvatarButton.tsx';
 import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
 import { ExternalBookSearch } from './ExternalBookSearch.tsx';
 import { OpenCatalogResults } from './OpenCatalogResults.tsx';
@@ -79,6 +80,7 @@ export interface DigitalLibraryProps {
   focusBookAutoRead?: boolean;
   quickAction?: (LibraryAgentAction & { action?: 'search' | 'upload' | 'shelf' }) | null;
   headerCommSlot?: React.ReactNode;
+  onOpenProfile?: () => void;
 }
 
 // ---- Compatibility exports preserved for OneLibraryViews.tsx ----
@@ -142,6 +144,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   focusBookAutoRead,
   quickAction,
   headerCommSlot,
+  onOpenProfile,
 }) => {
   const locale = resolveLibraryLocale(lang);
   const t = LIBRARY_COPY[locale];
@@ -743,12 +746,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               type="button"
               onClick={onBackToApp}
               aria-label={t.backToApp}
-              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] dark:text-[#9A958C] hover:bg-[var(--i2-silver-3)] dark:hover:bg-[#262420]"
+              className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-silver-3)] dark:hover:bg-[var(--i2-fill-secondary)]"
             >
               <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
             </button>
           )}
-          <span className="text-[15px] font-semibold tracking-tight text-[var(--i2-text)] dark:text-[#F0ECE5] truncate">
+          <span className="text-[15px] font-semibold tracking-tight text-[var(--i2-text)] truncate">
             {t.brand}
           </span>
         </div>
@@ -757,7 +760,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             type="button"
             onClick={onToggleTheme}
             aria-label={t.appearance}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] dark:text-[#9A958C] hover:bg-[var(--i2-silver-3)] dark:hover:bg-[#262420]"
+            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-silver-3)] dark:hover:bg-[var(--i2-fill-secondary)]"
           >
             {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
           </button>
@@ -787,8 +790,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-colors ${
                 active
-                  ? 'bg-[var(--i2-silver-3)] dark:bg-[#262420] text-[var(--i2-text)] dark:text-[#F2EFE8] font-medium'
-                  : 'text-[var(--i2-text-secondary)] dark:text-[#A49E95] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[#201E1B]'
+                  ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] dark:text-[var(--i2-text)] font-medium'
+                  : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[var(--i2-fill-secondary)]'
               }`}
             >
               <Icon className="w-4 h-4 opacity-75 shrink-0" />
@@ -799,7 +802,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       </nav>
 
       {/* Discover & History */}
-      <div className="mt-5 pt-4 border-t border-[var(--i2-card-border)] dark:border-[#272521] space-y-0.5">
+      <div className="mt-5 pt-4 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] space-y-0.5">
         <button
           type="button"
           onClick={() => {
@@ -808,8 +811,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           }}
           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-colors ${
             navSection === 'explore'
-              ? 'bg-[var(--i2-silver-3)] dark:bg-[#262420] text-[var(--i2-text)] dark:text-[#F2EFE8] font-medium'
-              : 'text-[var(--i2-text-secondary)] dark:text-[#A49E95] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[#201E1B]'
+              ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] dark:text-[var(--i2-text)] font-medium'
+              : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[var(--i2-fill-secondary)]'
           }`}
         >
           <Compass className="w-4 h-4 opacity-75 shrink-0" />
@@ -823,8 +826,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           }}
           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-colors ${
             navSection === 'history'
-              ? 'bg-[var(--i2-silver-3)] dark:bg-[#262420] text-[var(--i2-text)] dark:text-[#F2EFE8] font-medium'
-              : 'text-[var(--i2-text-secondary)] dark:text-[#A49E95] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[#201E1B]'
+              ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] dark:text-[var(--i2-text)] font-medium'
+              : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[var(--i2-fill-secondary)]'
           }`}
         >
           <Clock className="w-4 h-4 opacity-75 shrink-0" />
@@ -838,8 +841,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           }}
           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-colors ${
             navSection === 'external'
-              ? 'bg-[#EAE4D8] dark:bg-[#262420] text-[#1E1D1B] dark:text-[#F2EFE8] font-medium'
-              : 'text-[#5A554E] dark:text-[#A49E95] hover:bg-[#EFEAE0]/70 dark:hover:bg-[#201E1B]'
+              ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] dark:text-[var(--i2-text)] font-medium'
+              : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]/70 dark:hover:bg-[var(--i2-fill-secondary)]'
           }`}
         >
           <Globe className="w-4 h-4 opacity-75 shrink-0" />
@@ -848,16 +851,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       </div>
 
       {/* Custom Collections */}
-      <div className="mt-5 pt-4 border-t border-[var(--i2-card-border)] dark:border-[#272521] flex-1 overflow-y-auto">
+      <div className="mt-5 pt-4 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] flex-1 overflow-y-auto">
         <div className="px-2.5 mb-2 flex items-center justify-between">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-[#8B857C]">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--i2-text-tertiary)]">
             {t.collections}
           </span>
           <button
             type="button"
             onClick={() => setCreatingCollection((v) => !v)}
             aria-label={t.newCollection}
-            className="w-6 h-6 rounded flex items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-silver-3)] dark:hover:bg-[#262420]"
+            className="w-6 h-6 rounded flex items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-silver-3)] dark:hover:bg-[var(--i2-fill-secondary)]"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -871,19 +874,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               value={newCollectionName}
               onChange={(e) => setNewCollectionName(e.target.value)}
               placeholder={t.newCollectionPlaceholder}
-              className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] bg-white dark:bg-[#1E1D1A] border border-[#DCD6CB] dark:border-[#34312C] outline-none"
+              className="w-full px-2.5 py-1.5 rounded-lg text-[12.5px] bg-white dark:bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] outline-none"
             />
             <div className="flex justify-end gap-1.5">
               <button
                 type="button"
                 onClick={() => setCreatingCollection(false)}
-                className="px-2 py-1 text-[11.5px] text-[#7A746C]"
+                className="px-2 py-1 text-[11.5px] text-[var(--i2-text-secondary)]"
               >
                 {t.cancel}
               </button>
               <button
                 type="submit"
-                className="px-2.5 py-1 rounded-md text-[11.5px] font-medium bg-[var(--i2-brand)] text-white dark:bg-[#EAE6DF] dark:text-[#181715]"
+                className="px-2.5 py-1 rounded-md text-[11.5px] font-medium bg-[var(--i2-brand)] text-white dark:text-[var(--i2-on-brand)]"
               >
                 {t.create}
               </button>
@@ -906,8 +909,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 }}
                 className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[13px] transition-colors ${
                   active
-                    ? 'bg-[var(--i2-silver-3)] dark:bg-[#262420] text-[var(--i2-text)] dark:text-[#F2EFE8] font-medium'
-                    : 'text-[var(--i2-text-secondary)] dark:text-[#A49E95] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[#201E1B]'
+                    ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] dark:text-[var(--i2-text)] font-medium'
+                    : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[var(--i2-fill-secondary)]'
                 }`}
               >
                 <FolderPlus className="w-3.5 h-3.5 opacity-60 shrink-0" />
@@ -919,11 +922,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       </div>
 
       {/* Quiet Import CTA */}
-      <div className="pt-3 border-t border-[var(--i2-card-border)] dark:border-[#272521]">
+      <div className="pt-3 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)]">
         <button
           type="button"
           onClick={() => setImportModalOpen(true)}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium bg-[var(--i2-brand)] text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715] hover:opacity-90 transition-opacity min-h-[40px]"
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)] hover:opacity-90 transition-opacity min-h-[40px]"
         >
           <Upload className="w-3.5 h-3.5" />
           {t.importBooks}
@@ -936,13 +939,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
       className={`h-[100dvh] w-full flex overflow-hidden ${
-        isDark ? 'dark bg-[#131210] text-[#EAE6DF]' : 'bg-[var(--i2-bg)] text-[var(--i2-text)]'
+        isDark ? 'dark bg-[var(--i2-bg)] text-[var(--i2-text)]' : 'bg-[var(--i2-bg)] text-[var(--i2-text)]'
       }`}
     >
       {/* DESKTOP (>=1024px): Resizable Left Navigation Sidebar */}
       <aside
         style={{ width: `${sidebarWidth}px` }}
-        className="hidden lg:block shrink-0 bg-[var(--i2-silver-1)] dark:bg-[#171614] border-e border-[var(--i2-card-border)] dark:border-[#262420] relative"
+        className="hidden lg:block shrink-0 bg-[var(--i2-silver-1)] dark:bg-[var(--i2-surface-elevated)] border-e border-[var(--i2-card-border)] dark:border-[var(--i2-border)] relative"
       >
         {renderSidebarContent()}
         <div
@@ -951,7 +954,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           onMouseDown={() => {
             resizingRef.current = true;
           }}
-          className={`absolute inset-y-0 ${uiRtl ? 'left-0' : 'right-0'} w-1.5 cursor-col-resize hover:bg-[#9B5B2E]/25 transition-colors`}
+          className={`absolute inset-y-0 ${uiRtl ? 'left-0' : 'right-0'} w-1.5 cursor-col-resize hover:bg-[var(--i2-seal)]/25 transition-colors`}
         />
       </aside>
 
@@ -963,7 +966,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="w-64 h-full bg-[var(--i2-silver-1)] dark:bg-[#171614] border-e border-[var(--i2-card-border)] dark:border-[#262420] shadow-2xl"
+            className="w-64 h-full bg-[var(--i2-silver-1)] dark:bg-[var(--i2-surface-elevated)] border-e border-[var(--i2-card-border)] dark:border-[var(--i2-border)] shadow-2xl"
           >
             {renderSidebarContent()}
           </aside>
@@ -973,14 +976,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* CENTER WORKSPACE (Shared fluid canvas tailored per breakpoint) */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
         {/* Quiet Top Header */}
-        <header className="h-14 px-4 sm:px-6 border-b border-[var(--i2-card-border)] dark:border-[#25231F] bg-[#FAF8F4]/90 dark:bg-[#151412]/90 backdrop-blur-md flex items-center justify-between gap-3 shrink-0">
+        <header className="one-lib-topbar eo-original-vars i2-vars-original h-14 px-4 sm:px-6 border-b flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {/* Tablet sidebar trigger */}
             <button
               type="button"
               onClick={() => setTabletSidebarOpen(true)}
               aria-label="Menu"
-              className="hidden md:flex lg:hidden w-9 h-9 rounded-lg items-center justify-center text-[var(--i2-text-secondary)] dark:text-[#A49E95] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[#24221E]"
+              className="hidden md:flex lg:hidden w-9 h-9 rounded-lg items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]"
             >
               <Menu className="w-4 h-4" />
             </button>
@@ -991,7 +994,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   type="button"
                   onClick={onBackToApp}
                   aria-label={t.backToApp}
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] dark:text-[#A49E95]"
+                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)]"
                 >
                   <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
                 </button>
@@ -1001,21 +1004,21 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
             {/* Desktop global search */}
             <div className="hidden md:flex items-center relative w-72 xl:w-80">
-              <Search className={`w-4 h-4 absolute ${uiRtl ? 'right-3' : 'left-3'} text-[#8B857C] pointer-events-none`} />
+              <Search className={`w-4 h-4 absolute ${uiRtl ? 'right-3' : 'left-3'} text-[var(--i2-text-tertiary)] pointer-events-none`} />
               <input
                 ref={searchInputRef}
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.searchPlaceholder}
-                className={`w-full ${uiRtl ? 'pr-9 pl-8' : 'pl-9 pr-8'} py-1.5 rounded-lg text-[13.5px] bg-[#EFECE4]/80 dark:bg-[#201E1B] border border-transparent focus:border-[#D3C8B8] dark:focus:border-[#3A3731] outline-none transition-colors`}
+                className={`w-full ${uiRtl ? 'pr-9 pl-8' : 'pl-9 pr-8'} py-1.5 rounded-lg text-[13.5px] bg-[var(--i2-fill-secondary)]/80 dark:bg-[var(--i2-fill-secondary)] border border-transparent focus:border-[var(--i2-card-border)] dark:focus:border-[var(--i2-border-strong)] outline-none transition-colors`}
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
                   aria-label={t.clearSearch}
-                  className={`absolute ${uiRtl ? 'left-2.5' : 'right-2.5'} text-[#8B857C] hover:text-[var(--i2-text)]`}
+                  className={`absolute ${uiRtl ? 'left-2.5' : 'right-2.5'} text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]`}
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1029,7 +1032,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               type="button"
               onClick={() => setMobileSearchOpen((v) => !v)}
               aria-label={t.searchPlaceholder}
-              className="md:hidden w-10 h-10 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] dark:text-[#A49E95]"
+              className="md:hidden w-10 h-10 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)]"
             >
               <Search className="w-4 h-4" />
             </button>
@@ -1039,7 +1042,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               type="button"
               onClick={() => setImportModalOpen(true)}
               aria-label={t.importBooks}
-              className="lg:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-medium bg-[var(--i2-brand)] text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715] min-h-[38px]"
+              className="lg:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)] min-h-[38px]"
             >
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">{t.importBooks}</span>
@@ -1051,34 +1054,37 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 type="button"
                 onClick={onToggleTheme}
                 aria-label={t.appearance}
-                className="lg:hidden w-10 h-10 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] dark:text-[#A49E95]"
+                className="lg:hidden w-10 h-10 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)]"
               >
                 {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
               </button>
             )}
 
             {headerCommSlot}
+
+            {/* 个人中心入口（与庭院/通讯中心顶栏右上角头像一致） */}
+            <ProfileAvatarButton currentUser={currentUser} onOpenProfile={onOpenProfile} size={36} />
           </div>
         </header>
 
         {/* Mobile search bar: always visible so the search box is easy to find on phones */}
         {(
-          <div className="md:hidden px-4 py-2.5 border-b border-[var(--i2-card-border)] dark:border-[#25231F] bg-[#FAF8F4] dark:bg-[#151412]">
+          <div className="md:hidden px-4 py-2.5 border-b border-[var(--i2-card-border)]">
             <div className="relative flex items-center">
-              <Search className={`w-[18px] h-[18px] absolute ${uiRtl ? 'right-3.5' : 'left-3.5'} text-[#B8381F] pointer-events-none`} />
+              <Search className={`w-[18px] h-[18px] absolute ${uiRtl ? 'right-3.5' : 'left-3.5'} text-[var(--i2-seal)] pointer-events-none`} />
               <input
                 type="search"
                 autoFocus={mobileSearchOpen}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.searchPlaceholder}
-                className={`w-full min-h-[48px] ${uiRtl ? 'pr-11 pl-9' : 'pl-11 pr-9'} py-2.5 rounded-2xl text-[16px] text-[#26292E] dark:text-[#F0ECE5] placeholder:text-[#6B7280] dark:placeholder:text-[#8A8578] bg-white dark:bg-[#22201D] border-2 border-[rgba(70,76,84,.35)] dark:border-[#3A382F] outline-none shadow-[0_1px_2px_rgba(38,41,46,.06)] focus:border-[#B8381F]`}
+                className={`w-full min-h-[48px] ${uiRtl ? 'pr-11 pl-9' : 'pl-11 pr-9'} py-2.5 rounded-2xl text-[16px] text-[var(--i2-text)] dark:text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] dark:placeholder:text-[var(--i2-text-tertiary)] bg-white dark:bg-[var(--i2-fill-secondary)] border-2 border-[rgba(70,76,84,.35)] dark:border-[var(--i2-border)] outline-none shadow-[0_1px_2px_rgba(38,41,46,.06)] focus:border-[var(--i2-seal)]`}
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className={`absolute ${uiRtl ? 'left-3' : 'right-3'} text-[#8B857C]`}
+                  className={`absolute ${uiRtl ? 'left-3' : 'right-3'} text-[var(--i2-text-tertiary)]`}
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1096,7 +1102,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 {/* Continue Reading: ONLY ONE Active Book Spotlight (hidden when searching or on sub-collections) */}
                 {!searchQuery.trim() && shelfFilter === 'all' && continueReadingBook && (
                   <section aria-label={t.continueReading}>
-                    <h2 className="text-[12px] font-medium uppercase tracking-[0.08em] text-[#8B857C] mb-3.5">
+                    <h2 className="text-[12px] font-medium uppercase tracking-[0.08em] text-[var(--i2-text-tertiary)] mb-3.5">
                       {t.continueReading}
                     </h2>
                     <div
@@ -1109,7 +1115,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           openReader(continueReadingBook.book);
                         }
                       }}
-                      className="group cursor-pointer rounded-2xl bg-[#FAF8F4] dark:bg-[#1A1916] border border-[var(--i2-card-border)] dark:border-[#282621] p-5 sm:p-6 flex flex-col sm:flex-row items-center sm:items-stretch gap-5 sm:gap-7 transition-colors hover:border-[#D7CEBF] dark:hover:border-[#37342E]"
+                      className="group cursor-pointer rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] p-5 sm:p-6 flex flex-col sm:flex-row items-center sm:items-stretch gap-5 sm:gap-7 transition-colors hover:border-[var(--i2-border-strong)]"
                     >
                       <BookCover
                         src={continueReadingBook.book.coverImage}
@@ -1124,12 +1130,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         className="flex-1 min-w-0 flex flex-col justify-between text-center sm:text-start py-1"
                       >
                         <div>
-                          <div className="text-[11.5px] text-[#8B857C]">
+                          <div className="text-[11.5px] text-[var(--i2-text-tertiary)]">
                             {formatLanguageLabel(continueReadingBook.book.language, locale)} ·{' '}
                             {formatBookFormat(continueReadingBook.book)}
                           </div>
                           <h3
-                            className="mt-1.5 text-[22px] sm:text-[25px] font-semibold leading-snug tracking-tight text-[var(--i2-text)] dark:text-[#F2EFE8]"
+                            className="mt-1.5 text-[22px] sm:text-[25px] font-semibold leading-snug tracking-tight text-[var(--i2-text)]"
                             style={{
                               fontFamily: isBookRtl(continueReadingBook.book)
                                 ? '"Amiri", "Noto Naskh Arabic", serif'
@@ -1138,11 +1144,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           >
                             {continueReadingBook.book.title}
                           </h3>
-                          <p className="mt-1 text-[14px] text-[var(--i2-text-secondary)] dark:text-[#9A958C]">
+                          <p className="mt-1 text-[14px] text-[var(--i2-text-secondary)]">
                             {continueReadingBook.book.author}
                           </p>
                           {continueReadingBook.book.description && (
-                            <p className="mt-3 text-[13px] leading-relaxed text-[#6A655D] dark:text-[#9C968D] line-clamp-2 max-w-xl">
+                            <p className="mt-3 text-[13px] leading-relaxed text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] line-clamp-2 max-w-xl">
                               {continueReadingBook.book.description}
                             </p>
                           )}
@@ -1150,15 +1156,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
                         <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-4">
                           <div className="flex-1 max-w-xs mx-auto sm:mx-0 w-full">
-                            <div className="flex items-center justify-between text-[12px] text-[#7A746C] mb-1.5">
+                            <div className="flex items-center justify-between text-[12px] text-[var(--i2-text-secondary)] mb-1.5">
                               <span>{t.progressLabel(continueReadingBook.progress)}</span>
                               {continueReadingBook.ts > 0 && (
                                 <span>{formatRelativeDate(new Date(continueReadingBook.ts).toISOString(), locale)}</span>
                               )}
                             </div>
-                            <div className="h-[3px] rounded-full bg-[#E8E2D7] dark:bg-[#2E2C27] overflow-hidden">
+                            <div className="h-[3px] rounded-full bg-[var(--i2-separator-opaque)] overflow-hidden">
                               <div
-                                className="h-full bg-[#9B5B2E] dark:bg-[#C99B6D]"
+                                className="h-full bg-[var(--i2-seal)]"
                                 style={{ width: `${continueReadingBook.progress}%` }}
                               />
                             </div>
@@ -1170,7 +1176,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                               e.stopPropagation();
                               openReader(continueReadingBook.book);
                             }}
-                            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-[13.5px] font-medium bg-[var(--i2-brand)] text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715] hover:opacity-90 transition-opacity min-h-[44px] shrink-0"
+                            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-[13.5px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)] hover:opacity-90 transition-opacity min-h-[44px] shrink-0"
                           >
                             <BookOpen className="w-4 h-4" />
                             {continueReadingBook.progress > 0 ? t.continueBtn : t.startReading}
@@ -1203,7 +1209,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         value={sortBy}
                         onChange={(e) => setSortBy(e.target.value as LibrarySortKey)}
                         aria-label="Sort books"
-                        className="rounded-lg border border-[#E2DCD1] dark:border-[#2E2C27] bg-[#FAF8F4] dark:bg-[#1B1A17] px-2.5 py-1.5 text-[12.5px] text-[#524E48] dark:text-[#C5BFB6] outline-none"
+                        className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-2.5 py-1.5 text-[12.5px] text-[var(--i2-text-secondary)] outline-none"
                       >
                         <option value="recent">{t.sortRecent}</option>
                         <option value="added">{t.sortAdded}</option>
@@ -1212,13 +1218,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         <option value="progress">{t.sortProgress}</option>
                       </select>
 
-                      <div className="flex rounded-lg border border-[#E2DCD1] dark:border-[#2E2C27] overflow-hidden bg-[#FAF8F4] dark:bg-[#1B1A17]">
+                      <div className="flex rounded-lg border border-[var(--i2-border)] overflow-hidden bg-[var(--i2-surface-elevated)]">
                         <button
                           type="button"
                           onClick={() => setViewMode('grid')}
                           aria-label={t.gridView}
                           className={`w-8 h-8 flex items-center justify-center ${
-                            viewMode === 'grid' ? 'bg-[var(--i2-silver-3)] dark:bg-[#2B2924]' : 'opacity-55 hover:opacity-100'
+                            viewMode === 'grid' ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)]' : 'opacity-55 hover:opacity-100'
                           }`}
                         >
                           <LayoutGrid className="w-3.5 h-3.5" />
@@ -1228,7 +1234,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           onClick={() => setViewMode('list')}
                           aria-label={t.listView}
                           className={`w-8 h-8 flex items-center justify-center ${
-                            viewMode === 'list' ? 'bg-[var(--i2-silver-3)] dark:bg-[#2B2924]' : 'opacity-55 hover:opacity-100'
+                            viewMode === 'list' ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)]' : 'opacity-55 hover:opacity-100'
                           }`}
                         >
                           <List className="w-3.5 h-3.5" />
@@ -1254,8 +1260,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         onClick={() => setShelfFilter(f.id)}
                         className={`px-3 py-1.5 rounded-lg text-[12.5px] whitespace-nowrap transition-colors min-h-[36px] ${
                           shelfFilter === f.id
-                            ? 'bg-[var(--i2-brand)] text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715] font-medium'
-                            : 'text-[var(--i2-text-secondary)] dark:text-[#A49E95] bg-[#EFECE4]/70 dark:bg-[#201E1B]'
+                            ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)] font-medium'
+                            : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] bg-[var(--i2-fill-secondary)]/70 dark:bg-[var(--i2-fill-secondary)]'
                         }`}
                       >
                         {f.label}
@@ -1271,7 +1277,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <section className="space-y-4">
                 <div>
                   <h2 className="text-[22px] font-semibold tracking-tight">{t.explore}</h2>
-                  <p className="mt-1 text-[13.5px] text-[var(--i2-text-secondary)] dark:text-[#9A958C]">{t.exploreSubtitle}</p>
+                  <p className="mt-1 text-[13.5px] text-[var(--i2-text-secondary)]">{t.exploreSubtitle}</p>
                 </div>
 
                 {/* Quiet filter row */}
@@ -1279,7 +1285,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   <select
                     value={exploreCategory}
                     onChange={(e) => setExploreCategory(e.target.value)}
-                    className="rounded-lg border border-[#E2DCD1] dark:border-[#2E2C27] bg-[#FAF8F4] dark:bg-[#1B1A17] px-3 py-1.5 text-[12.5px] outline-none"
+                    className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-1.5 text-[12.5px] outline-none"
                   >
                     <option value="all">{t.allCategories}</option>
                     {CATEGORIES.filter((c) => c !== 'all').map((c) => (
@@ -1291,7 +1297,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   <select
                     value={exploreLanguage}
                     onChange={(e) => setExploreLanguage(e.target.value)}
-                    className="rounded-lg border border-[#E2DCD1] dark:border-[#2E2C27] bg-[#FAF8F4] dark:bg-[#1B1A17] px-3 py-1.5 text-[12.5px] outline-none"
+                    className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-1.5 text-[12.5px] outline-none"
                   >
                     <option value="all">{t.allLanguages}</option>
                     <option value="zh">{formatLanguageLabel('zh', locale)}</option>
@@ -1301,7 +1307,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   <select
                     value={exploreFormat}
                     onChange={(e) => setExploreFormat(e.target.value)}
-                    className="rounded-lg border border-[#E2DCD1] dark:border-[#2E2C27] bg-[#FAF8F4] dark:bg-[#1B1A17] px-3 py-1.5 text-[12.5px] outline-none"
+                    className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-1.5 text-[12.5px] outline-none"
                   >
                     <option value="all">{t.allFormats}</option>
                     <option value="epub">EPUB</option>
@@ -1311,15 +1317,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 </div>
 
                 {/* Legal public-catalog external search links (preserves exact external-link accessibility contract) */}
-                <div className="rounded-xl border border-[var(--i2-card-border)] dark:border-[#282621] bg-[#FAF8F4] dark:bg-[#1A1916] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-[12.5px] text-[var(--i2-text-secondary)] dark:text-[#9A958C]">{t.externalSearchTitle}</span>
+                <div className="rounded-xl border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-[12.5px] text-[var(--i2-text-secondary)]">{t.externalSearchTitle}</span>
                   <div className="flex items-center gap-3 text-[12.5px]">
                     <a
                       href={`https://openlibrary.org/search?q=${encodeURIComponent(searchQuery.trim())}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label="在 Open Library 官方网站搜索当前关键词（新标签页）"
-                      className="inline-flex items-center gap-1 text-[#8B5324] dark:text-[#D5A776] hover:underline"
+                      className="inline-flex items-center gap-1 text-[var(--i2-seal)] hover:underline"
                     >
                       Open Library
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -1329,7 +1335,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label="在 Europeana 官方网站搜索当前关键词（新标签页）"
-                      className="inline-flex items-center gap-1 text-[#8B5324] dark:text-[#D5A776] hover:underline"
+                      className="inline-flex items-center gap-1 text-[var(--i2-seal)] hover:underline"
                     >
                       Europeana
                       <ExternalLink className="w-3.5 h-3.5" />
@@ -1361,15 +1367,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2.5 animate-pulse">
-                    <div className="w-full aspect-[2/3] rounded-lg bg-[var(--i2-silver-3)] dark:bg-[#23211E]" />
-                    <div className="h-3.5 w-3/4 rounded bg-[var(--i2-silver-3)] dark:bg-[#23211E]" />
-                    <div className="h-3 w-1/2 rounded bg-[var(--i2-fill-secondary)] dark:bg-[#1E1C19]" />
+                    <div className="w-full aspect-[2/3] rounded-lg bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)]" />
+                    <div className="h-3.5 w-3/4 rounded bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)]" />
+                    <div className="h-3 w-1/2 rounded bg-[var(--i2-fill-secondary)] dark:bg-[var(--i2-surface-elevated)]" />
                   </div>
                 ))}
               </div>
             ) : filteredBooks.length === 0 ? (
               <div className="py-16 text-center max-w-sm mx-auto space-y-3">
-                <BookOpen className="w-8 h-8 mx-auto text-[#B5AEA2] dark:text-[#5B564E]" />
+                <BookOpen className="w-8 h-8 mx-auto text-[var(--i2-text-quaternary)] dark:text-[var(--i2-text-secondary)]" />
                 <h3 className="text-[16px] font-medium">
                   {navSection === 'history'
                     ? t.emptyHistoryTitle
@@ -1377,7 +1383,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       ? t.emptySearchTitle
                       : t.emptyShelfTitle}
                 </h3>
-                <p className="text-[13px] text-[#7A746C] dark:text-[#969087] leading-relaxed">
+                <p className="text-[13px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] leading-relaxed">
                   {navSection === 'history'
                     ? t.emptyHistoryDesc
                     : searchQuery.trim()
@@ -1388,7 +1394,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   <button
                     type="button"
                     onClick={() => setImportModalOpen(true)}
-                    className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-medium bg-[var(--i2-brand)] text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715]"
+                    className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)]"
                   >
                     <Upload className="w-4 h-4" />
                     {t.importBooks}
@@ -1396,7 +1402,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 )}
               </div>
             ) : navSection === 'history' || viewMode === 'list' ? (
-              <div className="divide-y divide-[#EAE4D9] dark:divide-[#262420] border-t border-b border-[var(--i2-card-border)] dark:border-[#262420]">
+              <div className="divide-y divide-[var(--i2-border)] border-t border-b border-[var(--i2-card-border)] dark:border-[var(--i2-border)]">
                 {filteredBooks.map((book) => {
                   const pct = getProgress(book);
                   const ts = getLastUpdatedTs(book);
@@ -1412,8 +1418,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       onDoubleClick={() => openReader(book)}
                       className={`py-3.5 px-2 flex items-center gap-4 cursor-pointer transition-colors ${
                         selected
-                          ? 'bg-[var(--i2-fill-secondary)] dark:bg-[#22201C]'
-                          : 'hover:bg-[var(--i2-silver-1)]/60 dark:hover:bg-[#1B1A17]'
+                          ? 'bg-[var(--i2-fill-secondary)] dark:bg-[var(--i2-fill-secondary)]'
+                          : 'hover:bg-[var(--i2-silver-1)]/60 dark:hover:bg-[var(--i2-surface-elevated)]'
                       }`}
                     >
                       <BookCover
@@ -1426,16 +1432,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       />
                       <div dir={rtl ? 'rtl' : 'ltr'} className="flex-1 min-w-0">
                         <h3 className="text-[14.5px] font-medium truncate">{book.title}</h3>
-                        <p className="text-[12.5px] text-[var(--i2-text-secondary)] dark:text-[#9A958C] truncate mt-0.5">
+                        <p className="text-[12.5px] text-[var(--i2-text-secondary)] truncate mt-0.5">
                           {book.author} · {formatLanguageLabel(book.language, locale)} · {formatBookFormat(book)}
                         </p>
                         <div className="mt-2 flex items-center gap-3 max-w-xs">
-                          <div className="flex-1 h-[3px] rounded-full bg-[#E8E2D7] dark:bg-[#2E2C27] overflow-hidden">
-                            <div className="h-full bg-[#9B5B2E]" style={{ width: `${pct}%` }} />
+                          <div className="flex-1 h-[3px] rounded-full bg-[var(--i2-separator-opaque)] overflow-hidden">
+                            <div className="h-full bg-[var(--i2-seal)]" style={{ width: `${pct}%` }} />
                           </div>
-                          <span className="text-[11.5px] text-[#8B857C] tabular-nums">{pct}%</span>
+                          <span className="text-[11.5px] text-[var(--i2-text-tertiary)] tabular-nums">{pct}%</span>
                           {ts > 0 && (
-                            <span className="text-[11px] text-[#8B857C]">
+                            <span className="text-[11px] text-[var(--i2-text-tertiary)]">
                               {formatRelativeDate(new Date(ts).toISOString(), locale)}
                             </span>
                           )}
@@ -1447,7 +1453,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           e.stopPropagation();
                           openReader(book);
                         }}
-                        className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium border border-[#DCD6CB] dark:border-[#34312C] hover:bg-[var(--i2-brand)] hover:text-white dark:hover:bg-[#EAE6DF] dark:hover:text-[#181715] transition-colors shrink-0"
+                        className="px-3.5 py-2 rounded-lg text-[12.5px] font-medium border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] hover:bg-[var(--i2-brand)] hover:text-white dark:hover:text-[var(--i2-on-brand)] transition-colors shrink-0"
                       >
                         {pct >= 99 ? t.readAgain : t.openBook}
                       </button>
@@ -1495,7 +1501,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         {/* MOBILE (<768px): Safe-Area Bottom Navigation (Bookshelf / Explore / History) */}
         <nav
           aria-label="Library navigation"
-          className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[var(--i2-card-border)] dark:border-[#262420] bg-[#FAF8F4]/95 dark:bg-[#161513]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+          className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
         >
           <div className="grid grid-cols-4 h-14">
             {(
@@ -1514,7 +1520,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   type="button"
                   onClick={() => setNavSection(item.id)}
                   className={`flex flex-col items-center justify-center gap-0.5 text-[11px] min-h-[44px] ${
-                    active ? 'text-[#9B5B2E] dark:text-[#D8A878] font-medium' : 'text-[#7A746C] dark:text-[#948E85]'
+                    active ? 'text-[var(--i2-seal)] dark:text-[var(--i2-seal)] font-medium' : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)]'
                   }`}
                 >
                   <Icon className="w-5 h-5" />
@@ -1527,7 +1533,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       </div>
 
       {/* DESKTOP (>=1280px): Dedicated Right Book Inspector Pane */}
-      <aside className="hidden xl:block w-[320px] shrink-0 border-s border-[var(--i2-card-border)] dark:border-[#262420]">
+      <aside className="hidden xl:block w-[320px] shrink-0 border-s border-[var(--i2-card-border)] dark:border-[var(--i2-border)]">
         <BookInspector
           book={selectedBook}
           shelfItem={selectedBook ? shelfByBookId.get(selectedBook.id) : undefined}
