@@ -1414,8 +1414,8 @@ export default function App() {
       {currentUser && onboardingModalMounted && <Suspense fallback={null}><OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} /></Suspense>}
 
       {/* 夫妻语音通话全局弹框：任何页面原地接听/挂断，不跳 AI 中心（仅 00001/00002 显示）。
-          在 AI 中心时改由 CoupleChatPanel 渲染通话界面，这里不再同时渲染，避免两个窗口/两套按钮。 */}
-      {currentTab !== 'aihub' && <CoupleCallOverlay memberNumber={currentUser.memberNumber || currentUser.earthId} lang={lang} />}
+          AI 中心内的夫妻聊天卡已于 2026-12-01 下线，通话界面统一由本弹框渲染（含 AI 中心）。 */}
+      <CoupleCallOverlay memberNumber={currentUser.memberNumber || currentUser.earthId} lang={lang} />
 
 
       {!isSpaceExperience && (
