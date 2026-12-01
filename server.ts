@@ -11995,6 +11995,11 @@ async function startServer() {
     // SPA fallback for client routes (do not intercept API, websocket, or pdfjs asset paths)
     app.get(/^(?!\/api|\/ws|\/pdfjs-assets).*/, (req, res, next) => {
       if (req.method !== 'GET') return next();
+      // 静态资源缺失必须 404，绝不能回首页 HTML：部署换哈希后旧客户端请求旧分块，
+      // 回 HTML(200) 会被 SW 当 JS 缓存、分块永久加载失败（2026-12-01 AI 中心打不开根因）
+      if (req.path.startsWith('/assets/') || /\.(?:js|css|woff2?|png|jpe?g|svg|ico|webp|wasm|map)$/i.test(req.path)) {
+        return res.status(404).type('text/plain').send('Not Found');
+      }
       const indexPath = path.join(distDir, 'index.html');
       if (fs.existsSync(indexPath)) {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
