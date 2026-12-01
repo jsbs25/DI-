@@ -1413,6 +1413,80 @@ STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, tex
   };
 }
 
+/**
+ * 口语急救兜底卡（2026-12-01 持续优化）：免费额度耗尽/模型链全失败时，
+ * 不让学员等十几秒后只拿到报错——立即返回内置通用接话句（阿/英全标符号），
+ * 其余语言保持原报错行为。内容为日常万能句：请对方重复/慢一点/问候回应。
+ */
+function buildInstantRescueFallback(targetLang: SupportedStudyLang): SpokenRescueResponse | null {
+  const coachReplyZh = '别紧张，先用下面任意一句接上，点小喇叭可以先听示范：';
+  if (targetLang === 'ar') {
+    return {
+      targetLang,
+      coachReplyZh,
+      expressions: [
+        {
+          level: 'simple',
+          labelZh: '新手最稳',
+          targetText: 'عَفْوًا، هَلْ يُمْكِنُكَ أَنْ تُعِيدَ مَا قُلْتَهُ؟',
+          translationZh: '不好意思，你能再说一遍吗？',
+          phonetic: 'ʿafwan, hal yumkinuka an tuʿīda mā qultahu?',
+          chunkGuide: 'عَفْوًا | هَلْ يُمْكِنُكَ | أَنْ تُعِيدَ مَا قُلْتَهُ؟',
+        },
+        {
+          level: 'natural',
+          labelZh: '日常自然',
+          targetText: 'أَنَا أَتَعَلَّمُ الْعَرَبِيَّةَ، هَلْ يُمْكِنُكَ أَنْ تَتَحَدَّثَ بِبُطْءٍ؟',
+          translationZh: '我在学阿拉伯语，你能说慢一点吗？',
+          phonetic: 'anā ataʿallamu al-ʿarabiyyata, hal yumkinuka an tataḥaddatha bi-buṭʾin?',
+          chunkGuide: 'أَنَا أَتَعَلَّمُ الْعَرَبِيَّةَ | هَلْ يُمْكِنُكَ | أَنْ تَتَحَدَّثَ بِبُطْءٍ؟',
+        },
+        {
+          level: 'native',
+          labelZh: '母语地道',
+          targetText: 'شُكْرًا لَكَ، أَنَا بِخَيْرٍ وَالْحَمْدُ لِلَّهِ، وَأَنْتَ؟',
+          translationZh: '谢谢你，我很好，感谢真主，你呢？',
+          phonetic: 'shukran laka, anā bi-khayrin wa-l-ḥamdu lillāhi, wa-anta?',
+          chunkGuide: 'شُكْرًا لَكَ | أَنَا بِخَيْرٍ | وَالْحَمْدُ لِلَّهِ | وَأَنْتَ؟',
+        },
+      ],
+    };
+  }
+  if (targetLang === 'en') {
+    return {
+      targetLang,
+      coachReplyZh,
+      expressions: [
+        {
+          level: 'simple',
+          labelZh: '新手最稳',
+          targetText: 'Sorry, could you say that again?',
+          translationZh: '不好意思，你能再说一遍吗？',
+          phonetic: '/ˈsɒri, kʊd juː seɪ ðæt əˈɡen/',
+          chunkGuide: 'Sorry | could you say that again?',
+        },
+        {
+          level: 'natural',
+          labelZh: '日常自然',
+          targetText: "I'm still learning English. Could you speak a little slower?",
+          translationZh: '我还在学英语，你能说慢一点吗？',
+          phonetic: '/aɪm stɪl ˈlɜːnɪŋ ˈɪŋɡlɪʃ. kʊd juː spiːk ə ˈlɪtl ˈsləʊə/',
+          chunkGuide: "I'm still learning English | Could you speak a little slower?",
+        },
+        {
+          level: 'native',
+          labelZh: '母语地道',
+          targetText: "Thanks, I'm doing well! How about you?",
+          translationZh: '谢谢，我很好！你呢？',
+          phonetic: '/θæŋks, aɪm ˈduːɪŋ wel! haʊ əˈbaʊt juː/',
+          chunkGuide: "Thanks | I'm doing well! | How about you?",
+        },
+      ],
+    };
+  }
+  return null;
+}
+
 export async function generateSpokenRescue(params: {
   targetLang: SupportedStudyLang;
   situation?: string;
@@ -1438,16 +1512,30 @@ The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natur
     required: ['coachReplyZh', 'expressions'],
   };
 
-  const out = await generateStructuredJson<any>({
-    systemInstruction,
-    prompt,
-    responseSchema: schema,
-  });
+  let out: any;
+  try {
+    out = await generateStructuredJson<any>({
+      systemInstruction,
+      prompt,
+      responseSchema: schema,
+    });
+  } catch (err) {
+    // 额度耗尽/模型链全失败：阿/英立即给内置兜底卡，其余语言保持原报错
+    const fallback = buildInstantRescueFallback(params.targetLang);
+    if (fallback) return fallback;
+    throw err;
+  }
+
+  const expressions = normalizeRescueCards(out.expressions);
+  if (expressions.length === 0) {
+    const fallback = buildInstantRescueFallback(params.targetLang);
+    if (fallback) return fallback;
+  }
 
   return {
     targetLang: params.targetLang,
     coachReplyZh: String(out.coachReplyZh || '别紧张，直接选下面任意一句开口说就行，点小喇叭可以先听示范：').trim(),
-    expressions: normalizeRescueCards(out.expressions),
+    expressions,
   };
 }
 
