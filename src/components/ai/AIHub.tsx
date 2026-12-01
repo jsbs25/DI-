@@ -3675,7 +3675,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
           </div>
 
-          {/* ONE 专属输入框：朱砂+玻璃融合，与主界面一体（平板单独放宽，不拉伸） */}
+          {/* ONE 专属输入框 · 方案 C 银环朱砂点（用户选定）：银环+玻璃+环心朱砂点，与主界面一体（平板单独放宽，不拉伸） */}
           <div className="mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 pb-4 sm:px-6 md:max-w-[680px] lg:max-w-[620px]">
             {/* 里程碑③ 确认卡：对外动作等用户确认后才执行（与悬浮伙伴确认卡同款流程） */}
             {pendingTaskConfirm && (
@@ -3720,7 +3720,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </div>
             )}
 
-            <div className="one-composer i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2">
+            {/* 方案 C 银环朱砂点：外层银环（29.5px）+ 内层玻璃（28px，同心） */}
+            <div className="one-composer-ring rounded-[29.5px] p-[1.5px]">
+            <div className="i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2">
+              <span aria-hidden="true" className="flex h-9 w-5 shrink-0 items-center justify-center">
+                <span className="one-composer-dot" />
+              </span>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -3800,12 +3805,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={!promptInput.trim() && attachedImages.length === 0}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-seal,var(--i2-gray-900))] text-white hover:opacity-90 disabled:opacity-25 cursor-pointer transition-[background-color,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+                  className="one-composer-send flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:opacity-90 disabled:opacity-25 cursor-pointer transition-[opacity,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                   title={isZh ? '发送' : 'Send'}
                 >
                   <ArrowUp className="h-4 w-4" strokeWidth={1.75} />
                 </button>
               )}
+            </div>
             </div>
           </div>
           {kbOpen && (
