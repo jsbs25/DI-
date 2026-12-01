@@ -346,7 +346,7 @@
     --i2-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif;
     /* 江湖气三语字体系统（Boss 定版）：英 Playfair / 中书法+衬线 / 阿 Amiri 书法 */
     --i2-font-serif: 'Playfair Display', Georgia, 'Noto Serif SC', 'Songti SC', 'STSong', 'Times New Roman', serif;
-    --qh-font-calli: 'Ma Shan Zheng', 'Long Cang', 'Noto Serif SC', 'Songti SC', serif;
+    --qh-font-calli: 'ONE UI CJK', 'Ma Shan Zheng', 'Long Cang', 'Noto Serif SC', 'Songti SC', serif;
     --i2-font-arabic: 'Amiri', 'Aref Ruqaa', 'Noto Naskh Arabic', 'Scheherazade New', 'Geeza Pro', 'Traditional Arabic', serif;
     --i2-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     /* Typography — type scale (size / leading / weight / tracking) */
@@ -2375,4 +2375,78 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
     backdrop-filter: blur(9px) saturate(170%) brightness(1.04);
     -webkit-backdrop-filter: blur(9px) saturate(170%) brightness(1.04);
   }
+}
+
+/* ===== ONE 专属 UI 字体（第一批，2026-12-01）=====
+   范围：全部 UI 文字（导航/标题/按钮/标签/分区名/提示），书内容、聊天内容、用户输入除外。
+   字形来源：OFL 开源毛笔字体子集（Ma Shan Zheng 按最新 UI 文案重子集：2206 个 UI 汉字
+   覆盖 2201，缺 5 个日式异体字 気話語願駅 源字体本身没有、自动回退现有字体；
+   + Aref Ruqaa 阿语，保留 GSUB/GPOS 连字排版），自托管 WOFF2。
+   原创手绘字形为后续分批工程，未完成前不虚报。缺字自动回退现有字体。 */
+@font-face {
+  font-family: 'ONE UI CJK';
+  src: url('/fonts/one-ui-cjk.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'ONE UI AR';
+  src: url('/fonts/one-ui-ar.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'ONE UI AR';
+  src: url('/fonts/one-ui-ar-bold.woff2') format('woff2');
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+h1, h2, h3, h4, h5, h6,
+button, nav, label, legend, summary, th,
+[role='tab'], [role='button'], [role='menuitem'],
+input::placeholder, textarea::placeholder {
+  font-family: 'ONE UI CJK', 'Ma Shan Zheng', 'Long Cang', 'Noto Serif SC', 'Songti SC', serif;
+}
+[dir='rtl'] h1, [dir='rtl'] h2, [dir='rtl'] h3, [dir='rtl'] h4, [dir='rtl'] h5, [dir='rtl'] h6,
+[dir='rtl'] button, [dir='rtl'] nav, [dir='rtl'] label, [dir='rtl'] legend, [dir='rtl'] summary, [dir='rtl'] th,
+[dir='rtl'] [role='tab'], [dir='rtl'] [role='button'], [dir='rtl'] [role='menuitem'],
+[dir='rtl'] input::placeholder, [dir='rtl'] textarea::placeholder {
+  font-family: 'ONE UI AR', 'Aref Ruqaa', 'Amiri', 'Noto Naskh Arabic', serif;
+}
+/* 内容区排除：阅读器书页等显式用内联 fontFamily 选了自家字体的容器，
+   其内部标题尊重容器字体（书正文/章节标题不换 UI 字体）。 */
+[style*='font-family'] h1, [style*='font-family'] h2, [style*='font-family'] h3,
+[style*='font-family'] h4, [style*='font-family'] h5, [style*='font-family'] h6 {
+  font-family: inherit;
+}
+
+/* ===== 朱砂标志（2026-12-01）：功能名/标题字带朱砂点，全界面统一，与玻璃融合 =====
+   做法：标题字后一颗朱砂圆点（与 logo 环心同源，#B8381F），只点一处不抢主字；
+   导航当前项与选中态的朱砂沿用 F 方案既有规则。阅读器书页区不加（内容不是界面）。 */
+h1::after, h2::after {
+  content: '';
+  display: inline-block;
+  width: 0.32em;
+  height: 0.32em;
+  margin-inline-start: 0.18em;
+  border-radius: 9999px;
+  background: #B8381F;
+  vertical-align: super;
+}
+[style*='font-family'] h1::after, [style*='font-family'] h2::after {
+  content: none;
+}
+.one-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.08em 0.32em;
+  border-radius: 4px;
+  background: #B8381F;
+  color: #fff;
+  font-family: 'ONE UI CJK', 'Ma Shan Zheng', serif;
+  line-height: 1.15;
 }
