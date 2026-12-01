@@ -118,14 +118,18 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // Piper kareem；此前「全站只用谷歌声音」规矩已由 Boss 本人撤掉）：/api/ai/tts
   // 阿/中/英优先走 VPS Piper 小服务，失败/超时自动回落谷歌；语言中心用户显式
   // 选了谷歌声音时不覆盖。env ONE_OPENSOURCE_TTS=0 回滚为纯谷歌（与改动前一致）。
-  ONE_OPENSOURCE_TTS: true,
+  // 2026-12-01 23:59 Boss 决定：声音换回谷歌（全站谷歌低沉男声 Charon 那套），
+  // 默认关；Piper 代码与 VPS 服务保留，env ONE_OPENSOURCE_TTS=1 可再开。
+  ONE_OPENSOURCE_TTS: false,
   // AI 中心实时语音换开源声音（2026-12-01 23:40 Boss 拍板「把实时语音换成我的
   // 开源声音，能打断」）：伙伴模式实时语音不再直转谷歌原生音频，改为模型转写
   // 文字按句送 Piper 流式合成（/synthesize-stream），PCM 走原 audio 消息下发；
   // 工具调用/打断/招呼链路不变；Piper 不可达或单句失败自动回落谷歌原声。
   // 语言中心陪练（tutor 模式）不走此路，保持谷歌原生音频。
   // env ONE_LIVE_PIPER_VOICE=0 回滚为纯谷歌实时语音（与改动前一致）。
-  ONE_LIVE_PIPER_VOICE: true,
+  // 2026-12-01 23:59 Boss 决定：声音换回谷歌，实时语音以谷歌原声为准，默认关；
+  // Piper 流式代码保留，env ONE_LIVE_PIPER_VOICE=1 可再开。
+  ONE_LIVE_PIPER_VOICE: false,
   // 站内工具接入 AI 中心（2026-12-01 Boss 定版「站里所有工具接入 AI 中心」）：
   // 查词/翻译/开放馆藏搜索/导入书架/存生词/搜歌六工具默认开，文字+语音双通道；
   // env ONE_AI_SITE_TOOLS=0 回滚（工具从注册表消失，行为与改动前一致）。
