@@ -574,14 +574,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   // 键盘贴合（2026-12-01 用户截图实证：输入框与键盘间缝隙大、聊天区被占满）：
   // 以 visualViewport 为准判键盘开合；开时去安全区底边占位、收头像区、
   // 聊天区滚到最新消息，输入框贴键盘上方无缝。
-  const [kbOpen, setKbOpen] = useState(false);
+  const [sysKbOpen, setSysKbOpen] = useState(false);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const vv = window.visualViewport;
     if (!vv) return;
     const update = () => {
       const open = window.innerWidth < 1024 && window.innerHeight - vv.height > 140;
-      setKbOpen((prev) => {
+      setSysKbOpen((prev) => {
         if (open && !prev) {
           window.requestAnimationFrame(() => {
             const el = chatScrollRef.current;
@@ -3002,7 +3002,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           window.dispatchEvent(new CustomEvent('eo-audio-unlock'));
         } catch {}
       }}
-      className={`i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars flex h-full min-h-0 flex-col bg-[var(--i2-bg)] pt-[var(--one-safe-top)] text-[var(--i2-text)] ${kbOpen ? 'pb-0' : 'pb-[var(--one-safe-bottom)]'}`}
+      className={`i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars flex h-full min-h-0 flex-col bg-[var(--i2-bg)] pt-[var(--one-safe-top)] text-[var(--i2-text)] ${(kbOpen || sysKbOpen) ? 'pb-0' : 'pb-[var(--one-safe-bottom)]'}`}
     >
       {/* Main Split Container: Pure White Muse Canvas on Left + On-Demand Mini Browser / Mini Computer on Right */}
       <div ref={splitContainerRef} className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -3017,7 +3017,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           }`}
         >
           {/* Serene Top Area: Single Floating Circular '=' Button (Top-Left) + Centered Avatar with Overlapping White Name Pill */}
-          <div className={`relative mx-auto flex w-full max-w-[620px] shrink-0 flex-col items-center px-5 ${kbOpen ? 'pt-3 pb-2' : 'pt-6 pb-3 sm:pt-8'}`}>
+          <div className={`relative mx-auto flex w-full max-w-[620px] shrink-0 flex-col items-center px-5 ${(kbOpen || sysKbOpen) ? 'pt-3 pb-2' : 'pt-6 pb-3 sm:pt-8'}`}>
             {/* Single Floating '=' Menu Button (matching Muse screenshot) */}
             <div ref={hubMenuRef} className="absolute left-5 top-6 z-30 sm:top-8">
               <button
@@ -3215,7 +3215,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 >
                   <CompanionAvatar
                     edition={hubCompanionEdition}
-                    size={kbOpen ? 72 : 152}
+                    size={(kbOpen || sysKbOpen) ? 72 : 152}
                     srcOverride={hubEffectiveAvatarSrc}
                     outfitKey={hubEffectiveOutfitKey}
                     activity={hubEffectiveActivity}
@@ -3704,7 +3704,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           </div>
 
           {/* ONE 专属输入框 · 方案 C 银环朱砂点（用户选定）：银环+玻璃+环心朱砂点，与主界面一体（平板单独放宽，不拉伸） */}
-          <div className={`mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 sm:px-6 md:max-w-[680px] lg:max-w-[620px] ${kbOpen ? 'pb-2' : 'pb-4'}`}>
+          <div className={`mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 sm:px-6 md:max-w-[680px] lg:max-w-[620px] ${(kbOpen || sysKbOpen) ? 'pb-2' : 'pb-4'}`}>
             {/* 里程碑③ 确认卡：对外动作等用户确认后才执行（与悬浮伙伴确认卡同款流程） */}
             {pendingTaskConfirm && (
               <div className="i2-glass-strong mb-2 rounded-2xl p-3 text-xs shadow-[var(--i2-shadow-md)]">
