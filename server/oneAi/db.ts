@@ -360,6 +360,21 @@ export class OneAiDatabase {
 
       CREATE INDEX IF NOT EXISTS idx_knowledge_status_time ON ai_knowledge_entries(status, created_at);
       CREATE INDEX IF NOT EXISTS idx_knowledge_topic ON ai_knowledge_entries(topic);
+
+      -- 伙伴 Agent 后台任务主动汇报（2026-12-01 只加表）：任务在后台跑完后，
+      -- 完成/失败汇报先落盘（重启不丢、按用户隔离），前端打开 AI 中心时拉取
+      -- 未投递消息呈现并 ack 标记 delivered_at；WS 实时推送只是加速通道。
+      CREATE TABLE IF NOT EXISTS ai_proactive_messages (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        task_id TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'completed',
+        text TEXT NOT NULL,
+        delivered_at TEXT,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_proactive_user_undelivered ON ai_proactive_messages(user_id, delivered_at, created_at);
     `);
   }
 
@@ -2635,6 +2650,70 @@ export class OneAiDatabase {
       .prepare('SELECT * FROM agent_task_sessions WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?')
       .all(userId, limit) as any[];
     return rows.map((r) => this.mapAgentSessionRow(r));
+  }
+
+  // ---- 伙伴 Agent 主动汇报消息（ai_proactive_messages）----
+  // 只加方法，不改既有表结构；开关 ONE_AI_PARTNER_BACKGROUND 关时无人写入，残留行无害。
+
+  public insertProactiveMessage(item: {
+    id: string;
+    userId: string;
+    taskId: string;
+    kind: 'completed' | 'failed';
+    text: string;
+  }): boolean {
+    try {
+      const now = new Date().toISOString();
+      this.db
+        .prepare(
+          `INSERT INTO ai_proactive_messages (id, user_id, task_id, kind, text, delivered_at, created_at)
+           VALUES (?, ?, ?, ?, ?, NULL, ?)`
+        )
+        .run(item.id, item.userId, item.taskId || '', item.kind, item.text.slice(0, 4000), now);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public listUndeliveredProactiveMessages(
+    userId: string,
+    limit = 20
+  ): Array<{ id: string; taskId: string; kind: string; text: string; createdAt: string }> {
+    try {
+      const rows = this.db
+        .prepare(
+          `SELECT id, task_id, kind, text, created_at FROM ai_proactive_messages
+           WHERE user_id = ? AND delivered_at IS NULL ORDER BY created_at ASC LIMIT ?`
+        )
+        .all(userId, Math.max(1, Math.min(50, limit))) as any[];
+      return rows.map((r) => ({
+        id: String(r.id),
+        taskId: String(r.task_id || ''),
+        kind: String(r.kind || 'completed'),
+        text: String(r.text || ''),
+        createdAt: String(r.created_at),
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  public markProactiveMessagesDelivered(userId: string, ids: string[]): number {
+    const clean = (Array.isArray(ids) ? ids : []).map((x) => String(x || '').trim()).filter(Boolean).slice(0, 50);
+    if (clean.length === 0) return 0;
+    try {
+      const now = new Date().toISOString();
+      const placeholders = clean.map(() => '?').join(', ');
+      const info = this.db
+        .prepare(
+          `UPDATE ai_proactive_messages SET delivered_at = ? WHERE user_id = ? AND delivered_at IS NULL AND id IN (${placeholders})`
+        )
+        .run(now, userId, ...clean) as any;
+      return Number(info?.changes || 0);
+    } catch {
+      return 0;
+    }
   }
 
   public createPendingConfirmation(item: {
