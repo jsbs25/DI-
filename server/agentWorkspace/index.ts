@@ -78,6 +78,7 @@ export {
   runRemoteContainerCommand,
   setRemoteContainerConfigOverride,
   signVpsRequest,
+  warmRemoteBrowser,
 } from './remoteContainerRunner.ts';
 export type { RemoteBackendStatus, RemoteBrowserActResult, RemoteBrowserAction, RemoteBrowserResult, RemoteContainerConfig, RemoteNetDiagResult } from './remoteContainerRunner.ts';
 

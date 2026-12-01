@@ -84,6 +84,7 @@ import {
   type VerifyConclusion,
 } from './resultVerifier.ts';
 import { filterIdentityLeak } from './identityLock.ts';
+import { warmRemoteBrowser } from '../agentWorkspace/remoteContainerRunner.ts';
 import {
   distillKnowledgeEntry,
   isTeacherDistillEnabled,
@@ -348,6 +349,9 @@ interface PendingToolCall {
  */
 export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult> {
   const startedAt = Date.now();
+  // 真浏览器预热（agent v7.5）：任务一开始就后台拉起 VPS 暖机，冷启动藏进
+  // 模型决策轮次；每用户 60 秒节流，未配置/失败静默，不阻塞主链路。
+  if (input.authUserId) warmRemoteBrowser(String(input.authUserId));
   const maxSteps = Math.max(1, Math.min(8, input.maxSteps ?? getAgentMaxSteps()));
   const deadlineMs = input.deadlineMs ?? getAgentDeadlineMs();
   const emit = (e: AgentStepEvent) => {
