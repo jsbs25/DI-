@@ -571,10 +571,17 @@ export default function App() {
       // 容器高度一律以 visualViewport 可见高为准：旧逻辑非键盘时取
       // max(vv.height, innerHeight)，iOS 键盘升降/页面滚动期间会让容器
       // 比可见区高一截，输入框下方留出空白缝（2026-12-01 截图实证）。
-      const h = vv ? vv.height : window.innerHeight;
+      // 键盘收起后钳制（2026-12-01 16:06 截图实证）：iOS Safari 键盘关闭后
+      // vv.offsetTop 残留大值、vv.height 残留小值，fixed 工作区被顶到下半屏、
+      // 上半屏空白、输入框掉出屏幕。键盘关时顶边强制 0、高度回布局视口高，
+      // 并把文档滚动归零，容器永远钉回屏幕顶部。
+      const h = kbOpen && vv ? vv.height : window.innerHeight;
       document.documentElement.style.setProperty('--one-vvh', `${Math.round(h)}px`);
-      document.documentElement.style.setProperty('--one-vv-top', `${Math.round(vv ? vv.offsetTop : 0)}px`);
-      document.documentElement.style.setProperty('--one-vv-left', `${Math.round(vv ? vv.offsetLeft : 0)}px`);
+      document.documentElement.style.setProperty('--one-vv-top', `${kbOpen && vv ? Math.round(vv.offsetTop) : 0}px`);
+      document.documentElement.style.setProperty('--one-vv-left', `${kbOpen && vv ? Math.round(vv.offsetLeft) : 0}px`);
+      if (!kbOpen && document.documentElement.classList.contains('one-viewport-locked')) {
+        if (window.scrollY > 0 || window.scrollX > 0) window.scrollTo(0, 0);
+      }
       updateSafeAreaFallback();
     };
     updateViewport();
@@ -583,12 +590,23 @@ export default function App() {
     vv?.addEventListener('scroll', updateViewport);
     window.addEventListener('resize', updateViewport);
     window.addEventListener('orientationchange', updateViewport);
+    // iOS Safari 键盘收起有时不及时发 vv resize：失焦后补测两次，把残留的
+    // offsetTop/小高度清掉（2026-12-01 布局下移修复）。
+    let focusOutTimer = 0;
+    const onFocusOut = () => {
+      window.clearTimeout(focusOutTimer);
+      focusOutTimer = window.setTimeout(updateViewport, 60);
+      window.setTimeout(updateViewport, 350);
+    };
+    window.addEventListener('focusout', onFocusOut);
     return () => {
       window.cancelAnimationFrame(rafId);
+      window.clearTimeout(focusOutTimer);
       vv?.removeEventListener('resize', updateViewport);
       vv?.removeEventListener('scroll', updateViewport);
       window.removeEventListener('resize', updateViewport);
       window.removeEventListener('orientationchange', updateViewport);
+      window.removeEventListener('focusout', onFocusOut);
     };
   }, []);
 
