@@ -114,7 +114,7 @@ export const OneHome: React.FC<Props> = ({
     try {
       sessionStorage.setItem('eo-aihub-prefill', text);
     } catch {}
-    window.dispatchEvent(new CustomEvent('one-open-ai-chat'));
+    onSelectTab('aihub');
     if (withVoice) {
       window.setTimeout(() => {
         window.dispatchEvent(new CustomEvent('one-open-live-companion-voice'));
@@ -216,7 +216,7 @@ export const OneHome: React.FC<Props> = ({
       icon: Sparkles,
       title: 'One AI',
       sub: isZh ? '陪你学' : lang === 'ar' ? 'رفيق الدراسة' : 'Your companion',
-      action: () => window.dispatchEvent(new CustomEvent('one-open-ai-chat')),
+      action: () => onSelectTab('aihub'),
     },
   ];
 
