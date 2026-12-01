@@ -45,7 +45,19 @@ import { summarizeArgsShort, summarizeToolResultForModel } from './ai/reasoningE
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
-import { createPredictiveTutorController } from './ai/predictiveVoiceStream.ts';
+import {
+  createPredictiveTutorController,
+  popReadyClauses,
+  sanitizeSpokenClause,
+  streamTtsPcmChunks,
+} from './ai/predictiveVoiceStream.ts';
+import {
+  checkOpensourceTtsHealth,
+  detectOpensourceTtsLang,
+  streamOpensourceTtsPcm,
+} from './ai/opensourceTts.ts';
+import { isOneAiSwitchOn } from './ai/oneAiSwitches.ts';
+import { store } from './store.ts';
 import { resolveCompanionPersona, resolveCompanionPersonaId } from './ai/companionPersona.ts';
 import { isSelfEcho } from './ai/selfEchoFilter.ts';
 import { voiceClientToolTimeoutMs, voiceClientToolTimeoutResponse } from './ai/voiceAckPolicy.ts';
@@ -487,6 +499,91 @@ export function attachAiLiveWs(
       if (!isClosing) safeSend(clientWs, payload);
     });
 
+    // 实时语音换开源声音（2026-12-01 23:40 Boss 拍板「把实时语音换成我的开源声音，
+    // 能打断」）：伙伴模式下 Gemini Live 照常全双工出转写文字+工具调用，但原生音频
+    // 不再下发，改为转写文字按句送 Piper 流式合成，PCM24k 走原 audio 消息下发。
+    // 打断链路不变（客户端本地 VAD 立即停播+interrupt、服务端 interrupted 取消合成）；
+    // 单句 Piper 失败回落谷歌流式 TTS（streamTtsPcmChunks），会话建立时 Piper 不可达
+    // 则整会话走原谷歌原生音频。语言中心陪练（tutor 模式）不走此路。
+    let piperLiveActive = false;
+    let piperClauseBuffer = '';
+    let piperFirstClause = true;
+    let piperGen = 0;
+    let piperQueue: Promise<void> = Promise.resolve();
+    let piperAbort: AbortController | null = null;
+
+    const cancelPiperPipeline = () => {
+      piperGen += 1;
+      piperClauseBuffer = '';
+      piperFirstClause = true;
+      if (piperAbort) {
+        try { piperAbort.abort(); } catch {}
+        piperAbort = null;
+      }
+    };
+
+    const enqueuePiperClause = (clause: string) => {
+      const gen = piperGen;
+      piperQueue = piperQueue.then(async () => {
+        if (isClosing || gen !== piperGen || !piperLiveActive) return;
+        const ac = new AbortController();
+        piperAbort = ac;
+        const sendPcm = (b64: string) => {
+          if (isClosing || gen !== piperGen || ac.signal.aborted) return;
+          safeSend(clientWs, { type: 'audio', data: b64 });
+        };
+        try {
+          const vpsCfg = store.vpsAgentConfig();
+          const osLang = detectOpensourceTtsLang(clause, latestLang);
+          let sent = 0;
+          if (osLang) {
+            const res = await streamOpensourceTtsPcm({
+              text: clause,
+              lang: osLang,
+              vpsAgentUrl: vpsCfg.url,
+              secret: vpsCfg.secret,
+              signal: ac.signal,
+              onChunk: sendPcm,
+            });
+            sent = res.chunksSent;
+          }
+          // 单句 Piper 失败/不支持 → 谷歌流式 TTS 兜底，用户不能听见没声
+          if (sent === 0 && !ac.signal.aborted && gen === piperGen && !isClosing) {
+            await streamTtsPcmChunks({
+              text: clause,
+              lang: latestLang,
+              voiceName: latestVoice,
+              signal: ac.signal,
+              onChunk: sendPcm,
+            });
+          }
+        } catch {
+          // 单句合成异常静默跳过该句，不让 rejection 冒泡
+        } finally {
+          if (piperAbort === ac) piperAbort = null;
+        }
+      });
+    };
+
+    const feedPiperText = (text: string) => {
+      if (!piperLiveActive || !text) return;
+      piperClauseBuffer += text;
+      const { clauses, remainder } = popReadyClauses(piperClauseBuffer, piperFirstClause);
+      piperClauseBuffer = remainder;
+      if (clauses.length > 0) piperFirstClause = false;
+      for (const c of clauses) enqueuePiperClause(c);
+    };
+
+    const flushPiperRemainder = () => {
+      if (!piperLiveActive) return;
+      const rest = sanitizeSpokenClause(piperClauseBuffer);
+      piperClauseBuffer = '';
+      if (rest) {
+        piperFirstClause = false;
+        enqueuePiperClause(rest);
+      }
+    };
+
     safeSend(clientWs, {
       type: 'ready',
       engine: getGeminiLiveClient() ? 'hybrid-live' : 'deepseek',
@@ -513,6 +610,7 @@ export function attachAiLiveWs(
     };
 
     const closeGeminiSession = () => {
+      cancelPiperPipeline();
       clearProactiveTimer();
       for (const timer of pendingToolTimers.values()) clearTimeout(timer);
       pendingToolTimers.clear();
@@ -856,6 +954,29 @@ export function attachAiLiveWs(
         // 身份锁（2026-12-01）：陪练与伙伴语音通道都只能自称 ONE AI；保密锁同日：不透露本站代码与机密
         `\n\n${IDENTITY_LOCK_PROMPT}\n\n${CONFIDENTIALITY_LOCK_PROMPT}\n\n${FACT_GATE_PROMPT}`;
 
+      // 实时语音换开源声音：伙伴模式+双开关开时先探 Piper 健康，通了才启用拦截
+      // （转写文字→Piper 流式合成）；探不通整会话走原谷歌原生音频，用户无感。
+      piperLiveActive = false;
+      if (
+        !isTutorMode &&
+        isOneAiSwitchOn('ONE_OPENSOURCE_TTS') &&
+        isOneAiSwitchOn('ONE_LIVE_PIPER_VOICE')
+      ) {
+        try {
+          const vpsCfg = store.vpsAgentConfig();
+          piperLiveActive = await checkOpensourceTtsHealth({
+            vpsAgentUrl: vpsCfg.url,
+            secret: vpsCfg.secret,
+          });
+        } catch {
+          piperLiveActive = false;
+        }
+        if (piperLiveActive) cancelPiperPipeline();
+      }
+      // 健康探针的 await 期间可能已有并发连接在建，复查一次防双建会话
+      if (geminiSession) return geminiSession;
+      if (connectingPromise) return connectingPromise;
+
       connectingPromise = (async () => {
         let liveConfig: Record<string, unknown> = {};
         try {
@@ -948,6 +1069,8 @@ export function attachAiLiveWs(
                 currentAssistantSpeech = '';
                 // 用户打断了：取消待触发的主动续说
                 resetProactive();
+                // 开源声音管线同步取消：停合成、丢待播句子（客户端已本地停播）
+                cancelPiperPipeline();
                 safeSend(clientWs, { type: 'interrupted' });
               }
 
@@ -1038,6 +1161,7 @@ export function attachAiLiveWs(
                 ) {
                   suppressModelTurn = true;
                   bufferedUserSpeech = '';
+                  cancelPiperPipeline();
                   safeSend(clientWs, { type: 'self_echo_dropped' });
                 }
               }
@@ -1062,12 +1186,15 @@ export function attachAiLiveWs(
                       type: 'output_transcript',
                       text: cleanChunk,
                     });
+                    // 开源声音：转写文字按句送 Piper 流式合成（谷歌原生音频不再下发）
+                    feedPiperText(cleanChunk);
                   }
                 }
               }
 
               for (const part of sc?.modelTurn?.parts ?? []) {
-                if (part.inlineData?.data && !dropStaleAudio) {
+                // 开源声音启用时谷歌原生音频整段丢弃，声音只走 Piper 管线（防双声）
+                if (part.inlineData?.data && !dropStaleAudio && !piperLiveActive) {
                   safeSend(clientWs, {
                     type: 'audio',
                     data: part.inlineData.data,
@@ -1076,6 +1203,8 @@ export function attachAiLiveWs(
               }
 
               if (message.toolCall?.functionCalls?.length && geminiSession) {
+                // 工具执行前先把已攒的半句说完，不让用户干等工具跑完才听见前半句
+                flushPiperRemainder();
                 const liveSessionRef = geminiSession;
                 const calls = message.toolCall.functionCalls;
                 const immediateResponses: Array<{
@@ -1183,6 +1312,9 @@ export function attachAiLiveWs(
               if (sc?.turnComplete) {
                 suppressAudioUntilNextTurn = false;
                 suppressAudioUntilMs = 0;
+                // 开源声音：轮末把没凑满一句的尾巴也合成说完
+                flushPiperRemainder();
+                piperFirstClause = true;
                 const finishedSpeech = currentAssistantSpeech;
                 const wasSuppressed = suppressModelTurn;
                 // 语音声称核对（第 1 批）：音频已经说出口改不了，但转写文本要过核对——
@@ -1230,6 +1362,7 @@ export function attachAiLiveWs(
             },
             onclose: () => {
               geminiSession = null;
+              cancelPiperPipeline();
               if (!isClosing) {
                 safeSend(clientWs, { type: 'closed' });
               }
@@ -1294,6 +1427,7 @@ export function attachAiLiveWs(
       isClosing = true;
       voiceReportSinks.delete(voiceReportSink);
       predictiveTutor.cancel();
+      cancelPiperPipeline();
       cancelActiveTurn('socket_closed');
       flushAudioUserTurnMemory();
       closeGeminiSession();
@@ -1303,6 +1437,7 @@ export function attachAiLiveWs(
       isClosing = true;
       voiceReportSinks.delete(voiceReportSink);
       predictiveTutor.cancel();
+      cancelPiperPipeline();
       cancelActiveTurn('socket_error');
       closeGeminiSession();
     });
@@ -1334,6 +1469,8 @@ export function attachAiLiveWs(
         suppressModelTurn = false;
         echoCheckedThisTurn = false;
         predictiveTutor.cancel();
+        // 开源声音管线同步取消（客户端本地 VAD 已停播，这里停服务端合成）
+        cancelPiperPipeline();
         cancelActiveTurn('client_barge_in');
         safeSend(clientWs, { type: 'interrupted', reason: 'client_barge_in' });
         return;

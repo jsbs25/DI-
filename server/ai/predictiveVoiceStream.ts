@@ -165,7 +165,7 @@ export function computeDraftSimilarity(draft: string, finalText: string): number
 /**
  * Strips any stray markdown/emoji/stage directions so TTS speaks pure natural human speech.
  */
-function sanitizeSpokenClause(text: string): string {
+export function sanitizeSpokenClause(text: string): string {
   return String(text || '')
     .replace(/[*_`#>\[\]()]/g, ' ')
     .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
@@ -177,7 +177,7 @@ function sanitizeSpokenClause(text: string): string {
  * Extracts ready-to-speak natural clauses from an accumulating LLM text buffer.
  * Keeps the VERY FIRST clause extra crisp so audio begins playing within a few hundred ms!
  */
-function popReadyClauses(
+export function popReadyClauses(
   buffer: string,
   isFirstClause: boolean
 ): { clauses: string[]; remainder: string } {

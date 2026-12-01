@@ -63,6 +63,117 @@ export function opensourceTtsUrl(vpsAgentUrl: string): string {
  * 故中文超时给 10s（2026-12-01 排查：7s 在 VPS 忙时冷载超时回落谷歌，用户听不到
  * 开源声音；暖机后 1.4s 内出声），其余 4–10s。
  */
+/** Piper 服务健康探针（实时语音会话建立时用）：不可达/签名不对返回 false，调用方回落谷歌原声。 */
+export async function checkOpensourceTtsHealth(opts: {
+  vpsAgentUrl: string;
+  secret: string;
+}): Promise<boolean> {
+  const base = opensourceTtsUrl(opts.vpsAgentUrl);
+  const secret = String(opts.secret || '').trim();
+  if (!base || !secret) return false;
+  try {
+    const { timestamp, signature } = signVpsRequest(secret, '');
+    const res = await fetch(`${base}/health`, {
+      headers: { 'X-One-Timestamp': timestamp, 'X-One-Signature': signature },
+      signal: AbortSignal.timeout(2500),
+    });
+    if (!res.ok) return false;
+    const data: any = await res.json().catch(() => null);
+    return data?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
+export interface OpensourceTtsStreamResult {
+  chunksSent: number;
+  voice: string;
+  firstChunkMs: number;
+}
+
+/**
+ * 流式合成一段 24kHz L16 PCM（实时语音用）：VPS /synthesize-stream 逐 chunk 返回，
+ * 本函数边收边以 base64 回调 onChunk（与 streamTtsPcmChunks 同口径，可直接下发 WS）。
+ * 首字节超时按语种给（中文冷载含 G2P 约 7–11s，给 12s；其余 6s）；失败/无数据返回
+ * chunksSent=0，由调用方回落谷歌流式 TTS。signal 中止（用户打断）立即断开上游。
+ */
+export async function streamOpensourceTtsPcm(opts: {
+  text: string;
+  lang: OpensourceTtsLang;
+  locale?: string;
+  vpsAgentUrl: string;
+  secret: string;
+  signal?: AbortSignal;
+  onChunk: (base64Pcm24k: string) => void;
+}): Promise<OpensourceTtsStreamResult> {
+  const base = opensourceTtsUrl(opts.vpsAgentUrl);
+  const secret = String(opts.secret || '').trim();
+  const text = String(opts.text || '').trim();
+  if (!base || !secret || !text || opts.signal?.aborted) {
+    return { chunksSent: 0, voice: 'none', firstChunkMs: -1 };
+  }
+  const body = JSON.stringify({ text, lang: opts.lang, locale: opts.locale || '' });
+  const { timestamp, signature } = signVpsRequest(secret, body);
+  const firstByteTimeoutMs = opts.lang === 'zh' ? 12000 : 6000;
+  const startedAt = Date.now();
+  const ac = new AbortController();
+  const onOuterAbort = () => ac.abort();
+  opts.signal?.addEventListener('abort', onOuterAbort, { once: true });
+  const firstByteTimer = setTimeout(() => ac.abort(), firstByteTimeoutMs);
+  let chunksSent = 0;
+  let firstChunkMs = -1;
+  let voice = `piper-${opts.lang}`;
+  try {
+    const res = await fetch(`${base}/synthesize-stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-One-Timestamp': timestamp,
+        'X-One-Signature': signature,
+      },
+      body,
+      signal: ac.signal,
+    });
+    if (!res.ok || !res.body) return { chunksSent: 0, voice: 'none', firstChunkMs: -1 };
+    voice = String(res.headers.get('x-one-tts-voice') || voice);
+    const reader = res.body.getReader();
+    let pending = Buffer.alloc(0);
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.length === 0) continue;
+      if (firstChunkMs < 0) {
+        firstChunkMs = Date.now() - startedAt;
+        clearTimeout(firstByteTimer);
+      }
+      pending = Buffer.concat([pending, Buffer.from(value)]);
+      // PCM16 必须偶数字节对齐；攒够约 8KB 再下发，尾巴留到下一轮
+      while (pending.length >= 8192) {
+        const cut = pending.length - (pending.length % 2);
+        const piece = pending.subarray(0, Math.min(cut, 16384));
+        pending = pending.subarray(piece.length);
+        chunksSent += 1;
+        opts.onChunk(piece.toString('base64'));
+        if (opts.signal?.aborted) {
+          try { await reader.cancel(); } catch {}
+          return { chunksSent, voice, firstChunkMs };
+        }
+      }
+    }
+    const tailLen = pending.length - (pending.length % 2);
+    if (tailLen > 0) {
+      chunksSent += 1;
+      opts.onChunk(pending.subarray(0, tailLen).toString('base64'));
+    }
+    return { chunksSent, voice, firstChunkMs };
+  } catch {
+    return { chunksSent, voice: chunksSent > 0 ? voice : 'none', firstChunkMs };
+  } finally {
+    clearTimeout(firstByteTimer);
+    opts.signal?.removeEventListener('abort', onOuterAbort);
+  }
+}
+
 export async function synthesizeOpensourceTts(opts: {
   text: string;
   lang: OpensourceTtsLang;
