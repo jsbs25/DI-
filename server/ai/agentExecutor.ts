@@ -85,6 +85,7 @@ import {
 } from './resultVerifier.ts';
 import { filterIdentityLeak } from './identityLock.ts';
 import { filterConfidentialityLeak } from './confidentialityLock.ts';
+import { classifyFactPrompt, guardFactReply, TOOL_REQUIRED_CATEGORIES } from './factGate.ts';
 import { warmRemoteBrowser } from '../agentWorkspace/remoteContainerRunner.ts';
 import {
   distillKnowledgeEntry,
@@ -1339,7 +1340,7 @@ async function runAgentTaskInner(
         stepSummaries: [
           ...steps.map(buildStepSummary),
           ...(nudgedNoTool > 0
-            ? ['系统提醒：你上一轮没有调用任何工具就直接回答了。用户要的是真正执行，请先调用对应工具（放音乐用 control_music_player、画图用 generate_image_file、查资料用 web_research、记住用 recall_or_save_memory、在云端电脑运行命令用 vps_run_command、用云端真浏览器打开网页用 vps_browser_act），拿到真实结果后再回答，绝不能没执行就声称已完成，更不能编造 IP、时间戳、页面标题等数值。']
+            ? ['系统提醒：你上一轮没有调用任何工具就直接回答了。用户要的是真正执行/真正查证，请先调用对应工具（放音乐用 control_music_player、画图用 generate_image_file、查资料用 web_research、天气用 get_weather、书库内容用 search_library/ask_book/read_section、用户数据用 library_progress、记住用 recall_or_save_memory、在云端电脑运行命令用 vps_run_command、用云端真浏览器打开网页用 vps_browser_act、读链接内容用 fetch_page_text），拿到真实结果后再回答，绝不能没执行就声称已完成，更不能编造 IP、时间戳、页面标题、天气、价格等数值。工具失败就如实说没查到。']
             : []),
         ],
         planSummary: plan
@@ -1452,7 +1453,13 @@ async function runAgentTaskInner(
     if (decision.toolCalls.length === 0) {
       // 零工具拦截优先：明确动作请求、尚无成功步骤 → 先强制再决策（最多 2 次），
       // 提醒用完仍不调工具才走下面的拒绝降级/直接回答
-      if (nudgedNoTool < 2 && !steps.some((s) => s.ok) && ACTION_REQUEST_RE.test(input.prompt)) {
+      // 事实门（2026-12-01 驯服）：事实类问句（天气/价格/新闻/书库内容/用户数据/网页内容，
+      // 含无动作词的裸问）同样强制先调工具——没真查不许直接下结论
+      const factCategoryForNudge = classifyFactPrompt(input.prompt);
+      const needsToolFirst =
+        ACTION_REQUEST_RE.test(input.prompt) ||
+        Boolean(factCategoryForNudge && TOOL_REQUIRED_CATEGORIES.has(factCategoryForNudge));
+      if (nudgedNoTool < 2 && !steps.some((s) => s.ok) && needsToolFirst) {
         nudgedNoTool += 1;
         emit({
           type: 'agent_step',
@@ -1841,6 +1848,21 @@ async function runAgentTaskInner(
         ...verification,
         verified: false,
         checks: [...verification.checks, { step: 0, tool: '(vps-content)', pass: false, evidence: gap }],
+        gaps: [...verification.gaps, gap],
+      };
+    }
+  }
+  // 事实门交付核对（2026-12-01 驯服）：回复断言天气/价格/书内引文/用户数据等具体事实，
+  // 却没有任何对应工具步骤通过核对 → 整段换诚实收尾（与 guardVpsReply 同标准）
+  if (stoppedReason !== 'confirm_required') {
+    const factGuarded = guardFactReply(rawReply, steps, input.prompt);
+    if (factGuarded.replaced) {
+      rawReply = factGuarded.reply;
+      const gap = factGuarded.evidence || '事实断言核对未通过';
+      verification = {
+        ...verification,
+        verified: false,
+        checks: [...verification.checks, { step: 0, tool: '(fact-gate)', pass: false, evidence: gap }],
         gaps: [...verification.gaps, gap],
       };
     }

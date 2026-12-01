@@ -21,6 +21,7 @@ import { normalizeConversationHistory } from './aiConversation.ts';
 import { aiMemoryStore } from './ai/memoryStore.ts';
 import { IDENTITY_LOCK_PROMPT } from './ai/identityLock.ts';
 import { CONFIDENTIALITY_LOCK_PROMPT, hasConfidentialityLeak } from './ai/confidentialityLock.ts';
+import { FACT_GATE_PROMPT, detectUnbackedFactAssertion } from './ai/factGate.ts';
 import {
   generateContextAwareFallbackReply,
   persistTurnAndExtractMemories,
@@ -788,7 +789,7 @@ export function attachAiLiveWs(
             ? '\n\nQUIET COMPANION MODE (CRITICAL): The user is currently watching a video. Stay quietly alongside them: do not speak first, do not start topics, do not ask questions, and do not comment on the video unless the user speaks to you first. If the user does speak, reply briefly and warmly, then return to quiet companionship.'
             : '')) +
         // 身份锁（2026-12-01）：陪练与伙伴语音通道都只能自称 ONE AI；保密锁同日：不透露本站代码与机密
-        `\n\n${IDENTITY_LOCK_PROMPT}\n\n${CONFIDENTIALITY_LOCK_PROMPT}`;
+        `\n\n${IDENTITY_LOCK_PROMPT}\n\n${CONFIDENTIALITY_LOCK_PROMPT}\n\n${FACT_GATE_PROMPT}`;
 
       connectingPromise = (async () => {
         let liveConfig: Record<string, unknown> = {};
@@ -1132,9 +1133,11 @@ export function attachAiLiveWs(
                     }));
                     const claimGap = detectUnbackedCompletionClaim(finishedSpeech, checks);
                     const vpsGuarded = guardVpsReply(finishedSpeech, voiceToolEvidence, lastUserUtterance);
-                    if (claimGap || vpsGuarded.replaced) {
+                    // 事实门（2026-12-01 驯服）：语音断言天气/价格/书内引文等具体事实却无工具背书 → 同样记纠正
+                    const factGap = detectUnbackedFactAssertion(finishedSpeech, voiceToolEvidence, lastUserUtterance);
+                    if (claimGap || vpsGuarded.replaced || factGap) {
                       pendingVoiceCorrection =
-                        `你上一轮说的话有问题：${claimGap || vpsGuarded.evidence || '声称的结果没有工具证据'}。` +
+                        `你上一轮说的话有问题：${claimGap || factGap || vpsGuarded.evidence || '声称的结果没有工具证据'}。` +
                         '本轮回复时，先用一句话如实纠正（承认刚才那件事还没确认/没做成），再继续帮用户，绝不能继续维护上一轮的说法，更不能反驳用户。';
                     }
                   } catch {}

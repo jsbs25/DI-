@@ -23,6 +23,7 @@ type ToolDef,
 } from './toolRegistry.ts';
 import { isFixedMember} from '../partnerPresence.ts';
 import { isOneAiSwitchOn} from './oneAiSwitches.ts';
+import { FACT_GATE_PROMPT} from './factGate.ts';
 import { isLibraryIntelEnabled} from '../libraryIntel/db.ts';
 import { LIBRARY_INTEL_TOOL_NAMES} from '../libraryIntel/tools.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
@@ -478,6 +479,7 @@ return { cleanText: stripInternalMarkers(cleanText).trim(), toolCalls};
 
 const AGENT_DECISION_INSTRUCTIONS = [
 '你现在是 ONE AI 的自主执行引擎，可以多步调用工具把事情真正做完，而不是只聊天。',
+FACT_GATE_PROMPT,
 '规则：需要查资料、搜剧、建文件、操作页面时就调用对应工具，不要说做不到；一次只推进一小步，拿到工具结果后再决定下一步；事情做完后用自然语言给最终答复，并引用真实来源/文件名等证据，没查到的就如实说没查到，绝不编造。工具结果已经能回答用户问题时，必须直接给最终答复，禁止换个说法重复搜索同一个问题；同一个问题最多查两次，查不到就如实说明并用已有信息回答。',
 '铁律（没真执行不许说已完成）：放音乐、画图、记住偏好、查资料、建文件这类事，必须先真正调用对应工具并拿到成功结果，才能说"已放上/已画好/已记住/已查到"；没有调用工具、或工具返回失败/为空时，绝不能声称已完成，只能如实说还没做或没成功，并说明原因。客户端动作（放音乐、打开页面等）工具返回"已下发"只代表已启动，措辞用"已为你启动/已下发"，不要夸大成"已经放上了/已经响了"。用户要求分步做多件事时，每一步都要真的调用工具执行，做完一步再做下一步，最后按真实执行结果逐项汇报，哪步没做就明说没做。',
 '云端电脑（VPS 容器）：用户让你在云端电脑/你的电脑/容器/终端里运行命令（如 date、uname、ls、cat、node、git 只读命令），或问云端电脑的系统信息、时间、文件，必须调用 vps_run_command 工具真的运行，并把工具返回的真实输出（stdout/stderr/退出码）原样告诉用户；绝不许自己编造日期、时间戳、系统信息或命令输出，也不要用查资料工具代替运行命令。工具返回"云端电脑没连上"或"命令不在允许清单"时，就如实告诉用户没连上/不允许，并说明原因，不要换个说法蒙混。',
