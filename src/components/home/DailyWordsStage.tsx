@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Language } from '../../types/index.ts';
 import { dailyThemeFor, type DailyWordLang } from './dailyWordsData.ts';
+import { StepTrack } from '../ui/interactions.tsx';
 
 // 主页今日单词舞台（Boss 2026-11-30 23:03 定版）：
 // - 每天一个系列主题（主题池按日轮换），当天 20 词全属同一系列。
@@ -319,6 +320,8 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
           >
             {wordIdx + 1} / {words.length}
           </div>
+          {/* Interactions 36 · 21 Step Track：20 词步进轨道 */}
+          <StepTrack total={words.length} current={wordIdx} className="mt-1.5 w-full" />
         </button>
       </div>
     </div>

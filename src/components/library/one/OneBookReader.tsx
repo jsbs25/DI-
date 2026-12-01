@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ElasticSlider, NotchSlider } from '../../ui/interactions.tsx';
 import {
   ArrowLeft,
   Bookmark,
@@ -1215,14 +1216,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           {/* Line Spacing */}
           <div className="flex items-center justify-between gap-3 text-[12.5px]">
             <span style={{ color: tStyle.muted }}>{locale === 'en' ? 'Spacing' : locale === 'ar' ? 'تباعد الأسطر' : '行距'}</span>
-            <input
-              type="range"
+            {/* Interactions 36 · 10 Elastic Slider：行距弹性滑杆 */}
+            <ElasticSlider
               min={1.5}
               max={2.3}
               step={0.05}
               value={lineHeight}
               onChange={(e) => setLineHeight(Number(e.target.value))}
-              className="w-36 accent-[#9B5B2E]"
+              className="w-36"
             />
           </div>
 
@@ -1839,13 +1840,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
         <div className="flex-1 max-w-lg mx-auto flex items-center gap-3 text-[11.5px]" style={{ color: tStyle.muted }}>
           <span className="tabular-nums shrink-0">{currentPct}%</span>
-          <input
-            type="range"
+          {/* Interactions 36 · 11 Notch Slider：页进度刻度滑杆 */}
+          <NotchSlider
             min={0}
             max={Math.max(0, chapterPages.length - 1)}
             value={safePageIndex}
             onChange={(e) => setCurrentPageInChapter(Number(e.target.value))}
-            className="flex-1 accent-[#9B5B2E] cursor-pointer"
+            className="flex-1 cursor-pointer"
+            style={{ flex: 1 }}
           />
           <span className="tabular-nums shrink-0">
             {layoutMode === 'paged' && chapterPages.length > 0

@@ -24,6 +24,7 @@ const DailyWordsStage = lazy(() =>
   import('./DailyWordsStage.tsx').then((m) => ({ default: m.DailyWordsStage })),
 );
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { TextReveal, SegmentedControl, BreathOrb, TiltCard } from '../ui/interactions.tsx';
 import { useConsistentCompanionEdition } from '../ai/companionEditions.ts';
 
 // One Interface 2.0 阶段 2：主页去 3D（不再挂载 ParadiseWorld3D），
@@ -307,7 +308,8 @@ export const OneHome: React.FC<Props> = ({
           {weatherLine && <div className="qh-weather">{weatherLine}</div>}
           <div style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
             <p className="qh-arabic mt-4" style={{ fontSize: '1.6rem', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
-              {verse.ar}
+              {/* Interactions 36 · 12 Text Reveal：经文轮换时逐词揭示（key 随经文变重播） */}
+              <TextReveal key={verseIdx} text={verse.ar} />
             </p>
             <p className="qh-serif mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
               {isZh ? verse.zh : lang === 'ar' ? '' : verse.en}
@@ -323,8 +325,11 @@ export const OneHome: React.FC<Props> = ({
               onClick={() => openAiChat('', true)}
               aria-label={isZh ? '和 ONE AI 说话' : 'Talk to ONE AI'}
               className="i2-pressable shrink-0 cursor-pointer rounded-full"
+              style={{ position: 'relative' }}
             >
               <CompanionAvatar edition={companionEdition} size={88} phase="idle" livePortrait />
+              {/* Interactions 36 · 04 Breath Orb：伙伴在线呼吸核心点 */}
+              <span style={{ position: 'absolute', right: 2, bottom: 2 }}><BreathOrb size={11} /></span>
             </button>
             <Suspense fallback={<div className="min-w-0 flex-1" style={{ minHeight: 118 }} aria-hidden="true" />}>
               <DailyWordsStage pinkTheme={pinkTheme} lang={lang} />
@@ -333,10 +338,13 @@ export const OneHome: React.FC<Props> = ({
           {/* 笔锋分隔线 + 语言切换三颗药丸（切语言整套字体随之切换） */}
           <div className="qh-brushline" aria-hidden="true" />
           {onSelectLang && (
-            <div className="qh-langsw" role="group" aria-label={isZh ? '语言切换' : 'Language'}>
-              <button type="button" className={lang === 'zh' ? 'on' : ''} onClick={() => onSelectLang('zh')}>中文</button>
-              <button type="button" className={lang === 'ar' ? 'on' : ''} onClick={() => onSelectLang('ar')}>العربية</button>
-              <button type="button" className={lang === 'en' ? 'on' : ''} onClick={() => onSelectLang('en')}>English</button>
+            /* Interactions 36 · 09 Segmented：语言切换滑移胶囊（切语言整套字体随之切换） */
+            <div role="group" aria-label={isZh ? '语言切换' : 'Language'} style={{ display: 'flex', justifyContent: 'center' }}>
+              <SegmentedControl
+                value={lang}
+                onChange={(v) => onSelectLang(v as typeof lang)}
+                options={[{ value: 'zh', label: '中文' }, { value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }]}
+              />
             </div>
           )}
           {/* 唯一指令输入框（定版预览）：一点/一打字就顺滑变成 AI 中心聊天框，内容带过去 */}
@@ -382,11 +390,12 @@ export const OneHome: React.FC<Props> = ({
             {features.slice(0, 4).map((f, i) => {
               const Icon = f.icon;
               return (
+                /* Interactions 36 · 13 Tilt Card：房间卡指针倾斜 */
+                <TiltCard key={f.id}>
                 <button
-                  key={f.id}
                   type="button"
                   onClick={f.action}
-                  className={`qh-room i2-pressable ${roomClasses[i]} flex min-h-[128px] md:min-h-[148px] lg:min-h-[132px] flex-col justify-between p-3.5 cursor-pointer`}
+                  className={`qh-room i2-pressable ${roomClasses[i]} flex min-h-[128px] md:min-h-[148px] lg:min-h-[132px] w-full flex-col justify-between p-3.5 cursor-pointer`}
                 >
                   <Icon className="h-5 w-5" style={{ position: 'relative', zIndex: 1, opacity: 0.9 }} />
                   <span className="qh-room-label">
@@ -394,6 +403,7 @@ export const OneHome: React.FC<Props> = ({
                     <span className="i2-text-footnote" style={{ color: 'rgba(38, 41, 46, 0.78)' }}>{f.sub}</span>
                   </span>
                 </button>
+                </TiltCard>
               );
             })}
           </div>

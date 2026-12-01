@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { RadarSweep } from '../ui/interactions.tsx';
 import {
   Activity,
   AlertTriangle,
@@ -165,7 +166,8 @@ const StatusBadge: React.FC<{ status: any; isZh: boolean }> = ({ status, isZh })
 
 const LoadingState: React.FC<{ isZh: boolean }> = ({ isZh }) => (
   <div className="flex items-center justify-center gap-2 py-10 text-xs text-[#6b7280]">
-    <Loader2 className="h-4 w-4 animate-spin" />
+    {/* Interactions 36 · 20 Radar：工作台查资料雷达扫描 */}
+    <RadarSweep className="text-[#B8381F]" />
     <span>{isZh ? '加载中…' : 'Loading…'}</span>
   </div>
 );

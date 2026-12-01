@@ -6,6 +6,7 @@ import React, { useMemo, useState } from 'react';
 import { BookOpen, ChevronRight, LayoutGrid, List, Search, Upload } from 'lucide-react';
 import type { Book, BookshelfStatus, BookShelfItem } from '../../../types/index.ts';
 import { BookCard, BookCoverThumb } from '../DigitalLibrary.tsx';
+import { CoverFlow, Skeleton, SwipeRow } from '../../ui/interactions.tsx';
 
 export interface ContinueItem {
   key: string;
@@ -43,11 +44,23 @@ export const ReadNowSection: React.FC<{
 }> = ({ continueItems, recentBooks, libraryBooks, favoriteBooks = [], historyBooks = [], recommendedBooks = [], onOpenBook, onOpenDetail, onImport, onSeeAllLibrary, isZh }) => {
   return (
     <div className="mx-auto w-full max-w-5xl px-4 pb-4 pt-2 sm:px-6 xl:max-w-6xl">
+      {/* Interactions 36 · 07 Skeleton：书架数据未到时的骨架占位 */}
+      {continueItems.length === 0 && recentBooks.length === 0 && libraryBooks.length === 0 && (
+        <section className="mb-10" aria-hidden="true">
+          <Skeleton className="mb-4 h-6 w-32" />
+          <div className="grid grid-cols-3 gap-x-4 gap-y-6 sm:grid-cols-4 md:grid-cols-6">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i}><Skeleton className="aspect-[3/4] w-full" /><Skeleton className="mt-2 h-3 w-4/5" /><Skeleton className="mt-1.5 h-3 w-3/5" /></div>
+            ))}
+          </div>
+        </section>
+      )}
       {/* Continue Reading */}
       {continueItems.length > 0 && (
         <section className="mb-10">
           <h2 className={`${sectionTitleCls} mb-4`}>{isZh ? '继续阅读' : 'Continue Reading'}</h2>
-          <div className="flex gap-4 overflow-x-auto pb-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {/* Interactions 36 · 15 Cover Flow：继续阅读封面流（居中放大、两侧倾斜） */}
+          <CoverFlow>
             {continueItems.map((item) => (
               <button
                 key={item.key}
@@ -73,7 +86,7 @@ export const ReadNowSection: React.FC<{
                 </div>
               </button>
             ))}
-          </div>
+          </CoverFlow>
         </section>
       )}
 
@@ -347,7 +360,12 @@ export const MyLibraryView: React.FC<{
           {visible.map((item) => {
             const pdfUrl = getPdfUrl(item.book);
             return (
-              <div key={item.id} className="flex items-center gap-4 py-3.5">
+              /* Interactions 36 · 16 Swipe Actions：书架列表左滑快捷操作 */
+              <SwipeRow key={item.id} actions={[
+                { label: isZh ? '阅读' : 'Read', color: '#B8381F', onClick: () => onOpenBook(item.book) },
+                { label: isZh ? '详情' : 'Detail', color: '#4A4F57', onClick: () => onOpenDetail(item.book) },
+              ]}>
+              <div className="flex items-center gap-4 py-3.5">
                 <button type="button" onClick={() => onOpenDetail(item.book)} className="shrink-0 cursor-pointer" aria-label={item.book.title}>
                   <BookCoverThumb src={item.book.coverImage} title={item.book.title} author={item.book.author} size="sm" />
                 </button>
@@ -386,6 +404,7 @@ export const MyLibraryView: React.FC<{
                   </a>
                 )}
               </div>
+              </SwipeRow>
             );
           })}
           {visible.length === 0 && (

@@ -14,6 +14,7 @@ import { SwUpdatePrompt, IosInstallGuide } from './components/pwa/PwaPrompts.tsx
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
 import { PlayerProvider } from './music/PlayerContext.tsx';
 import { GlobalMiniPlayer } from './music/GlobalMiniPlayer.tsx';
+import { OneToastHost } from './components/ui/interactions.tsx';
 import { syncPushSubscriptionToServer, updateAppBadge } from './utils/pushNotifications.ts';
 import type { LibraryAgentAction, SaturnAgentAction, VenusAgentAction } from './utils/oneAgentController.ts';
 import type { MovieQuickAction, MovieQuickActionInput } from './components/search/MediaQuickSuggest.tsx';
@@ -1024,6 +1025,8 @@ export default function App() {
       return (
         <>
           <OfflineIndicator lang={lang} />
+      {/* Interactions 36 · 08 Toast 轻提示宿主 */}
+      <OneToastHost />
       <SwUpdatePrompt lang={lang} />
       <IosInstallGuide lang={lang} />
           <Suspense fallback={<WorkspaceFallback />}>
@@ -1446,6 +1449,8 @@ export default function App() {
         lang={lang}
         onOpenMusic={() => navigateToTab('venus')}
       />
+      {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}
+      <OneToastHost />
 
       <OfflineIndicator lang={lang} />
       </div>
