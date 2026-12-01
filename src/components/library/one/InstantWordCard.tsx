@@ -14,6 +14,7 @@ import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
 import { cleanAiText } from '../../../utils/cleanAiText.ts';
 import type { LibraryLocale } from './libraryTypes.ts';
+import { RingDots } from '../../ui/interactions.tsx';
 import { buildLanguageCenterVocabPayload } from './AiReadingAssistant.tsx';
 
 export interface WordLookupEntry {
@@ -442,7 +443,8 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
 
             {entry.partial && !entry.enrichTimedOut && (
               <p className="text-[11px] opacity-55 flex items-center gap-1.5">
-                <Loader2 className="w-3 h-3 animate-spin" />
+                {/* Interactions 36 · 02 Ring Dots：中文详解加载环点 */}
+                <RingDots /> 
                 {locale === 'en' ? 'Chinese notes loading…' : locale === 'ar' ? 'جارٍ تحميل الشرح…' : '中文详解加载中…'}
               </p>
             )}

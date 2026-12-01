@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pause, Play, RefreshCw, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { WaveBars, MorphPlayIcon, BulgeVolume } from '../components/ui/interactions.tsx';
 import { Language } from '../types/index.ts';
 import {
   GENERATIVE_STYLES,
@@ -151,17 +152,8 @@ export const GenerativeMusicPlayer: React.FC<GenerativeMusicPlayerProps> = ({
               <h3 className="qh-serif whitespace-nowrap text-sm font-semibold text-[var(--i2-text)]">
                 {isZh ? '随机生成音乐' : 'Generative Music'}
               </h3>
-              {playing && (
-                <span className="flex items-end gap-[2px]" aria-hidden>
-                  {[0, 1, 2, 3].map((i) => (
-                    <span
-                      key={i}
-                      className="w-[3px] animate-pulse rounded-full bg-[var(--i2-brand)]"
-                      style={{ height: `${6 + (i % 3) * 4}px`, animationDelay: `${i * 0.14}s` }}
-                    />
-                  ))}
-                </span>
-              )}
+              {/* Interactions 36 · 06 Wave Bars：播放律动波形 */}
+              {playing && <WaveBars live bars={4} className="text-[var(--i2-brand)]" />}
             </div>
             <p className="truncate text-[11px] text-[var(--i2-text-secondary)]">
               {isZh
@@ -179,10 +171,8 @@ export const GenerativeMusicPlayer: React.FC<GenerativeMusicPlayerProps> = ({
             title={playing ? (isZh ? '暂停' : 'Pause') : isZh ? '播放' : 'Play'}
             className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-xs transition-[background-color,scale] duration-150 ease-out hover:bg-[var(--i2-brand-hover)] enabled:active:scale-[0.96] disabled:opacity-50"
           >
-            <span className="i2-icon-swap" aria-hidden="true">
-              <span data-state={playing ? 'on' : 'off'} className="inline-flex"><Pause className="h-4 w-4 fill-current" /></span>
-              <span data-state={playing ? 'off' : 'on'} className="inline-flex"><Play className="ml-0.5 h-4 w-4 fill-current" /></span>
-            </span>
+            {/* Interactions 36 · 25 Morph：播放/暂停形变图标 */}
+            <MorphPlayIcon playing={playing} />
           </button>
           <button
             type="button"
@@ -223,15 +213,15 @@ export const GenerativeMusicPlayer: React.FC<GenerativeMusicPlayerProps> = ({
           ) : (
             <Volume2 className="h-4 w-4 shrink-0 text-[var(--i2-text-tertiary)]" />
           )}
-          <input
-            type="range"
+          {/* Interactions 36 · 26 Bulge Volume：音量鼓包滑杆 */}
+          <BulgeVolume
             min={0}
             max={1}
             step={0.01}
             value={volume}
             onChange={(e) => handleVolume(Number(e.target.value))}
             aria-label={isZh ? '生成音乐音量' : 'Generative music volume'}
-            className="h-1.5 w-full cursor-pointer accent-[var(--i2-brand)]"
+            className="w-full"
           />
         </div>
       </div>

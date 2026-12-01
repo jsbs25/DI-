@@ -16,6 +16,7 @@ import {
   saveOfflineBookCache,
 } from './libraryStorage.ts';
 import { buildLocalSegments } from './readerCore.ts';
+import { UploadRing, oneToast } from '../../ui/interactions.tsx';
 
 interface ImportQueueItem {
   key: string;
@@ -192,6 +193,8 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
             void saveOfflineBookCache(buildOfflineCachePayload(savedBook, outline, segments));
           }
           updateItem(key, { status: 'done', progress: 100, importedBook: savedBook, stage: t.done });
+          // Interactions 36 · 08 Toast：导入成功轻提示
+          oneToast(locale === 'en' ? 'Added to your shelf' : locale === 'ar' ? 'أُضيف إلى رفّك' : '已加入书架');
           onBookImported(savedBook, selectedCollection || undefined);
           return;
         }
@@ -426,11 +429,15 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
                   </div>
 
                   {(item.status === 'parsing' || item.status === 'uploading') && (
-                    <div className="mt-2.5 h-1 rounded-full bg-[#ECE7DD] dark:bg-[#32302B] overflow-hidden">
-                      <div
-                        className="h-full w-full origin-left bg-[#9B5B2E] transition-transform duration-200"
-                        style={{ transform: `scaleX(${Math.max(8, item.progress) / 100})` }}
-                      />
+                    <div className="mt-2.5 flex items-center gap-2.5">
+                      {/* Interactions 36 · 24 Upload：环形进度 + 条形进度 */}
+                      <UploadRing progress={Math.max(8, item.progress) / 100} size={26} />
+                      <div className="h-1 flex-1 rounded-full bg-[#ECE7DD] dark:bg-[#32302B] overflow-hidden">
+                        <div
+                          className="h-full w-full origin-left bg-[#9B5B2E] transition-transform duration-200"
+                          style={{ transform: `scaleX(${Math.max(8, item.progress) / 100})` }}
+                        />
+                      </div>
                     </div>
                   )}
 

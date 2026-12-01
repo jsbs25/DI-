@@ -23,6 +23,7 @@ import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { getClientDeviceId } from '../../utils/deviceId.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { PullCord } from '../ui/interactions.tsx';
 import { COMPANION_EDITIONS, getCompanionEdition } from '../ai/companionEditions.ts';
 
 interface LoginPageProps {
@@ -912,6 +913,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               {isLight ? <Moon className="h-3.5 w-3.5 text-slate-600" /> : <Sun className="h-3.5 w-3.5 text-amber-300" />}
               <span>{isLight ? L('夜间模式', 'Night') : L('白天模式', 'Day')}</span>
             </button>
+            {/* Interactions 36 · 27 Pull Cord：拉绳主题开关（与按钮同功能） */}
+            <PullCord on={!isLight} onToggle={handleToggleTheme} label={L('拉绳切换主题', 'Pull cord theme')} className={isLight ? 'text-slate-600' : 'text-amber-300'} />
 
             <button
               type="button"

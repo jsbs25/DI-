@@ -1,4 +1,5 @@
 import { getApiBase, wsUrl } from '../../apiBase.ts';
+import { StoriesRing } from '../ui/interactions.tsx';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Conversation, ChatMessage, User, Language, ChannelIntegration } from '../../types/index.ts';
@@ -3034,11 +3035,22 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                       </div>
                     ) : (
                       <div className="relative shrink-0">
-                        <img
-                          src={conv.otherUser?.avatar || conv.avatar || '/earth-one-cover.jpg'}
-                          alt={conv.name}
-                          className="w-10 h-10 rounded-full object-cover border border-[var(--color-one-border)]"
-                        />
+                        {/* Interactions 36 · 17 Stories Ring：在线会话头像环 */}
+                        {(conv.isOnline || conv.otherUser?.isOnline) ? (
+                          <StoriesRing>
+                            <img
+                              src={conv.otherUser?.avatar || conv.avatar || '/earth-one-cover.jpg'}
+                              alt={conv.name}
+                              className="w-10 h-10 rounded-full object-cover border border-[var(--color-one-border)]"
+                            />
+                          </StoriesRing>
+                        ) : (
+                          <img
+                            src={conv.otherUser?.avatar || conv.avatar || '/earth-one-cover.jpg'}
+                            alt={conv.name}
+                            className="w-10 h-10 rounded-full object-cover border border-[var(--color-one-border)]"
+                          />
+                        )}
                         {(conv.isOnline || conv.otherUser?.isOnline) && (
                           <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-[var(--color-one-surface)]" />
                         )}
@@ -3597,7 +3609,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               <div
                 key={msg.id}
                 ref={el => { msgElRefs.current[msg.id] = el; }}
-                className={`flex items-start gap-2.5 transition-[background-color,box-shadow] duration-300 rounded-xl p-1 -m-1 ${isMe?'flex-row-reverse':''} ${highlightMsgId===msg.id?'bg-sky-500/10 ring-2 ring-sky-400/50':''}`}
+                className={`one-msg-in flex items-start gap-2.5 transition-[background-color,box-shadow] duration-300 rounded-xl p-1 -m-1 ${isMe?'flex-row-reverse':''} ${highlightMsgId===msg.id?'bg-sky-500/10 ring-2 ring-sky-400/50':''}`}
               >
                 <img src={msg.senderAvatar} className="w-8 h-8 rounded-full object-cover border border-[var(--i2-border)] mt-1"/>
                 <div className={`max-w-[min(42rem,88%)] sm:max-w-[min(42rem,85%)] ${isMe?'items-end':'items-start'}`}>

@@ -1733,6 +1733,173 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
   animation: eo-partner-pop 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* ════════════════════════════════════════════════════════════════════
+   ONE Interactions 36 — UI/UX Studio 36 交互模式落地层（2026-12-01）
+   设计语言：F 朱砂印 + 玻璃融合、瑞士网格、去 AI 痕迹（无紫蓝渐变/廉价辉光）
+   动效数值按 better-motion 规范：入场 240–320ms ease-out-strong，
+   按下 scale(0.96)/150ms，呼吸 3.2s ease-in-out；全部受 reduced-motion 守卫。
+   ════════════════════════════════════════════════════════════════════ */
+@layer components {
+  /* 01 Pulse Dots — 脉冲点（思考/等待） */
+  .one-pulse-dots { display: inline-flex; align-items: flex-end; gap: 3px; }
+  .one-pulse-dots > span { width: 5px; height: 5px; border-radius: 999px; background: currentColor; animation: one-pulse-dot 900ms var(--i2-ease-in-out-strong, ease-in-out) infinite; }
+  .one-pulse-dots > span:nth-child(2) { animation-delay: 160ms; }
+  .one-pulse-dots > span:nth-child(3) { animation-delay: 320ms; }
+  @keyframes one-pulse-dot { 0%, 100% { transform: translateY(0) scale(0.8); opacity: .45; } 40% { transform: translateY(-3px) scale(1.15); opacity: 1; } }
+
+  /* 02 Ring Dots — 环点加载 */
+  .one-ring-dots { position: relative; display: inline-block; width: 18px; height: 18px; animation: one-spin 900ms linear infinite; }
+  .one-ring-dots > span { position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; border-radius: 999px; background: currentColor; }
+  @keyframes one-spin { to { transform: rotate(360deg); } }
+
+  /* 03 Breath Rings — 呼吸环（AI 活体/聆听） */
+  .one-breath-rings { position: relative; display: inline-grid; place-items: center; }
+  .one-breath-rings::before, .one-breath-rings::after { content: ''; position: absolute; inset: 0; border-radius: 999px; border: 1px solid currentColor; opacity: 0; animation: one-breath-ring 3.2s ease-in-out infinite; pointer-events: none; }
+  .one-breath-rings::after { animation-delay: 1.6s; }
+  @keyframes one-breath-ring { 0% { transform: scale(.82); opacity: 0; } 35% { opacity: .28; } 100% { transform: scale(1.22); opacity: 0; } }
+
+  /* 04 Breath Orb — 呼吸球（状态核心） */
+  .one-breath-orb { border-radius: 999px; animation: one-breath-orb 3.2s ease-in-out infinite; will-change: transform, opacity; }
+  @keyframes one-breath-orb { 0%, 100% { transform: scale(1); opacity: .85; } 50% { transform: scale(1.14); opacity: 1; } }
+
+  /* 05 Arc Breath — 弧线呼吸（头像环） */
+  .one-arc-breath { position: relative; display: inline-grid; place-items: center; }
+  .one-arc-breath::before { content: ''; position: absolute; inset: -5px; border-radius: 999px; border: 1.5px solid transparent; border-top-color: currentColor; border-right-color: currentColor; opacity: .55; animation: one-spin 5.6s linear infinite; pointer-events: none; }
+
+  /* 06 Wave Bars — 波形条（语音/播放） */
+  .one-wave-bars { display: inline-flex; align-items: center; gap: 2.5px; height: 16px; }
+  .one-wave-bars > span { width: 2.5px; border-radius: 999px; background: currentColor; height: 30%; transition: height 180ms var(--i2-ease-out-strong, ease-out); }
+  .one-wave-bars.is-live > span { animation: one-wave 1.1s ease-in-out infinite; }
+  @keyframes one-wave { 0%, 100% { height: 22%; } 50% { height: 96%; } }
+
+  /* 07 Skeleton — 骨架屏 */
+  .one-skeleton { position: relative; overflow: hidden; background: var(--i2-glass-bg-strong, rgba(0,0,0,.06)); border-radius: 12px; }
+  .one-skeleton::after { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.45) 50%, transparent 70%); transform: translateX(-100%); animation: one-skeleton-sweep 1.6s ease-in-out infinite; }
+  @keyframes one-skeleton-sweep { to { transform: translateX(100%); } }
+
+  /* 08 Toast — 轻提示 */
+  .one-toast-host { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 84px); transform: translateX(-50%); z-index: 120; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; width: max-content; max-width: 88vw; }
+  .one-toast { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 999px; font-size: 13px; line-height: 1.3; color: var(--i2-text, #1d1d1f); background: var(--i2-glass-bg-strong, rgba(255,255,255,.8)); border: 1px solid var(--i2-glass-border, rgba(0,0,0,.08)); backdrop-filter: blur(14px) saturate(1.4); box-shadow: 0 8px 28px rgba(20,18,16,.14); animation: one-toast-in 260ms var(--i2-ease-out-strong, ease-out); }
+  .one-toast.is-leaving { animation: one-toast-out 200ms ease-in forwards; }
+  .one-toast .one-toast-dot { width: 7px; height: 7px; border-radius: 999px; background: #B8381F; flex: none; }
+  @keyframes one-toast-in { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+  @keyframes one-toast-out { to { opacity: 0; transform: translateY(6px) scale(.97); } }
+
+  /* 09 Segmented — 分段控件 */
+  .one-segmented { position: relative; display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: var(--i2-glass-bg, rgba(255,255,255,.5)); border: 1px solid var(--i2-glass-border, rgba(0,0,0,.08)); backdrop-filter: blur(12px); }
+  .one-segmented > button { position: relative; z-index: 1; border: 0; background: none; cursor: pointer; padding: 6px 14px; border-radius: 999px; font-size: 13px; color: var(--i2-text-secondary, #555); transition: color 180ms ease; }
+  .one-segmented > button.on { color: var(--i2-text, #1d1d1f); }
+  .one-segmented-thumb { position: absolute; top: 3px; bottom: 3px; border-radius: 999px; background: var(--i2-glass-bg-strong, #fff); box-shadow: 0 1px 6px rgba(20,18,16,.12), inset 0 0 0 1px rgba(184,56,31,.28); transition: left 240ms var(--i2-ease-out-strong, ease-out), width 240ms var(--i2-ease-out-strong, ease-out); }
+
+  /* 10 Elastic Slider — 弹性滑杆 */
+  .one-elastic-slider { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 999px; background: linear-gradient(to right, #B8381F var(--fill, 50%), rgba(20,18,16,.14) var(--fill, 50%)); outline: none; cursor: pointer; }
+  .one-elastic-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 999px; background: #fff; border: 1px solid rgba(20,18,16,.12); box-shadow: 0 2px 8px rgba(20,18,16,.18); transition: transform 150ms var(--i2-ease-out-strong, ease-out); }
+  .one-elastic-slider:active::-webkit-slider-thumb { transform: scale(1.25); }
+  .one-elastic-slider::-moz-range-thumb { width: 20px; height: 20px; border-radius: 999px; background: #fff; border: 1px solid rgba(20,18,16,.12); box-shadow: 0 2px 8px rgba(20,18,16,.18); }
+
+  /* 11 Notch Slider — 刻度滑杆 */
+  .one-notch-wrap { position: relative; }
+  .one-notch-ticks { position: absolute; left: 10px; right: 10px; bottom: -7px; display: flex; justify-content: space-between; pointer-events: none; }
+  .one-notch-ticks > span { width: 1px; height: 5px; background: currentColor; opacity: .3; }
+
+  /* 12 Text Reveal — 文字逐词揭示 */
+  .one-text-reveal > span { display: inline-block; opacity: 0; transform: translateY(.35em); animation: one-word-rise 420ms var(--i2-ease-out-strong, ease-out) forwards; }
+  @keyframes one-word-rise { to { opacity: 1; transform: none; } }
+
+  /* 13 Tilt Card / 14 Magnetic — 倾斜与磁吸（JS 驱动 transform） */
+  .one-tilt { transform-style: preserve-3d; will-change: transform; transition: transform 200ms var(--i2-ease-out-strong, ease-out); }
+  .one-magnetic { will-change: transform; transition: transform 180ms var(--i2-ease-out-strong, ease-out); }
+
+  /* 15 Cover Flow — 封面流 */
+  .one-coverflow { display: flex; gap: 14px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 6px 2px 10px; scrollbar-width: none; perspective: 900px; }
+  .one-coverflow::-webkit-scrollbar { display: none; }
+  .one-coverflow > * { scroll-snap-align: center; flex: none; transition: transform 240ms var(--i2-ease-out-strong, ease-out), opacity 240ms ease; }
+
+  /* 16 Swipe Actions — 滑动操作 */
+  .one-swipe-row { position: relative; overflow: hidden; }
+  .one-swipe-actions { position: absolute; inset: 0 0 0 auto; display: flex; align-items: stretch; }
+  .one-swipe-actions > button { border: 0; cursor: pointer; padding: 0 16px; font-size: 13px; color: #fff; }
+  .one-swipe-body { position: relative; background: inherit; transition: transform 220ms var(--i2-ease-out-strong, ease-out); touch-action: pan-y; }
+
+  /* 17 Stories Ring — 头像环 */
+  .one-stories-ring { position: relative; display: inline-grid; place-items: center; padding: 2.5px; border-radius: 999px; background: conic-gradient(from 210deg, #B8381F, rgba(184,56,31,.15) 55%, #B8381F); }
+  .one-stories-ring > * { border-radius: 999px; }
+
+  /* 18 Heartbeat — 心跳线（连接/状态） */
+  .one-heartbeat path { stroke-dasharray: 120; stroke-dashoffset: 120; animation: one-heartbeat-draw 1.8s ease-in-out infinite; }
+  @keyframes one-heartbeat-draw { 0% { stroke-dashoffset: 120; opacity: .35; } 55% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: -120; opacity: .35; } }
+
+  /* 19 Orbit — 轨道点 */
+  .one-orbit { position: relative; display: inline-block; width: 20px; height: 20px; animation: one-spin 1.6s linear infinite; }
+  .one-orbit::before { content: ''; position: absolute; inset: 2px; border-radius: 999px; border: 1px solid currentColor; opacity: .25; }
+  .one-orbit::after { content: ''; position: absolute; left: 50%; top: 0; width: 4px; height: 4px; margin-left: -2px; border-radius: 999px; background: currentColor; }
+
+  /* 20 Radar — 雷达扫描（查资料中） */
+  .one-radar { position: relative; display: inline-block; width: 18px; height: 18px; border-radius: 999px; border: 1px solid currentColor; overflow: hidden; opacity: .9; }
+  .one-radar::before { content: ''; position: absolute; inset: 0; background: conic-gradient(from 0deg, currentColor 0deg, transparent 70deg); opacity: .35; animation: one-spin 1.4s linear infinite; }
+  .one-radar::after { content: ''; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; border-radius: 999px; background: currentColor; }
+
+  /* 21 Step Track — 步进轨道（进度点） */
+  .one-step-track { display: flex; align-items: center; gap: 5px; }
+  .one-step-track > span { height: 3px; flex: 1; border-radius: 999px; background: currentColor; opacity: .16; transition: opacity 200ms ease; }
+  .one-step-track > span.done { opacity: .55; }
+  .one-step-track > span.now { opacity: 1; background: #B8381F; }
+
+  /* 22 Message — 消息入场 */
+  .one-msg-in { animation: one-msg-in 240ms var(--i2-ease-out-strong, ease-out); }
+  @keyframes one-msg-in { from { opacity: 0; transform: translateY(6px) scale(.98); } to { opacity: 1; transform: none; } }
+
+  /* 23 Like — 点赞迸发 */
+  .one-like-pop { animation: one-like-pop 320ms var(--i2-ease-out-strong, ease-out); }
+  @keyframes one-like-pop { 0% { transform: scale(1); } 35% { transform: scale(1.35); } 100% { transform: scale(1); } }
+
+  /* 24 Star Rating — 星级评分 */
+  .one-stars { display: inline-flex; gap: 2px; }
+  .one-stars > button { border: 0; background: none; cursor: pointer; padding: 2px; line-height: 0; transition: transform 150ms var(--i2-ease-out-strong, ease-out); }
+  .one-stars > button:active { transform: scale(1.2); }
+
+  /* 25 Upload — 上传进度（环形） */
+  .one-upload-ring { transform: rotate(-90deg); }
+  .one-upload-ring circle { transition: stroke-dashoffset 240ms var(--i2-ease-out-strong, ease-out); }
+
+  /* 26 Morph — 图标形变（播放/暂停） */
+  .one-morph-icon { position: relative; display: inline-block; width: 18px; height: 18px; }
+  .one-morph-icon > span { position: absolute; top: 2px; width: 5px; height: 14px; background: currentColor; transition: all 220ms var(--i2-ease-out-strong, ease-out); }
+  .one-morph-icon > span:first-child { left: 3px; border-radius: 1px; }
+  .one-morph-icon > span:last-child { right: 3px; border-radius: 1px; }
+  .one-morph-icon.is-play > span:first-child { left: 4px; width: 0; height: 0; top: 2px; background: transparent; border-top: 7px solid transparent; border-bottom: 7px solid transparent; border-left: 11px solid currentColor; }
+  .one-morph-icon.is-play > span:last-child { opacity: 0; transform: scale(.4); }
+
+  /* 27 Bulge Volume — 音量鼓包滑杆 */
+  .one-bulge-vol { -webkit-appearance: none; appearance: none; height: 6px; border-radius: 999px; background: rgba(20,18,16,.14); outline: none; cursor: pointer; }
+  .one-bulge-vol::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 22px; border-radius: 8px; background: #fff; border: 1px solid rgba(20,18,16,.12); box-shadow: 0 2px 8px rgba(20,18,16,.18); transition: transform 150ms var(--i2-ease-out-strong, ease-out); }
+  .one-bulge-vol:active::-webkit-slider-thumb { transform: scaleY(1.3); }
+
+  /* 28 Tab Bar — 底部导航选中胶囊滑移 */
+  .one-tabbar-pill { position: absolute; border-radius: 999px; background: rgba(184,56,31,.10); box-shadow: inset 0 0 0 1px rgba(184,56,31,.22); transition: left 260ms var(--i2-ease-out-strong, ease-out), width 260ms var(--i2-ease-out-strong, ease-out); pointer-events: none; }
+
+  /* 29 Pull Cord — 拉绳开关（主题切换） */
+  .one-pull-cord { display: inline-flex; flex-direction: column; align-items: center; gap: 0; cursor: pointer; background: none; border: 0; padding: 4px 8px; }
+  .one-pull-cord .cord { width: 1.5px; height: 18px; background: currentColor; opacity: .5; transition: height 180ms var(--i2-ease-out-strong, ease-out); }
+  .one-pull-cord:active .cord { height: 26px; }
+  .one-pull-cord .knob { width: 9px; height: 9px; border-radius: 999px; border: 1.5px solid currentColor; margin-top: 1px; transition: background 180ms ease; }
+  .one-pull-cord.on .knob { background: #B8381F; border-color: #B8381F; }
+
+  /* 30 Mini Player — 迷你播放器入场 */
+  .one-mini-player-in { animation: one-mini-in 300ms var(--i2-ease-out-strong, ease-out); }
+  @keyframes one-mini-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .one-pulse-dots > span, .one-ring-dots, .one-breath-rings::before, .one-breath-rings::after,
+  .one-breath-orb, .one-arc-breath::before, .one-wave-bars.is-live > span,
+  .one-skeleton::after, .one-heartbeat path, .one-orbit, .one-radar::before,
+  .one-text-reveal > span, .one-msg-in, .one-like-pop, .one-mini-player-in { animation: none !important; }
+  .one-text-reveal > span { opacity: 1; transform: none; }
+  .one-tilt, .one-magnetic, .one-segmented-thumb, .one-tabbar-pill, .one-swipe-body { transition: none !important; }
+}
+
+
 
 
 /* 2026-11-29 deploy cache-bust: force new CSS asset hash to bypass poisoned empty-CSS cache */

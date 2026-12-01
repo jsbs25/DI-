@@ -41,6 +41,7 @@ import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from '../ai/visemeSource.ts';
 import { useConsistentCompanionEdition } from '../ai/companionEditions.ts';
 import { FixedCompanionPicker } from '../ai/FixedCompanionPicker.tsx';
+import { WaveBars, HeartbeatLine } from '../ui/interactions.tsx';
 import { useCompanionLife } from '../ai/companionLife.ts';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { analyzeDialogueEmotion } from '../../utils/emotionEngine.ts';
@@ -2250,6 +2251,14 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                     variant="pill"
                     align="center"
                   />
+                </div>
+                {/* Interactions 36 · 06 Wave Bars + 18 Heartbeat：会话状态律动指示 */}
+                <div className="mt-1.5 flex justify-center text-[var(--i2-brand)]" aria-hidden="true">
+                  {status === 'listening' || status === 'speaking'
+                    ? <WaveBars live bars={7} />
+                    : status === 'connecting' || status === 'thinking'
+                      ? <HeartbeatLine />
+                      : <WaveBars bars={7} />}
                 </div>
                 <div
                   dir={langPreset.isRtl ? 'rtl' : 'ltr'}

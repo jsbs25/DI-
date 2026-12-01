@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Globe,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { Magnetic } from '../ui/interactions.tsx';
 import type { CompanionEdition } from '../ai/companionEditions.ts';
 
 interface HomeBottomNavProps {
@@ -74,6 +75,21 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
     return () => window.removeEventListener('one-companion-phase', onPhase);
   }, []);
 
+  // Interactions 36 · 28 Tab Bar：选中胶囊在五格间滑移（002 粉色保留原样式不加胶囊）
+  const navBoxRef = useRef<HTMLDivElement>(null);
+  const [pill, setPill] = useState<{ left: number; width: number } | null>(null);
+  useEffect(() => {
+    const box = navBoxRef.current; if (!box || pinkTheme) { setPill(null); return; }
+    const measure = () => {
+      const active = box.querySelector<HTMLElement>('button[aria-current="page"]');
+      if (active) setPill({ left: active.offsetLeft, width: active.offsetWidth });
+      else setPill(null);
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [currentTab, pinkTheme]);
+
   // 伴侣通知角标：对方呼叫/分享时中间 AI 亮红点
   const [partnerBadge, setPartnerBadge] = useState(false);
   useEffect(() => {
@@ -126,15 +142,18 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
       className="lg:hidden fixed inset-x-0 bottom-0 z-[52] pointer-events-none pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] pb-[max(0.55rem,var(--one-safe-bottom))] pt-1 sm:pl-[max(1.5rem,var(--one-safe-left))] sm:pr-[max(1.5rem,var(--one-safe-right))] sm:pb-[max(0.75rem,var(--one-safe-bottom))]"
     >
       <div
-        className={`pointer-events-auto mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-5 items-center rounded-[24px] border px-2 py-1 ${
+        ref={navBoxRef}
+        className={`pointer-events-auto relative mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-5 items-center rounded-[24px] border px-2 py-1 ${
           pinkTheme
             ? 'border-pink-200/80 bg-white/88 text-rose-500 shadow-[var(--i2-pink-shadow-md)] backdrop-blur-2xl'
             : 'i2-glass-nav text-[var(--i2-text)]'
         }`}
       >
+        {pill && <span className="one-tabbar-pill" style={{ left: pill.left, width: pill.width, top: 4, bottom: 4 }} aria-hidden="true" />}
         {renderSideItem(SIDE_ITEMS[0])}
         {renderSideItem(SIDE_ITEMS[1])}
-        {/* 正中间：活体 AI 本人，点开进入全屏聊天 */}
+        {/* 正中间：活体 AI 本人，点开进入全屏聊天（Interactions 36 · 14 Magnetic 磁吸） */}
+        <Magnetic className="flex justify-center">
         <button
           type="button"
           onClick={() => onOpenAiChat?.()}
@@ -170,6 +189,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
             ONE AI
           </span>
         </button>
+        </Magnetic>
         {renderSideItem(SIDE_ITEMS[2])}
         {renderSideItem(SIDE_ITEMS[3])}
       </div>

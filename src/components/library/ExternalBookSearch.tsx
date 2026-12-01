@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Download, ExternalLink, Loader2, Search } from 'lucide-react';
 import type { LibraryLocale } from './one/libraryTypes.ts';
+import { OrbitDots } from '../ui/interactions.tsx';
 
 export interface ExternalRecord {
   id: string;
@@ -477,7 +478,8 @@ export function ExternalBookSearch({
 
       {loading && (
         <p className="flex items-center gap-2 text-[13px] text-[#4F555E] dark:text-[#9A958C]">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B8381F]" />
+          {/* Interactions 36 · 19 Orbit：多源并行搜索轨道点 */}
+          <OrbitDots className="text-[#B8381F]" />
           {t.searching}
         </p>
       )}

@@ -340,6 +340,8 @@ export const OneLiveForm: React.FC<OneLiveFormProps> = ({
   }, [size, staticFrame]);
 
   return (
+    // Interactions 36 · 03 Breath Rings：活体外圈呼吸环（聆听/思考时更明显，静帧不加）
+    <span className={staticFrame ? undefined : 'one-breath-rings'} style={{ width: size, height: size, color: 'rgba(184,56,31,.5)' }}>
     <canvas
       ref={canvasRef}
       aria-hidden="true"
@@ -352,5 +354,6 @@ export const OneLiveForm: React.FC<OneLiveFormProps> = ({
         ...(frameless ? {} : { borderRadius: '50%' }),
       }}
     />
+    </span>
   );
 };

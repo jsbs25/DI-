@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { StarRating, LikeButton } from '../../ui/interactions.tsx';
 import {
   BookOpen,
   Heart,
@@ -69,6 +70,13 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
   const [loadingOutline, setLoadingOutline] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showCollectionsPicker, setShowCollectionsPicker] = useState(false);
+  // Interactions 36 · 23 Star Rating：我的评分（本地存，按书 id）
+  const [myRating, setMyRating] = useState<number>(() => {
+    try { return Number(localStorage.getItem(`one-book-rating-${book?.id}`) || 0); } catch { return 0; }
+  });
+  useEffect(() => {
+    try { setMyRating(Number(localStorage.getItem(`one-book-rating-${book?.id}`) || 0)); } catch { setMyRating(0); }
+  }, [book?.id]);
 
   useEffect(() => {
     if (!book) {
@@ -206,6 +214,12 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
             <BookOpen className="w-4 h-4" />
             {progress > 0 ? t.continueBtn : t.startReading}
           </button>
+
+          {/* Interactions 36 · 22 Like + 23 Star Rating：收藏迸发与我的评分 */}
+          <div className="mt-3 flex items-center justify-center gap-3">
+            <LikeButton liked={isFavorite} onToggle={() => onToggleFavorite(book)} className="text-[#8B5324] dark:text-[#E2B98A]" />
+            <StarRating value={myRating} onChange={(v) => { setMyRating(v); try { localStorage.setItem(`one-book-rating-${book.id}`, String(v)); } catch { /* ignore */ } }} className="text-[#B5AFA6]" />
+          </div>
 
           {/* Secondary quiet actions */}
           <div className="mt-3 flex items-center justify-center gap-1.5 flex-wrap">
