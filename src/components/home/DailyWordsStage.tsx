@@ -2,6 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Language } from '../../types/index.ts';
 import { dailyThemeFor, type DailyWordLang } from './dailyWordsData.ts';
 import { StepTrack } from '../ui/interactions.tsx';
+import {
+  buildDailyQueue,
+  enrollDailyWord,
+  fetchDueCards,
+  gradeDailyCard,
+  themeOnlyQueue,
+  type DailyQueueItem,
+} from './dailyWordsFsrs.ts';
 
 // 主页今日单词舞台（Boss 2026-11-30 23:03 定版）：
 // - 每天一个系列主题（主题池按日轮换），当天 20 词全属同一系列。
@@ -10,6 +18,8 @@ import { StepTrack } from '../ui/interactions.tsx';
 // - 阿语单词与句子全标符号（تشكيل），中文翻译全保留；英语可切（句子对应英语）。
 // 动画只走 opacity/transform，页面不可见时暂停，系统「减少动态效果」时不自动轮播。
 // 容器固定 LTR 排版保证「右单字、左句子」物理位置不随界面语言翻转，阿语文本内层 RTL。
+// 2026-12-01 接 FSRS 调度（dailyWordsFsrs.ts）：20 词队列到期复习优先+主题新词补齐，
+// 版式与交互不变；主题词展示入卡、手动点按到期词计复习，接口不可用时回退纯主题。
 
 const STORAGE_KEY = 'eo-home-words-lang';
 const WORD_ROTATE_MS = 4000;
@@ -49,14 +59,48 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
   const sentenceFadeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const theme = useMemo(() => dailyThemeFor(new Date()), []);
-  const words = theme.words;
   const sentences = theme.sentences;
-  const currentWord = words[Math.min(wordIdx, words.length - 1)];
   const currentSentence = sentences[Math.min(sentenceIdx, sentences.length - 1)];
   const themeTitle = isZh ? theme.titleZh : lang === 'ar' ? theme.titleAr : theme.titleEn;
 
-  const advanceWord = () => {
+  // FSRS 调度（2026-12-01）：今日 20 词 = 到期复习词优先 + 当日主题新词补齐；
+  // 初始为纯主题队列（与接入前一致），到期卡拉到后重组；失败静默保持纯主题。
+  const [queue, setQueue] = useState<DailyQueueItem[]>(() => themeOnlyQueue(theme.words));
+  const enrolledRef = useRef<Set<string>>(new Set());
+  const gradedRef = useRef<Set<string>>(new Set());
+  const words = queue;
+  const currentWord = words[Math.min(wordIdx, words.length - 1)];
+
+  useEffect(() => {
+    let alive = true;
+    void fetchDueCards(wordLang).then((due) => {
+      if (!alive || due.length === 0) return;
+      setQueue(buildDailyQueue(theme.words, due, wordLang));
+      setWordIdx(0);
+      setWordFading(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [wordLang, theme]);
+
+  // 主题新词被展示时入生词卡（每词每会话一次，服务端去重；失败静默）
+  useEffect(() => {
+    if (!currentWord || currentWord.isReview) return;
+    const text = wordLang === 'ar' ? currentWord.ar : currentWord.en;
+    const key = `${wordLang}:${text}`;
+    if (!text || enrolledRef.current.has(key)) return;
+    enrolledRef.current.add(key);
+    void enrollDailyWord(wordLang, text, currentWord.zh);
+  }, [currentWord, wordLang]);
+
+  const advanceWord = (manual = false) => {
     if (words.length < 2) return;
+    // 手动点按跳过到期复习词 = 复习评分 good；自动轮播不评分
+    if (manual && currentWord?.isReview && currentWord.cardId && !gradedRef.current.has(currentWord.cardId)) {
+      gradedRef.current.add(currentWord.cardId);
+      void gradeDailyCard(currentWord.cardId, 4);
+    }
     if (reducedMotion) {
       setWordIdx((p) => (p + 1) % words.length);
       return;
@@ -130,6 +174,8 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
   const switchLang = (next: DailyWordLang) => {
     if (next === wordLang) return;
     setWordLang(next);
+    // 先回纯主题队列，等新语言到期卡拉到再重组（避免旧语言复习词串台）
+    setQueue(themeOnlyQueue(theme.words));
     setWordIdx(0);
     setSentenceIdx(0);
     setWordFading(false);
@@ -263,7 +309,7 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
         {/* 右：单词小块（点按换下一个词） */}
         <button
           type="button"
-          onClick={advanceWord}
+          onClick={() => advanceWord(true)}
           aria-label={isZh ? '下一个单词' : 'Next word'}
           className="shrink-0 cursor-pointer"
           style={{ background: 'transparent', border: 0, padding: 0, width: '34%', maxWidth: 150, minWidth: 92 }}
