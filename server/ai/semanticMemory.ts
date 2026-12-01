@@ -18,6 +18,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+import { isMem0Enabled, mem0Embed } from './mem0Client.ts';
 
 /** 开关：2026-11-28 仍默认关（前端身份令牌未接线，见 oneAiSwitches.ts），环境变量 =1 可开。 */
 export function isSemanticMemoryEnabled(): boolean {
@@ -170,6 +171,19 @@ if (cachedProvider!== undefined) return cachedProvider;
 const url = (process.env.ONE_AI_EMBEDDING_URL || '').trim();
 const model = (process.env.ONE_AI_EMBEDDING_MODEL || '').trim();
 if (!url ||!model) {
+// 2026-12-01 Boss 批准 mem0 接入：未配外部 embedding 端点时，真向量走 VPS
+// one-mem0 服务的本地 fastembed（fast-bge-small-zh-v1.5，512 维）；服务不可达
+// 时 embed 返回 null，召回回落本地混合路径，绝不伪造向量。开关 ONE_AI_MEM0 关
+// 时保持改动前行为（返回 null）。
+if (isMem0Enabled()) {
+cachedProvider = {
+model: 'fast-bge-small-zh-v1.5 (one-mem0)',
+async embed(text: string): Promise<number[] | null> {
+return mem0Embed(text);
+},
+};
+return cachedProvider;
+}
 cachedProvider = null;
 return null;
 }

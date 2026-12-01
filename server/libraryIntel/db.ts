@@ -59,7 +59,23 @@ export type DocStatus =
 | 'ready' // 可检索
 | 'failed'; // 失败（error 字段留痕）
 
-export type DocFormat = 'epub' | 'pdf' | 'docx' | 'md' | 'txt' | 'html' | 'unknown';
+// 2026-12-01 markitdown 兜底接入：xlsx/xls/pptx/csv/json/xml 由 VPS one-markitdown
+// 服务转 Markdown 后入库（原生解析器不覆盖这些格式；开关 ONE_AI_MARKITDOWN 关时
+// 仍按不支持格式报错，与改动前一致）。
+export type DocFormat =
+  | 'epub'
+  | 'pdf'
+  | 'docx'
+  | 'md'
+  | 'txt'
+  | 'html'
+  | 'xlsx'
+  | 'xls'
+  | 'pptx'
+  | 'csv'
+  | 'json'
+  | 'xml'
+  | 'unknown';
 
 export interface LibDocument {
 id: string;

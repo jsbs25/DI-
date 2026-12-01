@@ -65,7 +65,7 @@ const camelizeList = <T,>(rows: unknown): T[] => (Array.isArray(rows) ? rows.map
 // 类型定义（与 architecture.md 数据表一一对应）
 // ---------------------------------------------------------------------------
 
-export type DocFormat = 'epub' | 'pdf' | 'docx' | 'md' | 'txt' | 'html' | 'unknown';
+export type DocFormat = 'epub' | 'pdf' | 'docx' | 'md' | 'txt' | 'html' | 'xlsx' | 'xls' | 'pptx' | 'csv' | 'json' | 'xml' | 'unknown';
 export type DocVisibility = 'private' | 'shared' | 'public';
 export type DocStatus = 'pending' | 'parsing' | 'chunking' | 'indexing' | 'embedding' | 'needs_ocr' | 'ocr_running' | 'ready' | 'failed';
 export type ReadingStatus = 'want_to_read' | 'reading' | 'finished' | 'favorite' | 'none';

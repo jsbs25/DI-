@@ -8,6 +8,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { categoryIntentBoost, isSemanticMemoryEnabled, semanticLexicalScore } from './semanticMemory.ts';
+import { isMem0Enabled, mem0Add, mem0DeleteByRef, mem0Search } from './mem0Client.ts';
 
 export type MemoryCategory =
   | 'goal'
@@ -504,6 +505,32 @@ export class AIMemoryDatabase {
     };
   }
 
+  /**
+   * mem0 同步（2026-12-01 Boss 批准）：upsert/update 成功后 fire-and-forget 把
+   * summary 同步到 VPS one-mem0 做真向量嵌入（infer:false，提取仍走现有链）。
+   * 不 await、不阻塞回复；开关 ONE_AI_MEM0 关或服务不可达时静默跳过，
+   * 召回自动回落词面分。guest 桶由 mem0Client 拒绝（与语义隔离同口径）。
+   * 服务端 /add 按 ref 先删后加（幂等），merged 改摘要不会在 mem0 里留旧向量。
+   */
+  private syncMemoryToMem0(memory: AIMemoryRecord): void {
+    if (!isMem0Enabled()) return;
+    if (memory.status !== 'active') {
+      void mem0DeleteByRef({ userId: memory.userId, ref: memory.id }).catch(() => false);
+      return;
+    }
+    void mem0Add({
+      userId: memory.userId,
+      text: memory.summary,
+      ref: memory.id,
+      category: memory.category,
+    }).catch(() => false);
+  }
+
+  private deleteMemoryFromMem0(userId: string, memoryId: string): void {
+    if (!isMem0Enabled()) return;
+    void mem0DeleteByRef({ userId, ref: memoryId }).catch(() => false);
+  }
+
   private syncMemoryFts(memory: {
     id: string;
     userId: string;
@@ -581,6 +608,7 @@ export class AIMemoryDatabase {
         const updatedRow = this.db.prepare('SELECT * FROM ai_memories WHERE id = ?').get(existing.id);
         const updated = this.mapMemory(updatedRow);
         this.syncMemoryFts(updated);
+        this.syncMemoryToMem0(updated);
         return { action: 'merged', memory: updated };
       }
     }
@@ -598,6 +626,7 @@ export class AIMemoryDatabase {
           .prepare(`UPDATE ai_memories SET status = 'superseded', superseded_by = ?, updated_at = ? WHERE id = ? AND user_id = ?`)
           .run(newId, now, oldMem.id, uid);
         this.db.prepare('DELETE FROM ai_memories_fts WHERE memory_id = ?').run(oldMem.id);
+        this.deleteMemoryFromMem0(uid, oldMem.id);
         supersededAny = true;
       }
     }
@@ -627,6 +656,7 @@ export class AIMemoryDatabase {
     const createdRow = this.db.prepare('SELECT * FROM ai_memories WHERE id = ?').get(newId);
     const created = this.mapMemory(createdRow);
     this.syncMemoryFts(created);
+    this.syncMemoryToMem0(created);
 
     // Prevent unbounded growth per user: archive lowest-importance stale memories past 180 active records
     const countRow = this.db
@@ -644,6 +674,7 @@ export class AIMemoryDatabase {
       for (const p of pruneRows) {
         this.db.prepare(`UPDATE ai_memories SET status = 'archived', updated_at = ? WHERE id = ?`).run(now, p.id);
         this.db.prepare('DELETE FROM ai_memories_fts WHERE memory_id = ?').run(p.id);
+        this.deleteMemoryFromMem0(uid, p.id);
       }
     }
 
@@ -753,6 +784,83 @@ export class AIMemoryDatabase {
     return selected;
   }
 
+  /**
+   * mem0 语义车道召回（2026-12-01 Boss 批准）：先走现有 recallMemories 词面链，
+   * 再合并 VPS one-mem0 的真向量语义命中（按 metadata.ref 对齐本站 memory id）：
+   * - 已在词面结果里的：按向量分加权提分；
+   * - 词面没召回但向量命中的：回库核验（同 user_id + active + 置信门）后补入，
+   *   按与 recallMemories 相同的加权口径估分；
+   * - mem0 关/不可达/超时：原样返回词面结果（与改动前一致，绝不冒充向量结果）。
+   * 同步链 prepareDialogueContext 保持词面（语音时延纪律），本方法供异步工具链使用。
+   */
+  public async recallMemoriesWithMem0(
+    userId: string,
+    query: string,
+    options: {
+      limit?: number;
+      includeCorePreferences?: boolean;
+      bumpRecallStats?: boolean;
+      semantic?: boolean;
+      mem0TimeoutMs?: number;
+    } = {}
+  ): Promise<AIMemoryRecord[]> {
+    const base = this.recallMemories(userId, query, options);
+    if (!isMem0Enabled()) return base;
+    const uid = (userId || 'guest').trim() || 'guest';
+    if (uid === 'guest' || !String(query || '').trim()) return base;
+
+    const limit = Math.max(1, Math.min(20, options.limit ?? 6));
+    const hits = await mem0Search({
+      userId: uid,
+      query,
+      topK: Math.min(20, limit * 2),
+      timeoutMs: options.mem0TimeoutMs ?? 2500,
+    }).catch(() => null);
+    if (!hits || hits.length === 0) return base;
+
+    const byId = new Map<string, AIMemoryRecord>();
+    for (const m of base) byId.set(m.id, m);
+    const now = Date.now();
+    const added: AIMemoryRecord[] = [];
+
+    for (const hit of hits) {
+      if (!hit.ref) continue;
+      const mem0Score = Math.max(0, Math.min(1, hit.score));
+      const existing = byId.get(hit.ref);
+      if (existing) {
+        existing.score = Number(Math.min(1, (existing.score || 0) + 0.25 * mem0Score).toFixed(4));
+        continue;
+      }
+      const row = this.db
+        .prepare(`SELECT * FROM ai_memories WHERE id = ? AND user_id = ? AND status = 'active' AND confidence >= 0.6`)
+        .get(hit.ref, uid);
+      if (!row) continue;
+      const mem = this.mapMemory(row);
+      const ageDays = Math.max(0, (now - mem.updatedAt) / (1000 * 60 * 60 * 24));
+      const totalScore =
+        mem0Score * 0.56 + (mem.importance / 10) * 0.24 + mem.confidence * 0.12 + Math.exp(-ageDays / 45) * 0.08;
+      const withScore = { ...mem, score: Number(totalScore.toFixed(4)) };
+      byId.set(mem.id, withScore);
+      added.push(withScore);
+    }
+
+    const merged = Array.from(byId.values());
+    merged.sort((a, b) => (b.score || 0) - (a.score || 0));
+    const selected = merged.slice(0, limit);
+
+    if (options.bumpRecallStats !== false && added.length > 0) {
+      const selectedIds = new Set(selected.map((m) => m.id));
+      const stmt = this.db.prepare(
+        'UPDATE ai_memories SET times_recalled = times_recalled + 1, last_recalled_at = ? WHERE id = ?'
+      );
+      for (const item of added) {
+        if (selectedIds.has(item.id)) stmt.run(now, item.id);
+      }
+    }
+
+    return selected;
+  }
+
   public listMemories(
     userId: string,
     options: { status?: MemoryStatus | 'all'; category?: MemoryCategory; limit?: number } = {}
@@ -831,6 +939,7 @@ export class AIMemoryDatabase {
     const updatedRow = this.db.prepare('SELECT * FROM ai_memories WHERE id = ?').get(memoryId);
     const updated = this.mapMemory(updatedRow);
     this.syncMemoryFts(updated);
+    this.syncMemoryToMem0(updated);
     return updated;
   }
 
@@ -840,7 +949,9 @@ export class AIMemoryDatabase {
     const info = this.db
       .prepare('DELETE FROM ai_memories WHERE id = ? AND user_id = ?')
       .run(memoryId, userId);
-    return Number(info.changes || 0) > 0;
+    const deleted = Number(info.changes || 0) > 0;
+    if (deleted) this.deleteMemoryFromMem0(userId, memoryId);
+    return deleted;
   }
 
   public deleteMemoriesMatching(userId: string, keyword: string): number {

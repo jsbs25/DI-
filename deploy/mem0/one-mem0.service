@@ -1,0 +1,18 @@
+[Unit]
+Description=ONE mem0 semantic memory service (local MiniLM embeddings, infer:false)
+After=network.target
+
+[Service]
+EnvironmentFile=/root/one-vps-agent.env
+Environment=MEM0_TELEMETRY=false
+WorkingDirectory=/root/one-mem0
+ExecStart=/usr/bin/node /root/one-mem0/mem0_service.mjs
+Restart=always
+RestartSec=3
+Nice=10
+CPUWeight=50
+MemoryMax=600M
+OOMScoreAdjust=500
+
+[Install]
+WantedBy=multi-user.target

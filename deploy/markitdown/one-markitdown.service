@@ -1,0 +1,15 @@
+[Unit]
+Description=ONE markitdown convert service (PPTX/XLSX/CSV/JSON/XML to Markdown)
+After=network.target
+
+[Service]
+EnvironmentFile=/root/one-vps-agent.env
+ExecStart=/root/one-markitdown/venv/bin/python /root/one-markitdown/md_service.py
+Restart=always
+RestartSec=3
+Nice=10
+CPUWeight=50
+MemoryMax=600M
+
+[Install]
+WantedBy=multi-user.target
