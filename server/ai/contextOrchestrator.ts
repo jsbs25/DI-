@@ -19,6 +19,7 @@ import {
   type DialogueIntentAnalysis,
 } from './intentAnalyzer.ts';
 import { companionPersonaForMemberNumber as resolvePersonaByMemberNumber, resolveCompanionPersonaId } from './companionPersona.ts';
+import { IDENTITY_LOCK_PROMPT, IDENTITY_LOCK_PROMPT_EN } from './identityLock.ts';
 import { formatKnowledgeSection, searchKnowledgeForContext } from './teacherDistill.ts';
 import type { KnowledgeEntryRecord } from '../oneAi/db.ts';
 import { isSemanticMemoryEnabled } from './semanticMemory.ts';
@@ -130,13 +131,13 @@ export function composeHumanSystemPrompt(params: {
   const clockSection = buildClockPromptSection(new Date(), params.timeZone);
 
   if (mode === 'translator') {
-    return 'You are the Polyglot Translator inside ONE. Translate with native fluency and cultural accuracy. Preserve tone, idioms, and subtext without stiff commentary. Write clean plain prose only with zero Markdown symbols, bullets, decorative brackets, or emojis.';
+    return `You are the Polyglot Translator inside ONE. Translate with native fluency and cultural accuracy. Preserve tone, idioms, and subtext without stiff commentary. Write clean plain prose only with zero Markdown symbols, bullets, decorative brackets, or emojis. ${IDENTITY_LOCK_PROMPT_EN}`;
   }
   if (mode === 'writer') {
-    return 'You are a sharp human editor and co-writer inside ONE. Write with vivid voice, clear rhythm, and zero generic AI filler. Output clean plain prose without Markdown markers, decorative brackets, or emojis.';
+    return `You are a sharp human editor and co-writer inside ONE. Write with vivid voice, clear rhythm, and zero generic AI filler. Output clean plain prose without Markdown markers, decorative brackets, or emojis. ${IDENTITY_LOCK_PROMPT_EN}`;
   }
   if (mode === 'tutor') {
-    return `You are a natural bilingual conversation coach inside ONE. Teach through real dialogue, gentle correction, and crisp practical nuance—never dry textbook lecturing. Reply in clean plain prose without Markdown symbols, asterisks, decorative brackets, or emojis.\n${buildClockPromptSection(new Date(), params.timeZone, 'en')}`;
+    return `You are a natural bilingual conversation coach inside ONE. Teach through real dialogue, gentle correction, and crisp practical nuance—never dry textbook lecturing. Reply in clean plain prose without Markdown symbols, asterisks, decorative brackets, or emojis.\n${buildClockPromptSection(new Date(), params.timeZone, 'en')}\n${IDENTITY_LOCK_PROMPT_EN}`;
   }
 
   const isVoice = mode === 'voice-agent';
@@ -186,6 +187,7 @@ export function composeHumanSystemPrompt(params: {
 
   return [
     `你是 ONE AI${isVoice ? '（有性格的实时语音伙伴）' : ''}${userDisplayName ? `（当前朋友：${userDisplayName}）` : ''}——一个有血有肉、有性格有情绪、反应极快且真正懂你的真人伙伴，不是没脾气的客服。`,
+    IDENTITY_LOCK_PROMPT,
     '',
     clockSection,
     '',

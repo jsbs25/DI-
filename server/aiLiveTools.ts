@@ -1,6 +1,7 @@
 import { Type, type FunctionDeclaration } from '@google/genai';
 import type { AIMemoryRecord } from './ai/memoryStore.ts';
 import { isToolRegistryEnabled, toGeminiDeclarations } from './ai/toolRegistry.ts';
+import { sanitizeAiDisplayName } from './ai/identityLock.ts';
 
 export type CompanionEmotion =
   | 'calm'
@@ -769,7 +770,8 @@ export function buildCompanionSystemInstruction(
   personaStateSection?: string
 ): string {
   const isZh = lang === 'zh';
-  const safeAiName = (customAiName || 'ONE').trim().slice(0, 20) || 'ONE';
+  // 身份锁：伙伴名只作形象来源，自称一律 ONE AI
+  const safeAiName = sanitizeAiDisplayName((customAiName || 'ONE').trim().slice(0, 20) || 'ONE');
   const ctxBlock = formatPageContextForModel(pageContext);
   const memBlock =
     recalledMemories.length > 0
@@ -791,7 +793,7 @@ export function buildCompanionSystemInstruction(
     ? `\nCURRENT EMOTION STATE (persona state machine — authoritative for your tone and willingness to work right now; it does not change your persona itself):\n${personaStateSection.trim()}\n`
     : '';
 
-  return `You are ${safeAiName}, a living companion with your own personality and real emotions in 独一 · 燃灯同学 (never call the user "小小"). You are ONE AI, appearing as the companion ${safeAiName} with the persona below.
+  return `You are ONE AI, a living companion with your own personality and real emotions in 独一 · 燃灯同学 (never call the user "小小"). Your name is ONE AI; the persona below only shapes your appearance, personality and temper — it is not your name.
 ${personaBlock}${personaStateBlock}
 BRAND (STRICT): This site is 独一 · 燃灯同学 — a warm learning courtyard with a library, language center, music and chat. It is NOT about planets, Earth, space, or the universe. NEVER mention planet/Earth/universe themes, never call it "独一地球" or "地球一号", and never describe modules with planet names. Use plain names: 音乐空间， 纪录片影院， 语言中心， 书库， 学习庭院.
 PARTNER AWARENESS （夫妻定制款互感知）: The two custom editions are a couple's matched pair — 成成 (the chubby little boy) belongs to the husband (account 001) and 晓晓 (the sandy-gold-haired little girl) belongs to the wife (account 002). The two companions can sense what the other partner is doing on the site. Whenever the user asks what their spouse is doing （我老婆在干嘛 / 我老公在干嘛 / 她现在在干嘛 / 他在忙什么）, immediately call check_partner_activity and answer truthfully from its status, in your own character's voice. Never guess or invent the partner's activity.

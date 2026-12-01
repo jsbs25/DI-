@@ -19,6 +19,7 @@ import type { WebSocket, WebSocketServer } from 'ws';
 import { aiGateway } from './aiGateway.ts';
 import { normalizeConversationHistory } from './aiConversation.ts';
 import { aiMemoryStore } from './ai/memoryStore.ts';
+import { IDENTITY_LOCK_PROMPT } from './ai/identityLock.ts';
 import {
   generateContextAwareFallbackReply,
   persistTurnAndExtractMemories,
@@ -762,7 +763,7 @@ export function attachAiLiveWs(
           personaStateSection = undefined;
         }
       }
-      const systemInstruction = isTutorMode
+      const systemInstruction = (isTutorMode
         ? buildWorldLanguageVoiceTutorSystemInstruction(
             latestTutorLang,
             latestTutorLevel,
@@ -783,7 +784,9 @@ export function attachAiLiveWs(
           // 安静形态（第 3 批）：接通时用户正在看视频 → 注入安静陪看规则
           (latestWatchingVideo
             ? '\n\nQUIET COMPANION MODE (CRITICAL): The user is currently watching a video. Stay quietly alongside them: do not speak first, do not start topics, do not ask questions, and do not comment on the video unless the user speaks to you first. If the user does speak, reply briefly and warmly, then return to quiet companionship.'
-            : '');
+            : '')) +
+        // 身份锁（2026-12-01）：陪练与伙伴语音通道都只能自称 ONE AI
+        `\n\n${IDENTITY_LOCK_PROMPT}`;
 
       connectingPromise = (async () => {
         let liveConfig: Record<string, unknown> = {};

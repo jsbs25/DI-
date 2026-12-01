@@ -1,5 +1,6 @@
 import type { Book, Chapter } from '../src/types/index.ts';
 import { buildClockPromptSection } from '../src/utils/clockContext.ts';
+import { IDENTITY_LOCK_PROMPT_EN } from './ai/identityLock.ts';
 
 export interface ReadingCitation {
   title: string;
@@ -261,6 +262,7 @@ export function buildReadingPrompt(
     `Answer in ${replyLanguage}.`,
     // 时钟段（2026-12-01 日期说错修复）：涉及今天/日期的问题以系统时钟为准
     buildClockPromptSection(new Date(), undefined, 'en'),
+    IDENTITY_LOCK_PROMPT_EN,
   ].join(' ');
   return { prompt, systemInstruction };
 }
