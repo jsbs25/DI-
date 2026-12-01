@@ -1060,18 +1060,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           </div>
         </header>
 
-        {/* Mobile expandable search bar */}
-        {mobileSearchOpen && (
+        {/* Mobile search bar: always visible so the search box is easy to find on phones */}
+        {(
           <div className="md:hidden px-4 py-2.5 border-b border-[var(--i2-card-border)] dark:border-[#25231F] bg-[#FAF8F4] dark:bg-[#151412]">
             <div className="relative flex items-center">
-              <Search className={`w-4 h-4 absolute ${uiRtl ? 'right-3' : 'left-3'} text-[#8B857C]`} />
+              <Search className={`w-[18px] h-[18px] absolute ${uiRtl ? 'right-3.5' : 'left-3.5'} text-[#B8381F] pointer-events-none`} />
               <input
                 type="search"
-                autoFocus
+                autoFocus={mobileSearchOpen}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.searchPlaceholder}
-                className={`w-full ${uiRtl ? 'pr-9 pl-8' : 'pl-9 pr-8'} py-2 rounded-xl text-[14px] bg-[#EFECE4] dark:bg-[#22201D] outline-none`}
+                className={`w-full min-h-[48px] ${uiRtl ? 'pr-11 pl-9' : 'pl-11 pr-9'} py-2.5 rounded-2xl text-[16px] text-[#26292E] dark:text-[#F0ECE5] placeholder:text-[#6B7280] dark:placeholder:text-[#8A8578] bg-white dark:bg-[#22201D] border-2 border-[rgba(70,76,84,.35)] dark:border-[#3A382F] outline-none shadow-[0_1px_2px_rgba(38,41,46,.06)] focus:border-[#B8381F]`}
               />
               {searchQuery && (
                 <button
