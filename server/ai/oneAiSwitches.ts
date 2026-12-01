@@ -104,6 +104,11 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 真查、查完才开口，无背书的事实断言交付前整段换诚实收尾。默认开；
   // env ONE_AI_FACT_GATE=0 回滚（关时快道/拦截/交付门全部直通，与改动前一致）。
   ONE_AI_FACT_GATE: true,
+  // 开源像真人声音（2026-12-01 Boss 拍板「接入吧，要像真人」，阿语用他点名的
+  // Piper kareem；此前「全站只用谷歌声音」规矩已由 Boss 本人撤掉）：/api/ai/tts
+  // 阿/中/英优先走 VPS Piper 小服务，失败/超时自动回落谷歌；语言中心用户显式
+  // 选了谷歌声音时不覆盖。env ONE_OPENSOURCE_TTS=0 回滚为纯谷歌（与改动前一致）。
+  ONE_OPENSOURCE_TTS: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,
