@@ -555,7 +555,10 @@ export default function App() {
       setIsNarrowViewport(window.innerWidth < 768);
       const kbOpen = narrow && vv ? (window.innerHeight - vv.height > 140) : false;
       setIsMobileKeyboardOpen(kbOpen);
-      const h = kbOpen && vv ? vv.height : Math.max(vv ? vv.height : 0, window.innerHeight);
+      // 容器高度一律以 visualViewport 可见高为准：旧逻辑非键盘时取
+      // max(vv.height, innerHeight)，iOS 键盘升降/页面滚动期间会让容器
+      // 比可见区高一截，输入框下方留出空白缝（2026-12-01 截图实证）。
+      const h = vv ? vv.height : window.innerHeight;
       document.documentElement.style.setProperty('--one-vvh', `${Math.round(h)}px`);
       document.documentElement.style.setProperty('--one-vv-top', `${Math.round(vv ? vv.offsetTop : 0)}px`);
       document.documentElement.style.setProperty('--one-vv-left', `${Math.round(vv ? vv.offsetLeft : 0)}px`);
