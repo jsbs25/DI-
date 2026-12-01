@@ -20,6 +20,7 @@ import { aiGateway } from './aiGateway.ts';
 import { normalizeConversationHistory } from './aiConversation.ts';
 import { aiMemoryStore } from './ai/memoryStore.ts';
 import { IDENTITY_LOCK_PROMPT } from './ai/identityLock.ts';
+import { CONFIDENTIALITY_LOCK_PROMPT, hasConfidentialityLeak } from './ai/confidentialityLock.ts';
 import {
   generateContextAwareFallbackReply,
   persistTurnAndExtractMemories,
@@ -666,7 +667,8 @@ export function attachAiLiveWs(
               if (firstTokenMs < 0) firstTokenMs = Date.now() - turnStartedAt;
               const cleanToken = stripAiControlTags(token).reply;
               streamedReply += token;
-              if (cleanToken) {
+              // 保密锁滚动窗口（2026-12-01）：累计文本命中机密形态即停发增量，终稿由 finishTurn 全量过滤
+              if (cleanToken && !hasConfidentialityLeak(streamedReply)) {
                 emitChunk(cleanToken);
               }
             },
@@ -785,8 +787,8 @@ export function attachAiLiveWs(
           (latestWatchingVideo
             ? '\n\nQUIET COMPANION MODE (CRITICAL): The user is currently watching a video. Stay quietly alongside them: do not speak first, do not start topics, do not ask questions, and do not comment on the video unless the user speaks to you first. If the user does speak, reply briefly and warmly, then return to quiet companionship.'
             : '')) +
-        // 身份锁（2026-12-01）：陪练与伙伴语音通道都只能自称 ONE AI
-        `\n\n${IDENTITY_LOCK_PROMPT}`;
+        // 身份锁（2026-12-01）：陪练与伙伴语音通道都只能自称 ONE AI；保密锁同日：不透露本站代码与机密
+        `\n\n${IDENTITY_LOCK_PROMPT}\n\n${CONFIDENTIALITY_LOCK_PROMPT}`;
 
       connectingPromise = (async () => {
         let liveConfig: Record<string, unknown> = {};

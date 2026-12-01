@@ -26,6 +26,12 @@ import { isGeminiModelInCooldown, recordGeminiModelFailure } from './unifiedAiCo
 import { enrichStreamedWorldTurn, type StudyLevel } from '../languageCoach.ts';
 import { recordBossModuleAiEvent } from '../oneAi/moduleAiConfig.ts';
 import { IDENTITY_LOCK_PROMPT_EN } from './identityLock.ts';
+import {
+  CONFIDENTIALITY_LOCK_PROMPT_EN,
+  CONFIDENTIALITY_REFUSAL_SHORT_ZH,
+  hasConfidentialityLeak,
+  filterConfidentialityLeak,
+} from './confidentialityLock.ts';
 import { buildTutorAccentSpeedDirective } from '../aiLiveTools.ts';
 
 export interface PredictiveHistoryItem {
@@ -326,7 +332,8 @@ STRICT RULES FOR INSTANT HUMAN SPEECH:
    - Beat 2: Smoothly move the exact same topic forward with 1 warm, easy-to-answer follow-up question.
 3. Strict logical coherence: Remember EVERY detail in the conversation history. NEVER re-ask already answered questions and NEVER reset to a fresh greeting mid-conversation.
 4. Output ONLY the exact spoken words to be read aloud — NO Chinese translation, NO romanization, NO JSON, NO labels, NO Markdown, NO emojis.
-${IDENTITY_LOCK_PROMPT_EN}`;
+${IDENTITY_LOCK_PROMPT_EN}
+${CONFIDENTIALITY_LOCK_PROMPT_EN}`;
 
   const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
   for (const h of params.history.slice(-10)) {
@@ -428,6 +435,9 @@ function startClausePipelinedGeneration(params: {
     }
     const clauseQueue: QueuedClauseTask[] = [];
     let llmFinished = false;
+    // 保密锁（2026-12-01）：累计文本命中机密形态即停发后续子句，只念一句拒绝
+    let confidentialityTripped = false;
+    let confidentialityRefusalQueued = false;
     let queueWakeup: (() => void) | null = null;
     const wakeDrainer = () => {
       const fn = queueWakeup;
@@ -438,6 +448,18 @@ function startClausePipelinedGeneration(params: {
     const enqueueClauseForTts = (clauseText: string) => {
       const clean = sanitizeSpokenClause(clauseText);
       if (!clean || abortController.signal.aborted) return;
+      if (confidentialityTripped) return;
+      if (hasConfidentialityLeak(pipeline.fullText) || hasConfidentialityLeak(clean)) {
+        confidentialityTripped = true;
+        if (confidentialityRefusalQueued) return;
+        confidentialityRefusalQueued = true;
+        enqueueClauseRaw(CONFIDENTIALITY_REFUSAL_SHORT_ZH);
+        return;
+      }
+      enqueueClauseRaw(clean);
+    };
+
+    const enqueueClauseRaw = (clean: string) => {
 
       const task: QueuedClauseTask = {
         clauseText: clean,
@@ -524,12 +546,15 @@ function startClausePipelinedGeneration(params: {
 
       for await (const chunk of llmStream) {
         if (abortController.signal.aborted) break;
+        if (confidentialityTripped) break;
         const delta = typeof chunk?.text === 'string' ? chunk.text : '';
         if (!delta) continue;
 
         pipeline.textChunks.push(delta);
         pipeline.fullText += delta;
-        pipeline.onTextDelta?.(delta);
+        if (!hasConfidentialityLeak(pipeline.fullText)) {
+          pipeline.onTextDelta?.(delta);
+        }
 
         clauseBuffer += delta;
         const { clauses, remainder } = popReadyClauses(clauseBuffer, emittedClauseCount === 0);
@@ -546,7 +571,7 @@ function startClausePipelinedGeneration(params: {
           emittedClauseCount += 1;
           enqueueClauseForTts(trailing);
         }
-        pipeline.fullText = sanitizeSpokenClause(pipeline.fullText);
+        pipeline.fullText = filterConfidentialityLeak(sanitizeSpokenClause(pipeline.fullText)).text;
         pipeline.textDone = true;
         pipeline.onTextComplete?.(pipeline.fullText);
       }

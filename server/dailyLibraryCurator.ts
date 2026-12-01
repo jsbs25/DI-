@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { Book } from '../src/types/index.ts';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
+import { CONFIDENTIALITY_LOCK_PROMPT_EN, scrubStructuredStrings } from './ai/confidentialityLock.ts';
 import {
   ARCHIVE_FORMAL_BOOK_EXCLUSION,
   cleanFormalBookTitle,
@@ -623,7 +624,7 @@ async function generateDailyAiCurationPlan(dateKey: string): Promise<AiCurationP
     const res = await Promise.race([
       runUnifiedAiTurn({
         prompt,
-        systemInstruction: 'Return strict JSON only. No markdown fences.',
+        systemInstruction: `Return strict JSON only. No markdown fences. ${CONFIDENTIALITY_LOCK_PROMPT_EN}`,
         maxTokens: 1100,
         speed: 'fast',
         mode: 'library-fast',
@@ -636,7 +637,8 @@ async function generateDailyAiCurationPlan(dateKey: string): Promise<AiCurationP
     const raw = res.content.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
     const match = raw.match(/\{[\s\S]*\}/);
     if (!match) return fallback;
-    const parsed = JSON.parse(match[0]);
+    // 保密锁（2026-12-01）：策展 JSON 字段交付前深层清洗
+    const parsed = scrubStructuredStrings(JSON.parse(match[0]));
 
     const disciplineQueries: AiCurationPlan['disciplineQueries'] = {};
     if (parsed?.disciplines && typeof parsed.disciplines === 'object') {

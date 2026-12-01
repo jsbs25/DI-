@@ -14,6 +14,11 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { Express, Request, Response } from 'express';
 import { aiGateway } from './aiGateway.ts';
+import {
+  CONFIDENTIALITY_LOCK_PROMPT,
+  filterConfidentialityLeak,
+  scrubStructuredStrings,
+} from './ai/confidentialityLock.ts';
 
 export type ExamLanguage = 'ar';
 export type ExamLevel = 'beginner' | 'intermediate' | 'advanced';
@@ -308,7 +313,7 @@ async function generateWithAi(level: ExamLevel): Promise<ExamQuestion[] | null> 
   ].join('\n');
   try {
     const result = await Promise.race([
-      aiGateway.generateContent(aiGateway.getChatModelId(), prompt, '你是 ONE AI 的出题模块，只输出 JSON。', undefined, undefined, undefined, { mode: 'language-exam' }),
+      aiGateway.generateContent(aiGateway.getChatModelId(), prompt, `你是 ONE AI 的出题模块，只输出 JSON。${CONFIDENTIALITY_LOCK_PROMPT}`, undefined, undefined, undefined, { mode: 'language-exam' }),
       // AI 出题最多等 15 秒，超时立即降级内置题库，不让用户在「正在出卷」干等
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000)),
     ]);
@@ -323,7 +328,8 @@ async function generateWithAi(level: ExamLevel): Promise<ExamQuestion[] | null> 
       for (const key of ['promptAr', 'passageAr', 'audioTextAr', 'answerText']) {
         if (typeof q[key] === 'string') q[key] = normalizeArabicSpacing(q[key]);
       }
-      if (validateExamQuestion(q)) valid.push(q as ExamQuestion);
+      // 保密锁（2026-12-01）：题目字段交付前深层清洗
+      if (validateExamQuestion(q)) valid.push(scrubStructuredStrings(q) as ExamQuestion);
     }
     // 必须凑够各部分最低题量才用 AI 卷，否则降级题库
     const counts: Record<string, number> = {};
@@ -452,7 +458,7 @@ async function gradeWritingWithAi(q: ExamQuestion, userAnswer: string): Promise<
   ].join('\n');
   try {
     const result = await Promise.race([
-      aiGateway.generateContent(aiGateway.getChatModelId(), prompt, '你是 ONE AI 的批改模块，只输出 JSON。', undefined, undefined, undefined, { mode: 'language-exam-grade' }),
+      aiGateway.generateContent(aiGateway.getChatModelId(), prompt, `你是 ONE AI 的批改模块，只输出 JSON。${CONFIDENTIALITY_LOCK_PROMPT}`, undefined, undefined, undefined, { mode: 'language-exam-grade' }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000)),
     ]);
     if (result?.success && result.content) {
@@ -462,8 +468,9 @@ async function gradeWritingWithAi(q: ExamQuestion, userAnswer: string): Promise<
         const score = Math.max(0, Math.min(q.points, Math.round(Number(parsed.score) || 0)));
         return {
           got: score,
-          commentZh: String(parsed.commentZh || '').slice(0, 600) || '已按要点批改。',
-          correctedAr: typeof parsed.correctedAr === 'string' ? normalizeArabicSpacing(parsed.correctedAr).slice(0, 800) : undefined,
+          // 保密锁（2026-12-01）：批改文本交付前过滤
+          commentZh: filterConfidentialityLeak(String(parsed.commentZh || '').slice(0, 600) || '已按要点批改。').text,
+          correctedAr: typeof parsed.correctedAr === 'string' ? filterConfidentialityLeak(normalizeArabicSpacing(parsed.correctedAr).slice(0, 800)).text : undefined,
         };
       }
     }
@@ -689,11 +696,11 @@ export function registerLanguageExamRoutes(app: Express, deps: LanguageExamDeps)
     ].filter(Boolean).join('\n');
     try {
       const result = await Promise.race([
-        aiGateway.generateContent(aiGateway.getChatModelId(), prompt, '你是 ONE AI 的阿拉伯语陪练。', undefined, undefined, undefined, { mode: 'language-exam-explain' }),
+        aiGateway.generateContent(aiGateway.getChatModelId(), prompt, `你是 ONE AI 的阿拉伯语陪练。${CONFIDENTIALITY_LOCK_PROMPT}`, undefined, undefined, undefined, { mode: 'language-exam-explain' }),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout')), 30000)),
       ]);
       if (result?.success && result.content) {
-        return res.json({ success: true, explanation: String(result.content).trim().slice(0, 4000) });
+        return res.json({ success: true, explanation: filterConfidentialityLeak(String(result.content).trim().slice(0, 4000)).text });
       }
     } catch {}
     return res.json({ success: true, explanation: q.explanationZh || '这道题的解析暂时生成不了，先看正确答案和参考解析。' });
