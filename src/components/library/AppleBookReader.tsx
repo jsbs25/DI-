@@ -2874,6 +2874,8 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             cacheKey,
             () => lookupRunRef.current !== runId,
             (upgraded) => setLookupEntry(upgraded),
+            // 轮询耗尽（约 90s 富集仍未落地）：停 partial 态，不再无限等
+            () => setLookupEntry((prev) => (prev ? { ...prev, partial: false } : prev)),
           );
         }
       } else {

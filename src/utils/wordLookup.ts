@@ -80,10 +80,19 @@ export function pollWordLookupUpgrade<TEntry extends { partial?: boolean }>(
   cacheKey: string,
   isCancelled: () => boolean,
   onUpgrade: (entry: TEntry) => void,
+  onGiveUp?: () => void,
 ): void {
-  const delays = [1200, 2500, 4000, 6000, 8000];
+  // 富集链最坏耗时：Gemini fast 15s idle/30s hard + 路由 14s ≈ 45s；此前只轮询
+  // 约 22s 就放弃，富集还没落地词卡就永远停在 partial（2026-12-01 用户实测
+  // 「中文详解加载中一直转圈」）。轮询窗口拉到约 90s 覆盖慢模型；耗尽后回调
+  // onGiveUp 让界面停转圈、给诚实提示，不再无限加载。
+  const delays = [1200, 2500, 4000, 6000, 8000, 10000, 12000, 15000, 15000, 15000];
   const retry = (idx: number) => {
-    if (isCancelled() || idx >= delays.length) return;
+    if (isCancelled()) return;
+    if (idx >= delays.length) {
+      onGiveUp?.();
+      return;
+    }
     window.setTimeout(() => {
       if (isCancelled()) return;
       void fetchWordLookupEntry<TEntry>(payload).then(({ entry }) => {

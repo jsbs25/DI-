@@ -33,6 +33,8 @@ export interface WordLookupEntry {
   related?: string[];
   /** true = 快速通道先行结果，中文富集稍后升级 */
   partial?: boolean;
+  /** 客户端轮询耗尽仍未等到富集：停转圈、提示稍后重试（不伪装完整） */
+  enrichTimedOut?: boolean;
   audioUrl?: string;
   sources?: string[];
   rawFallback?: boolean;
@@ -128,9 +130,16 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
           // 快速通道先行结果：后台富集需要几秒，退避重取最多 4 次，拿到完整版无感升级
           // （此前只重取一次，富集慢时用户一直停在半成品条目上）
           if (firstEntry.partial) {
-            const delays = [1200, 2500, 4000, 6000];
+            // 富集最坏约 45s（Gemini 30s hard + 路由 14s）；此前只轮询约 14s，
+            // 富集没落地就放弃、词卡永远转圈（2026-12-01 用户实测）。窗口拉到
+            // 约 90s；耗尽后停转圈给诚实提示（缓存仍留 partial，再点词会重查）。
+            const delays = [1200, 2500, 4000, 6000, 8000, 10000, 12000, 15000, 15000, 15000];
             const retry = (idx: number) => {
-              if (cancelled || idx >= delays.length) return;
+              if (cancelled) return;
+              if (idx >= delays.length) {
+                setEntry((prev) => (prev ? { ...prev, enrichTimedOut: true } : prev));
+                return;
+              }
               setTimeout(() => {
                 if (cancelled) return;
                 void fetchLookup()
@@ -431,10 +440,15 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               </div>
             ) : null}
 
-            {entry.partial && (
+            {entry.partial && !entry.enrichTimedOut && (
               <p className="text-[11px] opacity-55 flex items-center gap-1.5">
                 <Loader2 className="w-3 h-3 animate-spin" />
                 {locale === 'en' ? 'Chinese notes loading…' : locale === 'ar' ? 'جارٍ تحميل الشرح…' : '中文详解加载中…'}
+              </p>
+            )}
+            {entry.partial && entry.enrichTimedOut && (
+              <p className="text-[11px] opacity-55">
+                {locale === 'en' ? 'Chinese notes are slow to generate — tap the word again in a moment.' : locale === 'ar' ? 'الشرح الصيني بطيء التوليد — انقر الكلمة مرة أخرى بعد قليل.' : '中文详解生成较慢，稍后点词可重试。'}
               </p>
             )}
           </>

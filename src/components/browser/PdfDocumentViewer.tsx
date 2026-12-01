@@ -1388,6 +1388,13 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             () => wordCardRef.current?.word !== cleaned,
             (upgraded) =>
               setWordCard((prev) => (prev && prev.word === cleaned ? { ...prev, entry: upgraded } : prev)),
+            // 轮询耗尽（约 90s 富集仍未落地）：停 partial 态，不再无限等
+            () =>
+              setWordCard((prev) =>
+                prev && prev.word === cleaned && prev.entry
+                  ? { ...prev, entry: { ...prev.entry, partial: false } }
+                  : prev,
+              ),
           );
         }
       } else if (!cached) {

@@ -33,7 +33,19 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
   return lazy(() => {
     const attempt = (remaining: number): Promise<{ default: T }> =>
       factory().catch((err) => {
-        if (remaining <= 0) throw err;
+        if (remaining <= 0) {
+          // 分块加载最终失败多为部署换哈希后旧客户端拿旧分块：一次性整页刷新
+          // 拿新版索引自愈（60s 内只刷一次防死循环；2026-12-01 AI 中心打不开）
+          try {
+            const KEY = 'one-chunk-reload-at';
+            const last = Number(window.sessionStorage.getItem(KEY) || 0);
+            if (Date.now() - last > 60_000) {
+              window.sessionStorage.setItem(KEY, String(Date.now()));
+              window.location.reload();
+            }
+          } catch {}
+          throw err;
+        }
         const delayMs = remaining === 3 ? 350 : remaining === 2 ? 900 : 1800;
         return new Promise<{ default: T }>((resolve, reject) => {
           window.setTimeout(() => {
