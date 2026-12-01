@@ -3675,8 +3675,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
           </div>
 
-          {/* Ultra-Minimal Floating Pill Composer */}
-          <div className="mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 pb-4">
+          {/* ONE 专属输入框：朱砂+玻璃融合，与主界面一体（平板单独放宽，不拉伸） */}
+          <div className="mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 pb-4 sm:px-6 md:max-w-[680px] lg:max-w-[620px]">
             {/* 里程碑③ 确认卡：对外动作等用户确认后才执行（与悬浮伙伴确认卡同款流程） */}
             {pendingTaskConfirm && (
               <div className="i2-glass-strong mb-2 rounded-2xl p-3 text-xs shadow-[var(--i2-shadow-md)]">
@@ -3720,7 +3720,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </div>
             )}
 
-            <div className="i2-input i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2 transition-shadow duration-200 focus-within:shadow-[var(--i2-shadow-md)]">
+            <div className="one-composer i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -3735,10 +3735,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer transition-[background-color,color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                 title={isZh ? '上传图片' : 'Attach image'}
               >
-                <ImagePlus className="h-4 w-4" />
+                <ImagePlus className="h-4 w-4" strokeWidth={1.75} />
               </button>
 
               <textarea
@@ -3759,7 +3759,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   }
                 }}
                 placeholder={isZh ? `给 ${companionDisplayName} 发消息…` : `Message ${companionDisplayName}…`}
-                className="max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[16px] sm:text-[15px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
+                className="one-composer-field max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[16px] sm:text-[15px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
               />
 
               <button
@@ -3776,24 +3776,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <button
                 type="button"
                 onClick={toggleHubLiveVoice}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full cursor-pointer transition-[background-color,color,scale] duration-150 ease-out enabled:active:scale-[0.96] ${
                   liveVoiceActive || isListening
-                    ? 'bg-emerald-500/15 text-emerald-600'
+                    ? 'bg-[var(--i2-seal-soft)] text-[var(--i2-seal)]'
                     : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
                 }`}
                 title={liveVoiceActive ? (isZh ? '结束实时语音' : 'End live voice') : (isZh ? '实时语音对话' : 'Start live voice')}
               >
-                <Mic className={`h-4 w-4 ${liveVoiceActive ? 'animate-pulse' : ''}`} />
+                <Mic className={`h-4 w-4 ${liveVoiceActive ? 'animate-pulse' : ''}`} strokeWidth={1.75} />
               </button>
 
               {isLoading ? (
                 <button
                   type="button"
                   onClick={handleAbort}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-gray-900)] text-white hover:bg-[var(--i2-gray-800)] cursor-pointer"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-gray-900)] text-white hover:bg-[var(--i2-gray-800)] cursor-pointer transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                   title={isZh ? '停止' : 'Stop'}
                 >
-                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <Square className="h-3.5 w-3.5 fill-current" strokeWidth={1.75} />
                 </button>
               ) : (
                 <button
@@ -3803,7 +3803,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-seal,var(--i2-gray-900))] text-white hover:opacity-90 disabled:opacity-25 cursor-pointer transition-[background-color,opacity,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                   title={isZh ? '发送' : 'Send'}
                 >
-                  <ArrowUp className="h-4 w-4" />
+                  <ArrowUp className="h-4 w-4" strokeWidth={1.75} />
                 </button>
               )}
             </div>

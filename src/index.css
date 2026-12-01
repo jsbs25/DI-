@@ -1195,6 +1195,31 @@ html.dark .eo-original-vars {
     -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
     border-bottom-color: color-mix(in srgb, var(--i2-seal) 18%, var(--i2-separator));
     box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
+
+  /* ONE 专属聊天输入框（AI 中心）：清透玻璃里透一层朱砂——玻璃不去、
+     朱砂落在玻璃上，与主界面 F 朱砂印同一套语言。只叠在
+     .i2-glass-strong 之上改底色层与聚焦态，不动玻璃本体。 */
+  .one-composer {
+    background: linear-gradient(160deg, rgba(184, 56, 31, 0.055) 0%, rgba(184, 56, 31, 0.012) 42%, rgba(184, 56, 31, 0) 62%), linear-gradient(115deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.09) 32%, rgba(255, 255, 255, 0.03) 55%, rgba(255, 255, 255, 0.24) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.18) 45%, rgba(255, 255, 255, 0.36)), var(--i2-glass-bg-strong);
+    transition: border-color 150ms var(--i2-ease-out-strong), box-shadow 150ms var(--i2-ease-out-strong);
+  }
+  .one-composer:focus-within {
+    border-color: color-mix(in srgb, var(--i2-seal) 42%, var(--i2-glass-border));
+    box-shadow: 0 4px 12px rgba(70, 76, 84, 0.06), 0 14px 34px rgba(184, 56, 31, 0.1), inset 0 1px 0 var(--i2-glass-highlight), inset 0 -1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px color-mix(in srgb, var(--i2-seal) 16%, transparent);
+  }
+  html.dark .one-composer {
+    background: linear-gradient(160deg, rgba(213, 90, 60, 0.075) 0%, rgba(213, 90, 60, 0.016) 42%, rgba(213, 90, 60, 0) 62%), linear-gradient(115deg, rgba(255, 255, 255, 0.19) 0%, rgba(255, 255, 255, 0.03) 35%, rgba(255, 255, 255, 0.11) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03) 45%, rgba(255, 255, 255, 0.08)), var(--i2-glass-bg-strong);
+  }
+  html.dark .one-composer:focus-within {
+    border-color: color-mix(in srgb, var(--i2-seal) 48%, var(--i2-glass-border));
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35), 0 14px 34px rgba(213, 90, 60, 0.12), inset 0 1px 0 var(--i2-glass-highlight), inset 0 0 0 1px color-mix(in srgb, var(--i2-seal) 20%, transparent);
+  }
+  /* 输入区文字：光标与选区走朱砂，不走系统蓝 */
+  .one-composer-field {
+    caret-color: var(--i2-seal);
+  }
+  .one-composer-field::selection {
+    background: var(--i2-seal-soft);
   }
   .i2-card {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.07) 32%, rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.19) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.12) 45%, rgba(255, 255, 255, 0.26)), var(--i2-surface);
