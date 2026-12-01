@@ -2713,6 +2713,23 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     try { await mediaSessionRef.current?.startAudioPlayback(); } catch {}
   };
 
+  // 扬声器自动开启：出声被浏览器拦下时自动重试（拨打/接听那一下已在手势链内解锁 AudioContext），
+  // 不再让用户点「点击开启扬声器声音」。每通电话最多自动重试 12 次（约每 1.2 秒一次）。
+  const audioAutoRetryRef = useRef(0);
+  useEffect(() => { audioAutoRetryRef.current = 0; }, [activeCall?.id]);
+  useEffect(() => {
+    if (!activeCall) return;
+    if (!['connecting', 'connected', 'reconnecting'].includes(mediaState.phase)) return;
+    if (mediaState.canPlaybackAudio && !audioPlaybackBlocked) return;
+    if (audioAutoRetryRef.current >= 12) return;
+    const t = setTimeout(() => {
+      audioAutoRetryRef.current += 1;
+      void startCallMediaPlayback();
+    }, 1200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioPlaybackBlocked, mediaState.canPlaybackAudio, mediaState.phase, activeCall?.id]);
+
   const toggleAudioOutput = async () => {
     const devices = mediaState.audioOutputDevices || [];
     if (devices.length > 1 && mediaState.supportsOutputSelection && mediaSessionRef.current?.setAudioOutputDevice) {
@@ -4108,20 +4125,6 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     </p>
                   </div>
                 </div>
-                {!isTerminal && (
-                  <button
-                    type="button"
-                    onClick={() => void toggleCallDevice('micEnabled')}
-                    className={`min-h-[34px] min-w-[34px] cursor-pointer rounded-xl inline-flex items-center justify-center transition ${
-                      callDevices.micEnabled
-                        ? 'bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)]'
-                        : 'bg-rose-500/15 text-rose-500'
-                    }`}
-                    title={callDevices.micEnabled ? '静音' : '取消静音'}
-                  >
-                    {callDevices.micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-                  </button>
-                )}
                 <button
                   type="button"
                   onClick={() => setCallMinimized(false)}
@@ -4515,7 +4518,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               {mediaState.micError && (
                 <div className="mx-auto max-w-lg px-3 py-2 rounded-xl border border-rose-400/50 bg-rose-500/15 text-rose-100 text-xs flex flex-wrap items-center justify-center gap-2">
                   <MicOff className="w-4 h-4 text-rose-300 shrink-0" />
-                  <span>{lang==='ar'?'تم رفض إذن الميكروفون، يمكنك الاستماع فقط الآن. اسمح بالميكروفون من أيقونة القفل في شريط العنوان ثم اضغط زر الميكروفون للمحاولة مرة أخرى.':lang==='en'?'Microphone permission denied — listen-only for now. Allow the microphone via the lock icon in the address bar, then tap the mic button to retry.':'麦克风权限被拒绝，当前只能收听。请点浏览器地址栏的锁图标允许麦克风，然后点麦克风按钮重试。'}</span>
+                  <span>{lang==='ar'?'تم رفض إذن الميكروفون، يمكنك الاستماع فقط الآن. اسمح بالميكروفون من أيقونة القفل في شريط العنوان ثم اضغط زر الميكروفون للمحاولة مرة أخرى.':lang==='en'?'Microphone permission denied — listen-only for now. Allow the microphone via the lock icon in the address bar, then tap the mic button to retry.':'麦克风权限被拒绝，当前只能收听。请在浏览器设置里允许麦克风，然后挂断重拨。'}</span>
                 </div>
               )}
               {(mediaPhase === 'reconnecting' || mediaState.weakNetwork || stats?.weakNetwork) && (
@@ -4546,23 +4549,13 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   )}
                 </div>
               )}
-              {(!mediaState.canPlaybackAudio || audioPlaybackBlocked) && ['connected','reconnecting','connecting'].includes(mediaPhase) && (
-                <button type="button" onClick={()=>void startCallMediaPlayback()} className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-amber-500/40 bg-amber-500/15 text-amber-200 text-xs font-medium inline-flex items-center justify-center gap-2"><Volume2 className="w-4 h-4"/>点击开启扬声器声音</button>
-              )}
+              {/* 扬声器自动开启：出声被拦时由自动重试 effect 处理，不再显示「点击开启扬声器声音」按钮 */}
               {(callMediaNote || mediaState.error) && (
                 <p className="text-center text-xs text-amber-200/90 px-2">{callMediaNote || mediaState.error}</p>
               )}
               <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5">
                 {['ringing','connecting','active','reconnecting'].includes(activeCall.status) && (
                   <>
-                    <button type="button" onClick={()=>void toggleCallDevice('micEnabled')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${callDevices.micEnabled ? 'border-white/15 bg-white/10 text-white' : 'border-rose-500/50 bg-rose-500/20 text-rose-200'}`}>
-                      {callDevices.micEnabled ? <Mic className="w-5 h-5"/> : <MicOff className="w-5 h-5"/>}
-                      <span>{callDevices.micEnabled ? '麦克风' : '已静音'}</span>
-                    </button>
-                    <button type="button" onClick={()=>void toggleAudioOutput()} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${speakerMode === 'speaker' ? 'border-cyan-400/35 bg-cyan-400/12 text-cyan-100' : 'border-white/15 bg-white/10 text-slate-200'}`}>
-                      <Volume2 className="w-5 h-5"/>
-                      <span>{(mediaState.audioOutputDevices?.length || 0) > 1 && mediaState.supportsOutputSelection ? '切换输出' : (speakerMode === 'speaker' ? '扬声器' : '听筒模式')}</span>
-                    </button>
                     <button type="button" onClick={()=>void toggleCallDevice('cameraEnabled')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${callDevices.cameraEnabled ? 'border-white/15 bg-white/10 text-white' : 'border-rose-500/50 bg-rose-500/20 text-rose-200'}`}>
                       {callDevices.cameraEnabled ? <Video className="w-5 h-5"/> : <VideoOff className="w-5 h-5"/>}
                       <span>{callDevices.cameraEnabled ? '摄像头' : (activeCall.kind === 'audio' ? '开视频' : '关画面')}</span>
@@ -4573,25 +4566,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                           <RefreshCw className="w-5 h-5"/>
                           <span>翻转</span>
                         </button>
-                        <button type="button" onClick={()=>setShowHdMenu((v) => !v)} className={`min-h-[52px] min-w-[68px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer tabular-nums ${showHdMenu ? 'border-cyan-400 bg-cyan-500/20 text-white' : 'border-emerald-400/35 bg-emerald-500/15 text-emerald-100'}`} title="画质与设备设置">
-                          <SlidersHorizontal className="w-4 h-4"/>
-                          <span>{curQualityMeta.shortLabel}</span>
-                        </button>
                       </>
-                    )}
-                    <button type="button" onClick={()=>void toggleCallDevice('screenSharing')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${!callDevices.screenSharing ? 'border-white/15 bg-white/10 text-white' : 'border-cyan-400/35 bg-cyan-400/12 text-cyan-200'}`}>
-                      {callDevices.screenSharing ? <MonitorOff className="w-5 h-5"/> : <Monitor className="w-5 h-5"/>}
-                      <span>{callDevices.screenSharing ? '停止共享' : '共享屏幕'}</span>
-                    </button>
-                    <button type="button" onClick={()=>void requestCallMediaToken()} disabled={!!callAction} className="min-h-[52px] min-w-[58px] px-3 py-2 rounded-2xl border border-white/15 bg-white/10 text-slate-200 flex flex-col items-center justify-center gap-1 text-[11px] font-medium disabled:opacity-40 cursor-pointer">
-                      <RefreshCw className="w-5 h-5"/>
-                      <span>重连</span>
-                    </button>
-                    {callCapabilities?.turnConfigured && mediaSessionRef.current?.setIceTransportPolicy && (
-                      <button type="button" onClick={()=>void toggleForceTurnRelay()} className={`min-h-[52px] min-w-[62px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${stats?.iceTransportPolicy === 'relay' ? 'border-amber-400/50 bg-amber-500/20 text-amber-200' : 'border-white/15 bg-white/10 text-slate-200'}`}>
-                        <ShieldCheck className="w-5 h-5"/>
-                        <span>{stats?.iceTransportPolicy === 'relay' ? 'TURN中继中' : 'TURN中继'}</span>
-                      </button>
                     )}
                   </>
                 )}
