@@ -1204,39 +1204,38 @@ html.dark .eo-original-vars {
      放在 components 层 .i2-glass 之后：header 同时带 i2-glass 与 one-topbar，
      同层后写者胜，朱砂微洗才能盖过普通玻璃底（原在 base 层被层级覆盖、没生效）。 */
   .one-topbar {
-    /* 2026-12-01 顶部清晰修复：底色 80%/64%→94%/90%、顶栏专用模糊 6px。
-       玻璃保留（半透明渐变+轻模糊+高光），但不再隔着毛玻璃看水墨虚化层，
-       顶部不再发糊；朱砂微洗与发丝边不变。仅顶栏，别处玻璃未动。 */
+    /* 2026-12-01 顶部恢复（Boss 对照 11:22 好版截图定版）：
+       恢复 #304 的 80%/64% 半透明 + blur-md——顶栏与页面同底、水墨层连续透过，
+       顶部与页面自然衔接无横条。#332 的 94%/90%+6px 使顶栏变成近实色独立带，
+       与页面水墨底断开、观感发雾，已撤销。朱砂微洗（光泽层在色层之下）与发丝边不变。 */
     background:
-      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 94%, transparent), color-mix(in srgb, var(--i2-bg) 90%, transparent)),
+      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 80%, transparent), color-mix(in srgb, var(--i2-bg) 64%, transparent)),
       linear-gradient(115deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 42%, var(--i2-seal-soft) 135%);
-    backdrop-filter: blur(6px) saturate(180%) brightness(1.03);
-    -webkit-backdrop-filter: blur(6px) saturate(180%) brightness(1.03);
+    backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
+    -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
     border-bottom-color: color-mix(in srgb, var(--i2-seal) 18%, var(--i2-separator));
     box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
   }
 
-  /* iOS PWA 顶部规格修复（Boss 2026-12-01 下发《iOS PWA Top Safe Area & Status Bar Fix》全文）：
-     主屏幕独立运行时，顶栏从 y=0 起覆盖状态栏/灵动岛所在的安全区，
-     该区域不得使用 backdrop-filter、不得叠半透明蒙层。独立模式下顶栏改为
-     与页面背景同色的实色底（var(--i2-bg) 随浅/深主题翻转）+ 朱砂微洗在上层，
-     朱砂发丝边、高光、阴影保留；消除「水墨虚化层 blur(5px) + 顶栏 backdrop」
-     两层叠加，也消除滚动时 backdrop 重采样闪烁。Safari 普通模式顶栏位于
-     浏览器 chrome 之下，保持 6px 轻玻璃不变；002 粉色分支（:not(.pink-theme)）不碰。 */
-  html.pwa-standalone:not(.pink-theme) .one-topbar {
-    background:
-      linear-gradient(115deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 42%, var(--i2-seal-soft) 135%),
-      linear-gradient(180deg, var(--i2-bg), var(--i2-bg));
+  /* iOS PWA 顶部规格（Boss 2026-12-01《iOS PWA Top Safe Area & Status Bar Fix》+
+     17:42 对照 11:22 好版定版）：独立模式顶栏与页面同底连续，不另起实色带、
+     不把白色光泽层压到色层之上（#334 的实色底+光泽在上使顶部泛白成雾带，已撤销）。
+     浅色独立模式状态栏走 default（系统绘制、网页视图在其下），顶栏 backdrop
+     不进状态栏区，与 11:22 好版一致。深色独立模式状态栏走 black-translucent
+     （网页视图延伸入状态区），按规格该区不使用 backdrop-filter——深色独立模式
+     顶栏去 backdrop，底色仍为半透明同底（水墨层本身已虚化，无双层模糊），
+     与 Safe Area 内边距（--one-safe-top）配合。002 粉色分支不碰。 */
+  html.dark.pwa-standalone:not(.pink-theme) .one-topbar {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
   /* 深色下 html.dark .i2-glass 特异性 (0,2,1) 高于 .one-topbar (0,1,0)：
      此前深色顶栏底色实际走 i2-glass 深色渐变（更透），与顶栏定版不一致。
-     补同特异性规则并靠后写取胜，深色顶栏回到定版底色；独立模式由上一条
-     (0,3,1) 接管，不受影响。 */
+     补同特异性规则并靠后写取胜，深色顶栏回到定版底色（80%/64%，与浅色同构）；
+     深色独立模式由上一条 (0,3,1) 去 backdrop，不受影响。 */
   html.dark .one-topbar {
     background:
-      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 94%, transparent), color-mix(in srgb, var(--i2-bg) 90%, transparent)),
+      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 80%, transparent), color-mix(in srgb, var(--i2-bg) 64%, transparent)),
       linear-gradient(115deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 42%, var(--i2-seal-soft) 135%);
   }
 
