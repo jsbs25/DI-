@@ -665,7 +665,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
             </span>
           </div>
           <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
-            {isZh ? '智能记忆卡片与生词本' : 'Smart SRS Flashcards & Vocabulary Deck'}
+            {isZh ? '记忆卡片与生词本' : 'SRS Flashcards & Vocabulary Deck'}
           </h2>
         </div>
 

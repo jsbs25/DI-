@@ -1795,7 +1795,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       if (activeSessionRef.current && !liveReadyHandledRef.current) {
         activateFallback(
           isZh
-            ? `已为你开启 WebSocket 极速预测语音对练：说完话音刚落即可秒级真人回应，并同步中文翻译与下一句提示。`
+            ? `语音对练已开始：你说完，我马上接话，并给出中文翻译和下一句提示。`
             : 'Switched to predictive streaming voice mode.',
           ws.readyState === WebSocket.OPEN
         );
@@ -1919,7 +1919,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         } catch {
           activateFallback(
             isZh
-              ? `未开启麦克风权限，已切换为真人级${langPreset.nameZh}语音对话：你可以点击下方“下一句提示”听示范并直接练习。`
+              ? `麦克风没开，先这样练：点下方「下一句提示」听示范，跟着说。`
               : 'Microphone unavailable — switched to lifelike voice & guided reply mode.'
           );
         }

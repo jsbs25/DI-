@@ -157,7 +157,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     href={currentUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-sky-400 to-cyan-300 px-3 py-1.5 font-semibold text-slate-950 hover:brightness-110"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--i2-brand)] px-3 py-1.5 font-semibold text-[var(--i2-on-brand)] hover:brightness-110"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     <span>{L('在新窗口打开后再安装', 'Open standalone tab to install')}</span>
@@ -213,7 +213,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     <Share className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
                     <span>
                       {L(
-                        '1. 点击 Safari 底部（或顶部）工具栏的「共享 ⬆」按钮。',
+                        '1. 点击 Safari 底部（或顶部）工具栏的「共享」按钮。',
                         '1. Tap the Share button in Safari toolbar.'
                       )}
                     </span>
@@ -234,7 +234,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleClick()}
-                      className="w-full rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 py-2.5 text-xs font-semibold text-slate-950 hover:brightness-110 cursor-pointer"
+                      className="w-full rounded-xl bg-[var(--i2-brand)] py-2.5 text-xs font-semibold text-[var(--i2-on-brand)] hover:brightness-110 cursor-pointer"
                     >
                       {L('一键安装到安卓桌面（独立全屏）', 'Install Now')}
                     </button>

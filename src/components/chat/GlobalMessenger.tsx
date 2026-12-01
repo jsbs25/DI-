@@ -3187,7 +3187,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             {incomingReqs.map(r => (
               <div key={r.id} className="p-3 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] space-y-2.5 shadow-2xs">
                 <div className="flex items-center gap-3">
-                  <button onClick={()=>r.fromUser?.id && void openProfile(r.fromUser.id)} className="shrink-0"><img src={r.fromUser?.avatar || ''} className="w-10 h-10 rounded-full object-cover border border-[var(--i2-border)]"/></button>
+                  <button onClick={()=>r.fromUser?.id && void openProfile(r.fromUser.id)} className="shrink-0"><img src={r.fromUser?.avatar || ''} alt="" className="w-10 h-10 rounded-full object-cover border border-[var(--i2-border)]"/></button>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{r.fromUser?.displayName || r.fromUserId}</p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 truncate">@{r.fromUser?.username || r.fromUserId} {r.fromUser?.isOnline?'· 在线':''}</p>
@@ -3203,7 +3203,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             <p className="text-xs text-slate-500 dark:text-slate-400 pt-2.5 border-t border-[var(--i2-border)]">我发出的申请 ({outgoingReqs.length})</p>
             {outgoingReqs.map(r => (
               <div key={r.id} className="flex items-center gap-2.5 p-2.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] text-xs text-slate-700 dark:text-slate-300">
-                <img src={r.toUser?.avatar || ''} className="w-8 h-8 rounded-full object-cover shrink-0"/>
+                <img src={r.toUser?.avatar || ''} alt="" className="w-8 h-8 rounded-full object-cover shrink-0"/>
                 <span className="flex-1 truncate">→ {r.toUser?.displayName || r.toUserId}</span>
                 <span className="text-amber-600 dark:text-amber-300/90 text-[11px] shrink-0">等待通过</span>
               </div>
@@ -3250,7 +3250,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               <div key={u.id} className="p-3 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] space-y-2.5 shadow-2xs">
                 <div className="flex items-center gap-3">
                   <button onClick={()=>void openProfile(u.id)} className="relative shrink-0">
-                    <img src={u.avatar} className="w-11 h-11 rounded-full object-cover border border-[var(--i2-border)]"/>
+                    <img src={u.avatar} alt="" className="w-11 h-11 rounded-full object-cover border border-[var(--i2-border)]"/>
                     {u.isOnline && <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[var(--i2-surface-elevated)]"/>}
                   </button>
                   <button onClick={()=>void openProfile(u.id)} className="flex-1 min-w-0 text-left">
@@ -3389,7 +3389,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     {blocked.map(b => (
                       <div key={b.id} className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--i2-fill-secondary)] border border-[var(--i2-border)] text-xs">
                         <button onClick={()=>void openProfile(b.id)} className="flex items-center gap-2 min-w-0 text-left">
-                          <img src={b.avatar} className="w-7 h-7 rounded-full object-cover" />
+                          <img src={b.avatar} alt="" className="w-7 h-7 rounded-full object-cover" />
                           <span className="text-slate-800 dark:text-slate-200 truncate">{b.displayName}</span>
                         </button>
                         <button onClick={()=>void unblockUser(b.id)} className="text-sky-600 dark:text-sky-300 shrink-0">{L('解除屏蔽','Unblock','إلغاء الحظر')}</button>
@@ -3515,7 +3515,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 <button onClick={()=>void openNotification(n)} className="w-full text-left space-y-1">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      {n.actorAvatar ? <img src={n.actorAvatar} className="w-6 h-6 rounded-full object-cover"/> : <div className="w-6 h-6 rounded-full bg-[var(--i2-fill-secondary)] flex items-center justify-center"><Bell className="w-3 h-3 text-slate-500 dark:text-slate-300"/></div>}
+                      {n.actorAvatar ? <img src={n.actorAvatar} alt="" className="w-6 h-6 rounded-full object-cover"/> : <div className="w-6 h-6 rounded-full bg-[var(--i2-fill-secondary)] flex items-center justify-center"><Bell className="w-3 h-3 text-slate-500 dark:text-slate-300"/></div>}
                       <p className="text-xs font-semibold text-slate-900 dark:text-slate-200 truncate">{n.title || (lang==='ar'?'إشعار':lang==='en'?'Notification':'通知')}</p>
                     </div>
                     {!n.read && <span className="w-2 h-2 rounded-full bg-sky-500 mt-1 shrink-0"/>}
@@ -3628,7 +3628,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 ref={el => { msgElRefs.current[msg.id] = el; }}
                 className={`one-msg-in flex items-start gap-2.5 transition-[background-color,box-shadow] duration-300 rounded-xl p-1 -m-1 ${isMe?'flex-row-reverse':''} ${highlightMsgId===msg.id?'bg-sky-500/10 ring-2 ring-sky-400/50':''}`}
               >
-                <img src={msg.senderAvatar} className="w-8 h-8 rounded-full object-cover border border-[var(--i2-border)] mt-1"/>
+                <img src={msg.senderAvatar} alt="" className="w-8 h-8 rounded-full object-cover border border-[var(--i2-border)] mt-1"/>
                 <div className={`max-w-[min(42rem,88%)] sm:max-w-[min(42rem,85%)] ${isMe?'items-end':'items-start'}`}>
                   <div className={`flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mb-1 ${isMe?'justify-end':''}`}><span className="font-semibold text-slate-700 dark:text-slate-300">{msg.senderName}</span><span>{new Date(msg.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span></div>
                   <div className={`p-3 rounded-2xl text-sm leading-relaxed space-y-2 ${isMe ? 'border border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)] rounded-tr-sm shadow-[var(--i2-shadow-sm)]' : 'i2-glass text-[var(--i2-text)] rounded-tl-sm'}`}>
@@ -3708,7 +3708,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     )}
                     <div className={`relative flex items-center gap-2 text-[10px] opacity-80 ${isMe?'justify-end':''}`}>
                       {isMe && <span>{msg.status==='read'?'已读':msg.status==='delivered'?'已送达':msg.status==='failed'?<button onClick={()=>void retrySend(msg)} className="underline text-amber-200 hover:text-amber-100">失败·重试</button>:msg.status==='sending'?'发送中':'已发送'}</span>}
-                      <button type="button" onClick={()=>setReactionPickerMsgId(cur => cur === msg.id ? null : msg.id)} className="hover:underline inline-flex items-center gap-0.5" title="表情回应">回应</button>
+                      <button type="button" onClick={()=>setReactionPickerMsgId(cur => cur === msg.id ? null : msg.id)} className="hover:underline inline-flex items-center gap-0.5" title="表情回应" aria-label="表情回应"><Smile className="w-3 h-3"/>回应</button>
                       <button type="button" onClick={()=>setReplyTo(msg)} className="hover:underline inline-flex items-center gap-0.5"><Reply className="w-3 h-3"/>回复</button>
                       {isMe && !msg.recalled && <button type="button" onClick={()=>void recallMessage(msg)} className="hover:underline inline-flex items-center gap-0.5"><Undo2 className="w-3 h-3"/>撤回</button>}
                       <button type="button" onClick={()=>void deleteForMe(msg)} className="hover:underline inline-flex items-center gap-0.5"><Trash2 className="w-3 h-3"/>删除</button>
@@ -3809,6 +3809,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 onBlur={()=>sendTyping(false)}
                 onKeyDown={e=>{ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); void handleSendMessage(); } }}
                 placeholder="输入消息…（Enter 发送，Shift+Enter 换行）"
+                aria-label="输入消息"
                 rows={1}
                 className="one-composer-field flex-1 min-h-[40px] max-h-[120px] resize-none bg-transparent px-1.5 py-2 text-base sm:text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
               />
@@ -3953,7 +3954,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 return (
                   <label key={f.id} className={`flex items-center gap-3 p-2.5 rounded-xl border cursor-pointer ${checked ? 'border-sky-300 bg-sky-50 dark:border-sky-400/35 dark:bg-sky-400/10' : 'border-slate-200 bg-slate-50 dark:border-white/10 dark:bg-white/[0.03]'}`}>
                     <input type="checkbox" checked={checked} onChange={e=>setNewGroupMembers(prev => e.target.checked ? [...prev, f.id] : prev.filter(x => x !== f.id))} className="h-4 w-4 accent-sky-600" />
-                    <img src={f.avatar} className="w-8 h-8 rounded-full object-cover" />
+                    <img src={f.avatar} alt="" className="w-8 h-8 rounded-full object-cover" />
                     <span className="text-sm text-slate-800 dark:text-slate-200 truncate flex-1">{f.displayName}</span>
                   </label>
                 );
@@ -3992,7 +3993,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 return (
                   <div key={m.id} className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-[var(--i2-fill-secondary)] border border-[var(--i2-border)]">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <img src={m.avatar} className="w-8 h-8 rounded-full object-cover" />
+                      <img src={m.avatar} alt="" className="w-8 h-8 rounded-full object-cover" />
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate flex items-center gap-1">{m.displayName} {isOwner && <Crown className="w-3 h-3 text-amber-400"/>}</p>
                         <p className="text-[10px] text-slate-500">{isOwner ? '群主' : isAdmin ? '管理员' : '成员'}</p>

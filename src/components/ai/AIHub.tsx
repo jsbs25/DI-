@@ -70,6 +70,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Square,
+  Star,
   Trash2,
   Volume2,
   VolumeX,
@@ -3539,7 +3540,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                   <div className="p-2">
                                     <p className="line-clamp-1 text-[11px] font-semibold text-[var(--i2-text)]">{m.title}</p>
                                     <p className="text-[10px] text-[var(--i2-text-secondary)]">
-                                      {m.year || '—'}{m.rating > 0 ? ` · ★${m.rating.toFixed(1)}` : ''}
+                                      {m.year || '—'}{m.rating > 0 ? <> · <Star className="inline h-3 w-3 -mt-0.5" aria-hidden="true" />{m.rating.toFixed(1)}</> : ''}
                                     </p>
                                   </div>
                                 </button>
@@ -3754,6 +3755,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   }
                 }}
                 placeholder={isZh ? `给 ${companionDisplayName} 发消息…` : `Message ${companionDisplayName}…`}
+                aria-label={isZh ? `给 ${companionDisplayName} 发消息` : `Message ${companionDisplayName}`}
                 className="one-composer-field max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[16px] sm:text-[15px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
               />
 

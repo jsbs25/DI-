@@ -207,7 +207,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
             </h2>
             <p className="mt-1 text-xs text-[var(--color-one-text-muted)]">
               {isZh
-                ? '实时整合英美真人发音、CEFR 分级、词形变化、高频搭配、双语例句与词源解析，支持一键收入生词本。'
+                ? '英美发音、CEFR 分级、词形变化、搭配、双语例句和词源，查完可存进生词本。'
                 : 'Live UK/US audio phonetics, CEFR levels, word forms, collocations, bilingual examples, and etymology.'}
             </p>
           </div>

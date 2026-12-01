@@ -307,7 +307,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
                           : 'border-[var(--i2-border)] dark:border-[var(--i2-border)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)]'
                       }`}
                     >
-                      {active ? '✓ ' : ''}
+                      {active ? <Check className="mr-0.5 inline h-3 w-3 -mt-0.5" aria-hidden="true" /> : null}
                       {col.name}
                     </button>
                   );
