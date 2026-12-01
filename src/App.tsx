@@ -538,9 +538,12 @@ export default function App() {
       const maxDim = Math.max(window.screen?.width || 0, window.screen?.height || 0);
       const isFaceIdIphone = /iPhone/i.test(window.navigator.userAgent || '') && maxDim >= 812;
       // 网页视图本身已被系统顶到状态栏下方时（env=0 且可视高度比屏幕矮一截），
-      // 不能再加兜底偏移，否则顶栏会被重复顶下去
+      // 不能再加兜底偏移，否则顶栏会被重复顶下去，顶部多出一截空的毛玻璃带（看着发糊）。
+      // 阈值取 10：iPad 状态栏只有 20–24px，旧阈值 30 测不到，平板浅色独立模式
+      // 被误判成「没顶下去」而多加 24px 兜底（2026-12-01 平板顶部模糊修复）。
+      // 真全屏（black-translucent 且 env 报 0 的 WebKit 异常）时高度差≈0，不受影响。
       const screenH = window.screen?.height || 0;
-      const webviewAlreadyInset = measuredTop === 0 && screenH > 0 && screenH - window.innerHeight > 30;
+      const webviewAlreadyInset = measuredTop === 0 && screenH > 0 && screenH - window.innerHeight >= 10;
       const fallbackTop = measuredTop > 0 || webviewAlreadyInset ? 0 : isLandscape ? 0 : isFaceIdIphone ? 54 : 24;
       const fallbackBottom = measuredBottom > 0 ? 0 : isFaceIdIphone ? (isLandscape ? 21 : 34) : 0;
       root.style.setProperty('--one-safe-top-fallback', `${fallbackTop}px`);
@@ -1241,10 +1244,10 @@ export default function App() {
         )}
         {currentTab === 'globe' && loveEdition && <Suspense fallback={null}><LoveHomeLayer edition={loveEdition} lang={lang} /></Suspense>}
 
-        {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
-        {currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
-        {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} onOpenMedia={(action: MovieQuickActionInput) => { setMovieQuickAction({ seq: Date.now(), ...action }); navigateToTab('video'); }} /></div>}
-        {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
+        {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
+        {currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
+        {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} onOpenMedia={(action: MovieQuickActionInput) => { setMovieQuickAction({ seq: Date.now(), ...action }); navigateToTab('video'); }} /></div>}
+        {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
         {currentTab !== 'chat' && agentSnap.commDrawerOpen && (
           <div
             className="i2-modal-backdrop i2-fade-in fixed inset-0 z-[77] bg-slate-950/45"
@@ -1267,8 +1270,8 @@ export default function App() {
           drawerMode={currentTab !== 'chat' && agentSnap.commDrawerOpen}
           workspaceClassName={
             currentTab !== 'chat' && agentSnap.commDrawerOpen
-              ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
-              : 'h-full w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex flex-col min-h-0'
+              ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
+              : 'h-full w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex flex-col min-h-0'
           }
           quickAction={messengerQuickAction}
           onBackToHome={() => {
@@ -1349,9 +1352,9 @@ export default function App() {
           </div>
         </div>
         )}
-        {false && currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
+        {false && currentTab === 'moon' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonSpaceObservatory lang={lang} onBack={goBack} /></div>}
         {currentTab === 'arabic-learning' && (
-          <div className={`w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
+          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
             <ArabicLearningHub
               lang={lang}
               onOpenLibrary={() => navigateToTab('library')}
@@ -1360,7 +1363,7 @@ export default function App() {
             />
           </div>
         )}
-        {false && currentTab === 'knowledge' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><KnowledgeUniverse lang={lang} focusNodeId={knowledgeFocusNodeId} onOpenLibrary={() => navigateToTab('library')} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} /></div>}
+        {false && currentTab === 'knowledge' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><KnowledgeUniverse lang={lang} focusNodeId={knowledgeFocusNodeId} onOpenLibrary={() => navigateToTab('library')} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} /></div>}
         {false && currentTab === 'network' && (
           <OneNetworkCenter
             lang={lang}
@@ -1370,14 +1373,14 @@ export default function App() {
             onOpenCalls={() => navigateToTab('chat')}
           />
         )}
-        {false && currentTab === 'crawler' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><CrawlerDashboard lang={lang} /></div>}
-        {false && currentTab === 'creator' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CreatorHub articles={articles} onCreateArticle={handleCreateArticle} lang={lang} /></div>}
-        {currentTab === 'video' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] ${pageEnterClass}`}><VideoCenter videos={videos} lang={lang} movieQuickAction={movieQuickAction} /></div>}
-        {false && currentTab === 'game' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><GameCenter currentUser={currentUser} lang={lang} /></div>}
-        {false && currentTab === 'community' && <div className="pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CommunityList communities={communities} onToggleJoin={handleToggleJoinCommunity} lang={lang} /></div>}
-        {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}
+        {false && currentTab === 'crawler' && <div className="pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><CrawlerDashboard lang={lang} /></div>}
+        {false && currentTab === 'creator' && <div className="pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CreatorHub articles={articles} onCreateArticle={handleCreateArticle} lang={lang} /></div>}
+        {currentTab === 'video' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] ${pageEnterClass}`}><VideoCenter videos={videos} lang={lang} movieQuickAction={movieQuickAction} /></div>}
+        {false && currentTab === 'game' && <div className="pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><GameCenter currentUser={currentUser} lang={lang} /></div>}
+        {false && currentTab === 'community' && <div className="pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CommunityList communities={communities} onToggleJoin={handleToggleJoinCommunity} lang={lang} /></div>}
+        {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}
         {currentTab === 'settings' && (
-          <div className={`min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
+          <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
@@ -1389,7 +1392,7 @@ export default function App() {
           </div>
         )}
         {currentTab === 'profile' && (
-          <div className={`min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
+          <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'个人主页':'Profile'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
@@ -1402,7 +1405,7 @@ export default function App() {
           </div>
         )}
         {currentTab === 'call' && (
-          <div className={`min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
+          <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
             <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'通话':'Calls'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你可以在通讯中心或右下角悬浮通信入口发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications or the floating communication dock without leaving your current page.'}</p>
@@ -1412,7 +1415,7 @@ export default function App() {
             </div>
           </div>
         )}
-        {false && currentTab === 'brand' && <div className="min-h-[100dvh] pt-[calc(3.35rem+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><BrandIdentitySystem lang={lang} onBackToGlobe={goBack} /></div>}
+        {false && currentTab === 'brand' && <div className="min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><BrandIdentitySystem lang={lang} onBackToGlobe={goBack} /></div>}
         </Suspense>
         </WorkspaceErrorBoundary>
       </main>

@@ -242,7 +242,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <>
       {pushToast && (
-        <div className="i2-glass-strong fixed top-[calc(3.6rem+var(--one-safe-top))] right-4 z-[70] max-w-xs rounded-2xl border px-3.5 py-2.5 text-xs text-[var(--i2-text)]">
+        <div className="i2-glass-strong fixed top-[calc(var(--one-topbar-h)+0.25rem+var(--one-safe-top))] right-4 z-[70] max-w-xs rounded-2xl border px-3.5 py-2.5 text-xs text-[var(--i2-text)]">
           {pushToast}
         </div>
       )}
