@@ -25,7 +25,8 @@ import { getRuntimeHealth } from './agentWorkspaceApi.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
-import OneKeyboard from '../keyboard/OneKeyboard.tsx';
+// 站内键盘 OneKeyboard 已于 2026-12-01 按用户要求下线（恢复苹果系统键盘）；
+// 组件代码保留在 src/components/keyboard/OneKeyboard.tsx，仅摘入口，不再 import/渲染。
 import {
   AiWorkspaceDock,
   type WorkspaceActivityPanel,
@@ -66,7 +67,6 @@ import {
   RotateCcw,
   Search,
   SlidersHorizontal,
-  Keyboard,
   Sparkles,
   Square,
   Trash2,
@@ -379,7 +379,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   } | null>(null);
   const [taskConfirmBusy, setTaskConfirmBusy] = useState(false);
   const [promptInput, setPromptInput] = useState('');
-  const [kbOpen, setKbOpen] = useState(false);
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [strictPrivacyMode, setStrictPrivacyMode] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -571,20 +570,26 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const chatScrollRef = useRef<HTMLDivElement>(null);
   // 键盘贴合（2026-12-01 用户截图实证：输入框与键盘间缝隙大、聊天区被占满）：
   // 以 visualViewport 为准判键盘开合；开时去安全区底边占位、收头像区、
-  // 聊天区滚到最新消息，输入框贴键盘上方无缝。
+  // 聊天区滚到最新消息，输入框贴键盘上方无缝。站内键盘已下线（2026-12-01），
+  // 现在只剩苹果系统键盘这一条路，布局由 App 层 vv 高度容器钉住（见 App.tsx
+  // --one-vvh/.one-workspace-fixed），键盘弹起只缩聊天区，不顶飞整个界面。
   const [sysKbOpen, setSysKbOpen] = useState(false);
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const vv = window.visualViewport;
     if (!vv) return;
+    const scrollToLatest = () => {
+      const el = chatScrollRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    };
     const update = () => {
       const open = window.innerWidth < 1024 && window.innerHeight - vv.height > 140;
       setSysKbOpen((prev) => {
         if (open && !prev) {
-          window.requestAnimationFrame(() => {
-            const el = chatScrollRef.current;
-            if (el) el.scrollTop = el.scrollHeight;
-          });
+          window.requestAnimationFrame(scrollToLatest);
+          // 键盘升起动画约 300ms，动画落定后容器高度才是最终值，再补滚一次，
+          // 避免最新消息被输入框/键盘挡住或界面跳一下（2026-12-01 用户实测要求）。
+          window.setTimeout(scrollToLatest, 320);
         }
         return open;
       });
@@ -601,41 +606,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const miniVideoSlotRef = useRef<HTMLDivElement>(null);
   const miniDockRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const kbInsert = useCallback((text: string) => {
-    const el = inputRef.current;
-    setPromptInput((prev) => {
-      const start = el?.selectionStart ?? prev.length;
-      const end = el?.selectionEnd ?? prev.length;
-      const next = prev.slice(0, start) + text + prev.slice(end);
-      requestAnimationFrame(() => {
-        if (el) {
-          const pos = start + text.length;
-          el.focus();
-          el.setSelectionRange(pos, pos);
-          el.style.height = 'auto';
-          el.style.height = `${Math.min(130, Math.max(36, el.scrollHeight))}px`;
-        }
-      });
-      return next;
-    });
-  }, []);
-  const kbBackspace = useCallback(() => {
-    const el = inputRef.current;
-    setPromptInput((prev) => {
-      const start = el?.selectionStart ?? prev.length;
-      const end = el?.selectionEnd ?? prev.length;
-      if (start === end && start === 0) return prev;
-      const cut = start === end ? start - 1 : start;
-      const next = prev.slice(0, cut) + prev.slice(end);
-      requestAnimationFrame(() => {
-        if (el) {
-          el.focus();
-          el.setSelectionRange(cut, cut);
-        }
-      });
-      return next;
-    });
-  }, []);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const requestAbortRef = useRef<AbortController | null>(null);
   const browserSearchAbortRef = useRef<AbortController | null>(null);
@@ -2961,7 +2931,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           window.dispatchEvent(new CustomEvent('eo-audio-unlock'));
         } catch {}
       }}
-      className={`i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars flex h-full min-h-0 flex-col bg-[var(--i2-bg)] pt-[var(--one-safe-top)] text-[var(--i2-text)] ${(kbOpen || sysKbOpen) ? 'pb-0' : 'pb-[var(--one-safe-bottom)]'}`}
+      className={`i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars flex h-full min-h-0 flex-col bg-[var(--i2-bg)] pt-[var(--one-safe-top)] text-[var(--i2-text)] ${sysKbOpen ? 'pb-0' : 'pb-[var(--one-safe-bottom)]'}`}
     >
       {/* Main Split Container: Pure White Muse Canvas on Left + On-Demand Mini Browser / Mini Computer on Right */}
       <div ref={splitContainerRef} className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -2976,7 +2946,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           }`}
         >
           {/* Serene Top Area: Single Floating Circular '=' Button (Top-Left) + Centered Avatar with Overlapping White Name Pill */}
-          <div className={`relative mx-auto flex w-full max-w-[620px] shrink-0 flex-col items-center px-5 ${(kbOpen || sysKbOpen) ? 'pt-3 pb-2' : 'pt-6 pb-3 sm:pt-8'}`}>
+          <div className={`relative mx-auto flex w-full max-w-[620px] shrink-0 flex-col items-center px-5 ${sysKbOpen ? 'pt-3 pb-2' : 'pt-6 pb-3 sm:pt-8'}`}>
             {/* Single Floating '=' Menu Button (matching Muse screenshot) */}
             <div ref={hubMenuRef} className="absolute left-5 top-6 z-30 sm:top-8">
               <button
@@ -3174,7 +3144,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 >
                   <CompanionAvatar
                     edition={hubCompanionEdition}
-                    size={(kbOpen || sysKbOpen) ? 72 : 152}
+                    size={sysKbOpen ? 72 : 152}
                     srcOverride={hubEffectiveAvatarSrc}
                     outfitKey={hubEffectiveOutfitKey}
                     activity={hubEffectiveActivity}
@@ -3662,7 +3632,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           </div>
 
           {/* ONE 专属输入框 · 方案 C 银环朱砂点（用户选定）：银环+玻璃+环心朱砂点，与主界面一体（平板单独放宽，不拉伸） */}
-          <div className={`mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 sm:px-6 md:max-w-[680px] lg:max-w-[620px] ${(kbOpen || sysKbOpen) ? 'pb-2' : 'pb-4'}`}>
+          <div className={`mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 sm:px-6 md:max-w-[680px] lg:max-w-[620px] ${sysKbOpen ? 'pb-2' : 'pb-4'}`}>
             {/* 里程碑③ 确认卡：对外动作等用户确认后才执行（与悬浮伙伴确认卡同款流程） */}
             {pendingTaskConfirm && (
               <div className="i2-glass-strong mb-2 rounded-2xl p-3 text-xs shadow-[var(--i2-shadow-md)]">
@@ -3735,7 +3705,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <textarea
                 ref={inputRef}
                 rows={1}
-                inputMode={kbOpen ? 'none' : undefined}
                 value={promptInput}
                 onChange={(e) => {
                   setPromptInput(e.target.value);
@@ -3752,17 +3721,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 placeholder={isZh ? `给 ${companionDisplayName} 发消息…` : `Message ${companionDisplayName}…`}
                 className="one-composer-field max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[16px] sm:text-[15px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
               />
-
-              <button
-                type="button"
-                onClick={() => setKbOpen((v) => !v)}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-                  kbOpen ? 'bg-[rgba(184,56,31,0.14)] text-[#B8381F]' : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
-                }`}
-                title={kbOpen ? (isZh ? '收起 ONE 键盘' : 'Hide ONE keyboard') : isZh ? 'ONE 键盘' : 'ONE keyboard'}
-              >
-                <Keyboard className="h-4 w-4" />
-              </button>
 
               <button
                 type="button"
@@ -3800,14 +3758,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
             </div>
           </div>
-          {kbOpen && (
-            <OneKeyboard
-              onInsert={kbInsert}
-              onBackspace={kbBackspace}
-              onEnter={() => void handleSend()}
-              onClose={() => setKbOpen(false)}
-            />
-          )}
         </section>
 
         {/* Right Pane: Built-in Mini Browser & Mini Computer Workspace.
