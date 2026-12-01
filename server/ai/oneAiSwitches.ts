@@ -95,6 +95,11 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 不确定/多领域回退全量，模型点名子集外工具时下一轮自动放宽。
   // env ONE_AI_TOOL_ROUTER=0 回滚为每轮全量（与改动前一致）。
   ONE_AI_TOOL_ROUTER: true,
+  // 开源技能接入（2026-12-01 Boss 下令「装上的工具全部连上 AI 中心，文字和语音都要接上」）：
+  // recent_trends（近30天动态调研）/ fetch_page_text（抓网页转纯文本）/
+  // read_workspace_document（读工作区 PDF/DOCX/TXT/MD/HTML 转文本）三工具默认开，
+  // 文字侧 reasoningEngine、语音侧 toolRegistry 同口径过滤；env ONE_AI_OSS_TOOLS=0 回滚。
+  ONE_AI_OSS_TOOLS: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,

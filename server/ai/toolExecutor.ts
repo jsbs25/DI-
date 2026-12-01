@@ -64,6 +64,16 @@ import { recordAudit } from '../agentSecurity/audit.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
+// 开源技能接入（2026-12-01）：read_workspace_document 复用书库导入的文档解析器（PDF/DOCX/TXT/MD/HTML/EPUB）
+import {
+  detectFormat,
+  parseDocx,
+  parseEpub,
+  parseHtml,
+  parseMd,
+  parsePdf,
+  parseTxt,
+} from '../libraryIntel/ingest.ts';
 
 export interface VoiceToolContext {
   memberNumber?: string;
@@ -825,6 +835,175 @@ const handlers: Record<string, VoiceToolHandler> = {
         ? memories.map((m) => `${m.category}: ${m.summary}`).join('\n')
         : '长期记忆里没有匹配的内容。',
     };
+  },
+
+  // ---- 开源技能接入（2026-12-01；ONE_AI_OSS_TOOLS 门控，文字+语音双通道，审计/校验由 executeVoiceServerTool 统一处理）----
+
+  recent_trends: async (args, ctx) => {
+    const q = String(args.query || '').trim();
+    if (!q) return { ok: false, error: '查动态需要给出话题 query。' };
+    const days = Math.max(1, Math.min(90, Math.floor(Number(args.days) || 30)));
+    ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: q });
+    try {
+      const now = new Date();
+      const ym = `${now.getFullYear()}年${now.getMonth() + 1}月`;
+      const variants = ctx.lang === 'zh' ? [q, `${q} 最新`, `${q} ${ym}`] : [q, `${q} latest news`];
+      const work = (async () => {
+        const perVariant = await Promise.all(
+          variants.map((v) => searchWebProviders(v, 5, ctx.lang === 'zh' ? 'zh' : 'en').catch(() => []))
+        );
+        const seen = new Set<string>();
+        const hits: Array<{ title: string; url: string; snippet: string }> = [];
+        for (const rs of perVariant) {
+          for (const h of rs) {
+            if (!h.url || seen.has(h.url)) continue;
+            seen.add(h.url);
+            hits.push({ title: h.title, url: h.url, snippet: h.snippet });
+            if (hits.length >= 8) break;
+          }
+          if (hits.length >= 8) break;
+        }
+        ctx.sendToClient({
+          type: 'tool_activity', activity: 'web_research', status: 'step', step: 'results',
+          results: hits.slice(0, 4).map((h) => ({ title: h.title, url: h.url })),
+        });
+        let pageText = '';
+        let pageTitle = '';
+        for (const h of hits.slice(0, 2)) {
+          try {
+            ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: h.url, title: h.title });
+            const doc = await fetchAndExtract(h.url);
+            const text = String(doc.content || '').replace(/\s+/g, ' ').trim();
+            if (text) {
+              pageText += (pageText ? '\n---\n' : '') + text.slice(0, 1800);
+              if (!pageTitle) pageTitle = doc.title || h.title;
+            }
+          } catch {}
+          if (pageText.length >= 3000) break;
+        }
+        return { results: hits, pageText: pageText.slice(0, 3600), pageTitle };
+      })();
+      const research = await Promise.race([
+        work,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 18000)),
+      ]);
+      if (research) {
+        ctx.sendToClient({
+          type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read',
+          title: research.pageTitle || '', results: research.results.map((r) => ({ title: r.title, url: r.url })),
+        });
+      }
+      if (research && research.results.length === 0 && !research.pageText) {
+        return { ok: false, error: '没搜到近期结果；如实告诉用户这次没查到，不要编造。' };
+      }
+      return research
+        ? {
+            ok: true,
+            ...research,
+            note: `以上是近 ${days} 天口径的多源搜索结果（已按「最新/本月」变体加权）。转述时只能用这些真实结果，尽量带日期与来源；结果里没有的不要补。`,
+          }
+        : { ok: false, error: '查动态超时了；如实告诉用户这次没查到，不要编造。' };
+    } catch {
+      return { ok: false, error: '查动态没成功；如实告诉用户这次没查到，不要编造。' };
+    } finally {
+      ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'done' });
+    }
+  },
+
+  fetch_page_text: async (args, ctx) => {
+    const rawUrl = String(args.url || '').trim();
+    if (!/^https?:\/\//i.test(rawUrl)) return { ok: false, error: '需要给出完整的 http/https 网址 url。' };
+    const maxChars = Math.max(500, Math.min(12000, Math.floor(Number(args.maxChars) || 6000)));
+    ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', url: rawUrl });
+    try {
+      const safeUrl = (await assertSafePublicUrl(rawUrl)).toString();
+      ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: safeUrl, title: safeUrl });
+      const doc = await Promise.race([
+        fetchAndExtract(safeUrl),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000)),
+      ]);
+      if (!doc) return { ok: false, error: '这个网页抓取超时了；如实告诉用户没读到，不要凭记忆复述。' };
+      const text = String(doc.content || '').replace(/\s+/g, ' ').trim();
+      ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: doc.title || '' });
+      if (!text) return { ok: false, error: '这个网页没抓到正文（可能需要登录或对方网站限制抓取）；如实告诉用户没读到。' };
+      return {
+        ok: true,
+        title: doc.title || '',
+        finalUrl: doc.url || safeUrl,
+        pageText: text.slice(0, maxChars),
+        truncated: text.length > maxChars,
+        note: '这是刚抓下来的真实页面文本，引用时必须原样引用，不要凭记忆改写或补全。',
+      };
+    } catch {
+      return { ok: false, error: '这个网页没能抓下来（网址不安全或对方网站拒绝）；如实告诉用户没读到。' };
+    } finally {
+      ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'done' });
+    }
+  },
+
+  read_workspace_document: async (args, ctx) => {
+    const rawName = String(args.name || '').trim();
+    if (!rawName) return { ok: false, error: '读文档需要给出文件名 name。' };
+    const maxChars = Math.max(500, Math.min(16000, Math.floor(Number(args.maxChars) || 8000)));
+    const scopeId = resolveWorkspaceScopeId(ctx);
+    if (!scopeId) return { ok: false, error: '当前会话暂无法访问工作区。' };
+    const dir = path.resolve(process.cwd(), 'data', 'ai-files', scopeId);
+    const target = resolveConfinedFilePath(dir, rawName);
+    if (!target) return { ok: false, error: '非法文件名。' };
+    try {
+      if (!fs.existsSync(target.resolvedPath) || !fs.statSync(target.resolvedPath).isFile()) {
+        return { ok: false, error: `工作区里没有 ${target.safeName} 这个文件。` };
+      }
+      const stat = fs.statSync(target.resolvedPath);
+      if (stat.size > 20 * 1024 * 1024) return { ok: false, error: '文件超过 20 MB，没法直接读全文。' };
+      const buffer = fs.readFileSync(target.resolvedPath);
+      const format = detectFormat(target.safeName, buffer);
+      let parsed;
+      switch (format) {
+        case 'pdf':
+          parsed = await parsePdf(buffer);
+          break;
+        case 'docx':
+          parsed = await parseDocx(buffer);
+          break;
+        case 'epub':
+          parsed = await parseEpub(buffer);
+          break;
+        case 'md':
+          parsed = parseMd(buffer);
+          break;
+        case 'html':
+          parsed = parseHtml(buffer);
+          break;
+        case 'txt':
+          parsed = parseTxt(buffer);
+          break;
+        default:
+          return { ok: false, error: `这个格式（${format}）读不了，只支持 PDF / DOCX / EPUB / TXT / MD / HTML。` };
+      }
+      const text = (parsed.chapters || []).map((c) => String(c.text || '')).join('\n\n').trim();
+      if (!text) {
+        return {
+          ok: false,
+          error:
+            format === 'pdf' && parsed.emptyPages?.length
+              ? '这是扫描版 PDF，没有文本层，需要 OCR 才能读；如实告诉用户现在读不了正文。'
+              : '这个文件没抽出文字内容；如实告诉用户读不到。',
+        };
+      }
+      return {
+        ok: true,
+        fileName: target.safeName,
+        format,
+        title: parsed.title || '',
+        pageCount: parsed.pageCount ?? undefined,
+        text: text.slice(0, maxChars),
+        truncated: text.length > maxChars,
+        summary: `已读到 ${target.safeName}（${format.toUpperCase()}，共 ${text.length} 字）。`,
+      };
+    } catch {
+      return { ok: false, error: '这个文件没能读出来（可能已损坏或格式不对）；如实告诉用户。' };
+    }
   },
 
   // ---- 工具中心补齐（ONE_AI_TOOLBOX 门控的文字侧工具；审计/校验由 executeVoiceServerTool 统一处理）----
