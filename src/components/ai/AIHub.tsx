@@ -2956,10 +2956,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               : 'flex w-full'
           }`}
         >
-          {/* Serene Top Area: Single Floating Circular '=' Button (Top-Left) + Centered Avatar with Overlapping White Name Pill */}
-          <div className={`relative mx-auto flex w-full max-w-[620px] shrink-0 flex-col items-center px-5 ${sysKbOpen ? 'pt-3 pb-2' : 'pt-6 pb-3 sm:pt-8'}`}>
+          {/* Serene Top Area: Single Floating Circular '=' Button (Top-Left) + Centered Avatar with Overlapping White Name Pill.
+              2026-12-01 透明覆盖层（用户定版）：活体形态区改成透明覆盖在聊天区上方，
+              聊天记录从它下面滑过去，聊天区占满整高。活体形态本身/名字/动画不动；
+              容器 pointer-events-none 让触摸穿透到聊天，只有按钮/头像/名字/语音条可点。 */}
+          <div className={`pointer-events-none absolute inset-x-0 top-0 z-30 mx-auto flex w-full max-w-[620px] flex-col items-center px-5 ${sysKbOpen ? 'pt-3 pb-2' : 'pt-6 pb-3 sm:pt-8'}`}>
             {/* Single Floating '=' Menu Button (matching Muse screenshot) */}
-            <div ref={hubMenuRef} className="absolute left-5 top-6 z-30 sm:top-8">
+            <div ref={hubMenuRef} className="pointer-events-auto absolute left-5 top-6 z-30 sm:top-8">
               <button
                 type="button"
                 onClick={() => setShowHubMenu((v) => !v)}
@@ -3121,7 +3124,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   onBack();
                 }}
                 aria-label={isZh ? '返回主页' : 'Back to home'}
-                className="absolute right-5 top-6 z-30 flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-[0.96] cursor-pointer sm:top-8"
+                className="pointer-events-auto absolute right-5 top-6 z-30 flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-[0.96] cursor-pointer sm:top-8"
               >
                 <X className="h-[18px] w-[18px]" strokeWidth={2} />
               </button>
@@ -3133,12 +3136,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 currentUser={currentUser}
                 onOpenProfile={onOpenProfile}
                 size={44}
-                className="absolute right-[4.75rem] top-6 z-30 i2-glass-strong shadow-[var(--i2-shadow-sm)] sm:top-8"
+                className="pointer-events-auto absolute right-[4.75rem] top-6 z-30 i2-glass-strong shadow-[var(--i2-shadow-sm)] sm:top-8"
               />
             )}
 
             {/* Centered Living Avatar + Overlapping Pure-White Name Pill (Clickable for Live Voice) + Live Photo/Expression Switcher */}
-            <div className="relative flex flex-col items-center">
+            <div className="pointer-events-auto relative flex flex-col items-center">
               <button
                 type="button"
                 onClick={toggleHubLiveVoice}
@@ -3218,7 +3221,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
             {/* Minimal Live Voice Controls (only shown while actively in a voice call) */}
             {liveVoiceActive && (
-              <div className="i2-glass mt-2.5 flex items-center gap-2 rounded-full px-3 py-1 text-xs text-[var(--i2-text-secondary)]">
+              <div className="i2-glass pointer-events-auto mt-2.5 flex items-center gap-2 rounded-full px-3 py-1 text-xs text-[var(--i2-text-secondary)]">
                 {liveActionText ? (
                   <WorkingDots className="text-[var(--i2-text-secondary)]" />
                 ) : (
@@ -3282,7 +3285,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
           {/* Memory Drawer (only shown when opened via '=' menu) */}
           {showMemoryDrawer && (
-            <div className="mx-auto mb-3 w-full max-w-[620px] shrink-0 px-5">
+            <div className={`mx-auto mb-3 w-full max-w-[620px] shrink-0 px-5 ${sysKbOpen ? (liveVoiceActive ? 'mt-[152px]' : 'mt-[112px]') : liveVoiceActive ? 'mt-[248px] sm:mt-[256px]' : 'mt-[208px] sm:mt-[216px]'}`}>
               <div className="i2-glass rounded-[22px] p-4">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <span className="qh-serif text-xs font-semibold text-[var(--i2-text)]">
@@ -3354,9 +3357,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
           )}
 
-          {/* Clean Airy Conversation Canvas */}
+          {/* Clean Airy Conversation Canvas — 透明覆盖层下：顶部留白等于活体形态区高度，
+              首条消息不被挡，滚动时消息从活体形态下面滑过（抽屉打开时抽屉已占位，留白收小）。 */}
           <div ref={chatScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
-            <div className="mx-auto flex w-full max-w-[620px] flex-col py-3 sm:py-5">
+            <div className={`mx-auto flex w-full max-w-[620px] flex-col pb-3 sm:pb-5 ${showMemoryDrawer ? 'pt-3 sm:pt-5' : sysKbOpen ? (liveVoiceActive ? 'pt-[152px]' : 'pt-[112px]') : liveVoiceActive ? 'pt-[248px] sm:pt-[256px]' : 'pt-[208px] sm:pt-[216px]'}`}>
               {messages.length === 0 && (
                 <div className="mx-auto mt-2 grid w-full max-w-[520px] grid-cols-3 gap-2">
                   <button
