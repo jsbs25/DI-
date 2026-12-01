@@ -111,7 +111,8 @@ export function recordGeminiModelFailure(
     cooldownMs = 12 * 60 * 60 * 1000;
     modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'not_found' });
   } else if (isTransient) {
-    cooldownMs = 20 * 1000;
+    // 超时类故障把该模型多晾一会儿（20s→90s）：首字挂死的模型 20s 后就被重试会周期性复现尖峰
+    cooldownMs = 90 * 1000;
     modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'transient' });
   }
 
@@ -252,6 +253,9 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
   // ~1500 output tokens) legitimately exceed the old 10s idle / 24s hard
   // caps on free vision models, pinning retryable pages as permanent
   // failures. 15s idle still catches true hangs; 45s hard bounds one page.
+  // fast 档收紧（2026-12-01 聊天无回复修复）：免费端点首字尖峰时单模型空等 15s 才切换，
+  // 两模型串行最坏 30s+ 才出字，叠加代理整段缓冲后前端误判超时无限重试。
+  // fast 档 8s 无字即切换、18s 硬顶，两模型最坏 ~36s 内必有结果或诚实兜底。
   const idleTimeoutMs = isFastOcr
     ? 15_000
     : hasVisualInput
@@ -260,7 +264,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         ? 70_000
         : req.speed === 'deep'
           ? 36_000
-          : 15_000;
+          : 8_000;
   const hardTimeoutMs = isFastOcr
     ? 45_000
     : hasVisualInput
@@ -269,7 +273,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         ? 135_000
         : req.speed === 'deep'
           ? 60_000
-          : 30_000;
+          : 18_000;
   let sawQuotaExhausted = false;
 
   const startedAt = Date.now();

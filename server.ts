@@ -5645,6 +5645,18 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       res.setHeader('Connection', 'keep-alive');
       res.flushHeaders();
     }
+    // 抗代理整段缓冲（2026-12-01 实证：Enzonic 反代把 NDJSON 响应缓冲到结束才发，
+    // 51s 请求的 14 个心跳全在最后一起到达，前端 35s 收不到字节误判超时无限重试）。
+    // 开流立即写一条带填充的心跳（~16KB）顶穿常见代理缓冲阈值（4–8KB），
+    // 后续心跳也带 ~4KB 填充保持持续冲刷；前端对 ping 行一律忽略，pad 字段无副作用。
+    try {
+      (res as any).socket?.setNoDelay?.(true);
+    } catch {}
+    if (!res.writableEnded) {
+      try {
+        res.write(`{"ping":true,"pad":"${' '.repeat(16 * 1024)}"}\n`);
+      } catch {}
+    }
     if (!heartbeatTimer && !res.writableEnded) {
       heartbeatTimer = setInterval(() => {
         if (res.writableEnded) {
@@ -5652,7 +5664,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
           return;
         }
         try {
-          res.write('{"ping":true}\n');
+          res.write(`{"ping":true,"pad":"${' '.repeat(4 * 1024)}"}\n`);
         } catch {
           stopHeartbeat();
         }

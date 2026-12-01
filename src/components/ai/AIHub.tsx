@@ -1691,7 +1691,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           if (!retryable || replyContent.trim() || attempt >= 2) throw err;
           // 重试提示放进临时思考状态条，不写死进聊天气泡
           emitLiveAction(isZh ? '网络有点不稳，正在自动重试…' : 'Connection hiccup, retrying…');
-          await new Promise((r) => setTimeout(r, attempt === 0 ? 1200 : 2500));
+          // 退避拉长（1.2/2.5s→3/6s）：给服务端把首发请求跑完并缓存幂等结果的时间，
+          // 否则重试会撞 409「正在处理中」白白烧掉尝试次数
+          await new Promise((r) => setTimeout(r, attempt === 0 ? 3000 : 6000));
           if (abortCtrl.signal.aborted) throw err;
         }
       }

@@ -206,8 +206,10 @@ export async function readAIStream(
     }
   };
 
-  // 服务端每 3.5s 发 ping 心跳；若连续 35s 彻底收不到任何字节，说明连接假死，主动取消读取交由调用方重试
-  const READ_IDLE_TIMEOUT_MS = 35_000;
+  // 服务端每 3.5s 发 ping 心跳；但生产反代会整段缓冲 NDJSON（2026-12-01 实证：心跳与正文
+  // 全在响应结束时才到达），「收不到字节」≠连接假死。空闲上限须大于服务端最坏总时长
+  // （双模型故障转移+路由兜底可达 ~2 分钟），取 180s 只兜真死连接，避免误杀慢回复无限重试。
+  const READ_IDLE_TIMEOUT_MS = 180_000;
   try {
     while (true) {
       let idleTimer: ReturnType<typeof setTimeout> | null = null;
