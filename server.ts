@@ -118,6 +118,11 @@ import { solvePrecisionQuery } from './src/utils/precisionSolver.ts';
 import { matchPureSocialBanter, parseInstantAgentAction } from './src/utils/oneAgentController.ts';
 import { cacheJupiterSearch, getCachedJupiterSearch, getJupiterEarthContent, mergeAndRankJupiterResults, searchEarthAudio, searchEarthImages, searchEarthIndex, type JupiterResult } from './server/jupiterSearch.ts';
 import { buildReadingPrompt, resolveReadingEvidence } from './server/libraryReadingAi.ts';
+import {
+  createConfidentialityStreamGuard,
+  filterConfidentialityLeak,
+  hasConfidentialityLeak,
+} from './server/ai/confidentialityLock.ts';
 import { EpubArchiveError, fetchAllowedEpubResponse, isSyntacticallyValidEpubCfi, readBoundedEpubArchive } from './server/libraryEpubSecurity.ts';
 import { fetchAndExtract, fetchRawHtml, searchGitHubRepositories, searchGoogleCategory, searchGoogleImages, searchWeb, searchWebProviders, searchZLibraryDiscovery, type JupiterExternalSearchCategory, type SearchResult } from './server/webFetcher.ts';
 import { classifyProxyFailure, createBrowserProxyHandler, renderProxyLoginRequiredPage } from './server/browserProxy.ts';
@@ -6180,14 +6185,22 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   if (shouldStream) {
     openNdjsonStream();
     let streamedText = '';
+    // 保密锁滚动窗口（2026-12-01）：流式增量扣住尾巴 80 字再发，累计命中机密形态即停发；
+    // 终稿仍走 stripAiControlTags 全量过滤，前端以 done 内容为准。
+    const confidentialityGuard = createConfidentialityStreamGuard(80);
     try {
       const result = await runOneAiOrGateway((token) => {
         if (!chatFirstDeltaAt) chatFirstDeltaAt = Date.now();
         streamedText += token;
-        if (!res.writableEnded) {
-          res.write(`${JSON.stringify({ delta: token })}\n`);
+        const safeDelta = confidentialityGuard.push(token);
+        if (safeDelta && !res.writableEnded) {
+          res.write(`${JSON.stringify({ delta: safeDelta })}\n`);
         }
       });
+      const guardTail = confidentialityGuard.flush();
+      if (guardTail && !res.writableEnded) {
+        res.write(`${JSON.stringify({ delta: guardTail })}\n`);
+      }
 
       if (result.success) {
         const extracted = extractAndSaveAiCreatedFile(result.content || streamedText, workspaceScope?.dir || null, workspaceProfileParam);
@@ -7019,7 +7032,9 @@ function sanitizeCompanionReply(rawText: string): {
   }
   const markerClean = stripInternalMarkers(markerParsed.cleanText);
   const plain = sanitizeAiPlainReply(markerClean, { preserveCodeBlocks: false }) || markerClean.trim();
-  const cleanReply = pendingKinds.length > 0 ? neutralizePrematureActionClaims(plain, pendingKinds) : plain;
+  const actionSafe = pendingKinds.length > 0 ? neutralizePrematureActionClaims(plain, pendingKinds) : plain;
+  // 保密锁输出过滤（2026-12-01）：机密形态输出交付前整段换统一拒绝
+  const cleanReply = filterConfidentialityLeak(actionSafe).text;
   return { cleanReply, extractedEmotion, extractedToolCalls };
 }
 
@@ -7917,6 +7932,8 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
         onTextDelta: (piece: string) => {
           if (closed || !piece) return;
           agentRawStreamed += piece;
+          // 保密锁滚动窗口（2026-12-01）：累计命中机密形态即停发增量，终稿清洗换拒绝
+          if (hasConfidentialityLeak(agentRawStreamed)) return;
           const cleanSoFar = sanitizeCompanionReply(agentRawStreamed).cleanReply;
           if (cleanSoFar.length > agentStreamedCleanLen) {
             const delta = cleanSoFar.slice(agentStreamedCleanLen);
@@ -8126,11 +8143,14 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
               const piece = typeof chunk.text === 'string' ? chunk.text : '';
               if (piece) {
                 streamedRaw += piece;
-                const cleanSoFar = sanitizeCompanionReply(streamedRaw).cleanReply;
-                if (cleanSoFar.length > streamedCleanLen) {
-                  const delta = cleanSoFar.slice(streamedCleanLen);
-                  streamedCleanLen = cleanSoFar.length;
-                  sendEvent({ type: 'delta', text: delta });
+                // 保密锁滚动窗口（2026-12-01）：累计命中机密形态即停发增量，终稿清洗换拒绝
+                if (!hasConfidentialityLeak(streamedRaw)) {
+                  const cleanSoFar = sanitizeCompanionReply(streamedRaw).cleanReply;
+                  if (cleanSoFar.length > streamedCleanLen) {
+                    const delta = cleanSoFar.slice(streamedCleanLen);
+                    streamedCleanLen = cleanSoFar.length;
+                    sendEvent({ type: 'delta', text: delta });
+                  }
                 }
               }
             }
@@ -8255,6 +8275,8 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
           onDelta: (piece: string) => {
             if (closed || !piece) return;
             routerRaw += piece;
+            // 保密锁滚动窗口（2026-12-01）：累计命中机密形态即停发增量，终稿清洗换拒绝
+            if (hasConfidentialityLeak(routerRaw)) return;
             const cleanSoFar = sanitizeCompanionReply(routerRaw).cleanReply;
             if (cleanSoFar.length > routerStreamedLen) {
               const delta = cleanSoFar.slice(routerStreamedLen);
@@ -10594,6 +10616,9 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
       notice: evidence.notice
     });
   }
+
+  // 保密锁输出过滤（2026-12-01）：机密形态输出交付前整段换统一拒绝
+  replyContent = filterConfidentialityLeak(replyContent).text;
 
   res.json({
     success: true,

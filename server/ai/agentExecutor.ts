@@ -84,6 +84,7 @@ import {
   type VerifyConclusion,
 } from './resultVerifier.ts';
 import { filterIdentityLeak } from './identityLock.ts';
+import { filterConfidentialityLeak } from './confidentialityLock.ts';
 import { warmRemoteBrowser } from '../agentWorkspace/remoteContainerRunner.ts';
 import {
   distillKnowledgeEntry,
@@ -1848,6 +1849,11 @@ async function runAgentTaskInner(
   if (stoppedReason !== 'confirm_required') {
     const identityFiltered = filterIdentityLeak(rawReply);
     if (identityFiltered.filtered) rawReply = identityFiltered.text;
+  }
+  // 保密锁输出过滤（2026-12-01）：机密形态输出交付前整段换统一拒绝
+  if (stoppedReason !== 'confirm_required') {
+    const confidentialityFiltered = filterConfidentialityLeak(rawReply);
+    if (confidentialityFiltered.filtered) rawReply = confidentialityFiltered.text;
   }
   // 里程碑④：声称核对（没调工具就声称存好了/发了也算假完成）+ 无证据宣称降级为"未确认"
   if (stoppedReason !== 'confirm_required') {

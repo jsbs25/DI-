@@ -4,6 +4,7 @@ import { oneAiRouter } from './oneAi/router.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
 import { isGeminiModelInCooldown, recordGeminiModelFailure } from './ai/unifiedAiCore.ts';
 import { IDENTITY_LOCK_PROMPT_EN } from './ai/identityLock.ts';
+import { CONFIDENTIALITY_LOCK_PROMPT_EN, scrubStructuredStrings } from './ai/confidentialityLock.ts';
 import { buildClockPromptSection } from '../src/utils/clockContext.ts';
 
 export type SupportedStudyLang = 'en' | 'ar' | 'ja' | 'fr' | 'es' | 'ko';
@@ -717,6 +718,8 @@ async function generateStructuredJson<T>(opts: {
   hedgeAfterMs?: number;
 }): Promise<T> {
   const ai = getGeminiClient();
+  // 保密锁（2026-12-01）：所有陪练函数共用此卡口，统一拼锁，不逐个函数改
+  const lockedSystemInstruction = `${opts.systemInstruction}\n${CONFIDENTIALITY_LOCK_PROMPT_EN}`;
   let sawQuotaError = false;
   const hardTimeoutMs = Math.max(18_000, opts.timeoutMs ?? 24_000);
   const idleTimeoutMs = Math.min(16_000, Math.max(12_000, Math.round(hardTimeoutMs * 0.65)));
@@ -758,7 +761,7 @@ async function generateStructuredJson<T>(opts: {
 
       try {
         const config: Record<string, any> = {
-          systemInstruction: opts.systemInstruction,
+          systemInstruction: lockedSystemInstruction,
           responseMimeType: 'application/json',
           responseSchema: opts.responseSchema,
           abortSignal: attemptController.signal,
@@ -880,7 +883,7 @@ async function generateStructuredJson<T>(opts: {
           messages: [
             {
               role: 'system',
-              content: `${opts.systemInstruction}\nReturn ONLY one valid compact JSON object with NO markdown fences and NO extra commentary, matching this exact schema shape:\n${jsonShapeHint}`,
+              content: `${lockedSystemInstruction}\nReturn ONLY one valid compact JSON object with NO markdown fences and NO extra commentary, matching this exact schema shape:\n${jsonShapeHint}`,
             },
             { role: 'user', content: opts.prompt },
           ],
@@ -914,7 +917,7 @@ async function generateStructuredJson<T>(opts: {
         latencyMs: Date.now() - startedAt,
         status: 'ok',
       });
-      return routed;
+      return scrubStructuredStrings(routed);
     }
   }
 
@@ -1000,7 +1003,7 @@ async function generateStructuredJson<T>(opts: {
             latencyMs: Date.now() - startedAt,
             status: 'fallback',
           });
-          return result;
+          return scrubStructuredStrings(result);
         }
       }
     } else {
@@ -1016,7 +1019,7 @@ async function generateStructuredJson<T>(opts: {
             latencyMs: Date.now() - startedAt,
             status: i === 0 ? 'ok' : 'fallback',
           });
-          return result;
+          return scrubStructuredStrings(result);
         }
       }
     }
@@ -1029,7 +1032,7 @@ async function generateStructuredJson<T>(opts: {
         latencyMs: Date.now() - startedAt,
         status: 'fallback',
       });
-      return routed;
+      return scrubStructuredStrings(routed);
     }
   } else {
     const routed = await routerRunner(false);
@@ -1041,7 +1044,7 @@ async function generateStructuredJson<T>(opts: {
         latencyMs: Date.now() - startedAt,
         status: 'ok',
       });
-      return routed;
+      return scrubStructuredStrings(routed);
     }
   }
 

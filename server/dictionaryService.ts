@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
+import { CONFIDENTIALITY_LOCK_PROMPT, scrubStructuredStrings } from './ai/confidentialityLock.ts';
 
 export interface DictionaryExample {
   en: string;
@@ -337,7 +338,7 @@ async function fetchAiCambridgeEnrichment(
   detectedLang: 'en' | 'ar' | 'zh' | 'other',
   contextSentence?: string
 ): Promise<Partial<AuthoritativeDictionaryEntry> | null> {
-  const systemInstruction =
+  const systemInstruction = (
     detectedLang === 'en'
       ? `你是剑桥词典（Cambridge Dictionary）与牛津高阶英汉双解标准词典编纂引擎。请对输入的英文词条返回严格 JSON（不要加 markdown 代码块，不要解释），格式如下：
 {
@@ -386,7 +387,8 @@ async function fetchAiCambridgeEnrichment(
   "etymology": "词源简注（中文）",
   "contextMeaning": "若提供上下文，说明在此语境下的确切含义"
 }
-要求：senses 最多 3 条核心义项，每条 1 个例句；collocations 最多 4 个；synonyms 最多 6 个、antonyms 最多 4 个，没有合适的反义词就给空数组，不要硬凑。`;
+要求：senses 最多 3 条核心义项，每条 1 个例句；collocations 最多 4 个；synonyms 最多 6 个、antonyms 最多 4 个，没有合适的反义词就给空数组，不要硬凑。`
+  ) + '\n' + CONFIDENTIALITY_LOCK_PROMPT;
 
   const prompt = [
     `查询词条：${word}`,
@@ -411,7 +413,8 @@ async function fetchAiCambridgeEnrichment(
     if (!match) return null;
     const parsed = JSON.parse(match[0]);
     if (!parsed || typeof parsed !== 'object') return null;
-    return parsed as Partial<AuthoritativeDictionaryEntry>;
+    // 保密锁（2026-12-01）：词条 JSON 字段交付前深层清洗
+    return scrubStructuredStrings(parsed) as Partial<AuthoritativeDictionaryEntry>;
   } catch {
     return null;
   }
@@ -438,7 +441,7 @@ interface SlimDictionaryResult {
   antonyms?: string[];
 }
 
-const SLIM_SYSTEM_INSTRUCTION = `你是多语双解词典引擎。只返回严格 JSON（不要 markdown 代码块）：{"lemma":"词典原形","reading":"完整标音+拉丁转写（阿语带 Tashkeel）","root":"三母词根或留空","partOfSpeech":"词性","meaningZh":"核心中文释义（一句）","meaningEn":"concise English gloss","contextMeaning":"在此语境下的确切含义（中文，一句，无语境留空）","synonyms":["近义词，最多4个"],"antonyms":["反义词，最多3个，没有合适的给空数组不要硬凑"]}`;
+const SLIM_SYSTEM_INSTRUCTION = `你是多语双解词典引擎。只返回严格 JSON（不要 markdown 代码块）：{"lemma":"词典原形","reading":"完整标音+拉丁转写（阿语带 Tashkeel）","root":"三母词根或留空","partOfSpeech":"词性","meaningZh":"核心中文释义（一句）","meaningEn":"concise English gloss","contextMeaning":"在此语境下的确切含义（中文，一句，无语境留空）","synonyms":["近义词，最多4个"],"antonyms":["反义词，最多3个，没有合适的给空数组不要硬凑"]}` + '\n' + CONFIDENTIALITY_LOCK_PROMPT;
 
 function parseSlimDictionaryJson(raw: string): SlimDictionaryResult | null {
   const cleaned = (raw || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
@@ -447,7 +450,7 @@ function parseSlimDictionaryJson(raw: string): SlimDictionaryResult | null {
     try {
       const parsed = JSON.parse(match[0]);
       if (parsed && typeof parsed === 'object' && (parsed.meaningZh || parsed.meaningEn)) {
-        return parsed as SlimDictionaryResult;
+        return scrubStructuredStrings(parsed) as SlimDictionaryResult;
       }
     } catch {}
   }
