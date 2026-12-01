@@ -45,6 +45,13 @@ import {
 } from './PrecisionTranslationPanel.tsx';
 import { speakSpiritReply, stopSpiritSpeech } from '../../agent/agentClient.ts';
 import { streamLibraryAi } from '../../utils/libraryAiStream.ts';
+import {
+  fetchWordLookupEntry,
+  getCachedWordLookup,
+  pollWordLookupUpgrade,
+  setCachedWordLookup,
+  wordLookupCacheKey,
+} from '../../utils/wordLookup.ts';
 
 import {
   loadBookProgress,
@@ -775,6 +782,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
 
   // Tap-Any-Word AI Dictionary Card ("点一个不会的单词点开自动查")
   const [lookupWord, setLookupWord] = useState<string | null>(null);
+  const lookupRunRef = useRef(0);
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState('');
   const [lookupEntry, setLookupEntry] = useState<{
@@ -793,6 +801,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     usage?: string;
     contextMeaning: string;
     example: string;
+    partial?: boolean;
   } | null>(null);
 
   // Read-Aloud
@@ -2834,30 +2843,41 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         .trim();
       if (!cleaned) return;
       setLookupWord(cleaned);
-      setLookupLoading(true);
       setLookupError('');
-      setLookupEntry(null);
 
-      try {
-        const res = await fetch('/api/library/ai/lookup-word', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            word: cleaned,
-            contextSentence: (contextSentence || currentVisiblePageText).slice(0, 320),
-            bookTitle: book.title,
-            lang: isZh ? 'zh' : 'en',
-          }),
-        });
-        const data = await res.json();
-        if (data?.success && data.entry) {
-          setLookupEntry(data.entry);
-        } else {
-          setLookupError(data?.error || (isZh ? '暂时未能查出该词释义。' : 'Could not look up word.'));
+      // 查词提速二轮（2026-12-01）：与 InstantWordCard 同链路——会话缓存零等待、
+      // 9s 硬超时、partial 退避重取升级（此前裸 fetch 无超时不重取，
+      // 服务端竞速返回的空 partial 永远不升级，用户体感「还是非常慢」）。
+      const ctx = (contextSentence || currentVisiblePageText).slice(0, 320);
+      const lang = isZh ? 'zh' : 'en';
+      const cacheKey = wordLookupCacheKey(cleaned, ctx, lang);
+      type Entry = NonNullable<typeof lookupEntry>;
+      const cached = getCachedWordLookup<Entry>(cacheKey);
+      if (cached && !cached.partial) {
+        setLookupEntry(cached);
+        setLookupLoading(false);
+        return;
+      }
+      setLookupLoading(true);
+      setLookupEntry(cached);
+
+      const payload = { word: cleaned, contextSentence: ctx, bookTitle: book.title, lang };
+      const runId = ++lookupRunRef.current;
+      const { entry, error } = await fetchWordLookupEntry<Entry>(payload);
+      if (entry) {
+        setCachedWordLookup(cacheKey, entry);
+        setLookupEntry(entry);
+        setLookupLoading(false);
+        if (entry.partial) {
+          pollWordLookupUpgrade<Entry>(
+            payload,
+            cacheKey,
+            () => lookupRunRef.current !== runId,
+            (upgraded) => setLookupEntry(upgraded),
+          );
         }
-      } catch {
-        setLookupError(isZh ? '网络波动，请稍后重试。' : 'Network error.');
-      } finally {
+      } else {
+        setLookupError(error || (isZh ? '暂时未能查出该词释义。' : 'Could not look up word.'));
         setLookupLoading(false);
       }
     },
