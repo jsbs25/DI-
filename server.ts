@@ -273,6 +273,7 @@ import { mountLanguageIntel } from './server/languageIntel/index.ts';
 // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程，开关 ONE_LANGUAGE_BASICS 控制
 import { getBasicsCatalog, getBasicsUnit, findBasicsUnit } from './server/languageBasics.ts';
 import { isOneAiSwitchOn } from './server/ai/oneAiSwitches.ts';
+import { detectOpensourceTtsLang, opensourceTtsLocaleOk, synthesizeOpensourceTts } from './server/ai/opensourceTts.ts';
 import { defaultRuntimeExecutor } from './server/agentRuntime/worker.ts';
 import { parseJsonSafe } from './server/agentRuntime/runtimeDb.ts';
 
@@ -8460,6 +8461,60 @@ app.post('/api/ai/tts', async (req, res) => {
       }
     } catch {
       // Fish 失败则继续走 Gemini
+    }
+  }
+  // 开源像真人声音（Piper，2026-12-01 Boss 拍板「接入吧，要像真人」，阿语用他点名的
+  // Piper kareem；「全站只用谷歌声音」规矩已由 Boss 本人于 2026-12-01 撤掉）：
+  // 阿/中/英优先走 VPS Piper 小服务（one-piper-tts :8792），失败/超时自动回落下面
+  // 谷歌链，用户无感；语言中心用户显式选了谷歌声音时不覆盖；env ONE_OPENSOURCE_TTS=0 回滚。
+  if (isOneAiSwitchOn('ONE_OPENSOURCE_TTS') && !hasExplicitLanguageVoice && opensourceTtsLocaleOk(safeLocale)) {
+    const osLang = detectOpensourceTtsLang(cleanText, lang);
+    if (osLang) {
+      const osCacheKey = `piper:${osLang}:${safeLocale}:${cleanText}`;
+      const osCached = geminiTtsWavCache.get(osCacheKey);
+      if (osCached) {
+        return res.json({
+          success: true,
+          mimeType: 'audio/wav',
+          model: osCached.model,
+          voiceName: osCached.voice,
+          audioBase64: osCached.audioBase64,
+          cached: true,
+          ...timingsFor(Buffer.from(osCached.audioBase64, 'base64')),
+        });
+      }
+      const vpsCfg = store.vpsAgentConfig();
+      const osResult = await synthesizeOpensourceTts({
+        text: cleanText,
+        lang: osLang,
+        locale: safeLocale || undefined,
+        vpsAgentUrl: vpsCfg.url,
+        secret: vpsCfg.secret,
+      });
+      if (osResult) {
+        const wavBuffer = normalizeTtsAudioToSteadyWav(osResult.wav, 24000, 1);
+        const audioBase64 = wavBuffer.toString('base64');
+        if (geminiTtsWavCache.size >= 96) {
+          const oldest = geminiTtsWavCache.keys().next().value;
+          if (oldest) geminiTtsWavCache.delete(oldest);
+        }
+        geminiTtsWavCache.set(osCacheKey, { audioBase64, model: 'piper-tts', voice: osResult.voice });
+        recordBossModuleAiEvent('voice', {
+          provider: 'Piper OpenSource TTS',
+          model: 'piper-tts',
+          voice: osResult.voice,
+          latencyMs: osResult.latencyMs,
+          status: 'ok',
+        });
+        return res.json({
+          success: true,
+          mimeType: 'audio/wav',
+          model: 'piper-tts',
+          voiceName: osResult.voice,
+          audioBase64,
+          ...timingsFor(wavBuffer),
+        });
+      }
     }
   }
   const ai = getGeminiTtsClient();
