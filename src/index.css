@@ -2417,9 +2417,16 @@ input::placeholder, textarea::placeholder {
   font-family: 'ONE UI AR', 'Aref Ruqaa', 'Amiri', 'Noto Naskh Arabic', serif;
 }
 /* 内容区排除：阅读器书页等显式用内联 fontFamily 选了自家字体的容器，
-   其内部标题尊重容器字体（书正文/章节标题不换 UI 字体）。 */
+   其内部全部元素尊重容器字体（书正文/章节标题/点词 span 不换 UI 字体）。
+   与上方全局规则同选择器镜像：PdfReader2 文字模式的点词 span 带 role=button，
+   只挡标题会漏网，故 button/nav/label/th/role 等一并排除。 */
 [style*='font-family'] h1, [style*='font-family'] h2, [style*='font-family'] h3,
-[style*='font-family'] h4, [style*='font-family'] h5, [style*='font-family'] h6 {
+[style*='font-family'] h4, [style*='font-family'] h5, [style*='font-family'] h6,
+[style*='font-family'] button, [style*='font-family'] nav, [style*='font-family'] label,
+[style*='font-family'] legend, [style*='font-family'] summary, [style*='font-family'] th,
+[style*='font-family'] [role='tab'], [style*='font-family'] [role='button'],
+[style*='font-family'] [role='menuitem'],
+[style*='font-family'] input::placeholder, [style*='font-family'] textarea::placeholder {
   font-family: inherit;
 }
 
