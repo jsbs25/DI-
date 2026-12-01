@@ -44,3 +44,4 @@ EARTH-ONE-Android/
 
 # Tesseract 语言包（运行时按需下载，不进仓库）
 *.traineddata
+node_modules/
