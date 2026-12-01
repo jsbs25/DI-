@@ -46,6 +46,12 @@ import {
   tokenizeInteractiveWords,
 } from './wordTapUtils.ts';
 import { InstantWordCard } from './InstantWordCard.tsx';
+import {
+  fetchWordLookupEntry,
+  getCachedWordLookup,
+  setCachedWordLookup,
+  wordLookupCacheKey,
+} from '../../../utils/wordLookup.ts';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -1717,6 +1723,50 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       .map((p) => p.trim())
       .filter(Boolean);
   }, [activeReaderText]);
+
+  // 本页高频词后台预缓存（2026-12-01 查词三轮）：文字模式页面文本就绪后，
+  // 空闲时把本页最高频的 8 个阿语词提前查好（服务端磁盘缓存 + 会话缓存），
+  // 用户点词时直接命中、零等待。节流 900ms/词、翻页即停、已缓存跳过；
+  // 查词接口只走登录门不扣日额度，预查不会吃掉用户的 AI 额度。
+  const prefetchedPagesRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (displayMode !== 'reader' || !activeReaderText || !activeTextIsArabic) return;
+    const pageKey = `${book.id}:${currentPage}`;
+    if (prefetchedPagesRef.current.has(pageKey)) return;
+    prefetchedPagesRef.current.add(pageKey);
+    let cancelled = false;
+    const timers: number[] = [];
+    const freq = new Map<string, number>();
+    for (const tok of tokenizeInteractiveWords(activeReaderText)) {
+      if (!tok.isWord) continue;
+      const w = cleanTappedWord(tok.text);
+      if (w.length < 3 || !/[\u0600-\u06FF]/.test(w)) continue;
+      freq.set(w, (freq.get(w) || 0) + 1);
+    }
+    const topWords = Array.from(freq.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 8)
+      .map(([w]) => w)
+      .filter((w) => !getCachedWordLookup(wordLookupCacheKey(w, '', locale)));
+    topWords.forEach((w, i) => {
+      const t = window.setTimeout(() => {
+        if (cancelled) return;
+        const ctx = extractContextSentence(activeReaderText, w);
+        const key = wordLookupCacheKey(w, ctx, locale);
+        if (getCachedWordLookup(key)) return;
+        void fetchWordLookupEntry({ word: w, contextSentence: ctx, bookTitle: book.title, lang: locale }).then(
+          ({ entry }) => {
+            if (entry) setCachedWordLookup(key, entry);
+          },
+        );
+      }, 1200 + i * 900);
+      timers.push(t);
+    });
+    return () => {
+      cancelled = true;
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, [activeReaderText, activeTextIsArabic, book.id, book.title, currentPage, displayMode, locale]);
 
   const openAiForCurrentPage = async (action: ReadingAiAction = 'explain') => {
     const pageTxt =

@@ -16,6 +16,13 @@ import { cleanAiText } from '../../../utils/cleanAiText.ts';
 import type { LibraryLocale } from './libraryTypes.ts';
 import { RingDots } from '../../ui/interactions.tsx';
 import { buildLanguageCenterVocabPayload } from './AiReadingAssistant.tsx';
+import {
+  fetchWordLookupEntry,
+  getCachedWordLookup,
+  pollWordLookupUpgrade,
+  setCachedWordLookup,
+  wordLookupCacheKey,
+} from '../../../utils/wordLookup.ts';
 
 export interface WordLookupEntry {
   word: string;
@@ -53,8 +60,9 @@ export interface InstantWordCardProps {
   onDeepDive: (action: ReadingAiAction, word: string, contextSentence: string) => void;
 }
 
-// Client-side memory cache so tapping the same word again responds in 0ms
-const WORD_LOOKUP_CACHE = new Map<string, WordLookupEntry>();
+// 会话缓存统一走 utils/wordLookup（与 AppleBookReader/PdfDocumentViewer 同一份，
+// 2026-12-01 查词三轮：此前本组件自带一份缓存+轮询，轮询遇一次失败即断链、
+// 缓存命中 partial 时不再重启轮询——词卡「中文详解加载中」可无限转圈）。
 
 export const InstantWordCard: React.FC<InstantWordCardProps> = ({
   book,
@@ -83,11 +91,27 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
     setError(null);
     setVocabSaved(false);
 
-    const cacheKey = `${word.toLowerCase()}::${contextSentence.slice(0, 80)}::${locale}`;
-    const cached = WORD_LOOKUP_CACHE.get(cacheKey);
+    const cacheKey = wordLookupCacheKey(word, contextSentence, locale);
+    const payload = { word, contextSentence, bookTitle: book.title, lang: locale };
+    const startPolling = () => {
+      pollWordLookupUpgrade<WordLookupEntry>(
+        payload,
+        cacheKey,
+        () => cancelled,
+        (upgraded) => {
+          if (!cancelled) setEntry(upgraded);
+        },
+        () => {
+          if (!cancelled) setEntry((prev) => (prev ? { ...prev, enrichTimedOut: true } : prev));
+        },
+      );
+    };
+    const cached = getCachedWordLookup<WordLookupEntry>(cacheKey);
     if (cached) {
       setEntry(cached);
       setLoading(false);
+      // 缓存命中 partial 时必须重启升级轮询（此前直接 return，词卡转圈永不升级）
+      if (cached.partial && !cached.enrichTimedOut) startPolling();
       return;
     }
 
@@ -97,75 +121,25 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
     (async () => {
       try {
         // 1. Primary: Instant Authoritative Dictionary + Contextual Meaning endpoint
-        // 9s 硬超时（2026-12-01 全站审查）：服务端竞速预算 2.8s，超时说明链路异常，
-        // 不再让骨架屏无限转，转入兜底/报错。
-        const fetchLookup = async (): Promise<WordLookupEntry | null> => {
-          const controller = new AbortController();
-          const timer = window.setTimeout(() => controller.abort(), 9000);
-          try {
-            const res = await fetch('/api/library/ai/lookup-word', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
-              signal: controller.signal,
-              body: JSON.stringify({
-                word,
-                contextSentence,
-                bookTitle: book.title,
-                lang: locale,
-              }),
-            });
-            const data = await res.json().catch(() => null);
-            if (res.ok && data?.success && data?.entry) return data.entry as WordLookupEntry;
-            return null;
-          } finally {
-            window.clearTimeout(timer);
-          }
-        };
-
-        const firstEntry = await fetchLookup().catch(() => null);
+        // 共享链路（9s 硬超时 + partial 退避重取 + 会话缓存），见 utils/wordLookup。
+        const { entry: firstEntry } = await fetchWordLookupEntry<WordLookupEntry>(payload);
         if (!cancelled && firstEntry) {
-          WORD_LOOKUP_CACHE.set(cacheKey, firstEntry);
+          setCachedWordLookup(cacheKey, firstEntry);
           setEntry(firstEntry);
           setLoading(false);
-          // 快速通道先行结果：后台富集需要几秒，退避重取最多 4 次，拿到完整版无感升级
-          // （此前只重取一次，富集慢时用户一直停在半成品条目上）
-          if (firstEntry.partial) {
-            // 富集最坏约 45s（Gemini 30s hard + 路由 14s）；此前只轮询约 14s，
-            // 富集没落地就放弃、词卡永远转圈（2026-12-01 用户实测）。窗口拉到
-            // 约 90s；耗尽后停转圈给诚实提示（缓存仍留 partial，再点词会重查）。
-            const delays = [1200, 2500, 4000, 6000, 8000, 10000, 12000, 15000, 15000, 15000];
-            const retry = (idx: number) => {
-              if (cancelled) return;
-              if (idx >= delays.length) {
-                setEntry((prev) => (prev ? { ...prev, enrichTimedOut: true } : prev));
-                return;
-              }
-              setTimeout(() => {
-                if (cancelled) return;
-                void fetchLookup()
-                  .then((upgraded) => {
-                    if (cancelled || !upgraded) return;
-                    if (!upgraded.partial) {
-                      WORD_LOOKUP_CACHE.set(cacheKey, upgraded);
-                      setEntry(upgraded);
-                    } else {
-                      retry(idx + 1);
-                    }
-                  })
-                  .catch(() => retry(idx + 1));
-              }, delays[idx]);
-            };
-            retry(0);
-          }
+          if (firstEntry.partial) startPolling();
           return;
         }
 
         // 2. Seamless Fallback (works for guest users too!): grounded /api/library/books/:id/ai-reading
+        // 25s 硬超时（此前无超时，兜底链路挂住时骨架屏无限转）
+        const fallbackController = new AbortController();
+        const fallbackTimer = window.setTimeout(() => fallbackController.abort(), 25000);
         const fallbackRes = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ai-reading`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
+          signal: fallbackController.signal,
           body: JSON.stringify({
             chapterId: chapterId || (pageNumber ? `page_${pageNumber}` : 'ch_1'),
             selectedText: word,
@@ -174,7 +148,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
             action: wordIsArabic ? 'arabic_grammar' : 'vocabulary',
             pageNumber,
           }),
-        });
+        }).finally(() => window.clearTimeout(fallbackTimer));
         const fbData = await fallbackRes.json().catch(() => null);
         if (!cancelled && fallbackRes.ok && fbData?.success && fbData?.message?.content) {
           const parsedEntry: WordLookupEntry = {
@@ -182,7 +156,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
             meaning: String(fbData.message.content).trim(),
             rawFallback: true,
           };
-          WORD_LOOKUP_CACHE.set(cacheKey, parsedEntry);
+          setCachedWordLookup(cacheKey, parsedEntry);
           setEntry(parsedEntry);
           setLoading(false);
           return;

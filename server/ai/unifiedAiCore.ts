@@ -481,6 +481,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         ...(req.history || []).slice(-10).filter((h) => h?.content).map((h) => ({ role: h.role, content: h.content })),
         { role: 'user' as const, content: userContent },
       ];
+      const isLibraryTurn = req.mode === 'library-fast' || req.mode === 'library-reading';
       const routed = await oneAiRouter.executeUnifiedTurn({
         requestId: `uai_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
         userId: null,
@@ -489,7 +490,11 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         prompt: req.prompt,
         messages,
         mode: req.mode || 'general',
-        maxTokens: maxOutputTokens,
+        // 书库轮次（2026-12-01 查词三轮）：路由兜底多为免费推理模型，小 maxTokens
+        // 会把预算全烧在思考上正文为空（沙箱实测 500 token → 0 字）。关推理 +
+        // 给足下限，查词/阅读 AI 兜底才真有内容。
+        maxTokens: isLibraryTurn ? Math.max(maxOutputTokens, 1600) : maxOutputTokens,
+        reasoningEffort: isLibraryTurn ? 'none' : undefined,
         temperature: req.temperature,
         stream: Boolean(req.onDelta),
         signal: routerController.signal,

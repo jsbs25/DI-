@@ -200,6 +200,9 @@ export interface UnifiedChatRequest {
   responseFormat?: { type: 'text' | 'json_object' | 'json_schema'; schema?: unknown };
   temperature?: number;
   maxTokens?: number;
+  /** 推理强度（2026-12-01 查词三轮）：'none' 时对支持的网关关推理——免费推理模型
+   * 在小 maxTokens 下会把预算全烧在思考上、正文为空。仅 kilo/openrouter 适配器发送。 */
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
   stream: boolean;
   privacyMode: PrivacyMode;
   timeoutMs: number;

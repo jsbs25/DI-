@@ -31,6 +31,7 @@ export interface RouteExecuteParams {
   requiresStructuredOutput?: boolean;
   temperature?: number;
   maxTokens?: number;
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
   stream: boolean;
   signal?: AbortSignal;
   onDelta?: (delta: string) => void;
@@ -337,6 +338,7 @@ export class OneAiRouterEngine {
             responseFormat: params.requiresStructuredOutput ? { type: 'json_object' } : undefined,
             temperature: params.temperature,
             maxTokens: params.maxTokens ?? 768,
+            reasoningEffort: params.reasoningEffort,
             stream: params.stream && Boolean(params.onDelta),
             privacyMode: classification.privacyMode,
             timeoutMs: isInteractiveCompanion

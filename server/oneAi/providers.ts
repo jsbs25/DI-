@@ -187,6 +187,14 @@ export class OpenAiStandardAdapter implements IAiProviderAdapter {
       if (req.responseFormat && req.responseFormat.type === 'json_object' && !isReasoning) {
         bodyPayload.response_format = { type: 'json_object' };
       }
+      // 推理开关（2026-12-01 查词三轮）：仅对明确支持 reasoning 参数的网关发送，
+      // 避免严格校验的端点因未知字段 400。'none' 时同时关掉推理内容回传。
+      if (req.reasoningEffort && (this.adapterType === 'kilo' || this.adapterType === 'openrouter')) {
+        bodyPayload.reasoning = { effort: req.reasoningEffort };
+        if (req.reasoningEffort === 'none') {
+          bodyPayload.include_reasoning = false;
+        }
+      }
 
       if (this.adapterType === 'openrouter' && req.privacyMode === 'strict_zdr') {
         bodyPayload.provider = { zdr: true, data_collection: 'deny' };
