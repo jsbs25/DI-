@@ -469,7 +469,7 @@ ${page.content.slice(0, 4500)}
     const temperature = resolvedOptions.temperature;
     const mode = resolvedOptions.mode || 'general';
     // 身份规则：全站 AI 只自称 ONE AI，绝不提任何底层模型/公司/平台名称
-    const IDENTITY_RULE = '身份规则：你就是 ONE AI（EARTH ONE 的 AI 伙伴）。绝不提及任何底层模型、公司或平台的名称（例如 ChatGPT、Gemini、DeepSeek、OpenRouter、Google、OpenAI、Claude 等），也不要说自己基于某个模型。如果额度不足或服务不可用，只说「ONE AI 额度不足，稍后再试」或「ONE AI 暂时休息一下」。';
+    const IDENTITY_RULE = '身份规则：你就是 ONE AI（EARTH ONE 的 AI 伙伴）。绝不提及任何底层模型、公司或平台的名称（例如 ChatGPT、Gemini、DeepSeek、OpenRouter、Google、OpenAI、Claude 等），也不要说自己基于某个模型。如果服务忙或暂时不可用，只说「ONE AI 这会儿有点忙，马上就好」或「ONE AI 暂时休息一下」。';
     systemInstruction = systemInstruction ? `${systemInstruction}\n${IDENTITY_RULE}` : IDENTITY_RULE;
 
     // OpenRouter 免费模型优先（Boss 后台配置了密钥且开启时）：只走 :free 免费模型，
@@ -534,7 +534,7 @@ ${page.content.slice(0, 4500)}
       if (!this.isUsableKey(this.deepseekKey) && this.localOllamaModels.length === 0) {
         // 身份锁/保密锁：路由层原始错误只记服务端日志，不露给用户
         if (routed.errorMessage) console.warn('[AIGateway] router failed:', String(routed.errorMessage).slice(0, 220));
-        return { success: false, content: '', errorMessage: 'ONE AI 核心暂忙，请稍后重试。' };
+        return { success: false, content: '', errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。' };
       }
     }
 
@@ -548,7 +548,7 @@ ${page.content.slice(0, 4500)}
         return {
           success: false,
           content: '',
-          errorMessage: 'ONE AI 核心暂忙，请稍后重试。'
+          errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。'
         };
       }
     }
@@ -587,7 +587,7 @@ ${page.content.slice(0, 4500)}
         targetModel.errorMessage = message;
         // 身份锁/保密锁：上游原始错误（含厂商名/配置细节）只记服务端日志
         console.warn('[AIGateway] engine failed:', message.slice(0, 220));
-        return { success: false, content: '', errorMessage: 'ONE AI 核心暂忙，请稍后重试。' };
+        return { success: false, content: '', errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。' };
       }
     }
 
@@ -614,7 +614,7 @@ ${page.content.slice(0, 4500)}
           targetModel.errorMessage = message;
           // 身份锁/保密锁：本地服务原始错误只记服务端日志，不露给用户
           console.warn('[AIGateway] local engine failed:', message.slice(0, 220));
-          return { success: false, content: '', errorMessage: 'ONE AI 核心暂忙，请稍后重试。' };
+          return { success: false, content: '', errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。' };
         }
       }
 
@@ -651,7 +651,7 @@ ${page.content.slice(0, 4500)}
       success: false,
       content: '',
       // 审查第 6 批②：结果文案只用 ONE AI 口径，不出现模型/厂商名
-      errorMessage: 'ONE AI 核心暂忙，请稍后重试。'
+      errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。'
     };
   }
 
@@ -984,7 +984,7 @@ ${page.content.slice(0, 4500)}
       success: false,
       content: '',
       // 审查第 6 批②：结果文案只用 ONE AI 口径，不出现模型/厂商名与本地服务细节
-      errorMessage: 'ONE AI 核心暂不可用，请稍后重试。'
+      errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。'
     };
   }
 
@@ -1040,7 +1040,7 @@ ${page.content.slice(0, 4500)}
           success: false,
           content: '',
           // 审查第 6 批②：结果文案只用 ONE AI 口径，不出现模型/厂商名与本地服务细节
-          errorMessage: 'ONE AI 核心暂不可用，请稍后重试。'
+          errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。'
         };
       }
 
@@ -1049,7 +1049,7 @@ ${page.content.slice(0, 4500)}
       return {
         success: false,
         content: '',
-        errorMessage: 'ONE AI 核心暂不可用，请稍后重试。'
+        errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。'
       };
     }
   }

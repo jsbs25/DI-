@@ -121,15 +121,17 @@ function envPositiveInt(name: string, fallback: number): number {
   const raw = Number(process.env[name] || '');
   return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : fallback;
 }
+// 2026-12-01 Boss 定版：不要设上限——用户侧永不出现额度墙。日上限抬到正常
+// 使用碰不到的程度（只留账本记账 + RPM 突发保护防滥用），付费恒关不变。
 const TIER_LIMITS: Record<UserTier, { dailyRequests: number; dailyTokens: number; rpm: number; allowPaid: boolean }> = {
   guest: {
-    dailyRequests: envPositiveInt('ONE_AI_GUEST_DAILY_REQUESTS', 120),
-    dailyTokens: envPositiveInt('ONE_AI_GUEST_DAILY_TOKENS', 250_000),
-    rpm: envPositiveInt('ONE_AI_GUEST_RPM', 20),
+    dailyRequests: envPositiveInt('ONE_AI_GUEST_DAILY_REQUESTS', 1000),
+    dailyTokens: envPositiveInt('ONE_AI_GUEST_DAILY_TOKENS', 2_000_000),
+    rpm: envPositiveInt('ONE_AI_GUEST_RPM', 30),
     allowPaid: false,
   },
-  free: { dailyRequests: 500, dailyTokens: 1_200_000, rpm: 40, allowPaid: false },
-  pro: { dailyRequests: 2000, dailyTokens: 5_000_000, rpm: 80, allowPaid: false },
+  free: { dailyRequests: 5000, dailyTokens: 10_000_000, rpm: 60, allowPaid: false },
+  pro: { dailyRequests: 20_000, dailyTokens: 50_000_000, rpm: 120, allowPaid: false },
   admin: { dailyRequests: 100_000, dailyTokens: 100_000_000, rpm: 300, allowPaid: false },
 };
 
@@ -251,8 +253,8 @@ export function checkUserQuota(
       dailyTokenLimit: limits.dailyTokens,
       reason:
         userTier === 'guest'
-          ? '今日访客体验额度已达上限，登录后可获得更高每日配额。'
-          : '今日免费智能调度额度已达上限，将于 UTC 00:00 自动重置。',
+          ? '今天的访客体验次数用完了，登录后可以继续畅聊。'
+          : '今天的免费次数用完了，明天会自动恢复。',
     };
   }
 

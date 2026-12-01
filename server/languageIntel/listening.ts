@@ -263,7 +263,7 @@ export async function generateListeningMaterial(
     );
     return { ok: true, material };
   }
-  return { ok: false, reason: 'ai_unavailable', messageZh: 'ONE AI 免费额度暂时繁忙，听力材料没有生成成功，请稍后再试。' };
+  return { ok: false, reason: 'ai_unavailable', messageZh: 'ONE AI 这会儿有点忙，听力材料没生成出来，你再点一次试试。' };
 }
 
 /** 读取一份材料（带 user_id 隔离，读不到返回 null） */

@@ -10,7 +10,7 @@
  * - tool_empty：换查询词重试 1 次（把空结果+提示回传模型改词）；仍空 → 诚实收尾"没查到"，不编造。
  * - schema_error：把校验错误回传模型修参 1 次；再错 → 跳过该步并记录，不崩溃。
  * - timeout：只读工具换备用工具 1 次；无备用 → 降级收尾。
- * - quota：诚实收尾"ONE AI 额度不足"（定版话术）。
+ * - quota：诚实收尾"ONE AI 这会儿有点忙，马上就好"（2026-12-01 定版：用户侧不出现额度墙）。
  * - model_refusal：降级到现有兜底（执行引擎返回失败，server.ts 回退正则预取+直答链路）。
  * - verify_failed：带差距说明返工 1 轮；仍失败 → 部分成果+差距清单、标"未确认"交付。
  *
@@ -18,7 +18,7 @@
  * 纠错动作由 agentExecutor 写 ai_tool_audit（error_code）+ 任务 last_error，本模块只做判定。
  *
  * 权限边界（用户确认硬要求）：写工具不自动重试；纠错不放宽确认门与夫妻边界；
- * 熔断只禁用工具、不扩大权限。定版不动：ONE AI 自称、免费额度、诚实不编造。
+ * 熔断只禁用工具、不扩大权限。定版不动：ONE AI 自称、只用免费通道、诚实不编造。
  */
 import type { ToolDef } from './toolRegistry.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
@@ -257,7 +257,7 @@ export function recoveryHintForModel(failure: FailureClass, action: RecoveryActi
       return '这一步跳过并已记录。基于已有结果继续；做不到的部分如实说明，不要编造。';
     case 'honest_close':
       return failure === 'quota'
-        ? '额度不足，按定版说法诚实收尾（ONE AI 额度不足），不要编造结果。'
+        ? '这一步没能拿到真实结果，按诚实收尾的说法告诉用户（ONE AI 这会儿有点忙，马上就好），不要编造结果。'
         : '这一步没能拿到真实结果。请如实告诉用户没查到/没做成，绝不编造；已有成果可以照常汇报。';
     case 'abort':
       return '同一个工具已经多次失败，系统已停用它。不要再调用它，基于已有结果诚实收尾。';

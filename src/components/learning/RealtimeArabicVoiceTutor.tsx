@@ -333,6 +333,15 @@ const LEVELS: Array<{ id: TutorLevel; labelZh: string; labelEn: string }> = [
   { id: 'advanced', labelZh: '母语流利', labelEn: 'Fluent' },
 ];
 
+// 2026-12-01 Boss 定版：用户侧永不出现额度墙。服务端错误文案若带额度/配额/
+// 密钥/限流等内部状态，一律换成本地自然兜底文案（服务端已净化，此为双保险）。
+function cleanCoachErrorText(raw: unknown, fallback: string): string {
+  const s = String(raw || '').trim();
+  if (!s || s.length > 60) return fallback;
+  if (/额度|配额|quota|RESOURCE_EXHAUSTED|rate[- ]?limit|DEEPSEEK_API_KEY|API Key|429|gemini|deepseek|openrouter|ollama/i.test(s)) return fallback;
+  return s;
+}
+
 function formatClock(): string {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -778,7 +787,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           return;
         }
         if (!keepReady && reqSeq === suggestionSeqRef.current) {
-          setSuggestionsError(data?.error || (isZh ? '下一句教案生成暂时繁忙，点击右侧重试即可。' : 'Failed to refresh prompts.'));
+          setSuggestionsError(cleanCoachErrorText(data?.error, isZh ? '下一句教案生成暂时繁忙，点击右侧重试即可。' : 'Failed to refresh prompts.'));
           setSuggestionsLoading(false);
         }
       } catch {
@@ -851,7 +860,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           return;
         }
         if (reqSeq === suggestionSeqRef.current) {
-          setSuggestionsError(data?.error || (isZh ? '教案更新暂时繁忙，点击重试即可刷新。' : 'Could not refresh next suggestions.'));
+          setSuggestionsError(cleanCoachErrorText(data?.error, isZh ? '教案更新暂时繁忙，点击重试即可刷新。' : 'Could not refresh next suggestions.'));
           setSuggestionsLoading(false);
         }
       } catch {
@@ -1211,7 +1220,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         setTurns((prev) =>
           prev.map((item) => (item.id === userTurnId ? { ...item, analyzing: false } : item))
         );
-        const errMsg = err?.message || (isZh ? '网络稍微波动，再试一次就好。' : 'Temporary connection issue.');
+        const errMsg = cleanCoachErrorText(err?.message, isZh ? '网络稍微波动，再试一次就好。' : 'Temporary connection issue.');
         setNotice(errMsg);
         if (reqSeq === suggestionSeqRef.current) {
           setSuggestionsError(errMsg);

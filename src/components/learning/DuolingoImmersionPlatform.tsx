@@ -1074,8 +1074,8 @@ export const DuolingoImmersionPlatform: React.FC<{
     } catch (err) {
       const errText = err instanceof Error && /401|503|API Key|DEEPSEEK_API_KEY/i.test(err.message)
         ? isZh
-          ? `ONE AI 额度不足，口语导师暂时用不了，稍后再试。你现在可以先点选「课程闯关」进行词块、听力与跟读训练。`
-          : `ONE AI quota is temporarily unavailable. Meanwhile, all interactive Skill Path lessons work offline!`
+          ? `ONE AI 这会儿有点忙，口语导师马上就好。你现在可以先点选「课程闯关」进行词块、听力与跟读训练。`
+          : `ONE AI is a bit busy right now and will be right back. Meanwhile, all interactive Skill Path lessons work offline!`
         : isZh
           ? '网络连接暂时波动，请重试或切换课程闯关继续学习。'
           : 'Temporary connection issue — please retry or practice Skill Path lessons.';

@@ -223,7 +223,7 @@ maxTokens: 3072,
 temperature: 0.3,
 });
 if (!res.success ||!res.content.trim()) {
-return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成卡片，请稍后再试。');
+return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能生成卡片，你再点一次试试。');
 }
 const parsed = parseJsonLoose<{ cards?: Array<Record<string, unknown>>}>(res.content);
 if (!parsed ||!Array.isArray(parsed.cards)) {
@@ -426,7 +426,7 @@ maxTokens: 4096,
 temperature: 0.3,
 });
 if (!res.success ||!res.content.trim()) {
-return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能出题，请稍后再试。');
+return libFail(502, 'MODEL_UNAVAILABLE', 'ONE AI 这会儿没能出题，你再点一次试试。');
 }
 const parsed = parseJsonLoose<{ questions?: Array<Record<string, unknown>>}>(res.content);
 if (!parsed ||!Array.isArray(parsed.questions)) {
