@@ -48,6 +48,7 @@ import {
   isArabicReaderFont,
   type ReaderPreferences,
   type ReaderFontFamilyId,
+  type ReaderWidthMode,
 } from '../../../utils/readerPreferences.ts';
 import {
   buildLocalSegments,
@@ -78,6 +79,7 @@ import {
   saveOfflineBookCache,
 } from './libraryStorage.ts';
 import { PdfReader2 } from './PdfReader2.tsx';
+import { PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
 import { EpubNativeFallback } from './EpubNativeFallback.tsx';
 import { FoliateReader } from './FoliateReader.tsx';
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
@@ -234,6 +236,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const [fontSize, setFontSize] = useState<number>(() => Math.min(28, Math.max(14, savedPrefs.fontSize || 18)));
   const [lineHeight, setLineHeight] = useState<number>(() => Math.min(2.3, Math.max(1.5, savedPrefs.lineHeight || 1.85)));
   const [marginMode, setMarginMode] = useState<ReaderMarginKey>(() => savedPrefs.marginMode || 'standard');
+  const [widthMode, setWidthMode] = useState<ReaderWidthMode>(() => savedPrefs.widthMode || 'standard');
+  const { flip, trigger: triggerFlip, done: flipDone } = usePaperFlip();
   const [layoutMode, setLayoutMode] = useState<'paged' | 'scroll'>(() =>
     savedPrefs.layoutMode === 'scroll' ? 'scroll' : 'paged'
   );
@@ -305,10 +309,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       fontSize,
       lineHeight,
       marginMode,
+      widthMode,
       layoutMode,
       fontFamily: fontFamilyId,
     });
-  }, [fontFamilyId, fontSize, layoutMode, lineHeight, marginMode, savedPrefs, themeKey]);
+  }, [fontFamilyId, fontSize, layoutMode, lineHeight, marginMode, savedPrefs, themeKey, widthMode]);
 
   // Measure viewport for accurate DOM pagination
   useEffect(() => {
@@ -542,24 +547,33 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   }, [bookRtl, fontFamilyId, savedPrefs.customFontFamily]);
 
   // Compute measure width & paginate current chapter deterministically using readerCore.ts
-  const contentMaxWidth = marginMode === 'compact' ? 760 : marginMode === 'generous' ? 560 : 660;
-  const horizontalPad = stageSize.width < 640 ? (marginMode === 'generous' ? 28 : 18) : 40;
-  const effectiveLineWidth = Math.max(240, Math.min(contentMaxWidth, stageSize.width - horizontalPad * 2));
+  // 整页版式（2026-12-01 统一阅读器定版）：文字铺满整页，不收成中间窄栏；
+  // 宽屏横置（≥1024）双栏展开像翻开的书。版心偏好 narrow 时仍尊重窄栏。
+  const horizontalPad = marginMode === 'compact' ? 14 : marginMode === 'generous' ? 32 : 20;
+  const isSpread = layoutMode === 'paged' && stageSize.width >= 1024;
+  const spreadGap = 56;
+  const fullLineWidth = Math.max(240, stageSize.width - horizontalPad * 2);
+  const contentMaxWidth = widthMode === 'narrow' ? Math.min(720, fullLineWidth) : fullLineWidth;
+  const effectiveLineWidth = contentMaxWidth;
+  const columnLineWidth = isSpread ? Math.max(200, (effectiveLineWidth - spreadGap) / 2) : effectiveLineWidth;
   const effectiveLineHeight = bookRtl ? Math.max(1.95, lineHeight) : lineHeight;
 
   const chapterPages = useMemo<ReaderPage[]>(() => {
     if (currentChapterSegments.length === 0) return [];
     const blocks = segmentsToBlocks(currentChapterSegments, 820);
     const avgCharWidth = bookRtl ? fontSize * 0.56 : /[\u4E00-\u9FFF]/.test(sampleText) ? fontSize * 1.02 : fontSize * 0.54;
-    const charsPerLine = Math.max(16, Math.floor(effectiveLineWidth / avgCharWidth));
+    const charsPerLine = Math.max(16, Math.floor(columnLineWidth / avgCharWidth));
     const paraGap = Math.round(fontSize * 0.9);
     const measure = (block: ReaderBlock): number => {
       const lines = Math.max(1, Math.ceil((block.text.length || 1) / charsPerLine));
       return lines * fontSize * effectiveLineHeight;
     };
     const usableHeight = Math.max(260, stageSize.height - 84);
-    return paginateBlocks(blocks, measure, usableHeight, paraGap, 84);
-  }, [bookRtl, currentChapterSegments, effectiveLineHeight, effectiveLineWidth, fontSize, sampleText, stageSize.height]);
+    // 双栏展开：一页容量 = 两栏之和，留安全边际防估算溢出裁切
+    const pageHeight = isSpread ? usableHeight * 2 * 0.92 : usableHeight;
+    const firstReserve = isSpread ? 168 : 84;
+    return paginateBlocks(blocks, measure, pageHeight, paraGap, firstReserve);
+  }, [bookRtl, columnLineWidth, currentChapterSegments, effectiveLineHeight, fontSize, isSpread, sampleText, stageSize.height]);
 
   const safePageIndex = Math.min(Math.max(0, currentPageInChapter), Math.max(0, chapterPages.length - 1));
   const activePage = chapterPages[safePageIndex];
@@ -613,21 +627,54 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     return () => window.clearTimeout(t);
   }, [currentChapterIndex, ensureChapterLoaded, outline.length]);
 
+  // 真纸翻页：翻页前克隆当前页 DOM 作纸面快照（保真含高亮），新页在纸下渲染
+  const flipFromCurrentPage = useCallback(
+    (dir: 'next' | 'prev') => {
+      if (layoutMode !== 'paged') return;
+      const article = stageRef.current?.querySelector('article');
+      let snapshot: React.ReactNode = null;
+      if (article) {
+        const cloned = article.cloneNode(true) as HTMLElement;
+        cloned.style.overflow = 'hidden';
+        snapshot = (
+          <div className="h-full" style={{ paddingInline: horizontalPad, paddingTop: 16, paddingBottom: 16 }}>
+            <div
+              className="h-full"
+              ref={(el) => {
+                if (el) {
+                  el.innerHTML = '';
+                  el.appendChild(cloned);
+                }
+              }}
+            />
+          </div>
+        );
+      }
+      const ts = THEME_STYLES[themeKey];
+      triggerFlip({ dir, rtl: bookRtl, spread: isSpread, paper: ts.bg, paperBack: ts.surface, snapshot });
+    },
+    [bookRtl, horizontalPad, isSpread, layoutMode, themeKey, triggerFlip],
+  );
+
   const turnNext = useCallback(() => {
     if (safePageIndex < chapterPages.length - 1) {
+      flipFromCurrentPage('next');
       setCurrentPageInChapter(safePageIndex + 1);
     } else if (currentChapterIndex < outline.length - 1) {
+      flipFromCurrentPage('next');
       void goToChapter(currentChapterIndex + 1, 0);
     }
-  }, [chapterPages.length, currentChapterIndex, goToChapter, outline.length, safePageIndex]);
+  }, [chapterPages.length, currentChapterIndex, flipFromCurrentPage, goToChapter, outline.length, safePageIndex]);
 
   const turnPrev = useCallback(() => {
     if (safePageIndex > 0) {
+      flipFromCurrentPage('prev');
       setCurrentPageInChapter(safePageIndex - 1);
     } else if (currentChapterIndex > 0) {
+      flipFromCurrentPage('prev');
       void goToChapter(currentChapterIndex - 1, 0);
     }
-  }, [currentChapterIndex, goToChapter, safePageIndex]);
+  }, [currentChapterIndex, flipFromCurrentPage, goToChapter, safePageIndex]);
 
   // Keyboard shortcuts (RTL-mirrored arrows!)
   useEffect(() => {
@@ -1281,6 +1328,32 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             </div>
           </div>
 
+          {/* 版心宽度（2026-12-01 统一阅读器：默认全宽铺满，可选窄栏） */}
+          <div className="flex items-center justify-between gap-2 text-[12.5px]">
+            <span style={{ color: tStyle.muted }}>{locale === 'en' ? 'Text width' : locale === 'ar' ? 'عرض النص' : '版心'}</span>
+            <div className="flex gap-1">
+              {(
+                [
+                  { id: 'narrow', zh: '窄', en: 'Narrow', ar: 'ضيق' },
+                  { id: 'standard', zh: '标准', en: 'Standard', ar: 'قياسي' },
+                  { id: 'wide', zh: '全宽', en: 'Full', ar: 'كامل' },
+                ] as const
+              ).map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => setWidthMode(o.id)}
+                  className={`px-2.5 py-1 rounded-md text-[11.5px] border ${
+                    widthMode === o.id ? 'border-[#9B5B2E] bg-[#9B5B2E]/15 text-[#9B5B2E]' : ''
+                  }`}
+                  style={widthMode === o.id ? undefined : { borderColor: tStyle.border }}
+                >
+                  {locale === 'en' ? o.en : locale === 'ar' ? o.ar : o.zh}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* TTS Speed + Offline Cache */}
           <div className="pt-2 border-t flex items-center justify-between gap-2 text-[12px]" style={{ borderColor: tStyle.border }}>
             <div className="flex items-center gap-1.5">
@@ -1561,11 +1634,15 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               </span>
             </div>
           ) : layoutMode === 'paged' ? (
-            <div className="flex-1 flex items-center justify-center px-4 sm:px-10 py-6 overflow-hidden">
+            <div
+              className="relative flex-1 flex items-center justify-center py-4 overflow-hidden"
+              style={{ paddingInline: horizontalPad }}
+            >
+              {flip && <PaperFlipOverlay flip={flip} onDone={flipDone} />}
               <article
                 dir={bookRtl ? 'rtl' : 'ltr'}
                 lang={book.language || undefined}
-                className="w-full h-full select-text overflow-y-auto"
+                className={`w-full h-full select-text ${isSpread ? 'overflow-hidden' : 'overflow-y-auto'}`}
                 style={{
                   maxWidth: `${contentMaxWidth}px`,
                   fontFamily: effectiveFontCss,
@@ -1573,6 +1650,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                   lineHeight: effectiveLineHeight,
                   letterSpacing: bookRtl ? '0' : undefined,
                   unicodeBidi: 'plaintext',
+                  ...(isSpread
+                    ? { columnCount: 2, columnGap: `${spreadGap}px`, columnFill: 'balance' as const }
+                    : {}),
                 }}
               >
                 {safePageIndex === 0 && currentChapterOutline && (
@@ -1581,6 +1661,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                     style={{
                       fontSize: `${Math.round(fontSize * 1.32)}px`,
                       lineHeight: 1.35,
+                      ...(isSpread ? { columnSpan: 'all' as const } : {}),
                     }}
                   >
                     {currentChapterOutline.title}

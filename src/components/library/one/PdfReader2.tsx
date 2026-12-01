@@ -23,6 +23,7 @@ import {
   Image as ImageIcon,
   Minus,
   Plus,
+  Type,
 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { Book } from '../../../types/index.ts';
@@ -46,6 +47,15 @@ import {
   tokenizeInteractiveWords,
 } from './wordTapUtils.ts';
 import { InstantWordCard } from './InstantWordCard.tsx';
+import { PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
+import {
+  loadReaderPreferences,
+  saveReaderPreferences,
+  resolveFontCss,
+  isArabicReaderFont,
+  READER_FONT_FAMILIES,
+  type ReaderFontFamilyId,
+} from '../../../utils/readerPreferences.ts';
 import {
   fetchWordLookupEntry,
   getCachedWordLookup,
@@ -755,6 +765,28 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     } catch {}
     return rtl ? 22 : 18;
   });
+
+  // 读者自选字体（2026-12-01 统一阅读器：与文字书/EPUB 同一套 #330 字体表，
+  // 手机/平板/电脑三端都可点开切换，选了即时生效并记住）
+  const [readerFontFamilyId, setReaderFontFamilyId] = useState<ReaderFontFamilyId>(
+    () => loadReaderPreferences().fontFamily || 'serif_zh',
+  );
+  const [showReaderSettings, setShowReaderSettings] = useState(false);
+  const { flip, trigger: triggerFlip, done: flipDone } = usePaperFlip();
+
+  const effectiveFontCss = useMemo(() => {
+    if (rtl && !isArabicReaderFont(readerFontFamilyId) && readerFontFamilyId !== 'custom') {
+      return resolveFontCss('amiri_ar');
+    }
+    return resolveFontCss(readerFontFamilyId, loadReaderPreferences().customFontFamily) || fontCss;
+  }, [fontCss, readerFontFamilyId, rtl]);
+
+  const changeReaderFont = useCallback((id: ReaderFontFamilyId) => {
+    setReaderFontFamilyId(id);
+    try {
+      saveReaderPreferences({ ...loadReaderPreferences(), fontFamily: id });
+    } catch {}
+  }, []);
 
   // Measured viewport & page geometry for pixel-accurate full-screen balanced fit on Desktop / iPad / iPhone
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({
@@ -1625,6 +1657,46 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     (p: number) => {
       if (numPages <= 0) return;
       const clamped = Math.min(numPages, Math.max(1, Math.floor(p)));
+      // 真纸翻页（2026-12-01 统一阅读器）：相邻页切换起纸，跳页/连续滚动不翻
+      if (
+        clamped !== currentPage &&
+        Math.abs(clamped - currentPage) === 1 &&
+        !(displayMode === 'original' && viewMode === 'scroll')
+      ) {
+        const ts = PDF_THEME_TOKENS[theme];
+        let snapshot: React.ReactNode = null;
+        if (displayMode === 'reader') {
+          const article = containerRef.current?.querySelector('article');
+          if (article) {
+            const cloned = article.cloneNode(true) as HTMLElement;
+            snapshot = (
+              <div className="h-full overflow-hidden px-5 sm:px-8 md:px-10 py-5 sm:py-8">
+                <div
+                  ref={(el) => {
+                    if (el) {
+                      el.innerHTML = '';
+                      el.appendChild(cloned);
+                    }
+                  }}
+                />
+              </div>
+            );
+          }
+        } else {
+          const preview = pageImagePreviewMap[currentPage];
+          if (preview) {
+            snapshot = <img src={preview} alt="" className="w-full h-full object-contain" />;
+          }
+        }
+        triggerFlip({
+          dir: clamped > currentPage ? 'next' : 'prev',
+          rtl,
+          spread: false,
+          paper: ts.bg,
+          paperBack: ts.surface,
+          snapshot,
+        });
+      }
       setCurrentPage(clamped);
       setTappedWord(null);
       setSelectedSnippet(null);
@@ -1635,7 +1707,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     },
-    [displayMode, numPages, viewMode]
+    [currentPage, displayMode, numPages, pageImagePreviewMap, rtl, theme, triggerFlip, viewMode]
   );
 
   // Keyboard navigation (RTL-aware)
@@ -1855,7 +1927,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
             {/* Reader Typography Font Size Controls (in Text mode) */}
             {displayMode === 'reader' && (
-              <div className="hidden sm:flex items-center rounded-lg border px-0.5" style={{ borderColor: tStyle.border }}>
+              <div className="flex items-center rounded-lg border px-0.5" style={{ borderColor: tStyle.border }}>
                 <button
                   type="button"
                   onClick={() => setReaderFontSize((s) => Math.max(15, s - 1))}
@@ -1919,6 +1991,18 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 </button>
               </>
             )}
+
+            {/* 字体与外观设置（2026-12-01 统一阅读器：三端可见可点，#330 字体表） */}
+            <button
+              type="button"
+              onClick={() => setShowReaderSettings((v) => !v)}
+              aria-label={locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '字体与外观'}
+              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center ${
+                showReaderSettings ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <Type className="w-4 h-4" />
+            </button>
 
             {/* Search */}
             <button
@@ -1999,6 +2083,114 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           </div>
         </div>
       </header>
+
+      {/* 字体与外观面板（2026-12-01 统一阅读器：#330 读者自选字体表，三端可用） */}
+      {showReaderSettings && (
+        <div
+          className="absolute z-40 w-[min(340px,92vw)] max-h-[76dvh] overflow-y-auto rounded-2xl border p-4 shadow-xl"
+          style={{
+            top: 'calc(env(safe-area-inset-top) + 60px)',
+            insetInlineEnd: 8,
+            backgroundColor: tStyle.surface,
+            borderColor: tStyle.border,
+            color: tStyle.ink,
+          }}
+        >
+          <div className="flex items-center justify-between mb-1">
+            <span className="text-[13px] font-medium">
+              {locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '字体与外观'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowReaderSettings(false)}
+              aria-label="Close"
+              className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between py-2">
+            <span className="text-[13px]">{locale === 'en' ? 'Font size' : locale === 'ar' ? 'حجم الخط' : '字号'}</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setReaderFontSize((s) => Math.max(15, s - 1))}
+                className="w-8 h-8 rounded-lg border flex items-center justify-center"
+                style={{ borderColor: tStyle.border }}
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[12px] tabular-nums w-6 text-center">{readerFontSize}</span>
+              <button
+                type="button"
+                onClick={() => setReaderFontSize((s) => Math.min(30, s + 1))}
+                className="w-8 h-8 rounded-lg border flex items-center justify-center"
+                style={{ borderColor: tStyle.border }}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between py-2">
+            <span className="text-[13px]">{locale === 'en' ? 'Theme' : locale === 'ar' ? 'المظهر' : '底色'}</span>
+            <div className="flex rounded-full border overflow-hidden" style={{ borderColor: tStyle.border }}>
+              {(
+                [
+                  { id: 'paper', zh: '纸', en: 'Paper', ar: 'ورقي' },
+                  { id: 'day', zh: '日', en: 'Day', ar: 'نهاري' },
+                  { id: 'night', zh: '夜', en: 'Night', ar: 'ليلي' },
+                ] as Array<{ id: PdfThemeMode; zh: string; en: string; ar: string }>
+              ).map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => setTheme(o.id)}
+                  className="px-3 py-1 text-[12px]"
+                  style={theme === o.id ? { backgroundColor: '#B8381F', color: '#fff' } : undefined}
+                >
+                  {locale === 'en' ? o.en : locale === 'ar' ? o.ar : o.zh}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {(
+            [
+              { key: 'zh', label: locale === 'en' ? 'Chinese' : locale === 'ar' ? 'الصينية' : '汉语' },
+              { key: 'ar', label: locale === 'en' ? 'Arabic' : locale === 'ar' ? 'العربية' : '阿拉伯语' },
+              { key: 'en', label: locale === 'en' ? 'English' : locale === 'ar' ? 'الإنجليزية' : '英语' },
+              { key: 'system', label: locale === 'en' ? 'System' : locale === 'ar' ? 'النظام' : '系统' },
+            ] as const
+          ).map((group) => (
+            <div key={group.key} className="py-2 border-t" style={{ borderColor: tStyle.border }}>
+              <div className="text-[12px] opacity-60 mb-2">{group.label}</div>
+              <div className="flex flex-wrap gap-1.5">
+                {READER_FONT_FAMILIES.filter((f) => f.script === group.key).map((f) => {
+                  const active = readerFontFamilyId === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => changeReaderFont(f.id)}
+                      className="px-3 py-1.5 rounded-full border text-[13px]"
+                      style={{
+                        fontFamily: f.css,
+                        borderColor: active ? '#B8381F' : tStyle.border,
+                        backgroundColor: active ? 'rgba(184,56,31,0.08)' : undefined,
+                        color: active ? '#B8381F' : undefined,
+                      }}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div className="relative flex-1 flex overflow-hidden">
@@ -2109,6 +2301,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         )}
 
         {/* Primary Full-Screen Reading Stage */}
+        <div className="relative flex-1 flex flex-col min-h-0">
         <div
           ref={containerRef}
           onClick={() => {
@@ -2162,7 +2355,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             </div>
           ) : displayMode === 'reader' ? (
             /* ===== MODE A: NATIVE PLATFORM INTERACTIVE TYPOGRAPHY (Every Word Tappable!) ===== */
-            <div className="min-h-full w-full max-w-[740px] mx-auto flex flex-col">
+            /* 整页版式（2026-12-01 统一阅读器）：文字铺满整页，不收成中间窄栏 */
+            <div className="min-h-full w-full flex flex-col">
               {/* Mobile quick font-size + page status bar */}
               <div
                 className="flex items-center justify-between gap-2 pb-3 mb-4 border-b text-[12px]"
@@ -2251,7 +2445,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                   className="flex-1 select-text space-y-5 pb-16"
                   style={{
                     fontFamily:
-                      fontCss ||
+                      effectiveFontCss ||
                       (activeTextIsArabic
                         ? '"Amiri", "Noto Naskh Arabic", "Scheherazade New", Georgia, serif'
                         : '"Noto Serif SC", "Songti SC", "New York", Georgia, serif'),
@@ -2488,7 +2682,9 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             }}
           />
         )}
-      </div>
+        </div>
+        {flip && <PaperFlipOverlay flip={flip} onDone={flipDone} />}
+        </div>
 
       {/* Quiet Bottom Page Scrubber with Apple Safe Area */}
       {numPages > 0 && (
