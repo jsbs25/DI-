@@ -6,7 +6,7 @@ import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
-import { HolographicAICompanion } from './components/ai/HolographicAICompanion.tsx';
+// 悬浮 AI 已下线（2026-12-01 用户定版）：组件代码保留在 components/ai/HolographicAICompanion.tsx，不再渲染入口。
 import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
 import { ShieldCheck, Sparkles, MessageCircle, X } from 'lucide-react';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
@@ -1043,23 +1043,6 @@ export default function App() {
             onOpenBrand={() => { /* 品牌页已下线：网站只保留五大核心 */ }}
           />
         </Suspense>
-        <HolographicAICompanion
-          lang={lang}
-          theme={theme}
-          isAuthenticated={false}
-          currentTab={currentTab}
-          placement="corner"
-          onSetTheme={setTheme}
-          onSetLang={setLang}
-          onNavigateTab={(tab) => {
-            if (tab === 'brand') {
-              /* 品牌页已下线 */
-            } else {
-              setIsAuthModalOpen(true);
-            }
-          }}
-          onOpenAuth={() => setIsAuthModalOpen(true)}
-        />
       </>
     );
   }
@@ -1434,80 +1417,6 @@ export default function App() {
           在 AI 中心时改由 CoupleChatPanel 渲染通话界面，这里不再同时渲染，避免两个窗口/两套按钮。 */}
       {currentTab !== 'aihub' && <CoupleCallOverlay memberNumber={currentUser.memberNumber || currentUser.earthId} lang={lang} />}
 
-      <HolographicAICompanion
-        lang={lang}
-        theme={theme}
-        isAuthenticated={true}
-        memberNumber={currentUser.memberNumber || currentUser.earthId}
-        isBoss={currentUser.isBoss === true || currentUser.role === 'boss'}
-        currentTab={currentTab}
-        userName={currentUser.displayName || currentUser.username}
-        userCity={currentUser.location?.cityName}
-        showLauncher={currentTab !== 'aihub' && !immersive && !libraryReaderActive && !(isNarrowViewport && currentTab === 'chat' && mobileChatOpen)}
-        placement="corner"
-        onFlyTo={(lat, lng) => {
-          setFocusCoordinates({ lat, lng, timestamp: Date.now() });
-          navigateToTab('globe');
-        }}
-        onExploreUniverse={() => navigateToTab('library')}
-        onOpenAIHub={() => navigateToTab('aihub')}
-        onNavigateTab={navigateToTab}
-        onPlayMusicAction={(opts) => {
-          window.dispatchEvent(
-            new CustomEvent('one-music-play-inline', {
-              detail: { query: opts.query || '轻音乐 钢琴' },
-            })
-          );
-        }}
-        onOpenBookAction={(opts) => {
-          setLibraryQuickAction({
-            seq: Date.now(),
-            query: opts.query,
-            autoOpen: true,
-          });
-          navigateToTab('library');
-        }}
-        onWatchDocumentaryAction={(opts) => {
-          setSaturnQuickAction({
-            seq: Date.now(),
-            query: opts.query,
-            platform: opts.platform,
-            autoPlayRandom: opts.randomPick ?? true,
-          });
-          navigateToTab('saturn');
-        }}
-        onBrowserSearchAction={(query) => {
-          // 站内小浏览器打开（用户定版：不许跳外部新窗口）
-          window.dispatchEvent(new CustomEvent('eo-open-browser', { detail: { url: `https://www.google.com/search?q=${encodeURIComponent(query)}`, label: query } }));
-        }}
-        onGlobalSearchAction={(query) => {
-          setSearchQuery(query);
-          navigateToTab('mercury');
-        }}
-        onSetTheme={setTheme}
-        onSetLang={setLang}
-        onSetImmersive={setImmersive}
-        onOpenCommandPalette={openCommandPalette}
-        onCreatePost={handleCreatePost}
-        onCreateArticle={handleCreateArticle}
-        onFilterCountry={setActiveCountry}
-        onToggleJoinCommunity={handleToggleJoinCommunity}
-        onOpenBook={(bookId) => {
-          setLibraryFocusBookId(bookId);
-          navigateToTab('library');
-        }}
-        onOpenKnowledge={(nodeId) => {
-          setKnowledgeFocusNodeId(nodeId);
-          navigateToTab('knowledge');
-        }}
-        onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
-        onOpenAuth={() => setIsAuthModalOpen(true)}
-        onOpenSecurity={() => setIsSecurityModalOpen(true)}
-        onToggleLocationPrivacy={handleToggleLocationPrivacy}
-        onOpenMessages={(cid) => handleOpenConversationFromHome(cid || 'conv_global')}
-        onOpenCalls={handleOpenCallCenterFromHome}
-        onQuickCall={handleQuickCall}
-      />
 
       {!isSpaceExperience && (
         <footer className="w-full border-t border-sky-400/18 bg-white/65 dark:bg-[#061122]/78 backdrop-blur-xl py-5 px-4 text-xs text-[var(--color-one-text-muted)]">
