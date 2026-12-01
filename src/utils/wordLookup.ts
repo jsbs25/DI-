@@ -86,7 +86,9 @@ export function pollWordLookupUpgrade<TEntry extends { partial?: boolean }>(
   // 约 22s 就放弃，富集还没落地词卡就永远停在 partial（2026-12-01 用户实测
   // 「中文详解加载中一直转圈」）。轮询窗口拉到约 90s 覆盖慢模型；耗尽后回调
   // onGiveUp 让界面停转圈、给诚实提示，不再无限加载。
-  const delays = [1200, 2500, 4000, 6000, 8000, 10000, 12000, 15000, 15000, 15000];
+  // 2026-12-01 查词三轮：前端轮询加密——一阶段速查/全量常在 2–6s 落地，
+  // 首轮 0.8s 起步让升级尽快上屏；总窗口仍约 90s 覆盖慢富集。
+  const delays = [800, 1500, 2500, 4000, 6000, 9000, 12000, 15000, 15000, 15000];
   const retry = (idx: number) => {
     if (isCancelled()) return;
     if (idx >= delays.length) {
