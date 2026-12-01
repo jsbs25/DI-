@@ -85,7 +85,7 @@ export interface LibraryIntelRoutesDeps {
   resolveFilePath?: (fileRef: string, userId?: string) => string | null;
 }
 
-const FORMATS: DocFormat[] = ['epub', 'pdf', 'docx', 'md', 'txt', 'html', 'unknown'];
+const FORMATS: DocFormat[] = ['epub', 'pdf', 'docx', 'md', 'txt', 'html', 'xlsx', 'xls', 'pptx', 'csv', 'json', 'xml', 'unknown'];
 const VISIBILITIES: DocVisibility[] = ['private', 'shared', 'public'];
 const MAX_CONTENT_TEXT = 5_000_000;
 

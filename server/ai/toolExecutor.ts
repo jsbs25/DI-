@@ -83,6 +83,9 @@ import {
   parsePdf,
   parseTxt,
 } from '../libraryIntel/ingest.ts';
+// markitdown 兜底（2026-12-01 Boss 批准）：read_workspace_document 遇到原生解析器
+// 覆盖不了的格式时调 VPS one-markitdown 转 Markdown，失败回落原报错。
+import { convertWithMarkitdown } from '../libraryIntel/markitdownClient.ts';
 
 export interface VoiceToolContext {
   memberNumber?: string;
@@ -369,7 +372,9 @@ const handlers: Record<string, VoiceToolHandler> = {
       }
       return { ok: true, saved: true, content: res.memory?.summary || queryOrContent };
     }
-    const memories = aiMemoryStore.recallMemories(ctx.uid, queryOrContent, {
+    // mem0 语义车道（2026-12-01）：异步工具链走真向量+词面合并召回，
+    // mem0 关/不可达时与原词面召回一致。
+    const memories = await aiMemoryStore.recallMemoriesWithMem0(ctx.uid, queryOrContent, {
       limit: 8,
       includeCorePreferences: true,
     });
@@ -833,7 +838,7 @@ const handlers: Record<string, VoiceToolHandler> = {
     const modeRaw = String(args.mode || 'keyword').trim().toLowerCase();
     // 语义记忆（第二阶段）：mode=semantic 且开关开时走语义混合召回；开关关时回退关键词并注明
     const wantSemantic = modeRaw === 'semantic';
-    const memories = aiMemoryStore.recallMemories(ctx.uid, query, {
+    const memories = await aiMemoryStore.recallMemoriesWithMem0(ctx.uid, query, {
       limit,
       includeCorePreferences: true,
       semantic: wantSemantic,
@@ -997,8 +1002,28 @@ const handlers: Record<string, VoiceToolHandler> = {
         case 'txt':
           parsed = parseTxt(buffer);
           break;
-        default:
-          return { ok: false, error: `这个格式（${format}）读不了，只支持 PDF / DOCX / EPUB / TXT / MD / HTML。` };
+        default: {
+          // markitdown 兜底（xlsx/pptx/csv/json/xml 等原生解析器覆盖不了的格式）：
+          // 转成功按正文返回；转不了回落原报错（开关 ONE_AI_MARKITDOWN 关时同样回落）。
+          const markdown = await convertWithMarkitdown({
+            buffer,
+            fileName: target.safeName,
+            timeoutMs: 45000,
+          });
+          if (!markdown) {
+            return { ok: false, error: `这个格式（${format}）读不了，只支持 PDF / DOCX / EPUB / TXT / MD / HTML（及表格/演示类文件）。` };
+          }
+          const mdText = markdown.trim();
+          return {
+            ok: true,
+            fileName: target.safeName,
+            format,
+            title: '',
+            text: mdText.slice(0, maxChars),
+            truncated: mdText.length > maxChars,
+            summary: `已读到 ${target.safeName}（${format.toUpperCase()}，共 ${mdText.length} 字）。`,
+          };
+        }
       }
       const text = (parsed.chapters || []).map((c) => String(c.text || '')).join('\n\n').trim();
       if (!text) {

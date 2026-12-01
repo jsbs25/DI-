@@ -1,0 +1,1 @@
+{"dependencies":{"fastembed":"^2.1.1","mem0ai":"^3.3.1"},"description":"ONE mem0 真向量语义记忆小服务（VPS，mem0ai/oss + 本地 fastembed 嵌入）","name":"one-mem0","private":true,"type":"module","version":"1.0.0"}

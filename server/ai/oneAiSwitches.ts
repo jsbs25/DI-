@@ -104,6 +104,16 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 真查、查完才开口，无背书的事实断言交付前整段换诚实收尾。默认开；
   // env ONE_AI_FACT_GATE=0 回滚（关时快道/拦截/交付门全部直通，与改动前一致）。
   ONE_AI_FACT_GATE: true,
+  // markitdown 文档转换兜底（2026-12-01 Boss 批准接入，沙箱实测通过）：书库导入与
+  // read_workspace_document 遇到原生解析器覆盖不了的格式（xlsx/pptx/csv/json/xml 等）
+  // 时调 VPS one-markitdown 小服务（:8793）转 Markdown；失败/超时静默回落原报错，
+  // 不替换现有解析路径。env ONE_AI_MARKITDOWN=0 回滚（与改动前一致）。
+  ONE_AI_MARKITDOWN: true,
+  // mem0 真向量语义记忆（2026-12-01 Boss 批准接入，沙箱实测通过）：upsert 成功后
+  // 异步同步到 VPS one-mem0 小服务（:8794，本地 fastembed 嵌入、infer:false），
+  // 异步召回链合并 mem0 语义命中与现有词面分；提取仍走现有链，mem0 只做嵌入+
+  // 存储+语义召回。env ONE_AI_MEM0=0 回落纯词面（与改动前一致）。
+  ONE_AI_MEM0: true,
   // 开源像真人声音（2026-12-01 Boss 拍板「接入吧，要像真人」，阿语用他点名的
   // Piper kareem；此前「全站只用谷歌声音」规矩已由 Boss 本人撤掉）：/api/ai/tts
   // 阿/中/英优先走 VPS Piper 小服务，失败/超时自动回落谷歌；语言中心用户显式

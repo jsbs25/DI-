@@ -46,6 +46,7 @@ type LibDocument,
 } from './db.ts';
 import { embedTexts, vectorToBlob} from './embed.ts';
 import { pdfjsAssetParams} from './pdfRender.ts';
+import { convertWithMarkitdown} from './markitdownClient.ts';
 
 /* ---------------- 常量与错误 ---------------- */
 
@@ -137,6 +138,13 @@ const EXT_FORMAT: Record<string, DocFormat> = {
 '.txt': 'txt',
 '.html': 'html',
 '.htm': 'html',
+// 2026-12-01 markitdown 兜底格式（原生解析器不覆盖，走 VPS one-markitdown 转 Markdown）
+'.xlsx': 'xlsx',
+'.xls': 'xls',
+'.pptx': 'pptx',
+'.csv': 'csv',
+'.json': 'json',
+'.xml': 'xml',
 };
 
 /**
@@ -610,8 +618,25 @@ pageCount: null,
 };
 }
 
+/**
+* markitdown 兜底解析（2026-12-01 Boss 批准）：xlsx/xls/pptx/csv/json/xml 等
+* 原生解析器覆盖不了的格式，调 VPS one-markitdown 服务转 Markdown 再按 MD 口径
+* 章节化。服务不可达/开关关/转换失败 → 抛 UNSUPPORTED_FORMAT（与改动前一致，
+* 不静默产出空书）。fileName 供服务端按扩展名选转换器。
+*/
+export async function parseMarkitdown(buffer: Buffer, fileName: string): Promise<ParsedDocument> {
+const markdown = await convertWithMarkitdown({ buffer, fileName, timeoutMs: 100000});
+if (!markdown) {
+throw new IngestError('UNSUPPORTED_FORMAT', '不支持的文件格式（仅 epub/pdf/docx/md/txt/html，markitdown 兜底未转换成功）');
+}
+const chapters = chapterDetect(markdown);
+if (chapters.length === 0) throw new IngestError('EMPTY_CONTENT', 'markitdown 未抽出任何正文');
+const firstHeading = chapters[0].title!== '正文'? chapters[0].title: '未命名';
+return { title: firstHeading, author: '', chapters, emptyPages: [], pageCount: null};
+}
+
 /** 按格式分发解析（ZIP 魔数但扩展名不明时，先试 EPUB 再试 DOCX 纠正）。 */
-export async function parseByFormat(format: DocFormat, buffer: Buffer): Promise<ParsedDocument> {
+export async function parseByFormat(format: DocFormat, buffer: Buffer, fileName = ''): Promise<ParsedDocument> {
 switch (format) {
 case 'epub':
 try {
@@ -631,8 +656,15 @@ case 'txt':
 return parseTxt(buffer);
 case 'html':
 return parseHtml(buffer);
+case 'xlsx':
+case 'xls':
+case 'pptx':
+case 'csv':
+case 'json':
+case 'xml':
+return parseMarkitdown(buffer, fileName || `upload.${format}`);
 default:
-throw new IngestError('UNSUPPORTED_FORMAT', '不支持的文件格式（仅 epub/pdf/docx/md/txt/html）');
+throw new IngestError('UNSUPPORTED_FORMAT', '不支持的文件格式（仅 epub/pdf/docx/md/txt/html，及 markitdown 兜底的 xlsx/pptx/csv/json/xml）');
 }
 }
 
@@ -659,7 +691,7 @@ throw new IngestError('FILE_TOO_LARGE', `文件超过 ${MAX_INGEST_BYTES} 字节
 const fileName = input.fileName || (input.filePath? path.basename(input.filePath): 'upload');
 const format = detectFormat(fileName, buffer);
 if (format === 'unknown') {
-throw new IngestError('UNSUPPORTED_FORMAT', '无法识别文件格式（仅 epub/pdf/docx/md/txt/html）');
+throw new IngestError('UNSUPPORTED_FORMAT', '无法识别文件格式（仅 epub/pdf/docx/md/txt/html，及 markitdown 兜底的 xlsx/pptx/csv/json/xml）');
 }
 const sha = sha256Hex(buffer);
 
@@ -710,7 +742,7 @@ input.onProgress?.({ stage, progress: p});
 try {
 setDocumentStatus(db, docId, 'parsing');
 progress('parsing', 0.1);
-const parsed = await parseByFormat(format, buffer);
+const parsed = await parseByFormat(format, buffer, fileName);
 
 // 元数据回填（调用方标题优先，解析元数据兜底）
 db.prepare('UPDATE lib_documents SET title =?, author =?, updated_at =? WHERE id =?').run(
