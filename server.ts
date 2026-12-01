@@ -82,6 +82,7 @@ import {
 } from './server/aiLiveTools.ts';
 import { validateToolCallByName } from './server/ai/toolRegistry.ts';
 import { runAgentTask, sanitizeClientTaskId, type AgentStepEvent } from './server/ai/agentExecutor.ts';
+import { cancelPartnerTask, runPartnerAgentTask } from './server/ai/partnerBackground.ts';
 import { guardUnbackedClaimsInDirectReply } from './server/ai/resultVerifier.ts';
 import { isTextToolsEnabled } from './server/ai/reasoningEngine.ts';
 import { isPlainConversationalTurn } from './server/ai/plainChatFastLane.ts';
@@ -5121,7 +5122,33 @@ app.post(['/api/ai/agent/task/:id/cancel', '/api/one-ai/agent/task/:id/cancel'],
   transitionAgentTask(task.taskId, 'cancelled', {
     result: { reply: '这个任务已经取消了，没有再执行。', stoppedReason: 'cancelled' },
   });
+  // 伙伴 Agent 后台脱钩：用户主动取消必须真停后台任务（请求断开不算取消）
+  cancelPartnerTask(task.taskId);
   return res.json({ success: true, taskId: task.taskId, taskStatus: 'cancelled' });
+});
+
+// 伙伴 Agent 主动汇报拉取/确认（2026-12-01）：后台任务跑完且用户当时不在
+// 界面上时，汇报先落盘；AI 中心打开时拉取未投递消息呈现，呈现后 ack 标记
+// 已投递（每条只呈现一次，不造成双回复）。归属口径与任务接口一致。
+function resolveProactiveRequesterId(req: express.Request): string {
+  const authUser = getAuthUser(req);
+  const profileKeyRaw =
+    (typeof req.query?.profileKey === 'string' ? req.query.profileKey : '') ||
+    (typeof (req.body as any)?.profileKey === 'string' ? (req.body as any).profileKey : '');
+  return resolveAiMemoryOwnerId(authUser?.id, profileKeyRaw || undefined, extractMemoryToken(req));
+}
+
+app.get(['/api/ai/proactive', '/api/one-ai/proactive'], (req, res) => {
+  const requesterId = resolveProactiveRequesterId(req);
+  const messages = oneAiDb.listUndeliveredProactiveMessages(requesterId, 20);
+  return res.json({ success: true, messages });
+});
+
+app.post(['/api/ai/proactive/ack', '/api/one-ai/proactive/ack'], (req, res) => {
+  const requesterId = resolveProactiveRequesterId(req);
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  const delivered = oneAiDb.markProactiveMessagesDelivered(requesterId, ids);
+  return res.json({ success: true, delivered });
 });
 
 app.get(['/api/ai/quota', '/api/one-ai/quota', '/api/one-ai/status'], (req, res) => {
@@ -6049,7 +6076,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   // 4. 里程碑② 自主执行引擎（ONE_AI_TEXT_TOOLS 开启时）：多步调工具做完任务；
   // 引擎第一步就失败（无可用端点等）时回退到下方现有链路，开关关时整段跳过。
   if (agentTextEnabled && cleanAttachments.length === 0 && !plainChatFastLane) {
-    const agentResult = await runAgentTask({
+    // 伙伴 Agent 后台脱钩（2026-12-01）：请求断开后任务继续在后台跑完并主动汇报；
+    // 开关 ONE_AI_PARTNER_BACKGROUND=0 时回旧同步行为（断开即中断、停在 paused）
+    const agentResult = await runPartnerAgentTask({
       userId,
       subjectKey: quota.subjectKey,
       userTier: quota.userTier,
@@ -6105,7 +6134,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
           }
         },
       },
-    }).catch((err: any) => {
+    }, { isDetached: () => res.closed || res.destroyed }).catch((err: any) => {
       // 里程碑③：客户端断线不抛穿（任务已停在 paused 可续跑），回退旧链路时其写出均有 writableEnded 守卫
       if (err?.name === 'AbortError' || abortController.signal.aborted) return null;
       console.warn('[agent-executor] chat branch failed, falling back:', err?.message || err);
@@ -7271,7 +7300,8 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
   // 里程碑② 自主执行引擎（ONE_AI_TEXT_TOOLS 开启时）：多步调工具；失败回退下方现有链路。
   // 确定性单动作即时回复仍优先（规则命中省一次模型调用），与架构「规则先验」一致。
   if (isTextToolsEnabled() && !isHypotheticalOrDiscussion && !plainChatFastLane && !(detTools.length === 1 && instantReply)) {
-    const agentResult = await runAgentTask({
+    // 伙伴 Agent 后台脱钩（2026-12-01）：同文字通道，断开后后台跑完并主动汇报
+    const agentResult = await runPartnerAgentTask({
       userId,
       subjectKey: authUser?.id ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`,
       userTier: isOneAiAdmin(authUser) ? 'admin' : authUser ? 'free' : 'guest',
@@ -7320,7 +7350,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
           }
         },
       },
-    }).catch((err: any) => {
+    }, { isDetached: () => res.closed || res.destroyed }).catch((err: any) => {
       console.warn('[agent-executor] companion branch failed, falling back:', err?.message || err);
       return null;
     });

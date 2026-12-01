@@ -845,6 +845,57 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 伙伴 Agent 主动汇报（2026-12-01）：后台任务在用户离开界面时跑完，汇报已
+  // 落盘；打开 AI 中心时拉取未投递汇报呈现为助手消息，呈现后 ack，打开期间
+  // 每 20 秒轮询一次。每条按 id 只呈现一次，正文与已有消息完全相同的跳过
+  // 呈现但照样 ack（防双回复，#349 铁律）。AIHub 未连通讯 /ws，故走拉取+轮询。
+  const seenProactiveIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    let cancelled = false;
+    const pullProactive = async () => {
+      if (cancelled || document.hidden) return;
+      try {
+        const res = await fetch(`/api/ai/proactive?profileKey=${encodeURIComponent(getAiProfileKey())}`, {
+          headers: aiMemoryTokenHeaders(),
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        const list = Array.isArray(data?.messages) ? data.messages : [];
+        if (list.length === 0) return;
+        const fresh = list.filter((m: any) => m?.id && !seenProactiveIdsRef.current.has(String(m.id)));
+        for (const m of fresh) seenProactiveIdsRef.current.add(String(m.id));
+        if (fresh.length > 0) {
+          const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          setMessages((prev) => {
+            const existingTexts = new Set(prev.map((p) => p.content.trim()));
+            const additions = fresh
+              .map((m: any) => ({
+                id: `ai_proactive_msg_${String(m.id)}`,
+                role: 'assistant' as const,
+                content: stripAiTags(String(m.text || ''), false).trim() || String(m.text || '').trim(),
+                model: 'ONE AI',
+                timestamp: nowTime,
+              }))
+              .filter((a: any) => a.content && !existingTexts.has(a.content.trim()));
+            return additions.length > 0 ? [...prev, ...additions] : prev;
+          });
+        }
+        void fetch('/api/ai/proactive/ack', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
+          body: JSON.stringify({ ids: list.map((m: any) => String(m.id)), profileKey: getAiProfileKey() }),
+        }).catch(() => {});
+      } catch {}
+    };
+    void pullProactive();
+    const timer = window.setInterval(() => void pullProactive(), 20000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isLoading]);

@@ -61,6 +61,7 @@ import {
   getPersonaStateStore,
   isPersonaStateEnabled,
 } from './ai/personaState.ts';
+import { buildProactiveContextNote } from './ai/partnerBackground.ts';
 
 export interface AiLiveUserIdentity {
   id: string;
@@ -134,6 +135,28 @@ function safeSend(ws: WebSocket, payload: Record<string, unknown>) {
   } catch {
     // ignore closed socket send errors
   }
+}
+
+// 伙伴 Agent 后台任务完成口头汇报（2026-12-01）：每个语音连接注册一个
+// 「汇报口」，后台任务跑完时 partnerBackground 经 pushVoiceProactiveLine
+// 找到该用户空闲的语音会话口头报一句。守卫与沉默主动开口同口径：
+// 只在伙伴模式、不看视频、用户没在说话、没有轮次在跑时才开口，绝不抢话。
+// 找不到空闲会话时返回 false——汇报已落盘，下一轮语音上下文会注入摘要。
+type VoiceReportSink = {
+  getUserId: () => string;
+  report: (text: string) => boolean;
+};
+const voiceReportSinks = new Set<VoiceReportSink>();
+
+export function pushVoiceProactiveLine(userId: string, text: string): boolean {
+  const clean = String(text || '').trim();
+  if (!clean || !userId) return false;
+  for (const sink of voiceReportSinks) {
+    try {
+      if (sink.getUserId() === userId && sink.report(clean)) return true;
+    } catch {}
+  }
+  return false;
 }
 
 export function attachAiLiveWs(
@@ -347,6 +370,8 @@ export function attachAiLiveWs(
             pageContext: latestContext ? formatPageContextForModel(latestContext) : undefined,
             memberNumber: latestMemberNumber,
             aiName: latestAiName,
+            // 伙伴 Agent：未投递的后台任务汇报注入本轮上下文（无则为空串，输出不变）
+            taskStateSummary: buildProactiveContextNote(resolveMemoryUserId()),
           });
           const res = await aiGateway.generateContent(
             aiGateway.getChatModelId(),
@@ -378,6 +403,44 @@ export function attachAiLiveWs(
         } catch {}
       }, proactiveDelayMs());
     };
+    // 伙伴 Agent 后台任务汇报口（2026-12-01）：后台任务跑完时口头报一句。
+    // 守卫与沉默主动开口同口径（伙伴模式/不看视频/用户没在说/无轮次在跑），
+    // Live 通道发系统提示让模型自然汇报，兜底通道直接推 proactive_line 朗读。
+    const voiceReportSink: VoiceReportSink = {
+      getUserId: () => resolveMemoryUserId(),
+      report: (reportText: string): boolean => {
+        if (isClosing) return false;
+        if (latestSessionMode !== 'companion') return false;
+        if (latestWatchingVideo) return false;
+        if (activeTurnId) return false;
+        if (bufferedUserSpeech.trim()) return false;
+        if (userSpeechStartedAt > lastAssistantTurnEndedAt) return false;
+        if (geminiSession) {
+          try {
+            geminiSession.sendClientContent({
+              turns: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      text: `[系统提示（不要念出提示本身）：你刚才在后台办的任务有结果了，请用一两句自然地跟用户汇报：${reportText}。只报结果，别长篇大论，没办成的如实说没办成。]`,
+                    },
+                  ],
+                },
+              ],
+              turnComplete: true,
+            });
+            return true;
+          } catch {
+            return false;
+          }
+        }
+        safeSend(clientWs, { type: 'proactive_line', text: reportText });
+        return true;
+      },
+    };
+    voiceReportSinks.add(voiceReportSink);
+
     // 安静形态状态应用（第 3 批）：更新 latestWatchingVideo、并入页面上下文、
     // 进视频时取消待触发主动问候，并给模型发静默遥测（不念出来）切换陪看/正常模式。
     const applyWatchingVideo = (next: boolean, notifyModel: boolean) => {
@@ -560,6 +623,8 @@ export function attachAiLiveWs(
         // 人格状态机（第二阶段）：伙伴身份（编号来自登录会话，名字为客户端伙伴名）
         memberNumber: latestMemberNumber,
         aiName: latestAiName,
+        // 伙伴 Agent：未投递的后台任务汇报注入本轮上下文（无则为空串，输出不变）
+        taskStateSummary: buildProactiveContextNote(userId),
       });
       currentSessionId = ctx.session.id;
 
@@ -1227,6 +1292,7 @@ export function attachAiLiveWs(
 
     clientWs.on('close', () => {
       isClosing = true;
+      voiceReportSinks.delete(voiceReportSink);
       predictiveTutor.cancel();
       cancelActiveTurn('socket_closed');
       flushAudioUserTurnMemory();
@@ -1235,6 +1301,7 @@ export function attachAiLiveWs(
 
     clientWs.on('error', () => {
       isClosing = true;
+      voiceReportSinks.delete(voiceReportSink);
       predictiveTutor.cancel();
       cancelActiveTurn('socket_error');
       closeGeminiSession();
