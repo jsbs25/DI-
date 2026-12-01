@@ -589,7 +589,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
     // ------------------------------------------------------------------
     const hasWebSearchCue = /(?:查一下|搜一下|网上查|全网搜索|研究一下|帮我调研|打开网页|打开浏览器|search\s+web|research\s+)/i.test(cleanPrompt);
     if (!cleanPrompt.includes('\n') && !hasWebSearchCue) {
-      const exact = solvePrecisionQuery(cleanPrompt, isZh);
+      const exact = solvePrecisionQuery(cleanPrompt, isZh, { timeZone: 'Asia/Amman' });
       if (exact) {
         steps.push({ id: 'step_calc', label: isZh ? '完成精确计算' : 'Precision answer ready', status: 'completed', timestamp: nowIso() });
         oneAiDb.upsertAgentSession({

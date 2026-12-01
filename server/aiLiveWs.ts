@@ -619,7 +619,7 @@ export function attachAiLiveWs(
       try {
         // 1. Instant deterministic precision solver (<1ms)
         if ((params.mode === 'general' || params.mode === 'voice-agent') && !params.prompt.includes('\n')) {
-          const exact = solvePrecisionQuery(ctx.intent.normalizedInput, ctx.intent.isZh);
+          const exact = solvePrecisionQuery(ctx.intent.normalizedInput, ctx.intent.isZh, { timeZone: 'Asia/Amman' });
           if (exact) {
             const clean = stripAiControlTags(exact.answer).reply || exact.answer;
             emitChunk(clean);

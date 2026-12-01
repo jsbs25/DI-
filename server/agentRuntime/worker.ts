@@ -8,6 +8,7 @@
  * 约束由既有链路保证，本模块不引入任何付费调用）。
  */
 import { randomBytes } from 'node:crypto';
+import { buildClockPromptSection } from '../../src/utils/clockContext.ts';
 import { parseJsonSafe, type RuntimeLogLevel, type RuntimeTask } from './runtimeDb.ts';
 import {
   appendLog,
@@ -63,6 +64,11 @@ const RUNTIME_SYSTEM_PROMPT =
   '你是 ONE AI，正在后台独立完成用户交代的任务。用中文把任务真正做完再汇报结果；' +
   '不要出现任何其他 AI 或模型的名字，只自称 ONE AI。做不到就如实说明原因，不要谎报完成。';
 
+/** 兜底系统提示词 + 实时时钟段（2026-12-01 日期说错修复：后台任务也注入真实日期） */
+function runtimeSystemPromptWithClock(): string {
+  return `${RUNTIME_SYSTEM_PROMPT}\n${buildClockPromptSection(new Date())}`;
+}
+
 /** 默认执行器：复用既有自主执行核心 runAgentTask（动态 import，避免启动期耦合）。 */
 export async function defaultRuntimeExecutor(task: RuntimeTask, ctx: ExecutorContext): Promise<{ result: unknown }> {
   const mod = await import('../ai/agentExecutor.ts');
@@ -80,7 +86,7 @@ export async function defaultRuntimeExecutor(task: RuntimeTask, ctx: ExecutorCon
     lang: typeof payload.lang === 'string' ? payload.lang : 'zh',
     sessionId: `runtime-${task.id}`,
     prompt: task.prompt,
-    systemPrompt: typeof payload.systemPrompt === 'string' && payload.systemPrompt ? payload.systemPrompt : RUNTIME_SYSTEM_PROMPT,
+    systemPrompt: typeof payload.systemPrompt === 'string' && payload.systemPrompt ? payload.systemPrompt : runtimeSystemPromptWithClock(),
     history: [],
     signal: ctx.signal,
     onEvent: (event) => {

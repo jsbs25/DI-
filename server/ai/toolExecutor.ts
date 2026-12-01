@@ -372,7 +372,7 @@ const handlers: Record<string, VoiceToolHandler> = {
 
   lookup_live_knowledge: async (args, ctx) => {
     const q = String(args.query || '').trim();
-    const exact = q ? solvePrecisionQuery(q, ctx.lang === 'zh') : null;
+    const exact = q ? solvePrecisionQuery(q, ctx.lang === 'zh', { timeZone: 'Asia/Amman' }) : null;
     if (exact) {
       return { ok: true, source: 'precision', answer: exact.answer };
     }
