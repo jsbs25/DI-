@@ -261,7 +261,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
   {
     name: 'github_write',
     description:
-      '往 GitHub 仓库 jsbs25/DI- 写代码（仅 Boss 级会话可用，每次执行前系统会先请用户确认文件清单和提交说明）。只能：建新分支、把文件一次提交到分支、开 PR。绝不能直接改 main、绝不能合并 PR、绝不能删分支。改代码前先用 github_read 读现有文件再改；改完把 PR 链接和改了什么如实告诉用户；不许声称已合并/已上线（合并永远等 Boss 在 GitHub 上手动决定）。action：create_branch（只建分支）/ commit_files（把 files 一次提交到 branch，需 message）/ create_pr（为 branch 开 PR，需 title）/ create_branch_and_pr（建分支+提交+开 PR 一步到位，需 branch、files、title，可选 message/body）。没配写权限令牌或被 GitHub 拒绝时工具会如实报错，不许编造成功。',
+      '往 GitHub 仓库 jsbs25/DI- 写代码（仅 Boss 级会话可用，每次执行前系统会先请用户确认文件清单和提交说明）。只能：建新分支、把文件一次提交到分支、开 PR。绝不能直接改 main、绝不能合并 PR、绝不能删分支。改代码前先用 github_read 读现有文件再改；改完把 PR 链接和改了什么如实告诉用户；不许声称已合并/已上线（合并永远等 Boss 在 GitHub 上手动决定）。改代码纪律：先读懂现有实现再动手、改动只限完成任务所必需的范围、不顺手重构无关代码、提交前自查一遍改动有没有引入明显错误。action：create_branch（只建分支）/ commit_files（把 files 一次提交到 branch，需 message）/ create_pr（为 branch 开 PR，需 title）/ create_branch_and_pr（建分支+提交+开 PR 一步到位，需 branch、files、title，可选 message/body）。没配写权限令牌或被 GitHub 拒绝时工具会如实报错，不许编造成功。',
     paramsSchema: {
       type: 'object',
       properties: {
@@ -413,6 +413,67 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     enabled: true,
     source: 'agent-orchestrator',
   },
+  // ---- 开源技能接入（2026-12-01；ONE_AI_OSS_TOOLS 开关控制是否出现在文字/语音清单，默认开）----
+  {
+    name: 'recent_trends',
+    description:
+      '查某个话题最近的动态（默认近 30 天）：真联网多源搜索并打开排在前面的页面读真实内容，返回带来源的近期结果。用户问「最近/这段时间/现在有什么新动态/热点/趋势」时用这个，不要用 web_research 代替（那个偏通用查证）。铁律：只能转述工具真返回的内容并尽量带上日期与来源；工具没查到就如实说没查到，绝不编造新闻、日期或数据。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '话题或关键词，例如「阿拉伯语学习 App」「约旦天气」' },
+        days: { type: 'number', description: '可选：回看天数，默认 30，最多 90' },
+      },
+      required: ['query'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'fetch_page_text',
+    description:
+      '把一个公开网页抓下来转成干净纯文本（标题+正文），用来读文章、公告、文档页。只读公开页面，不绕登录墙/付费墙，不抓需要账号才能看的内容；抓不到或被对方网站挡住时如实报错。引用页面内容时必须原样引用工具返回的文本，绝不凭记忆复述网页内容。用户给了具体网址并要读/总结/查里面的内容时用这个；要先搜索再读用 web_research。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: '完整的 http/https 网址' },
+        maxChars: { type: 'number', description: '可选：返回正文最多字数，默认 6000，最多 12000' },
+      },
+      required: ['url'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'read_workspace_document',
+    description:
+      '读用户工作区里的文档文件并转成纯文本：支持 PDF（抽文本层）、DOCX、TXT、MD、HTML。用户把文件发到工作区后让你读/总结/查里面的内容时用这个（workspace_files 的 read 只能读纯文本，读 PDF/DOCX 会乱码）。扫描版 PDF 没有文本层会如实说明需要 OCR；文件不存在或格式不支持会如实报错。只读当前用户自己的工作区文件。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: '工作区里的文件名（带扩展名）' },
+        maxChars: { type: 'number', description: '可选：返回正文最多字数，默认 8000，最多 16000' },
+      },
+      required: ['name'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 30000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
   // ---- VPS 远程容器工具（ONE_AGENT_WORKSPACE 开关控制是否出现在文字侧清单）----
   {
     name: 'vps_net_diag',
@@ -508,12 +569,15 @@ export function isServerVoiceTool(name: string): boolean {
 const VOICE_TEACHER_DISTILL_TOOLS = new Set(['github_read', 'workspace_files', 'memory_search']);
 const VOICE_TOOLBOX_TOOLS = new Set(['generate_image_file', 'set_companion_avatar', 'set_reminder', 'download_file']);
 const VOICE_VPS_TOOLS = new Set(['vps_net_diag', 'vps_browser_act', 'vps_run_command']);
+// 开源技能接入（2026-12-01）：与文字侧 reasoningEngine.OSS_TOOL_NAMES 同口径
+const VOICE_OSS_TOOLS = new Set(['recent_trends', 'fetch_page_text', 'read_workspace_document']);
 
 export function isAlignedToolSwitchOn(name: string): boolean {
   if (VOICE_TEACHER_DISTILL_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_TEACHER_DISTILL');
   if (name === 'github_write') return isOneAiSwitchOn('ONE_GITHUB_WRITE');
   if (VOICE_TOOLBOX_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_TOOLBOX');
   if (VOICE_VPS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
+  if (VOICE_OSS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_OSS_TOOLS');
   if ((LIBRARY_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLibraryIntelEnabled();
   if ((LANGUAGE_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLanguageIntelEnabled();
   return true;

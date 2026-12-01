@@ -89,8 +89,8 @@ export const TOOL_GROUPS: ToolGroup[] = [
   },
   {
     name: 'files_github',
-    tools: ['workspace_files', 'github_read', 'github_write', 'create_file', 'download_file'],
-    pattern: /(文件|仓库|提交代码|开\s*pr|写.{0,6}(报告|文档)|保存到|下载下来|github|repo|file)/i,
+    tools: ['workspace_files', 'github_read', 'github_write', 'create_file', 'download_file', 'read_workspace_document'],
+    pattern: /(文件|仓库|提交代码|开\s*pr|写.{0,6}(报告|文档)|保存到|下载下来|读.{0,6}(文件|文档|pdf|docx)|github|repo|file|document)/i,
   },
   {
     name: 'movies',
@@ -104,8 +104,8 @@ export const TOOL_GROUPS: ToolGroup[] = [
   },
   {
     name: 'research',
-    tools: ['web_research', 'lookup_live_knowledge'],
-    pattern: /(查一下|查查|搜一下|帮我查|帮我搜|搜索|最新|新闻|价格|多少钱|汇率|金价|油价|search|news|latest|price)/i,
+    tools: ['web_research', 'lookup_live_knowledge', 'recent_trends', 'fetch_page_text'],
+    pattern: /(查一下|查查|搜一下|帮我查|帮我搜|搜索|最新|新闻|价格|多少钱|汇率|金价|油价|最近|动态|趋势|热搜|热点|读一下.{0,6}(网页|文章|链接)|search|news|latest|price|trending|recent)/i,
   },
   {
     name: 'comms',
