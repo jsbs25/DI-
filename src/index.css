@@ -1204,11 +1204,14 @@ html.dark .eo-original-vars {
      放在 components 层 .i2-glass 之后：header 同时带 i2-glass 与 one-topbar，
      同层后写者胜，朱砂微洗才能盖过普通玻璃底（原在 base 层被层级覆盖、没生效）。 */
   .one-topbar {
+    /* 2026-12-01 顶部清晰修复：底色 80%/64%→94%/90%、顶栏专用模糊 6px。
+       玻璃保留（半透明渐变+轻模糊+高光），但不再隔着毛玻璃看水墨虚化层，
+       顶部不再发糊；朱砂微洗与发丝边不变。仅顶栏，别处玻璃未动。 */
     background:
-      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 80%, transparent), color-mix(in srgb, var(--i2-bg) 64%, transparent)),
+      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 94%, transparent), color-mix(in srgb, var(--i2-bg) 90%, transparent)),
       linear-gradient(115deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 42%, var(--i2-seal-soft) 135%);
-    backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
-    -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
+    backdrop-filter: blur(6px) saturate(180%) brightness(1.03);
+    -webkit-backdrop-filter: blur(6px) saturate(180%) brightness(1.03);
     border-bottom-color: color-mix(in srgb, var(--i2-seal) 18%, var(--i2-separator));
     box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
   }
