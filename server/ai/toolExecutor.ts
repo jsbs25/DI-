@@ -39,6 +39,7 @@ import {
 } from '../urlSafety.ts';
 import { oneAiDb } from '../oneAi/db.ts';
 import { getToolDef, validateToolArgs } from './toolRegistry.ts';
+import { isIpEchoUrl } from './ipEchoGuard.ts';
 import { generateImageDirect, type ImageAspectRatio } from '../aiImageGenerator.ts';
 import { resolveCompanionPersonaId } from './companionPersona.ts';
 import {
@@ -427,6 +428,16 @@ const handlers: Record<string, VoiceToolHandler> = {
     const q = String(args.query || '').trim();
     const directUrl = String(args.url || '').trim();
     ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'start', step: 'search', query: q, url: directUrl });
+    // IP 回显类站点封死（2026-12-01 ipify 事件）：web_research 是网站服务器直连抓取，
+    // 抓到的只会是网站服务器出口，冒充云端真浏览器结果是错环境——查 IP 一律走 vps_browser_act。
+    if (/^https?:\/\//i.test(directUrl) && isIpEchoUrl(directUrl)) {
+      ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'done' });
+      return {
+        ok: false,
+        error:
+          '查 IP 不能用 web_research：服务器直连抓到的只会是网站服务器的出口，不是云端真浏览器的出口。请改用 vps_browser_act 打开该站点，读页面返回的真实 IP。',
+      };
+    }
     try {
       const research = await Promise.race([
         (async () => {
@@ -447,7 +458,8 @@ const handlers: Record<string, VoiceToolHandler> = {
           });
           let pageText = '';
           let pageTitle = '';
-          if (hits[0]?.url) {
+          // 搜索结果首条若是 IP 回显站也不抓（同上：直连抓到的出口是错环境）
+          if (hits[0]?.url && !isIpEchoUrl(hits[0].url)) {
             ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: hits[0].url, title: hits[0].title });
             try {
               const doc = await fetchAndExtract(hits[0].url);
@@ -1030,10 +1042,15 @@ const handlers: Record<string, VoiceToolHandler> = {
         ? Math.min(Math.max(Math.floor(timeoutRaw), 10_000), 90_000)
         : 75_000;
 
-    // 进度事件：冷启动期间状态行如实动起来，不再整分钟停在「正在思考」
-    ctx.sendToClient({ type: 'tool_activity', activity: 'vps_browser', status: 'start', step: 'open', url, title: '正在启动云端真浏览器' });
+    // 进度事件：冷启动期间状态行如实动起来，不再整分钟停在「正在思考」；
+    // 文案带真实站点名（2026-12-01 ipify 事件后定版：状态行要显示正在打开哪个站）
+    let hostLabel = url;
+    try {
+      hostLabel = new URL(url).hostname;
+    } catch {}
+    ctx.sendToClient({ type: 'tool_activity', activity: 'vps_browser', status: 'start', step: 'open', url, title: `正在用云端真浏览器打开 ${hostLabel}` });
     const heartbeat = setInterval(() => {
-      ctx.sendToClient({ type: 'tool_activity', activity: 'vps_browser', status: 'step', step: 'open', url, title: '真浏览器正在打开网页…' });
+      ctx.sendToClient({ type: 'tool_activity', activity: 'vps_browser', status: 'step', step: 'open', url, title: `真浏览器正在打开 ${hostLabel}…` });
     }, 10_000);
     heartbeat.unref?.();
     const finishProgress = () => {
