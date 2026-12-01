@@ -153,7 +153,7 @@ export default defineConfig(() => {
                     handler: 'StaleWhileRevalidate',
                     options: {
                       // v2：清掉旧缓存里可能被 HTML 回退污染的分块（2026-12-01 AI 中心打不开）
-                      cacheName: 'one-assets-v2',
+                      cacheName: 'one-assets-v3',
                       expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 },
                       cacheableResponse: { statuses: [0, 200] },
                     },
