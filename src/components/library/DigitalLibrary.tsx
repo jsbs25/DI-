@@ -32,6 +32,7 @@ import {
 } from '../../utils/readerPreferences.ts';
 import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
 import { ExternalBookSearch } from './ExternalBookSearch.tsx';
+import { OpenCatalogResults } from './OpenCatalogResults.tsx';
 import { BookCover, LibraryBookCard } from './one/BookCover.tsx';
 import { BookImportModal } from './one/BookImportModal.tsx';
 import { BookInspector } from './one/BookInspector.tsx';
@@ -1347,7 +1348,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
             {/* ---- VIEW 4: EXTERNAL LEGAL SOURCES ---- */}
             {navSection === 'external' && (
-              <ExternalBookSearch locale={locale} onImported={() => void fetchLibraryData()} />
+              <ExternalBookSearch
+                locale={locale}
+                onImported={() => void fetchLibraryData()}
+                sharedQuery={searchQuery}
+                onSharedQueryChange={setSearchQuery}
+              />
             )}
 
             {/* ---- BOOK COLLECTION RENDERER (Grid / List / History Timeline) ---- */}
@@ -1473,6 +1479,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   />
                 ))}
               </div>
+            )}
+
+            {/* ---- UNIFIED SEARCH: OPEN CATALOGS (main search box searches local shelf + all external sources) ---- */}
+            {navSection !== 'external' && searchQuery.trim() && (
+              <OpenCatalogResults
+                query={searchQuery}
+                locale={locale}
+                onImported={() => void fetchLibraryData()}
+              />
             )}
           </div>
         </main>

@@ -1,8 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Download, ExternalLink, Loader2, Search } from 'lucide-react';
 import type { LibraryLocale } from './one/libraryTypes.ts';
 
-interface ExternalRecord {
+export interface ExternalRecord {
   id: string;
   externalId: string;
   source: string;
@@ -28,18 +28,18 @@ interface ExternalRecord {
   metadata?: Record<string, unknown>;
 }
 
-interface FacetEntry {
+export interface FacetEntry {
   value: string;
   count: number;
 }
 
-interface SearchFacets {
+export interface SearchFacets {
   languages: FacetEntry[];
   authors: FacetEntry[];
   categories: FacetEntry[];
 }
 
-const COPY = {
+export const EXTERNAL_COPY = {
   zh: {
     title: '外部书源',
     subtitle: '一个搜索框搜全部开放馆藏：公版与开放许可的书可直接导入书库，受版权保护的书只显示书目并链回原站。',
@@ -134,19 +134,215 @@ const COPY = {
 
 const ARABIC_FONT = "'Amiri','Noto Naskh Arabic',serif";
 
-function isArabicText(text: string): boolean {
+export function isArabicText(text: string): boolean {
   return /[\u0600-\u06FF]/.test(text);
+}
+
+export class ExternalSearchError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/**
+ * Search all external open catalogs via the server fan-out endpoint.
+ * Throws ExternalSearchError (status 401 = login required).
+ * Pass an AbortSignal to cancel superseded requests.
+ */
+export async function fetchExternalSearch(
+  q: string,
+  signal?: AbortSignal,
+): Promise<{ results: ExternalRecord[]; facets: SearchFacets | null }> {
+  const params = new URLSearchParams({ q, limit: '10' });
+  const res = await fetch(`/api/library/search?${params.toString()}`, {
+    credentials: 'include',
+    signal,
+  });
+  if (res.status === 401) {
+    throw new ExternalSearchError(401, 'unauthorized');
+  }
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !data?.success) {
+    throw new ExternalSearchError(res.status, data?.error || 'failed');
+  }
+  return {
+    results: Array.isArray(data.results) ? data.results : [],
+    facets: data.facets || null,
+  };
+}
+
+/**
+ * Import one external record into the user's shelf.
+ * Returns { ok } or { ok: false, error, fallbackEmbedUrl? }.
+ */
+export async function importExternalRecord(
+  record: ExternalRecord,
+): Promise<{ ok: boolean; error?: string; fallbackEmbedUrl?: string }> {
+  const res = await fetch('/api/library/ingest', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source: record.source,
+      externalId: record.externalId,
+      identifier: record.identifier,
+      pageTitle: record.pageTitle,
+      doi: record.doi,
+      language: record.language,
+      textUrl: record.textUrl,
+      epubUrl: record.epubUrl,
+      title: record.title,
+      author: record.author,
+      coverImage: record.coverImage,
+      description: record.description,
+    }),
+  });
+  const data = await res.json().catch(() => null);
+  if (res.ok && data?.success) {
+    return { ok: true };
+  }
+  return {
+    ok: false,
+    error: data?.error || undefined,
+    fallbackEmbedUrl: data?.fallbackEmbedUrl || undefined,
+  };
+}
+
+/**
+ * One external-catalog result card with its own import state.
+ * Shared by the External Sources page and the unified main-search results.
+ * Shows rights/PDF badges only — never lists source names to readers.
+ */
+export function ExternalRecordCard({
+  record,
+  locale,
+  onImported,
+}: {
+  record: ExternalRecord;
+  locale: LibraryLocale;
+  onImported?: () => void;
+}) {
+  const t = EXTERNAL_COPY[locale];
+  const [importing, setImporting] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const handleImport = async () => {
+    setImporting(true);
+    try {
+      const result = await importExternalRecord(record);
+      if (result.ok) {
+        setMsg(t.imported);
+        onImported?.();
+      } else if (result.fallbackEmbedUrl) {
+        window.open(result.fallbackEmbedUrl, '_blank', 'noopener,noreferrer');
+        setMsg(result.error || t.failed);
+      } else {
+        setMsg(result.error || t.failed);
+      }
+    } catch {
+      setMsg(t.failed);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const arabic = isArabicText(record.title) || record.language === 'ar';
+  return (
+    <article className="rounded-[20px] border border-[rgba(70,76,84,.22)] dark:border-[#2E2C27] bg-white/60 dark:bg-[#1B1A17] backdrop-blur-md p-3 flex gap-3 shadow-[0_1px_2px_rgba(38,41,46,.04),0_10px_28px_-16px_rgba(38,41,46,.16)]">
+      {record.coverImage ? (
+        <img
+          src={record.coverImage}
+          alt=""
+          loading="lazy"
+          className="w-16 h-24 object-cover rounded-lg shrink-0 bg-[#E7E9EB] outline outline-black/10 dark:outline-white/10 -outline-offset-1"
+        />
+      ) : (
+        <div className="w-16 h-24 rounded-lg shrink-0 bg-[#E7E9EB] dark:bg-[#262420] flex items-center justify-center text-[#565C64] dark:text-[#9A958C]">
+          <BookOpen className="w-6 h-6" />
+        </div>
+      )}
+      <div className="min-w-0 flex-1 flex flex-col">
+        <h3
+          dir="auto"
+          style={arabic ? { fontFamily: ARABIC_FONT, lineHeight: 1.9 } : undefined}
+          className="text-[14px] font-semibold text-[#26292E] dark:text-[#F0ECE5] line-clamp-2"
+        >
+          {record.title}
+        </h3>
+        <p dir="auto" style={arabic ? { fontFamily: ARABIC_FONT } : undefined} className="text-[12px] text-[#4F555E] dark:text-[#A49E95] truncate">
+          {record.author}
+          {record.year ? ` · ${record.year}` : ''}
+        </p>
+        <div className="mt-1.5 flex flex-wrap gap-1">
+          {record.language && (
+            <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[#E7E9EB] dark:bg-[#262420] text-[#26292E] dark:text-[#F0ECE5]">
+              {record.language}
+            </span>
+          )}
+          <span
+            className={`rounded px-1.5 py-0.5 text-[10.5px] ${
+              record.canImport ? 'bg-[#B8381F] text-white' : 'bg-[#E7E9EB] dark:bg-[#262420] text-[#4F555E] dark:text-[#A49E95]'
+            }`}
+            title={record.rightsNote}
+          >
+            {t.rights[record.rights] || record.rights}
+          </span>
+          {record.pdfUrl && (
+            <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[#B8381F] text-white">
+              {t.pdfBadge}
+            </span>
+          )}
+        </div>
+        {record.description && (
+          <p dir="auto" className="mt-1.5 text-[12px] leading-relaxed text-[#565C64] dark:text-[#9A958C] line-clamp-3">
+            {record.description}
+          </p>
+        )}
+        <div className="mt-auto pt-2 flex items-center gap-2">
+          {record.canImport ? (
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => void handleImport()}
+              className="rounded-lg bg-[#B8381F] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1 shadow-[0_1px_2px_rgba(184,56,31,.25)] transition-transform duration-150 active:scale-[0.96]"
+            >
+              {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              {importing ? t.importing : t.importBtn}
+            </button>
+          ) : (
+            <a
+              href={record.officialUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-lg border border-[rgba(70,76,84,.3)] dark:border-[#2E2C27] ps-2.5 pe-3 py-1.5 text-[12.5px] text-[#26292E] dark:text-[#F0ECE5] flex items-center gap-1 transition-[border-color,transform] duration-150 hover:border-[#B8381F] active:scale-[0.96]"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              {t.viewOfficial}
+            </a>
+          )}
+          {msg && <span className="text-[11.5px] text-[#4F555E] dark:text-[#A49E95] line-clamp-2">{msg}</span>}
+        </div>
+      </div>
+    </article>
+  );
 }
 
 export function ExternalBookSearch({
   locale,
   onImported,
+  sharedQuery,
+  onSharedQueryChange,
 }: {
   locale: LibraryLocale;
   onImported?: () => void;
+  /** Word typed in the library main search box; synced both ways. */
+  sharedQuery?: string;
+  onSharedQueryChange?: (q: string) => void;
 }) {
-  const t = COPY[locale];
-  const [query, setQuery] = useState('');
+  const t = EXTERNAL_COPY[locale];
+  const [query, setQuery] = useState(sharedQuery ?? '');
   const [results, setResults] = useState<ExternalRecord[]>([]);
   const [facets, setFacets] = useState<SearchFacets | null>(null);
   const [loading, setLoading] = useState(false);
@@ -155,11 +351,11 @@ export function ExternalBookSearch({
   const [filterLanguage, setFilterLanguage] = useState('all');
   const [filterAuthor, setFilterAuthor] = useState('all');
   const [filterCategory, setFilterCategory] = useState('all');
-  const [importingId, setImportingId] = useState<string | null>(null);
-  const [importMsg, setImportMsg] = useState<Record<string, string>>({});
+  // Last value we pushed up to the parent, so our own echo isn't treated as an external change.
+  const lastEmittedRef = useRef<string | null>(null);
 
-  const runSearch = async () => {
-    const q = query.trim();
+  const runSearch = async (raw?: string) => {
+    const q = (raw ?? query).trim();
     if (!q) return;
     setLoading(true);
     setError('');
@@ -168,66 +364,40 @@ export function ExternalBookSearch({
     setFilterAuthor('all');
     setFilterCategory('all');
     try {
-      const params = new URLSearchParams({ q, limit: '10' });
-      const res = await fetch(`/api/library/search?${params.toString()}`, { credentials: 'include' });
-      if (res.status === 401) {
+      const data = await fetchExternalSearch(q);
+      setResults(data.results);
+      setFacets(data.facets);
+    } catch (err) {
+      if (err instanceof ExternalSearchError && err.status === 401) {
         setError(t.loginHint);
-        setResults([]);
-        return;
+      } else {
+        setError(err instanceof Error && err.message !== 'failed' ? err.message : t.failed);
       }
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.success) {
-        setError(data?.error || t.failed);
-        setResults([]);
-        return;
-      }
-      setResults(Array.isArray(data.results) ? data.results : []);
-      setFacets(data.facets || null);
-    } catch {
-      setError(t.failed);
       setResults([]);
     } finally {
       setLoading(false);
     }
   };
 
-  const importBook = async (record: ExternalRecord) => {
-    setImportingId(record.id);
-    try {
-      const res = await fetch('/api/library/ingest', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          source: record.source,
-          externalId: record.externalId,
-          identifier: record.identifier,
-          pageTitle: record.pageTitle,
-          doi: record.doi,
-          language: record.language,
-          textUrl: record.textUrl,
-          epubUrl: record.epubUrl,
-          title: record.title,
-          author: record.author,
-          coverImage: record.coverImage,
-          description: record.description,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success) {
-        setImportMsg(prev => ({ ...prev, [record.id]: t.imported }));
-        onImported?.();
-      } else if (data?.fallbackEmbedUrl) {
-        window.open(data.fallbackEmbedUrl, '_blank', 'noopener,noreferrer');
-        setImportMsg(prev => ({ ...prev, [record.id]: data.error || t.failed }));
-      } else {
-        setImportMsg(prev => ({ ...prev, [record.id]: data?.error || t.failed }));
-      }
-    } catch {
-      setImportMsg(prev => ({ ...prev, [record.id]: t.failed }));
-    } finally {
-      setImportingId(null);
-    }
+  // Sync from the main search box: adopt the word and search (debounced),
+  // so switching to this page never requires re-typing.
+  useEffect(() => {
+    if (sharedQuery === undefined) return;
+    if (sharedQuery === lastEmittedRef.current) return;
+    if (sharedQuery === query) return;
+    setQuery(sharedQuery);
+    if (!sharedQuery.trim()) return;
+    const timer = window.setTimeout(() => {
+      void runSearch(sharedQuery);
+    }, 450);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sharedQuery]);
+
+  const handleQueryChange = (value: string) => {
+    setQuery(value);
+    lastEmittedRef.current = value;
+    onSharedQueryChange?.(value);
   };
 
   const filtered = useMemo(() => {
@@ -289,7 +459,7 @@ export function ExternalBookSearch({
             type="search"
             dir="auto"
             value={query}
-            onChange={e => setQuery(e.target.value)}
+            onChange={e => handleQueryChange(e.target.value)}
             placeholder={t.placeholder}
             style={isArabicText(query) ? { fontFamily: ARABIC_FONT } : undefined}
             className="w-full min-h-[50px] rounded-2xl border-2 border-[rgba(70,76,84,.35)] dark:border-[#3A382F] bg-white dark:bg-[#1B1A17] ps-11 pe-3.5 py-3 text-[16px] text-[#26292E] dark:text-[#F0ECE5] placeholder:text-[#6B7280] dark:placeholder:text-[#8A8578] outline-none shadow-[0_1px_2px_rgba(38,41,46,.06),0_8px_24px_-12px_rgba(38,41,46,.18)] transition-[border-color,box-shadow] duration-150 focus:border-[#B8381F] focus:shadow-[0_0_0_3px_rgba(184,56,31,.16),0_8px_24px_-12px_rgba(38,41,46,.18)]"
@@ -327,91 +497,14 @@ export function ExternalBookSearch({
       )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-        {filtered.map(record => {
-          const arabic = isArabicText(record.title) || record.language === 'ar';
-          const msg = importMsg[record.id];
-          return (
-            <article
-              key={`${record.source}-${record.id}`}
-              className="rounded-[20px] border border-[rgba(70,76,84,.22)] dark:border-[#2E2C27] bg-white/60 dark:bg-[#1B1A17] backdrop-blur-md p-3 flex gap-3 shadow-[0_1px_2px_rgba(38,41,46,.04),0_10px_28px_-16px_rgba(38,41,46,.16)]"
-            >
-              {record.coverImage ? (
-                <img
-                  src={record.coverImage}
-                  alt=""
-                  loading="lazy"
-                  className="w-16 h-24 object-cover rounded-lg shrink-0 bg-[#E7E9EB] outline outline-black/10 dark:outline-white/10 -outline-offset-1"
-                />
-              ) : (
-                <div className="w-16 h-24 rounded-lg shrink-0 bg-[#E7E9EB] dark:bg-[#262420] flex items-center justify-center text-[#565C64] dark:text-[#9A958C]">
-                  <BookOpen className="w-6 h-6" />
-                </div>
-              )}
-              <div className="min-w-0 flex-1 flex flex-col">
-                <h3
-                  dir="auto"
-                  style={arabic ? { fontFamily: ARABIC_FONT, lineHeight: 1.9 } : undefined}
-                  className="text-[14px] font-semibold text-[#26292E] dark:text-[#F0ECE5] line-clamp-2"
-                >
-                  {record.title}
-                </h3>
-                <p dir="auto" style={arabic ? { fontFamily: ARABIC_FONT } : undefined} className="text-[12px] text-[#4F555E] dark:text-[#A49E95] truncate">
-                  {record.author}
-                  {record.year ? ` · ${record.year}` : ''}
-                </p>
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {record.language && (
-                    <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[#E7E9EB] dark:bg-[#262420] text-[#26292E] dark:text-[#F0ECE5]">
-                      {record.language}
-                    </span>
-                  )}
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[10.5px] ${
-                      record.canImport ? 'bg-[#B8381F] text-white' : 'bg-[#E7E9EB] dark:bg-[#262420] text-[#4F555E] dark:text-[#A49E95]'
-                    }`}
-                    title={record.rightsNote}
-                  >
-                    {t.rights[record.rights] || record.rights}
-                  </span>
-                  {record.pdfUrl && (
-                    <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[#B8381F] text-white">
-                      {t.pdfBadge}
-                    </span>
-                  )}
-                </div>
-                {record.description && (
-                  <p dir="auto" className="mt-1.5 text-[12px] leading-relaxed text-[#565C64] dark:text-[#9A958C] line-clamp-3">
-                    {record.description}
-                  </p>
-                )}
-                <div className="mt-auto pt-2 flex items-center gap-2">
-                  {record.canImport ? (
-                    <button
-                      type="button"
-                      disabled={importingId === record.id}
-                      onClick={() => void importBook(record)}
-                      className="rounded-lg bg-[#B8381F] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1 shadow-[0_1px_2px_rgba(184,56,31,.25)] transition-transform duration-150 active:scale-[0.96]"
-                    >
-                      {importingId === record.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                      {importingId === record.id ? t.importing : t.importBtn}
-                    </button>
-                  ) : (
-                    <a
-                      href={record.officialUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="rounded-lg border border-[rgba(70,76,84,.3)] dark:border-[#2E2C27] ps-2.5 pe-3 py-1.5 text-[12.5px] text-[#26292E] dark:text-[#F0ECE5] flex items-center gap-1 transition-[border-color,transform] duration-150 hover:border-[#B8381F] active:scale-[0.96]"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      {t.viewOfficial}
-                    </a>
-                  )}
-                  {msg && <span className="text-[11.5px] text-[#4F555E] dark:text-[#A49E95] line-clamp-2">{msg}</span>}
-                </div>
-              </div>
-            </article>
-          );
-        })}
+        {filtered.map(record => (
+          <ExternalRecordCard
+            key={`${record.source}-${record.id}`}
+            record={record}
+            locale={locale}
+            onImported={onImported}
+          />
+        ))}
       </div>
     </section>
   );
