@@ -19,7 +19,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -182,7 +182,9 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   doaj: 'DOAJ',
   semanticscholar: 'Semantic Scholar',
   core: 'CORE',
-  hindawi: 'Hindawi Foundation'
+  hindawi: 'Hindawi Foundation',
+  turath: 'Turath.io',
+  islamhouse: 'IslamHouse'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -203,11 +205,13 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   doaj: { env: 'EARTH_ONE_LIBRARY_DOAJ_ENABLED', website: 'https://doaj.org', api: 'https://doaj.org/api/search/articles' },
   semanticscholar: { env: 'EARTH_ONE_LIBRARY_SEMANTICSCHOLAR_ENABLED', website: 'https://www.semanticscholar.org', api: 'https://api.semanticscholar.org/graph/v1' },
   core: { env: 'EARTH_ONE_LIBRARY_CORE_ENABLED', website: 'https://core.ac.uk', api: 'https://api.core.ac.uk/v3' },
-  hindawi: { env: 'EARTH_ONE_LIBRARY_HINDAWI_ENABLED', website: 'https://www.hindawi.org', api: 'https://www.hindawi.org/search/' }
+  hindawi: { env: 'EARTH_ONE_LIBRARY_HINDAWI_ENABLED', website: 'https://www.hindawi.org', api: 'https://www.hindawi.org/search/' },
+  turath: { env: 'EARTH_ONE_LIBRARY_TURATH_ENABLED', website: 'https://turath.io', api: 'https://api.turath.io' },
+  islamhouse: { env: 'EARTH_ONE_LIBRARY_ISLAMHOUSE_ENABLED', website: 'https://islamhouse.com', api: 'https://api3.islamhouse.com/v3/paV29H2gm56kvLPy/main' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
-const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, semanticscholar: 1_500, core: 1_500, hindawi: 2_000 };
+const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500 };
 const cache = new Map<string, { expiresAt: number; value: string }>();
 const LIBRARY_CACHE_MAX = 200;
 const LIBRARY_CACHE_MAX_VALUE_CHARS = 256 * 1024;
@@ -2820,6 +2824,228 @@ export class HindawiConnector implements LibraryConnector {
   }
 }
 
+function turathRecord(bookId: number, title: string, author: string, description = ''): ExternalLibraryRecord {
+  return baseRecord('turath', {
+    id: `turath:${bookId}`,
+    externalId: String(bookId),
+    identifier: String(bookId),
+    title: title.trim() || `Turath book ${bookId}`,
+    author: author.trim() && author.trim() !== '-' ? author.trim() : 'Unknown Author',
+    language: 'ar',
+    description: description.slice(0, 400),
+    sourceUrl: `https://turath.io/book/${bookId}`,
+    providerFullTextUrl: `https://turath.io/book/${bookId}`,
+    rights: RightsCategory.OPEN_LICENSE,
+    rightsNote: 'Turath.io (Nuqayah) provides a free public API for classical Arabic texts; the underlying works are classical public-domain texts, while modern editorial additions remain their editors’ rights. In-site import keeps a personal reading copy.',
+    availability: 'open-access',
+    canImport: true,
+    metadata: { resourceType: 'book', bookId }
+  });
+}
+
+function stripTurathHtml(value: string): string {
+  return decodeXml(value.replace(/<[^>]+>/g, '')).replace(/\s+\n/g, '\n').trim();
+}
+
+export class TurathConnector implements LibraryConnector {
+  readonly source = 'turath' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const normalizedQuery = query.trim();
+    if (!normalizedQuery) return ok([]);
+    if (!containsArabicScript(normalizedQuery)) {
+      return unsupported('Turath.io search expects an Arabic query; this source was not queried for a non-Arabic search to avoid misleading matches.');
+    }
+    try {
+      const url = `${SOURCE_CONFIG[this.source].api}/search?q=${encodeURIComponent(normalizedQuery)}&ver=3`;
+      const payload = JSON.parse(await requestText(this.source, url, 12_000));
+      const hits = Array.isArray(payload?.data) ? payload.data : [];
+      const seenBooks = new Set<number>();
+      const records: ExternalLibraryRecord[] = [];
+      for (const hit of hits) {
+        const bookId = Number(hit?.book_id);
+        if (!Number.isSafeInteger(bookId) || bookId < 1 || seenBooks.has(bookId)) continue;
+        let meta: any = {};
+        try { meta = typeof hit?.meta === 'string' ? JSON.parse(hit.meta) : (hit?.meta || {}); } catch { meta = {}; }
+        const title = typeof meta.book_name === 'string' ? meta.book_name : '';
+        if (!title.trim()) continue;
+        seenBooks.add(bookId);
+        records.push(turathRecord(bookId, title, typeof meta.author_name === 'string' ? meta.author_name : ''));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const rawId = locator.record?.externalId || locator.identifier || locator.id || '';
+    const bookId = Number(String(rawId).replace(/^turath:/, ''));
+    if (!Number.isSafeInteger(bookId) || bookId < 1) return failed(new Error('Turath requires a numeric book ID from an official Turath search result.'));
+    try {
+      const payload = JSON.parse(await requestText(this.source, `${SOURCE_CONFIG[this.source].api}/book?id=${bookId}&ver=3`, 12_000));
+      const meta = payload?.meta || {};
+      const name = typeof meta.name === 'string' ? meta.name : '';
+      if (!name.trim()) return failed(new Error('Turath returned no book metadata for this ID.'));
+      const info = typeof meta.info === 'string' ? meta.info : '';
+      const authorMatch = info.match(/المؤلف\s*[:：]\s*([^\n\r]+)/u)?.[1]?.trim() || '';
+      return ok(turathRecord(bookId, name, authorMatch || locator.record?.author || '', info));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the Turath book.');
+    return ok({ rights: result.data.rights, reuse: 'free-public-api-classical-text', canImport: result.data.canImport });
+  }
+
+  async getFullText(locator: BookLocator): Promise<ConnectorResponse<FullText>> {
+    const bookResult = await this.getBook(locator);
+    if (bookResult.status !== 'ok' || !bookResult.data) return propagateFailure<FullText>(bookResult, 'Could not verify the Turath book.');
+    const bookId = Number(bookResult.data.externalId);
+    const MAX_PAGES = 300;
+    const CONCURRENCY = 8;
+    const pageTexts: string[] = [];
+    let exhausted = false;
+    for (let start = 1; start <= MAX_PAGES && !exhausted; start += CONCURRENCY) {
+      const batch = await Promise.all(Array.from({ length: CONCURRENCY }, async (_, offset) => {
+        const pg = start + offset;
+        if (pg > MAX_PAGES) return '';
+        try {
+          const res = await fetch(`${SOURCE_CONFIG[this.source].api}/page?book_id=${bookId}&pg=${pg}&ver=3`, {
+            headers: { 'User-Agent': userAgent(), Accept: 'application/json' },
+            signal: AbortSignal.timeout(15_000)
+          });
+          if (!res.ok) return '';
+          const payload: any = await res.json().catch(() => null);
+          return typeof payload?.text === 'string' ? stripTurathHtml(payload.text) : '';
+        } catch { return ''; }
+      }));
+      for (const text of batch) {
+        if (!text) { exhausted = true; break; }
+        pageTexts.push(text);
+      }
+    }
+    if (pageTexts.length === 0) return failed(new Error('Turath returned no readable pages for this book.'));
+    const chapters: Array<{ title: string; content: string }> = [];
+    const PAGES_PER_CHAPTER = 20;
+    for (let i = 0; i < pageTexts.length; i += PAGES_PER_CHAPTER) {
+      chapters.push({ title: `الصفحات ${i + 1}–${Math.min(i + PAGES_PER_CHAPTER, pageTexts.length)}`, content: pageTexts.slice(i, i + PAGES_PER_CHAPTER).join('\n\n') });
+    }
+    return ok({ title: bookResult.data.title, author: bookResult.data.author, chapters });
+  }
+
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Turath book.');
+    return ok([result.data.sourceUrl]);
+  }
+
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Turath.io (Nuqayah) offers a free, key-less public API over 8,500+ classical Arabic books with full-text search and per-page text.',
+      'There is no official PDF; in-site reading uses the API text. Very long books import up to 300 pages per import.'
+    ]);
+  }
+}
+
+function islamHouseRecord(item: any): ExternalLibraryRecord | null {
+  const id = Number(item?.id);
+  if (!Number.isSafeInteger(id) || id < 1) return null;
+  const title = String(item?.title || '').trim();
+  if (!title) return null;
+  const attachments = Array.isArray(item?.attachments) ? item.attachments : [];
+  const pdfAtt = attachments.find((a: any) => String(a?.extension_type || '').toUpperCase() === 'PDF' && typeof a?.url === 'string' && a.url.startsWith('https://'));
+  const authors = Array.isArray(item?.prepared_by)
+    ? item.prepared_by.map((p: any) => String(p?.title || '').trim()).filter(Boolean).join(' · ')
+    : '';
+  const pdfUrl = pdfAtt ? String(pdfAtt.url) : undefined;
+  return baseRecord('islamhouse', {
+    id: `islamhouse:${id}`,
+    externalId: String(id),
+    identifier: String(id),
+    title,
+    author: authors || 'Unknown Author',
+    language: typeof item?.source_language === 'string' ? item.source_language : 'ar',
+    description: String(item?.description || '').trim().slice(0, 400),
+    sourceUrl: `https://islamhouse.com/ar/books/${id}`,
+    pdfUrl,
+    downloadLinks: pdfUrl ? [pdfUrl] : [],
+    rights: RightsCategory.OPEN_LICENSE,
+    rightsNote: 'IslamHouse distributes these books free of charge through its official API and download host; per-item rights remain with their authors/publishers. In-site import keeps a personal reading copy.',
+    availability: 'open-access',
+    canImport: !!pdfUrl,
+    metadata: { resourceType: 'book', islamHouseId: id, attachmentCount: attachments.length }
+  });
+}
+
+export class IslamHouseConnector implements LibraryConnector {
+  readonly source = 'islamhouse' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const normalizedQuery = query.trim();
+    if (!normalizedQuery) return ok([]);
+    // The official API has no keyword-search endpoint; scan the Arabic books
+    // category listing (newest first) and match title/author locally.
+    try {
+      const records: ExternalLibraryRecord[] = [];
+      const needle = normalizedQuery.toLowerCase();
+      for (let page = 1; page <= 4 && records.length < cap(limit); page += 1) {
+        const url = `${SOURCE_CONFIG[this.source].api}/books/ar/ar/${page}/40/json`;
+        const payload = JSON.parse(await requestText(this.source, url, 12_000));
+        const rows = Array.isArray(payload?.data) ? payload.data : [];
+        if (rows.length === 0) break;
+        for (const row of rows) {
+          const record = islamHouseRecord(row);
+          if (!record) continue;
+          if (`${record.title} ${record.author}`.toLowerCase().includes(needle)) records.push(record);
+          if (records.length >= cap(limit)) break;
+        }
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const rawId = locator.record?.externalId || locator.identifier || locator.id || '';
+    const id = Number(String(rawId).replace(/^islamhouse:/, ''));
+    if (!Number.isSafeInteger(id) || id < 1) return failed(new Error('IslamHouse requires a numeric item ID from an official IslamHouse result.'));
+    try {
+      const payload = JSON.parse(await requestText(this.source, `${SOURCE_CONFIG[this.source].api}/get-item/${id}/ar/json`, 12_000));
+      const record = islamHouseRecord(payload);
+      if (!record) return failed(new Error('IslamHouse returned no book record for this ID.'));
+      return ok(record);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the IslamHouse book.');
+    return ok({ rights: result.data.rights, pdfUrl: result.data.pdfUrl, reuse: 'free-official-distribution', canImport: result.data.canImport });
+  }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('IslamHouse full text is the official free PDF; use the in-site PDF import instead of text extraction.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the IslamHouse book.');
+    return ok(result.data.downloadLinks || []);
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'IslamHouse provides an official multilingual API; Arabic books carry official free PDF attachments on its download host.',
+      'The API has no keyword-search endpoint, so search scans the Arabic books category listing and matches title/author; recall is limited to recent listings.'
+    ]);
+  }
+}
+
 export function createLibraryConnectors(): Record<LibrarySource, LibraryConnector> {
   return {
     openlibrary: new OpenLibraryConnector(),
@@ -2840,7 +3066,9 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     doaj: new DoajConnector(),
     semanticscholar: new SemanticScholarConnector(),
     core: new CoreConnector(),
-    hindawi: new HindawiConnector()
+    hindawi: new HindawiConnector(),
+    turath: new TurathConnector(),
+    islamhouse: new IslamHouseConnector()
   };
 }
 
@@ -2943,7 +3171,7 @@ function dedupeByExactIdentifier(records: ExternalLibraryRecord[]): ExternalLibr
 }
 
 export async function searchLibrary(query: string, options: LibrarySearchOptions = {}): Promise<{ results: ExternalLibraryRecord[]; sources: SourceSearchStatus[] }> {
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));

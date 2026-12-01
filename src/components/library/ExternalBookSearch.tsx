@@ -277,14 +277,14 @@ export function ExternalBookSearch({
       </div>
 
       <form
-        className="flex gap-2"
+        className="sticky top-2 z-20 flex gap-2 rounded-3xl bg-[#F4F5F6]/85 dark:bg-[#141312]/85 backdrop-blur-xl p-1.5 -m-1.5 shadow-[0_10px_30px_-14px_rgba(38,41,46,.28)]"
         onSubmit={e => {
           e.preventDefault();
           void runSearch();
         }}
       >
         <div className="relative flex-1">
-          <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#565C64] dark:text-[#9A958C]" />
+          <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-[18px] h-[18px] text-[#B8381F]" />
           <input
             type="search"
             dir="auto"
@@ -292,7 +292,7 @@ export function ExternalBookSearch({
             onChange={e => setQuery(e.target.value)}
             placeholder={t.placeholder}
             style={isArabicText(query) ? { fontFamily: ARABIC_FONT } : undefined}
-            className="w-full rounded-2xl border border-[rgba(70,76,84,.22)] dark:border-[#2E2C27] bg-white/70 dark:bg-[#1B1A17] backdrop-blur-md ps-10 pe-3.5 py-3 text-[14.5px] text-[#26292E] dark:text-[#F0ECE5] outline-none shadow-[0_1px_2px_rgba(38,41,46,.05),0_8px_24px_-12px_rgba(38,41,46,.14)] transition-[border-color,box-shadow] duration-150 focus:border-[#B8381F] focus:shadow-[0_0_0_3px_rgba(184,56,31,.14),0_8px_24px_-12px_rgba(38,41,46,.14)]"
+            className="w-full min-h-[50px] rounded-2xl border-2 border-[rgba(70,76,84,.35)] dark:border-[#3A382F] bg-white dark:bg-[#1B1A17] ps-11 pe-3.5 py-3 text-[16px] text-[#26292E] dark:text-[#F0ECE5] placeholder:text-[#6B7280] dark:placeholder:text-[#8A8578] outline-none shadow-[0_1px_2px_rgba(38,41,46,.06),0_8px_24px_-12px_rgba(38,41,46,.18)] transition-[border-color,box-shadow] duration-150 focus:border-[#B8381F] focus:shadow-[0_0_0_3px_rgba(184,56,31,.16),0_8px_24px_-12px_rgba(38,41,46,.18)]"
           />
         </div>
         <button
