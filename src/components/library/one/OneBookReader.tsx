@@ -79,6 +79,7 @@ import {
 } from './libraryStorage.ts';
 import { PdfReader2 } from './PdfReader2.tsx';
 import { EpubNativeFallback } from './EpubNativeFallback.tsx';
+import { FoliateReader } from './FoliateReader.tsx';
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
 import { InstantWordCard } from './InstantWordCard.tsx';
 import { extractWordAtPoint } from './wordTapUtils.ts';
@@ -213,6 +214,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   // optional Text View is only available when genuine extracted text exists.
   const [pdfMode, setPdfMode] = useState<'pdf' | 'text'>(() => (isPdfBook(book) ? 'pdf' : 'text'));
   const [useNativeEpubFallback, setUseNativeEpubFallback] = useState(false);
+  // 2026-12-01 foliate-js 接入：EPUB 原生渲染优先走 foliate，失败切回 epubjs 兜底
+  const [foliateFailed, setFoliateFailed] = useState(false);
 
   // Loaded segment store & outline
   const [outline, setOutline] = useState<BookChapterOutline[]>(() => segmentOutline || []);
@@ -949,7 +952,23 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   }
 
   // --- Branch 2: Fixed-layout / Image-only EPUB Native Fallback ---
+  // 2026-12-01：优先 foliate-js 渲染（分页/滚动、点词查词、读者字体），
+  // 打开失败自动切回 epubjs 兜底（EpubNativeFallback 原样保留）。
   if (useNativeEpubFallback && epubSourceUrl) {
+    if (!foliateFailed) {
+      return (
+        <FoliateReader
+          book={book}
+          epubUrl={epubSourceUrl}
+          locale={locale}
+          onClose={onClose}
+          onCfiChange={(_cfi, pct) => {
+            onSaveProgress(pct, 'epub_cfi', book.title);
+          }}
+          onFallback={() => setFoliateFailed(true)}
+        />
+      );
+    }
     return (
       <EpubNativeFallback
         book={book}
