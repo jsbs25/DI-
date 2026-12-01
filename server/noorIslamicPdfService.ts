@@ -1638,7 +1638,7 @@ async function runFastLibraryAiText(
     if (res.success && res.content.trim()) {
       return res.content.trim();
     }
-    throw new Error(res.errorMessage || 'ONE AI 阅读引擎暂忙，请稍后重试。');
+    throw new Error(res.errorMessage || 'ONE AI 这会儿有点忙，你再点一次试试。');
   } finally {
     resRef?.off('close', onClose);
   }
@@ -1670,7 +1670,7 @@ export function registerNoorIslamicLibraryRoutes(
     if (!user) return null;
     const quota = checkUserQuota(user, req.ip || 'unknown');
     if (!quota.allowed) {
-      res.status(429).json({ success: false, error: quota.reason || '今日 AI 额度已达上限。' });
+      res.status(429).json({ success: false, error: quota.reason || '今天的免费次数用完了，明天会自动恢复。' });
       return null;
     }
     return user;
@@ -3059,7 +3059,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: 'AI 本页讲解暂时不可用，请稍后重试。',
+        error: 'AI 本页讲解这会儿没出来，你再点一次试试。',
       });
     }
   });
@@ -3210,7 +3210,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: 'AI 查词暂时不可用，请稍后重试。',
+        error: 'AI 查词这会儿没出来，你再点一次试试。',
       });
     }
   });
@@ -3551,7 +3551,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: '书页精确翻译暂时不可用，请稍后重试。',
+        error: '书页翻译这会儿没出来，你再点一次试试。',
       });
     }
   });
@@ -4242,7 +4242,7 @@ export function registerNoorIslamicLibraryRoutes(
       });
 
       if (!result.success || !result.content.trim()) {
-        sendEvent('error', { error: result.errorMessage || 'ONE AI 阅读引擎暂忙，请稍后重试。' });
+        sendEvent('error', { error: result.errorMessage || 'ONE AI 这会儿有点忙，你再点一次试试。' });
       } else {
         const cleaned = cleanAiReadingProse(result.content);
         let recommendedBooks: Array<{
@@ -4307,7 +4307,7 @@ export function registerNoorIslamicLibraryRoutes(
       }
     } catch (err: any) {
       if (!controller.signal.aborted) {
-        sendEvent('error', { error: 'AI 阅读流式响应中断，请稍后重试。' });
+        sendEvent('error', { error: '阅读回答这会儿中断了，你再点一次试试。' });
       }
     } finally {
       res.off('close', onClose);
@@ -4493,7 +4493,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: '今日阅读总结生成失败，请稍后重试。',
+        error: '今日阅读总结这会儿没生成出来，你再点一次试试。',
       });
     }
   });
