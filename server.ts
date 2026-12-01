@@ -134,6 +134,7 @@ import {
   coachWorldTutorUtterance,
   continueRoleplayTurn,
   draftFastNextSuggestions,
+  draftInstantNextSuggestions,
   generateLanguageQuizPack,
   generateSpokenRescue,
   normalizeStudyLang,
@@ -11752,6 +11753,33 @@ app.post('/api/learning/world-live/fast-next', async (req, res) => {
     return res.status(isQuota ? 429 : 500).json({
       success: false,
       isQuotaExceeded: isQuota,
+      error: sanitizeCoachErrorMessage(err, '下一句提示这会儿没出来，马上就好。'),
+    });
+  }
+});
+
+// 即时下一句（2026-12-02 定版）：零 LLM 调用毫秒级返回缓存/内置精选句，
+// 前端先上屏、fast-next 的 AI 句并行回来后无感替换，保证下一句先于 AI 回答出现。
+app.post('/api/learning/world-live/fast-next-instant', async (req, res) => {
+  try {
+    const tutorDraftText =
+      typeof req.body?.tutorDraftText === 'string' ? req.body.tutorDraftText.trim().slice(0, 600) : '';
+    const lastUserText =
+      typeof req.body?.lastUserText === 'string' ? req.body.lastUserText.trim().slice(0, 400) : '';
+    const targetLang = typeof req.body?.targetLang === 'string' ? req.body.targetLang.trim().slice(0, 12) : 'ar';
+    const level = parseStudyLevel(req.body?.level);
+    const previousSuggestions = parsePreviousSuggestions(req.body?.previousSuggestions);
+    const instant = draftInstantNextSuggestions({
+      tutorDraftText,
+      lastUserText,
+      previousSuggestions,
+      targetLang,
+      level,
+    });
+    return res.json({ success: true, ...instant });
+  } catch (err: any) {
+    return res.status(500).json({
+      success: false,
       error: sanitizeCoachErrorMessage(err, '下一句提示这会儿没出来，马上就好。'),
     });
   }

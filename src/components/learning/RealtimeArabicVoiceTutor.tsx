@@ -652,6 +652,48 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       const lastUserTurn = userLine || [...turnsRef.current].reverse().find((t) => t.role === 'user')?.text || '';
       const previousSuggestions = getPreviousSuggestionTexts();
 
+      // 即时句先行（2026-12-02 定版：AI 回答之前，下一句一定要先出来）：
+      // 零 LLM 的即时通道毫秒级返回缓存/内置精选句先上屏，下面的 AI fast-next
+      // 并行生成贴合句，回来后无感替换（同 seq 守卫，不闪烁、不清空已有卡片）。
+      void (async () => {
+        try {
+          const instantRes = await fetch('/api/learning/world-live/fast-next-instant', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              tutorDraftText: draft,
+              lastUserText: lastUserTurn,
+              previousSuggestions,
+              targetLang: targetLangCode,
+              level,
+            }),
+          });
+          const instantData = await instantRes.json();
+          if (controller.signal.aborted) return;
+          const instantSuggestions: NextReplySuggestion[] = Array.isArray(instantData?.nextReplySuggestions)
+            ? instantData.nextReplySuggestions
+            : [];
+          if (
+            instantData?.success &&
+            instantSuggestions.length > 0 &&
+            reqSeq === suggestionSeqRef.current &&
+            !coachAppliedTurnRef.current
+          ) {
+            setDynamicSuggestions(instantSuggestions);
+            setSuggestionsError('');
+            if (opts.labelMode === 'while_ai_speaking') {
+              earlyCoachAppliedTurnRef.current = true;
+            }
+            setSuggestionsContextZh(
+              isZh ? '下一句已先为你备好，贴合句马上跟上' : 'Your next sentence is ready'
+            );
+          }
+        } catch {
+          // 即时通道失败不打扰：下面的 AI fast-next 仍会兜底上屏
+        }
+      })();
+
       try {
         const res = await fetch('/api/learning/world-live/fast-next', {
           method: 'POST',
@@ -908,7 +950,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     turnsRef.current = [...turnsRef.current, nextTurn];
     setTurns((prev) => [...prev, nextTurn]);
     void analyzeUtteranceInBackground(id, finalized);
-  }, [analyzeUtteranceInBackground]);
+    // 用户一说完就先备下一句（2026-12-02 定版：下一句先于 AI 回答出现）
+    void triggerEarlyFastNextSuggestions({ lastUserText: finalized, labelMode: 'user_just_spoke' });
+  }, [analyzeUtteranceInBackground, triggerEarlyFastNextSuggestions]);
 
   const flushTutorDraftToTurns = useCallback(() => {
     const finalized = liveTutorTextRef.current.trim();
@@ -1972,7 +2016,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         // 兜底定时器 150ms；目标是建议句在陪练说完之前就上屏（说完后 ≤1 秒验收线）。
         if (!earlyCoachTriggeredRef.current && currentDraft.length >= 4) {
           const hitClauseBreak = /[.?!؟。！？，,]/.test(currentDraft) && currentDraft.length >= 6;
-          if (currentDraft.length >= 9 || hitClauseBreak) {
+          // 2026-12-02 提速：即时句通道不需要等上下文攒够，4 字即触发，
+          // 即时句先上屏、AI 句并行跟上替换。
+          if (currentDraft.length >= 4 || hitClauseBreak) {
             if (earlyCoachTimerRef.current) {
               window.clearTimeout(earlyCoachTimerRef.current);
               earlyCoachTimerRef.current = null;
@@ -2093,12 +2139,14 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         setTurns((prev) => [...prev, userTurn]);
         wsRef.current.send(JSON.stringify({ type: 'text', text: value }));
         void analyzeUtteranceInBackground(turnId, value);
+        // 用户一发送就先备下一句（2026-12-02 定版：下一句先于 AI 回答出现）
+        void triggerEarlyFastNextSuggestions({ lastUserText: value, labelMode: 'user_just_spoke' });
         return;
       }
 
       await sendFallbackTurn(value, true);
     },
-    [analyzeUtteranceInBackground, flushTutorDraftToTurns, resetEarlyCoachState, sendFallbackTurn, textInput]
+    [analyzeUtteranceInBackground, flushTutorDraftToTurns, resetEarlyCoachState, sendFallbackTurn, textInput, triggerEarlyFastNextSuggestions]
   );
 
   const isConnected = status !== 'idle';

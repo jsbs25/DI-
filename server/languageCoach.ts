@@ -1997,6 +1997,7 @@ export async function draftFastNextSuggestions(params: {
   nextReplySuggestions: WorldNextReplySuggestion[];
   timingMs?: number;
   cacheHit?: boolean;
+  instant?: boolean;
 }> {
   const startedAt = Date.now();
   const tutorDraft = String(params.tutorDraftText || '').trim();
@@ -2057,22 +2058,27 @@ Immediately produce:
     prevSugStr ? `DO_NOT_REPEAT: ${prevSugStr}` : '',
   ].filter(Boolean);
 
-  let out: any = null;
-  try {
-    out = await generateStructuredJson<any>({
-      systemInstruction,
-      prompt: promptParts.join('\n'),
-      responseSchema: schema,
-      maxTokens: 720,
-      timeoutMs: 20_000,
-      hedgeAfterMs: 1000,
-    });
-  } catch {
-    // 免费端点全忙：内置精选句立即兜底，学员永远有下一句可说（2026-12-01 定版）
-    out = null;
-  }
+  // 软截止竞速（2026-12-02 定版：AI 回答之前，下一句一定要先出来）：
+  // LLM 1200ms 内回来就用 AI 贴合句；超过软截止先返回内置精选句让学员立刻有句可说，
+  // LLM 继续在后台跑完并写入缓存，前端并行调用回来后无感替换。
+  const SOFT_DEADLINE_MS = 1200;
+  const llmPromise = (async (): Promise<any> => {
+    try {
+      return await generateStructuredJson<any>({
+        systemInstruction,
+        prompt: promptParts.join('\n'),
+        responseSchema: schema,
+        maxTokens: 720,
+        timeoutMs: 20_000,
+        hedgeAfterMs: 1000,
+      });
+    } catch {
+      // 免费端点全忙：内置精选句立即兜底，学员永远有下一句可说（2026-12-01 定版）
+      return null;
+    }
+  })();
 
-  const result = {
+  const buildResult = (out: any) => ({
     partialTranslationZh: String(out?.partialTranslationZh || '').trim(),
     nextReplySuggestions: topUpNextSuggestions(
       normalizeNextSuggestions(out?.nextReplySuggestions),
@@ -2080,11 +2086,89 @@ Immediately produce:
       params.previousSuggestions,
       `${tutorDraft}|${lastUserText}`
     ),
-  };
-  if (result.nextReplySuggestions.length >= 2) {
-    writeSuggestionCache(fastNextSuggestionCache, cacheKey, result);
+  });
+
+  // 后台续跑：无论先返回哪一路，LLM 结果都写入缓存供下一轮/替换使用
+  void llmPromise.then((out) => {
+    const late = buildResult(out);
+    if (late.nextReplySuggestions.length >= 2) {
+      writeSuggestionCache(fastNextSuggestionCache, cacheKey, late);
+    }
+  }).catch(() => {});
+
+  const raced = await Promise.race([
+    llmPromise.then((out) => ({ kind: 'llm' as const, out })),
+    new Promise<{ kind: 'soft' }>((resolve) => setTimeout(() => resolve({ kind: 'soft' }), SOFT_DEADLINE_MS)),
+  ]);
+
+  if (raced.kind === 'llm') {
+    const result = buildResult(raced.out);
+    if (result.nextReplySuggestions.length >= 2) {
+      writeSuggestionCache(fastNextSuggestionCache, cacheKey, result);
+    }
+    return { ...result, timingMs: Date.now() - startedAt, cacheHit: false, instant: false };
   }
-  return { ...result, timingMs: Date.now() - startedAt, cacheHit: false };
+
+  // 软截止先到：内置精选句先行（真句可说，阿语全符号），AI 句后台补缓存
+  const instantResult = {
+    partialTranslationZh: '',
+    nextReplySuggestions: buildBuiltinNextSuggestions(
+      params.targetLang,
+      params.previousSuggestions,
+      `${tutorDraft}|${lastUserText}`
+    ),
+  };
+  return { ...instantResult, timingMs: Date.now() - startedAt, cacheHit: false, instant: true };
+}
+
+/**
+ * 即时下一句（2026-12-02 定版）：零 LLM 调用，毫秒级返回。
+ * 优先命中 fast-next 缓存（上一轮 AI 生成的贴合句），未命中返回内置精选句。
+ * 前端在用户一开口/一发送时先调它上屏，再并行调 fast-next 用 AI 句无感替换，
+ * 保证「AI 回答之前，下一句先出来」。
+ */
+export function draftInstantNextSuggestions(params: {
+  tutorDraftText?: string;
+  lastUserText?: string;
+  previousSuggestions?: string[];
+  targetLang?: string;
+  level?: StudyLevel;
+}): {
+  partialTranslationZh: string;
+  nextReplySuggestions: WorldNextReplySuggestion[];
+  timingMs: number;
+  cacheHit: boolean;
+  instant: true;
+} {
+  const startedAt = Date.now();
+  const tutorDraft = String(params.tutorDraftText || '').trim();
+  const lastUserText = String(params.lastUserText || '').trim();
+  const level = params.level || 'beginner';
+  const cacheKey = suggestionCacheKey([params.targetLang, level, tutorDraft, lastUserText]);
+  const cached = readSuggestionCache(fastNextSuggestionCache, cacheKey);
+  if (cached) {
+    const fresh = filterFreshSuggestions(cached.nextReplySuggestions, params.previousSuggestions);
+    if (fresh) {
+      return {
+        partialTranslationZh: cached.partialTranslationZh,
+        nextReplySuggestions: fresh,
+        timingMs: Date.now() - startedAt,
+        cacheHit: true,
+        instant: true,
+      };
+    }
+  }
+  return {
+    partialTranslationZh: '',
+    nextReplySuggestions: buildBuiltinNextSuggestions(
+      params.targetLang,
+      params.previousSuggestions,
+      `${tutorDraft}|${lastUserText}`
+    ),
+    timingMs: Date.now() - startedAt,
+    cacheHit: false,
+    instant: true,
+  };
 }
 
 /**
