@@ -90,6 +90,7 @@ import {
   isResumableTaskStatus,
   toTaskProgressView,
   transitionAgentTask,
+  updateAgentTask,
 } from './server/ai/taskState.ts';
 import { buildConversationPrompt, normalizeConversationHistory } from './server/aiConversation.ts';
 import {
@@ -7709,10 +7710,18 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
 
   let closed = false;
   const reqAbortController = new AbortController();
+  // 后台持续运行（2026-12-01 Boss 定版）：智能体任务用独立的 taskAbortController，
+  // 用户关页/断线只停掉本请求的流式输出与普通模型链，任务本身在服务器继续跑完，
+  // 跑完走主动汇报（见下方 agentResult 处理）。env ONE_AI_PROACTIVE_REPORT=0 回滚
+  // 为断线即停（与改动前一致）。
+  const taskAbortController = new AbortController();
   res.on('close', () => {
     if (!res.writableEnded) {
       closed = true;
       reqAbortController.abort();
+      if (!isOneAiSwitchOn('ONE_AI_PROACTIVE_REPORT')) {
+        taskAbortController.abort();
+      }
     }
   });
 
@@ -7914,7 +7923,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
         maxTokens: ctx.resolvedMaxTokens,
         hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
         taskId: requestedTaskId,
-        signal: reqAbortController.signal,
+        signal: taskAbortController.signal,
         onEvent: (event: AgentStepEvent) => sendEvent({ ...event }),
         // 守卫式增量转发：执行引擎已过守卫门的文本分片，清洗后逐段推给前端边生成边显示；
         // 最终回复仍以 done 载荷的守卫后全文为准（前端会替换已流式文本）。
@@ -7958,11 +7967,62 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
           },
         },
       }).catch((err: any) => {
-        // 里程碑③：客户端断线不抛穿（任务已停在 paused 可续跑）
-        if (err?.name === 'AbortError' || reqAbortController.signal.aborted) return null;
+        // 里程碑③：任务被中止不抛穿（任务已停在 paused 可续跑）
+        if (err?.name === 'AbortError' || taskAbortController.signal.aborted) return null;
         console.warn('[agent-executor] companion-stream branch failed, falling back:', err?.message || err);
         return null;
       });
+
+      // 主动汇报（2026-12-01 Boss 定版）：任务跑的过程中用户关了页面/断了线，
+      // 任务在后台跑完后主动找他汇报——站内通知 + Web Push（走 emitNotification
+      // 既有偏好/勿扰口径）；完整回复由下方 finalizeStream 落进会话历史，回来就能看。
+      // 内容只用任务的真实结果（已过事实门），没跑完/没成功不报「查好了」；
+      // 同一任务只报一次（payload.proactiveReportedAt 防重）。
+      if (
+        agentResult &&
+        closed &&
+        authUser?.id &&
+        isOneAiSwitchOn('ONE_AI_PROACTIVE_REPORT') &&
+        (agentResult.taskStatus === 'completed' || agentResult.taskStatus === 'failed')
+      ) {
+        try {
+          const taskRecord = getAgentTask(agentResult.taskId);
+          const alreadyReported = Boolean((taskRecord?.payload as any)?.proactiveReportedAt);
+          if (!alreadyReported) {
+            const done = agentResult.taskStatus === 'completed' && agentResult.success;
+            const replyText = String(agentResult.reply || '').trim();
+            const brief = replyText.length > 180 ? `${replyText.slice(0, 180)}…` : replyText;
+            emitNotification(authUser.id, {
+              type: 'ai_task_report',
+              title: done ? 'ONE AI 查完了' : 'ONE AI 没查成',
+              body: done
+                ? `刚才你让我办的事办完了：${brief || '点开看结果。'}`
+                : `刚才你让我办的事没办成：${brief || '点开看详情，可以让我再试一次。'}`,
+              data: { taskId: agentResult.taskId, kind: 'ai_task_report' },
+            });
+            try { store.persist(); } catch {}
+            updateAgentTask(agentResult.taskId, {
+              payload: { ...((taskRecord?.payload as Record<string, unknown>) || {}), proactiveReportedAt: new Date().toISOString() },
+            });
+            // 任务失败/无回复时下方 finalizeStream 不会落历史，补一条诚实消息进会话，
+            // 用户回来在 AI 中心就能看到（成功时由 finalizeStream 落完整回复，不重复）。
+            if (!(agentResult.success && replyText)) {
+              try {
+                aiMemoryStore.appendMessage({
+                  sessionId: ctx.session.id,
+                  userId: ctx.userId,
+                  role: 'assistant',
+                  content: replyText || '刚才你让我办的事，我在后台试过了，没办成。你回来后可以让我再试一次，或者换个说法。',
+                  intent: ctx.intent.kind,
+                  model: 'ONE AI',
+                });
+              } catch {}
+            }
+          }
+        } catch (err: any) {
+          console.warn('[proactive-report] failed:', err?.message || err);
+        }
+      }
 
       if (agentResult && agentResult.success && agentResult.reply.trim()) {
         const mergedTools = mergeCompanionToolCalls(agentResult.clientToolCalls, detTools);

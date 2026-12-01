@@ -544,6 +544,133 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     enabled: true,
     source: 'agent-orchestrator',
   },
+  // ---- 站内工具接入（2026-12-01；ONE_AI_SITE_TOOLS 开关控制，默认开）----
+  {
+    name: 'dictionary_lookup',
+    description:
+      '查一个词的权威释义：与书库点词同一条词典链，返回原形、词根、词性、中文义、英文释义、例句、近义词、反义词。用户问「X 是什么意思/怎么读/词根是什么/近义词反义词」时必须用这个真查，不许凭记忆答；带 context（原句）时还会给在本句中的意思。查不到就如实说查不到。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        word: { type: 'string', description: '要查的词或短语（阿拉伯语/英语/中文均可）' },
+        context: { type: 'string', description: '可选：这个词所在的原句，给出在本句中的意思' },
+      },
+      required: ['word'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 25000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'translate_text',
+    description:
+      '把一段文字翻译成目标语言（默认中文），返回自然译文。用户说「翻译一下/这句什么意思（整句）/译成阿拉伯语/译成英语」时用这个；单个词的意思用 dictionary_lookup。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '要翻译的原文（2000 字以内）' },
+        targetLang: { type: 'string', description: '可选：目标语言，如 中文 / العربية / English，默认中文' },
+      },
+      required: ['text'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 25000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'search_open_catalog',
+    description:
+      '在开放馆藏（古腾堡/互联网档案/维基文库/学术开放源等合法书源）里搜书，返回书名、作者、年份和是否可导入书架。用户想找一本自己书库里没有的书时用这个；搜用户自己书架里的书用 search_library。结果里标【可导入书架】的，用户点头后可用 import_book_to_shelf 真导入；标【仅官网阅读】的只能给官网链接，不许假装能导入。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '书名或关键词（阿拉伯语/英语/中文均可）' },
+        limit: { type: 'number', description: '可选：最多返回条数，默认 8，最多 10' },
+      },
+      required: ['query'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 35000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'import_book_to_shelf',
+    description:
+      '把开放馆藏里的一本书真的导入到用户书架（服务端复核官方记录与版权，只有公版/开放许可的官方 PDF 或全文能进站内）。必须先用 search_open_catalog 搜到、且那条结果标了可导入，再把它的 source 与 externalId/identifier/pageTitle/doi 原样带上。用户没点头别导入；导入失败（版权没确认/只有官网阅读/下载失败）如实告诉用户原因，绝不假装导入成功。要登录。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        source: { type: 'string', description: '搜索结果里的 source，如 gutenberg / archive / turath / arxiv' },
+        externalId: { type: 'string', description: '搜索结果里的 externalId（多数源用这个定位）' },
+        identifier: { type: 'string', description: '搜索结果里的 identifier（如有）' },
+        pageTitle: { type: 'string', description: '搜索结果里的 pageTitle（维基文库类用）' },
+        doi: { type: 'string', description: '搜索结果里的 doi（学术源如有）' },
+        language: { type: 'string', description: '可选：语言，如 ar / en / zh' },
+      },
+      required: ['source'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'write',
+    timeoutMs: 120000,
+    quotaCost: 2,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'save_word_to_vocab',
+    description:
+      '把一个词存进用户的生词本（进语言中心的 FSRS 复习排期，到期会回来复习）。用户说「存一下/记住这个词/加到生词本」时用；查词后用户想记住也用这个。可带 definition（中文义）与 context（原句）。要登录。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        word: { type: 'string', description: '要存的词或短语' },
+        lang: { type: 'string', description: '语言代码：ar 阿拉伯语 / en 英语 / zh 中文，默认 ar' },
+        definition: { type: 'string', description: '可选：中文义' },
+        context: { type: 'string', description: '可选：这个词所在的原句' },
+      },
+      required: ['word'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'write',
+    timeoutMs: 15000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'search_music',
+    description:
+      '在音乐中心的多源曲库里搜歌，返回歌名与歌手。用户问「有没有 X 的歌/找一首 X」时先用这个确认真有；要真的放出来用 control_music_player。没搜到就如实说没找到，别编歌名。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '歌名、歌手或关键词' },
+        limit: { type: 'number', description: '可选：最多返回首数，默认 8，最多 15' },
+      },
+      required: ['query'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 25000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
   // ---- ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制是否出现在文字侧清单）----
   ...LIBRARY_INTEL_TOOL_DEFS,
   // ---- ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制是否出现在文字侧清单）----
@@ -571,6 +698,11 @@ const VOICE_TOOLBOX_TOOLS = new Set(['generate_image_file', 'set_companion_avata
 const VOICE_VPS_TOOLS = new Set(['vps_net_diag', 'vps_browser_act', 'vps_run_command']);
 // 开源技能接入（2026-12-01）：与文字侧 reasoningEngine.OSS_TOOL_NAMES 同口径
 const VOICE_OSS_TOOLS = new Set(['recent_trends', 'fetch_page_text', 'read_workspace_document']);
+// 站内工具接入（2026-12-01）：与文字侧 reasoningEngine.SITE_TOOL_NAMES 同口径
+const VOICE_SITE_TOOLS = new Set([
+  'dictionary_lookup', 'translate_text', 'search_open_catalog',
+  'import_book_to_shelf', 'save_word_to_vocab', 'search_music',
+]);
 
 export function isAlignedToolSwitchOn(name: string): boolean {
   if (VOICE_TEACHER_DISTILL_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_TEACHER_DISTILL');
@@ -578,6 +710,7 @@ export function isAlignedToolSwitchOn(name: string): boolean {
   if (VOICE_TOOLBOX_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_TOOLBOX');
   if (VOICE_VPS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
   if (VOICE_OSS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_OSS_TOOLS');
+  if (VOICE_SITE_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_SITE_TOOLS');
   if ((LIBRARY_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLibraryIntelEnabled();
   if ((LANGUAGE_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLanguageIntelEnabled();
   return true;

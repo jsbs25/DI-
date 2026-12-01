@@ -37,7 +37,7 @@ check(
 
 // 4) 单领域子集
 const music = routeToolsForPrompt('放一首歌给我听');
-check('音乐问句只给音乐工具', !!music && music.length === 1 && music[0] === 'control_music_player', JSON.stringify(music));
+check('音乐问句只给音乐工具', !!music && music.length === 2 && music.includes('control_music_player') && music.includes('search_music'), JSON.stringify(music));
 
 const vps = routeToolsForPrompt('在云端电脑运行 date 命令');
 check('VPS 问句含 vps_run_command', !!vps && vps.includes('vps_run_command'), JSON.stringify(vps));

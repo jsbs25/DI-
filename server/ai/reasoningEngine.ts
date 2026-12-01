@@ -71,6 +71,12 @@ export const TOOLBOX_TOOL_NAMES: string[] = ['generate_image_file', 'set_compani
 /** 开源技能接入工具名（2026-12-01；仅 ONE_AI_OSS_TOOLS 开启时出现在文字侧清单，默认开） */
 export const OSS_TOOL_NAMES: string[] = ['recent_trends', 'fetch_page_text', 'read_workspace_document'];
 
+/** 站内工具接入工具名（2026-12-01；仅 ONE_AI_SITE_TOOLS 开启时出现在文字侧清单，默认开） */
+export const SITE_TOOL_NAMES: string[] = [
+  'dictionary_lookup', 'translate_text', 'search_open_catalog',
+  'import_book_to_shelf', 'save_word_to_vocab', 'search_music',
+];
+
 /** 开关：2026-11-28 起默认开，环境变量 =0 可关。开 → 工具中心补齐的四个工具进文字侧清单；关 → 清单与改动前一致。 */
 export function isToolboxEnabled(): boolean {
 return isOneAiSwitchOn('ONE_AI_TOOLBOX');
@@ -101,6 +107,8 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 ...VPS_TOOL_NAMES,
 // 开源技能接入（ONE_AI_OSS_TOOLS 开关控制，listTextAgentTools 按开关过滤）
 ...OSS_TOOL_NAMES,
+// 站内工具接入（ONE_AI_SITE_TOOLS 开关控制，listTextAgentTools 按开关过滤）
+...SITE_TOOL_NAMES,
 // ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制，listTextAgentTools 按开关过滤）
 ...LIBRARY_INTEL_TOOL_NAMES,
 // ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制，listTextAgentTools 按开关过滤）
@@ -140,6 +148,8 @@ const languageIntelOn = isLanguageIntelEnabled();
 const vpsOn = isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
 // 开源技能接入：随 ONE_AI_OSS_TOOLS 开关出现（默认开）
 const ossOn = isOneAiSwitchOn('ONE_AI_OSS_TOOLS');
+// 站内工具接入：随 ONE_AI_SITE_TOOLS 开关出现（默认开）
+const siteToolsOn = isOneAiSwitchOn('ONE_AI_SITE_TOOLS');
 // 编排器角色工具子集（代码级硬过滤）：allowedTools 为数组时只保留名单内工具
 // （空数组 = 不给任何工具）；undefined/null = 不限制（与改动前一致）。
 const allowSet = Array.isArray(allowedTools) ? new Set(allowedTools) : null;
@@ -153,6 +163,7 @@ return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))
 .filter((d) => languageIntelOn || !(LANGUAGE_INTEL_TOOL_NAMES as readonly string[]).includes(d.name))
 .filter((d) => vpsOn || !VPS_TOOL_NAMES.includes(d.name))
 .filter((d) => ossOn || !OSS_TOOL_NAMES.includes(d.name))
+.filter((d) => siteToolsOn || !SITE_TOOL_NAMES.includes(d.name))
 .filter((d) => !allowSet || allowSet.has(d.name));
 }
 

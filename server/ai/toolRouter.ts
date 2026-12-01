@@ -32,8 +32,8 @@ export const TOOL_GROUPS: ToolGroup[] = [
   },
   {
     name: 'music',
-    tools: ['control_music_player'],
-    pattern: /((放|播放|来一首|听).{0,8}(歌|音乐))|(音乐|歌曲|听歌|切歌|下一首|上一首|music|song)/i,
+    tools: ['control_music_player', 'search_music'],
+    pattern: /((放|播放|来一首|听|找|搜).{0,8}(歌|音乐))|(音乐|歌曲|听歌|切歌|下一首|上一首|找歌|搜歌|一首歌|music|song)/i,
   },
   {
     name: 'library',
@@ -45,8 +45,10 @@ export const TOOL_GROUPS: ToolGroup[] = [
       'start_research',
       'library_progress',
       'open_book_action',
+      'search_open_catalog',
+      'import_book_to_shelf',
     ],
-    pattern: /(图书馆|书库|找书|搜书|看书|读书|这本书|书里|书中|章节|阅读进度|读到哪|book|library|chapter)/i,
+    pattern: /(图书馆|书库|找书|搜书|找.{0,8}书|搜.{0,8}书|一本书|看书|读书|这本书|书里|书中|章节|阅读进度|读到哪|导入.{0,6}书|放到书架|上书架|开放馆藏|book|library|chapter)/i,
   },
   {
     name: 'language',
@@ -58,8 +60,11 @@ export const TOOL_GROUPS: ToolGroup[] = [
       'language_create_study_task',
       'language_progress_report',
       'language_from_book',
+      'dictionary_lookup',
+      'translate_text',
+      'save_word_to_vocab',
     ],
-    pattern: /(阿拉伯|英语|单词|生词|语法|写作|复习|学语言|语言学习|arabic|english|grammar|vocabulary|writing)/i,
+    pattern: /(阿拉伯|英语|单词|生词|语法|写作|复习|学语言|语言学习|查词|什么意思|怎么读|词根|近义词|反义词|翻译|译成|存.{0,4}生词|生词本|arabic|english|grammar|vocabulary|writing|translate|meaning)/i,
   },
   {
     name: 'browser_vps',

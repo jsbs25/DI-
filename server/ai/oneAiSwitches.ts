@@ -109,6 +109,14 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 阿/中/英优先走 VPS Piper 小服务，失败/超时自动回落谷歌；语言中心用户显式
   // 选了谷歌声音时不覆盖。env ONE_OPENSOURCE_TTS=0 回滚为纯谷歌（与改动前一致）。
   ONE_OPENSOURCE_TTS: true,
+  // 站内工具接入 AI 中心（2026-12-01 Boss 定版「站里所有工具接入 AI 中心」）：
+  // 查词/翻译/开放馆藏搜索/导入书架/存生词/搜歌六工具默认开，文字+语音双通道；
+  // env ONE_AI_SITE_TOOLS=0 回滚（工具从注册表消失，行为与改动前一致）。
+  ONE_AI_SITE_TOOLS: true,
+  // 后台持续运行 + 主动汇报（2026-12-01 Boss 定版）：用户关页/断线后任务在服务器
+  // 继续跑完，跑完主动发站内通知+推送汇报。默认开；env ONE_AI_PROACTIVE_REPORT=0
+  // 回滚为断线即停（与改动前一致）。
+  ONE_AI_PROACTIVE_REPORT: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,

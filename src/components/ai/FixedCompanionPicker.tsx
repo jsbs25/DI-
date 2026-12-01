@@ -1,5 +1,6 @@
 import React from 'react';
 import type { FixedCompanionId } from './companionEditions.ts';
+import { WorkingDots } from './WorkingDots.tsx';
 
 interface FixedCompanionPickerProps {
   selectedId: FixedCompanionId;
@@ -57,10 +58,12 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
 
       {statusText && (
         <span
-          className={`mt-1 text-[11px] font-medium tracking-wide whitespace-nowrap ${
+          className={`mt-1 inline-flex items-center gap-1 text-[11px] font-medium tracking-wide whitespace-nowrap ${
             isDark ? 'text-sky-200/80' : 'text-[var(--i2-text-tertiary)]'
           }`}
         >
+          {/* 实时动态（2026-12-01）：干活中的状态（以 … 结尾）带跳动点，跟真实工具执行同步 */}
+          {/…$|\.\.\.$/.test(statusText) && <WorkingDots className="scale-75" />}
           {statusText}
         </span>
       )}

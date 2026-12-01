@@ -2619,6 +2619,18 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           }
           return;
         }
+        // 实时动态（2026-12-01）：其余服务端工具（查天气/查词/搜书/真浏览器…）
+        // 服务端随执行下发人话标签，状态行实时跟着变；完成标签停留 1.5 秒后清掉。
+        if (typeof msg.label === 'string' && msg.label) {
+          emitLiveAction(msg.label);
+          if (msg.phase === 'done') {
+            const doneLabel = msg.label;
+            window.setTimeout(() => {
+              if (liveActionLabelRef.current === doneLabel) emitLiveAction('');
+            }, 1500);
+          }
+          return;
+        }
       }
 
       if (msg.type === 'tool_call' && Array.isArray(msg.calls)) {

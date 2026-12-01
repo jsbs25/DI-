@@ -1,0 +1,237 @@
+/**
+ * ONE AI 实时动态标签（2026-12-01 Boss 定版）：活体形态/「ONE AI」名字下面那一行
+ * 实时显示 AI 正在干什么——查天气显示正在查哪个城市的天气、打开网页显示哪个站、
+ * 查词显示哪个词。标签由工具执行事件驱动（开始/完成/失败各发一次），与真实执行
+ * 同步，不许假装在查；只输出人话，绝不露内部工具名与动作标记原文。
+ *
+ * 用法：agentExecutor 的 agent_step started 事件、toolExecutor 的 tool_activity
+ * 事件共用本函数，保证文字/语音两条通道口径一致。
+ */
+
+function cleanText(value: unknown, max = 40): string {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  if (!text) return '';
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+function hostOf(raw: unknown): string {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  try {
+    const url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
+    return url.hostname.replace(/^www\./, '');
+  } catch {
+    return cleanText(text.replace(/^https?:\/\//i, '').split('/')[0], 40);
+  }
+}
+
+function firstArg(args: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const value = args?.[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+    if (typeof value === 'number') return String(value);
+  }
+  return '';
+}
+
+/** 工具名 → 兜底人话（无具体参数时用）。与 agentExecutor.TOOL_LABELS_ZH 同口径并补全。 */
+export const ACTIVITY_TOOL_LABELS: Record<string, string> = {
+  get_weather: '查天气',
+  web_research: '上网查资料',
+  lookup_live_knowledge: '查实时资料',
+  recent_trends: '看最近的动态',
+  fetch_page_text: '读网页',
+  read_workspace_document: '读文件',
+  vps_browser_act: '用真浏览器办事',
+  vps_run_command: '云端电脑运行命令',
+  vps_net_diag: '检查云端网络',
+  dictionary_lookup: '查词',
+  translate_text: '翻译',
+  search_open_catalog: '开放馆藏搜书',
+  import_book_to_shelf: '把书放上书架',
+  save_word_to_vocab: '存生词',
+  search_music: '找歌',
+  search_library: '书库里找书',
+  ask_book: '问书里的内容',
+  read_section: '读书里的章节',
+  make_study_cards: '做学习卡片',
+  start_research: '做专题研究',
+  library_progress: '看阅读进度',
+  language_learning_status: '看学习进度',
+  language_arrange_review: '安排复习',
+  language_analyze_writing: '分析作文',
+  language_explain_grammar: '讲语法',
+  language_create_study_task: '布置学习任务',
+  language_progress_report: '汇总学习报告',
+  language_from_book: '从书里提炼学习点',
+  recall_or_save_memory: '翻记忆',
+  memory_search: '翻记忆',
+  memory_manage: '整理记忆',
+  check_partner_activity: '看对方在忙什么',
+  send_to_partner: '给对方传话',
+  create_file: '写文件',
+  workspace_files: '整理文件',
+  github_read: '看代码仓库',
+  github_write: '改代码仓库',
+  download_file: '下载文件',
+  generate_image: '画图',
+  generate_image_file: '画图',
+  set_companion_emotion: '调整状态',
+  set_companion_avatar: '换形象',
+  set_reminder: '设提醒',
+  search_movies: '找影视',
+  control_music_player: '放音乐',
+  open_book_action: '打开书',
+  browser_and_search: '上网查资料',
+  open_browser: '打开浏览器',
+  control_browser: '操作浏览器',
+  close_browser: '关浏览器',
+  control_youtube: '找视频',
+  watch_cinema_video: '找影视',
+  start_language_studio: '开语言练习',
+  language_rescue_hint: '想提示词',
+  make_video: '做视频',
+  device_action: '操作设备',
+  interact_with_page: '操作页面',
+  navigate_to_space: '切换页面',
+  control_appearance: '换外观',
+  control_earth_globe: '转地球',
+  social_and_community: '看社区动态',
+  messaging_and_calls: '处理消息通话',
+  respond_to_partner_share: '回复对方分享',
+};
+
+/**
+ * (toolName, args) → 具体人话动态。带上真实参数（城市/词/网址/书名），
+ * 让用户看清「去了哪个网站、查了哪个词」。查不到参数时退回兜底人话。
+ */
+export function activityLabelForTool(
+  toolName: string,
+  args: Record<string, unknown> = {},
+  lang: 'zh' | 'en' = 'zh'
+): string {
+  const name = String(toolName || '');
+  const zh = lang !== 'en';
+  const wrap = (s: string) => (zh ? `正在${s}…` : `Working on ${s}…`);
+
+  switch (name) {
+    case 'get_weather': {
+      const city = cleanText(firstArg(args, ['city', 'location', 'place', 'query']), 20);
+      return city ? wrap(zh ? `查${city}的天气` : `the weather in ${city}`) : wrap(zh ? '查天气' : 'the weather');
+    }
+    case 'dictionary_lookup': {
+      const word = cleanText(firstArg(args, ['word', 'text', 'query']), 30);
+      return word ? wrap(zh ? `查「${word}」` : `looking up “${word}”`) : wrap(zh ? '查词' : 'a word');
+    }
+    case 'translate_text': {
+      const text = cleanText(firstArg(args, ['text', 'content']), 24);
+      return text ? wrap(zh ? `翻译「${text}」` : `translating “${text}”`) : wrap(zh ? '翻译' : 'a translation');
+    }
+    case 'search_open_catalog': {
+      const q = cleanText(firstArg(args, ['query', 'q', 'title']), 30);
+      return q ? wrap(zh ? `开放馆藏里搜「${q}」` : `searching the open catalog for “${q}”`) : wrap(zh ? '开放馆藏搜书' : 'a book search');
+    }
+    case 'import_book_to_shelf': {
+      const title = cleanText(firstArg(args, ['title', 'pageTitle']), 30);
+      return title ? wrap(zh ? `把《${title}》放上书架` : `shelving “${title}”`) : wrap(zh ? '把书放上书架' : 'shelving a book');
+    }
+    case 'save_word_to_vocab': {
+      const word = cleanText(firstArg(args, ['word']), 30);
+      return word ? wrap(zh ? `把「${word}」存进生词本` : `saving “${word}” to vocabulary`) : wrap(zh ? '存生词' : 'saving a word');
+    }
+    case 'search_music': {
+      const q = cleanText(firstArg(args, ['query', 'q', 'title']), 30);
+      return q ? wrap(zh ? `找「${q}」` : `finding “${q}”`) : wrap(zh ? '找歌' : 'music');
+    }
+    case 'search_library': {
+      const q = cleanText(firstArg(args, ['query', 'q', 'title']), 30);
+      return q ? wrap(zh ? `书库里找「${q}」` : `searching your library for “${q}”`) : wrap(zh ? '书库里找书' : 'your library');
+    }
+    case 'ask_book': {
+      const q = cleanText(firstArg(args, ['question', 'query']), 30);
+      return q ? wrap(zh ? `书里找「${q}」的答案` : `looking in the book for “${q}”`) : wrap(zh ? '问书里的内容' : 'the book');
+    }
+    case 'read_section': {
+      const sec = cleanText(firstArg(args, ['section', 'chapter', 'title']), 30);
+      return sec ? wrap(zh ? `读「${sec}」` : `reading “${sec}”`) : wrap(zh ? '读章节' : 'a section');
+    }
+    case 'web_research':
+    case 'lookup_live_knowledge':
+    case 'recent_trends':
+    case 'browser_and_search': {
+      const q = cleanText(firstArg(args, ['query', 'q', 'topic', 'question']), 36);
+      return q ? wrap(zh ? `上网查「${q}」` : `researching “${q}”`) : wrap(zh ? '上网查资料' : 'research');
+    }
+    case 'vps_browser_act': {
+      const host = hostOf(firstArg(args, ['url', 'targetUrl', 'href']));
+      const action = cleanText(firstArg(args, ['action', 'op']), 16);
+      if (host) return wrap(zh ? `用真浏览器打开 ${host}` : `opening ${host} in the real browser`);
+      if (action) return wrap(zh ? `用真浏览器${action}` : `using the real browser (${action})`);
+      return wrap(zh ? '用真浏览器办事' : 'the real browser');
+    }
+    case 'fetch_page_text': {
+      const host = hostOf(firstArg(args, ['url', 'targetUrl', 'href']));
+      return host ? wrap(zh ? `读 ${host} 上的内容` : `reading ${host}`) : wrap(zh ? '读网页' : 'a web page');
+    }
+    case 'vps_run_command': {
+      const cmd = cleanText(firstArg(args, ['command', 'cmd']), 36);
+      return cmd ? wrap(zh ? `云端电脑运行 ${cmd}` : `running ${cmd} on the cloud machine`) : wrap(zh ? '云端电脑运行命令' : 'a command');
+    }
+    case 'read_workspace_document': {
+      const file = cleanText(firstArg(args, ['path', 'fileName', 'name']), 36);
+      return file ? wrap(zh ? `读「${file}」` : `reading “${file}”`) : wrap(zh ? '读文件' : 'a document');
+    }
+    case 'workspace_files': {
+      const action = cleanText(firstArg(args, ['action', 'op']), 16);
+      const file = cleanText(firstArg(args, ['path', 'fileName', 'name']), 36);
+      if (file) return wrap(zh ? `处理「${file}」` : `handling “${file}”`);
+      if (action) return wrap(zh ? `整理文件（${action}）` : `files (${action})`);
+      return wrap(zh ? '整理文件' : 'files');
+    }
+    case 'create_file': {
+      const file = cleanText(firstArg(args, ['fileName', 'name', 'path', 'title']), 36);
+      return file ? wrap(zh ? `写「${file}」` : `writing “${file}”`) : wrap(zh ? '写文件' : 'a file');
+    }
+    case 'github_read':
+    case 'github_write': {
+      const path = cleanText(firstArg(args, ['path', 'filePath']), 40);
+      const verb = name === 'github_write' ? (zh ? '改' : 'editing') : (zh ? '看' : 'reading');
+      return path ? wrap(zh ? `${verb}代码「${path}」` : `${verb} “${path}”`) : wrap(zh ? `${verb}代码仓库` : 'the repo');
+    }
+    case 'generate_image':
+    case 'generate_image_file': {
+      const p = cleanText(firstArg(args, ['prompt', 'description']), 36);
+      return p ? wrap(zh ? `画「${p}」` : `drawing “${p}”`) : wrap(zh ? '画图' : 'an image');
+    }
+    case 'search_movies': {
+      const q = cleanText(firstArg(args, ['query', 'q', 'title']), 30);
+      return q ? wrap(zh ? `找「${q}」` : `finding “${q}”`) : wrap(zh ? '找影视' : 'movies');
+    }
+    case 'memory_search':
+    case 'recall_or_save_memory': {
+      const q = cleanText(firstArg(args, ['query', 'q', 'text']), 30);
+      return q ? wrap(zh ? `翻记忆里「${q}」` : `recalling “${q}”`) : wrap(zh ? '翻记忆' : 'memory');
+    }
+    case 'language_explain_grammar': {
+      const topic = cleanText(firstArg(args, ['topic', 'grammar', 'query']), 30);
+      return topic ? wrap(zh ? `讲「${topic}」` : `explaining “${topic}”`) : wrap(zh ? '讲语法' : 'grammar');
+    }
+    case 'control_music_player': {
+      const q = cleanText(firstArg(args, ['query', 'title', 'song']), 30);
+      return q ? wrap(zh ? `放「${q}」` : `playing “${q}”`) : wrap(zh ? '放音乐' : 'music');
+    }
+    default: {
+      const base = ACTIVITY_TOOL_LABELS[name];
+      if (base) return wrap(zh ? base : base);
+      return zh ? '正在处理…' : 'Working on it…';
+    }
+  }
+}
+
+/** 工具结束标签（完成/没成功），与 started 同口径的人话。 */
+export function activityDoneLabelForTool(toolName: string, ok: boolean, lang: 'zh' | 'en' = 'zh'): string {
+  const base = ACTIVITY_TOOL_LABELS[String(toolName || '')];
+  if (lang === 'en') return ok ? 'Done' : 'That step did not work';
+  if (!base) return ok ? '处理好了' : '这步没成功';
+  return ok ? `${base}好了` : `${base}没成功`;
+}
