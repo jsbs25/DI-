@@ -66,10 +66,12 @@ import {
   hasUnifiedLiveEngine,
   isGeminiModelInCooldown,
   recordGeminiModelFailure,
+  runLibraryAiRace,
   runUnifiedAiTurn,
   UNIFIED_LITE_MODEL,
   UNIFIED_PRIMARY_MODEL,
 } from './server/ai/unifiedAiCore.ts';
+import { filterConfidentialityLeak } from './server/ai/confidentialityLock.ts';
 import {
   AI_COMPANION_TOOLS,
   getVoiceToolDeclarations,
@@ -6780,7 +6782,8 @@ app.post(['/api/ai/translate', '/api/one-ai/translate'], async (req, res) => {
   if (result.success) {
     res.json({ success: true, translation: result.content.trim() });
   } else {
-    res.json({ success: false, error: result.errorMessage || 'Translation failed' });
+    // 身份锁/保密锁：不把底层错误原文露给用户，只回 ONE AI 口径提示
+    res.json({ success: false, error: 'ONE AI 翻译暂时不可用，请稍后再试。' });
   }
 });
 
@@ -7678,7 +7681,8 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
   } catch (err: any) {
     return res.status(500).json({
       success: false,
-      error: err?.message || 'Companion turn failed',
+      // 身份锁/保密锁：底层错误只记服务端日志，不露给用户
+      error: 'ONE AI 暂时无法回应，请稍后再试。',
     });
   }
 });
@@ -8382,7 +8386,9 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
       alreadyStreamed: routerStreamedLen > 0,
     });
   } catch (err: any) {
-    sendEvent({ type: 'error', error: err?.message || 'Companion stream failed' });
+    // 身份锁/保密锁：底层错误只记服务端日志，不露给用户
+    console.warn('[CompanionStream] turn failed:', String(err?.message || err).slice(0, 220));
+    sendEvent({ type: 'error', error: 'ONE AI 暂时无法回应，请稍后再试。' });
   } finally {
     if (!res.writableEnded) res.end();
   }
@@ -10669,49 +10675,33 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
     targetLanguage: typeof req.body.targetLanguage === 'string' ? req.body.targetLanguage : undefined,
     pageNumber: typeof req.body.pageNumber === 'number' ? req.body.pageNumber : undefined,
   });
-  let replyContent = '';
-  let errorMsg = '';
-
-  if (oneAiRouter.hasAnyUsableEngine()) {
-    const routed = await oneAiRouter.executeUnifiedTurn({
-      requestId: `libread_${Date.now().toString(36)}`,
-      userId: reqUser.id,
-      subjectKey: `user:${reqUser.id}`,
-      userTier: isOneAiAdmin(reqUser) ? 'admin' : 'free',
-      prompt,
-      messages: [
-        { role: 'system', content: systemInstruction },
-        { role: 'user', content: prompt },
-      ],
-      mode: 'library-reading',
-      maxTokens: 2048,
-      stream: false,
-    });
-    if (routed.success && routed.content.trim()) {
-      replyContent = routed.content.trim();
-    } else {
-      errorMsg = routed.errorMessage || '';
-    }
-  }
-
-  if (!replyContent && aiGateway.hasLiveEngine()) {
-    const result = await aiGateway.generateContent('one-ai', prompt, systemInstruction, undefined, undefined, undefined, { mode: 'library-reading' });
-    if (result.success && result.content.trim()) {
-      replyContent = result.content.trim();
-    } else {
-      errorMsg = result.errorMessage || errorMsg;
-    }
-  }
+  // 阅读助手双车道（2026-12-01 修复）：与查词 #337 定版同一免费池链路
+  // （Gemini ∥ Kilo 竞速，付费恒 0）。此前走 oneAiRouter→aiGateway(DeepSeek)
+  // 旧链：路由无可用节点时落到未配密钥的 DeepSeek 网关，并把
+  // 「DeepSeek 尚未配置服务端密钥」原文显示给用户（违反身份锁/保密锁）。
+  // 现不再有 DeepSeek/Ollama 依赖路径，失败只回 ONE AI 口径友好提示。
+  const raced = await runLibraryAiRace({
+    systemInstruction,
+    prompt,
+    speed: 'fast',
+    mode: 'library-reading',
+    maxTokens: 2048,
+    subjectKey: `user:${reqUser.id}`,
+  });
+  let replyContent = raced.success ? raced.content.trim() : '';
 
   if (!replyContent) {
     return res.status(503).json({
       success: false,
-      error: errorMsg || '当前没有可用的 AI 模型；正文和引用已核验，但未生成回答。',
+      error: 'ONE AI 阅读助手暂时不可用，请稍后再试。',
       citation: evidence.citation,
       coverage: evidence.coverage,
       notice: evidence.notice
     });
   }
+
+  // 保密锁输出过滤：机密形态输出交付前整段换统一拒绝
+  replyContent = filterConfidentialityLeak(replyContent).text;
 
   res.json({
     success: true,

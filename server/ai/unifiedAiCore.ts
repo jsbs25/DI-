@@ -553,6 +553,114 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
 }
 
 /**
+ * Kilo 免密钥免费车道（散文版，2026-12-01 阅读助手修复）：与查词一阶段速查
+ * （dictionaryService.fetchSlimViaKilo）同口径——只调 :free 模型、关推理、
+ * 两模型并行竞速，付费调用恒为 0。失败一律返回 null，绝不把上游错误原文
+ * 带出本函数（身份锁/保密锁：模型名与配置错误不许露给用户）。
+ */
+async function fetchProseViaKilo(
+  systemInstruction: string | undefined,
+  prompt: string,
+  maxTokens: number,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const models = ['nvidia/nemotron-3.5-super-vl:free', 'baidu/ernie-5.5-flash-preview:free'];
+  const lane = async (model: string): Promise<string | null> => {
+    try {
+      const res = await fetch('https://api.kilo.ai/api/gateway/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+        body: JSON.stringify({
+          model,
+          max_tokens: maxTokens,
+          temperature: 0.3,
+          reasoning: { effort: 'none' },
+          include_reasoning: false,
+          messages: [
+            ...(systemInstruction ? [{ role: 'system', content: systemInstruction }] : []),
+            { role: 'user', content: prompt },
+          ],
+        }),
+      });
+      if (!res.ok) return null;
+      const json: any = await res.json().catch(() => null);
+      const text = String(json?.choices?.[0]?.message?.content || '').trim();
+      return text || null;
+    } catch {
+      return null;
+    }
+  };
+  const lanes = models.map((m) => lane(m));
+  return Promise.race([
+    lanes[0].then((r) => r ?? lanes[1]),
+    lanes[1].then((r) => r ?? lanes[0]),
+  ]);
+}
+
+/**
+ * 书库阅读 AI 双车道竞速（2026-12-01 阅读助手修复，与查词 #337 定版同链路）：
+ * Gemini 车道（runUnifiedAiTurn）∥ Kilo 免费车道，先拿到非空正文者赢。
+ * 此前阅读助手走 oneAiRouter→aiGateway(DeepSeek) 旧链：路由无可用节点时
+ * 落到未配密钥的 DeepSeek 网关，并把「DeepSeek 尚未配置服务端密钥」原文
+ * 显示给用户。本函数不再依赖 DeepSeek/Ollama 路径；带图（OCR）轮次只走
+ * Gemini 车道。失败时 errorMessage 恒为 ONE AI 口径友好提示。
+ */
+export async function runLibraryAiRace(req: UnifiedAiRequest): Promise<UnifiedAiResponse> {
+  const hasVisualInput = Boolean(
+    req.imageBase64 || (Array.isArray(req.attachments) && req.attachments.length > 0)
+  );
+  if (hasVisualInput) {
+    return runUnifiedAiTurn(req);
+  }
+  const controller = new AbortController();
+  const onParentAbort = () => controller.abort();
+  if (req.signal) {
+    if (req.signal.aborted) controller.abort();
+    else req.signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const geminiLane = runUnifiedAiTurn({ ...req, signal: controller.signal })
+    .then((r) => (r.success && r.content.trim() ? r : null))
+    .catch(() => null);
+  const kiloLane = fetchProseViaKilo(
+    req.systemInstruction,
+    req.prompt,
+    req.maxTokens ?? 2048,
+    controller.signal,
+  )
+    .then((text) =>
+      text
+        ? ({
+            success: true,
+            content: text,
+            tokens: Math.max(1, Math.ceil(text.length / 2.8)),
+            modelLabel: 'ONE AI',
+          } as UnifiedAiResponse)
+        : null,
+    )
+    .catch(() => null);
+  try {
+    const winner = await Promise.race([
+      geminiLane.then((r) => r ?? kiloLane),
+      kiloLane.then((r) => r ?? geminiLane),
+    ]);
+    if (winner && winner.content.trim()) {
+      return winner;
+    }
+    return {
+      success: false,
+      content: '',
+      tokens: 0,
+      modelLabel: 'ONE AI',
+      errorMessage: 'ONE AI 阅读助手暂时不可用，请稍后再试。',
+    };
+  } finally {
+    controller.abort();
+    if (req.signal) req.signal.removeEventListener('abort', onParentAbort);
+  }
+}
+
+/**
  * Extracts a JSON object from an LLM response (handling markdown fences or surrounding text).
  */
 export function extractJsonObjectFromText<T = Record<string, any>>(raw: string): T | null {

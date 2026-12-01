@@ -7,7 +7,7 @@ import type { Book, User } from '../src/types/index.ts';
 import { oneAiRouter } from './oneAi/router.ts';
 import { aiGateway } from './aiGateway.ts';
 import { getGeminiClient } from './geminiClient.ts';
-import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
+import { runLibraryAiRace, runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 import { lookupAuthoritativeDictionary } from './dictionaryService.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
 import { checkUserQuota } from './oneAi/quotaAndSecurity.ts';
@@ -1529,7 +1529,9 @@ async function runFastLibraryAiText(
   };
   resRef?.once('close', onClose);
   try {
-    const res = await runUnifiedAiTurn({
+    // 双车道（2026-12-01 阅读助手修复）：文字轮次走 Gemini ∥ Kilo 竞速，
+    // 与查词 #337 定版同链路；带图 OCR 轮次 runLibraryAiRace 内部只走 Gemini。
+    const res = await runLibraryAiRace({
       prompt,
       systemInstruction,
       imageBase64,
@@ -2963,7 +2965,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: err?.message || 'AI 本页讲解暂时不可用，请稍后重试。',
+        error: 'AI 本页讲解暂时不可用，请稍后重试。',
       });
     }
   });
@@ -3114,7 +3116,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: err?.message || 'AI 查词暂时不可用，请稍后重试。',
+        error: 'AI 查词暂时不可用，请稍后重试。',
       });
     }
   });
@@ -3322,9 +3324,10 @@ export function registerNoorIslamicLibraryRoutes(
             sendEvent({ done: true, text: clean });
             return;
           }
-          lastErrorMessage = result.errorMessage || 'OCR 识别暂时不可用。';
+          // 身份锁/保密锁：OCR 失败只回 ONE AI 口径提示，原始错误不露给用户
+          lastErrorMessage = 'OCR 识别暂时不可用。';
         } catch (err: any) {
-          lastErrorMessage = err?.message || 'OCR 识别暂时不可用。';
+          lastErrorMessage = 'OCR 识别暂时不可用。';
           if (controller.signal.aborted) break;
         }
       }
@@ -3398,7 +3401,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: err?.message || '书页精确翻译暂时不可用，请稍后重试。',
+        error: '书页精确翻译暂时不可用，请稍后重试。',
       });
     }
   });
@@ -3462,7 +3465,7 @@ export function registerNoorIslamicLibraryRoutes(
         targetLang: result.targetLang,
       });
     } catch (err: any) {
-      return res.status(503).json({ success: false, error: err?.message || '段落精确翻译暂时不可用。' });
+      return res.status(503).json({ success: false, error: '段落精确翻译暂时不可用。' });
     }
   });
 
@@ -3671,7 +3674,7 @@ export function registerNoorIslamicLibraryRoutes(
       const explanation = cleanAiReadingProse(rawExplanation);
       return res.json({ success: true, explanation, answer: explanation });
     } catch (err: any) {
-      return res.status(503).json({ success: false, error: err?.message || 'AI 精讲暂时不可用。' });
+      return res.status(503).json({ success: false, error: 'AI 精讲暂时不可用。' });
     }
   });
 
@@ -3759,7 +3762,7 @@ export function registerNoorIslamicLibraryRoutes(
         citedSections: pickedExcerpts.map((p) => p.label),
       });
     } catch (err: any) {
-      return res.status(503).json({ success: false, error: err?.message || 'AI 阅读问答暂时不可用。' });
+      return res.status(503).json({ success: false, error: 'AI 阅读问答暂时不可用。' });
     }
   });
 
@@ -3804,7 +3807,7 @@ export function registerNoorIslamicLibraryRoutes(
       const summary = cleanAiReadingProse(rawSummary);
       return res.json({ success: true, summary, scope });
     } catch (err: any) {
-      return res.status(503).json({ success: false, error: err?.message || 'AI 总结暂时不可用。' });
+      return res.status(503).json({ success: false, error: 'AI 总结暂时不可用。' });
     }
   });
 
@@ -4154,7 +4157,7 @@ export function registerNoorIslamicLibraryRoutes(
       }
     } catch (err: any) {
       if (!controller.signal.aborted) {
-        sendEvent('error', { error: err?.message || 'AI 阅读流式响应中断，请稍后重试。' });
+        sendEvent('error', { error: 'AI 阅读流式响应中断，请稍后重试。' });
       }
     } finally {
       res.off('close', onClose);
@@ -4340,7 +4343,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: err?.message || '今日阅读总结生成失败，请稍后重试。',
+        error: '今日阅读总结生成失败，请稍后重试。',
       });
     }
   });
@@ -4373,7 +4376,7 @@ export function registerNoorIslamicLibraryRoutes(
       const answer = await runFastLibraryAiText(req, systemInstruction, prompt, 650, undefined, 'fast', 'library-fast');
       return res.json({ success: true, answer, model: 'ONE AI' });
     } catch (err: any) {
-      return res.status(503).json({ success: false, error: err?.message || 'AI 搜索解析暂时不可用。' });
+      return res.status(503).json({ success: false, error: 'AI 搜索解析暂时不可用。' });
     }
   });
 }
