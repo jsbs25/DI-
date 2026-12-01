@@ -21,10 +21,14 @@ import {
   saveReaderPreferences,
   resolveFontCss,
   resolveReaderPalette,
+  READER_BG_PRESETS,
   READER_FONT_FAMILIES,
+  type ReaderBgPresetId,
   type ReaderFontFamilyId,
   type ReaderPreferences,
+  type ReaderWidthMode,
 } from '../../../utils/readerPreferences.ts';
+import { PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
 
 /**
  * FoliateReader（2026-12-01 接入 foliate-js，MIT 开源，源码 vendoring 于
@@ -133,6 +137,29 @@ function buildReaderCss(prefs: ReaderPreferences, rtlBook: boolean): string {
 
 const CFI_STORAGE_PREFIX = 'one_foliate_cfi_';
 
+/**
+ * 整页版式（2026-12-01 统一阅读器定版）：文字铺满整页，不挤中间一条。
+ * foliate paginator 默认 max-inline-size 720px 会在宽屏把文字收成窄栏，
+ * 这里按读者版心偏好放宽：窄 640 / 标准 1100 / 全宽 2400（≈不设上限）；
+ * margin 20px、gap 4% 让正文贴近页边；横屏双页展开（max-column-count 2，
+ * 竖屏 paginator 自行收为 1）。animated 开启 paginator 自带平滑翻页，
+ * 外层再叠 PaperFlip 纸张翻页动效。
+ */
+function applyLayoutAttrs(view: any, prefs: ReaderPreferences) {
+  try {
+    const r = view?.renderer;
+    if (!r?.setAttribute) return;
+    const maxInline =
+      prefs.widthMode === 'narrow' ? '640px' : prefs.widthMode === 'wide' ? '2400px' : '1100px';
+    r.setAttribute('animated', '');
+    r.setAttribute('margin', '20px');
+    r.setAttribute('gap', '4%');
+    r.setAttribute('max-inline-size', maxInline);
+    r.setAttribute('max-block-size', '2400px');
+    r.setAttribute('max-column-count', '2');
+  } catch {}
+}
+
 export const FoliateReader: React.FC<FoliateReaderProps> = ({
   book,
   epubUrl,
@@ -161,6 +188,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const [prefs, setPrefs] = useState<ReaderPreferences>(prefsRef.current);
   const [tappedWord, setTappedWord] = useState<{ word: string; contextSentence: string } | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
+  const [progressPct, setProgressPct] = useState(0);
+  const { flip, trigger: triggerFlip, done: flipDone } = usePaperFlip();
   const [aiPayload, setAiPayload] = useState<{
     text: string;
     contextPassage?: string;
@@ -240,6 +269,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           }
           if (pct !== lastPctRef.current) {
             lastPctRef.current = pct;
+            setProgressPct(pct);
             onCfiChange?.(cfi, pct);
           }
         });
@@ -275,6 +305,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         try {
           view.renderer?.setAttribute?.('flow', flow);
         } catch {}
+        applyLayoutAttrs(view, prefsRef.current);
         applyStyles();
 
         const savedCfi =
@@ -321,27 +352,45 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   }, [flow]);
 
   useEffect(() => {
+    applyLayoutAttrs(viewRef.current, prefs);
+  }, [prefs.widthMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 真纸翻页：先起纸（PaperFlip 覆盖层），稍后让 foliate 在纸下完成平滑翻页
+  const turnWithFlip = useCallback(
+    (dir: 'next' | 'prev') => {
+      const el = mountRef.current;
+      const spread = !!el && el.clientWidth > el.clientHeight && flow === 'paginated';
+      triggerFlip({
+        dir,
+        rtl,
+        spread,
+        paper: palette.paper,
+        paperBack: palette.surface,
+        snapshot: null,
+      });
+      window.setTimeout(() => {
+        if (dir === 'next') void viewRef.current?.next?.();
+        else void viewRef.current?.prev?.();
+      }, 110);
+    },
+    [flow, palette.paper, palette.surface, rtl, triggerFlip],
+  );
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'ArrowLeft') {
-        if (rtl) void viewRef.current?.next?.();
-        else void viewRef.current?.prev?.();
+        turnWithFlip(rtl ? 'next' : 'prev');
       } else if (e.key === 'ArrowRight') {
-        if (rtl) void viewRef.current?.prev?.();
-        else void viewRef.current?.next?.();
+        turnWithFlip(rtl ? 'prev' : 'next');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rtl]);
+  }, [rtl, turnWithFlip]);
 
-  const prevPage = () => {
-    if (rtl) void viewRef.current?.next?.();
-    else void viewRef.current?.prev?.();
-  };
-  const nextPage = () => {
-    if (rtl) void viewRef.current?.prev?.();
-    else void viewRef.current?.next?.();
-  };
+  // 底栏左右按钮按视觉方向：RTL 书里左侧是「下一页」
+  const prevPage = () => turnWithFlip(rtl ? 'next' : 'prev');
+  const nextPage = () => turnWithFlip(rtl ? 'prev' : 'next');
 
   const persistNote = useCallback(
     async (p: { selectedText: string; note: string; aiExplanation: string }) => {
@@ -447,6 +496,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
         <div className="relative flex-1 min-w-0">
           <div ref={mountRef} className="w-full h-full" />
+          {flip && <PaperFlipOverlay flip={flip} onDone={flipDone} />}
           {loading && (
             <div className="absolute inset-0 flex items-center justify-center">
               <Loader2 className="w-6 h-6 animate-spin opacity-60" />
@@ -515,6 +565,53 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                 </div>
               </div>
 
+              <div className="flex items-center justify-between py-2">
+                <span className="text-[13px]">底色</span>
+                <div className="flex gap-1.5">
+                  {(Object.keys(READER_BG_PRESETS) as Array<Exclude<ReaderBgPresetId, 'custom' | 'night'>>).map((id) => {
+                    const p = READER_BG_PRESETS[id];
+                    const active = prefs.bgPreset === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        title={p.label}
+                        onClick={() => updatePrefs({ bgPreset: id })}
+                        className="w-7 h-7 rounded-full border"
+                        style={{
+                          backgroundColor: p.paper,
+                          borderColor: active ? '#B8381F' : palette.border,
+                          boxShadow: active ? '0 0 0 1.5px #B8381F' : undefined,
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between py-2">
+                <span className="text-[13px]">版心</span>
+                <div className="flex rounded-full border overflow-hidden" style={{ borderColor: palette.border }}>
+                  {(
+                    [
+                      { id: 'narrow', label: '窄' },
+                      { id: 'standard', label: '标准' },
+                      { id: 'wide', label: '全宽' },
+                    ] as Array<{ id: ReaderWidthMode; label: string }>
+                  ).map((o) => (
+                    <button
+                      key={o.id}
+                      type="button"
+                      onClick={() => updatePrefs({ widthMode: o.id })}
+                      className="px-3 py-1 text-[12px]"
+                      style={prefs.widthMode === o.id ? { backgroundColor: '#B8381F', color: '#fff' } : undefined}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {fontGroups.map((group) => (
                 <div key={group.key} className="py-1.5">
                   <div className="text-[11.5px] opacity-60 mb-1">{group.label}</div>
@@ -552,7 +649,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         <button type="button" onClick={prevPage} className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5">
           <ChevronLeft className="w-4 h-4" />
         </button>
-        <span className="text-[12px] opacity-60">EPUB · Foliate</span>
+        <span className="text-[12px] opacity-60 tabular-nums">{progressPct}%</span>
         <button type="button" onClick={nextPage} className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5">
           <ChevronRight className="w-4 h-4" />
         </button>
