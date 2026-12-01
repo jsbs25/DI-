@@ -1608,9 +1608,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 textShadow: isRomanticWelcome ? '0 0 24px rgba(255,150,180,0.55)' : '0 0 24px rgba(240,205,140,0.5)',
               }}
             >
-              {edition
-                ? L(`正在进入${edition.name}的庭院…`, `Entering ${edition.nameEn}'s garden…`)
-                : L('正在进入庭院…', 'Entering the garden…')}
+              {L('正在进入庭院…', 'Entering the garden…')}
             </div>
           </div>
         );
@@ -1743,7 +1741,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </h2>
               <p className="text-xs text-pink-100/75">
                 {activeEdition
-                  ? L(`${activeEdition.name}已经在花园里等你，请验证口令进入`, `${activeEdition.nameEn} is waiting in the garden`)
+                  ? L('ONE AI 已经在花园里等你，请验证口令进入', 'ONE AI is waiting in the garden')
                   : L('正在开启夫妻专属私密入口…', 'Opening private couple entrance…')}
               </p>
             </div>
@@ -1786,7 +1784,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   : L('夫妻专属回家入口 · NO. 00001', 'Husband Sanctuary · NO. 00001')}
               </div>
               <div className={`truncate text-[11px] ${isLight ? 'text-pink-700/75' : 'text-pink-200/70'}`}>
-                {L('永久有效 · 00001 晓晓 ❤ 00002 成成', 'Permanent · 00001 Xiaoxiao ❤ 00002 Chengcheng')}
+                {L('永久有效 · 00001 ❤ 00002', 'Permanent · 00001 ❤ 00002')}
               </div>
             </div>
           </div>

@@ -251,10 +251,10 @@ export function createParadiseArchitecture(
   const isPink = Boolean(options?.pinkTheme);
   // 002 专属模块名：建筑门牌/指路牌只改她看到的文字，建筑颜色不变
   const wifeNames = Boolean(options?.wifeNames);
-  const nameLibrary = wifeNames ? '晓晓的书库' : '书库';
-  const nameLanguage = wifeNames ? '晓晓的语言中心' : '语言中心';
-  const nameComm = wifeNames ? '晓晓的电话厅' : '通讯中心';
-  const nameCommShort = wifeNames ? '晓晓的电话厅' : '通讯';
+  const nameLibrary = '书库';
+  const nameLanguage = '语言中心';
+  const nameComm = '通讯中心';
+  const nameCommShort = '通讯';
   const group = new THREE.Group();
   const wettableMaterials: THREE.MeshStandardMaterial[] = [];
   const geometries: THREE.BufferGeometry[] = [];
@@ -1020,7 +1020,7 @@ export function createParadiseArchitecture(
     const armDefs: Array<{ label: string; y: number; targetX: number; targetZ: number }> = [
       { label: nameComm, y: 2.02, targetX: -10.5, targetZ: 5.5 },
       { label: nameLanguage, y: 1.7, targetX: 10.5, targetZ: 5.5 },
-      { label: wifeNames ? '晓晓的书库' : '图书馆', y: 1.38, targetX: -13.5, targetZ: 13.0 },
+      { label: '图书馆', y: 1.38, targetX: -13.5, targetZ: 13.0 },
     ];
 
     for (const arm of armDefs) {

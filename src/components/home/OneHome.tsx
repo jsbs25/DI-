@@ -106,7 +106,6 @@ export const OneHome: React.FC<Props> = ({
     currentUser?.memberNumber,
     Boolean(currentUser?.isBoss),
   );
-  const companionName = isZh ? companionEdition.name : companionEdition.nameEn;
   const [homeChatText, setHomeChatText] = useState('');
   const homeChatOpenedRef = React.useRef(false);
   const openAiChat = (text: string, withVoice = false) => {
@@ -187,28 +186,28 @@ export const OneHome: React.FC<Props> = ({
     {
       id: 'library',
       icon: BookOpen,
-      title: pinkTheme ? '小小的书库' : isZh ? '书库' : lang === 'ar' ? 'المكتبة' : 'Our Library',
+      title: isZh ? '书库' : lang === 'ar' ? 'المكتبة' : 'Our Library',
       sub: isZh ? '阅读 · 知识' : lang === 'ar' ? 'القراءة والمعرفة' : 'Read · Knowledge',
       action: () => onSelectTab('library'),
     },
     {
       id: 'language',
       icon: GraduationCap,
-      title: pinkTheme ? '小小的语言中心' : isZh ? '语言中心' : lang === 'ar' ? 'اللغات' : 'Language',
+      title: isZh ? '语言中心' : lang === 'ar' ? 'اللغات' : 'Language',
       sub: isZh ? '课程 · 陪练 · 考试' : lang === 'ar' ? 'دروس وتدريب وامتحان' : 'Learn · Practice · Exam',
       action: () => onSelectTab('arabic-learning'),
     },
     {
       id: 'music',
       icon: Music,
-      title: pinkTheme ? '小小的音乐馆' : isZh ? '音乐馆' : lang === 'ar' ? 'الموسيقى' : 'Music',
+      title: isZh ? '音乐馆' : lang === 'ar' ? 'الموسيقى' : 'Music',
       sub: isZh ? '聆听 · 歌单' : lang === 'ar' ? 'استمع واستمتع' : 'Listen · Playlists',
       action: () => onSelectTab('venus'),
     },
     {
       id: 'garden',
       icon: MessageCircle,
-      title: pinkTheme ? '小小的电话厅' : isZh ? '通讯中心' : lang === 'ar' ? 'التواصل' : 'Garden',
+      title: isZh ? '通讯中心' : lang === 'ar' ? 'التواصل' : 'Garden',
       sub: badgeCount > 0 ? (isZh ? `${badgeCount} 条未读` : `${badgeCount} unread`) : isZh ? '消息 · 通话' : 'Messages · Calls',
       action: () => onSelectTab('chat'),
     },
@@ -322,7 +321,7 @@ export const OneHome: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => openAiChat('', true)}
-              aria-label={isZh ? `和${companionName}说话` : `Talk to ${companionName}`}
+              aria-label={isZh ? '和 ONE AI 说话' : 'Talk to ONE AI'}
               className="i2-pressable shrink-0 cursor-pointer rounded-full"
             >
               <CompanionAvatar edition={companionEdition} size={88} phase="idle" livePortrait />

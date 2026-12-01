@@ -216,14 +216,14 @@ export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
       blushColor: 'rgba(244, 114, 132, 0.34)',
     },
     cheerPhrasesZh: [
-      '学累了吧？伸个懒腰，晓晓陪着你呢！',
+      '学累了吧？伸个懒腰，我陪着你呢！',
       '哇，你认真思考的样子太棒了，继续加油呀！',
       '喝口水休息一下眼睛，我就在这里听你说。',
       '刚才那一段说得真好，给你点个大大的赞！',
       '别皱眉啦，笑一个嘛，我最喜欢看你开心。',
     ],
     cheerPhrasesEn: [
-      'Tired? Stretch a little, Xiaoxiao is right here with you!',
+      'Tired? Stretch a little, I am right here with you!',
       'You look amazing when you focus. Keep going!',
       'Take a sip of water and rest your eyes. I am listening.',
       'That part was awesome! Big thumbs up for you!',
@@ -273,13 +273,13 @@ export const FIXED_GIRL_COMPANIONS: CompanionEdition[] = [
       blushColor: 'rgba(246, 120, 138, 0.34)',
     },
     cheerPhrasesZh: [
-      '随时叫我，念念一直戴着耳机等你说话呢！',
+      '随时叫我，我一直戴着耳机等你说话呢！',
       '今天的灵感真不错，我们一起把它做出来吧！',
       '累了就歇一分钟，喝杯热咖啡再继续哦。',
       '刚才那个想法超级亮眼，继续说给我听！',
     ],
     cheerPhrasesEn: [
-      'Call me anytime, Niannian is wearing headphones ready to listen!',
+      'Call me anytime, I am wearing headphones ready to listen!',
       'Great momentum today—let us build it together!',
       'Take a quick coffee break whenever you need one.',
       'That idea was brilliant, tell me more!',
@@ -331,13 +331,13 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
       blushColor: 'rgba(242, 118, 120, 0.30)',
     },
     cheerPhrasesZh: [
-      '嘿，忙累了没？随时开口，成成帮你一起搞定！',
+      '嘿，忙累了没？随时开口，我帮你一起搞定！',
       '这效率可以啊，继续保持这股冲劲！',
       '喝口咖啡歇会儿，有啥要查的我马上帮你办。',
       '冲冲冲！学完这一段我们放松听首歌。',
     ],
     cheerPhrasesEn: [
-      'Hey, need a hand? Just speak up and Chengcheng is on it!',
+      'Hey, need a hand? Just speak up and I am on it!',
       'Awesome pace today—keep that momentum rolling!',
       'Grab a sip of coffee; tell me anything you need looked up.',
       'Let us finish this part and chill with some music!',
@@ -386,12 +386,12 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
       blushColor: 'rgba(242, 118, 120, 0.30)',
     },
     cheerPhrasesZh: [
-      '阿泽在线，有什么难题直接说，我们一起拆解。',
+      '我在线，有什么难题直接说，我们一起拆解。',
       '节奏很稳，一步一步来就能越做越好。',
       '需要查资料或者整理思路，随时喊我一声。',
     ],
     cheerPhrasesEn: [
-      'Aze is here—throw any tricky problem my way.',
+      'I am here—throw any tricky problem my way.',
       'Steady pace wins. One step at a time.',
       'Need research or brainstorming? Just say the word.',
     ],
@@ -439,12 +439,12 @@ export const FIXED_BOY_COMPANIONS: CompanionEdition[] = [
       blushColor: 'rgba(242, 118, 120, 0.28)',
     },
     cheerPhrasesZh: [
-      '辰辰随时准备就绪，读书学语言我都陪着你！',
+      '我随时准备就绪，读书学语言我都陪着你！',
       '刚才那个细节抓得太准了，继续保持！',
       '戴上耳机专注一会儿，效率翻倍。',
     ],
     cheerPhrasesEn: [
-      'Chenchen is ready—let us read, learn, and explore together!',
+      'I am ready—let us read, learn, and explore together!',
       'Sharp catch on that detail—keep it up!',
       'Headphones on, calm focus, double the progress.',
     ],

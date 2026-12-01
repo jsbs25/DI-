@@ -90,7 +90,7 @@ export function isPermanentKeyRecord(key: any): boolean {
 const DEFAULT_FIXED1_WELCOME = [
   '欢迎回家 · 00001 ❤ 00002',
   '不管世界多大，这里永远是只属于我们俩的星海庭院',
-  '晓晓与成成都在花园里等你，一切温柔如初',
+  '花园里一切温柔如初，只等你回家',
   '一生一世，携手同行',
 ];
 

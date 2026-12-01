@@ -292,7 +292,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : lang === 'en'
                         ? SUBPAGE_TITLES[currentTab].en
                         : isWife002
-                          ? ({ library: '晓晓的书库', 'arabic-learning': '晓晓的语言中心', chat: '晓晓的电话厅', venus: '晓晓的音乐馆', video: '晓晓的影视馆' } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
+                          ? ({ library: '图书馆', 'arabic-learning': '语言中心', chat: '通讯中心', venus: '音乐中心', video: '视频中心' } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
                           : SUBPAGE_TITLES[currentTab].zh}
                   </h1>
                 )}
