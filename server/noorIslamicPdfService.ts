@@ -32,6 +32,8 @@ import {
   runPrecisionPageTranslation,
 } from './library/precisionTranslationService.ts';
 import { renderServerPdfPageImage } from './library/serverPdfPageRenderer.ts';
+import { remoteContainerConfig } from './agentWorkspace/remoteContainerRunner.ts';
+import { ocrPageViaTesseract, tesseractGatePasses, tesseractOcrEnabled } from './ai/tesseractOcr.ts';
 
 type DataStore = typeof appStore;
 
@@ -106,6 +108,98 @@ function setOcrDiskCache(fileHash: unknown, pageNumber: unknown, text: string, m
   } catch {
     // Disk cache is an optimization; never fail OCR because of it.
   }
+}
+
+// ---- Tesseract 先行 + 整本预识别（2026-12-01 Boss 拍板「现在就接上」）----
+// 阿语扫描页先走 VPS 原生 Tesseract（零额度、实测 CER 1.6%/2.3s CPU），
+// 置信度闸门达标直接采用并落磁盘缓存；不达标/失败如实回落视觉模型老链。
+// 整本预识别：某本书第一次 Tesseract 识别成功后，后台逐页预识别全书进
+// 磁盘缓存（856 页约半小时单核），之后翻页全命中缓存毫秒出字；
+// 交互式识别进行时预识别自动让路（interactiveOcrInFlight 计数），
+// 低置信页不写缓存、留待用户翻到时走视觉模型。进度写
+// server_data/ocr-cache/<cacheId>/preocr-progress.json。
+let interactiveOcrInFlight = 0;
+const preOcrRunningBooks = new Set<string>();
+const PRE_OCR_MAX_PAGES = 3000;
+
+function writePreOcrProgress(cacheId: string, payload: Record<string, unknown>): void {
+  try {
+    const dir = path.join(OCR_DISK_CACHE_DIR, cacheId);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'preocr-progress.json'),
+      JSON.stringify({ ...payload, updatedAt: new Date().toISOString() }),
+      'utf-8'
+    );
+  } catch {
+    // Progress file is best-effort only.
+  }
+}
+
+function schedulePreOcrBook(cacheId: string, localPath: string): void {
+  if (!cacheId || !localPath || preOcrRunningBooks.has(cacheId)) return;
+  if (!tesseractOcrEnabled()) return;
+  try {
+    const prev = JSON.parse(
+      fs.readFileSync(path.join(OCR_DISK_CACHE_DIR, cacheId, 'preocr-progress.json'), 'utf-8')
+    );
+    if (prev?.finished) return; // 已预识别完整本，不重复走
+  } catch {
+    // No progress file yet — proceed.
+  }
+  preOcrRunningBooks.add(cacheId);
+  void (async () => {
+    let done = 0;
+    let skipped = 0;
+    let failed = 0;
+    let nullStreak = 0;
+    let failStreak = 0;
+    try {
+      for (let page = 1; page <= PRE_OCR_MAX_PAGES; page += 1) {
+        if (getOcrDiskCache(cacheId, page)) {
+          skipped += 1;
+          nullStreak = 0;
+          continue;
+        }
+        while (interactiveOcrInFlight > 0) {
+          await new Promise((r) => setTimeout(r, 500));
+        }
+        const rendered = await renderServerPdfPageImage(localPath, page, { maxEdge: 1100 });
+        if (!rendered?.dataUrl) {
+          nullStreak += 1;
+          if (nullStreak >= 2) break; // 连续两页渲染不出 = 到书尾
+          continue;
+        }
+        nullStreak = 0;
+        const cfg = remoteContainerConfig();
+        const r = cfg.configured
+          ? await ocrPageViaTesseract({
+              imageBase64: rendered.dataUrl,
+              lang: 'ara',
+              vpsAgentUrl: cfg.url,
+              secret: cfg.secret,
+              timeoutMs: 20_000,
+            })
+          : null;
+        if (r && tesseractGatePasses(r)) {
+          setOcrDiskCache(cacheId, page, r.text.trim(), 'tesseract-ara');
+          done += 1;
+          failStreak = 0;
+        } else {
+          failed += 1;
+          failStreak += 1;
+          if (failStreak >= 8) break; // 服务持续不可用就停，不空转
+        }
+        writePreOcrProgress(cacheId, { done, skipped, failed, lastPage: page, finished: false });
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      writePreOcrProgress(cacheId, { done, skipped, failed, finished: true });
+    } catch {
+      writePreOcrProgress(cacheId, { done, skipped, failed, finished: true, error: true });
+    } finally {
+      preOcrRunningBooks.delete(cacheId);
+    }
+  })();
 }
 
 export interface SavedReadingSessionSummary {
@@ -1544,7 +1638,7 @@ async function runFastLibraryAiText(
     if (res.success && res.content.trim()) {
       return res.content.trim();
     }
-    throw new Error(res.errorMessage || 'ONE AI 这会儿有点忙，你再点一次试试。');
+    throw new Error(res.errorMessage || 'ONE AI 阅读引擎暂忙，请稍后重试。');
   } finally {
     resRef?.off('close', onClose);
   }
@@ -1576,7 +1670,7 @@ export function registerNoorIslamicLibraryRoutes(
     if (!user) return null;
     const quota = checkUserQuota(user, req.ip || 'unknown');
     if (!quota.allowed) {
-      res.status(429).json({ success: false, error: quota.reason || '今天的免费次数用完了，明天会自动恢复。' });
+      res.status(429).json({ success: false, error: quota.reason || '今日 AI 额度已达上限。' });
       return null;
     }
     return user;
@@ -2965,7 +3059,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: 'AI 本页讲解这会儿没出来，你再点一次试试。',
+        error: 'AI 本页讲解暂时不可用，请稍后重试。',
       });
     }
   });
@@ -3116,7 +3210,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: 'AI 查词这会儿没出来，你再点一次试试。',
+        error: 'AI 查词暂时不可用，请稍后重试。',
       });
     }
   });
@@ -3150,6 +3244,46 @@ export function registerNoorIslamicLibraryRoutes(
     );
   };
 
+  // Tesseract 先行（2026-12-01 Boss 拍板）：阿语页先走 VPS 原生 Tesseract
+  // （零额度、实测 CER 1.6%），置信度闸门达标才采用并落磁盘缓存；
+  // 不达标/失败/未配置一律返回 null，由调用方回落视觉模型老链，绝不假成功。
+  // 识别成功后顺带排整本预识别（有本地 PDF 时）。
+  const tryTesseractOcrPage = async (args: {
+    language: unknown;
+    resolvedImage: string;
+    fileHash: unknown;
+    bookId: unknown;
+    pageNumber: unknown;
+    pdfUrl: unknown;
+  }): Promise<string | null> => {
+    const lang = String(args.language || '').toLowerCase();
+    if (!lang.startsWith('ar')) return null;
+    if (!tesseractOcrEnabled()) return null;
+    const cfg = remoteContainerConfig();
+    if (!cfg.configured) return null;
+    interactiveOcrInFlight += 1;
+    try {
+      const r = await ocrPageViaTesseract({
+        imageBase64: args.resolvedImage,
+        lang: 'ara',
+        vpsAgentUrl: cfg.url,
+        secret: cfg.secret,
+      });
+      if (!tesseractGatePasses(r)) return null;
+      const clean = String(r?.text || '').trim();
+      if (!clean || isBogusOcrText(clean)) return null;
+      setOcrDiskCache(args.fileHash || args.bookId, args.pageNumber, clean, 'tesseract-ara');
+      const localPath = resolveLocalPdfPath(args.pdfUrl, args.bookId || args.fileHash);
+      const cacheId = sanitizeCacheSegment(args.fileHash || args.bookId);
+      if (localPath && cacheId) schedulePreOcrBook(cacheId, localPath);
+      return clean;
+    } catch {
+      return null;
+    } finally {
+      interactiveOcrInFlight -= 1;
+    }
+  };
+
   app.post('/api/library/ai/ocr-page', async (req: Request, res: Response) => {
     // 耗 AI 接口：登录 + 日额度（2026-11-30 安全补全，此前只有登录门）。
     if (!requireLibraryAiUser(req, res)) return;
@@ -3181,6 +3315,13 @@ export function registerNoorIslamicLibraryRoutes(
     const cachedText = getOcrCache(cacheKey);
     if (cachedText) {
       return res.json({ success: true, text: cachedText, cached: true });
+    }
+
+    // Tesseract 先行：达标直接返回，不达标回落下方视觉模型链。
+    const tessText = await tryTesseractOcrPage({ language, resolvedImage, fileHash, bookId, pageNumber, pdfUrl });
+    if (tessText) {
+      setOcrCache(cacheKey, tessText);
+      return res.json({ success: true, text: tessText });
     }
 
     const prompt = `${String(bookTitle || 'Book').slice(0, 60)} P.${Number(pageNumber) || 1} (${String(language || 'auto')})`;
@@ -3275,6 +3416,15 @@ export function registerNoorIslamicLibraryRoutes(
     const cachedText = getOcrCache(cacheKey);
     if (cachedText) {
       sendEvent({ done: true, cached: true, text: cachedText });
+      res.end();
+      return;
+    }
+
+    // Tesseract 先行：达标直接回整页文本，不达标回落下方视觉模型流式链。
+    const tessText = await tryTesseractOcrPage({ language, resolvedImage, fileHash, bookId, pageNumber, pdfUrl });
+    if (tessText) {
+      setOcrCache(cacheKey, tessText);
+      sendEvent({ done: true, text: tessText });
       res.end();
       return;
     }
@@ -3401,7 +3551,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: '书页翻译这会儿没出来，你再点一次试试。',
+        error: '书页精确翻译暂时不可用，请稍后重试。',
       });
     }
   });
@@ -4092,7 +4242,7 @@ export function registerNoorIslamicLibraryRoutes(
       });
 
       if (!result.success || !result.content.trim()) {
-        sendEvent('error', { error: result.errorMessage || 'ONE AI 这会儿有点忙，你再点一次试试。' });
+        sendEvent('error', { error: result.errorMessage || 'ONE AI 阅读引擎暂忙，请稍后重试。' });
       } else {
         const cleaned = cleanAiReadingProse(result.content);
         let recommendedBooks: Array<{
@@ -4157,7 +4307,7 @@ export function registerNoorIslamicLibraryRoutes(
       }
     } catch (err: any) {
       if (!controller.signal.aborted) {
-        sendEvent('error', { error: '阅读回答这会儿中断了，你再点一次试试。' });
+        sendEvent('error', { error: 'AI 阅读流式响应中断，请稍后重试。' });
       }
     } finally {
       res.off('close', onClose);
@@ -4343,7 +4493,7 @@ export function registerNoorIslamicLibraryRoutes(
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: '今日阅读总结这会儿没生成出来，你再点一次试试。',
+        error: '今日阅读总结生成失败，请稍后重试。',
       });
     }
   });
