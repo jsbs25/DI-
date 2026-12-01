@@ -12,6 +12,7 @@ import {
 import type { Book } from '../../../types/index.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
+import { cleanAiText } from '../../../utils/cleanAiText.ts';
 import type { LibraryLocale } from './libraryTypes.ts';
 import { buildLanguageCenterVocabPayload } from './AiReadingAssistant.tsx';
 
@@ -93,21 +94,30 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
     (async () => {
       try {
         // 1. Primary: Instant Authoritative Dictionary + Contextual Meaning endpoint
+        // 9s 硬超时（2026-12-01 全站审查）：服务端竞速预算 2.8s，超时说明链路异常，
+        // 不再让骨架屏无限转，转入兜底/报错。
         const fetchLookup = async (): Promise<WordLookupEntry | null> => {
-          const res = await fetch('/api/library/ai/lookup-word', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({
-              word,
-              contextSentence,
-              bookTitle: book.title,
-              lang: locale,
-            }),
-          });
-          const data = await res.json().catch(() => null);
-          if (res.ok && data?.success && data?.entry) return data.entry as WordLookupEntry;
-          return null;
+          const controller = new AbortController();
+          const timer = window.setTimeout(() => controller.abort(), 9000);
+          try {
+            const res = await fetch('/api/library/ai/lookup-word', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              signal: controller.signal,
+              body: JSON.stringify({
+                word,
+                contextSentence,
+                bookTitle: book.title,
+                lang: locale,
+              }),
+            });
+            const data = await res.json().catch(() => null);
+            if (res.ok && data?.success && data?.entry) return data.entry as WordLookupEntry;
+            return null;
+          } finally {
+            window.clearTimeout(timer);
+          }
         };
 
         const firstEntry = await fetchLookup().catch(() => null);
@@ -115,19 +125,28 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
           WORD_LOOKUP_CACHE.set(cacheKey, firstEntry);
           setEntry(firstEntry);
           setLoading(false);
-          // 快速通道先行结果：1.2s 后静默重取一次，拿到中文富集版无感升级
+          // 快速通道先行结果：后台富集需要几秒，退避重取最多 4 次，拿到完整版无感升级
+          // （此前只重取一次，富集慢时用户一直停在半成品条目上）
           if (firstEntry.partial) {
-            setTimeout(() => {
-              if (cancelled) return;
-              void fetchLookup()
-                .then((upgraded) => {
-                  if (!cancelled && upgraded && !upgraded.partial) {
-                    WORD_LOOKUP_CACHE.set(cacheKey, upgraded);
-                    setEntry(upgraded);
-                  }
-                })
-                .catch(() => {});
-            }, 1200);
+            const delays = [1200, 2500, 4000, 6000];
+            const retry = (idx: number) => {
+              if (cancelled || idx >= delays.length) return;
+              setTimeout(() => {
+                if (cancelled) return;
+                void fetchLookup()
+                  .then((upgraded) => {
+                    if (cancelled || !upgraded) return;
+                    if (!upgraded.partial) {
+                      WORD_LOOKUP_CACHE.set(cacheKey, upgraded);
+                      setEntry(upgraded);
+                    } else {
+                      retry(idx + 1);
+                    }
+                  })
+                  .catch(() => retry(idx + 1));
+              }, delays[idx]);
+            };
+            retry(0);
           }
           return;
         }
@@ -325,7 +344,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
       </div>
 
       {/* Body: Translation + Context Meaning + Usage/Example */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 text-[13.5px] leading-relaxed">
+      <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-3 space-y-2.5 text-[13.5px] leading-relaxed">
         {loading ? (
           <div className="py-1 space-y-2.5" aria-label="loading">
             <div className="h-4 w-3/4 rounded bg-current/10 animate-pulse" />
@@ -341,9 +360,11 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
           <p className="text-[12.5px] text-[#A8382B] dark:text-[#E07A6E]">{error}</p>
         ) : entry ? (
           <>
-            <div className={entry.rawFallback ? 'whitespace-pre-wrap leading-[1.72]' : 'font-medium'}>
-              {entry.meaning}
-            </div>
+            {entry.meaning ? (
+              <div className={entry.rawFallback ? 'whitespace-pre-wrap leading-[1.72]' : 'font-medium'}>
+                {cleanAiText(entry.meaning)}
+              </div>
+            ) : null}
 
             {entry.contextMeaning && (
               <div className="rounded-xl px-3 py-2 bg-[#9B5B2E]/[0.08] border-s-2 border-[#9B5B2E] text-[12.5px]">

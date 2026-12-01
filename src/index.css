@@ -804,6 +804,22 @@ html.dark .eo-original-vars {
       font-size: 16px !important;
     }
   }
+  /* 全局减动效守卫（2026-12-01 全站审查，better-accessibility）：
+     系统开启「减弱动态效果」时，CSS 动画/过渡近乎瞬时完成；活体形态等
+     JS 驱动的动效各自有 matchMedia 处理，不受此条影响。 */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+  /* 全局键盘焦点兜底：组件未自带 focus-visible 样式时，键盘导航仍有朱砂焦点环 */
+  :focus-visible {
+    outline: 2px solid var(--i2-seal, #B8381F);
+    outline-offset: 2px;
+  }
   html.native-app, html.native-app body, html.native-app #root {
     min-height: 100%;
     background-color: #05070b;

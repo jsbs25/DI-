@@ -663,7 +663,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
                     type="button"
                     disabled={startingRun || goal.trim().length < 4}
                     onClick={() => void handleStartRun()}
-                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-4 text-xs font-semibold text-slate-950 hover:brightness-110 disabled:opacity-40 cursor-pointer"
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#1E1D1B] px-4 text-xs font-semibold text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715] hover:opacity-90 disabled:opacity-40 cursor-pointer"
                   >
                     {startingRun ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
                     <span>
@@ -1007,7 +1007,7 @@ export const SelfDevStudio: React.FC<SelfDevStudioProps> = ({
                     type="button"
                     disabled={auditing}
                     onClick={() => void handleRunAudit()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-cyan-400 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:brightness-110 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1E1D1B] px-3.5 py-2 text-xs font-semibold text-[#FAF8F4] dark:bg-[#EAE6DF] dark:text-[#181715] hover:opacity-90 cursor-pointer whitespace-nowrap disabled:opacity-50"
                   >
                     {auditing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                     <span>{auditing ? (isZh ? '正在体检…' : 'Auditing…') : (isZh ? '执行全库深度体检' : 'Run Full Self-Audit')}</span>
