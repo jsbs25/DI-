@@ -1216,6 +1216,30 @@ html.dark .eo-original-vars {
     box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
   }
 
+  /* iOS PWA 顶部规格修复（Boss 2026-12-01 下发《iOS PWA Top Safe Area & Status Bar Fix》全文）：
+     主屏幕独立运行时，顶栏从 y=0 起覆盖状态栏/灵动岛所在的安全区，
+     该区域不得使用 backdrop-filter、不得叠半透明蒙层。独立模式下顶栏改为
+     与页面背景同色的实色底（var(--i2-bg) 随浅/深主题翻转）+ 朱砂微洗在上层，
+     朱砂发丝边、高光、阴影保留；消除「水墨虚化层 blur(5px) + 顶栏 backdrop」
+     两层叠加，也消除滚动时 backdrop 重采样闪烁。Safari 普通模式顶栏位于
+     浏览器 chrome 之下，保持 6px 轻玻璃不变；002 粉色分支（:not(.pink-theme)）不碰。 */
+  html.pwa-standalone:not(.pink-theme) .one-topbar {
+    background:
+      linear-gradient(115deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 42%, var(--i2-seal-soft) 135%),
+      linear-gradient(180deg, var(--i2-bg), var(--i2-bg));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  /* 深色下 html.dark .i2-glass 特异性 (0,2,1) 高于 .one-topbar (0,1,0)：
+     此前深色顶栏底色实际走 i2-glass 深色渐变（更透），与顶栏定版不一致。
+     补同特异性规则并靠后写取胜，深色顶栏回到定版底色；独立模式由上一条
+     (0,3,1) 接管，不受影响。 */
+  html.dark .one-topbar {
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 94%, transparent), color-mix(in srgb, var(--i2-bg) 90%, transparent)),
+      linear-gradient(115deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 42%, var(--i2-seal-soft) 135%);
+  }
+
   /* ONE 专属聊天输入框（AI 中心）· 方案 C 银环朱砂点（用户 2026-12-01 选定）：
      整圈银边像 logo 的 O 环，环里是清透玻璃（玻璃不去），左侧一颗朱砂点
      就是环心那颗点；红色只占一颗点，其余全是银和玻璃。外环 1.5px 银渐变，
