@@ -160,6 +160,63 @@ interface FreeDictPayload {
   antonyms: string[];
 }
 
+/**
+ * Wiktionary 快速通道（2026-12-01 查词提速二轮）：非英文词（主用阿语）在 AI
+ * 富集竞速的同时并行查英文维基词典 REST 接口（免费无密钥，实测约 0.6s）。
+ * 常见词命中时先给「词性 + 英文基础义」，词卡 1 秒级就有可用内容；
+ * 中文详解仍由 AI 后台补齐。生僻/古典词多为 404 快速落空，不拖慢主链路。
+ */
+async function fetchWiktionaryBasic(
+  word: string,
+  lang: 'ar' | 'zh' | 'other',
+): Promise<DictionarySense[] | null> {
+  if (lang === 'zh') return null; // zh.wiktionary REST 实测 501，不用
+  try {
+    const res = await fetch(
+      `https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(word)}`,
+      {
+        signal: AbortSignal.timeout(1200),
+        headers: { 'User-Agent': 'ONE-Dictionary/1.0 (www.xn--dqry4os3s3gb.com)' },
+      },
+    );
+    if (!res.ok) return null;
+    const json: any = await res.json().catch(() => null);
+    // 实测结构：标准阿拉伯语在 `ar` 键，方言在 `other`（含 Algerian Arabic 等）
+    const groups: any[] = [
+      ...(lang === 'ar' && Array.isArray(json?.ar) ? json.ar : []),
+      ...(Array.isArray(json?.other) ? json.other : []),
+    ];
+    const senses: DictionarySense[] = [];
+    for (const g of groups) {
+      const langName = String(g?.language || '');
+      // 阿语词只收阿拉伯语系条目，避免同形异语（如波斯语/乌尔都语）误义
+      if (lang === 'ar' && !/arabic/i.test(langName)) continue;
+      const pos = String(g?.partOfSpeech || 'term');
+      const defs: any[] = Array.isArray(g?.definitions) ? g.definitions : [];
+      for (const d of defs.slice(0, 3)) {
+        const raw = String(d?.definition || '')
+          .replace(/<[^>]+>/g, '')
+          .replace(/&nbsp;/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (raw) senses.push({ partOfSpeech: pos, definitionEn: raw.slice(0, 300), examples: [] });
+        if (senses.length >= 6) break;
+      }
+      if (senses.length >= 6) break;
+    }
+    if (senses.length === 0) return null;
+    // 实质义优先于「verbal noun of / plural of」等形态说明
+    const isFormGloss = (s: DictionarySense) =>
+      /^(verbal noun|plural|singular|feminine|masculine|dual|active participle|passive participle) of /i.test(
+        s.definitionEn,
+      );
+    senses.sort((a, b) => Number(isFormGloss(a)) - Number(isFormGloss(b)));
+    return senses.slice(0, 3);
+  } catch {
+    return null;
+  }
+}
+
 async function fetchFreeDictionaryEn(word: string): Promise<FreeDictPayload | null> {
   try {
     const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`, {
@@ -464,12 +521,13 @@ function buildMultilingualEntry(
 const enrichInFlight = new Set<string>();
 
 /**
- * AI 富集竞速预算（2026-12-01 全站审查）：点词查词硬指标 3 秒内先出结果。
- * 超过预算即先返回 partial 条目（词卡立即弹出来），AI 继续在后台跑完写缓存，
- * 客户端重取时升级为完整条目。此前非英文词无竞速，整段等 AI 生成（免费模型
- * idle 15s / hard 30s + 路由切换），是「点词等十几秒」的主因。
+ * AI 富集竞速预算（2026-12-01 全站审查；二轮 2.8s→1.8s）：点词查词硬指标
+ * 3 秒内先出结果。2.8s 预算 + 网络往返（安曼→法国约 0.7s）已超 3s，
+ * 故压到 1.8s。超过预算即先返回 partial 条目（词卡立即弹出来），AI 继续在
+ * 后台跑完写缓存，客户端重取时升级为完整条目。此前非英文词无竞速，整段等
+ * AI 生成（免费模型 idle 15s / hard 30s + 路由切换），是「点词等十几秒」的主因。
  */
-const AI_ENRICH_BUDGET_MS = 2800;
+const AI_ENRICH_BUDGET_MS = 1800;
 function raceAiBudget<T>(p: Promise<T>): Promise<T | null> {
   return Promise.race([
     p,
@@ -637,10 +695,12 @@ async function lookupAuthoritativeDictionaryInner(
   }
 
 
-  // Non-English (Arabic, Chinese, etc.)：AI 竞速 2.8s 预算（2026-12-01 全站审查）。
-  // 此前整段等 AI 生成，阿语首查常 10–30s；现超时先返回 partial（词卡立即弹出），
-  // AI 后台跑完写缓存，客户端重取升级。
+  // Non-English (Arabic, Chinese, etc.)：AI 竞速 1.8s 预算 + Wiktionary 快速通道
+  // 并行（2026-12-01 查词提速二轮）。此前整段等 AI 生成，阿语首查常 10–30s；
+  // 现超时先返回 partial（词卡立即弹出），Wiktionary 命中的常见词 partial 自带
+  // 基础义；AI 后台跑完写缓存，客户端重取升级。
   const aiPromise = fetchAiCambridgeEnrichment(normalizedWord, detectedLang, contextSentence);
+  const wikiPromise = fetchWiktionaryBasic(normalizedWord, detectedLang);
   const aiRich = await raceAiBudget(aiPromise);
   if (aiRich) sources.push('ONE Multilingual Lexicon');
 
@@ -648,6 +708,15 @@ async function lookupAuthoritativeDictionaryInner(
 
   if (!aiRich) {
     entry.partial = true;
+    // AI 未在预算内回来：等 Wiktionary（自身 1.2s 超时，与 AI 竞速并行已跑大半）
+    // 给 partial 填基础义，并写基础缓存——重复点同一词立即有内容，
+    // 后台 AI 完成后再覆盖为完整条目。
+    const wikiSenses = await wikiPromise.catch(() => null);
+    if (wikiSenses && wikiSenses.length > 0 && entry.senses.length === 0) {
+      entry.senses = wikiSenses;
+      entry.sources = ['Wiktionary'];
+      setCached(baseKey, { ...entry, contextMeaning: undefined });
+    }
     if (!enrichInFlight.has(exactKey)) {
       enrichInFlight.add(exactKey);
       void (async () => {

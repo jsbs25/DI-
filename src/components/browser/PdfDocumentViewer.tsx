@@ -81,6 +81,13 @@ import {
   type WholePdfConversionProgress,
 } from '../../utils/pdfEbookExtractor.ts';
 import type { ReadingSessionExitPayload } from '../../utils/readingSessionSummary.ts';
+import {
+  fetchWordLookupEntry,
+  getCachedWordLookup,
+  pollWordLookupUpgrade,
+  setCachedWordLookup,
+  wordLookupCacheKey,
+} from '../../utils/wordLookup.ts';
 
 GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
 
@@ -100,6 +107,7 @@ export interface WordLookupEntry {
   usage?: string;
   contextMeaning: string;
   example: string;
+  partial?: boolean;
 }
 
 interface SavedVocabItem {
@@ -431,6 +439,8 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
     error: string;
     saved: boolean;
   } | null>(null);
+  const wordCardRef = useRef(wordCard);
+  wordCardRef.current = wordCard;
 
   // AI Deep Explanation State
   const [deepExplainLoading, setDeepExplainLoading] = useState(false);
@@ -1354,25 +1364,35 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         error: '',
         saved: vocabItems.some((v) => v.word.toLowerCase() === cleaned.toLowerCase()),
       });
-      try {
-        const res = await fetch('/api/library/ai/lookup-word', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            word: cleaned,
-            contextSentence: contextSentence.slice(0, 300),
-            bookTitle: title,
-            lang,
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data?.success || !data.entry) {
-          throw new Error(data?.error || '查词失败');
+      // 查词提速二轮（2026-12-01）：与 InstantWordCard 同链路——会话缓存零等待、
+      // 9s 硬超时、partial 退避重取升级（此前裸 fetch 无超时不重取）。
+      const ctx = contextSentence.slice(0, 300);
+      const cacheKey = wordLookupCacheKey(cleaned, ctx, lang);
+      const cached = getCachedWordLookup<WordLookupEntry>(cacheKey);
+      if (cached && !cached.partial) {
+        setWordCard((prev) => (prev ? { ...prev, loading: false, entry: cached } : null));
+        return;
+      }
+      if (cached) {
+        setWordCard((prev) => (prev ? { ...prev, loading: false, entry: cached } : null));
+      }
+      const payload = { word: cleaned, contextSentence: ctx, bookTitle: title, lang };
+      const { entry, error } = await fetchWordLookupEntry<WordLookupEntry>(payload);
+      if (entry) {
+        setCachedWordLookup(cacheKey, entry);
+        setWordCard((prev) => (prev && prev.word === cleaned ? { ...prev, loading: false, entry } : prev));
+        if (entry.partial) {
+          pollWordLookupUpgrade<WordLookupEntry>(
+            payload,
+            cacheKey,
+            () => wordCardRef.current?.word !== cleaned,
+            (upgraded) =>
+              setWordCard((prev) => (prev && prev.word === cleaned ? { ...prev, entry: upgraded } : prev)),
+          );
         }
-        setWordCard((prev) => (prev ? { ...prev, loading: false, entry: data.entry } : null));
-      } catch (err: any) {
+      } else if (!cached) {
         setWordCard((prev) =>
-          prev ? { ...prev, loading: false, error: err?.message || '查词暂不可用' } : null
+          prev ? { ...prev, loading: false, error: error || '查词暂不可用' } : null
         );
       }
     },
