@@ -1696,7 +1696,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           {SPATIAL_ANCHORS.map((anchor) => {
             // 有伴侣时，「每日学习成绩」牌子位置改放伴侣圆圈，不再显示文字牌
             // 002 专属模块名：只改她看到的入口文字
-            const wifeAnchorZh: Record<string, string> = { library: '晓晓的书库', 'arabic-learning': '晓晓的语言中心', chat: '晓晓的电话厅' };
+            const wifeAnchorZh: Record<string, string> = { library: '书库', 'arabic-learning': '语言中心', chat: '通讯中心' };
             const label = lang === 'ar' ? anchor.ar : lang === 'en' ? anchor.en : pinkTheme ? wifeAnchorZh[anchor.id] || anchor.zh : anchor.zh;
             const isStudyBoard = anchor.id === 'study-board';
             return (

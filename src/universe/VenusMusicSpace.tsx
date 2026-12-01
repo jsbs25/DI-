@@ -461,7 +461,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
               <span>{isZh ? '返回' : 'Back'}</span>
             </button>
             <h1 className="i2-section-title qh-serif text-lg font-semibold tracking-tight text-[var(--i2-text)] whitespace-nowrap shrink-0">
-              {isZh && memberNumber === '00002' ? '晓晓的音乐馆' : 'ONE Music'}
+              {'ONE Music'}
             </h1>
             <span className="hidden sm:inline text-xs text-[var(--i2-text-tertiary)] whitespace-nowrap">
               YouTube · Bilibili

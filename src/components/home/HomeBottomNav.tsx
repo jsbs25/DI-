@@ -55,9 +55,9 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   const getLabel = (item: NavItem) => {
     if (lang === 'ar') return item.ar;
     if (lang === 'en') return item.en;
-    // 002 专属模块名（只改她看到的入口文字；粉色只在主页，叫法全站一致）
+    // 002 入口文字与全站一致（Boss 2026-12-01 定版：专属叫法取消，粉色保留）
     if (useWifeNames) {
-      const wifeZh: Record<string, string> = { library: '晓晓的书库', language: '晓晓的语言中心', chat: '晓晓的电话厅' };
+      const wifeZh: Record<string, string> = { library: '书库', language: '语言', chat: '通话' };
       if (wifeZh[item.id]) return wifeZh[item.id];
     }
     return item.zh;

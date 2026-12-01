@@ -516,7 +516,7 @@ export function getBossAiModulesSnapshot(): BossAiModuleSnapshot {
         { id: 'Puck', labelZh: 'Puck · 活泼灵动', labelEn: 'Puck · Bright & Lively', tone: '阳光热情、极具感染力' },
         { id: 'Charon', labelZh: 'Charon · 沉稳磁性', labelEn: 'Charon · Calm & Deep', tone: '笃定从容、适合深度精讲' },
         { id: 'Fenrir', labelZh: 'Fenrir · 深沉叙事', labelEn: 'Fenrir · Rich Storyteller', tone: '醇厚故事感、适合典籍朗读' },
-        { id: 'Aoede', labelZh: 'Aoede · 清澈灵动', labelEn: 'Aoede · Clear & Bright', tone: '清亮自然、伙伴念念同款' },
+        { id: 'Aoede', labelZh: 'Aoede · 清澈灵动', labelEn: 'Aoede · Clear & Bright', tone: '清亮自然' },
       ],
       emotions: [
         { id: 'heartfelt', labelZh: '真情实感（像悬浮 AI 真人对话）', labelEn: 'Heartfelt & Authentic', desc: '有温度、有呼吸感与自然起伏，彻底告别机械腔' },

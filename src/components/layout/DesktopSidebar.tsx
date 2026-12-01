@@ -75,7 +75,7 @@ export const DesktopSidebar: React.FC<Props> = ({
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
     const active = currentTab === item.tab;
-    const wifeZh: Record<string, string> = { library: '晓晓的书库', language: '晓晓的语言中心', music: '晓晓的音乐馆', video: '晓晓的影视馆', chat: '晓晓的电话厅' };
+    const wifeZh: Record<string, string> = { library: '图书馆', language: '语言中心', music: '音乐', video: '视频中心', chat: '通讯中心' };
     const label = wifeNames && lang === 'zh' && wifeZh[item.id] ? wifeZh[item.id] : labelOf(item, lang);
     return (
       <button

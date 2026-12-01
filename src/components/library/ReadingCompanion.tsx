@@ -81,7 +81,7 @@ export const ReadingCompanion: React.FC<{
       active: speaking,
     },
     { label: isZh ? '翻译这一页' : 'Translate this page', action: onTranslatePage },
-    { label: isZh ? `问${edition.name}` : `Ask ${edition.nameEn}`, action: onAsk },
+    { label: isZh ? '问 ONE AI' : 'Ask ONE AI', action: onAsk },
   ].filter((item) => item.action);
 
   return (
@@ -91,7 +91,7 @@ export const ReadingCompanion: React.FC<{
         <button
           type="button"
           onClick={tap}
-          aria-label={isZh ? `让${edition.name}分析这一页` : `Ask ${edition.nameEn} to explain this page`}
+          aria-label={isZh ? '让 ONE AI 分析这一页' : 'Ask ONE AI to explain this page'}
           className="pointer-events-auto block cursor-pointer transition hover:scale-105 active:scale-[0.96]"
         >
           <CompanionAvatar
