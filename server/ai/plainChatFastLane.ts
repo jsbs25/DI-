@@ -13,6 +13,7 @@
  * 宁可慢一点走引擎，也不能让该调工具的请求变成只动嘴。防编造守卫与工具能力不受影响。
  */
 import type { DialogueIntentKind } from './intentAnalyzer.ts';
+import { classifyFactPrompt, TOOL_REQUIRED_CATEGORIES } from './factGate.ts';
 
 /** 动作/工具类请求：命中任一 → 不走快速通道（必须进执行引擎真执行） */
 const ACTION_LIKE_RE =
@@ -48,5 +49,10 @@ export function isPlainConversationalTurn(input: PlainChatFastLaneInput): boolea
   if (input.intentKind && NON_FASTLANE_KINDS.has(input.intentKind as DialogueIntentKind)) return false;
   if (ACTION_LIKE_RE.test(prompt)) return false;
   if (RESEARCH_LIKE_RE.test(prompt)) return false;
+  // 事实门（2026-12-01 驯服）：事实类问句（天气/价格/新闻/书库内容/用户数据/网页内容，
+  // 含「安曼天气」「比特币多少钱」这类无动作词的裸问）一律不走快道——必须进引擎
+  // 调工具真查，查完才开口。日期时间有注入时钟背书、记忆回忆有记忆注入，不在此列。
+  const factCategory = classifyFactPrompt(prompt);
+  if (factCategory && TOOL_REQUIRED_CATEGORIES.has(factCategory)) return false;
   return true;
 }

@@ -24,6 +24,7 @@ import type { UnifiedMessage, UserTier } from '../oneAi/types.ts';
 import { extractJsonObjectFromText } from './unifiedAiCore.ts';
 import type { ToolDef } from './toolRegistry.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+import { guardFactReply } from './factGate.ts';
 
 /** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。开 → 深度任务加模型自检层；关 → 只剩确定性检查（随引擎走）。 */
 export function isVerifierEnabled(): boolean {
@@ -462,8 +463,9 @@ export function detectUnbackedCompletionClaim(text: string, checks: StepCheck[])
     if (!hasPass(['recall_or_save_memory', 'memory_search', 'memory_manage'])) return '回复声称已记住，但没有记忆步骤通过核对';
   }
   // 查资料：声称查到了/已查，必须有查资料步骤通过核对
-  if (/(查到了|已经查|我查了|查阅了|来源如下|查到的(是|结果))/.test(t)) {
-    if (!hasPass(['web_research', 'lookup_live_knowledge', 'github_read'])) return '回复声称已查到资料，但没有查资料步骤通过核对';
+  // （2026-12-01 驯服补说法：查好了/帮你查了/刚查了/查完了/查过了；背书工具补 #343 三工具）
+  if (/(查到了|已经查|我查了|查阅了|来源如下|查到的(是|结果)|查好了|帮你查了|刚查了|查完了|查过了|我查过)/.test(t)) {
+    if (!hasPass(['web_research', 'lookup_live_knowledge', 'github_read', 'fetch_page_text', 'recent_trends', 'read_workspace_document'])) return '回复声称已查到资料，但没有查资料步骤通过核对';
   }
   // 云端命令：声称已在云端电脑运行命令/给出运行输出，必须有 vps_run_command 步骤通过核对
   if (/(已运行|运行了|已执行|执行了|跑了|运行结果如下|输出如下|命令输出|云端电脑.*(运行|执行))/.test(t)) {
@@ -556,6 +558,10 @@ export function guardUnbackedClaimsInDirectReply(reply: string, prompt?: string)
   if (!text.trim()) return text;
   const vpsGuarded = guardVpsReply(text, [], prompt);
   if (vpsGuarded.replaced) return vpsGuarded.reply;
+  // 事实门（2026-12-01 驯服）：直答没有任何工具步骤，回复若断言天气/价格/书内引文/
+  // 用户数据等具体事实，一律整段换诚实收尾（与 guardVpsReply 同标准，不只补未确认说明）
+  const factGuarded = guardFactReply(text, [], prompt);
+  if (factGuarded.replaced) return factGuarded.reply;
   const gap = detectUnbackedCompletionClaim(text, []);
   if (!gap) return text;
   if (/未确认|还没.{0,4}确认|没能确认|未能确认/.test(text)) return text;
@@ -643,6 +649,19 @@ export function guardVpsReply(
     // 真浏览器工具确认；工具没跑通就如实说没查到。
     const cloudPrompt = Boolean(prompt && CLOUD_ACTION_PROMPT_RE.test(prompt));
     const browserAssertion = containsBrowserAssertion(reply);
+    // 2026-12-01 驯服补口径：页面内容类断言若有服务端真读步骤（fetch_page_text/
+    // web_research/lookup_live_knowledge/read_workspace_document）通过核对，内容是真读到的，
+    // 放行；但 IP/epoch 断言仍只认 vps_* 真实返回（ipify 门不放松），云端动作请求仍必须真跑。
+    const ipAssertion =
+      IP_ASSERTION_PHRASE_RE.test(reply) && extractVpsEvidenceTokens(reply).length > 0;
+    const hasServerReadStep = (steps || []).some(
+      (s) =>
+        ['fetch_page_text', 'web_research', 'lookup_live_knowledge', 'read_workspace_document'].includes(s.tool) &&
+        s.ok
+    );
+    if (browserAssertion && !cloudPrompt && !ipAssertion && hasServerReadStep) {
+      return { reply, replaced: false };
+    }
     if (cloudPrompt || browserAssertion) {
       const admitsNotExecuted =
         /(没执行|没有执行|没连上|没成功|没有成功|需要登录|没调|没跑|没能|无法运行|没打开|打不开|没拿到|拿不到|没查到|没有查到|未查到)/.test(reply);

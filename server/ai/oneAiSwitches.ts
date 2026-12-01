@@ -100,6 +100,10 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // read_workspace_document（读工作区 PDF/DOCX/TXT/MD/HTML 转文本）三工具默认开，
   // 文字侧 reasoningEngine、语音侧 toolRegistry 同口径过滤；env ONE_AI_OSS_TOOLS=0 回滚。
   ONE_AI_OSS_TOOLS: true,
+  // 事实门（2026-12-01 驯服，Boss「你在后面去驯服它吧」）：事实类问题必须先调工具
+  // 真查、查完才开口，无背书的事实断言交付前整段换诚实收尾。默认开；
+  // env ONE_AI_FACT_GATE=0 回滚（关时快道/拦截/交付门全部直通，与改动前一致）。
+  ONE_AI_FACT_GATE: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,

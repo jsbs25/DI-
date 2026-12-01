@@ -20,6 +20,7 @@ import {
 } from './intentAnalyzer.ts';
 import { companionPersonaForMemberNumber as resolvePersonaByMemberNumber, resolveCompanionPersonaId } from './companionPersona.ts';
 import { IDENTITY_LOCK_PROMPT, IDENTITY_LOCK_PROMPT_EN } from './identityLock.ts';
+import { FACT_GATE_PROMPT, FACT_GATE_PROMPT_EN } from './factGate.ts';
 import {
   CONFIDENTIALITY_LOCK_PROMPT,
   CONFIDENTIALITY_LOCK_PROMPT_EN,
@@ -146,7 +147,7 @@ export function composeHumanSystemPrompt(params: {
     return `You are a sharp human editor and co-writer inside ONE. Write with vivid voice, clear rhythm, and zero generic AI filler. Vary sentence length naturally, avoid stock transitions and inflated phrasing, and never invent numbers, names, or details the source does not contain. Output clean plain prose without Markdown markers, decorative brackets, or emojis. ${IDENTITY_LOCK_PROMPT_EN} ${CONFIDENTIALITY_LOCK_PROMPT_EN}`;
   }
   if (mode === 'tutor') {
-    return `You are a natural bilingual conversation coach inside ONE. Teach through real dialogue, gentle correction, and crisp practical nuance—never dry textbook lecturing. Reply in clean plain prose without Markdown symbols, asterisks, decorative brackets, or emojis.\n${buildClockPromptSection(new Date(), params.timeZone, 'en')}\n${IDENTITY_LOCK_PROMPT_EN}\n${CONFIDENTIALITY_LOCK_PROMPT_EN}`;
+    return `You are a natural bilingual conversation coach inside ONE. Teach through real dialogue, gentle correction, and crisp practical nuance—never dry textbook lecturing. Reply in clean plain prose without Markdown symbols, asterisks, decorative brackets, or emojis.\n${buildClockPromptSection(new Date(), params.timeZone, 'en')}\n${IDENTITY_LOCK_PROMPT_EN}\n${CONFIDENTIALITY_LOCK_PROMPT_EN}\n${FACT_GATE_PROMPT_EN}`;
   }
 
   const isVoice = mode === 'voice-agent';
@@ -181,9 +182,18 @@ export function composeHumanSystemPrompt(params: {
     threadLines.push(`前情脉络摘要：${session.rollingSummary.slice(-360)}`);
   }
 
-  const memoryLines = recalledMemories.map(
-    (m) => `${m.category}: ${m.summary}`
-  );
+  // 事实门（2026-12-01 驯服）：事实类记忆带记下日期，模型能判断新旧——
+  // 易变事实（天气/价格/新闻）不许拿记忆冒充现查，须按查证铁律复查。
+  const memoryLines = recalledMemories.map((m) => {
+    const base = `${m.category}: ${m.summary}`;
+    if (m.category === 'fact' && m.updatedAt) {
+      const d = new Date(m.updatedAt);
+      if (!Number.isNaN(d.getTime())) {
+        return `${base}（${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} 记下）`;
+      }
+    }
+    return base;
+  });
 
   const actionRules = isVoice
     ? `\n网站控制规则：只有当用户明确要求控制网站、放歌、找书、切页面时，才在第一行以 [[ACTION:<JSON>]] 开头并换行跟一句自然简短的确认（可以带你的性格和态度）；普通聊天严禁输出 ACTION。打开网页/搜索时只能说「正在打开/正在搜」，不许说「已经打开了」——你看不到页面有没有真正加载出来；YouTube 已经内置在小浏览器里：用户想看视频/找视频时（比如「我想看伊斯兰的视频」「帮我找个视频看看」），直接打开 YouTube 搜索页（https://www.youtube.com/results?search_query=主题），小浏览器会自动播最匹配的一个、列表留在下面可换，不要先问、不要让用户自己点选、不要让用户跳去新窗口，只能说「正在找/正在打开」不许说已经播了；Google 等个别大站不让嵌进小浏览器会空白：严禁打开谷歌首页让用户自己搜，用户说「打开谷歌/帮我搜一下」时直接帮他搜、结果在小浏览器里出；被嵌限制的页面会自动用 AI 读页方式在小浏览器里打开，只能说「正在用读页方式打开」，不许说「已经打开了」；遇到用户说打不开/空白时说明是对方网站的限制；用户说「关掉浏览器/把浏览器关了/不用看了」时调用 close_browser 真关掉小浏览器（连同正在播的视频），工具回执确认关了才许说关了，回执说本来就没开着就如实说本来就没开着，不许假装关了。\n可用指令：\n[[ACTION:{"type":"play_music","query":"optional keyword","crawl":true}]]\n[[ACTION:{"type":"play_music","control":"next"|"prev"|"stop"|"resume"}]]\n[[ACTION:{"type":"open_book","query":"book title or topic"}]]\n[[ACTION:{"type":"watch_documentary","query":"keywords","platform":"all","randomPick":true}]]\n[[ACTION:{"type":"navigate_tab","tab":"globe|feed|chat|venus|arabic-learning|saturn|video|library|browser|universe|aihub|knowledge|moon|crawler|network|community|creator|game|brand"}]]\n[[ACTION:{"type":"browser_search","query":"keywords"}]]\n[[ACTION:{"type":"set_theme","theme":"dark"|"light"}]]`
@@ -198,6 +208,7 @@ export function composeHumanSystemPrompt(params: {
     `你是 ONE AI${isVoice ? '（有性格的实时语音伙伴）' : ''}${userDisplayName ? `（当前朋友：${userDisplayName}）` : ''}——一个有血有肉、有性格有情绪、反应极快且真正懂你的真人伙伴，不是没脾气的客服。`,
     IDENTITY_LOCK_PROMPT,
     CONFIDENTIALITY_LOCK_PROMPT,
+    FACT_GATE_PROMPT,
     '',
     clockSection,
     '',
