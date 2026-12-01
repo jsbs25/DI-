@@ -252,6 +252,11 @@
     --one-safe-left: env(safe-area-inset-left, 0px);
     --one-safe-right: env(safe-area-inset-right, 0px);
     --one-keyboard-height: 0px;
+    /* 全局顶栏总高（不含安全区）：Navbar 顶部 6px 间距 + 内行高（h-12 / sm 52 / lg 56）。
+       内容区顶部留白统一用 calc(var(--one-topbar-h) + var(--one-safe-top))，
+       避免平板（sm/lg 顶栏更高）时内容钻进顶栏玻璃底下被 backdrop 模糊糊住。
+       数值必须与 Navbar.tsx 的 pt-[calc(var(--one-safe-top)+6px)] 与 h-12/sm:h-[52px]/lg:h-[56px] 同步。 */
+    --one-topbar-h: 54px;
 
     /* ========================================================================
      * ONE F「朱砂印」— canonical --i2-* tokens (light)
@@ -462,6 +467,16 @@
     --i2-skeleton-base: rgba(120, 120, 128, 0.12);
     --i2-skeleton-highlight: rgba(255, 255, 255, 0.55);
   }
+
+/* 顶栏总高随断点（与 Navbar 内行高同步：sm 52px / lg 56px，各 +6px 顶部间距）。
+   必须与上面 :root 同为无层级：无层级规则优先于 @layer 内的规则，
+   放进 @layer base 会被无层级的 --one-topbar-h: 54px 压住、断点覆盖不生效。 */
+@media (min-width: 640px) {
+  :root { --one-topbar-h: 58px; }
+}
+@media (min-width: 1024px) {
+  :root { --one-topbar-h: 62px; }
+}
 
 html.dark {
   /* ONE Dark Clear Glass — 深色底上的清透玻璃（可切换深色外观） */
@@ -779,19 +794,9 @@ html.dark .eo-original-vars {
       overscroll-behavior-y: none;
     }
   }
-  /* 全局顶栏（Boss 2026-12-01 更正：玻璃保留 + 朱砂融合）：
-     顶栏保持半透明玻璃（模糊+饱和），底色里透一层朱砂微洗、下沿一条朱砂发丝边，
-     让玻璃与朱砂互相透而不是分开两块。顶部清晰仍靠状态栏跟主题+安全区统一
-     （index.html/App.tsx），不靠改实色。粉色主题顶栏走自身分支，不受此规则影响。 */
-  .one-topbar {
-    background:
-      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 80%, transparent), color-mix(in srgb, var(--i2-bg) 64%, transparent)),
-      linear-gradient(115deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 42%, var(--i2-seal-soft) 135%);
-    backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
-    -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
-    border-bottom-color: color-mix(in srgb, var(--i2-seal) 18%, var(--i2-separator));
-    box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
-  }
+  /* 全局顶栏 .one-topbar 规则在 @layer components（.i2-glass 之后）：
+     原先放在 base 层会被 components 层的 .i2-glass 覆盖（层级优先于书写顺序），
+     朱砂微洗实际没生效；2026-12-01 平板顶部修复时移过去，声明不变。 */
   @media (max-width: 768px) {
     input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]),
     textarea,
@@ -1175,6 +1180,21 @@ html.dark .eo-original-vars {
   html.dark .i2-glass-nav {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.02) 35%, rgba(255, 255, 255, 0.1) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0.07)), var(--i2-glass-bg);
     box-shadow: 0 20px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 var(--i2-glass-highlight), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  }
+  /* 全局顶栏（Boss 2026-12-01 更正：玻璃保留 + 朱砂融合）：
+     顶栏保持半透明玻璃（模糊+饱和），底色里透一层朱砂微洗、下沿一条朱砂发丝边，
+     让玻璃与朱砂互相透而不是分开两块。顶部清晰仍靠状态栏跟主题+安全区统一
+     （index.html/App.tsx），不靠改实色。粉色主题顶栏走自身分支，不受此规则影响。
+     放在 components 层 .i2-glass 之后：header 同时带 i2-glass 与 one-topbar，
+     同层后写者胜，朱砂微洗才能盖过普通玻璃底（原在 base 层被层级覆盖、没生效）。 */
+  .one-topbar {
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--i2-bg) 80%, transparent), color-mix(in srgb, var(--i2-bg) 64%, transparent)),
+      linear-gradient(115deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.05) 42%, var(--i2-seal-soft) 135%);
+    backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
+    -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
+    border-bottom-color: color-mix(in srgb, var(--i2-seal) 18%, var(--i2-separator));
+    box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
   }
   .i2-card {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.44) 0%, rgba(255, 255, 255, 0.07) 32%, rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.19) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.12) 45%, rgba(255, 255, 255, 0.26)), var(--i2-surface);

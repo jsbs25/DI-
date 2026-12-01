@@ -99,11 +99,14 @@ export const DesktopSidebar: React.FC<Props> = ({
 
   return (
     <aside
-      className={`i2-glass hidden lg:flex fixed left-0 top-0 bottom-0 z-[54] flex-col text-[var(--i2-text)] transition-[width] duration-200 ${
+      className={`i2-glass hidden lg:flex fixed left-0 top-[calc(var(--one-topbar-h)+var(--one-safe-top))] bottom-0 z-[54] flex-col text-[var(--i2-text)] transition-[width] duration-200 ${
         collapsed ? 'w-[72px]' : 'w-[232px]'
       }`}
     >
-      <div className={`flex h-[calc(52px+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-4'} border-b border-[var(--i2-separator)]`}>
+      {/* 侧栏从顶栏下方开始（2026-12-01 平板顶部修复）：原先 top-0 顶到屏顶，
+          侧栏头部（logo 行）压在固定顶栏玻璃底下被 backdrop 双重模糊；
+          安全区由顶栏统一承担，这里不再用裸 env()。 */}
+      <div className={`flex h-[52px] items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-4'} border-b border-[var(--i2-separator)]`}>
         <button type="button" onClick={() => onSelectTab('globe')} className="flex items-center gap-2 cursor-pointer">
           <ParadiseBrandEmblem surface="garden-night" variant="medallion" size={24} />
           {!collapsed && <span className="text-[11px] font-semibold tracking-[0.18em] text-[var(--i2-text)]">ONE</span>}
