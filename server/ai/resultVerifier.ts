@@ -399,6 +399,37 @@ export function buildEvidencePromptSection(conclusion: VerifyConclusion): string
 }
 
 /**
+ * IP 断言归因说法：回复给出具体 IP/epoch 数值并归因于「当前/公网/云端」环境时，
+ * 必须有 vps_* 步骤通过核对。2026-12-01 ipify 事件中回复说的是「公网 IP」，
+ * 旧口径只认出口 IP/云端 IP，没触发——这里扩到公网/你的/现在的/当前/IP 地址。
+ */
+export const IP_ASSERTION_PHRASE_RE =
+  /(出口\s*IP|公网\s*IP|你的\s*IP|现在的\s*IP|当前\s*IP|云端.{0,8}IP|IP\s*地址|时间戳|epoch)/i;
+
+/**
+ * 浏览类断言：回复声称已通过浏览器看到/查到具体内容（走了一趟、访问了、
+ * 页面标题/内容、网页上写着…）。Boss 2026-12-01 定版：涉及网页/浏览器查到的内容，
+ * 模型开口前必须先有真浏览器工具的真实返回做确认，没有就不许说（交付门）。
+ */
+export const BROWSER_ASSERTION_RE =
+  /(走了一趟|去了一趟|访问了|打开看了|去看了.{0,12}(网页|页面|网站|ipify|浏览器)|页面.{0,8}(标题|大标题)是|页面内容(是|为|如下)|网页上(写着|显示|说)|页面上(显示|写着))/;
+
+/** 回复是否含浏览类断言（IP 断言须说法+数值令牌齐备，纯概念解释不算） */
+export function containsBrowserAssertion(text: string): boolean {
+  const t = String(text || '');
+  if (!t.trim()) return false;
+  if (BROWSER_ASSERTION_RE.test(t)) return true;
+  return IP_ASSERTION_PHRASE_RE.test(t) && extractVpsEvidenceTokens(t).length > 0;
+}
+
+/** 步骤里是否有通过核对的 vps_* 步骤（真浏览器/云端命令/网络诊断的真实返回） */
+export function hasPassingVpsStep(steps: VpsStepLike[]): boolean {
+  return (steps || []).some(
+    (s) => (VPS_TOOL_NAMES as readonly string[]).includes(s.tool) && s.ok
+  );
+}
+
+/**
  * 声称核对：回复声称副作用已完成（存好了/已发送…），但没有任何对应工具步骤
  * 通过核对 → 判定为无证据声称（模型没调工具就谎报完成也算假完成）。
  * 返回差距说明；有对应通过步骤或没声称时返回 null。
@@ -442,10 +473,15 @@ export function detectUnbackedCompletionClaim(text: string, checks: StepCheck[])
   if (/((真浏览器|云端浏览器|云端真浏览器).{0,16}(打开|访问|查|看|转|已|成功))|(浏览器(已经|已)?(打开|访问)了)|(打开(了|过).{0,12}(网页|页面))|(页面.{0,8}(标题|大标题)是)/.test(t)) {
     if (!hasPass(['vps_browser_act'])) return '回复声称已用真浏览器打开网页，但没有真浏览器步骤通过核对';
   }
-  // 出口 IP / 时间戳断言：回复给出具体 IP 或 epoch 数值并归因于云端环境，必须有 vps_* 步骤通过核对
-  // （2026-11-29 假 IP/假日期事件：只给数字不带「已运行」字样时旧规则不触发，这里补上）
-  if (/(出口\s*IP|云端.{0,8}IP|时间戳|epoch)/i.test(t) && extractVpsEvidenceTokens(t).length > 0) {
-    if (!hasPass(['vps_run_command', 'vps_browser_act', 'vps_net_diag'])) return '回复给出了云端 IP/时间戳数值，但没有云端工具步骤通过核对';
+  // 浏览声称：声称已去某站看过/走了一趟/访问了，必须有 vps_browser_act 步骤通过核对
+  // （2026-12-01 ipify 事件：「刚才帮你走了一趟 ipify」时没有任何浏览步骤）
+  if (/(走了一趟|去了一趟|访问了|打开看了|去看了.{0,12}(网页|页面|网站|ipify|浏览器))/.test(t)) {
+    if (!hasPass(['vps_browser_act'])) return '回复声称已浏览/访问过网页，但没有真浏览器步骤通过核对';
+  }
+  // IP / 时间戳断言：回复给出具体 IP 或 epoch 数值并归因于当前/公网/云端环境，必须有 vps_* 步骤通过核对
+  // （2026-11-29 假 IP/假日期事件补出口 IP/云端 IP；2026-12-01 ipify 事件再扩公网 IP/你的 IP/现在的 IP/IP 地址）
+  if (IP_ASSERTION_PHRASE_RE.test(t) && extractVpsEvidenceTokens(t).length > 0) {
+    if (!hasPass(['vps_run_command', 'vps_browser_act', 'vps_net_diag'])) return '回复给出了 IP/时间戳数值，但没有云端工具步骤通过核对';
   }
   // GitHub 写入：声称已提交/已开 PR/已合并，必须有 github_write 步骤通过核对；
   // 且 github_write 永远不合并，声称「已合并/已上线」即使有提交步骤也属夸大——
@@ -581,9 +617,11 @@ function vpsSuccessGist(resultSummary: string): string {
   return s.replace(/^工具\s*\S+\s*的执行结果（成功）：\s*/, '').slice(0, 900);
 }
 
-/** 云端动作请求模式（与 agentExecutor 零工具拦截同口径）：命中说明用户要的是真执行，不是闲聊解释 */
+/** 云端动作请求模式（与 agentExecutor 零工具拦截同口径）：命中说明用户要的是真执行，不是闲聊解释。
+ * 2026-12-01 ipify 事件后补两支：「打开/访问/查/看 + 裸域名」（打开 ipify.org）
+ * 与「查/看 IP」类问句（看看我的 IP 是多少）——原口径两支都不命中，守卫被整句绕开。 */
 export const CLOUD_ACTION_PROMPT_RE =
-  /((运行|执行).{0,12}(命令|date|uname|ls|cat))|((云端电脑|容器|终端).{0,12}(运行|执行|跑|命令))|((真浏览器|云端浏览器|云端真浏览器|你的浏览器).{0,20}(打开|访问|查|看|转))|((打开|访问).{0,24}(把|并把).{0,20}(原样|发给我|告诉我))|((云端电脑|容器).{0,12}(打开|访问).{0,12}(网页|页面|网站))/;
+  /((运行|执行).{0,12}(命令|date|uname|ls|cat))|((云端电脑|容器|终端).{0,12}(运行|执行|跑|命令))|((真浏览器|云端浏览器|云端真浏览器|你的浏览器).{0,20}(打开|访问|查|看|转))|((打开|访问).{0,24}(把|并把).{0,20}(原样|发给我|告诉我))|((云端电脑|容器).{0,12}(打开|访问).{0,12}(网页|页面|网站))|((打开|访问|查|看|进).{0,16}[a-z0-9][a-z0-9-]*\.[a-z]{2,})|(ipify|公网\s*IP|出口\s*IP|我的\s*IP|(查|看|看看).{0,6}IP|IP\s*是多少)/i;
 
 /**
  * 云端工具收尾守卫：对照回复令牌与 vps_* 步骤真实输出，必要时整段换成诚实收尾。
@@ -600,14 +638,21 @@ export function guardVpsReply(
   const vpsSteps = (steps || []).filter((s) => (VPS_TOOL_NAMES as readonly string[]).includes(s.tool));
   if (!reply.trim()) return { reply, replaced: false };
   if (vpsSteps.length === 0) {
-    if (prompt && CLOUD_ACTION_PROMPT_RE.test(prompt)) {
+    // 交付门（Boss 2026-12-01 定版）：无 vps_* 真实返回时，云端动作请求的散文编造、
+    // 以及一切浏览类断言（IP/页面内容/走了一趟…）都不许交付——模型开口前必须先有
+    // 真浏览器工具确认；工具没跑通就如实说没查到。
+    const cloudPrompt = Boolean(prompt && CLOUD_ACTION_PROMPT_RE.test(prompt));
+    const browserAssertion = containsBrowserAssertion(reply);
+    if (cloudPrompt || browserAssertion) {
       const admitsNotExecuted =
-        /(没执行|没有执行|没连上|没成功|没有成功|需要登录|没调|没跑|没能|无法运行|没打开|打不开|没拿到|拿不到)/.test(reply);
+        /(没执行|没有执行|没连上|没成功|没有成功|需要登录|没调|没跑|没能|无法运行|没打开|打不开|没拿到|拿不到|没查到|没有查到|未查到)/.test(reply);
       if (!admitsNotExecuted) {
         return {
           reply: '这一步我没能真正执行：云端工具没有真正跑起来，所以没有真实结果可以给你。你再说一次，我重新调工具执行。',
           replaced: true,
-          evidence: '用户要求云端真执行，但没有任何 vps_* 步骤（模型未调工具），回复内容无证据，已换成诚实收尾',
+          evidence: cloudPrompt
+            ? '用户要求云端真执行，但没有任何 vps_* 步骤（模型未调工具），回复内容无证据，已换成诚实收尾'
+            : '回复含浏览类断言（IP/页面内容/浏览声称），但没有任何 vps_* 真实返回确认，已按交付门换成诚实收尾',
         };
       }
     }

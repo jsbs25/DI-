@@ -73,7 +73,9 @@ export const TOOL_GROUPS: ToolGroup[] = [
       'control_browser',
       'control_youtube',
     ],
-    pattern: /(云端电脑|容器|终端|真浏览器|云端浏览器|浏览器|运行.{0,8}命令|执行.{0,8}命令|打开.{0,12}(网页|网站|链接|页面)|date|uname|browser|terminal|command|https?:\/\/)/i,
+    // 裸域名（打开 ipify.org）与 IP 类问句（看看我的 IP 是多少）也必须命中本组：
+    // 2026-12-01 ipify 事件中原 pattern 两者都不命中，vps_browser_act 没有路由层面的强制指向
+    pattern: /(云端电脑|容器|终端|真浏览器|云端浏览器|浏览器|运行.{0,8}命令|执行.{0,8}命令|打开.{0,12}(网页|网站|链接|页面)|(打开|访问|查|看|进).{0,16}[a-z0-9][a-z0-9-]*\.[a-z]{2,}|ipify|公网\s*IP|出口\s*IP|我的\s*IP|IP\s*地址|(查|看|看看).{0,6}IP|IP\s*是多少|date|uname|browser|terminal|command|https?:\/\/)/i,
   },
   {
     name: 'memory',

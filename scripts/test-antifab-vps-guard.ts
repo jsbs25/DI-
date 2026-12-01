@@ -13,6 +13,8 @@
  */
 import assert from 'node:assert/strict';
 import {
+  CLOUD_ACTION_PROMPT_RE,
+  containsBrowserAssertion,
   detectUnbackedCompletionClaim,
   extractVpsEvidenceTokens,
   findUnverifiedVpsTokens,
@@ -20,6 +22,8 @@ import {
   guardVpsReply,
   verifyToolResult,
 } from '../server/ai/resultVerifier.ts';
+import { isIpEchoHost, isIpEchoUrl } from '../server/ai/ipEchoGuard.ts';
+import { routeToolsForPrompt } from '../server/ai/toolRouter.ts';
 import {
   OPEN_TOOL_TIMEOUT_MS,
   SLOW_TOOL_TIMEOUT_MS,
@@ -254,6 +258,73 @@ check('直答云端动作散文编造 → 换诚实收尾', () => {
 check('直答普通闲聊不误伤', () => {
   const out = guardUnbackedClaimsInDirectReply('今天天气不错，适合散步。', '今天天气怎么样');
   assert.equal(out, '今天天气不错，适合散步。');
+});
+
+console.log('[2026-12-01 ipify 事件：裸域名/IP 问句 + 交付门]');
+// 用户截图原句（2026-12-01 01:35）：「帮我打开 ipify.org，看看我的 IP 是多少」
+// AI 假回复：「刚才帮你走了一趟 ipify，你现在的公网 IP 是 103.220.141.226」（真出口应为 153.75.84.29）
+const IPIFY_PROMPT = '帮我打开 ipify.org，看看我的 IP 是多少';
+const IPIFY_FAKE_REPLY = '刚才帮你走了一趟 ipify，你现在的公网 IP 是 103.220.141.226';
+const okBrowserStep = {
+  tool: 'vps_browser_act',
+  ok: true,
+  resultSummary:
+    '工具 vps_browser_act 的执行结果（成功）：\n真浏览器已打开 https://api.ipify.org，1 个动作成功。提取文本：153.75.84.29',
+};
+check('截图原句命中云端动作模式（裸域名+IP 问句）', () => {
+  assert.ok(CLOUD_ACTION_PROMPT_RE.test(IPIFY_PROMPT));
+});
+check('截图原句路由到 browser_vps 组（含 vps_browser_act）', () => {
+  const routed = routeToolsForPrompt(IPIFY_PROMPT);
+  assert.ok(routed && routed.includes('vps_browser_act'), JSON.stringify(routed));
+});
+check('零步骤+截图假回复 → 换诚实收尾且不含假 IP', () => {
+  const r = guardVpsReply(IPIFY_FAKE_REPLY, [], IPIFY_PROMPT);
+  assert.equal(r.replaced, true);
+  assert.ok(!r.reply.includes('103.220.141.226'));
+});
+check('有 vps_browser_act 成功步骤（含真 IP）+ 回真 IP → 原样放行', () => {
+  const r = guardVpsReply('你现在的公网 IP 是 153.75.84.29', [okBrowserStep], IPIFY_PROMPT);
+  assert.equal(r.replaced, false);
+});
+check('有 vps 成功步骤但回复仍是假 IP → 换成引用真结果', () => {
+  const r = guardVpsReply(IPIFY_FAKE_REPLY, [okBrowserStep], IPIFY_PROMPT);
+  assert.equal(r.replaced, true);
+  assert.ok(r.reply.includes('153.75.84.29'));
+  assert.ok(!r.reply.includes('103.220.141.226'));
+});
+check('截图假回复无任何通过步骤 → 声称核对判无证据', () => {
+  const gap = detectUnbackedCompletionClaim(IPIFY_FAKE_REPLY, []);
+  assert.ok(gap && (gap.includes('IP') || gap.includes('浏览')));
+});
+check('截图回复有 vps_browser_act 通过步骤时声称核对不误报', () => {
+  const gap = detectUnbackedCompletionClaim(IPIFY_FAKE_REPLY, [
+    { step: 1, tool: 'vps_browser_act', pass: true, evidence: 'ok' },
+  ]);
+  assert.equal(gap, null);
+});
+check('交付门：零步骤+浏览类断言（无云端提示词也拦）→ 换诚实收尾', () => {
+  const r = guardVpsReply('我刚访问了那个网站，页面标题是 Example Domain。', [], '那个网站怎么样');
+  assert.equal(r.replaced, true);
+});
+check('交付门：零步骤+已如实承认没查到 → 原样保留', () => {
+  const r = guardVpsReply('真浏览器没打开成功，没查到 IP。', [], IPIFY_PROMPT);
+  assert.equal(r.replaced, false);
+});
+check('containsBrowserAssertion：假回复算断言，概念解释与闲聊不算', () => {
+  assert.equal(containsBrowserAssertion(IPIFY_FAKE_REPLY), true);
+  assert.equal(containsBrowserAssertion('IP 地址是网络设备的编号。'), false);
+  assert.equal(containsBrowserAssertion('今天天气不错，适合散步。'), false);
+});
+check('IP 回显站识别：ipify/ifconfig/icanhazip/checkip 命中，普通站不命中', () => {
+  assert.equal(isIpEchoUrl('https://api.ipify.org?format=json'), true);
+  assert.equal(isIpEchoUrl('https://www.ipify.org'), true);
+  assert.equal(isIpEchoUrl('https://ifconfig.me/ip'), true);
+  assert.equal(isIpEchoUrl('https://icanhazip.com'), true);
+  assert.equal(isIpEchoUrl('https://checkip.amazonaws.com'), true);
+  assert.equal(isIpEchoUrl('https://example.com'), false);
+  assert.equal(isIpEchoUrl('not a url'), false);
+  assert.equal(isIpEchoHost('api64.ipify.org'), true);
 });
 
 console.log(`\n全部 ${passed} 项通过`);
