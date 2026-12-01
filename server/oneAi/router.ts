@@ -287,7 +287,8 @@ export class OneAiRouterEngine {
         ttftMs: 0,
         totalMs,
         errorCategory: 'quota_exhausted',
-        errorMessage: '暂无符合当前隐私与配额策略的已审批可用模型节点。',
+        // 身份锁/保密锁：配额/节点配置细节不露给用户，只回 ONE AI 口径提示
+        errorMessage: 'ONE AI 核心暂忙，请稍后重试。',
       };
     }
 
@@ -518,7 +519,8 @@ export class OneAiRouterEngine {
       ttftMs: 0,
       totalMs,
       errorCategory: lastError?.category || 'upstream_5xx',
-      errorMessage: lastError?.rawMessage || 'All candidate AI endpoints failed.',
+      // 身份锁/保密锁：上游原始错误只留在遥测/账本（服务端），不回给调用方展示
+      errorMessage: 'ONE AI 核心暂忙，请稍后重试。',
     };
   }
 }

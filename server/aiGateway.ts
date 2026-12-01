@@ -532,7 +532,9 @@ ${page.content.slice(0, 4500)}
         return { success: true, content: routed.content, tokens: routed.totalTokens };
       }
       if (!this.isUsableKey(this.deepseekKey) && this.localOllamaModels.length === 0) {
-        return { success: false, content: '', errorMessage: routed.errorMessage || '暂无可用 AI 节点' };
+        // 身份锁/保密锁：路由层原始错误只记服务端日志，不露给用户
+        if (routed.errorMessage) console.warn('[AIGateway] router failed:', String(routed.errorMessage).slice(0, 220));
+        return { success: false, content: '', errorMessage: 'ONE AI 核心暂忙，请稍后重试。' };
       }
     }
 
@@ -541,10 +543,12 @@ ${page.content.slice(0, 4500)}
       await this.detectLocalOllama();
       targetModel = this.getModel(modelId);
       if (!targetModel) {
+        // 身份锁/保密锁：本地服务细节只记服务端日志，不露给用户
+        console.warn('[AIGateway] local model not detected:', modelId.slice('ollama:'.length));
         return {
           success: false,
           content: '',
-          errorMessage: `本地 Ollama 模型 ${modelId.slice('ollama:'.length)} 尚未检测到，请确认 Ollama 正在运行且模型已安装。`
+          errorMessage: 'ONE AI 核心暂忙，请稍后重试。'
         };
       }
     }
@@ -581,7 +585,9 @@ ${page.content.slice(0, 4500)}
         const message = String(err?.message || err);
         targetModel.status = 'error';
         targetModel.errorMessage = message;
-        return { success: false, content: '', errorMessage: message };
+        // 身份锁/保密锁：上游原始错误（含厂商名/配置细节）只记服务端日志
+        console.warn('[AIGateway] engine failed:', message.slice(0, 220));
+        return { success: false, content: '', errorMessage: 'ONE AI 核心暂忙，请稍后重试。' };
       }
     }
 
@@ -606,7 +612,9 @@ ${page.content.slice(0, 4500)}
           const message = String(error?.message || error);
           targetModel.status = 'error';
           targetModel.errorMessage = message;
-          return { success: false, content: '', errorMessage: message };
+          // 身份锁/保密锁：本地服务原始错误只记服务端日志，不露给用户
+          console.warn('[AIGateway] local engine failed:', message.slice(0, 220));
+          return { success: false, content: '', errorMessage: 'ONE AI 核心暂忙，请稍后重试。' };
         }
       }
 
@@ -704,7 +712,7 @@ ${page.content.slice(0, 4500)}
 
         if (!response.ok) {
           const errText = await response.text();
-          throw new Error(`DeepSeek HTTP ${response.status}: ${errText.slice(0, 300)}`);
+          throw new Error(`upstream HTTP ${response.status}: ${errText.slice(0, 300)}`);
         }
 
         if (useStream && response.body) {
@@ -768,7 +776,9 @@ ${page.content.slice(0, 4500)}
       }
     }
 
-    throw new Error('DeepSeek 尚未配置服务端密钥（DEEPSEEK_API_KEY），且本地未检测到运行中的 DeepSeek Ollama 模型。');
+    // 内部错误（只进服务端日志）：上游引擎未配置且无本地兜底。文案不写厂商/密钥名，
+    // 防止任何未预见的透传路径把配置细节露给用户（身份锁/保密锁）。
+    throw new Error('upstream engine not configured and no local fallback available');
   }
 
   private async runFastOllamaModel(
@@ -1034,12 +1044,12 @@ ${page.content.slice(0, 4500)}
         };
       }
 
+      // 身份锁/保密锁：密钥/配置类错误只记服务端日志，不露给用户
+      console.warn('[AIGateway] compatible engine failed:', errorMsg.slice(0, 220));
       return {
         success: false,
         content: '',
-        errorMessage: errorMsg.includes('401') || errorMsg.includes('403')
-          ? 'API Key 无效或无权限（401/403）。请检查密钥与 Base URL 配置。'
-          : errorMsg
+        errorMessage: 'ONE AI 核心暂不可用，请稍后重试。'
       };
     }
   }

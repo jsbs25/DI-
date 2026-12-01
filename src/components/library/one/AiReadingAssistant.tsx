@@ -359,9 +359,11 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
 
   if (!open) return null;
 
+  // 面板底必须不透明（2026-12-01 用户截图）：--i2-surface-elevated 是半透明玻璃，
+  // 压在书页上会透字叠字看不清；改用实底 --i2-bg（与全站底色/阅读器纸色同系）。
   const surface = dark
-    ? 'bg-[var(--i2-surface-elevated)] text-[var(--i2-border)] border-[var(--i2-border)]'
-    : 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] border-[var(--i2-border)]';
+    ? 'bg-[var(--i2-bg)] text-[var(--i2-border)] border-[var(--i2-border)]'
+    : 'bg-[var(--i2-bg)] text-[var(--i2-text)] border-[var(--i2-border)]';
 
   return (
     <aside
