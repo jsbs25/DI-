@@ -68,11 +68,16 @@ export type AppleFontId =
   | 'serif'
   | 'sans'
   | 'kai'
+  | 'one_zh'
   | 'georgia'
+  | 'playfair'
+  | 'jakarta'
+  | 'one_en'
   | 'amiri'
   | 'scheherazade'
   | 'naskh'
   | 'plex_ar'
+  | 'one_ar'
   | 'custom';
 export type AppleLayoutMode = 'spread' | 'single' | 'scroll';
 export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink' | 'purple';
@@ -294,6 +299,12 @@ const FONT_STACKS: Record<
     script: 'zh',
     family: '"ZCOOL XiaoWei", "LXGW WenKai", "Kaiti SC", STKaiti, "Noto Serif SC", serif',
   },
+  one_zh: {
+    label: 'ONE 专属毛笔',
+    sample: '独一',
+    script: 'zh',
+    family: '"ONE UI CJK", "Ma Shan Zheng", "Long Cang", "Noto Serif SC", "Songti SC", serif',
+  },
   amiri: {
     label: 'Amiri 古典',
     sample: 'أبجد',
@@ -318,16 +329,40 @@ const FONT_STACKS: Record<
     script: 'ar',
     family: '"IBM Plex Sans Arabic", "Cairo", sans-serif',
   },
+  one_ar: {
+    label: 'ONE 专属 Ruqaa',
+    sample: 'أبجد',
+    script: 'ar',
+    family: '"ONE UI AR", "Aref Ruqaa", "Amiri", "Noto Naskh Arabic", serif',
+  },
   georgia: {
     label: 'Lora 典藏衬线',
     sample: 'Aa',
     script: 'en',
     family: '"Lora", "Cormorant Garamond", Georgia, "Iowan Old Style", "Noto Serif SC", serif',
   },
+  playfair: {
+    label: 'Playfair 典雅',
+    sample: 'Aa',
+    script: 'en',
+    family: '"Playfair Display", "Cormorant Garamond", Georgia, "Times New Roman", serif',
+  },
+  jakarta: {
+    label: 'Plus Jakarta',
+    sample: 'Aa',
+    script: 'en',
+    family: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
+  },
+  one_en: {
+    label: 'ONE 专属',
+    sample: 'Aa',
+    script: 'en',
+    family: '"ONE UI CJK", "Ma Shan Zheng", "Playfair Display", Georgia, serif',
+  },
 };
 
 function isArabicAppleFont(font: AppleFontId): boolean {
-  return font === 'amiri' || font === 'scheherazade' || font === 'naskh' || font === 'plex_ar';
+  return font === 'amiri' || font === 'scheherazade' || font === 'naskh' || font === 'plex_ar' || font === 'one_ar';
 }
 
 const HIGHLIGHT_SWATCHES: Array<{ id: HighlightColor; label: string; dot: string; lightBg: string; darkBg: string }> = [

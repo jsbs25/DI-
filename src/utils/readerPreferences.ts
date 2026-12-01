@@ -5,12 +5,16 @@ export type ReaderFontFamilyId =
   | 'xiaowei_zh'
   | 'sans_zh'
   | 'kai_zh'
+  | 'one_zh'
   | 'amiri_ar'
   | 'scheherazade_ar'
   | 'tajawal_ar'
   | 'plex_ar'
+  | 'one_ar'
   | 'georgia_en'
   | 'sf_en'
+  | 'playfair_en'
+  | 'one_en'
   | 'custom';
 export type ReaderAlignMode = 'left' | 'justify';
 export type ReaderMarginMode = 'compact' | 'standard' | 'generous';
@@ -173,6 +177,14 @@ export const READER_FONT_FAMILIES: Array<{
     css: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif',
   },
   {
+    id: 'one_zh',
+    label: 'ONE 专属毛笔',
+    script: 'zh',
+    langTag: '中文',
+    sample: '独一',
+    css: '"ONE UI CJK", "Ma Shan Zheng", "Long Cang", "Noto Serif SC", "Songti SC", serif',
+  },
+  {
     id: 'amiri_ar',
     label: 'Amiri 皇家古典',
     script: 'ar',
@@ -205,6 +217,14 @@ export const READER_FONT_FAMILIES: Array<{
     css: '"IBM Plex Sans Arabic", "Noto Naskh Arabic", "Geeza Pro", sans-serif',
   },
   {
+    id: 'one_ar',
+    label: 'ONE 专属 Ruqaa',
+    script: 'ar',
+    langTag: 'العربية',
+    sample: 'أبجد',
+    css: '"ONE UI AR", "Aref Ruqaa", "Amiri", "Noto Naskh Arabic", serif',
+  },
+  {
     id: 'georgia_en',
     label: 'Lora 典藏衬线',
     script: 'en',
@@ -220,6 +240,22 @@ export const READER_FONT_FAMILIES: Array<{
     sample: 'Aa',
     css: '"Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
   },
+  {
+    id: 'playfair_en',
+    label: 'Playfair 典雅',
+    script: 'en',
+    langTag: 'EN',
+    sample: 'Aa',
+    css: '"Playfair Display", "Cormorant Garamond", Georgia, "Times New Roman", serif',
+  },
+  {
+    id: 'one_en',
+    label: 'ONE 专属',
+    script: 'en',
+    langTag: 'EN',
+    sample: 'Aa',
+    css: '"ONE UI CJK", "Ma Shan Zheng", "Playfair Display", Georgia, serif',
+  },
 ];
 
 export function sanitizeCustomFontName(raw: string): string {
@@ -234,7 +270,8 @@ export function isArabicReaderFont(fontId: ReaderFontFamilyId): boolean {
     fontId === 'amiri_ar' ||
     fontId === 'scheherazade_ar' ||
     fontId === 'tajawal_ar' ||
-    fontId === 'plex_ar'
+    fontId === 'plex_ar' ||
+    fontId === 'one_ar'
   );
 }
 

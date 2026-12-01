@@ -82,6 +82,8 @@ export interface PdfReader2Props {
   book: Book;
   pdfUrl?: string;
   locale: LibraryLocale;
+  /** Reader-chosen text font (CSS stack) from OneBookReader prefs; falls back to built-in stacks. */
+  fontCss?: string;
   initialPage?: number;
   hasTextFallback?: boolean;
   onSwitchToTextView?: () => void;
@@ -709,6 +711,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   book,
   pdfUrl,
   locale,
+  fontCss,
   initialPage = 1,
   hasTextFallback = false,
   onSwitchToTextView,
@@ -2197,9 +2200,11 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                   }}
                   className="flex-1 select-text space-y-5 pb-16"
                   style={{
-                    fontFamily: activeTextIsArabic
-                      ? '"Amiri", "Noto Naskh Arabic", "Scheherazade New", Georgia, serif'
-                      : '"Noto Serif SC", "Songti SC", "New York", Georgia, serif',
+                    fontFamily:
+                      fontCss ||
+                      (activeTextIsArabic
+                        ? '"Amiri", "Noto Naskh Arabic", "Scheherazade New", Georgia, serif'
+                        : '"Noto Serif SC", "Songti SC", "New York", Georgia, serif'),
                     fontSize: `${readerFontSize}px`,
                     lineHeight: activeTextIsArabic ? 2.15 : 1.9,
                     unicodeBidi: 'plaintext',

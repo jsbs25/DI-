@@ -43,7 +43,11 @@ import { extractEpubUrlToChapters } from '../../../utils/epubTextExtractor.ts';
 import {
   loadReaderPreferences,
   saveReaderPreferences,
+  READER_FONT_FAMILIES,
+  resolveFontCss,
+  isArabicReaderFont,
   type ReaderPreferences,
+  type ReaderFontFamilyId,
 } from '../../../utils/readerPreferences.ts';
 import {
   buildLocalSegments,
@@ -129,7 +133,6 @@ export interface OneBookReaderProps {
 }
 
 type ReaderThemeKey = 'day' | 'paper' | 'night';
-type ReaderFontKey = 'serif' | 'sans' | 'kai' | 'arabic';
 type ReaderMarginKey = 'compact' | 'standard' | 'generous';
 type DrawerTab = 'toc' | 'bookmarks' | 'notes' | 'search';
 
@@ -161,13 +164,6 @@ const THEME_STYLES: Record<
     border: 'rgba(226,221,212,0.11)',
     isDark: true,
   },
-};
-
-const FONT_STACKS: Record<ReaderFontKey, string> = {
-  serif: '"Noto Serif SC", "Songti SC", "New York", Georgia, serif',
-  sans: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans SC", system-ui, sans-serif',
-  kai: '"LXGW WenKai", "Kaiti SC", "STKaiti", "Noto Serif SC", serif',
-  arabic: '"Amiri", "Noto Naskh Arabic", "Scheherazade New", Georgia, serif',
 };
 
 const HIGHLIGHT_TINTS: Record<'yellow' | 'green' | 'blue' | 'pink', { bg: string; dot: string }> = {
@@ -238,12 +234,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const [layoutMode, setLayoutMode] = useState<'paged' | 'scroll'>(() =>
     savedPrefs.layoutMode === 'scroll' ? 'scroll' : 'paged'
   );
-  const [fontKey, setFontKey] = useState<ReaderFontKey>(() => {
-    if (isRtlBook(book.language, book.title)) return 'arabic';
-    if (savedPrefs.fontFamily === 'sans_zh' || savedPrefs.fontFamily === 'sf_en') return 'sans';
-    if (savedPrefs.fontFamily === 'kai_zh') return 'kai';
-    return 'serif';
-  });
+  const [fontFamilyId, setFontFamilyId] = useState<ReaderFontFamilyId>(
+    () => savedPrefs.fontFamily || 'serif_zh'
+  );
 
   // Reading navigation state
   const [currentChapterIndex, setCurrentChapterIndex] = useState<number>(Math.max(0, initialChapterIndex));
@@ -310,16 +303,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       lineHeight,
       marginMode,
       layoutMode,
-      fontFamily:
-        fontKey === 'arabic'
-          ? 'amiri_ar'
-          : fontKey === 'sans'
-            ? 'sans_zh'
-            : fontKey === 'kai'
-              ? 'kai_zh'
-              : 'serif_zh',
+      fontFamily: fontFamilyId,
     });
-  }, [fontKey, fontSize, layoutMode, lineHeight, marginMode, savedPrefs, themeKey]);
+  }, [fontFamilyId, fontSize, layoutMode, lineHeight, marginMode, savedPrefs, themeKey]);
 
   // Measure viewport for accurate DOM pagination
   useEffect(() => {
@@ -543,10 +529,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   );
   const bookRtl = useMemo(() => isRtlBook(book.language, sampleText), [book.language, sampleText]);
 
-  // Auto-select Arabic typography when opening an Arabic book
-  useEffect(() => {
-    if (bookRtl) setFontKey('arabic');
-  }, [bookRtl]);
+  // Reader-chosen font wins; Arabic books fall back to an Arabic font only when
+  // the reader's pick cannot render Arabic (saved choice is never overwritten).
+  const effectiveFontCss = useMemo(() => {
+    if (bookRtl && !isArabicReaderFont(fontFamilyId) && fontFamilyId !== 'custom') {
+      return resolveFontCss('amiri_ar');
+    }
+    return resolveFontCss(fontFamilyId, savedPrefs.customFontFamily);
+  }, [bookRtl, fontFamilyId, savedPrefs.customFontFamily]);
 
   // Compute measure width & paginate current chapter deterministically using readerCore.ts
   const contentMaxWidth = marginMode === 'compact' ? 760 : marginMode === 'generous' ? 560 : 660;
@@ -891,6 +881,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           book={book}
           pdfUrl={pdfSourceUrl}
           locale={locale}
+          fontCss={effectiveFontCss}
           initialPage={initialPageNumber}
           hasTextFallback={hasRealTextFallback}
           onSwitchToTextView={() => setPdfMode('text')}
@@ -1165,27 +1156,47 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             </div>
           </div>
 
-          {/* Font Family */}
-          <div className="grid grid-cols-4 gap-1.5">
+          {/* Font Family — reader picks per language (4+ each), choice persists */}
+          <div className="space-y-2.5">
             {(
               [
-                { id: 'serif', label: locale === 'en' ? 'Serif' : locale === 'ar' ? 'نسخ' : '宋体' },
-                { id: 'sans', label: locale === 'en' ? 'Sans' : locale === 'ar' ? 'حديث' : '黑体' },
-                { id: 'kai', label: locale === 'en' ? 'Kai' : locale === 'ar' ? 'كلاسيك' : '楷体' },
-                { id: 'arabic', label: 'عربي' },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFontKey(f.id)}
-                className={`py-1.5 rounded-lg text-[12px] border ${
-                  fontKey === f.id ? 'border-[#9B5B2E] bg-[#9B5B2E]/15 text-[#9B5B2E] font-medium' : ''
-                }`}
-                style={fontKey === f.id ? undefined : { borderColor: tStyle.border }}
-              >
-                {f.label}
-              </button>
+                { script: 'system' as const, title: locale === 'en' ? 'System' : locale === 'ar' ? 'النظام' : '系统字体' },
+                { script: 'zh' as const, title: locale === 'en' ? 'Chinese' : locale === 'ar' ? 'الصينية' : '中文字体' },
+                { script: 'ar' as const, title: locale === 'en' ? 'Arabic · العربية' : locale === 'ar' ? 'العربية' : '阿拉伯语字体 · العربية' },
+                { script: 'en' as const, title: locale === 'en' ? 'English' : locale === 'ar' ? 'الإنجليزية' : '英文字体' },
+              ]
+            ).map((group) => (
+              <div key={group.script}>
+                <div className="mb-1 text-[11px] font-medium" style={{ color: tStyle.muted }}>
+                  {group.title}
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {READER_FONT_FAMILIES.filter((f) => f.script === group.script).map((f) => {
+                    const active = fontFamilyId === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFontFamilyId(f.id)}
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[12px] ${
+                          active ? 'border-[#9B5B2E] bg-[#9B5B2E]/15 text-[#9B5B2E] font-medium' : ''
+                        }`}
+                        style={active ? undefined : { borderColor: tStyle.border }}
+                      >
+                        <span className="truncate text-[11px]">{f.label}</span>
+                        <span
+                          dir={group.script === 'ar' ? 'rtl' : 'ltr'}
+                          lang={group.script === 'ar' ? 'ar' : undefined}
+                          className="shrink-0 text-sm leading-none"
+                          style={{ fontFamily: f.css }}
+                        >
+                          {f.sample}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             ))}
           </div>
 
@@ -1538,7 +1549,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 className="w-full h-full select-text overflow-y-auto"
                 style={{
                   maxWidth: `${contentMaxWidth}px`,
-                  fontFamily: FONT_STACKS[bookRtl ? 'arabic' : fontKey],
+                  fontFamily: effectiveFontCss,
                   fontSize: `${fontSize}px`,
                   lineHeight: effectiveLineHeight,
                   letterSpacing: bookRtl ? '0' : undefined,
@@ -1573,7 +1584,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 className="mx-auto select-text pb-20"
                 style={{
                   maxWidth: `${contentMaxWidth}px`,
-                  fontFamily: FONT_STACKS[bookRtl ? 'arabic' : fontKey],
+                  fontFamily: effectiveFontCss,
                   fontSize: `${fontSize}px`,
                   lineHeight: effectiveLineHeight,
                   letterSpacing: bookRtl ? '0' : undefined,
