@@ -24,9 +24,7 @@ import { AgentWorkspacePanel } from './AgentWorkspacePanel.tsx';
 import { getRuntimeHealth } from './agentWorkspaceApi.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
-import { CoupleChatPanel } from './CoupleChatPanel.tsx';
 import { AudioLiveClient } from './audioLiveClient.ts';
-import { startCoupleVoiceCall } from './coupleVoiceCall.ts';
 import OneKeyboard from '../keyboard/OneKeyboard.tsx';
 import {
   AiWorkspaceDock,
@@ -1513,37 +1511,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       void navigateMiniBrowser(urlInText || (videoTopic ? videoEntryUrl : autoQuery), true);
     }
 
-    // 夫妻定制款打电话快速通道：打字说「给我老婆打电话/打视频」直接真拨号，
-    // 不等大模型回复、不只回文字；对方任何页面弹接/不接。
-    const isCoupleAccount = memberNumber === '00001' || memberNumber === '00002';
-    const spouseCallIntent =
-      isCoupleAccount &&
-      imagesToSend.length === 0 &&
-      /(打电话|拨个电话|语音通话|视频通话|打视频|打个视频|视频电话)/.test(textToSend) &&
-      /(老婆|老公|妻子|丈夫|媳妇|她|他|wife|husband)/i.test(textToSend);
-    if (spouseCallIntent) {
-      const video = /视频/.test(textToSend);
-      const label = memberNumber === '00001' ? '老婆' : '老公';
-      const pronoun = memberNumber === '00001' ? '她' : '他';
-      const reply = isZh
-        ? `好，正在给你${label}打${video ? '视频' : ''}电话，等${pronoun}接听…`
-        : 'Calling your partner now…';
-      setMessages((prev) => [
-        ...prev,
-        userMsg,
-        {
-          id: `ai_${Date.now()}`,
-          role: 'assistant',
-          content: reply,
-          model: 'ONE AI',
-          mode: activeMode,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        },
-      ]);
-      void startCoupleVoiceCall(video);
-      return reply;
-    }
-
     const priorMessages = messages.slice(-16);
     if (!options?.proactive) {
       setMessages((prev) => [...prev, userMsg]);
@@ -2380,14 +2347,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         if (liveActiveRef.current && liveEngineRef.current === 'fallback') {
           void speakText(line);
         }
-        return;
-      }
-
-      if (msg.type === 'couple_call_start') {
-        // 用户对 AI 说了「打电话」：真拨夫妻通话；等 AI 说完确认句就停掉实时语音，
-        // 把麦克风/扬声器让给通话（防回声、防 AI 在通话中抢话）
-        void startCoupleVoiceCall(msg.video === true);
-        window.setTimeout(() => stopHubLiveVoice(), 1600);
         return;
       }
 
@@ -3328,8 +3287,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             )}
           </div>
 
-          {/* 夫妻聊天（仅固定账号 001/002）：文字直聊 + 语音通话，以中间 AI 为主 */}
-          <CoupleChatPanel memberNumber={memberNumber} isZh={isZh} />
+          {/* 夫妻聊天卡已于 2026-12-01 下线（AI 中心内夫妻通话下线，代码保留在 CoupleChatPanel.tsx） */}
 
           {/* Memory Drawer (only shown when opened via '=' menu) */}
           {showMemoryDrawer && (
