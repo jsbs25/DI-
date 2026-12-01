@@ -40,6 +40,15 @@ import {
 } from '../urlSafety.ts';
 import { oneAiDb } from '../oneAi/db.ts';
 import { getToolDef, validateToolArgs } from './toolRegistry.ts';
+import { activityDoneLabelForTool, activityLabelForTool } from './activityLabel.ts';
+import {
+  dictionaryLookupTool,
+  importBookToShelfTool,
+  saveWordToVocabTool,
+  searchMusicTool,
+  searchOpenCatalogTool,
+  translateTextTool,
+} from './siteTools.ts';
 import { isIpEchoUrl } from './ipEchoGuard.ts';
 import { generateImageDirect, type ImageAspectRatio } from '../aiImageGenerator.ts';
 import { resolveCompanionPersonaId } from './companionPersona.ts';
@@ -209,6 +218,16 @@ const handlers: Record<string, VoiceToolHandler> = {
   language_create_study_task: languageIntelHandler('language_create_study_task'),
   language_progress_report: languageIntelHandler('language_progress_report'),
   language_from_book: languageIntelHandler('language_from_book'),
+  // 站内工具接入（2026-12-01）：查词/翻译/开放馆藏搜索/导入书架/存生词/搜歌，
+  // 统一转发 siteTools.ts（与站内接口同一条服务链）
+  dictionary_lookup: async (args) => dictionaryLookupTool(args),
+  translate_text: async (args) => translateTextTool(args),
+  search_open_catalog: async (args) => searchOpenCatalogTool(args),
+  import_book_to_shelf: async (args, ctx) =>
+    importBookToShelfTool(args, { authUserId: ctx.authUserId, lang: ctx.lang, signal: ctx.signal }),
+  save_word_to_vocab: async (args, ctx) =>
+    saveWordToVocabTool(args, { authUserId: ctx.authUserId, lang: ctx.lang, signal: ctx.signal }),
+  search_music: async (args) => searchMusicTool(args),
   // 天气（2026-11-28 Boss 验收未过修复）：复用站内免费天气服务 Open-Meteo，
   // 问天气先调本工具拿真实数据，不再走通用抓网页（weather.com.cn 抓取不稳）。
   get_weather: async (args, ctx) => {
@@ -1393,6 +1412,17 @@ export async function executeVoiceServerTool(
       }
     }
   }
+  // 实时动态（2026-12-01 Boss 定版）：工具真开跑时推一条人话动态，跑完再推一条结果，
+  // 前端「ONE AI」名字下面的状态行实时跟着变。只发人话标签，绝不露内部工具名原文。
+  const activityLang: 'zh' | 'en' = ctx.lang === 'en' ? 'en' : 'zh';
+  try {
+    ctx.sendToClient?.({
+      type: 'tool_activity',
+      activity: name,
+      phase: 'started',
+      label: activityLabelForTool(name, args, activityLang),
+    });
+  } catch {}
   let response: Record<string, unknown>;
   try {
     response = await handler(args, ctx);
@@ -1400,6 +1430,15 @@ export async function executeVoiceServerTool(
     response = { ok: false, error: 'Tool execution failed.' };
   }
   const ok = response.ok === true;
+  try {
+    ctx.sendToClient?.({
+      type: 'tool_activity',
+      activity: name,
+      phase: 'done',
+      status: ok ? 'done' : 'failed',
+      label: activityDoneLabelForTool(name, ok, activityLang),
+    });
+  } catch {}
   writeAudit({
     toolName: name,
     args,

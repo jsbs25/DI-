@@ -86,6 +86,7 @@ import {
 import { filterIdentityLeak } from './identityLock.ts';
 import { filterConfidentialityLeak } from './confidentialityLock.ts';
 import { classifyFactPrompt, guardFactReply, TOOL_REQUIRED_CATEGORIES } from './factGate.ts';
+import { activityDoneLabelForTool, activityLabelForTool } from './activityLabel.ts';
 import { warmRemoteBrowser } from '../agentWorkspace/remoteContainerRunner.ts';
 import {
   distillKnowledgeEntry,
@@ -244,6 +245,31 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   vps_run_command: '在云端电脑运行命令',
   vps_net_diag: '在云端电脑做网络诊断',
   vps_browser_act: '用云端真浏览器操作网页',
+  // 2026-12-01 实时动态补全：此前缺的工具会把内部工具名原文露给用户
+  get_weather: '查天气',
+  recent_trends: '看最近的动态',
+  fetch_page_text: '读网页',
+  read_workspace_document: '读文件',
+  dictionary_lookup: '查词',
+  translate_text: '翻译',
+  search_open_catalog: '在开放馆藏搜书',
+  import_book_to_shelf: '把书放上书架',
+  save_word_to_vocab: '存生词',
+  search_music: '找歌',
+  search_library: '在书库里找书',
+  ask_book: '问书里的内容',
+  read_section: '读章节',
+  make_study_cards: '做学习卡片',
+  start_research: '做专题研究',
+  library_progress: '看阅读进度',
+  language_learning_status: '看学习进度',
+  language_arrange_review: '安排复习',
+  language_analyze_writing: '分析作文',
+  language_explain_grammar: '讲语法',
+  language_create_study_task: '布置学习任务',
+  language_progress_report: '汇总学习报告',
+  language_from_book: '从书里提炼学习点',
+  set_companion_emotion: '调整状态',
 };
 
 function toolLabel(name: string): string {
@@ -608,7 +634,8 @@ async function runAgentTaskInner(
     sendToClient: (payload) => {
       // 工具内部进度（查资料搜/开/读）转发为 agent_step，前端小浏览器可见
       if (payload?.type === 'tool_activity') {
-        const stepLabel = String(payload.title || payload.query || payload.url || '').slice(0, 60);
+        // 实时动态（2026-12-01）：优先用人话标签（activityLabel），没有才退回标题/查询词
+        const stepLabel = String(payload.label || payload.title || payload.query || payload.url || '').slice(0, 80);
         emit({
           type: 'agent_step',
           step: steps.length + 1,
@@ -849,7 +876,8 @@ async function runAgentTaskInner(
       step: stepNo,
       tool: call.name,
       status: 'started',
-      label: `正在${toolLabel(call.name)}…`,
+      // 实时动态（2026-12-01）：带真实参数的人话（查哪个城市/哪个词/哪个站），与工具执行同步
+      label: activityLabelForTool(call.name, call.args, input.lang === 'en' ? 'en' : 'zh'),
     });
 
     voiceCtx.stepIndex = stepNo;
@@ -1009,7 +1037,7 @@ async function runAgentTaskInner(
       step: stepNo,
       tool: call.name,
       status: ok ? 'done' : 'failed',
-      label: ok ? `${toolLabel(call.name)}完成` : `${toolLabel(call.name)}没成功`,
+      label: activityDoneLabelForTool(call.name, ok, input.lang === 'en' ? 'en' : 'zh'),
       durationMs: Date.now() - stepStartedMs,
       detail: resultSummary.slice(0, 240),
     });
