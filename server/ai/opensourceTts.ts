@@ -59,8 +59,9 @@ export function opensourceTtsUrl(vpsAgentUrl: string): string {
 
 /**
  * 调 VPS Piper 服务合成一段 WAV（24kHz 单声道 PCM16）。
- * 超时按语种/长度给：阿英暖机实测 0.2–0.7s、冷载 ~2s；中文冷载（含 G2P）约 7–11s，
- * 故中文超时给 7s（冷载首句大概率回落谷歌，暖机后 1.4s 内出声），其余 4–10s。
+ * 超时按语种/长度给：阿英暖机实测 0.2–0.7s、冷载 ~2s；中文冷载（含 G2P）约 4–7s，
+ * 故中文超时给 10s（2026-12-01 排查：7s 在 VPS 忙时冷载超时回落谷歌，用户听不到
+ * 开源声音；暖机后 1.4s 内出声），其余 4–10s。
  */
 export async function synthesizeOpensourceTts(opts: {
   text: string;
@@ -78,7 +79,7 @@ export async function synthesizeOpensourceTts(opts: {
   const { timestamp, signature } = signVpsRequest(secret, body);
   const timeoutMs =
     opts.lang === 'zh'
-      ? 7000
+      ? 10000
       : Math.max(4000, Math.min(10000, 3000 + text.length * 25));
   const startedAt = Date.now();
   try {
