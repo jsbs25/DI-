@@ -2,6 +2,18 @@
  * Exact Deterministic Math, Number, Unit, Comparison, Date/Time & Fact Solver.
  * Runs in <1ms with zero external dependencies and zero LLM arithmetic hallucination.
  */
+import { getClockParts, weekdayZh } from './clockContext.ts';
+
+export interface PrecisionSolverOptions {
+  /** 指定时刻（测试/回放用）；缺省为当前时刻 */
+  now?: Date;
+  /**
+   * 用户时区。服务端调用必须传（如 Asia/Amman）：服务端本地时区（法国节点）
+   * 与用户差数小时，跨午夜时会把日期答错一天（2026-12-01 实证）。
+   * 客户端调用可不传，用设备本地时区。
+   */
+  timeZone?: string;
+}
 
 export interface PrecisionAnswer {
   answer: string;
@@ -407,15 +419,37 @@ const CURATED_FACTS: Array<{ test: RegExp; zh: string; en: string; kind: Precisi
   },
 ];
 
-export function solvePrecisionQuery(rawInput: string, isZh: boolean): PrecisionAnswer | null {
+export function solvePrecisionQuery(
+  rawInput: string,
+  isZh: boolean,
+  options?: PrecisionSolverOptions
+): PrecisionAnswer | null {
   const raw = rawInput.trim();
   if (!raw) return null;
 
+  // 时钟口径：传了 timeZone 就按该时区算（服务端必须传用户时区），
+  // 没传则用运行环境本地时区（客户端设备本地即用户时区）。
+  const baseNow = options?.now ?? new Date();
+  const partsAt = (d: Date) =>
+    options?.timeZone
+      ? getClockParts(d, options.timeZone)
+      : {
+          year: d.getFullYear(),
+          month: d.getMonth() + 1,
+          day: d.getDate(),
+          weekday: d.getDay(),
+          hour: d.getHours(),
+          minute: d.getMinutes(),
+          second: d.getSeconds(),
+        };
+  const dateLabelEn = (p: ReturnType<typeof partsAt>) =>
+    `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][p.weekday]} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][p.month - 1]} ${String(p.day).padStart(2, '0')} ${p.year}`;
+
   // 1. Live exact date & time questions
   if (/几点(钟|了|半|分)?[?？啊吗呀呢]*$|现在(是)?什么时候|现在时间|what time is it/i.test(raw)) {
-    const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
+    const p = partsAt(baseNow);
+    const hh = String(p.hour).padStart(2, '0');
+    const mm = String(p.minute).padStart(2, '0');
     return {
       answer: isZh ? `现在时间是 ${hh} 点 ${mm} 分。` : `The current time is ${hh}:${mm}.`,
       emotion: 'cheerful',
@@ -423,53 +457,49 @@ export function solvePrecisionQuery(rawInput: string, isZh: boolean): PrecisionA
     };
   }
   if (/今天(是)?(几号|多少号|几月几号|几月几日|星期几|礼拜几|周几|哪一天|什么日子|什么日期|日期|几月)|今年是哪年|what (date|day) is today|today's date/i.test(raw)) {
-    const now = new Date();
-    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+    const p = partsAt(baseNow);
     return {
       answer: isZh
-        ? `今天是 ${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日，${weekdays[now.getDay()]}。`
-        : `Today is ${now.toDateString()}.`,
+        ? `今天是 ${p.year} 年 ${p.month} 月 ${p.day} 日，${weekdayZh(p.weekday)}。`
+        : `Today is ${dateLabelEn(p)}.`,
       emotion: 'cheerful',
       kind: 'datetime',
     };
   }
   if (/明天(是)?(几号|多少号|几月几号|几月几日|星期几|礼拜几|周几|哪一天)/.test(raw)) {
-    const tmr = new Date(Date.now() + 86_400_000);
-    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+    const p = partsAt(new Date(baseNow.getTime() + 86_400_000));
     return {
       answer: isZh
-        ? `明天是 ${tmr.getFullYear()} 年 ${tmr.getMonth() + 1} 月 ${tmr.getDate()} 日，${weekdays[tmr.getDay()]}。`
-        : `Tomorrow is ${tmr.toDateString()}.`,
+        ? `明天是 ${p.year} 年 ${p.month} 月 ${p.day} 日，${weekdayZh(p.weekday)}。`
+        : `Tomorrow is ${dateLabelEn(p)}.`,
       emotion: 'cheerful',
       kind: 'datetime',
     };
   }
   if (/昨天(是)?(几号|多少号|几月几号|几月几日|星期几|礼拜几|周几|哪一天)/.test(raw)) {
-    const yst = new Date(Date.now() - 86_400_000);
-    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+    const p = partsAt(new Date(baseNow.getTime() - 86_400_000));
     return {
       answer: isZh
-        ? `昨天是 ${yst.getFullYear()} 年 ${yst.getMonth() + 1} 月 ${yst.getDate()} 日，${weekdays[yst.getDay()]}。`
-        : `Yesterday was ${yst.toDateString()}.`,
+        ? `昨天是 ${p.year} 年 ${p.month} 月 ${p.day} 日，${weekdayZh(p.weekday)}。`
+        : `Yesterday was ${dateLabelEn(p)}.`,
       emotion: 'cheerful',
       kind: 'datetime',
     };
   }
   if (/今天(是)?不是周末|今天周末吗/.test(raw)) {
-    const day = new Date().getDay();
-    const weekdays = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+    const day = partsAt(baseNow).weekday;
     const isWeekend = day === 0 || day === 6;
     return {
       answer: isZh
-        ? `今天是${weekdays[day]}，${isWeekend ? '正好是周末，好好放松一下。' : '还不是周末，是工作日哦。'}`
-        : `Today is ${weekdays[day]}.`,
+        ? `今天是${weekdayZh(day)}，${isWeekend ? '正好是周末，好好放松一下。' : '还不是周末，是工作日哦。'}`
+        : `Today is ${weekdayZh(day)}.`,
       emotion: 'cheerful',
       kind: 'datetime',
     };
   }
   const leapMatch = raw.match(/(\d{4})年?是不是闰年|is (\d{4}) a leap year/i);
   if (leapMatch || /今年是不是闰年/.test(raw)) {
-    const year = Number(leapMatch?.[1] || leapMatch?.[2] || new Date().getFullYear());
+    const year = Number(leapMatch?.[1] || leapMatch?.[2] || partsAt(baseNow).year);
     const isLeap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
     return {
       answer: isZh

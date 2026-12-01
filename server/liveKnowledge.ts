@@ -176,7 +176,7 @@ export async function answerWithLiveKnowledge(
   const isVoice = mode === 'voice-agent';
 
   // 1. Exact deterministic math, date, unit & core knowledge (<1ms, 100% exact)
-  const precision = solvePrecisionQuery(clean, isZh);
+  const precision = solvePrecisionQuery(clean, isZh, { timeZone: 'Asia/Amman' });
   if (precision) {
     return {
       text: precision.answer,

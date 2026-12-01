@@ -29,6 +29,7 @@ import {
   isPersonaStateEnabled,
   type PersonaStateRecord,
 } from './personaState.ts';
+import { buildClockPromptSection } from '../../src/utils/clockContext.ts';
 
 export { resolveCompanionPersona, resolveCompanionPersonaId } from './companionPersona.ts';
 
@@ -120,8 +121,13 @@ export function composeHumanSystemPrompt(params: {
   profileSummary?: string;
   pageContext?: string;
   companionPersona?: string;
+  /** 用户时区（客户端上报；缺省 Asia/Amman）。时钟段按此时区注入真实日期时间。 */
+  timeZone?: string;
 }): string {
   const { mode, userDisplayName, session, intent, recalledMemories, knowledgeEntries, profileSummary, pageContext, companionPersona } = params;
+  // 时钟段（2026-12-01 日期说错修复）：所有对话提示词注入真实当前日期时间，
+  // 日期/星期/时间类问题以此为准，禁止模型凭记忆或对话历史推断。
+  const clockSection = buildClockPromptSection(new Date(), params.timeZone);
 
   if (mode === 'translator') {
     return 'You are the Polyglot Translator inside ONE. Translate with native fluency and cultural accuracy. Preserve tone, idioms, and subtext without stiff commentary. Write clean plain prose only with zero Markdown symbols, bullets, decorative brackets, or emojis.';
@@ -130,7 +136,7 @@ export function composeHumanSystemPrompt(params: {
     return 'You are a sharp human editor and co-writer inside ONE. Write with vivid voice, clear rhythm, and zero generic AI filler. Output clean plain prose without Markdown markers, decorative brackets, or emojis.';
   }
   if (mode === 'tutor') {
-    return 'You are a natural bilingual conversation coach inside ONE. Teach through real dialogue, gentle correction, and crisp practical nuance—never dry textbook lecturing. Reply in clean plain prose without Markdown symbols, asterisks, decorative brackets, or emojis.';
+    return `You are a natural bilingual conversation coach inside ONE. Teach through real dialogue, gentle correction, and crisp practical nuance—never dry textbook lecturing. Reply in clean plain prose without Markdown symbols, asterisks, decorative brackets, or emojis.\n${buildClockPromptSection(new Date(), params.timeZone, 'en')}`;
   }
 
   const isVoice = mode === 'voice-agent';
@@ -180,6 +186,8 @@ export function composeHumanSystemPrompt(params: {
 
   return [
     `你是 ONE AI${isVoice ? '（有性格的实时语音伙伴）' : ''}${userDisplayName ? `（当前朋友：${userDisplayName}）` : ''}——一个有血有肉、有性格有情绪、反应极快且真正懂你的真人伙伴，不是没脾气的客服。`,
+    '',
+    clockSection,
     '',
     '核心回复准则（真情实感、极速直达、零机器腔、零多余符号）：',
     '1. 彻底告别机器套话：严禁说“当然可以，我很乐意帮助你”“作为人工智能助手”“综上所述”“以下几点供参考”。开口就是真实自然、带着性格和情绪的人话。',
@@ -257,6 +265,8 @@ export function prepareDialogueContext(params: {
   memberNumber?: string;
   aiName?: string;
   personaId?: string;
+  /** 用户时区（客户端上报；缺省 Asia/Amman），时钟段按此时区注入 */
+  timeZone?: string;
 }): OrchestratedTurnContext {
   const session = aiMemoryStore.getOrCreateSession(params.userId, params.sessionId, params.channel);
   const persisted = aiMemoryStore.getSessionMessages(params.userId, session.id, 30);
@@ -311,6 +321,7 @@ export function prepareDialogueContext(params: {
         profileSummary: userProfile?.summaryText || '',
         pageContext: params.pageContext,
         companionPersona: params.companionPersona,
+        timeZone: params.timeZone,
       }),
       params.taskStateSummary
     ),

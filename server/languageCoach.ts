@@ -3,6 +3,7 @@ import { getGeminiClient } from './geminiClient.ts';
 import { oneAiRouter } from './oneAi/router.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
 import { isGeminiModelInCooldown, recordGeminiModelFailure } from './ai/unifiedAiCore.ts';
+import { buildClockPromptSection } from '../src/utils/clockContext.ts';
 
 export type SupportedStudyLang = 'en' | 'ar' | 'ja' | 'fr' | 'es' | 'ko';
 export type StudyLevel = 'beginner' | 'intermediate' | 'advanced';
@@ -1251,7 +1252,7 @@ export async function startRoleplaySession(params: {
   const systemInstruction = `Play a genuinely warm, lively, emotionally real ${langMeta.nameEn} (${langMeta.nativeName}) person in "${scenarioSetting}" chatting with a Chinese learner (level: ${level}).
 STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
 - Sound like a real smiling local person—never stiff or textbook-like.
-- Output 1–2 crisp natural spoken sentences (npcLine), heartfelt natural Chinese translation (npcTranslationZh), clean phonetic guide (npcPhonetic), 3 distinct graded rescueSuggestions (simple/natural/native) that DIRECTLY answer your opening question, and 3 missions. Be fast, warm, and concise.`;
+- Output 1–2 crisp natural spoken sentences (npcLine), heartfelt natural Chinese translation (npcTranslationZh), clean phonetic guide (npcPhonetic), 3 distinct graded rescueSuggestions (simple/natural/native) that DIRECTLY answer your opening question, and 3 missions. Be fast, warm, and concise.\n${buildClockPromptSection(new Date(), undefined, 'en')}`;
 
   const prompt = `Start roleplay in ${langMeta.nameEn}. Scenario: ${scenarioSetting}. Role: ${npcRole}.`;
 
@@ -1340,7 +1341,7 @@ STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, tex
 - npcTranslationZh: warm, natural spoken Chinese (never stiff translationese); npcPhonetic: compact romanization/IPA.
 - userFeedback: sincere, specific encouragement in praiseZh referencing what they actually said (never generic template praise!), plus natural betterWay, betterWayZh, and gentle brief pronunciationTipZh.
 - rescueSuggestions: 3 distinct, ready-to-say graded replies (simple / natural / native) that DIRECTLY answer YOUR NEW npcLine without repeating what the learner already said.
-- doneMissionIndices: array of 0-based completed mission indices. Keep every field crisp and fast; zero Markdown or emojis.`;
+- doneMissionIndices: array of 0-based completed mission indices. Keep every field crisp and fast; zero Markdown or emojis.\n${buildClockPromptSection(new Date(), undefined, 'en')}`;
 
   const prompt = `Missions: ${missionText || 'none'}\nFull recent conversation:\n${histText}\nLearner JUST said: "${params.userMessage}"`;
 
@@ -1419,7 +1420,7 @@ export async function generateSpokenRescue(params: {
 
   const systemInstruction = `You are a genuinely warm, reassuring real-friend ${langMeta.nameEn} (${langMeta.nameZh}) coach.
 STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
-The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natural, caring Chinese sentence (coachReplyZh—like a real friend whispering the perfect phrase beside them), and immediately give 3 ready-to-say ${langMeta.nameEn} replies (simple / natural / native) that LOGICALLY and DIRECTLY respond to what the other person just said, with natural Chinese meaning, phonetic guide, and "|" chunkGuide. Zero Markdown or emojis.`;
+The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natural, caring Chinese sentence (coachReplyZh—like a real friend whispering the perfect phrase beside them), and immediately give 3 ready-to-say ${langMeta.nameEn} replies (simple / natural / native) that LOGICALLY and DIRECTLY respond to what the other person just said, with natural Chinese meaning, phonetic guide, and "|" chunkGuide. Zero Markdown or emojis.\n${buildClockPromptSection(new Date(), undefined, 'en')}`;
 
   const prompt = `Lang: ${langMeta.nameEn} (${level}). Scene: ${params.situation || '日常口语'}. Other person JUST said: "${params.lastNpcLine || '(greeting)'}". Learner wants to express: "${params.userIntentZh || '不知道怎么自然接话'}".`;
 

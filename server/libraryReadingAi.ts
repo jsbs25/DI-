@@ -1,4 +1,5 @@
 import type { Book, Chapter } from '../src/types/index.ts';
+import { buildClockPromptSection } from '../src/utils/clockContext.ts';
 
 export interface ReadingCitation {
   title: string;
@@ -257,7 +258,9 @@ export function buildReadingPrompt(
     'Stay strictly faithful to the supplied source passage and its adjacent context as evidence for claims about this book.',
     'Do not claim to have read the whole book. Do not infer missing text, page numbers, editions, or citations.',
     'Output clean, readable prose without stiff AI clichés.',
-    `Answer in ${replyLanguage}.`
+    `Answer in ${replyLanguage}.`,
+    // 时钟段（2026-12-01 日期说错修复）：涉及今天/日期的问题以系统时钟为准
+    buildClockPromptSection(new Date(), undefined, 'en'),
   ].join(' ');
   return { prompt, systemInstruction };
 }
