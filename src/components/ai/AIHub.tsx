@@ -699,6 +699,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   };
   const liveSpeechBufferRef = useRef('');
   const liveRecorderStopRef = useRef<(() => void) | null>(null);
+  // 防重复回复（2026-12-01）：handleSend 同步防重入——isLoading 是状态，
+  // 同一 tick 内连点/回车+点击会双双通过检查，各发一轮、各回一条。
+  const sendingRef = useRef(false);
+  // 录音兜底防双开：两条录音循环同跑会把同一句话送两遍。
+  const liveRecorderRunningRef = useRef(false);
   const liveInputMsgIdRef = useRef<string | null>(null);
   const liveOutputMsgIdRef = useRef<string | null>(null);
   const liveSuppressUntilRef = useRef(0);
@@ -1397,6 +1402,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     const imagesToSend = overrideText ? [] : attachedImages;
     const activeMode = overrideMode || capabilityMode;
     if ((!textToSend && imagesToSend.length === 0) || isLoading) return '';
+    // 同步防重入：一轮没回完绝不并发第二轮（防「问一句回两条」）
+    if (sendingRef.current) return '';
+    sendingRef.current = true;
     if (!overrideText) {
       setPromptInput('');
       setAttachedImages([]);
@@ -1845,6 +1853,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
       return '';
     } finally {
+      sendingRef.current = false;
       requestAbortRef.current = null;
       setIsLoading(false);
       setStreamingMessageId(null);
@@ -2024,10 +2033,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   // Fallback Tier 3: Continuous VAD MediaRecorder loop (for iOS standalone PWA without SpeechRecognition)
   const startHubRecorderFallback = useCallback(async () => {
     liveEngineRef.current = 'fallback';
+    // 防双开（2026-12-01）：两条录音循环同跑会把同一句话送两遍
+    if (liveRecorderRunningRef.current) return;
+    liveRecorderRunningRef.current = true;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
+      liveRecorderRunningRef.current = false;
       setLivePhase('error');
       setLiveStatusNote(isZh ? '需要麦克风权限才能语音对话' : 'Microphone permission required');
       liveActiveRef.current = false;
@@ -2128,11 +2141,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
     }
     try { stream.getTracks().forEach((t) => t.stop()); } catch {}
+    liveRecorderRunningRef.current = false;
   }, [isZh, lang]);
 
   // Fallback Tier 2: Continuous Web SpeechRecognition + Streaming Chat + Auto TTS loop
   const startHubSpeechFallback = useCallback(() => {
     liveEngineRef.current = 'fallback';
+    // 防双开（2026-12-01）：多条错误路径都可能调到这里，旧识别实例不先停掉
+    // 就会两个实例同跑、同一句话送两遍。先停旧的再开新的。
+    if (liveSpeechRecRef.current) {
+      try {
+        liveSpeechRecRef.current.onend = null;
+        liveSpeechRecRef.current.stop();
+      } catch {}
+      liveSpeechRecRef.current = null;
+    }
     const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SpeechRec) {
       void startHubRecorderFallback();
@@ -2206,7 +2229,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           }
         };
         rec.onend = () => {
-          if (liveActiveRef.current) {
+          // 只有仍是当前实例才重拉，避免旧实例结束时再拉起一条并行识别
+          if (liveActiveRef.current && liveSpeechRecRef.current === rec) {
             window.setTimeout(launch, 280);
           }
         };
@@ -2388,13 +2412,33 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             setVoiceThinking(true);
           }
         }, 1100);
-        liveOutputMsgIdRef.current = null;
         const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         setMessages((prev) => {
+          // 防重复气泡（2026-12-01 根因修复）：input 转写分片可能滞后到 AI 已开始
+          // 回复之后才到。旧逻辑无条件重置 liveOutputMsgIdRef，下一片 output 就
+          // 新建第二个 AI 气泡（「问一句回两条」）。改为：先找本轮用户气泡——
+          // ref 优先；ref 失效时从尾部往前找，跳过正在生成中的 AI 气泡
+          // （迟到分片续写回本轮用户气泡）；找不到才算新一轮发言，
+          // 这时才重置 output ref。
+          let targetId: string | null = null;
           const existingId = liveInputMsgIdRef.current;
           if (existingId && prev.some((m) => m.id === existingId)) {
-            return prev.map((m) => (m.id === existingId ? { ...m, content: m.content + piece } : m));
+            targetId = existingId;
+          } else {
+            for (let i = prev.length - 1; i >= 0; i--) {
+              const m = prev[i];
+              if (m.role === 'user') {
+                if (m.id.startsWith('user_live_')) targetId = m.id;
+                break;
+              }
+              if (m.id !== liveOutputMsgIdRef.current) break;
+            }
           }
+          if (targetId) {
+            liveInputMsgIdRef.current = targetId;
+            return prev.map((m) => (m.id === targetId ? { ...m, content: m.content + piece } : m));
+          }
+          liveOutputMsgIdRef.current = null;
           const newId = `user_live_${Date.now()}`;
           liveInputMsgIdRef.current = newId;
           return [...prev, { id: newId, role: 'user', content: piece, timestamp: nowTime }];
@@ -2410,8 +2454,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         setMessages((prev) => {
           const existingId = liveOutputMsgIdRef.current;
-          if (existingId && prev.some((m) => m.id === existingId)) {
-            return prev.map((m) => (m.id === existingId ? { ...m, content: m.content + piece } : m));
+          if (existingId) {
+            const idx = prev.findIndex((m) => m.id === existingId);
+            // ref 气泡之后已有新用户气泡 → 已是新轮次，不许往旧气泡里续写
+            if (idx >= 0 && !prev.slice(idx + 1).some((m) => m.role === 'user')) {
+              return prev.map((m) => (m.id === existingId ? { ...m, content: m.content + piece } : m));
+            }
+          }
+          // 防重复回复（2026-12-01 根因修复）：input 转写滞后或工具轮 turn_complete
+          // 会把 liveOutputMsgIdRef 重置成 null，下一片 output 就新建第二个气泡，
+          // 用户看到「问一句回两条」。改为：最后一条仍是本轮 ai_live 气泡
+          // （中间没有新的用户气泡）就续写它——一轮用户输入只产生一条 AI 回复。
+          const last = prev[prev.length - 1];
+          if (last && last.role === 'assistant' && last.id.startsWith('ai_live_')) {
+            liveOutputMsgIdRef.current = last.id;
+            return prev.map((m) => (m.id === last.id ? { ...m, content: m.content + piece } : m));
           }
           const newId = `ai_live_${Date.now()}`;
           liveOutputMsgIdRef.current = newId;
@@ -2428,9 +2485,25 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         if (!full.trim()) return;
         const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         setMessages((prev) => {
+          // 同 input_transcript 防重复：ref 优先，失效时往前找本轮 user_live
+          // 气泡（跳过生成中的 AI 气泡），找到就补全，不新建第二个气泡。
+          let targetId: string | null = null;
           const existingId = liveInputMsgIdRef.current;
           if (existingId && prev.some((m) => m.id === existingId)) {
-            return prev.map((m) => (m.id === existingId ? { ...m, content: full } : m));
+            targetId = existingId;
+          } else {
+            for (let i = prev.length - 1; i >= 0; i--) {
+              const m = prev[i];
+              if (m.role === 'user') {
+                if (m.id.startsWith('user_live_')) targetId = m.id;
+                break;
+              }
+              if (m.id !== liveOutputMsgIdRef.current) break;
+            }
+          }
+          if (targetId) {
+            liveInputMsgIdRef.current = targetId;
+            return prev.map((m) => (m.id === targetId ? { ...m, content: full } : m));
           }
           const newId = `user_live_${Date.now()}`;
           liveInputMsgIdRef.current = newId;
@@ -2445,8 +2518,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         setMessages((prev) => {
           const existingId = liveOutputMsgIdRef.current;
-          if (existingId && prev.some((m) => m.id === existingId)) {
-            return prev.map((m) => (m.id === existingId ? { ...m, content: full } : m));
+          if (existingId) {
+            const idx = prev.findIndex((m) => m.id === existingId);
+            if (idx >= 0 && !prev.slice(idx + 1).some((m) => m.role === 'user')) {
+              return prev.map((m) => (m.id === existingId ? { ...m, content: full } : m));
+            }
+          }
+          // 同上防重复：最后一条是本轮 ai_live 气泡就补全它，不新建第二条回复
+          const last = prev[prev.length - 1];
+          if (last && last.role === 'assistant' && last.id.startsWith('ai_live_')) {
+            liveOutputMsgIdRef.current = last.id;
+            return prev.map((m) => (m.id === last.id ? { ...m, content: full } : m));
           }
           const newId = `ai_live_${Date.now()}`;
           liveOutputMsgIdRef.current = newId;
