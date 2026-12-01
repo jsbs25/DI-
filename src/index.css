@@ -1195,6 +1195,7 @@ html.dark .eo-original-vars {
     -webkit-backdrop-filter: blur(var(--i2-blur-md)) saturate(180%) brightness(1.03);
     border-bottom-color: color-mix(in srgb, var(--i2-seal) 18%, var(--i2-separator));
     box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
+  }
 
   /* ONE 专属聊天输入框（AI 中心）· 方案 C 银环朱砂点（用户 2026-12-01 选定）：
      整圈银边像 logo 的 O 环，环里是清透玻璃（玻璃不去），左侧一颗朱砂点
