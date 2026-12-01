@@ -24,6 +24,7 @@ import {
   detectRemoteContainerBackend,
   remoteBrowserAct,
   remoteContainerConfig,
+  remoteContainerStatusCached,
   remoteNetDiag,
   type RemoteBrowserAction,
 } from '../agentWorkspace/remoteContainerRunner.ts';
@@ -1085,8 +1086,11 @@ const handlers: Record<string, VoiceToolHandler> = {
     if (!cmd) return { ok: false, error: '运行命令需要给出 cmd（命令名，如 date / uname / ls）。' };
     if (!ctx.authUserId) return { ok: false, error: '云端电脑运行命令需要登录后使用（每用户独立工作区，互不可见）。' };
     const cmdArgs = Array.isArray(args.args) ? args.args.map((a) => String(a)) : [];
-    // 云端电脑（VPS 远程容器）没连上就如实报错，绝不拿网站服务器的进程围栏结果冒充云端输出
-    const backendStatus = await detectRemoteContainerBackend();
+    // 云端电脑（VPS 远程容器）没连上就如实报错，绝不拿网站服务器的进程围栏结果冒充云端输出。
+    // 提速：缓存状态显示可用时直接用（30 秒内），不每次都等一轮 /health 探测；
+    // 缓存不可用/缺失时才实测探测，失败话术不变。
+    const cachedBackend = remoteContainerStatusCached();
+    const backendStatus = cachedBackend?.available ? cachedBackend : await detectRemoteContainerBackend();
     if (!backendStatus.available) {
       return { ok: false, error: `云端电脑没连上，命令没有执行：${backendStatus.reason}` };
     }

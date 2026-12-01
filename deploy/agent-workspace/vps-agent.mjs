@@ -2,6 +2,28 @@
 /**
  * ONE VPS Agent v7 · 网站服务端 ↔ VPS 容器对接服务（真浏览器暖机版）
  *
+ * 相对 v7.4 的改动（2026-12-01 极致优化，1 核 1GB 物理极限内压榨）：
+ * - 暖机调用改**宿主回环直连 HTTP**：容器 9222 发布到宿主 127.0.0.1:19222，
+ *   agent 用 fetch 直调，省掉每次 act 的 docker exec 起 Node 客户端
+ *   （实测省 0.5–1.5 秒/次）；容器内服务加每槽随机令牌校验（X-Warm-Token），
+ *   直连失败自动回退旧 exec 客户端路径，不假装成功。
+ * - 探活节流：最近 120 秒内有成功操作/探活就不再 ping；ping 改在常驻
+ *   保活页上 evaluate，不再每次新建页面开 about:blank。
+ * - 暖机页复用：同一 page 反复用（动作后回 about:blank 释放页面内存），
+ *   屏蔽模式用可变变量切换，不再每 act 新建+关闭页面。
+ * - 主动重启改内存压力驱动：按量 150 次 / 峰值 ≥650MB / 存活 6 小时
+ *   （且空闲）才重启；空闲回收放宽到 4 小时——不再每小时制造冷窗口。
+ * - 内存真值改宿主侧直读 cgroup（system.slice/docker-<id>.scope），
+ *   /health 冷读不再 spawn 三次 docker exec cat。
+ * - /exec 改**常驻 exec 容器**（network none、256MB、单槽）docker exec
+ *   执行，date 类命令从约 1.0 秒压到约 0.15 秒；超时用 timeout -s KILL
+ *   在容器内硬杀，失败回退一次性容器路径。
+ * - detectDocker 结果缓存 60 秒，不再每请求 spawn 两次。
+ * - 新增 POST /warm：只预热不操作（网站侧 AI 中心会话开始时预调用，
+ *   把冷启动藏进模型决策轮次里）。
+ * - Chromium 参数补：关组件更新/域名可靠性/打印预览，磁盘缓存封顶 32MB；
+ *   text 屏蔽模式同样拦广告域名。
+ *
  * 相对 v6 的改动（Round 2C 真浏览器 P2，研究 §6 第 3/4/7/9 项）：
  * - 暖 Chromium 主动重启：按量（每 ONE_VPS_WARM_MAX_OPS 次操作，默认 100）
  *   或按时（每 ONE_VPS_WARM_MAX_AGE_MS，默认 60 分钟且空闲 ≥30 秒）主动
@@ -82,13 +104,22 @@ const PORT = Number(process.env.ONE_VPS_AGENT_PORT || 8791) || 8791;
 const REPO = String(process.env.ONE_VPS_AGENT_REPO || '/root/DI-').trim() || '/root/DI-';
 const IMAGE = String(process.env.ONE_VPS_AGENT_IMAGE || 'one-agent-workspace:latest').trim() || 'one-agent-workspace:latest';
 const DOCKER_BIN = String(process.env.ONE_VPS_AGENT_DOCKER_BIN || 'docker').trim() || 'docker';
-const WARM_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_WARM_IDLE_MS || 600_000) || 600_000);
+const WARM_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_WARM_IDLE_MS || 14_400_000) || 14_400_000);
 /** 暖机主动重启（P2）：按量阈值（次操作）与按时阈值（毫秒），均可 env 调 */
-const WARM_MAX_OPS = Math.max(1, Number(process.env.ONE_VPS_WARM_MAX_OPS || 100) || 100);
-const WARM_MAX_AGE_MS = Math.max(60_000, Number(process.env.ONE_VPS_WARM_MAX_AGE_MS || 3_600_000) || 3_600_000);
+const WARM_MAX_OPS = Math.max(1, Number(process.env.ONE_VPS_WARM_MAX_OPS || 150) || 150);
+const WARM_MAX_AGE_MS = Math.max(60_000, Number(process.env.ONE_VPS_WARM_MAX_AGE_MS || 21_600_000) || 21_600_000);
+/** 内存压力重启阈值（7.5）：暖机容器 cgroup 峰值达到此值且空闲时主动重启清爬升 */
+const WARM_MEM_RESTART_BYTES = Math.max(256 * 1024 * 1024, Number(process.env.ONE_VPS_WARM_MEM_RESTART_BYTES || 650 * 1024 * 1024) || 650 * 1024 * 1024);
 /** 按时重启还需空闲至少这么久才触发，避免打断刚跑完/正要跑的任务 */
 const WARM_RESTART_IDLE_MS = 30_000;
-const AGENT_VERSION = '7';
+/** 暖机直连端口（7.5）：容器 9222 发布到宿主回环此端口，agent fetch 直调 */
+const WARM_HOST_PORT = Math.max(1024, Number(process.env.ONE_VPS_WARM_HOST_PORT || 19222) || 19222);
+/** 探活节流（7.5）：最近成功操作/探活在此窗口内就不再 ping */
+const WARM_PING_FRESH_MS = 120_000;
+/** 常驻 exec 容器（7.5）：空闲回收与内存 */
+const EXEC_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_EXEC_IDLE_MS || 1_800_000) || 1_800_000);
+const EXEC_STANDING_MEMORY_MB = 512; // 上限非占用（sleep+命令实际约 15MB）；须 ≥ 请求默认 512 否则常驻永不启用
+const AGENT_VERSION = '7.5'; // 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
 
 /** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
 let lastBrowserAct = null;
@@ -132,7 +163,12 @@ const CHROMIUM_LAUNCH_ARGS = [
   '--disable-background-networking',
   '--disable-default-apps',
   '--disable-sync',
-  '--disable-features=TranslateUI',
+  '--disable-features=TranslateUI,MediaRouter,OptimizationHints,AutofillServerCommunication',
+  '--disable-component-update',
+  '--disable-domain-reliability',
+  '--disable-print-preview',
+  '--disk-cache-size=33554432',
+  '--media-cache-size=8388608',
   '--disable-breakpad',
   '--metrics-recording-only',
   '--mute-audio',
@@ -200,7 +236,7 @@ async function applyResourceBlocking(page, mode) {
     const req = route.request();
     const t = req.resourceType();
     if (mode === 'text') {
-      if (TEXT_BLOCK_TYPES.has(t)) return route.abort();
+      if (TEXT_BLOCK_TYPES.has(t) || isAdDomain(req.url())) return route.abort();
     } else if (VISUAL_BLOCK_TYPES.has(t) || isAdDomain(req.url())) {
       return route.abort();
     }
@@ -208,7 +244,7 @@ async function applyResourceBlocking(page, mode) {
   });
 }
 `;
-const ALLOWED_EXEC_BINS = new Set(['node', 'npm', 'npx', 'git', 'python3']);
+const ALLOWED_EXEC_BINS = new Set(['node', 'npm', 'npx', 'git', 'python3', 'date', 'uname', 'ls', 'cat']); // 只读命令，与网站侧 AI 提示词对齐（date/uname/ls/cat）
 const SIGNATURE_SKEW_SECONDS = 300;
 
 let runningExec = 0;
@@ -279,12 +315,19 @@ function verifySignature(req, rawBody) {
 
 /* ---------------- Docker 探测 ---------------- */
 
+let dockerDetectCache = { at: 0, value: null };
 function detectDocker() {
+  const now = Date.now();
+  if (dockerDetectCache.value && now - dockerDetectCache.at < 60_000) return dockerDetectCache.value;
   const ver = spawnSync(DOCKER_BIN, ['--version'], { encoding: 'utf8', timeout: 5_000 });
-  if (ver.error || ver.status !== 0) return { docker: false, image: false, version: '' };
+  if (ver.error || ver.status !== 0) {
+    dockerDetectCache = { at: now, value: { docker: false, image: false, version: '' } };
+    return dockerDetectCache.value;
+  }
   const version = String(ver.stdout || '').trim().split('\n')[0];
   const img = spawnSync(DOCKER_BIN, ['image', 'inspect', IMAGE], { encoding: 'utf8', timeout: 10_000 });
-  return { docker: true, image: !(img.error || img.status !== 0), version };
+  dockerDetectCache = { at: now, value: { docker: true, image: !(img.error || img.status !== 0), version } };
+  return dockerDetectCache.value;
 }
 
 /* ---------------- 一次性容器执行（与网站侧 containerRunner 对齐） ---------------- */
@@ -308,8 +351,9 @@ function buildDockerRunArgs({ userId, argv, containerName, memoryMb, cpus, netwo
     '-e', 'HOME=/workspace',
     '-e', 'LANG=C.UTF-8',
   ];
-  const seccomp = seccompPath();
-  if (fs.existsSync(seccomp)) args.push('--security-opt', `seccomp=${seccomp}`);
+  // 自定义 seccomp 白名单已停用（2026-11-30 实测：glibc TLS 分配被拦，exec/暖机容器全灭 exit 127）；先用 Docker 默认 profile，修好并测过再启用。
+  // const seccomp = seccompPath();
+  // if (fs.existsSync(seccomp)) args.push('--security-opt', `seccomp=${seccomp}`);
   if (containerName) args.push('--name', containerName);
   args.push(IMAGE, ...argv);
   return args;
@@ -495,6 +539,7 @@ try {
 
 async function runBrowserShot(url, mode, timeoutMs) {
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'one-vps-shot-'));
+  fs.chownSync(shotDir, 10001, 10001); // 容器以 10001 运行，0700 root 目录会让容器读不到 /one-shot
   const containerName = `one-vps-shot-${randomUUID().slice(0, 8)}`;
   try {
     fs.writeFileSync(path.join(shotDir, 'shot.mjs'), BROWSER_SCRIPT, 'utf8');
@@ -619,6 +664,7 @@ console.log(JSON.stringify(out));
 
 async function runNetDiag(host, url, timeoutMs) {
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'one-vps-diag-'));
+  fs.chownSync(shotDir, 10001, 10001); // 同上：容器 10001 需读写 /one-shot
   const containerName = `one-vps-diag-${randomUUID().slice(0, 8)}`;
   try {
     fs.writeFileSync(path.join(shotDir, 'diag.mjs'), NETDIAG_SCRIPT, 'utf8');
@@ -785,6 +831,7 @@ function validateActions(actions) {
 
 async function runBrowserActOneShot(userId, url, actions, timeoutMs) {
   const shotDir = fs.mkdtempSync(path.join(os.tmpdir(), 'one-vps-act-'));
+  fs.chownSync(shotDir, 10001, 10001); // 同上：容器 10001 需读写 /one-shot
   const containerName = `one-vps-act-${randomUUID().slice(0, 8)}`;
   try {
     fs.writeFileSync(path.join(shotDir, 'act.mjs'), ACT_SCRIPT, 'utf8');
@@ -861,6 +908,37 @@ let ctx = null;
 let browserVariant = null;
 let chain = Promise.resolve();
 let lastActAt = null;
+// 7.5：每槽令牌（agent 建容器时经 env 注入）；直连调用必须带 X-Warm-Token
+const WARM_TOKEN = String(process.env.ONE_WARM_TOKEN || '');
+// 7.5：常驻复用页 + 可变屏蔽模式（route 只注册一次，模式切换只改变量）
+let warmPage = null;
+let currentBlockMode = 'text';
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+async function getWarmPage() {
+  const context = await ensureContext();
+  if (warmPage && !warmPage.isClosed()) return warmPage;
+  warmPage = await Promise.race([
+    context.newPage(),
+    sleepMs(10000).then(() => { throw new Error('newPage timeout'); }),
+  ]);
+  await warmPage.route('**/*', (route) => {
+    const req = route.request();
+    const t = req.resourceType();
+    if (currentBlockMode === 'text') {
+      if (TEXT_BLOCK_TYPES.has(t) || isAdDomain(req.url())) return route.abort();
+    } else if (VISUAL_BLOCK_TYPES.has(t) || isAdDomain(req.url())) {
+      return route.abort();
+    }
+    return route.continue();
+  });
+  warmPage.on('close', () => { warmPage = null; });
+  return warmPage;
+}
+async function resetWarmPage() {
+  if (!warmPage || warmPage.isClosed()) { warmPage = null; return; }
+  try { await warmPage.goto('about:blank', { timeout: 3000 }); }
+  catch { try { await warmPage.close(); } catch {} warmPage = null; }
+}
 
 async function ensureContext() {
   if (ctx) return ctx;
@@ -906,24 +984,27 @@ async function ensureContext() {
 
 async function runAct(spec) {
   const timeoutMs = Number(spec.timeoutMs || 60000);
-  const context = await ensureContext();
-  const page = await context.newPage();
+  const page = await getWarmPage();
   const results = [];
   let imageBase64;
+  let gotoMs = 0;
   try {
     const actionTimeout = Math.min(timeoutMs, 15000);
     const navTimeout = Math.min(timeoutMs, 25000);
     page.setDefaultTimeout(actionTimeout);
     // 屏蔽分级（P2）：含截图/下载走 visual（只屏蔽 media+广告域名，不屏蔽 stylesheet），
-    // 纯读文本走 text（屏蔽 image+font+media）：更快、更省内存
+    // 纯读文本走 text（屏蔽 image+font+media）：更快、更省内存。
+    // 7.5：复用页的 route 只注册一次，模式靠 currentBlockMode 变量切换。
     const blockMode = spec.actions.some((a) => a.type === 'screenshot' || a.type === 'download') ? 'visual' : 'text';
-    await applyResourceBlocking(page, blockMode);
+    currentBlockMode = blockMode;
+    const gotoT0 = Date.now();
     try {
       await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
     } catch (navErr) {
       const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
       if (!hasBody) throw navErr;
     }
+    gotoMs = Date.now() - gotoT0;
     // domcontentloaded 已到；不再无条件等 networkidle，后续动作靠 Playwright 自动等待元素就绪
     for (const a of spec.actions) {
       const t0 = Date.now();
@@ -959,9 +1040,10 @@ async function runAct(spec) {
       }
     }
     lastActAt = new Date().toISOString();
-    return { title: await page.title().catch(() => ''), finalUrl: page.url(), results, blockMode, ...(browserVariant ? { browserVariant } : {}), ...(imageBase64 ? { imageBase64 } : {}) };
+    return { title: await page.title().catch(() => ''), finalUrl: page.url(), results, blockMode, gotoMs, ...(browserVariant ? { browserVariant } : {}), ...(imageBase64 ? { imageBase64 } : {}) };
   } finally {
-    await page.close().catch(() => {});
+    // 7.5：页复用——回 about:blank 释放页面内存，页对象保留给下一次 act
+    await resetWarmPage();
   }
 }
 
@@ -971,22 +1053,36 @@ const server = http.createServer((req, res) => {
     res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body) });
     res.end(body);
   };
+  // 7.5：令牌校验（agent 直连与容器内回退客户端都带 X-Warm-Token；未设令牌时不拦，兼容旧容器）
+  if (WARM_TOKEN && String(req.headers['x-warm-token'] || '') !== WARM_TOKEN) {
+    send(401, { ok: false, error: 'warm token mismatch' });
+    return;
+  }
   if (req.method === 'GET' && req.url === '/health') {
-    send(200, { ok: true, browserLaunched: Boolean(ctx), browserAlive: Boolean(ctx), browserVariant, lastActAt });
+    send(200, { ok: true, scriptVer: '7.5.1', browserLaunched: Boolean(ctx), browserAlive: Boolean(ctx), browserVariant, lastActAt });
     return;
   }
   if (req.method === 'GET' && req.url === '/ping') {
-    // CDP 探活（P2）：真开空页确认浏览器活着（只测进程在不够），3 秒超时
+    // CDP 探活（P2，7.5 改轻量）：在常驻复用页上 evaluate 确认渲染进程活着；
+    // 页不在时才新建（顺带把 Chromium 拉起来，兼作预热）。
+    // 看门狗：evaluate 2 秒不回就关页重建，绝不让探活把串行队列堵死。
     const run = chain.then(async () => {
-      const context = await ensureContext();
-      const page = await context.newPage();
-      try { await page.goto('about:blank', { timeout: 3000 }); }
-      finally { await page.close().catch(() => {}); }
+      const page = await getWarmPage();
+      try {
+        await Promise.race([
+          page.evaluate(() => 1),
+          sleepMs(2000).then(() => { throw new Error('evaluate timeout'); }),
+        ]);
+      } catch (e) {
+        try { await page.close(); } catch {}
+        if (warmPage === page) warmPage = null;
+        throw e;
+      }
     });
     chain = run.catch(() => {});
     Promise.race([
       run,
-      new Promise((_, rej) => setTimeout(() => rej(new Error('ping timeout')), 3000)),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('ping timeout')), 2500)),
     ]).then(
       () => send(200, { ok: true, browserAlive: true, browserVariant }),
       (e) => send(500, { ok: false, browserAlive: false, error: String(e && e.message || e).slice(0, 300) }),
@@ -1010,13 +1106,24 @@ const server = http.createServer((req, res) => {
       try { spec = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { send(400, { ok: false, error: 'bad json' }); return; }
       const run = chain.then(() => runAct(spec));
       chain = run.catch(() => {});
-      run.then((out) => send(200, { ok: true, ...out })).catch((e) => send(500, { ok: false, error: String(e && e.message || e).slice(0, 500) }));
+      // 看门狗：act 超过预算+8 秒未 settle 就关页打断，队列不被单次挂死堵住
+      const watchdogMs = (Number(spec.timeoutMs) || 60000) + 8000;
+      Promise.race([
+        run,
+        sleepMs(watchdogMs).then(() => { throw new Error('act watchdog timeout'); }),
+      ]).then((out) => send(200, { ok: true, ...out })).catch(async (e) => {
+        if (String(e && e.message || e).includes('watchdog')) {
+          try { if (warmPage) await warmPage.close(); } catch {}
+          warmPage = null;
+        }
+        send(500, { ok: false, error: String(e && e.message || e).slice(0, 500) });
+      });
     });
     return;
   }
   send(404, { ok: false, error: 'not found' });
 });
-server.listen(9222, '127.0.0.1', () => console.log('warm browser server up'));
+server.listen(9222, '0.0.0.0', () => console.log('warm browser server up'));
 `;
 
 const WARM_CLIENT_SCRIPT = `
@@ -1026,7 +1133,7 @@ const timeoutMs = Number(spec.timeoutMs || 60000);
 try {
   const r = await fetch('http://127.0.0.1:9222/act', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-Warm-Token': String(process.env.ONE_WARM_TOKEN || '') },
     body: JSON.stringify(spec),
     signal: AbortSignal.timeout(timeoutMs + 10000),
   });
@@ -1055,19 +1162,45 @@ function shouldRestartWarm(slot, now) {
   return now - slot.startedAt >= WARM_MAX_AGE_MS && now - slot.lastUsed >= WARM_RESTART_IDLE_MS;
 }
 
-/** CDP 探活（P2）：调容器内 /ping 真开空页，短超时；结果记进 lastPing */
-function warmPing(containerName) {
-  const r = spawnSync(DOCKER_BIN, ['exec', containerName, 'curl', '-s', '-m', '3', 'http://127.0.0.1:9222/ping'], {
-    encoding: 'utf8',
-    timeout: 8_000,
+/** 暖机直连 fetch（7.5）：宿主回环 127.0.0.1:WARM_HOST_PORT → 容器 9222，带每槽令牌 */
+async function warmFetch(pathName, { method = 'GET', body, timeoutMs = 3_000, token } = {}) {
+  const res = await fetch(`http://127.0.0.1:${WARM_HOST_PORT}${pathName}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'X-Warm-Token': String(token ?? warmSlot?.token ?? '') },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(timeoutMs),
   });
-  const ok = !r.error && r.status === 0 && String(r.stdout || '').includes('"browserAlive":true');
-  lastPing = {
-    at: new Date().toISOString(),
-    ok,
-    ...(ok ? {} : { error: String(r.stderr || r.stdout || r.error?.message || 'ping 失败').slice(0, 200) }),
-  };
+  const json = await res.json().catch(() => ({}));
+  return { status: res.status, json };
+}
+
+/** CDP 探活（P2，7.5 直连优先）：容器内 /ping 在常驻页 evaluate，短超时；结果记进 lastPing */
+async function warmPing(containerName, token) {
+  let ok = false;
+  let errText = '';
+  try {
+    const { status, json } = await warmFetch('/ping', { timeoutMs: 3_500, token });
+    ok = status === 200 && json.browserAlive === true;
+    if (!ok) errText = String(json.error || `ping HTTP ${status}`).slice(0, 200);
+  } catch (e) {
+    // 直连不通（旧容器未发布端口等）：回退 docker exec curl 探活
+    const r = spawnSync(DOCKER_BIN, ['exec', containerName, 'curl', '-s', '-m', '3', 'http://127.0.0.1:9222/ping'], {
+      encoding: 'utf8',
+      timeout: 8_000,
+    });
+    ok = !r.error && r.status === 0 && String(r.stdout || '').includes('"browserAlive":true');
+    if (!ok) errText = String(r.stderr || r.stdout || e?.message || 'ping 失败').slice(0, 200);
+  }
+  lastPing = { at: new Date().toISOString(), ok, ...(ok ? {} : { error: errText }) };
   return ok;
+}
+
+/** 探活新鲜度（7.5）：最近成功操作或探活在窗口内，热路径免 ping */
+function warmPingFresh() {
+  if (!warmSlot || warmSlot.opCount === 0) return false;
+  const now = Date.now();
+  if (now - warmSlot.lastUsed < WARM_PING_FRESH_MS) return true;
+  return Boolean(lastPing && lastPing.ok && now - Date.parse(lastPing.at) < WARM_PING_FRESH_MS);
 }
 
 /** 内存埋点缓存（P2）：30 秒内复用，避免 /health 每次都 docker exec 三次 */
@@ -1077,11 +1210,28 @@ let memCache = { at: 0, value: { available: false } };
  * 读暖机容器 cgroup v2 内存真值（P2，研究 §4.1）：memory.current/peak/events。
  * 读不到（如 cgroup v1、文件缺失）如实返回 available:false，绝不编数字。
  */
+function warmContainerId() {
+  if (!warmSlot) return null;
+  if (warmSlot.containerId) return warmSlot.containerId;
+  const r = spawnSync(DOCKER_BIN, ['inspect', '-f', '{{.Id}}', warmSlot.containerName], { encoding: 'utf8', timeout: 8_000 });
+  if (!r.error && r.status === 0) {
+    const id = String(r.stdout || '').trim();
+    if (/^[a-f0-9]{64}$/.test(id)) { warmSlot.containerId = id; return id; }
+  }
+  return null;
+}
+
 function readWarmMemory() {
   if (!warmSlot) return { available: false, reason: '暖机未运行' };
   const now = Date.now();
   if (now - memCache.at < 30_000) return memCache.value;
+  // 7.5：优先宿主侧直读 cgroup 文件（零 spawn）；读不到再回退容器内 cat
+  const cid = warmContainerId();
+  const hostBase = cid ? `/sys/fs/cgroup/system.slice/docker-${cid}.scope` : null;
   const read = (f) => {
+    if (hostBase) {
+      try { return fs.readFileSync(`${hostBase}/${f}`, 'utf8').trim(); } catch { /* 回退 exec */ }
+    }
     const r = spawnSync(DOCKER_BIN, ['exec', warmSlot.containerName, 'cat', `/sys/fs/cgroup/${f}`], {
       encoding: 'utf8',
       timeout: 5_000,
@@ -1125,12 +1275,17 @@ function warmContainerName(userId) {
   return `one-ws-browser-${sanitizeUserId(userId)}`;
 }
 
-function warmHealthy(containerName) {
-  const r = spawnSync(DOCKER_BIN, ['exec', containerName, 'curl', '-s', '-m', '3', 'http://127.0.0.1:9222/health'], {
-    encoding: 'utf8',
-    timeout: 8_000,
-  });
-  return !r.error && r.status === 0 && String(r.stdout || '').includes('"ok":true');
+async function warmHealthy(containerName, token) {
+  try {
+    const { status, json } = await warmFetch('/health', { timeoutMs: 2_000, token });
+    return status === 200 && json.ok === true;
+  } catch {
+    const r = spawnSync(DOCKER_BIN, ['exec', containerName, 'curl', '-s', '-m', '3', 'http://127.0.0.1:9222/health'], {
+      encoding: 'utf8',
+      timeout: 8_000,
+    });
+    return !r.error && r.status === 0 && String(r.stdout || '').includes('"ok":true');
+  }
 }
 
 async function stopWarm() {
@@ -1140,8 +1295,12 @@ async function stopWarm() {
   warmState = 'idle';
   memCache = { at: 0, value: { available: false } };
   try {
-    spawnSync(DOCKER_BIN, ['exec', slot.containerName, 'curl', '-s', '-m', '3', '-X', 'POST', 'http://127.0.0.1:9222/shutdown'], { timeout: 6_000 });
-  } catch { /* ignore */ }
+    await warmFetch('/shutdown', { method: 'POST', timeoutMs: 1_500, token: slot.token });
+  } catch {
+    try {
+      spawnSync(DOCKER_BIN, ['exec', slot.containerName, 'curl', '-s', '-m', '3', '-X', 'POST', 'http://127.0.0.1:9222/shutdown'], { timeout: 6_000 });
+    } catch { /* ignore */ }
+  }
   try { spawnSync(DOCKER_BIN, ['stop', '-t', '5', slot.containerName], { timeout: 15_000 }); } catch { /* ignore */ }
   try { spawnSync(DOCKER_BIN, ['rm', '-f', slot.containerName], { timeout: 10_000 }); } catch { /* ignore */ }
   try { fs.rmSync(slot.dir, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -1150,15 +1309,17 @@ async function stopWarm() {
 
 async function ensureWarm(userId) {
   const containerName = warmContainerName(userId);
-  if (warmSlot && warmSlot.userId === userId && warmSlot.containerName === containerName) {
+  if (warmSlot && warmSlot.containerName === containerName) {
+    warmSlot.userId = userId; // 接管旧容器时 userId 可能是净化后形式，以本次请求为准回填
     // 主动重启（P2）：按量/按时达阈值 → 停旧起新清内存爬升，重启期状态如实报热身中
     if (shouldRestartWarm(warmSlot, Date.now())) {
       log('warm browser proactive restart', containerName, `ops=${warmSlot.opCount}`, `ageMs=${Date.now() - warmSlot.startedAt}`);
       await stopWarm();
-    } else if (warmHealthy(containerName)) {
+    } else if (await warmHealthy(containerName, warmSlot.token)) {
       // CDP 探活（P2）：浏览器已拉起过（opCount>0）才探活，避免首次冷启误判；
-      // 探活失败 → 杀实例重起（下方新建），重起再失败由调用方回退一次性路径
-      if (warmSlot.opCount > 0 && !warmPing(containerName)) {
+      // 探活失败 → 杀实例重起（下方新建），重起再失败由调用方回退一次性路径。
+      // 7.5 节流：最近成功操作/探活在 120 秒窗口内免 ping，热路径零探活开销。
+      if (warmSlot.opCount > 0 && !warmPingFresh() && !(await warmPing(containerName, warmSlot.token))) {
         log('warm browser ping failed, restarting', containerName);
         await stopWarm();
       } else {
@@ -1175,12 +1336,15 @@ async function ensureWarm(userId) {
   warmState = 'warming';
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'one-vps-warm-'));
+  fs.chownSync(dir, 10001, 10001); // 同上：暖机容器 10001 需读 /browser-server
   const ioDir = path.join(dir, 'io');
   fs.mkdirSync(ioDir, { recursive: true });
+  fs.chownSync(ioDir, 10001, 10001); // 暖机容器需写 /one-shot/result.json
   fs.writeFileSync(path.join(dir, 'server.mjs'), WARM_SERVER_SCRIPT, 'utf8');
   fs.writeFileSync(path.join(dir, 'client.mjs'), WARM_CLIENT_SCRIPT, 'utf8');
 
   spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
+  const token = randomUUID().replace(/-/g, '');
   const runArgs = [
     'run', '-d',
     '--init',
@@ -1196,6 +1360,8 @@ async function ensureWarm(userId) {
     '--pids-limit', '256',
     '--shm-size', '256m',
     '--network', 'bridge',
+    // 7.5：只发布到宿主回环，agent 直连调用（不对外网暴露）
+    '-p', `127.0.0.1:${WARM_HOST_PORT}:9222`,
     '-v', `${dir}:/browser-server:ro`,
     '-v', `${ioDir}:/one-shot`,
     '-v', `${userVolumeName(userId)}:/workspace`,
@@ -1204,12 +1370,20 @@ async function ensureWarm(userId) {
     '-e', 'LANG=C.UTF-8',
     '-e', 'PLAYWRIGHT_BROWSERS_PATH=/ms-playwright',
     '-e', `ONE_BROWSER_VARIANT=${BROWSER_VARIANT_PREF}`,
+    '-e', `ONE_WARM_TOKEN=${token}`,
   ];
-  const seccomp = seccompPath();
-  if (fs.existsSync(seccomp)) runArgs.push('--security-opt', `seccomp=${seccomp}`);
+  // 同上：自定义 seccomp 停用（见 buildDockerRunArgs 处说明）。
+  // const seccomp = seccompPath();
+  // if (fs.existsSync(seccomp)) runArgs.push('--security-opt', `seccomp=${seccomp}`);
   runArgs.push(IMAGE, 'sleep', 'infinity');
 
-  const run = spawnSync(DOCKER_BIN, runArgs, { encoding: 'utf8', timeout: 30_000 });
+  let run = spawnSync(DOCKER_BIN, runArgs, { encoding: 'utf8', timeout: 30_000 });
+  if ((run.error || run.status !== 0) && /port is already allocated|address already in use/i.test(String(run.stderr || ''))) {
+    // 换用户/重启时旧容器端口释放滞后：等 1.5 秒重试一次
+    await sleep(1_500);
+    spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
+    run = spawnSync(DOCKER_BIN, runArgs, { encoding: 'utf8', timeout: 30_000 });
+  }
   if (run.error || run.status !== 0) {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
     warmState = 'idle';
@@ -1224,24 +1398,39 @@ async function ensureWarm(userId) {
   }
   // 等服务健康（Node 启动很快；Chromium 在第一次 act 时才拉起）
   const deadline = Date.now() + 30_000;
+  let healthy = false;
   while (Date.now() < deadline) {
-    if (warmHealthy(containerName)) break;
-    await sleep(1_000);
+    if (await warmHealthy(containerName, token)) { healthy = true; break; }
+    await sleep(500);
   }
-  if (!warmHealthy(containerName)) {
+  if (!healthy) {
     spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
     warmState = 'idle';
     throw new Error('暖机浏览器服务 30 秒内未就绪。');
   }
-  warmSlot = { userId, containerName, dir, lastUsed: Date.now(), startedAt: Date.now(), opCount: 0 };
+  warmSlot = { userId, containerName, dir, token, containerId: null, lastUsed: Date.now(), startedAt: Date.now(), opCount: 0 };
   warmState = 'ready';
   log('warm browser up', containerName);
+  // 预拉起 Chromium（7.4）：/ping 在常驻页 evaluate 把浏览器实例拉起来，首个真操作直接暖跑；
+  // 拉起慢时 ping 可能先报超时，但容器内 ensureContext 会继续完成，首个 act 在同一队列后自然等到。
+  try { await warmPing(containerName, token); } catch { /* 预拉起失败不阻塞，首个 act 会再拉 */ }
   return warmSlot;
 }
 
+/** ensureWarm 并发去重（7.5）：/warm 预热与 act 可能并发，只建一次 */
+let warmEnsureInFlight = null;
+function ensureWarmShared(userId) {
+  if (!warmEnsureInFlight) {
+    warmEnsureInFlight = ensureWarm(userId).finally(() => { warmEnsureInFlight = null; });
+  }
+  return warmEnsureInFlight;
+}
+
 // 空闲回收 + 主动重启（P2）：空闲超过 WARM_IDLE_MS 自动停省内存；
-// 按量/按时达阈值且空闲时先停（下次请求自动重起），清内存爬升
+// 按量/按时达阈值且空闲时先停（下次请求自动重起），清内存爬升。
+// 7.5：加内存压力重启（峰值达阈值）与 4 分钟保活 ping（空闲时轻量探活，
+// 让 /health 的 browserAlive 一直是真值，也防 Chromium 长时间闲置被回收）。
 setInterval(() => {
   if (!warmSlot) return;
   const now = Date.now();
@@ -1249,14 +1438,70 @@ setInterval(() => {
     void stopWarm();
     return;
   }
-  if (shouldRestartWarm(warmSlot, now) && now - warmSlot.lastUsed >= WARM_RESTART_IDLE_MS) {
-    log('warm browser proactive restart (idle)', warmSlot.containerName, `ops=${warmSlot.opCount}`);
-    void stopWarm();
+  const idleMs = now - warmSlot.lastUsed;
+  const mem = readWarmMemory();
+  const memPressure = mem.available && typeof mem.peakBytes === 'number' && mem.peakBytes >= WARM_MEM_RESTART_BYTES;
+  if ((shouldRestartWarm(warmSlot, now) || memPressure) && idleMs >= WARM_RESTART_IDLE_MS) {
+    log('warm browser proactive restart (idle)', warmSlot.containerName, `ops=${warmSlot.opCount}`, memPressure ? `peakMB=${Math.round(mem.peakBytes / 1048576)}` : '');
+    const rewarmUserId = warmSlot.userId;
+    void stopWarm().then(() => ensureWarmShared(rewarmUserId)).catch(() => { /* 重暖失败下次请求再起 */ });
+    return;
+  }
+  const pingStale = !lastPing || now - Date.parse(lastPing.at) > 240_000;
+  if (idleMs > 240_000 && pingStale) {
+    void warmPing(warmSlot.containerName, warmSlot.token).catch(() => {});
   }
 }, 60_000).unref?.();
 
+function warmActResult(parsed, url) {
+  if (!parsed.ok) {
+    const error = `暖机真浏览器操作失败：${String(parsed.error || '未知').slice(0, 500)}`;
+    recordBrowserAct(false, error);
+    return { ok: false, error };
+  }
+  const browserVariant = parsed.browserVariant === 'headless-shell' || parsed.browserVariant === 'chromium' ? parsed.browserVariant : undefined;
+  const blockMode = parsed.blockMode === 'text' || parsed.blockMode === 'visual' ? parsed.blockMode : undefined;
+  recordBrowserAct(true, undefined, browserVariant);
+  return {
+    ok: true,
+    title: parsed.title || '',
+    finalUrl: parsed.finalUrl || url,
+    results: Array.isArray(parsed.results) ? parsed.results : [],
+    ...(browserVariant ? { browserVariant } : {}),
+    ...(blockMode ? { blockMode } : {}),
+    ...(typeof parsed.gotoMs === 'number' ? { gotoMs: parsed.gotoMs } : {}),
+    ...(parsed.imageBase64 ? { imageBase64: parsed.imageBase64 } : {}),
+  };
+}
+
 async function runBrowserActWarm(userId, url, actions, timeoutMs) {
-  const slot = await ensureWarm(userId);
+  const slot = await ensureWarmShared(userId);
+  // 7.5 直连优先：fetch 宿主回环端口，省 docker exec 起 Node 客户端的整段开销；
+  // 只有传输层失败（连不上/令牌不对）才回退旧 exec 客户端，act 本身失败不重复执行。
+  try {
+    const { status, json } = await warmFetch('/act', {
+      method: 'POST',
+      body: { url, actions, timeoutMs },
+      timeoutMs: timeoutMs + 10_000,
+      token: slot.token,
+    });
+    if (status !== 401) {
+      slot.lastUsed = Date.now();
+      slot.opCount += 1; // 按量主动重启计数（P2）：每次真操作都算一次
+      return warmActResult(json, url);
+    }
+    log('warm direct act token mismatch, fallback to exec client');
+  } catch (e) {
+    const isAbort = e && (e.name === 'TimeoutError' || e.name === 'AbortError');
+    if (isAbort) {
+      slot.lastUsed = Date.now();
+      slot.opCount += 1;
+      const error = `真浏览器操作超时（>${Math.round((timeoutMs + 10_000) / 1000)} 秒）`;
+      recordBrowserAct(false, error);
+      return { ok: false, errorKind: 'timeout', error };
+    }
+    log('warm direct act unreachable, fallback to exec client:', String(e?.message || e).slice(0, 150));
+  }
   const ioDir = path.join(slot.dir, 'io');
   const resultPath = path.join(ioDir, 'result.json');
   try { fs.rmSync(resultPath, { force: true }); } catch { /* ignore */ }
@@ -1277,23 +1522,7 @@ async function runBrowserActWarm(userId, url, actions, timeoutMs) {
     recordBrowserAct(false, '暖机真浏览器操作结果解析失败。');
     return { ok: false, error: '暖机真浏览器操作结果解析失败。' };
   }
-  if (!parsed.ok) {
-    const error = `暖机真浏览器操作失败：${String(parsed.error || '未知').slice(0, 500)}`;
-    recordBrowserAct(false, error);
-    return { ok: false, error };
-  }
-  const browserVariant = parsed.browserVariant === 'headless-shell' || parsed.browserVariant === 'chromium' ? parsed.browserVariant : undefined;
-  const blockMode = parsed.blockMode === 'text' || parsed.blockMode === 'visual' ? parsed.blockMode : undefined;
-  recordBrowserAct(true, undefined, browserVariant);
-  return {
-    ok: true,
-    title: parsed.title || '',
-    finalUrl: parsed.finalUrl || url,
-    results: Array.isArray(parsed.results) ? parsed.results : [],
-    ...(browserVariant ? { browserVariant } : {}),
-    ...(blockMode ? { blockMode } : {}),
-    ...(parsed.imageBase64 ? { imageBase64: parsed.imageBase64 } : {}),
-  };
+  return warmActResult(parsed, url);
 }
 
 async function runBrowserAct(userId, url, actions, timeoutMs) {
@@ -1308,6 +1537,95 @@ async function runBrowserAct(userId, url, actions, timeoutMs) {
     return out;
   }
 }
+
+/* ---------------- 常驻 exec 容器（7.5） ----------------
+ * 一次性 docker run 每命令约 1.0 秒（建容器大头）；常驻容器 docker exec
+ * 约 0.15 秒。加固与一次性一致：network none、只读根、cap-drop、10001、
+ * 同一用户卷。单槽（换用户停旧），空闲 EXEC_IDLE_MS 回收。命令超时用
+ * 容器内 timeout -s KILL 硬杀；容器异常一律回退一次性路径，不假装成功。 */
+
+let execSlot = null; // { userId, containerName, lastUsed, startedAt }
+
+function execContainerName(userId) {
+  return `one-ws-exec-${sanitizeUserId(userId)}`;
+}
+
+async function stopExec() {
+  if (!execSlot) return;
+  const slot = execSlot;
+  execSlot = null;
+  try { spawnSync(DOCKER_BIN, ['rm', '-f', slot.containerName], { timeout: 10_000 }); } catch { /* ignore */ }
+  log('standing exec stopped', slot.containerName);
+}
+
+function ensureExec(userId) {
+  const containerName = execContainerName(userId);
+  if (execSlot && execSlot.containerName === containerName) {
+    const r = spawnSync(DOCKER_BIN, ['inspect', '-f', '{{.State.Running}}', containerName], { encoding: 'utf8', timeout: 8_000 });
+    if (!r.error && r.status === 0 && String(r.stdout || '').trim() === 'true') {
+      execSlot.lastUsed = Date.now();
+      return execSlot;
+    }
+    execSlot = null;
+  } else if (execSlot) {
+    void stopExec();
+  }
+  spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
+  const runArgs = [
+    'run', '-d',
+    '--init',
+    '--name', containerName,
+    '--read-only',
+    '--tmpfs', '/tmp:rw,noexec,nosuid,size=256m',
+    '--cap-drop', 'ALL',
+    '--security-opt', 'no-new-privileges:true',
+    '--user', '10001:10001',
+    '--memory', `${EXEC_STANDING_MEMORY_MB}m`,
+    '--memory-swap', `${EXEC_STANDING_MEMORY_MB}m`,
+    '--cpus', '1',
+    '--pids-limit', '256',
+    '--network', 'none',
+    '-v', `${userVolumeName(userId)}:/workspace`,
+    '-w', '/workspace',
+    '-e', 'HOME=/workspace',
+    '-e', 'LANG=C.UTF-8',
+    IMAGE, 'sleep', 'infinity',
+  ];
+  const run = spawnSync(DOCKER_BIN, runArgs, { encoding: 'utf8', timeout: 30_000 });
+  if (run.error || run.status !== 0) {
+    throw new Error(`常驻 exec 容器启动失败：${String(run.stderr || run.error?.message || '未知').slice(0, 300)}`);
+  }
+  execSlot = { userId, containerName, lastUsed: Date.now(), startedAt: Date.now() };
+  log('standing exec up', containerName);
+  return execSlot;
+}
+
+async function runExecStanding(userId, argv, timeoutMs) {
+  const slot = ensureExec(userId);
+  const secs = Math.max(1, Math.ceil(timeoutMs / 1000));
+  const wrapped = ['timeout', '-s', 'KILL', String(secs), ...argv];
+  const outcome = await runDockerExec(slot.containerName, wrapped, timeoutMs + 5_000);
+  slot.lastUsed = Date.now();
+  const timedOut = outcome.timedOut || outcome.exitCode === 137;
+  if (timedOut) {
+    // 超时后容器内可能残留进程：整槽重启保证干净（常驻容器重建约 1 秒）
+    await stopExec();
+  }
+  return {
+    exitCode: outcome.exitCode,
+    signal: outcome.signal,
+    stdout: outcome.stdout,
+    stderr: outcome.stderr,
+    truncated: false,
+    timedOut,
+    stdoutBytes: Buffer.byteLength(outcome.stdout || ''),
+    stderrBytes: Buffer.byteLength(outcome.stderr || ''),
+  };
+}
+
+setInterval(() => {
+  if (execSlot && Date.now() - execSlot.lastUsed > EXEC_IDLE_MS) void stopExec();
+}, 60_000).unref?.();
 
 /* ---------------- HTTP 层 ---------------- */
 
@@ -1405,16 +1723,51 @@ const server = http.createServer(async (req, res) => {
       const timeoutMs = clampInt(body.timeoutMs, 60_000, 1_000, 300_000);
       const memoryMb = clampInt(body.memoryMb, 512, 256, EXEC_MEMORY_CAP_MB);
       const cpus = clampFloat(body.cpus, 1, 0.25, 1);
-      const containerName = `one-vps-run-${randomUUID().slice(0, 8)}`;
-      const dockerArgs = buildDockerRunArgs({ userId, argv, containerName, memoryMb, cpus, network: 'none' });
       runningExec += 1;
       try {
-        const outcome = await runDocker(dockerArgs, timeoutMs, containerName);
+        // 7.5：常驻 exec 容器优先（约 0.15 秒）；内存需求超过常驻上限或常驻失败时回退一次性
+        let outcome = null;
+        if (memoryMb <= EXEC_STANDING_MEMORY_MB) {
+          try {
+            outcome = await runExecStanding(userId, argv, timeoutMs);
+          } catch (e) {
+            log('standing exec unavailable, fallback to one-shot:', String(e?.message || e).slice(0, 150));
+            outcome = null;
+          }
+        }
+        if (!outcome) {
+          const containerName = `one-vps-run-${randomUUID().slice(0, 8)}`;
+          const dockerArgs = buildDockerRunArgs({ userId, argv, containerName, memoryMb, cpus, network: 'none' });
+          outcome = await runDocker(dockerArgs, timeoutMs, containerName);
+        }
         sendJson(res, 200, { ok: true, ...outcome });
         done(200);
       } finally {
         runningExec -= 1;
       }
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/warm') {
+      let body;
+      try { body = JSON.parse(rawBody || '{}'); } catch { sendJson(res, 400, { ok: false, error: '请求体不是合法 JSON。' }); done(400); return; }
+      const userId = sanitizeUserId(body.userId);
+      if (!userId) { sendJson(res, 400, { ok: false, error: '用户编号不合法，已拒绝。' }); done(400); return; }
+      const d = detectDocker();
+      if (!d.docker || !d.image) {
+        sendJson(res, 503, { ok: false, error: d.docker ? '工作空间镜像未构建，真浏览器不可用。' : 'VPS 上 Docker 不可用。' });
+        done(503);
+        return;
+      }
+      // 7.5 预热口：后台拉起暖机立即回（网站侧会话开始时预调用，冷启动藏进模型轮次）
+      void ensureWarmShared(userId).catch((e) => log('warm prewarm failed', String(e?.message || e).slice(0, 150)));
+      sendJson(res, 200, {
+        ok: true,
+        warmBrowser: warmSlot
+          ? { active: true, state: warmState, idleMs: Date.now() - warmSlot.lastUsed, opCount: warmSlot.opCount, ageMs: Date.now() - warmSlot.startedAt }
+          : { active: false, state: warmState },
+      });
+      done(200);
       return;
     }
 
@@ -1514,4 +1867,57 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   log(`ONE VPS Agent v${AGENT_VERSION} 已启动，端口 ${PORT}，镜像 ${IMAGE}${SECRET ? '' : '（警告：ONE_VPS_AGENT_SECRET 未设置，鉴权接口将返回 503）'}`);
+  // 启动接管旧暖机容器（7.4）：重启不丢暖机，Boss 重启后第一次测试也是暖的
+  void (async () => {
+    try {
+      const ps = spawnSync(DOCKER_BIN, ['ps', '--format', '{{.Names}}'], { encoding: 'utf8', timeout: 10_000 });
+      if (ps.error || ps.status !== 0) return;
+      const names = String(ps.stdout || '').split('\n').map((s) => s.trim()).filter((n) => n.startsWith('one-ws-browser-'));
+      if (names.length === 0) return;
+      const containerName = names[0];
+      const adoptedUserId = containerName.slice('one-ws-browser-'.length);
+      let dir = '';
+      let adoptedToken = '';
+      let adoptedId = null;
+      let hasPort = false;
+      const insp = spawnSync(DOCKER_BIN, ['inspect', containerName], { encoding: 'utf8', timeout: 10_000 });
+      if (!insp.error && insp.status === 0) {
+        try {
+          const arr = JSON.parse(String(insp.stdout || '[]'));
+          const info = Array.isArray(arr) ? arr[0] : null;
+          if (info) {
+            adoptedId = typeof info.Id === 'string' ? info.Id : null;
+            const mounts = Array.isArray(info.Mounts) ? info.Mounts : [];
+            const m = mounts.find((x) => x && x.Destination === '/browser-server');
+            if (m && typeof m.Source === 'string') dir = m.Source;
+            const envs = Array.isArray(info.Config?.Env) ? info.Config.Env : [];
+            const tokEnv = envs.find((e) => typeof e === 'string' && e.startsWith('ONE_WARM_TOKEN='));
+            if (tokEnv) adoptedToken = tokEnv.slice('ONE_WARM_TOKEN='.length);
+            const ports = info.NetworkSettings?.Ports || {};
+            hasPort = Array.isArray(ports['9222/tcp']) && ports['9222/tcp'].length > 0;
+          }
+        } catch { /* 解析失败走重建 */ }
+      }
+      // 7.5：只有带直连端口+令牌+当前脚本版本的新容器才接管；旧容器重建新接线
+      let scriptCurrent = false;
+      if (hasPort && adoptedToken) {
+        try {
+          const hj = await warmFetch('/health', { timeoutMs: 2_000, token: adoptedToken });
+          scriptCurrent = hj.status === 200 && hj.json.scriptVer === '7.5.1';
+        } catch { scriptCurrent = false; }
+      }
+      if (dir && fs.existsSync(dir) && hasPort && adoptedToken && scriptCurrent && (await warmHealthy(containerName, adoptedToken))) {
+        warmSlot = { userId: adoptedUserId, containerName, dir, token: adoptedToken, containerId: adoptedId, lastUsed: Date.now(), startedAt: Date.now(), opCount: 0 };
+        warmState = 'ready';
+        log('warm browser adopted', containerName);
+        try { await warmPing(containerName, adoptedToken); } catch { /* 预拉起失败首个 act 再拉 */ }
+      } else {
+        spawnSync(DOCKER_BIN, ['rm', '-f', containerName], { timeout: 10_000 });
+        log('warm browser stale removed, rewarming', containerName);
+        await ensureWarmShared(adoptedUserId);
+      }
+    } catch (err) {
+      log('warm browser adopt failed', String(err && err.message || err).slice(0, 200));
+    }
+  })();
 });

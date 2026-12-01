@@ -295,6 +295,28 @@ export async function runRemoteContainerCommand(
   };
 }
 
+/* ---------------- 真浏览器预热（agent v7.5 /warm） ---------------- */
+
+const warmThrottleAt = new Map<string, number>();
+const WARM_THROTTLE_MS = 60_000;
+
+/**
+ * 预热 VPS 真浏览器（fire-and-forget）：AI 任务开始时调用，把冷启动
+ * （建容器+拉 Chromium，约 4 秒）藏进模型决策轮次里，工具真正执行时
+ * 已是暖机。每用户 60 秒节流；未配置/失败一律静默，绝不阻塞主链路。
+ * 旧版 agent 没有 /warm 接口时返回 404，同样静默忽略。
+ */
+export function warmRemoteBrowser(userId: string): void {
+  const uid = String(userId || '').trim();
+  if (!uid) return;
+  const cfg = remoteContainerConfig();
+  if (!cfg.configured) return;
+  const now = Date.now();
+  if (now - (warmThrottleAt.get(uid) || 0) < WARM_THROTTLE_MS) return;
+  warmThrottleAt.set(uid, now);
+  void vpsFetch('/warm', { method: 'POST', body: { userId: uid } }, 3_000).catch(() => undefined);
+}
+
 /* ---------------- 远程真浏览器（供 headless.ts 对接） ---------------- */
 
 export type RemoteBrowserResult =
