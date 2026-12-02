@@ -428,14 +428,14 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
   {
     name: 'control_browser',
     description:
-      'Fully operate the built-in mini browser for the user. Navigation: back （后退）, forward （前进）, refresh （刷新）, home （回主页）. In-page: scroll_down/scroll_up/scroll_top/scroll_bottom （往下翻/往上翻/回顶部/到底部）, scroll_to （滚到某段文字或元素： text=要滚到的文字）, find （在页面里找文字， text=要找的字）, find_next/find_prev （下一个/上一个）, snapshot （看清当前页面：标题、链接、按钮、输入框、表单、媒体都列出来，编号可用于点击和填表）, get_text （读当前页面正文）, click_link （点链接： text=链接文字或 index=快照编号）, click_button （点按钮： text=按钮文字或 index=快照编号）, fill （填输入框： label=字段名或 index=快照编号， value=要填的内容；填完会回读验证）, select_option （选下拉框： index=快照编号， optionText=选项文字）, toggle_check （勾选/取消勾选框或单选： index=快照编号或 label=选项名）, press_key （按键： key=Enter/Tab/Escape/ArrowDown/ArrowUp/Backspace，回车可提交表单）, wait_for （等某段文字出现： text=等的字， timeoutMs=最长等待毫秒）, hover （悬停展开菜单： text=元素文字或 index=快照编号）, get_media （列出页面里的视频/音频/图片）, save_page （读取整页标题与正文，可存图书馆）, submit （提交表单： index=快照里的表单编号，可省）, zoom_in/zoom_out （放大/缩小网页）, reader （阅读模式）, live （原网页）, dark （网页夜间模式， on=false 关闭）. Flow for forms: snapshot first, then fill by index, then submit. Only say it is done when the tool result ok is true; the note carries the real result (e.g. how many matches, which field was filled).',
+      'Fully operate the built-in mini browser for the user. Navigation: back （后退）, forward （前进）, refresh （刷新）, home （回主页）. In-page: scroll_down/scroll_up/scroll_top/scroll_bottom （往下翻/往上翻/回顶部/到底部）, scroll_to （滚到某段文字或元素： text=要滚到的文字）, find （在页面里找文字， text=要找的字）, find_next/find_prev （下一个/上一个）, snapshot （看清当前页面：标题、链接、按钮、输入框、表单、媒体都列出来，编号可用于点击和填表）, get_text （读当前页面正文）, click_link （点链接： text=链接文字或 index=快照编号）, click_button （点按钮： text=按钮文字或 index=快照编号）, fill （填输入框： label=字段名或 index=快照编号， value=要填的内容；填完会回读验证）, select_option （选下拉框： index=快照编号， optionText=选项文字）, toggle_check （勾选/取消勾选框或单选： index=快照编号或 label=选项名）, press_key （按键： key=Enter/Tab/Escape/ArrowDown/ArrowUp/Backspace，回车可提交表单）, wait_for （等某段文字出现： text=等的字， timeoutMs=最长等待毫秒）, hover （悬停展开菜单： text=元素文字或 index=快照编号）, get_media （列出页面里的视频/音频/图片）, save_page （读取整页标题与正文，可存图书馆）, submit （提交表单： index=快照里的表单编号，可省）, zoom_in/zoom_out （放大/缩小网页）, live （原网页）, dark （网页夜间模式， on=false 关闭）. Flow for forms: snapshot first, then fill by index, then submit. Only say it is done when the tool result ok is true; the note carries the real result (e.g. how many matches, which field was filled).',
     parameters: {
       type: Type.OBJECT,
       properties: {
         action: {
           type: Type.STRING,
           description:
-            'One of: back, forward, refresh, home, scroll_down, scroll_up, scroll_top, scroll_bottom, scroll_to, find, find_next, find_prev, snapshot, get_text, click_link, click_button, fill, select_option, toggle_check, press_key, wait_for, hover, get_media, save_page, submit, zoom_in, zoom_out, reader, live, dark.',
+            'One of: back, forward, refresh, home, scroll_down, scroll_up, scroll_top, scroll_bottom, scroll_to, find, find_next, find_prev, snapshot, get_text, click_link, click_button, fill, select_option, toggle_check, press_key, wait_for, hover, get_media, save_page, submit, zoom_in, zoom_out, live, dark.',
         },
         text: {
           type: Type.STRING,

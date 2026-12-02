@@ -3,7 +3,7 @@
  * - 只服务本站登录用户（鉴权由调用方注入），不做开放代理
  * - SSRF 防护严格沿用 urlSafety（内网地址拦截、重定向逐跳校验）
  * - 真实 Chrome 131 桌面 / iPhone Safari 18 移动双内核请求头（告别爬虫 UA 被拒）
- * - 三级智能容错：原网页直连 -> 移动 UA/轻量站点适配重试 -> 极速纯净交互阅读模式
+ * - 三级智能容错：原网页直连 -> 移动 UA/轻量站点适配重试 -> 真浏览器快照/如实错误页（阅读模式只许手动，自动兜底默认关）
  * - <head> 首位运行时沙箱垫片：localStorage/sessionStorage/cookie/history.pushState/fetch/XHR/动态资源全接管
  * - 双向地址栏与标题同步：站内点击、SPA 路由切换实时回传给父浏览器更新标签页标题与历史
  */
@@ -20,7 +20,13 @@ import {
 } from './urlSafety.ts';
 import { fetchAndExtract, extractFromHtml, type ExtractedPage } from './webFetcher.ts';
 import { recordBrowserOutcome, preferredUaFor, preferredModeFor } from './browserCompat.ts';
-import { detectHeadless, headlessRenderSnapshot } from './agentBrowser/headless.ts';
+import { detectHeadless, headlessScreenshot } from './agentBrowser/headless.ts';
+
+// 定版（2026-12-02 Boss 下令）：阅读模式整体下线——每一个网页都必须进入原网页本身呈现，
+// 加载慢/被盾也不许拿阅读模式提取文字顶替；真页面打不开就走真浏览器快照或如实出错误页。
+// 阅读构建代码保留在此开关后（默认关，无可见入口）：自动兜底与显式 ?mode=reader 都只在开关打开时生效。
+// 如需恢复旧行为，设环境变量 ONE_BROWSER_AUTO_READER=1。
+const AUTO_READER_FALLBACK = process.env.ONE_BROWSER_AUTO_READER === '1';
 
 // ---------------------------------------------------------------------------
 // 子资源签名 token：沙箱 iframe（无 allow-same-origin）是不透明源，
@@ -630,7 +636,7 @@ export function renderProxyErrorPage(
 ): string {
   const retryHref = proxiedUrl(proxyPath, targetUrl, undefined, uaMode, 'live');
   const mobileHref = proxiedUrl(proxyPath, targetUrl, undefined, uaMode === 'mobile' ? 'desktop' : 'mobile', 'live');
-  const readerHref = proxiedUrl(proxyPath, targetUrl, undefined, uaMode, 'reader');
+  // 阅读模式已整体下线（2026-12-02 定版）：错误页不再给阅读模式入口，只给重试/换 UA/让 AI 读/回主页
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -656,7 +662,6 @@ export function renderProxyErrorPage(
     <div class="row">
       <a class="btn primary" href="${escapeHtml(retryHref)}">重新加载</a>
       <a class="btn" href="${escapeHtml(mobileHref)}">${uaMode === 'mobile' ? '切桌面版试试' : '切手机版试试'}</a>
-      <a class="btn" href="${escapeHtml(readerHref)}">极速阅读模式</a>
       <button class="btn" id="eo-read-btn" type="button">让 AI 读这个页面</button>
       <button class="btn" id="eo-home-btn" type="button">回主页</button>
     </div>
@@ -1972,33 +1977,19 @@ function guessContentType(url: string, upstreamType: string): string {
   return 'application/octet-stream';
 }
 
-// 真浏览器层兜底（对接点预埋）：主文档与阅读模式都失败时，若服务端真浏览器可用
-// （detectHeadless 为真，需 Chromium 二进制 + 开关 ONE_AGENT_BROWSER_HEADLESS），
-// 用真渲染快照出页；当前生产环境不可用，默认走不到，不假装可用。
+// 真浏览器截图兜底（2026-12-02 定版）：原网页直连失败时，用 VPS 云端真 Chromium
+// 把原网页真实截图呈现出来（真页面画面，不是提取文字）；截图也拿不到就返回 null，
+// 由调用方如实出错误页，不假装打开。
 async function tryHeadlessSnapshotPage(target: string, proxyPath: string, token: string | undefined, uaMode: BrowserUaMode, budgetMs?: number): Promise<string | null> {
   try {
     if (!detectHeadless().available) return null;
-    // 受调用方总预算约束：预算不足 5 秒不再启动真渲染（冷启动本身就要数秒）
+    // 受调用方总预算约束：预算不足 5 秒不再启动真浏览器（冷启动本身就要数秒）
     const effectiveTimeout = Math.min(20_000, budgetMs ?? 20_000);
     if (effectiveTimeout < 5_000) return null;
-    const result = await headlessRenderSnapshot(target, { timeoutMs: effectiveTimeout });
-    if (!result.available || !result.snapshot) return null;
-    const snap = result.snapshot;
-    const linkItems = (snap.links || [])
-      .slice(0, 40)
-      .map((l) => {
-        const href = /^https?:/i.test(l.href || '') ? proxiedUrl(proxyPath, l.href, token, uaMode) : '';
-        return href ? `<li><a href="${escapeHtml(href)}">${escapeHtml(String(l.text || l.href).slice(0, 80))}</a></li>` : '';
-      })
-      .join('');
-    const imgItems = (snap.images || [])
-      .slice(0, 12)
-      .map((im) => {
-        const src = /^https?:/i.test(im.src || '') ? proxiedUrl(proxyPath, im.src, token, uaMode) : '';
-        return src ? `<img src="${escapeHtml(src)}" alt="${escapeHtml(String(im.alt || '').slice(0, 60))}" loading="lazy" style="max-width:100%;border-radius:8px;margin:6px 0">` : '';
-      })
-      .join('');
-    return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(snap.title || target)}</title><style>body{font-family:system-ui,-apple-system,sans-serif;margin:0;padding:16px;line-height:1.7;color:#111827;background:#fff}h1{font-size:20px;line-height:1.4}.note{font-size:12px;color:#6b7280;background:#f3f4f6;border-radius:8px;padding:8px 10px;margin:10px 0}ul{padding-left:18px}a{color:#2563eb}</style></head><body><h1>${escapeHtml(snap.title || '页面快照')}</h1><div class="note">原网页直接打开失败，这是服务端真浏览器渲染出的页面快照（正文与链接可看可点，交互功能不可用）。</div><p>${escapeHtml(String(snap.textSummary || '').slice(0, 4000))}</p>${imgItems}${linkItems ? `<h2 style="font-size:16px">页面链接</h2><ul>${linkItems}</ul>` : ''}</body></html>`;
+    const result = await headlessScreenshot(target, { timeoutMs: effectiveTimeout });
+    if (!result.available || !result.imageBase64) return null;
+    const retryHref = proxiedUrl(proxyPath, target, token, uaMode);
+    return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(target)}</title><style>body{font-family:system-ui,-apple-system,sans-serif;margin:0;background:#fff;color:#111827}.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569}.bar a{color:#0284c7;font-weight:600;text-decoration:none}img.shot{display:block;width:100%;height:auto}</style></head><body><div class="bar"><span>原网页直连没打开，下面是真浏览器打开的原网页截图。</span><a href="${escapeHtml(retryHref)}">重新加载原网页</a></div><img class="shot" src="data:image/png;base64,${result.imageBase64}" alt="原网页截图"></body></html>`;
   } catch {
     return null;
   }
@@ -2057,8 +2048,9 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
     const sessionKey = effectiveSessionKey;
     const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : '';
 
-    // 显式要求「极速阅读模式」时直接返回杂志级交互阅读页
-    if (method === 'GET' && requestedMode === 'reader') {
+    // 阅读模式已整体下线（2026-12-02 定版）：?mode=reader 不再返回阅读页，一律按原网页直连呈现。
+    // 代码保留在 AUTO_READER_FALLBACK 开关后（默认关），显式请求也只在开关打开时才生效。
+    if (method === 'GET' && requestedMode === 'reader' && AUTO_READER_FALLBACK) {
       // 加速：主抓取刚缓存过原始 HTML 时直接本地提取，不再走网络（前端慢页自动切阅读模式时最常见）
       const cachedForReader = cacheGet(`${uaMode}|${target}`);
       const readerHtml = await tryBuildInteractiveReaderHtml(
@@ -2178,6 +2170,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
     const isTopDocument = method === 'GET' && !isLikelySubresource && requestedMode === 'live';
     let readerRacePromise: Promise<string | null> | null = null;
     const kickReaderRace = (reason: string): Promise<string | null> | null => {
+      if (!AUTO_READER_FALLBACK) return null;
       if (!isTopDocument || cookieHeader || budgetLeftMs() <= 5_000) return readerRacePromise;
       if (!readerRacePromise) {
         readerRacePromise = tryBuildInteractiveReaderHtml(
@@ -2210,6 +2203,7 @@ export function createBrowserProxyHandler(deps: BrowserProxyDeps) {
 
     /** 取阅读页：竞速已在跑就复用同一构建，否则现建（可带已抓 HTML 本地提取） */
     const getReaderHtml = async (reason: string, prefetchedHtml?: string): Promise<string | null> => {
+      if (!AUTO_READER_FALLBACK) return null;
       if (readerRacePromise) return readerRacePromise;
       if (budgetLeftMs() <= 4_000) return null;
       return tryBuildInteractiveReaderHtml(

@@ -819,7 +819,7 @@ async function executeGeminiToolCallInner(
           break;
         case 'zoom_in':
         case 'zoom_out':
-        case 'reader':
+        // 'reader' 已下线（2026-12-02 定版：只进原网页），落到 default 如实报不支持
         case 'live':
         case 'dark':
           cmd = { action, on: args.on !== false };

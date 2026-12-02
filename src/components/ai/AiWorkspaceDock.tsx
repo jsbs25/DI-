@@ -5,7 +5,6 @@ import { getAiProfileKey } from '../../utils/aiProfile.ts';
 import {
   ArrowLeft,
   ArrowRight,
-  BookOpen,
   Check,
   ChevronDown,
   ChevronUp,
@@ -146,7 +145,7 @@ interface YtVideoItem {
   vertical?: boolean;
 }
 
-// 顶级三层代理引擎（server/browserProxy.ts）已支持绝大多数站点原网页渲染 + 自动降级阅读模式，
+// 顶级三层代理引擎（server/browserProxy.ts）已支持绝大多数站点原网页渲染（阅读模式已整体下线，只进原网页），
 // 不再提前写死封杀列表；所有非官方嵌入视频页都直走 /api/browser/page。
 const isBlockedEmbedHost = (_raw: string): boolean => false;
 
@@ -326,7 +325,8 @@ function loadSavedBrowserTabs(): { tabs: BrowserTabItem[]; activeId: string } | 
         title: typeof t.title === 'string' ? t.title.slice(0, 60) : '',
         uaMode: t.uaMode === 'mobile' ? ('mobile' as const) : ('desktop' as const),
         uaPinned: Boolean(t.uaPinned),
-        viewMode: t.viewMode === 'reader' ? ('reader' as const) : ('live' as const),
+        // 阅读模式已下线（2026-12-02 定版）：历史标签一律按原网页恢复
+        viewMode: 'live' as const,
         zoom: typeof t.zoom === 'number' && t.zoom >= 0.5 && t.zoom <= 2 ? t.zoom : 1,
         dark: Boolean(t.dark),
         scrollY: typeof t.scrollY === 'number' && t.scrollY > 0 ? Math.floor(t.scrollY) : 0,
@@ -519,8 +519,6 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
 
   const summarizeRef = useRef<() => Promise<void>>(async () => {});
   const loadTimeoutRef = useRef(0);
-  // 加载超时自动切阅读模式的防重复标记（同一地址+重载轮次只自动切一次）
-  const autoReaderSwitchRef = useRef<Set<string>>(new Set());
   const autoReadRef = useRef('');
 
   // Flagship multi-tab, view mode, UA mode, zoom, bookmarks, and Homework Submitter state
@@ -637,8 +635,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
           return;
         }
         if (action === 'reader') {
-          updateActiveTab({ viewMode: 'reader' });
-          ack(true, '已切换阅读模式');
+          // 定版（2026-12-02 Boss 下令）：阅读模式整体下线，每一个网页只进原网页呈现。
+          ack(false, '阅读模式已下线，只呈现原网页');
           return;
         }
         if (action === 'live') {
@@ -883,22 +881,12 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
     setShowBlankHint(false);
     window.clearTimeout(blankHintTimerRef.current);
     window.clearTimeout(loadTimeoutRef.current);
-    // 兜底：若页面超过 6 秒仍未触发 onLoad，自动切换「阅读模式」先让用户看到正文
-    // （2026-11-29 定版：不再只弹提示等用户点；同日加速：12 秒→6 秒，服务端已并行竞速，
-    // 6 秒还没出正文基本是被盾/慢站，切阅读模式更快）；同一地址只自动切一次，
-    // 阅读模式仍加载不出来时再显示空白提示。
+    // 定版（2026-12-02 Boss 下令）：页面加载慢也不许自动切换阅读模式——呈现的必须是真实网页。
+    // 超过 6 秒仍未触发 onLoad 时只停加载动画并显示提示条（刷新重试/手动切换由用户点），继续等真页面。
     if (browserUrl && !getYouTubeEmbedUrl(browserUrl) && !getBilibiliEmbedUrl(browserUrl) && getVideoSearchIntent(browserUrl) === null) {
       loadTimeoutRef.current = window.setTimeout(() => {
-        const switchKey = `${browserUrl}|${iframeReloadKey}`;
-        if (activeBrowserTab?.viewMode !== 'reader' && !autoReaderSwitchRef.current.has(switchKey)) {
-          autoReaderSwitchRef.current.add(switchKey);
-          updateActiveTab({ viewMode: 'reader' });
-          setBrowserNotice(isZh ? '页面加载较慢，已自动切换到阅读模式' : 'Slow page — switched to reader mode');
-          setIframeLoading(false);
-        } else {
-          setShowBlankHint(true);
-          setIframeLoading(false);
-        }
+        setShowBlankHint(true);
+        setIframeLoading(false);
       }, 6000);
     }
     return () => window.clearTimeout(loadTimeoutRef.current);
@@ -2382,19 +2370,6 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
               <div className="flex shrink-0 items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => updateActiveTab({ viewMode: activeBrowserTab?.viewMode === 'reader' ? 'live' : 'reader' })}
-                  className={`inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium transition-colors cursor-pointer ${
-                    activeBrowserTab?.viewMode === 'reader'
-                      ? 'bg-[var(--color-one-accent)] text-white'
-                      : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'
-                  }`}
-                  title={isZh ? '切换原网页 / 杂志级纯净阅读模式' : 'Toggle Live / Reader view'}
-                >
-                  <BookOpen className="h-3 w-3" />
-                  <span>{activeBrowserTab?.viewMode === 'reader' ? (isZh ? '阅读中' : 'Reader') : (isZh ? '阅读模式' : 'Reader')}</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => updateActiveTab({ uaMode: activeBrowserTab?.uaMode === 'mobile' ? 'desktop' : 'mobile', uaPinned: true })}
                   className={`inline-flex h-6 items-center gap-1 rounded-md px-2 font-medium transition-colors cursor-pointer ${
                     activeBrowserTab?.uaMode === 'mobile'
@@ -2976,7 +2951,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     key={`${browserUrl}_${activeBrowserTab?.uaMode || 'desktop'}_${activeBrowserTab?.viewMode || 'live'}_${iframeReloadKey}`}
                     title={browserUrl}
                     src={apiUrl(
-                      `/api/browser/page?url=${encodeURIComponent(browserUrl)}${activeBrowserTab?.uaPinned || activeBrowserTab?.uaMode === 'mobile' ? `&ua=${activeBrowserTab?.uaMode || 'desktop'}` : ''}${activeBrowserTab?.viewMode === 'reader' ? '&mode=reader' : ''}${activeBrowserTab?.private && activeBrowserTab?.privId ? `&priv=${encodeURIComponent(activeBrowserTab.privId)}` : ''}`
+                      `/api/browser/page?url=${encodeURIComponent(browserUrl)}${activeBrowserTab?.uaPinned || activeBrowserTab?.uaMode === 'mobile' ? `&ua=${activeBrowserTab?.uaMode || 'desktop'}` : ''}${activeBrowserTab?.private && activeBrowserTab?.privId ? `&priv=${encodeURIComponent(activeBrowserTab.privId)}` : ''}`
                     )}
                     className="h-full w-full bg-white"
                     style={
@@ -3049,19 +3024,9 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 {showBlankHint && !iframeLoading && !compact && (
                   <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/95 px-3 py-2 text-[11.5px] text-[var(--color-one-text)] shadow-lg backdrop-blur-sm">
                     <span className="min-w-0 truncate">
-                      {isZh ? '网页加载慢或排版异常？可切换「手机版」或「纯净阅读模式」。' : 'Page slow or broken? Try Mobile UA or Reader Mode.'}
+                      {isZh ? '这个页面还没打开。可以点上方刷新重试，或切换「手机版」再试。' : 'This page has not loaded yet. Tap reload to retry, or try Mobile view.'}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          updateActiveTab({ viewMode: 'reader' });
-                          setShowBlankHint(false);
-                        }}
-                        className="rounded-lg bg-[var(--color-one-accent)] px-2.5 py-1 font-semibold text-white cursor-pointer"
-                      >
-                        {isZh ? '阅读模式' : 'Reader'}
-                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -3143,8 +3108,8 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       </h3>
                       <p className="mt-0.5 text-[11.5px] text-[var(--color-one-text-muted)]">
                         {isZh
-                          ? '支持绝大多数网站原网页直开、手机/桌面切换、阅读模式、站内视频播放与交作业。'
-                          : 'Live web browsing, mobile/desktop UA, reader mode, inline video, and homework submission.'}
+                          ? '支持绝大多数网站原网页直开、手机/桌面切换、站内视频播放与交作业。'
+                          : 'Live web browsing, mobile/desktop UA, inline video, and homework submission.'}
                       </p>
                     </div>
                   </div>
