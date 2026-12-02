@@ -1714,14 +1714,19 @@ function buildBuiltinNextSuggestions(
   const pool = BUILTIN_NEXT_SUGGESTIONS[code] || BUILTIN_NEXT_SUGGESTIONS.ar;
   const prev = new Set((previousSuggestions || []).map((s) => normalizeCacheText(s)));
   const fresh = pool.filter((s) => !prev.has(normalizeCacheText(s.targetText)));
-  // 2026-12-03：未见过的永远排前面；见过的只在不够 3 条时垫底，避免整池回退导致重复上屏
-  const usable = fresh.length > 0 ? [...fresh, ...pool.filter((s) => prev.has(normalizeCacheText(s.targetText)))] : pool;
+  // 2026-12-03：未见过的永远排前面；见过的只在不够 3 条时垫底，避免整池回退导致重复上屏。
+  // 轮换只在未见过的子集内进行（未见 ≥3 条时绝不绕回见过的），不够才用见过的补位。
   let hash = 0;
   const seed = String(seedText || '');
   for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  const start = usable.length > 0 ? hash % usable.length : 0;
-  const rotated = [...usable.slice(start), ...usable.slice(0, start)];
-  return rotated.slice(0, 3).map((s) => ({ ...s }));
+  const rotate = (arr: WorldNextReplySuggestion[]) => {
+    if (arr.length === 0) return arr;
+    const start = hash % arr.length;
+    return [...arr.slice(start), ...arr.slice(0, start)];
+  };
+  const seenPool = pool.filter((s) => prev.has(normalizeCacheText(s.targetText)));
+  const ordered = fresh.length >= 3 ? rotate(fresh) : [...rotate(fresh), ...rotate(seenPool)];
+  return ordered.slice(0, 3).map((s) => ({ ...s }));
 }
 
 /* ------------------------------------------------------------------ */
