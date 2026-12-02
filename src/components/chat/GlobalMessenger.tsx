@@ -2570,16 +2570,30 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   const toggleCallDevice = async (field: 'micEnabled'|'cameraEnabled'|'screenSharing') => {
     const c = activeCall; if (!c?.id) return;
     const next = { ...callDevices, [field]: !callDevices[field] };
+    // 共享屏幕：不支持发起的设备（如 iPhone）直接友好提示，不翻状态、不报错
+    if (field === 'screenSharing' && next.screenSharing && !(navigator.mediaDevices as any)?.getDisplayMedia) {
+      setCallMediaNote(lang==='ar'?'هذا الجهاز لا يدعم بدء مشاركة الشاشة، يمكنك مشاهدة مشاركة الآخرين.':lang==='en'?'This device cannot start screen sharing, but you can watch others share.':'此设备不支持发起共享，可观看他人共享。');
+      return;
+    }
     setCallDevices(next);
+    let effective = next;
     try {
       const session = mediaSessionRef.current;
       if (session && ['connecting','connected','reconnecting','acquiring'].includes(mediaState.phase)) {
         if (field === 'micEnabled') await session.setMicrophoneEnabled(next.micEnabled);
         if (field === 'cameraEnabled') await session.setCameraEnabled(next.cameraEnabled);
-        if (field === 'screenSharing') await session.setScreenShareEnabled(next.screenSharing);
+        if (field === 'screenSharing') {
+          await session.setScreenShareEnabled(next.screenSharing);
+          // 用户在系统选屏框取消时媒体层不会抛错，以媒体层实际状态纠正按钮与上报值
+          const lp: any = Object.values(session.getState().participants || {}).find((p: any) => p.isLocal);
+          if (lp && !!lp.screenShareEnabled !== next.screenSharing) {
+            effective = { ...next, screenSharing: !!lp.screenShareEnabled };
+            setCallDevices(effective);
+          }
+        }
       }
     } catch (e:any) { setCallMediaNote(friendlyMediaError(e)); }
-    try { if (['connecting','active','reconnecting'].includes(c.status)) await callApi.state(c.id, next); } catch {}
+    try { if (['connecting','active','reconnecting'].includes(c.status)) await callApi.state(c.id, effective); } catch {}
   };
   const switchCallCamera = async () => {
     const session = mediaSessionRef.current; if (!session) { setCallMediaNote(lang==='ar'?'لا يوجد اتصال وسائط نشط':lang==='en'?'No active media connection':'无活动媒体连接'); return; }
@@ -4574,6 +4588,10 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                         </button>
                       </>
                     )}
+                    <button type="button" onClick={()=>void toggleCallDevice('screenSharing')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${!callDevices.screenSharing ? 'border-white/15 bg-white/10 text-white' : 'border-cyan-400/35 bg-cyan-400/12 text-cyan-200'}`}>
+                      {callDevices.screenSharing ? <MonitorOff className="w-5 h-5"/> : <Monitor className="w-5 h-5"/>}
+                      <span>{callDevices.screenSharing ? '停止共享' : '共享屏幕'}</span>
+                    </button>
                   </>
                 )}
                 {activeCall.scope === 'group' && ['connecting','active','reconnecting'].includes(activeCall.status) && (
