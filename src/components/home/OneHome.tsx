@@ -125,6 +125,11 @@ export const OneHome: React.FC<Props> = ({
   // 天气行（Boss 定版预览）：真实天气 /api/environment/weather（Open-Meteo），
   // 定位优先已保存位置（与 3D 庭院同一 localStorage 键），否则浏览器时区（服务端按时区映射城市）。
   const [weatherLine, setWeatherLine] = useState<string | null>(null);
+  // 一周天气预报卡（2026-12-03 Boss 定版）：同一接口的 daily 7 天数据
+  const [weatherDaily, setWeatherDaily] = useState<
+    { date: string; conditionZh: string; conditionEn: string; tempMaxC: number; tempMinC: number; precipProbMaxPct: number | null }[]
+  >([]);
+  const [weatherLoc, setWeatherLoc] = useState<string>('');
   useEffect(() => {
     let cancelled = false;
     const ctrl = new AbortController();
@@ -156,6 +161,10 @@ export const OneHome: React.FC<Props> = ({
         const temp = Math.round(Number(data.temperatureC));
         if (!Number.isFinite(temp)) return;
         const loc = String(data.locationName || '');
+        if (Array.isArray(data.daily) && data.daily.length > 0) {
+          setWeatherDaily(data.daily.slice(0, 7));
+          setWeatherLoc(loc);
+        }
         if (isZh) {
           const city = loc.split(' · ').pop()?.trim() || loc;
           const cond = String(data.conditionZh || '').trim();
@@ -340,6 +349,8 @@ export const OneHome: React.FC<Props> = ({
             </div>
           )}
           {/* 唯一指令输入框（定版预览）：一点/一打字就顺滑变成 AI 中心聊天框，内容带过去 */}
+          {/* 2026-12-03 Boss 定版：主页指令输入卡摘渲染（代码保留不删，AI 中心自己的输入框不受影响） */}
+          {false && (
           <div
             className="i2-glass mt-3 px-4 py-3.5"
             style={{ borderRadius: '22px' }}
@@ -367,16 +378,55 @@ export const OneHome: React.FC<Props> = ({
               <button type="button" onClick={() => (onOpenCallCenter ? onOpenCallCenter() : onSelectTab('chat'))}>{isZh ? '打电话' : lang === 'ar' ? 'اتصل' : 'Call'}</button>
             </div>
           </div>
+          )}
         </section>
 
         {/* ── 庭院房间：大地色渐变房间卡 + 玻璃标签（借鉴参考图）+ 圆形玻璃快捷入口 ── */}
-        <section className="i2-enter" style={{ animationDelay: '300ms' }} aria-label={isZh ? '核心功能' : 'Core features'}>
+        {/* 2026-12-03 Boss 定版：四张房间卡 + 圆圈快捷排与底部五格导航重复，摘渲染（代码保留不删，底部导航不动），原位换一周天气预报卡 */}
+        <section className="i2-enter" style={{ animationDelay: '300ms' }} aria-label={isZh ? '天气预报' : 'Weather forecast'}>
           <div className="flex items-baseline gap-2.5 mb-3">
             <span className="qh-index-no">01</span>
-            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>{isZh ? '庭院' : lang === 'ar' ? 'الفناء' : 'Courtyard'}</h2>
-            <span className="qh-en-label ml-auto">Rooms</span>
+            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>{isZh ? '天气预报' : lang === 'ar' ? 'الطقس' : 'Weather'}</h2>
+            <span className="qh-en-label ml-auto">Forecast</span>
           </div>
           <hr className="qh-brush-rule mb-3" style={{ color: accent }} aria-hidden="true" />
+          {/* 一周天气预报卡：真实数据（/api/environment/weather 的 daily 7 天，Open-Meteo）；取不到就不显示，不编造 */}
+          {weatherDaily.length > 0 && (
+            <div className="i2-glass p-4" style={{ borderRadius: '24px' }}>
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="i2-text-headline" style={{ fontWeight: 500 }}>
+                  {isZh ? (weatherLoc.split(' · ').pop()?.trim() || weatherLoc) : (weatherLoc.split(',')[0]?.trim() || weatherLoc)}
+                </span>
+                {weatherLine && (
+                  <span className="i2-text-footnote" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
+                    {weatherLine}
+                  </span>
+                )}
+              </div>
+              <div className="mt-3 grid grid-cols-7 gap-1">
+                {weatherDaily.map((d, i) => {
+                  const dt = new Date(`${d.date}T12:00:00`);
+                  const wdZh = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][dt.getDay()];
+                  const wdEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][dt.getDay()];
+                  const dayLabel = i === 0 ? (isZh ? '今天' : 'Today') : isZh ? wdZh : wdEn;
+                  return (
+                    <div key={d.date} className="flex flex-col items-center gap-1 py-1.5" style={i === 0 ? { background: accentSoft, borderRadius: '12px' } : undefined}>
+                      <span className="i2-text-caption1" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>{dayLabel}</span>
+                      <span className="i2-text-caption1" style={{ color: pinkTheme ? 'var(--i2-pink-text-tertiary, var(--i2-text-tertiary))' : 'var(--i2-text-tertiary)' }}>{`${dt.getMonth() + 1}/${dt.getDate()}`}</span>
+                      <span className="i2-text-footnote text-center" style={{ lineHeight: 1.25 }}>{isZh || lang === 'ar' ? d.conditionZh : d.conditionEn}</span>
+                      <span className="i2-text-footnote" style={{ fontWeight: 600 }}>{Math.round(d.tempMaxC)}°</span>
+                      <span className="i2-text-caption1" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>{Math.round(d.tempMinC)}°</span>
+                      <span className="i2-text-caption1" style={{ color: 'var(--i2-text-tertiary)', minHeight: '1em' }}>
+                        {d.precipProbMaxPct != null && d.precipProbMaxPct > 0 ? `${d.precipProbMaxPct}%` : ''}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {false && (
+          <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {features.slice(0, 4).map((f, i) => {
               const Icon = f.icon;
@@ -422,6 +472,8 @@ export const OneHome: React.FC<Props> = ({
               );
             })}
           </div>
+          </>
+          )}
         </section>
 
         {/* ── 学习总结（现行定版玻璃牌入口，文字不变） ── */}
