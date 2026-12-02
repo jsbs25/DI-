@@ -69,6 +69,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
   {
     name: 'browser_vps',
     tools: [
+      'browser_session',
       'vps_run_command',
       'vps_net_diag',
       'vps_browser_act',
@@ -78,9 +79,19 @@ export const TOOL_GROUPS: ToolGroup[] = [
       'control_browser',
       'control_youtube',
     ],
-    // 裸域名（打开 ipify.org）与 IP 类问句（看看我的 IP 是多少）也必须命中本组：
-    // 2026-12-01 ipify 事件中原 pattern 两者都不命中，vps_browser_act 没有路由层面的强制指向
-    pattern: /(云端电脑|容器|终端|真浏览器|云端浏览器|浏览器|运行.{0,8}命令|执行.{0,8}命令|打开.{0,12}(网页|网站|链接|页面)|(打开|访问|查|看|进).{0,16}[a-z0-9][a-z0-9-]*\.[a-z]{2,}|ipify|公网\s*IP|出口\s*IP|我的\s*IP|IP\s*地址|(查|看|看看).{0,6}IP|IP\s*是多少|date|uname|browser|terminal|command|https?:\/\/)/i,
+    pattern: /(云端电脑|容器|终端|真浏览器|云端浏览器|浏览器|标签页|截图|点击|填表|运行.{0,8}命令|执行.{0,8}命令|打开.{0,12}(网页|网站|链接|页面)|(打开|访问|查|看|进).{0,16}[a-z0-9][a-z0-9-]*\.[a-z]{2,}|ipify|公网\s*IP|出口\s*IP|我的\s*IP|IP\s*地址|(查|看|看看).{0,6}IP|IP\s*是多少|date|uname|browser|screenshot|navigate|click|tab|terminal|command|https?:\/\/)/i,
+  },
+  {
+    name: 'container_dev',
+    tools: [
+      'workspace_exec',
+      'workspace_project',
+      'workspace_files',
+      'vps_run_command',
+      'github_read',
+      'github_write',
+    ],
+    pattern: /(写.{0,8}(脚本|代码|程序|测试)|运行.{0,8}(脚本|代码|测试|node|python|npm|构建)|执行.{0,8}(脚本|代码|测试)|工作区|编辑文件|搜索代码|跑测试|编译|python3?|node\.?js|script|workspace|run\s+test|run\s+code|execute|build|lint|edit\s+file|container)/i,
   },
   {
     name: 'memory',
@@ -94,7 +105,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
   },
   {
     name: 'files_github',
-    tools: ['workspace_files', 'github_read', 'github_write', 'create_file', 'download_file', 'read_workspace_document'],
+    tools: ['workspace_project', 'workspace_files', 'github_read', 'github_write', 'create_file', 'download_file', 'read_workspace_document'],
     pattern: /(文件|仓库|提交代码|开\s*pr|写.{0,6}(报告|文档)|保存到|下载下来|读.{0,6}(文件|文档|pdf|docx)|github|repo|file|document)/i,
   },
   {
@@ -109,8 +120,8 @@ export const TOOL_GROUPS: ToolGroup[] = [
   },
   {
     name: 'research',
-    tools: ['web_research', 'lookup_live_knowledge', 'recent_trends', 'fetch_page_text'],
-    pattern: /(查一下|查查|搜一下|帮我查|帮我搜|搜索|最新|新闻|价格|多少钱|汇率|金价|油价|最近|动态|趋势|热搜|热点|读一下.{0,6}(网页|文章|链接)|search|news|latest|price|trending|recent)/i,
+    tools: ['web_research', 'lookup_live_knowledge', 'recent_trends', 'fetch_page_text', 'browser_session'],
+    pattern: /(查一下|查查|搜一下|帮我查|帮我搜|搜索|最新|新闻|价格|多少钱|汇率|金价|油价|最近|动态|趋势|热搜|热点|读一下.{0,6}(网页|文章|链接)|search|news|latest|price|trending|recent|research|cite|sources)/i,
   },
   {
     name: 'comms',
@@ -118,9 +129,9 @@ export const TOOL_GROUPS: ToolGroup[] = [
     pattern: /(发消息|发帖|打电话|拨个电话|语音通话|视频通话|叫一下|喊一声|call|message)/i,
   },
   {
-    name: 'reminder_device',
-    tools: ['set_reminder', 'device_action'],
-    pattern: /(提醒我|设个闹钟|闹钟|日历|reminder|alarm|calendar)/i,
+    name: 'system_runtime',
+    tools: ['background_task', 'tool_catalog', 'set_reminder', 'device_action'],
+    pattern: /(后台任务|任务队列|取消任务|可用工具|工具列表|工具目录|提醒我|设个闹钟|闹钟|日历|background\s+task|task\s+queue|tool\s+catalog|available\s+tools|reminder|alarm|calendar)/i,
   },
   {
     name: 'appearance_nav',

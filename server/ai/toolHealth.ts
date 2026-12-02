@@ -57,6 +57,23 @@ export const KNOWN_SERVER_HANDLERS: ReadonlySet<string> = new Set([
   'vps_net_diag',
   'vps_browser_act',
   'vps_run_command',
+  // 开源技能接入
+  'recent_trends',
+  'fetch_page_text',
+  'read_workspace_document',
+  // 站内工具接入
+  'dictionary_lookup',
+  'translate_text',
+  'search_open_catalog',
+  'import_book_to_shelf',
+  'save_word_to_vocab',
+  'search_music',
+  // ONE AI CENTER 2.0 运行时工具
+  'browser_session',
+  'workspace_exec',
+  'workspace_project',
+  'background_task',
+  'tool_catalog',
 ]);
 
 const VALID_JSON_TYPES = new Set(['string', 'number', 'integer', 'boolean', 'object', 'array', 'null']);

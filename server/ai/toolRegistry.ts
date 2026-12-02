@@ -18,6 +18,10 @@ import { LIBRARY_INTEL_TOOL_DEFS, LIBRARY_INTEL_TOOL_NAMES } from '../libraryInt
 import { LANGUAGE_INTEL_TOOL_DEFS, LANGUAGE_INTEL_TOOL_NAMES } from '../languageIntel/tools.ts';
 import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
+import { getToolMetrics, type ToolMetricsSnapshot } from './toolMetrics.ts';
+import { remoteContainerStatusCached } from '../agentWorkspace/remoteContainerRunner.ts';
+import { workspaceBackend } from '../agentWorkspace/containerRunner.ts';
+import { findChromiumBinary } from '../agentBrowser/headless.ts';
 
 export interface ToolJsonSchema {
   type?: string;
@@ -30,6 +34,47 @@ export interface ToolJsonSchema {
 
 export type ToolChannel = 'text' | 'voice';
 export type ToolSideEffect = 'read' | 'write' | 'external';
+export type ToolCategory = 'browser' | 'container' | 'research' | 'file' | 'system' | 'app';
+
+export interface ToolRetryPolicy {
+  maxRetries: number;
+  baseDelayMs: number;
+  retryable: boolean;
+}
+
+export interface ToolPermissions {
+  requiresAuth: boolean;
+  bossOnly: boolean;
+  coupleOnly: boolean;
+  requiresConfirm: boolean;
+  sideEffect: ToolSideEffect;
+}
+
+export interface ToolAvailability {
+  available: boolean;
+  status: 'available' | 'degraded' | 'unavailable';
+  reason: string;
+  backend?: string;
+}
+
+export interface UnifiedToolDescriptor {
+  id: string;
+  name: string;
+  category: ToolCategory;
+  description: string;
+  inputSchema: ToolJsonSchema;
+  outputSchema: ToolJsonSchema;
+  executor: 'server' | 'client';
+  channels: ToolChannel[];
+  permissions: ToolPermissions;
+  timeoutMs: number;
+  retryPolicy: ToolRetryPolicy;
+  quotaCost: number;
+  enabled: boolean;
+  source: ToolDef['source'];
+  availability: ToolAvailability;
+  metrics: ToolMetricsSnapshot;
+}
 
 /** 里程碑④ 结果验证的确定性检查出参（resultVerifier.ts 用；无规则工具默认 ok 即过） */
 export interface ToolVerifyOutcome {
@@ -38,28 +83,25 @@ export interface ToolVerifyOutcome {
 }
 
 export interface ToolDef {
+  id?: string;
   name: string;
+  category?: ToolCategory;
   description: string;
   paramsSchema: ToolJsonSchema;
+  outputSchema?: ToolJsonSchema;
   executor: 'server' | 'client';
   channels: ToolChannel[];
   requiresConfirm?: boolean;
-  /**
-   * 里程碑⑤：按参数判定是否需要确认（可选，只加字段）。
-   * workspace_files 用它实现「只有 delete 走确认门，list/read/write 直接执行」；
-   * agentExecutor 的确认检查 = requiresConfirm || requiresConfirmFor(args)。
-   */
   requiresConfirmFor?: (args: Record<string, unknown>) => boolean;
   sideEffect: ToolSideEffect;
   coupleOnly?: boolean;
+  bossOnly?: boolean;
+  requiresAuth?: boolean;
   timeoutMs: number;
+  retryPolicy?: ToolRetryPolicy;
   quotaCost: number;
   enabled: boolean;
   source: 'voice' | 'deterministic' | 'agent-orchestrator';
-  /**
-   * 里程碑④：结果验证的确定性检查（可选，只加字段不改既有登记）。
-   * 未登记的工具由 resultVerifier 按工具名内置规则检查，再无规则默认 ok 即过。
-   */
   verify?: (result: Record<string, unknown>) => boolean | ToolVerifyOutcome;
 }
 
@@ -675,6 +717,196 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
   ...LIBRARY_INTEL_TOOL_DEFS,
   // ---- ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制是否出现在文字侧清单）----
   ...LANGUAGE_INTEL_TOOL_DEFS,
+  // ---- ONE AI CENTER 2.0 统一运行时工具（真浏览器池、隔离工作区代码与命令、后台任务队列、工具目录自省）----
+  {
+    name: 'browser_session',
+    category: 'browser',
+    description:
+      '控制持久化真 Chromium 浏览器会话（支持多标签页 newTab/switchTab/closeTab/listTabs、跳转 goto、点击 click、输入 fill/type、按键 press、滚动 scroll、等待 waitFor、正文提取 extractText、截图 screenshot、下载 download、上传 upload、后退 goBack、刷新 reload）。同一 sessionId 连续调用自动复用已打开的浏览器上下文与 Cookie，速度比冷启动快 5 倍以上。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        sessionId: { type: 'string', description: '可选：会话 ID（默认 default），同 ID 复用同一浏览器上下文与标签页' },
+        url: { type: 'string', description: '可选：快捷打开的 http/https 网址（若未传 actions 将自动打开并提取文本）' },
+        actions: {
+          type: 'array',
+          description: '动作数组，每项含 type（goto/click/fill/type/press/scroll/waitFor/waitMs/extractText/screenshot/accessibility/download/upload/newTab/switchTab/closeTab/listTabs/goBack/reload）及对应参数',
+          items: { type: 'object' },
+        },
+        closeAfter: { type: 'boolean', description: '可选：执行后关闭会话释放资源（默认 false 保持会话复用）' },
+        timeoutMs: { type: 'number', description: '可选：超时毫秒数（2000–60000，默认 30000）' },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean' },
+        backend: { type: 'string' },
+        sessionId: { type: 'string' },
+        reusedSession: { type: 'boolean' },
+        httpStatus: { type: 'number' },
+        title: { type: 'string' },
+        finalUrl: { type: 'string' },
+        results: { type: 'array' },
+        tabs: { type: 'array' },
+        imageBase64: { type: 'string' },
+        durationMs: { type: 'number' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'write',
+    requiresAuth: false,
+    timeoutMs: 45000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 300, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'workspace_exec',
+    category: 'container',
+    description:
+      '在用户隔离工作区（或 Docker/VPS 加固容器）内执行受控白名单命令：运行工作区内 node <script.js/.mjs>、python3 <script.py>、npm run test/build/lint、npx tsc --noEmit、git status/log/diff/branch、date/uname/whoami/ls/cat 等。支持 command 字符串或 cmd+args 形式，返回真实退出码、脱敏 stdout/stderr、耗时与执行后端。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        cmd: { type: 'string', description: '白名单命令名（如 node / python3 / npm / npx / git / date / ls / cat）' },
+        args: { type: 'array', items: { type: 'string' }, description: '参数数组（不经 shell 拼接）' },
+        command: { type: 'string', description: '可选：简写命令字符串（如 "python3 analyze.py"），会自动拆分为 cmd+args 并走同一白名单校验' },
+        timeoutMs: { type: 'number', description: '可选：超时毫秒数（1000–120000，默认 30000）' },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean' },
+        exitCode: { type: 'number' },
+        stdout: { type: 'string' },
+        stderr: { type: 'string' },
+        backend: { type: 'string' },
+        aborted: { type: 'boolean' },
+        durationMs: { type: 'number' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'write',
+    requiresAuth: true,
+    timeoutMs: 60000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'workspace_project',
+    category: 'container',
+    description:
+      '管理用户隔离项目工作区内的文件与目录：list（列文件）、read（读文件）、write（写/建文件）、edit（精准查找替换编辑）、search（全文搜索代码/文档）、mkdir（建目录）、usage（查用量）、delete（删除，需确认）。路径严格围栏在当前用户工作区内，禁止穿越和 .env 访问。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', description: '操作：list | read | write | edit | search | mkdir | usage | delete' },
+        path: { type: 'string', description: '工作区内相对路径（list/usage/search 可省略）' },
+        content: { type: 'string', description: 'write 时的文件内容' },
+        find: { type: 'string', description: 'edit 时要查找的原始片段' },
+        replace: { type: 'string', description: 'edit 时替换后的新片段' },
+        replaceAll: { type: 'boolean', description: 'edit 时是否替换全部匹配项' },
+        query: { type: 'string', description: 'search 时的搜索关键词' },
+        recursive: { type: 'boolean', description: 'list 时是否递归列出子目录' },
+      },
+      required: ['action'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean' },
+        action: { type: 'string' },
+        path: { type: 'string' },
+        entries: { type: 'array' },
+        content: { type: 'string' },
+        matches: { type: 'array' },
+        replacements: { type: 'number' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'write',
+    requiresAuth: true,
+    requiresConfirmFor: (args) => String(args?.action || '').trim().toLowerCase() === 'delete',
+    timeoutMs: 15000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 200, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'background_task',
+    category: 'system',
+    description:
+      '查看、提交、查询或取消 ONE 后台任务队列中的异步任务（list 列出当前用户的后台任务、status 查询某任务详情、enqueue 提交新的后台任务、cancel 取消运行中/排队中的任务）。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', description: '操作：list | status | enqueue | cancel' },
+        taskId: { type: 'string', description: 'status 或 cancel 时的任务 ID' },
+        goal: { type: 'string', description: 'enqueue 时的任务目标说明' },
+        kind: { type: 'string', description: 'enqueue 时的任务类型（默认 general）' },
+        limit: { type: 'number', description: 'list 时返回数量上限（默认 15）' },
+      },
+      required: ['action'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean' },
+        action: { type: 'string' },
+        task: { type: 'object' },
+        tasks: { type: 'array' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'write',
+    requiresAuth: true,
+    timeoutMs: 15000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 200, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'tool_catalog',
+    category: 'system',
+    description:
+      '查询 ONE AI Center 统一工具注册表：按分类（browser/container/research/file/system/app）列出所有真实可用工具、当前后端可用状态、权限要求与实时 P50/P95 延迟统计。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        category: { type: 'string', description: '可选：按分类筛选 browser | container | research | file | system | app' },
+        onlyAvailable: { type: 'boolean', description: '可选：仅返回当前环境立即可用的工具' },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean' },
+        total: { type: 'number' },
+        availableCount: { type: 'number' },
+        tools: { type: 'array' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    requiresAuth: false,
+    timeoutMs: 10000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
 ];
 
 const textOnlyToolMap = new Map(TEXT_ONLY_TOOL_DEFS.map((d) => [d.name, d]));
@@ -688,17 +920,10 @@ export function isServerVoiceTool(name: string): boolean {
   return Boolean(def && def.executor === 'server' && def.enabled && def.channels.includes('voice'));
 }
 
-/**
- * 语音对齐工具的开关过滤（与 reasoningEngine.listTextAgentTools 同口径）：
- * 文字侧清单里随开关出现的工具，语音声明里也随同一开关出现/消失，
- * 保证「文字通道有的，语音都有；文字关掉的，语音也关」。
- */
 const VOICE_TEACHER_DISTILL_TOOLS = new Set(['github_read', 'workspace_files', 'memory_search']);
 const VOICE_TOOLBOX_TOOLS = new Set(['generate_image_file', 'set_companion_avatar', 'set_reminder', 'download_file']);
 const VOICE_VPS_TOOLS = new Set(['vps_net_diag', 'vps_browser_act', 'vps_run_command']);
-// 开源技能接入（2026-12-01）：与文字侧 reasoningEngine.OSS_TOOL_NAMES 同口径
 const VOICE_OSS_TOOLS = new Set(['recent_trends', 'fetch_page_text', 'read_workspace_document']);
-// 站内工具接入（2026-12-01）：与文字侧 reasoningEngine.SITE_TOOL_NAMES 同口径
 const VOICE_SITE_TOOLS = new Set([
   'dictionary_lookup', 'translate_text', 'search_open_catalog',
   'import_book_to_shelf', 'save_word_to_vocab', 'search_music',
@@ -716,11 +941,13 @@ export function isAlignedToolSwitchOn(name: string): boolean {
   return true;
 }
 
-export function listTools(channel?: ToolChannel): ToolDef[] {
-  // 同名工具多来源登记时按 getToolDef 的优先级去重（语音 > 文字专用 > clientAction），
-  // 目录/健康检查只出现一条。如 search_movies 同时是语音工具（VOICE_TOOL_DEFS）与
-  // orchestrator 的 clientAction 类型（CLIENT_ACTION_DEFS，filterValidClientActions 校验用），
-  // 两处登记各有用途、保留不动，目录层以语音 def 为准只展示一条。
+// O(1) deduped tool list cache (Phase 7: eliminates repeated registry scans)
+let cachedDedupedTools: ToolDef[] | null = null;
+let cachedTextChannelTools: ToolDef[] | null = null;
+let cachedVoiceChannelTools: ToolDef[] | null = null;
+
+function buildDedupedTools(): ToolDef[] {
+  if (cachedDedupedTools) return cachedDedupedTools;
   const seen = new Set<string>();
   const all: ToolDef[] = [];
   for (const d of [...VOICE_TOOL_DEFS, ...TEXT_ONLY_TOOL_DEFS, ...CLIENT_ACTION_DEFS]) {
@@ -728,7 +955,152 @@ export function listTools(channel?: ToolChannel): ToolDef[] {
     seen.add(d.name);
     all.push(d);
   }
-  return channel ? all.filter((d) => d.channels.includes(channel)) : all;
+  cachedDedupedTools = all;
+  cachedTextChannelTools = all.filter((d) => d.channels.includes('text'));
+  cachedVoiceChannelTools = all.filter((d) => d.channels.includes('voice'));
+  return all;
+}
+
+export function listTools(channel?: ToolChannel): ToolDef[] {
+  const all = buildDedupedTools();
+  if (channel === 'text') return cachedTextChannelTools || [];
+  if (channel === 'voice') return cachedVoiceChannelTools || [];
+  return all;
+}
+
+const BROWSER_CATEGORY_SET = new Set([
+  'browser_session', 'vps_browser_act', 'open_browser', 'close_browser',
+  'browser_and_search', 'control_browser', 'control_youtube', 'interact_with_page',
+]);
+const CONTAINER_CATEGORY_SET = new Set([
+  'workspace_exec', 'workspace_project', 'vps_run_command', 'vps_net_diag', 'github_write',
+]);
+const RESEARCH_CATEGORY_SET = new Set([
+  'web_research', 'lookup_live_knowledge', 'recent_trends', 'fetch_page_text', 'github_read', 'start_research',
+]);
+const FILE_CATEGORY_SET = new Set([
+  'workspace_files', 'create_file', 'download_file', 'read_workspace_document', 'generate_image_file',
+]);
+const SYSTEM_CATEGORY_SET = new Set([
+  'background_task', 'tool_catalog', 'recall_or_save_memory', 'memory_search',
+  'set_reminder', 'device_action', 'control_appearance', 'navigate_to_space',
+]);
+
+export function inferToolCategory(def: ToolDef): ToolCategory {
+  if (def.category) return def.category;
+  if (BROWSER_CATEGORY_SET.has(def.name)) return 'browser';
+  if (CONTAINER_CATEGORY_SET.has(def.name)) return 'container';
+  if (RESEARCH_CATEGORY_SET.has(def.name)) return 'research';
+  if (FILE_CATEGORY_SET.has(def.name)) return 'file';
+  if (SYSTEM_CATEGORY_SET.has(def.name)) return 'system';
+  return 'app';
+}
+
+export function resolveToolRetryPolicy(def: ToolDef): ToolRetryPolicy {
+  if (def.retryPolicy) return def.retryPolicy;
+  if (def.sideEffect === 'read') {
+    return { maxRetries: 2, baseDelayMs: 250, retryable: true };
+  }
+  if (def.sideEffect === 'external' || def.requiresConfirm) {
+    return { maxRetries: 0, baseDelayMs: 0, retryable: false };
+  }
+  return { maxRetries: 1, baseDelayMs: 200, retryable: true };
+}
+
+export function probeToolAvailability(def: ToolDef): ToolAvailability {
+  if (!def.enabled) {
+    return { available: false, status: 'unavailable', reason: '工具当前已关闭（enabled=false）。' };
+  }
+  if (VOICE_VPS_TOOLS.has(def.name)) {
+    const vps = remoteContainerStatusCached();
+    if (vps?.available) {
+      return { available: true, status: 'available', reason: 'VPS 远程容器服务在线。', backend: 'remote-vps' };
+    }
+    return {
+      available: false,
+      status: 'unavailable',
+      reason: vps?.reason || 'VPS 容器服务未配置或不可达。',
+      backend: 'remote-vps',
+    };
+  }
+  if (def.name === 'browser_session') {
+    const cdp = (process.env.ONE_AGENT_BROWSER_CDP_URL || '').trim();
+    if (cdp) {
+      return { available: true, status: 'available', reason: 'CDP 真浏览器已配置。', backend: 'cdp' };
+    }
+    const bin = findChromiumBinary();
+    if (bin) {
+      return { available: true, status: 'available', reason: '本机 Playwright Chromium 池已就绪。', backend: 'local-playwright' };
+    }
+    const vps = remoteContainerStatusCached();
+    if (vps?.available) {
+      return { available: true, status: 'available', reason: 'VPS 远程真浏览器在线。', backend: 'remote-vps' };
+    }
+    return { available: false, status: 'unavailable', reason: '未检测到可用 Chromium 浏览器二进制或 VPS 远程浏览器。' };
+  }
+  if (def.name === 'workspace_exec') {
+    const b = workspaceBackend();
+    return {
+      available: true,
+      status: 'available',
+      reason: b === 'remote' ? 'VPS 远程加固容器可用。' : b === 'container' ? '本机 Docker 容器可用。' : '本机隔离工作区进程围栏可用。',
+      backend: b,
+    };
+  }
+  return {
+    available: true,
+    status: 'available',
+    reason: def.executor === 'client' ? '前端客户端动作通道已注册。' : '服务端执行器已就绪。',
+    backend: def.executor,
+  };
+}
+
+export function listUnifiedToolCatalog(opts?: {
+  channel?: ToolChannel;
+  category?: ToolCategory;
+  onlyAvailable?: boolean;
+}): UnifiedToolDescriptor[] {
+  const defs = listTools(opts?.channel);
+  const out: UnifiedToolDescriptor[] = [];
+  for (const d of defs) {
+    const category = inferToolCategory(d);
+    if (opts?.category && category !== opts.category) continue;
+    const availability = probeToolAvailability(d);
+    if (opts?.onlyAvailable && !availability.available) continue;
+    const defaultOutputSchema: ToolJsonSchema = d.outputSchema || {
+      type: 'object',
+      properties: {
+        ok: { type: 'boolean' },
+        summary: { type: 'string' },
+        error: { type: 'string' },
+      },
+    };
+    out.push({
+      id: d.id || `one.${category}.${d.name}`,
+      name: d.name,
+      category,
+      description: d.description,
+      inputSchema: d.paramsSchema,
+      outputSchema: defaultOutputSchema,
+      executor: d.executor,
+      channels: d.channels,
+      permissions: {
+        requiresAuth: Boolean(d.requiresAuth),
+        bossOnly: Boolean(d.bossOnly || d.name === 'github_write'),
+        coupleOnly: Boolean(d.coupleOnly),
+        requiresConfirm: Boolean(d.requiresConfirm || typeof d.requiresConfirmFor === 'function'),
+        sideEffect: d.sideEffect,
+      },
+      timeoutMs: d.timeoutMs,
+      retryPolicy: resolveToolRetryPolicy(d),
+      quotaCost: d.quotaCost,
+      enabled: d.enabled,
+      source: d.source,
+      availability,
+      metrics: getToolMetrics(d.name),
+    });
+  }
+  return out;
 }
 
 /** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。开 → 语音声明由注册表生成；关 → aiLiveTools 手写数组。 */

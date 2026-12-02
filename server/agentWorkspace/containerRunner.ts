@@ -210,6 +210,7 @@ export async function runContainerCommand(
   userId: string,
   argv: string[],
   timeoutMs: number,
+  signal?: AbortSignal,
 ): Promise<ContainerRunOutcome> {
   const status = detectContainerBackend();
   if (!status.available) {
@@ -232,10 +233,23 @@ export async function runContainerCommand(
       stdio: ['ignore', 'pipe', 'pipe'],
     });
 
-    const finish = (exitCode: number | null, signal: string | null) => {
+    const killContainer = () => {
+      spawnSync(dockerBin(), ['kill', containerName], { timeout: 5_000 });
+      try {
+        child.kill('SIGKILL');
+      } catch {}
+    };
+
+    const onAbort = () => {
+      killContainer();
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    const finish = (exitCode: number | null, signalName: string | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
       let stdout = stdoutBuf.toString('utf8');
       let stderr = stderrBuf.toString('utf8');
       if (truncated) {
@@ -244,7 +258,7 @@ export async function runContainerCommand(
       }
       resolve({
         exitCode,
-        signal,
+        signal: signalName,
         stdout,
         stderr,
         truncated,
@@ -256,13 +270,7 @@ export async function runContainerCommand(
 
     const timer = setTimeout(() => {
       timedOut = true;
-      // 先杀容器（--rm 会随之清理），再杀 docker 客户端进程
-      spawnSync(dockerBin(), ['kill', containerName], { timeout: 5_000 });
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // 已退出
-      }
+      killContainer();
     }, timeoutMs);
     timer.unref?.();
 

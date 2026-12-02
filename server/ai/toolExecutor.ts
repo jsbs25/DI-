@@ -29,7 +29,29 @@ import {
   type RemoteBrowserAction,
 } from '../agentWorkspace/remoteContainerRunner.ts';
 import { ALLOWED_COMMANDS_SUMMARY, runCommand } from '../agentWorkspace/commandRunner.ts';
-import { WorkspaceError } from '../agentWorkspace/workspaceService.ts';
+import {
+  WorkspaceError,
+  deleteFile as wsDeleteFile,
+  editFile as wsEditFile,
+  listFiles as wsListFiles,
+  mkdir as wsMkdir,
+  readFile as wsReadFile,
+  searchFiles as wsSearchFiles,
+  usage as wsUsage,
+  writeFile as wsWriteFile,
+} from '../agentWorkspace/workspaceService.ts';
+import {
+  closeBrowserSession,
+  detectPlaywright,
+  runPlaywrightActions,
+  type PlaywrightAction,
+} from '../agentBrowser/playwright.ts';
+import {
+  cancel as cancelRuntimeTask,
+  enqueue as enqueueRuntimeTask,
+  getTask as getRuntimeTask,
+  listTasks as listRuntimeTasks,
+} from '../agentRuntime/taskQueue.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import {
@@ -39,7 +61,14 @@ import {
   safePublicFetch,
 } from '../urlSafety.ts';
 import { oneAiDb } from '../oneAi/db.ts';
-import { getToolDef, validateToolArgs } from './toolRegistry.ts';
+import {
+  getToolDef,
+  listUnifiedToolCatalog,
+  validateToolArgs,
+  type ToolCategory,
+} from './toolRegistry.ts';
+import { markToolExecutionStart, recordToolExecutionResult } from './toolMetrics.ts';
+import { redactSecrets } from './executionTrace.ts';
 import { activityDoneLabelForTool, activityLabelForTool } from './activityLabel.ts';
 import {
   dictionaryLookupTool,
@@ -92,7 +121,7 @@ export interface VoiceToolContext {
   uid: string;
   lang: string;
   authUserId?: string;
-  urlProfileKey: string;
+  urlProfileKey?: string;
   sessionId?: string;
   /** 里程碑③：自主执行任务 id（审计按任务核对用；语音链路不传，行为不变） */
   taskId?: string;
@@ -105,14 +134,19 @@ export interface VoiceToolContext {
   confirmed?: boolean;
   /** ONE Sentinel：行为者是否 Boss；不传时按 authUserId 查用户表推导 */
   isBoss?: boolean;
-  sendToClient: (payload: Record<string, unknown>) => void;
+  sendToClient?: (payload: Record<string, unknown>) => void;
   /** 任务级取消信号（文字执行器注入；语音链路不传，行为不变） */
   signal?: AbortSignal;
 }
 
+type NormalizedVoiceToolContext = Omit<VoiceToolContext, 'urlProfileKey' | 'sendToClient'> & {
+  urlProfileKey: string;
+  sendToClient: (payload: Record<string, unknown>) => void;
+};
+
 type VoiceToolHandler = (
   args: Record<string, unknown>,
-  ctx: VoiceToolContext
+  ctx: NormalizedVoiceToolContext
 ) => Promise<Record<string, unknown>>;
 
 /** 与 create_file 相同的工作区作用域推导（里程碑⑤ workspace_files 复用，口径一致） */
@@ -1353,6 +1387,393 @@ const handlers: Record<string, VoiceToolHandler> = {
       return { ok: false, error: '云端命令执行失败（服务异常），命令没有跑完。' };
     }
   },
+
+  // ---- ONE AI CENTER 2.0 统一运行时工具 handlers ----
+
+  browser_session: async (args, ctx) => {
+    const userKey = ctx.authUserId || ctx.uid || 'guest';
+    const sessionId = String(args.sessionId || ctx.sessionId || 'default').trim().slice(0, 48) || 'default';
+    const closeAfter = args.closeAfter === true;
+    const timeoutRaw = Number(args.timeoutMs);
+    const timeoutMs =
+      Number.isFinite(timeoutRaw) && timeoutRaw > 0
+        ? Math.min(Math.max(Math.floor(timeoutRaw), 2_000), 60_000)
+        : 30_000;
+
+    if (args.closeOnly === true) {
+      const closed = await closeBrowserSession(userKey, sessionId);
+      return { ok: true, sessionId, closed, summary: closed ? `已关闭浏览器会话 ${sessionId}。` : `会话 ${sessionId} 未打开。` };
+    }
+
+    const cap = await detectPlaywright();
+    if (!cap.available) {
+      // 回退到 VPS 远程真浏览器（如在线）
+      const vps = remoteContainerStatusCached();
+      if (vps?.available) {
+        const rawActions = Array.isArray(args.actions) ? (args.actions as Record<string, unknown>[]) : [];
+        let targetUrl = typeof args.url === 'string' ? args.url.trim() : '';
+        const vpsActions: RemoteBrowserAction[] = [];
+        for (const a of rawActions) {
+          const t = String(a?.type || '');
+          if (t === 'goto' && typeof a.url === 'string' && !targetUrl) targetUrl = a.url.trim();
+          else if (t === 'click' && typeof a.selector === 'string') vpsActions.push({ type: 'click', selector: a.selector });
+          else if (t === 'fill' && typeof a.selector === 'string') vpsActions.push({ type: 'fill', selector: a.selector, value: String(a.value ?? '') });
+          else if (t === 'extractText') vpsActions.push({ type: 'extractText', selector: typeof a.selector === 'string' ? a.selector : undefined });
+          else if (t === 'screenshot') vpsActions.push({ type: 'screenshot' });
+        }
+        if (targetUrl) {
+          const r = await remoteBrowserAct(userKey, targetUrl, vpsActions, timeoutMs, ctx.signal);
+          return r.ok
+            ? {
+                ok: true,
+                backend: 'remote-vps',
+                sessionId,
+                reusedSession: false,
+                results: r.results || [],
+                summary: `VPS 远程真浏览器完成 ${vpsActions.length} 步操作。`,
+              }
+            : { ok: false, backend: 'remote-vps', error: r.reason || 'VPS 远程真浏览器执行失败。' };
+        }
+      }
+      return { ok: false, backend: 'unavailable', error: cap.reason };
+    }
+
+    const actions: PlaywrightAction[] = [];
+    const url = typeof args.url === 'string' ? args.url.trim() : '';
+    const rawActions = Array.isArray(args.actions) ? (args.actions as Record<string, unknown>[]) : [];
+    if (url && !rawActions.some((a) => a?.type === 'goto')) {
+      actions.push({ type: 'goto', url });
+    }
+    for (const a of rawActions) {
+      const t = String(a?.type || '').trim();
+      if (t === 'goto' && typeof a.url === 'string') {
+        actions.push({
+          type: 'goto',
+          url: a.url,
+          waitUntil: a.waitUntil === 'load' || a.waitUntil === 'networkidle' ? a.waitUntil : 'domcontentloaded',
+        });
+      } else if (t === 'click' && typeof a.selector === 'string') actions.push({ type: 'click', selector: a.selector });
+      else if (t === 'fill' && typeof a.selector === 'string') actions.push({ type: 'fill', selector: a.selector, value: String(a.value ?? '') });
+      else if (t === 'type' && typeof a.selector === 'string') actions.push({ type: 'type', selector: a.selector, text: String(a.text ?? '') });
+      else if (t === 'press' && typeof a.key === 'string') actions.push({ type: 'press', selector: typeof a.selector === 'string' ? a.selector : undefined, key: a.key });
+      else if (t === 'scroll') actions.push({ type: 'scroll', deltaY: Number(a.deltaY) || 600 });
+      else if (t === 'waitFor' && typeof a.selector === 'string') actions.push({ type: 'waitFor', selector: a.selector });
+      else if (t === 'waitMs') actions.push({ type: 'waitMs', ms: Number(a.ms) || 500 });
+      else if (t === 'extractText') actions.push({ type: 'extractText', selector: typeof a.selector === 'string' ? a.selector : undefined, maxChars: typeof a.maxChars === 'number' ? a.maxChars : undefined });
+      else if (t === 'screenshot') actions.push({ type: 'screenshot' });
+      else if (t === 'accessibility') actions.push({ type: 'accessibility' });
+      else if (t === 'download' && typeof a.selector === 'string') actions.push({ type: 'download', selector: a.selector });
+      else if (t === 'upload' && typeof a.selector === 'string' && typeof a.filePath === 'string') actions.push({ type: 'upload', selector: a.selector, filePath: a.filePath });
+      else if (t === 'newTab') actions.push({ type: 'newTab', url: typeof a.url === 'string' ? a.url : undefined });
+      else if (t === 'switchTab') actions.push({ type: 'switchTab', index: Number(a.index) || 0 });
+      else if (t === 'closeTab') actions.push({ type: 'closeTab', index: typeof a.index === 'number' ? a.index : undefined });
+      else if (t === 'listTabs') actions.push({ type: 'listTabs' });
+      else if (t === 'goBack') actions.push({ type: 'goBack' });
+      else if (t === 'reload') actions.push({ type: 'reload' });
+    }
+    if (actions.length === 0) {
+      return { ok: false, error: 'browser_session 需要提供 url 或至少一个 actions 动作。' };
+    }
+    if (url && rawActions.length === 0) {
+      actions.push({ type: 'extractText' });
+    }
+
+    const r = await runPlaywrightActions(userKey, actions, {
+      timeoutMs,
+      sessionId,
+      keepAlive: !closeAfter,
+      signal: ctx.signal,
+    });
+    if (!r.ok) {
+      return { ok: false, backend: 'local-playwright', sessionId, durationMs: r.durationMs, error: r.reason || '真浏览器执行失败。' };
+    }
+    const okCount = (r.results || []).filter((x) => x.ok === true).length;
+    return {
+      ok: true,
+      backend: cap.viaCdp ? 'cdp' : 'local-playwright',
+      sessionId: r.sessionId || sessionId,
+      reusedSession: r.reusedSession === true,
+      browserWarm: r.browserWarm === true,
+      httpStatus: r.httpStatus ?? null,
+      title: r.title || '',
+      finalUrl: r.finalUrl || url,
+      activeTabIndex: r.activeTabIndex,
+      tabs: r.tabs,
+      downloadPath: r.downloadPath,
+      imageBase64: r.imageBase64,
+      hasScreenshot: Boolean(r.imageBase64),
+      results: r.results || [],
+      durationMs: r.durationMs,
+      summary: `真浏览器（${r.reusedSession ? '复用会话' : '新会话'}，${r.durationMs}ms）完成 ${okCount}/${(r.results || []).length} 个动作${r.finalUrl ? `，当前页面：${r.finalUrl}` : ''}${r.title ? `（${r.title}）` : ''}。`,
+    };
+  },
+
+  workspace_exec: async (args, ctx) => {
+    let cmd = String(args.cmd || '').trim();
+    let cmdArgs = Array.isArray(args.args) ? args.args.map((a) => String(a)) : [];
+    if (!cmd && typeof args.command === 'string' && args.command.trim()) {
+      const tokens = args.command.trim().split(/\s+/).filter(Boolean);
+      cmd = tokens[0] || '';
+      if (cmdArgs.length === 0 && tokens.length > 1) {
+        cmdArgs = tokens.slice(1);
+      }
+    }
+    if (!cmd) return { ok: false, error: 'workspace_exec 需要给出命令名 cmd（如 node / python3 / npm / ls / cat / date）。' };
+    if (!ctx.authUserId) {
+      return { ok: false, error: '工作区命令执行需要登录后使用（每用户独立隔离工作区，互不可见）。' };
+    }
+    const timeoutRaw = Number(args.timeoutMs);
+    const timeoutMs =
+      Number.isFinite(timeoutRaw) && timeoutRaw > 0
+        ? Math.min(Math.max(Math.floor(timeoutRaw), 1_000), 120_000)
+        : 30_000;
+    try {
+      const r = await runCommand(ctx.authUserId, {
+        cmd,
+        args: cmdArgs,
+        timeoutMs,
+        signal: ctx.signal,
+      });
+      const ok = r.exitCode === 0 && !r.timedOut && !r.cancelled;
+      const outParts: string[] = [];
+      if (r.stdout) outParts.push(`stdout：${r.stdout.slice(0, 1400)}`);
+      if (r.stderr) outParts.push(`stderr：${r.stderr.slice(0, 700)}`);
+      return {
+        ok,
+        exitCode: r.exitCode,
+        stdout: r.stdout.slice(0, 4000),
+        stderr: r.stderr.slice(0, 2000),
+        backend: r.backend,
+        timedOut: r.timedOut === true,
+        aborted: r.cancelled === true,
+        truncated: r.truncated,
+        durationMs: r.durationMs,
+        jobId: r.jobId,
+        ...(ok
+          ? {}
+          : {
+              error: r.cancelled
+                ? '命令已被中断取消。'
+                : r.timedOut
+                  ? `命令执行超时（${timeoutMs}ms）。`
+                  : `命令退出码非零（exitCode=${r.exitCode ?? 'null'}）${r.stderr ? `：${r.stderr.slice(0, 300)}` : ''}`,
+            }),
+        summary: `在工作区（${r.backend || 'process'}）执行 ${cmd}${cmdArgs.length ? ` ${cmdArgs.join(' ')}` : ''}（退出码 ${r.exitCode ?? '无'}，${r.durationMs}ms${r.cancelled ? '，已取消' : ''}${r.timedOut ? '，已超时' : ''}）。${outParts.join('\n') || '（无输出）'}`,
+      };
+    } catch (err) {
+      if (err instanceof WorkspaceError) {
+        const allowedNote =
+          err.code === 'COMMAND_FORBIDDEN' ? `允许清单：${ALLOWED_COMMANDS_SUMMARY.join('；')}` : '';
+        return { ok: false, error: allowedNote ? `${err.message} ${allowedNote}` : err.message };
+      }
+      return { ok: false, error: redactSecrets(err instanceof Error ? err.message : '工作区命令执行失败。') };
+    }
+  },
+
+  workspace_project: async (args, ctx) => {
+    if (!ctx.authUserId) {
+      return { ok: false, error: '项目工作区操作需要登录后使用（每用户独立隔离目录）。' };
+    }
+    const action = String(args.action || '').trim().toLowerCase();
+    const relPath = typeof args.path === 'string' ? args.path.trim() : '';
+    try {
+      switch (action) {
+        case 'tree':
+        case 'list': {
+          const entries = wsListFiles(ctx.authUserId, relPath, { recursive: args.recursive !== false });
+          return {
+            ok: true,
+            action,
+            path: relPath || '.',
+            entries: entries.slice(0, 120),
+            total: entries.length,
+            summary: `工作区 ${relPath || '/'} 共 ${entries.length} 项：${entries.slice(0, 12).map((e) => e.path).join('、') || '（空）'}`,
+          };
+        }
+        case 'read': {
+          if (!relPath) return { ok: false, error: 'read 需要提供 path。' };
+          const r = wsReadFile(ctx.authUserId, relPath);
+          return {
+            ok: true,
+            action,
+            path: r.path,
+            content: r.content,
+            size: r.size,
+            summary: `已读取 ${r.path}（${r.size} 字节）。`,
+          };
+        }
+        case 'write': {
+          if (!relPath) return { ok: false, error: 'write 需要提供 path。' };
+          const content = String(args.content ?? '');
+          const r = wsWriteFile(ctx.authUserId, relPath, content);
+          return {
+            ok: true,
+            action,
+            path: r.path,
+            size: r.size,
+            summary: `已写入工作区文件 ${r.path}（${r.size} 字节）。`,
+          };
+        }
+        case 'edit': {
+          if (!relPath) return { ok: false, error: 'edit 需要提供 path。' };
+          const find = String(args.find ?? '');
+          const replace = String(args.replace ?? '');
+          const r = wsEditFile(ctx.authUserId, relPath, find, replace, { replaceAll: args.replaceAll === true });
+          return {
+            ok: true,
+            action,
+            path: r.path,
+            replacements: r.replacements,
+            size: r.size,
+            summary: `已编辑 ${r.path}，替换 ${r.replacements} 处（现 ${r.size} 字节）。`,
+          };
+        }
+        case 'search': {
+          const query = String(args.query || '').trim();
+          if (!query) return { ok: false, error: 'search 需要提供关键词 query。' };
+          const r = wsSearchFiles(ctx.authUserId, query, { dir: relPath || '' });
+          return {
+            ok: true,
+            action,
+            query,
+            matches: r.matches,
+            filesScanned: r.filesScanned,
+            truncated: r.truncated,
+            summary: `扫描 ${r.filesScanned} 个文件，找到 ${r.matches.length} 处匹配。`,
+          };
+        }
+        case 'mkdir': {
+          if (!relPath) return { ok: false, error: 'mkdir 需要提供目录路径 path。' };
+          const r = wsMkdir(ctx.authUserId, relPath);
+          return { ok: true, action, path: r.path, summary: `已创建目录 ${r.path}。` };
+        }
+        case 'usage': {
+          const u = wsUsage(ctx.authUserId);
+          return {
+            ok: true,
+            action,
+            usage: u,
+            summary: `工作区已用 ${u.fileCount}/${u.maxFiles} 个文件，${u.totalBytes}/${u.maxTotalBytes} 字节。`,
+          };
+        }
+        case 'delete': {
+          if (!relPath) return { ok: false, error: 'delete 需要提供 path。' };
+          const r = wsDeleteFile(ctx.authUserId, relPath);
+          return { ok: true, action, path: r.path, summary: `已删除工作区路径 ${r.path}。` };
+        }
+        default:
+          return { ok: false, error: 'workspace_project 的 action 须为 list / read / write / edit / search / mkdir / usage / delete。' };
+      }
+    } catch (err) {
+      if (err instanceof WorkspaceError) {
+        return { ok: false, error: err.message };
+      }
+      return { ok: false, error: redactSecrets(err instanceof Error ? err.message : '工作区文件操作失败。') };
+    }
+  },
+
+  background_task: async (args, ctx) => {
+    if (!ctx.authUserId) {
+      return { ok: false, error: '后台任务队列需要登录后使用。' };
+    }
+    const action = String(args.action || 'list').trim().toLowerCase();
+    const userId = ctx.authUserId;
+    try {
+      if (action === 'list') {
+        const limit = Math.min(50, Math.max(1, Math.floor(Number(args.limit) || 15)));
+        const { tasks, total } = listRuntimeTasks({ userId, limit });
+        return {
+          ok: true,
+          action,
+          tasks,
+          total,
+          summary: `当前用户共有 ${total} 条后台任务记录（返回 ${tasks.length} 条）。`,
+        };
+      }
+      if (action === 'status') {
+        const taskId = String(args.taskId || '').trim();
+        if (!taskId) return { ok: false, error: 'status 需要提供 taskId。' };
+        const task = getRuntimeTask(taskId);
+        if (!task || task.user_id !== userId) return { ok: false, error: `未找到后台任务 ${taskId}。` };
+        return {
+          ok: true,
+          action,
+          task,
+          summary: `后台任务 ${task.id} 当前状态：${task.status}（目标：${(task.title || task.prompt).slice(0, 80)}）。`,
+        };
+      }
+      if (action === 'enqueue') {
+        const goal = String(args.goal || args.prompt || '').trim();
+        if (!goal) return { ok: false, error: 'enqueue 需要提供任务目标 goal。' };
+        const rawKind = String(args.kind || 'chat_task').trim();
+        const allowedKinds = new Set(['chat_task', 'orchestrated', 'browser', 'dev', 'maintenance', 'custom']);
+        const kind = (allowedKinds.has(rawKind) ? rawKind : 'chat_task') as
+          | 'chat_task'
+          | 'orchestrated'
+          | 'browser'
+          | 'dev'
+          | 'maintenance'
+          | 'custom';
+        const task = enqueueRuntimeTask({ userId, kind, title: goal.slice(0, 120), prompt: goal });
+        return {
+          ok: true,
+          action,
+          task,
+          summary: `已提交后台任务 ${task.id}（状态：${task.status}）。`,
+        };
+      }
+      if (action === 'cancel') {
+        const taskId = String(args.taskId || '').trim();
+        if (!taskId) return { ok: false, error: 'cancel 需要提供 taskId。' };
+        const existing = getRuntimeTask(taskId);
+        if (!existing || existing.user_id !== userId) {
+          return { ok: false, error: `无法取消后台任务 ${taskId}（不存在或无权限）。` };
+        }
+        const task = cancelRuntimeTask(taskId);
+        if (!task) return { ok: false, error: `无法取消后台任务 ${taskId}（不存在或已终结）。` };
+        return {
+          ok: true,
+          action,
+          task,
+          summary: `已取消后台任务 ${task.id}（状态：${task.status}）。`,
+        };
+      }
+      return { ok: false, error: 'background_task 的 action 须为 list / status / enqueue / cancel。' };
+    } catch (err) {
+      return { ok: false, error: redactSecrets(err instanceof Error ? err.message : '后台任务操作失败。') };
+    }
+  },
+
+  tool_catalog: async (args) => {
+    const rawCat = typeof args.category === 'string' ? args.category.trim().toLowerCase() : '';
+    const normCat = rawCat === 'application' ? 'app' : rawCat;
+    const valid = new Set(['browser', 'container', 'research', 'file', 'system', 'app']);
+    const category = valid.has(normCat) ? (normCat as ToolCategory) : undefined;
+    const onlyAvailable = args.onlyAvailable === true;
+    const catalog = listUnifiedToolCatalog({ category, onlyAvailable });
+    const availableCount = catalog.filter((t) => t.availability.available).length;
+    return {
+      ok: true,
+      total: catalog.length,
+      availableCount,
+      category: category || 'all',
+      tools: catalog.map((t) => ({
+        id: t.id,
+        name: t.name,
+        category: t.category,
+        available: t.availability.available,
+        status: t.availability.status,
+        backend: t.availability.backend,
+        reason: t.availability.reason,
+        sideEffect: t.permissions.sideEffect,
+        requiresConfirm: t.permissions.requiresConfirm,
+        p50Ms: t.metrics.p50Ms,
+        p95Ms: t.metrics.p95Ms,
+        invocations: t.metrics.invocations,
+      })),
+      summary: `共 ${catalog.length} 个已注册工具（其中 ${availableCount} 个当前立即可用${category ? `，分类：${category}` : ''}）。`,
+    };
+  },
 };
 
 function summarizeArgsForAudit(args: Record<string, unknown>): string {
@@ -1440,6 +1861,7 @@ export async function executeVoiceServerTool(
   // 实时动态（2026-12-01 Boss 定版）：工具真开跑时推一条人话动态，跑完再推一条结果，
   // 前端「ONE AI」名字下面的状态行实时跟着变。只发人话标签，绝不露内部工具名原文。
   const activityLang: 'zh' | 'en' = ctx.lang === 'en' ? 'en' : 'zh';
+  markToolExecutionStart(name);
   try {
     ctx.sendToClient?.({
       type: 'tool_activity',
@@ -1448,13 +1870,25 @@ export async function executeVoiceServerTool(
       label: activityLabelForTool(name, args, activityLang),
     });
   } catch {}
+  const safeCtx: NormalizedVoiceToolContext = {
+    ...ctx,
+    urlProfileKey: typeof ctx.urlProfileKey === 'string' ? ctx.urlProfileKey : '',
+    sendToClient: typeof ctx.sendToClient === 'function' ? ctx.sendToClient : () => {},
+  };
   let response: Record<string, unknown>;
   try {
-    response = await handler(args, ctx);
-  } catch {
-    response = { ok: false, error: 'Tool execution failed.' };
+    response = await handler(args, safeCtx);
+  } catch (err) {
+    response = { ok: false, error: redactSecrets(err instanceof Error ? err.message : 'Tool execution failed.') };
   }
   const ok = response.ok === true;
+  const durationMs = Date.now() - startedAt;
+  recordToolExecutionResult({
+    toolName: name,
+    ok,
+    durationMs,
+    error: ok ? null : typeof response.error === 'string' ? redactSecrets(response.error) : 'tool_failed',
+  });
   try {
     ctx.sendToClient?.({
       type: 'tool_activity',
@@ -1475,7 +1909,7 @@ export async function executeVoiceServerTool(
       : validation.ok
         ? 'tool_failed'
         : `invalid_args:${validation.errors.join(',')}`,
-    durationMs: Date.now() - startedAt,
+    durationMs,
     ctx,
   });
   return response;

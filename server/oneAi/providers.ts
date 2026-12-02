@@ -530,6 +530,7 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
         let totalIn = 0;
         let totalOut = 0;
         let emitted = false;
+        let fnCallCounter = 0;
 
         for await (const chunk of streamResp as any) {
           if (timeoutAbort.signal.aborted) {
@@ -549,15 +550,16 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
             emitted = true;
             yield { type: 'delta', textDelta: txt };
           }
-          // 里程碑②：Gemini 流式工具调用透传
+          // 里程碑②：Gemini 流式工具调用透传（并行同名工具调用附加递增序号防 ID 碰撞）
           const fns = Array.isArray(chunk?.functionCalls) ? chunk.functionCalls : [];
           for (const fc of fns) {
             if (!fc?.name) continue;
             emitted = true;
+            const callIdx = fnCallCounter++;
             yield {
               type: 'tool_call',
               toolCall: {
-                id: fc.id || `tc_${fc.name}`,
+                id: fc.id || `tc_${fc.name}_${callIdx}`,
                 name: String(fc.name),
                 argumentsJson: JSON.stringify(fc.args || {}),
               },
@@ -602,12 +604,13 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
         };
         return;
       }
-      for (const fc of respFns) {
+      for (let i = 0; i < respFns.length; i++) {
+        const fc = respFns[i];
         if (!fc?.name) continue;
         yield {
           type: 'tool_call',
           toolCall: {
-            id: fc.id || `tc_${fc.name}`,
+            id: fc.id || `tc_${fc.name}_${i}`,
             name: String(fc.name),
             argumentsJson: JSON.stringify(fc.args || {}),
           },

@@ -43,11 +43,15 @@ import {
 import { runContainerCommand, workspaceBackend } from './containerRunner.ts';
 import { runRemoteContainerCommand } from './remoteContainerRunner.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
+import { redactSecrets } from '../ai/executionTrace.ts';
 
 export interface RunCommandInput {
   cmd: string;
   args: string[];
   timeoutMs?: number;
+  signal?: AbortSignal;
+  onStdout?: (chunk: string) => void;
+  onStderr?: (chunk: string) => void;
 }
 
 export interface RunCommandResult {
@@ -58,9 +62,38 @@ export interface RunCommandResult {
   durationMs: number;
   jobId: string;
   timedOut?: boolean;
+  cancelled?: boolean;
   signal?: string | null;
   /** 实际执行后端（remote=VPS 远程容器，container=本机容器，process=进程围栏）；回退时如实标 process */
   backend?: 'remote' | 'container' | 'process';
+}
+
+const cmdPerfSamples: number[] = [];
+let cmdTotalRuns = 0;
+let cmdFailedRuns = 0;
+let cmdCancelledRuns = 0;
+
+export function getCommandRunnerMetrics(): {
+  backend: 'remote' | 'container' | 'process';
+  totalRuns: number;
+  failedRuns: number;
+  cancelledRuns: number;
+  activeUsers: number;
+  p50Ms: number;
+  p95Ms: number;
+} {
+  const sorted = [...cmdPerfSamples].sort((a, b) => a - b);
+  const pct = (q: number) =>
+    sorted.length ? Number(sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * q))].toFixed(2)) : 0;
+  return {
+    backend: workspaceBackend(),
+    totalRuns: cmdTotalRuns,
+    failedRuns: cmdFailedRuns,
+    cancelledRuns: cmdCancelledRuns,
+    activeUsers: runningByUser.size,
+    p50Ms: pct(0.5),
+    p95Ms: pct(0.95),
+  };
 }
 
 export interface WorkspaceJobRecord {
@@ -162,7 +195,12 @@ export function isAllowedCommand(cmd: string, args: string[]): boolean {
       return false;
     }
     case 'python3': {
-      return args.length === 1 && args[0] === '--version';
+      if (args.length === 1 && args[0] === '--version') return true;
+      if (args.length !== 1) return false;
+      const target = args[0];
+      if (!target || target.startsWith('-')) return false;
+      if (path.isAbsolute(target) || /^[a-zA-Z]:[\\/]/.test(target)) return false;
+      return /\.py$/.test(target);
     }
     case 'date': {
       // 只读时间显示：允许 -u/--utc/-R/--rfc-email 与 +格式串（格式串只允许字母数字与 %:_./-）
@@ -210,7 +248,7 @@ export const ALLOWED_COMMANDS_SUMMARY: string[] = [
   'git log [--oneline|--stat|--name-only|--decorate|-n <数字>|--max-count=<数字>|-<数字>]',
   'git diff [--stat|--shortstat|--name-only|--name-status|--cached|--staged]',
   'git branch --show-current',
-  'python3 --version',
+  'python3 --version | python3 <工作区内相对路径 .py 文件>（恰好一个参数，禁止 -c 等开关）',
   'date [-u|--utc|-R|--rfc-email|+格式（如 +%s)]',
   'uname [-a|-s|-n|-r|-v|-m|-p|-i|-o 组合或长开关]',
   'whoami | hostname | pwd',
@@ -417,6 +455,18 @@ export async function runCommand(
       throw new WorkspaceError('INVALID', 'ONE AI 提示：要运行的不是文件。');
     }
     spawnArgs = [`--max-old-space-size=${nodeMemoryMb}`, scriptAbs];
+  } else if (cmd === 'python3' && args[0] !== '--version') {
+    const pyAbs = confinePath(userId, args[0]);
+    let st: fs.Stats;
+    try {
+      st = fs.statSync(pyAbs);
+    } catch {
+      throw new WorkspaceError('NOT_FOUND', 'ONE AI 没找到要运行的 Python 脚本文件。');
+    }
+    if (!st.isFile()) {
+      throw new WorkspaceError('INVALID', 'ONE AI 提示：要运行的不是文件。');
+    }
+    spawnArgs = ['-I', pyAbs];
   }
 
   const running = runningByUser.get(safeUser) || 0;
@@ -436,21 +486,16 @@ export async function runCommand(
   const startedAt = Date.now();
   runningByUser.set(safeUser, running + 1);
 
-  // 环境只透传 PATH / HOME(工作区) / LANG，绝不透传任何密钥类 env
   const childEnv: Record<string, string> = {
     PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
     HOME: wsDir,
     LANG: process.env.LANG || 'C.UTF-8',
   };
-  // npm/npx 会再拉起 node 子进程，用 NODE_OPTIONS 把内存上限传下去（值由服务端生成，非用户输入）
   if (cmd === 'npm' || cmd === 'npx') {
     childEnv.NODE_OPTIONS = `--max-old-space-size=${nodeMemoryMb}`;
   }
 
-  // 容器隔离后端（Boss 2026-11-28 22:27 授权）：ONE_AGENT_WORKSPACE_BACKEND=container
-  // 且本机 Docker+镜像可用时走一次性加固容器；否则回退进程围栏（诚实降级）。
   const backend = workspaceBackend();
-  // 实际执行后端（回退时如实改标 process，调用方据此向用户说明隔离级别）
   let actualBackend: 'remote' | 'container' | 'process' = 'process';
   if (backend === 'remote') actualBackend = 'remote';
   else if (backend === 'container') actualBackend = 'container';
@@ -461,7 +506,13 @@ export async function runCommand(
           `--max-old-space-size=${nodeMemoryMb}`,
           `/workspace/${path.relative(wsDir, confinePath(userId, args[0])).split(path.sep).join('/')}`,
         ]
-      : [cmd, ...args];
+      : cmd === 'python3' && args[0] !== '--version'
+        ? [
+            'python3',
+            '-I',
+            `/workspace/${path.relative(wsDir, confinePath(userId, args[0])).split(path.sep).join('/')}`,
+          ]
+        : [cmd, ...args];
 
   const runProcess = () => new Promise<{
       exitCode: number | null;
@@ -470,15 +521,31 @@ export async function runCommand(
       stderr: string;
       truncated: boolean;
       timedOut: boolean;
+      cancelled: boolean;
       stdoutBytes: number;
       stderrBytes: number;
     }>((resolve) => {
+      if (input.signal?.aborted) {
+        resolve({
+          exitCode: null,
+          signal: 'SIGTERM',
+          stdout: '',
+          stderr: 'ONE AI 提示：命令已取消。',
+          truncated: false,
+          timedOut: false,
+          cancelled: true,
+          stdoutBytes: 0,
+          stderrBytes: 0,
+        });
+        return;
+      }
       let stdoutBuf = Buffer.alloc(0);
       let stderrBuf = Buffer.alloc(0);
       let stdoutBytes = 0;
       let stderrBytes = 0;
       let truncated = false;
       let timedOut = false;
+      let cancelled = false;
       let settled = false;
 
       const child = spawn(cmd, spawnArgs, {
@@ -489,12 +556,19 @@ export async function runCommand(
         stdio: ['ignore', 'pipe', 'pipe'],
       });
 
+      const onAbort = () => {
+        cancelled = true;
+        killProcessGroup(child);
+      };
+      input.signal?.addEventListener('abort', onAbort, { once: true });
+
       const finish = (exitCode: number | null, signal: string | null) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        let stdout = stdoutBuf.toString('utf8');
-        let stderr = stderrBuf.toString('utf8');
+        input.signal?.removeEventListener('abort', onAbort);
+        let stdout = redactSecrets(stdoutBuf.toString('utf8'));
+        let stderr = redactSecrets(stderrBuf.toString('utf8'));
         if (truncated) {
           if (stdoutBytes > MAX_OUTPUT_BYTES) stdout += TRUNCATION_NOTE;
           if (stderrBytes > MAX_OUTPUT_BYTES) stderr += TRUNCATION_NOTE;
@@ -506,6 +580,7 @@ export async function runCommand(
           stderr,
           truncated,
           timedOut,
+          cancelled,
           stdoutBytes,
           stderrBytes,
         });
@@ -524,6 +599,11 @@ export async function runCommand(
           stdoutBuf = Buffer.concat([stdoutBuf, chunk.subarray(0, room)]);
         }
         if (stdoutBytes > MAX_OUTPUT_BYTES) truncated = true;
+        if (input.onStdout) {
+          try {
+            input.onStdout(redactSecrets(chunk.toString('utf8')));
+          } catch {}
+        }
       });
       child.stderr?.on('data', (chunk: Buffer) => {
         stderrBytes += chunk.length;
@@ -532,6 +612,11 @@ export async function runCommand(
           stderrBuf = Buffer.concat([stderrBuf, chunk.subarray(0, room)]);
         }
         if (stderrBytes > MAX_OUTPUT_BYTES) truncated = true;
+        if (input.onStderr) {
+          try {
+            input.onStderr(redactSecrets(chunk.toString('utf8')));
+          } catch {}
+        }
       });
       child.on('error', (err) => {
         stderrBuf = Buffer.concat([
@@ -546,26 +631,43 @@ export async function runCommand(
     });
 
   try {
-    let outcome;
+    let outcome: {
+      exitCode: number | null;
+      signal: string | null;
+      stdout: string;
+      stderr: string;
+      truncated: boolean;
+      timedOut: boolean;
+      cancelled?: boolean;
+      stdoutBytes: number;
+      stderrBytes: number;
+    };
     if (backend === 'remote') {
       try {
         outcome = await runRemoteContainerCommand(userId, containerArgv, timeoutMs);
       } catch {
-        // VPS 临时连不上：诚实回退进程围栏（结果仍真实，只是隔离级别降级）
         actualBackend = 'process';
         outcome = await runProcess();
       }
     } else if (backend === 'container') {
-      outcome = await runContainerCommand(userId, containerArgv, timeoutMs);
+      outcome = await runContainerCommand(userId, containerArgv, timeoutMs, input.signal);
     } else {
       outcome = await runProcess();
     }
 
     const durationMs = Date.now() - startedAt;
+    cmdTotalRuns += 1;
+    if (outcome.cancelled) cmdCancelledRuns += 1;
+    else if (outcome.exitCode !== 0 || outcome.timedOut) cmdFailedRuns += 1;
+    cmdPerfSamples.push(durationMs);
+    if (cmdPerfSamples.length > 200) cmdPerfSamples.shift();
+
+    const safeStdout = redactSecrets(outcome.stdout);
+    const safeStderr = redactSecrets(outcome.stderr);
     const outputHash = createHash('sha256')
-      .update(outcome.stdout)
+      .update(safeStdout)
       .update('\0')
-      .update(outcome.stderr)
+      .update(safeStderr)
       .digest('hex');
     recordJob({
       id: jobId,
@@ -583,12 +685,13 @@ export async function runCommand(
     });
     return {
       exitCode: outcome.exitCode,
-      stdout: outcome.stdout,
-      stderr: outcome.stderr,
+      stdout: safeStdout,
+      stderr: safeStderr,
       truncated: outcome.truncated,
       durationMs,
       jobId,
       timedOut: outcome.timedOut,
+      cancelled: outcome.cancelled === true,
       signal: outcome.signal,
       backend: actualBackend,
     };

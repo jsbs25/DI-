@@ -21,8 +21,17 @@ export type {
 } from './snapshot.ts';
 export { AgentBrowserTaskStore, getAgentBrowserTaskStore } from './browserTasks.ts';
 export type { BrowserTask, BrowserTaskStep, BrowserTaskStatus } from './browserTasks.ts';
-export { detectHeadless, headlessEnabled, headlessScreenshot, headlessRenderSnapshot } from './headless.ts';
+export { detectHeadless, headlessEnabled, headlessScreenshot, headlessRenderSnapshot, findChromiumBinary } from './headless.ts';
 export type { HeadlessCapability, ScreenshotResult, RenderSnapshotResult } from './headless.ts';
+export {
+  detectPlaywright,
+  playwrightEnabled,
+  runPlaywrightActions,
+  closeBrowserSession,
+  shutdownBrowserPool,
+  getBrowserPoolMetrics,
+} from './playwright.ts';
+export type { PlaywrightCapability, PlaywrightAction, PlaywrightActionResult } from './playwright.ts';
 export { registerAgentBrowserRoutes, agentBrowserEnabled } from './routes.ts';
 export type { AgentBrowserRouteDeps } from './routes.ts';
 

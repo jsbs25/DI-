@@ -33,6 +33,7 @@ import {
   parseActionMarkers,
   stripInternalMarkers,
 } from './internalMarkers.ts';
+import { sanitizeToolResultForModel } from '../agentSecurity/sentinel.ts';
 
 /** 开关：2026-11-28 起默认开（见 oneAiSwitches.ts），环境变量 =0 可关。开 → /api/ai/chat 与 companion-turn 走执行引擎；关 → 现有链路一行不改。 */
 export function isTextToolsEnabled(): boolean {
@@ -44,11 +45,11 @@ export function isPlannerEnabled(): boolean {
 return isOneAiSwitchOn('ONE_AI_PLANNER');
 }
 
-/** 多步循环步数上限：默认 4，环境变量可调（1..8）。 */
+/** 多步循环步数上限：默认 6，环境变量可调（1..12）。 */
 export function getAgentMaxSteps(): number {
 const raw = Number(process.env.ONE_AI_AGENT_MAX_STEPS || '');
-if (Number.isFinite(raw) && raw >= 1) return Math.min(8, Math.floor(raw));
-return 4;
+if (Number.isFinite(raw) && raw >= 1) return Math.min(12, Math.floor(raw));
+return 6;
 }
 
 /** 单任务总时限：默认 90 秒，环境变量可调（10s..300s）。 */
@@ -77,6 +78,15 @@ export const SITE_TOOL_NAMES: string[] = [
   'import_book_to_shelf', 'save_word_to_vocab', 'search_music',
 ];
 
+/** ONE AI CENTER 2.0 核心执行工具（持久化真浏览器、隔离工作区执行与项目管理、后台任务、工具目录） */
+export const AGENT_V2_TOOL_NAMES: string[] = [
+  'browser_session',
+  'workspace_exec',
+  'workspace_project',
+  'background_task',
+  'tool_catalog',
+];
+
 /** 开关：2026-11-28 起默认开，环境变量 =0 可关。开 → 工具中心补齐的四个工具进文字侧清单；关 → 清单与改动前一致。 */
 export function isToolboxEnabled(): boolean {
 return isOneAiSwitchOn('ONE_AI_TOOLBOX');
@@ -92,6 +102,8 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 'recall_or_save_memory',
 'check_partner_activity',
 'send_to_partner',
+// ONE AI CENTER 2.0 统一运行时工具
+...AGENT_V2_TOOL_NAMES,
 // 里程碑⑤ 新增（开关默认关，listTextAgentTools 按开关过滤）
 'github_read',
 'workspace_files',
@@ -354,6 +366,30 @@ try {
 parts.push(`学习档案：${JSON.stringify(r.profile).slice(0, 500)}`);
 } catch {}
 }
+if (Array.isArray(r.matches) && r.matches.length > 0) {
+const lines = (r.matches as Array<Record<string, unknown>>)
+.slice(0, 20)
+.map((m) => `${String(m.path || '')}:${String(m.line || '')} ${String(m.text || '').slice(0, 140)}`);
+parts.push(`代码搜索命中（共 ${r.matches.length} 处）：\n${lines.join('\n')}`);
+}
+if (Array.isArray(r.entries) && r.entries.length > 0) {
+const lines = (r.entries as Array<Record<string, unknown>>)
+.slice(0, 30)
+.map((e) => `${String(e.type || 'file')}: ${String(e.path || e.name || '')}${typeof e.size === 'number' ? ` (${e.size}B)` : ''}`);
+parts.push(`工作区目录（共 ${r.entries.length} 项）：\n${lines.join('\n')}`);
+}
+if (Array.isArray(r.tools) && r.tools.length > 0) {
+const lines = (r.tools as Array<Record<string, unknown>>)
+.slice(0, 25)
+.map((t) => `${String(t.name || t.id || '')} [${String(t.category || 'app')}] available=${String(t.available ?? true)}`);
+parts.push(`可用工具目录（共 ${r.tools.length} 项）：\n${lines.join('\n')}`);
+}
+if (Array.isArray(r.tasks) && r.tasks.length > 0) {
+const lines = (r.tasks as Array<Record<string, unknown>>)
+.slice(0, 10)
+.map((t) => `${String(t.taskId || t.id || '')} status=${String(t.status || '')} ${String(t.intentSummary || '').slice(0, 80)}`);
+parts.push(`后台任务列表（共 ${r.tasks.length} 项）：\n${lines.join('\n')}`);
+}
 // 兜底：仍有未覆盖的实质字段（语言档案/生词/任务、github 提交/PR 清单等）时补一段有界 JSON，
 // 防止「工具真跑了、模型却只看到一句 summary」再次发生
 const COVERED_KEYS = new Set([
@@ -367,6 +403,8 @@ const COVERED_KEYS = new Set([
 'scores', 'issues', 'revisedText', 'revisionReasonsZh', 'overallAdviceZh', 'encouragementZh',
 'nextStepsZh', 'explanationZh', 'examples', 'practiceTipZh', 'topic', 'dueWords', 'todayTasks',
 'profile', 'task', 'taskId', 'persisted', 'via', 'lang',
+// v2 工具已显式提取的字段
+'matches', 'entries', 'tools', 'tasks', 'imageBase64',
 ]);
 const rest: Record<string, unknown> = {};
 for (const [k, v] of Object.entries(r)) {
@@ -385,7 +423,20 @@ parts.push(JSON.stringify(r).slice(0, 1200));
 parts.push(String(result));
 }
 }
-return truncateToolResultText(parts.join('\n'));
+const rawText = parts.join('\n');
+const UNTRUSTED_EXTERNAL_TOOLS = new Set([
+'browser_session',
+'vps_browser_act',
+'web_research',
+'fetch_page_text',
+'lookup_live_knowledge',
+'recent_trends',
+'read_workspace_document',
+]);
+const safeText = UNTRUSTED_EXTERNAL_TOOLS.has(toolName)
+? sanitizeToolResultForModel(rawText).text
+: rawText;
+return truncateToolResultText(safeText);
 }
 
 export interface ExecutedStepRecord {

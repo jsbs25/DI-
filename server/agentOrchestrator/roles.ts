@@ -65,8 +65,10 @@ const RAW_ROLES: OrchRole[] = [
       'lookup_live_knowledge',
       'create_file',
       'workspace_files',
+      'background_task',
+      'tool_catalog',
     ],
-    maxSteps: 4,
+    maxSteps: 6,
   },
   {
     id: 'researcher',
@@ -78,14 +80,18 @@ const RAW_ROLES: OrchRole[] = [
     toolAllowlist: [
       'web_research',
       'lookup_live_knowledge',
+      'fetch_page_text',
+      'recent_trends',
+      'browser_session',
       'github_read',
       'memory_search',
       'recall_or_save_memory',
       'create_file',
       'workspace_files',
+      'workspace_project',
       'download_file',
     ],
-    maxSteps: 6,
+    maxSteps: 8,
   },
   {
     id: 'browser',
@@ -95,7 +101,9 @@ const RAW_ROLES: OrchRole[] = [
       '你是浏览器角色：负责打开网页、阅读页面内容、按要求在网站上完成具体操作（搜索、打开页面、填写表单等）。需要提交/发送等对外动作时必须停下来等用户确认，绝不擅自提交。页面打不开就如实说打不开，并说明原因，不要假装已经打开。'
     ),
     toolAllowlist: [
+      'browser_session',
       'web_research',
+      'fetch_page_text',
       'vps_browser_act',
       'open_browser',
       'control_browser',
@@ -105,7 +113,7 @@ const RAW_ROLES: OrchRole[] = [
       'interact_with_page',
       'lookup_live_knowledge',
     ],
-    maxSteps: 6,
+    maxSteps: 8,
   },
   {
     id: 'developer',
@@ -115,6 +123,8 @@ const RAW_ROLES: OrchRole[] = [
       '你是开发角色：负责阅读仓库与工作区文件、写代码或文档产物、给出实现说明。写文件前先看清现有结构，改动尽量小而准；产物存到工作区并说明文件名。只读仓库查询用 github_read，不要声称能直接改线上仓库或部署。'
     ),
     toolAllowlist: [
+      'workspace_project',
+      'workspace_exec',
       'github_read',
       'workspace_files',
       'create_file',
@@ -123,7 +133,7 @@ const RAW_ROLES: OrchRole[] = [
       'lookup_live_knowledge',
       'memory_search',
     ],
-    maxSteps: 6,
+    maxSteps: 8,
   },
   {
     id: 'tester',
@@ -133,6 +143,9 @@ const RAW_ROLES: OrchRole[] = [
       '你是测试角色：负责核对其他角色或既有结果是否真的达标，逐条列出通过项与问题项。核对要看证据（文件是否存在、链接是否可达、步骤是否真执行），没有证据就标「未确认」，不要凭感觉说没问题。发现问题要写清复现方式与影响范围。'
     ),
     toolAllowlist: [
+      'workspace_exec',
+      'workspace_project',
+      'browser_session',
       'workspace_files',
       'github_read',
       'web_research',
@@ -140,7 +153,7 @@ const RAW_ROLES: OrchRole[] = [
       'create_file',
       'memory_search',
     ],
-    maxSteps: 5,
+    maxSteps: 8,
   },
   {
     id: 'security',
@@ -150,13 +163,14 @@ const RAW_ROLES: OrchRole[] = [
       '你是安全角色：负责审查权限边界、隐私隔离、密钥与敏感信息处理、对外动作风险。原则上只读审查，不写文件、不执行对外动作；发现风险按严重程度排序并给出修法建议。绝不在任何输出里写出密钥、令牌、密码的数值。'
     ),
     toolAllowlist: [
+      'tool_catalog',
       'github_read',
       'workspace_files',
       'web_research',
       'lookup_live_knowledge',
       'memory_search',
     ],
-    maxSteps: 5,
+    maxSteps: 6,
   },
   {
     id: 'ops',
@@ -166,6 +180,10 @@ const RAW_ROLES: OrchRole[] = [
       '你是运维角色：负责查询服务与仓库状态、整理待办与运维事项、需要时建日历提醒。你没有直接重启服务、改服务器配置或部署的权限，涉及这类动作只能给出操作清单请负责人执行，不要声称已经操作了服务器。'
     ),
     toolAllowlist: [
+      'background_task',
+      'tool_catalog',
+      'workspace_exec',
+      'vps_net_diag',
       'github_read',
       'web_research',
       'lookup_live_knowledge',
@@ -174,7 +192,7 @@ const RAW_ROLES: OrchRole[] = [
       'memory_search',
       'set_reminder',
     ],
-    maxSteps: 5,
+    maxSteps: 6,
   },
 ];
 

@@ -10,6 +10,9 @@
  * 开关 ONE_AGENT_BROWSER_HEADLESS==='1' 才启用（routes/capabilities 用）。
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { extractPageSnapshot, type PageSnapshot } from './snapshot.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import {
@@ -17,6 +20,63 @@ import {
   remoteBrowserScreenshot,
   remoteContainerStatusCached,
 } from '../agentWorkspace/remoteContainerRunner.ts';
+
+let cachedChromiumBin: string | null | undefined;
+
+/**
+ * Discovers an installed Chromium / headless-shell binary on the local host
+ * (used by server/agentBrowser/playwright.ts when local Playwright Chromium is available).
+ */
+export function findChromiumBinary(force = false): string | null {
+  if (!force && cachedChromiumBin !== undefined) return cachedChromiumBin;
+  const envBin = (process.env.ONE_AGENT_CHROMIUM_BIN || process.env.CHROMIUM_PATH || '').trim();
+  if (envBin && fs.existsSync(envBin)) {
+    cachedChromiumBin = envBin;
+    return envBin;
+  }
+  const directCandidates = [
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+  ];
+  for (const p of directCandidates) {
+    if (fs.existsSync(p)) {
+      cachedChromiumBin = p;
+      return p;
+    }
+  }
+  const pwRoots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH || '',
+    '/ms-playwright',
+    path.join(os.homedir(), '.cache', 'ms-playwright'),
+    '/root/.cache/ms-playwright',
+  ].filter(Boolean);
+  for (const root of pwRoots) {
+    if (!fs.existsSync(root)) continue;
+    try {
+      const dirs = fs.readdirSync(root).sort().reverse();
+      for (const d of dirs) {
+        if (d.startsWith('chromium_headless_shell-')) {
+          const cand = path.join(root, d, 'chrome-headless-shell-linux64', 'chrome-headless-shell');
+          if (fs.existsSync(cand)) {
+            cachedChromiumBin = cand;
+            return cand;
+          }
+        }
+        if (d.startsWith('chromium-')) {
+          const cand = path.join(root, d, 'chrome-linux', 'chrome');
+          if (fs.existsSync(cand)) {
+            cachedChromiumBin = cand;
+            return cand;
+          }
+        }
+      }
+    } catch {}
+  }
+  cachedChromiumBin = null;
+  return null;
+}
 
 export interface HeadlessCapability {
   available: boolean;

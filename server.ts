@@ -80,7 +80,16 @@ import {
   withAuthPageContext,
   type LivePageContextSummary,
 } from './server/aiLiveTools.ts';
-import { validateToolCallByName } from './server/ai/toolRegistry.ts';
+import {
+  listUnifiedToolCatalog,
+  validateToolCallByName,
+  type ToolCategory,
+} from './server/ai/toolRegistry.ts';
+import { checkToolHealth } from './server/ai/toolHealth.ts';
+import { getExecutionTrace, listExecutionTraces } from './server/ai/executionTrace.ts';
+import { getAllToolMetrics } from './server/ai/toolMetrics.ts';
+import { getBrowserPoolMetrics } from './server/agentBrowser/playwright.ts';
+import { getCommandRunnerMetrics } from './server/agentWorkspace/commandRunner.ts';
 import { runAgentTask, sanitizeClientTaskId, type AgentStepEvent } from './server/ai/agentExecutor.ts';
 import { cancelPartnerTask, runPartnerAgentTask } from './server/ai/partnerBackground.ts';
 import { guardUnbackedClaimsInDirectReply } from './server/ai/resultVerifier.ts';
@@ -5169,6 +5178,77 @@ app.get(['/api/ai/quota', '/api/one-ai/quota', '/api/one-ai/status'], (req, res)
   });
 });
 
+// ONE AI CENTER 2.0 · Observability, Universal Tool Catalog & Runtime Health APIs
+app.get(['/api/ai/tools/catalog', '/api/one-ai/tools/catalog'], (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ success: false, error: 'Authentication required' });
+  }
+  const rawCategory = typeof req.query.category === 'string' ? req.query.category.trim().toLowerCase() : '';
+  const normalizedCategory = rawCategory === 'application' ? 'app' : rawCategory;
+  const allowedCategories = new Set<ToolCategory>(['browser', 'container', 'research', 'file', 'system', 'app']);
+  const category = allowedCategories.has(normalizedCategory as ToolCategory)
+    ? (normalizedCategory as ToolCategory)
+    : undefined;
+  const onlyAvailable = req.query.onlyAvailable === '1' || req.query.onlyAvailable === 'true';
+  const catalog = listUnifiedToolCatalog({
+    category,
+    onlyAvailable,
+  });
+  return res.json({
+    success: true,
+    total: catalog.length,
+    availableCount: catalog.filter((t) => t.availability.available).length,
+    tools: catalog,
+  });
+});
+
+app.get(['/api/ai/traces', '/api/one-ai/traces'], (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ success: false, error: 'Authentication required' });
+  }
+  const isAdmin = isOneAiAdmin(sessionUser);
+  const limitRaw = Number(req.query.limit || 25);
+  const limit = Number.isFinite(limitRaw) ? Math.min(100, Math.max(1, Math.floor(limitRaw))) : 25;
+  const requestedUserId = typeof req.query.userId === 'string' ? req.query.userId.trim() : '';
+  const scopedUserId = isAdmin ? (requestedUserId || undefined) : String(sessionUser.id);
+  const traces = listExecutionTraces({ userId: scopedUserId, limit });
+  return res.json({ success: true, count: traces.length, traces });
+});
+
+app.get(['/api/ai/traces/:traceId', '/api/one-ai/traces/:traceId'], (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ success: false, error: 'Authentication required' });
+  }
+  const trace = getExecutionTrace(String(req.params.traceId || ''));
+  if (!trace) {
+    return res.status(404).json({ success: false, error: 'Trace not found' });
+  }
+  const isAdmin = isOneAiAdmin(sessionUser);
+  if (!isAdmin && trace.userId !== String(sessionUser.id)) {
+    return res.status(403).json({ success: false, error: 'Forbidden' });
+  }
+  return res.json({ success: true, trace });
+});
+
+app.get(['/api/ai/runtime/health', '/api/one-ai/runtime/health'], (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ success: false, error: 'Authentication required' });
+  }
+  const toolHealth = checkToolHealth();
+  return res.json({
+    success: true,
+    hasLiveEngine: oneAiRouter.hasAnyUsableEngine() || aiGateway.hasLiveEngine(),
+    toolHealth,
+    browserPool: getBrowserPoolMetrics(),
+    commandRunner: getCommandRunnerMetrics(),
+    toolMetrics: getAllToolMetrics(),
+  });
+});
+
 app.get(['/api/ai/models', '/api/one-ai/models'], async (req, res) => {
   const sessionUser = getSessionUser(req);
   const hasLive = oneAiRouter.hasAnyUsableEngine() || aiGateway.hasLiveEngine();
@@ -6077,6 +6157,10 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   // 4. 里程碑② 自主执行引擎（ONE_AI_TEXT_TOOLS 开启时）：多步调工具做完任务；
   // 引擎第一步就失败（无可用端点等）时回退到下方现有链路，开关关时整段跳过。
   if (agentTextEnabled && cleanAttachments.length === 0 && !plainChatFastLane) {
+    if (shouldStream) {
+      openNdjsonStream();
+    }
+    let agentStreamedAny = false;
     // 伙伴 Agent 后台脱钩（2026-12-01）：请求断开后任务继续在后台跑完并主动汇报；
     // 开关 ONE_AI_PARTNER_BACKGROUND=0 时回旧同步行为（断开即中断、停在 paused）
     const agentResult = await runPartnerAgentTask({
@@ -6105,6 +6189,14 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
           res.write(`${JSON.stringify({ agent_step: event })}\n`);
         }
       },
+      onTextDelta: shouldStream
+        ? (piece: string) => {
+            if (!piece || res.writableEnded) return;
+            if (!chatFirstDeltaAt) chatFirstDeltaAt = Date.now();
+            agentStreamedAny = true;
+            res.write(`${JSON.stringify({ delta: piece })}\n`);
+          }
+        : undefined,
       extraServerHandlers: {
         // 搜剧走服务端 TMDB 真目录（与现有搜剧直查同源），结果卡片随回复下发
         search_movies: async (args) => {
@@ -6191,17 +6283,25 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         // 里程碑③：任务 id 与状态（旧客户端忽略；waiting_confirm 时前端展示确认卡）
         taskId: agentResult.taskId,
         taskStatus: agentResult.taskStatus,
+        ...(agentResult.traceId ? { traceId: agentResult.traceId } : {}),
+        ...(typeof agentResult.parallelBatches === 'number' ? { parallelBatches: agentResult.parallelBatches } : {}),
         ...(agentResult.taskStatus === 'waiting_confirm' ? { waitingConfirm: true } : {}),
         ...(agentResult.confirmRequest ? { confirmRequest: agentResult.confirmRequest } : {}),
         // 里程碑⑤：双答裁判元信息（仅深度题+开关开时有，旧客户端忽略）
         ...(agentResult.dualAnswer ? { dualAnswer: agentResult.dualAnswer } : {}),
-        serverTiming: { path: 'agent', totalMs: Date.now() - chatStartedAt },
+        serverTiming: {
+          path: 'agent',
+          firstDeltaMs: chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null,
+          totalMs: Date.now() - chatStartedAt,
+        },
       };
-      console.info(`[ai-chat] path=agent totalMs=${Date.now() - chatStartedAt}`);
+      console.info(`[ai-chat] path=agent firstDeltaMs=${agentPayload.serverTiming.firstDeltaMs} totalMs=${Date.now() - chatStartedAt}`);
       if (shouldStream) {
         openNdjsonStream();
         if (!res.writableEnded) {
-          res.write(`${JSON.stringify({ delta: cleanReply })}\n`);
+          if (!agentStreamedAny) {
+            res.write(`${JSON.stringify({ delta: cleanReply })}\n`);
+          }
           res.write(`${JSON.stringify({ done: true, ...agentPayload })}\n`);
         }
         return res.end();
@@ -7197,6 +7297,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
     toolCalls: Array<{ name: string; args: Record<string, unknown> }>;
     taskId?: string;
     taskStatus?: string;
+    traceId?: string;
     confirmRequest?: { tool: string; summary: string; confirmToken: string };
   }) => {
     // 标记泄漏修复（2026-11-30）：清洗后为空时绝不回退原文（原文可能全是内部标记），只回退纯文本清洗版
@@ -7225,6 +7326,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
       savedMemories,
       // 里程碑③：任务 id/状态/确认请求（旧客户端忽略）
       ...(payload.taskId ? { taskId: payload.taskId, taskStatus: payload.taskStatus } : {}),
+      ...(payload.traceId ? { traceId: payload.traceId } : {}),
       ...(payload.taskStatus === 'waiting_confirm' ? { waitingConfirm: true } : {}),
       ...(payload.confirmRequest ? { confirmRequest: payload.confirmRequest } : {}),
     });
@@ -7368,6 +7470,7 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
         toolCalls: mergedTools,
         taskId: agentResult.taskId,
         taskStatus: agentResult.taskStatus,
+        traceId: agentResult.traceId,
         confirmRequest: agentResult.confirmRequest,
       });
     }
@@ -7823,6 +7926,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     alreadyStreamed?: boolean;
     taskId?: string;
     taskStatus?: string;
+    traceId?: string;
     confirmRequest?: { tool: string; summary: string; confirmToken: string };
   }) => {
     // 标记泄漏修复（2026-11-30）：清洗后为空时绝不回退原文（原文可能全是内部标记），只回退纯文本清洗版
@@ -7860,6 +7964,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
       serverTiming,
       // 里程碑③：任务 id/状态/确认请求（旧客户端忽略）
       ...(payload.taskId ? { taskId: payload.taskId, taskStatus: payload.taskStatus } : {}),
+      ...(payload.traceId ? { traceId: payload.traceId } : {}),
       ...(payload.taskStatus === 'waiting_confirm' ? { waitingConfirm: true } : {}),
       ...(payload.confirmRequest ? { confirmRequest: payload.confirmRequest } : {}),
     });
@@ -8073,6 +8178,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
           alreadyStreamed: agentStreamedCleanLen > 0,
           taskId: agentResult.taskId,
           taskStatus: agentResult.taskStatus,
+          traceId: agentResult.traceId,
           confirmRequest: agentResult.confirmRequest,
         });
       }
@@ -12277,35 +12383,48 @@ export class ErrorOverlay extends BaseHTMLElement {}
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`🌍 地球计划 Server listening on http://0.0.0.0:${PORT} (${isProd ? 'production/dist' : 'vite-dev'})`);
-  });
 
-  if (process.env.EARTH_ONE_SKIP_BOOK_HARVEST !== 'true') {
-    // --- Automated Book Harvester (backend-only, no UI entry) ---
-    // Runs immediately on boot, then once every hour. Books are merged into
-    // the Digital Library store, de-duplicated by id.
-    const runHarvest = async () => {
-      try {
-        const log = await runBookHarvest();
-        console.log(log);
-      } catch (err) {
-        console.warn('[BookHarvest] harvest run failed (non-fatal):', err);
+    // Defer heavy background seeding/harvesting slightly after bind so HTTP healthchecks
+    // and first page requests respond immediately without event-loop starvation.
+    const postBootTimer = setTimeout(() => {
+      if (process.env.EARTH_ONE_SKIP_BOOK_HARVEST !== 'true') {
+        const runHarvest = async () => {
+          try {
+            const log = await runBookHarvest();
+            console.log(log);
+          } catch (err) {
+            console.warn('[BookHarvest] harvest run failed (non-fatal):', err);
+          }
+        };
+
+        void runHarvest();
+        const harvestInterval = setInterval(runHarvest, 60 * 60 * 1000);
+        harvestInterval.unref?.();
       }
-    };
 
-    runHarvest();
-    const harvestInterval = setInterval(runHarvest, 60 * 60 * 1000);
-    // Prevent the interval from keeping the process alive in tests/edge cases
-    harvestInterval.unref?.();
-  }
+      // Pre-seed Islamic Digital Library classics into Discovery engine
+      try {
+        seedIslamicLibraryToDiscovery();
+      } catch (err) {
+        console.warn('[Discovery] seedIslamicLibraryToDiscovery failed (non-fatal):', err);
+      }
 
-  // Pre-seed Islamic Digital Library classics into Discovery engine
-  seedIslamicLibraryToDiscovery();
+      // Start AI Daily Library Curator daemon (50+ real-cover books/discipline & unique exhibitions rotated daily)
+      try {
+        startDailyLibraryCuratorDaemon(store);
+      } catch (err) {
+        console.warn('[LibraryCurator] daemon failed (non-fatal):', err);
+      }
 
-  // Start AI Daily Library Curator daemon (50+ real-cover books/discipline & unique exhibitions rotated daily)
-  startDailyLibraryCuratorDaemon(store);
-
-  // Start Discovery background maintenance daemon
-  startDiscoveryScheduler();
+      // Start Discovery background maintenance daemon
+      try {
+        startDiscoveryScheduler();
+      } catch (err) {
+        console.warn('[Discovery] scheduler failed (non-fatal):', err);
+      }
+    }, 4_000);
+    postBootTimer.unref?.();
+  });
 
   // Automated ONE AI model discovery & real-probe activation daemon (15s after boot + every 12h)
   if (process.env.EARTH_ONE_SKIP_AI_DISCOVERY !== 'true') {

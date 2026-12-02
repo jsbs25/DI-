@@ -386,3 +386,87 @@ export function stat(
     return { path: toRelPath(wsDir, target), exists: false };
   }
 }
+
+/** 围栏内安全编辑文件（精确字符串查找替换，支持 replaceAll） */
+export function editFile(
+  userId: string,
+  relPath: string,
+  find: string,
+  replace: string,
+  opts?: { replaceAll?: boolean }
+): { path: string; replacements: number; size: number } {
+  if (!find) {
+    throw new WorkspaceError('INVALID', 'ONE AI 提示：编辑文件需要给出非空的查找文本 find。');
+  }
+  const { content } = readFile(userId, relPath);
+  if (!content.includes(find)) {
+    throw new WorkspaceError('NOT_FOUND', 'ONE AI 提示：文件里没有找到指定的文本片段，未做修改。');
+  }
+  let replacements = 0;
+  let updated: string;
+  if (opts?.replaceAll) {
+    const parts = content.split(find);
+    replacements = parts.length - 1;
+    updated = parts.join(replace);
+  } else {
+    replacements = 1;
+    const idx = content.indexOf(find);
+    updated = content.slice(0, idx) + replace + content.slice(idx + find.length);
+  }
+  const written = writeFile(userId, relPath, updated);
+  return { path: written.path, replacements, size: written.size };
+}
+
+export interface WorkspaceSearchMatch {
+  path: string;
+  line: number;
+  preview: string;
+}
+
+/** 围栏内搜索工作区文本文件（支持路径前缀、大小上限保护） */
+export function searchFiles(
+  userId: string,
+  query: string,
+  opts?: { dir?: string; maxMatches?: number; caseSensitive?: boolean }
+): { matches: WorkspaceSearchMatch[]; filesScanned: number; truncated: boolean } {
+  const needle = String(query || '');
+  if (!needle) {
+    throw new WorkspaceError('INVALID', 'ONE AI 提示：搜索工作区文件需要给出关键词 query。');
+  }
+  const maxMatches = Math.min(Math.max(Math.floor(opts?.maxMatches ?? 30), 1), 100);
+  const caseSensitive = Boolean(opts?.caseSensitive);
+  const needleCmp = caseSensitive ? needle : needle.toLowerCase();
+  const entries = listFiles(userId, opts?.dir || '', { recursive: true });
+  const matches: WorkspaceSearchMatch[] = [];
+  let filesScanned = 0;
+  let truncated = false;
+
+  for (const entry of entries) {
+    if (entry.type !== 'file') continue;
+    if (entry.size > 512 * 1024) continue;
+    filesScanned += 1;
+    let text = '';
+    try {
+      text = readFile(userId, entry.path).content;
+    } catch {
+      continue;
+    }
+    const lines = text.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const hay = caseSensitive ? lines[i] : lines[i].toLowerCase();
+      if (hay.includes(needleCmp)) {
+        matches.push({
+          path: entry.path,
+          line: i + 1,
+          preview: lines[i].trim().slice(0, 220),
+        });
+        if (matches.length >= maxMatches) {
+          truncated = true;
+          return { matches, filesScanned, truncated };
+        }
+      }
+    }
+  }
+  return { matches, filesScanned, truncated };
+}
+

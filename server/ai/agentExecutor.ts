@@ -24,7 +24,12 @@ import type { AIConversationMessage } from '../aiConversation.ts';
 import type { UserTier } from '../oneAi/types.ts';
 import { oneAiDb } from '../oneAi/db.ts';
 import { getTierPolicy } from '../oneAi/quotaAndSecurity.ts';
-import { getToolDef, type ToolDef } from './toolRegistry.ts';
+import {
+  getToolDef,
+  inferToolCategory,
+  resolveToolRetryPolicy,
+  type ToolDef,
+} from './toolRegistry.ts';
 import { executeVoiceServerTool, type VoiceToolContext } from './toolExecutor.ts';
 import { isFixedMember } from '../partnerPresence.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
@@ -37,8 +42,13 @@ import {
   summarizeArgsShort,
   summarizeToolResultForModel,
   toUnifiedToolSpecs,
+  type DecideNextStepParams,
+  type DecisionResult,
   type ExecutedStepRecord,
 } from './reasoningEngine.ts';
+import { ExecutionTraceRecorder, createTraceId } from './executionTrace.ts';
+import { getBrowserPoolMetrics } from '../agentBrowser/playwright.ts';
+import { getCommandRunnerMetrics } from '../agentWorkspace/commandRunner.ts';
 import {
   generateTaskPlan,
   shouldUseExplicitPlan,
@@ -164,6 +174,9 @@ export interface AgentRunResult {
     scores: DualAnswerResult['scores'];
     reason: string;
   };
+  /** ONE AI CENTER 2.0：统一执行追踪 ID 与并行只读批次数 */
+  traceId?: string;
+  parallelBatches?: number;
 }
 
 export type ExtraServerToolHandler = (
@@ -211,6 +224,8 @@ export interface AgentRunInput {
    * 且 executeToolCall 对名单外调用直接拦截（双保险）；undefined = 不限制。
    */
   allowedTools?: string[];
+  /** 可选决策覆写（仅供测试套件注入确定性多步/并行决策，生产不传） */
+  decideNextStepOverride?: (params: DecideNextStepParams) => Promise<DecisionResult>;
 }
 
 const TOOL_LABELS_ZH: Record<string, string> = {
@@ -270,6 +285,11 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   language_progress_report: '汇总学习报告',
   language_from_book: '从书里提炼学习点',
   set_companion_emotion: '调整状态',
+  browser_session: '操控本地真实浏览器',
+  workspace_exec: '在隔离工作区运行命令',
+  workspace_project: '搜索或编辑工作区文件',
+  background_task: '管理后台任务',
+  tool_catalog: '查询可用工具目录',
 };
 
 function toolLabel(name: string): string {
@@ -380,7 +400,7 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
   // 真浏览器预热（agent v7.5）：任务一开始就后台拉起 VPS 暖机，冷启动藏进
   // 模型决策轮次；每用户 60 秒节流，未配置/失败静默，不阻塞主链路。
   if (input.authUserId) warmRemoteBrowser(String(input.authUserId));
-  const maxSteps = Math.max(1, Math.min(8, input.maxSteps ?? getAgentMaxSteps()));
+  const maxSteps = Math.max(1, Math.min(12, input.maxSteps ?? getAgentMaxSteps()));
   const deadlineMs = input.deadlineMs ?? getAgentDeadlineMs();
   const emit = (e: AgentStepEvent) => {
     try {
@@ -520,6 +540,17 @@ async function runAgentTaskInner(
     }
   }
   let toolSpecs = toUnifiedToolSpecs(toolDefs);
+  const traceId = createTraceId();
+  const trace = new ExecutionTraceRecorder({
+    traceId,
+    taskId,
+    userId: input.userId,
+    sessionId: input.sessionId,
+    prompt: input.prompt,
+    mode: input.mode || 'agent',
+    availableTools: toolDefs.map((d) => d.name),
+  });
+  let parallelBatchCount = 0;
   const steps: ExecutedStepRecord[] = existingTask ? restoreStepRecords(existingTask) : [];
   const clientToolCalls: AgentClientToolCall[] = [];
   const researchSources: Array<{ title: string; url: string }> = [];
@@ -744,12 +775,20 @@ async function runAgentTaskInner(
   const executeToolCall = async (
     call: { name: string; args: Record<string, unknown> },
     stepNo: number,
-    opts?: { bypassConfirm?: boolean }
+    opts?: { bypassConfirm?: boolean; parallelBatchId?: string }
   ): Promise<ExecOutcome> => {
     const def = getToolDef(call.name) as ToolDef;
     const argsSummary = summarizeArgsShort(call.args);
     const idemKey = makeIdempotencyKey(call.name, call.args);
     const isSideEffect = def.sideEffect !== 'read';
+    const traceEv = trace.startToolEvent({
+      step: stepNo,
+      toolId: def.id,
+      toolName: call.name,
+      category: def.category || inferToolCategory(def),
+      args: call.args,
+      parallelBatchId: opts?.parallelBatchId,
+    });
 
     // 里程碑③ 幂等：副作用步已执行过 → 跳过并复用上次结果（不重复扣配额、不重复发）
     if (isSideEffect && idemKeys.has(idemKey)) {
@@ -771,6 +810,12 @@ async function runAgentTaskInner(
         const v = verifyToolResult(def, cached.result, verifyCtx);
         checks.push({ step: stepNo, tool: call.name, pass: v.pass, evidence: v.evidence });
       }
+      trace.finishToolEvent(traceEv, {
+        ok: reusedOk,
+        verified: reusedOk,
+        resultSummary: reusedSummary.slice(0, 400),
+        errorCode: reusedOk ? null : cached?.errorCode || null,
+      });
       emit({
         type: 'agent_step',
         step: stepNo,
@@ -803,6 +848,11 @@ async function runAgentTaskInner(
         });
       } catch {}
       pendingToolCall = { name: call.name, args: call.args, step: stepNo };
+      trace.finishToolEvent(traceEv, {
+        ok: false,
+        errorCode: 'confirm_required',
+        errorMessage: summary,
+      });
       emit({
         type: 'agent_step',
         step: stepNo,
@@ -823,6 +873,11 @@ async function runAgentTaskInner(
         resultSummary: `工具 ${call.name} 不在本任务允许的工具范围内，已拦截未执行。`,
         errorCode: 'tool_not_allowed',
       });
+      trace.finishToolEvent(traceEv, {
+        ok: false,
+        errorCode: 'tool_not_allowed',
+        errorMessage: 'tool_not_allowed',
+      });
       emit({ type: 'agent_step', step: stepNo, tool: call.name, status: 'failed', label: `${toolLabel(call.name)}不在允许范围内` });
       persistSession('running');
       return { kind: 'blocked', ok: false };
@@ -837,6 +892,11 @@ async function runAgentTaskInner(
         ok: false,
         resultSummary: '这个功能只对夫妻定制账号开放，当前账号用不了。',
         errorCode: 'couple_only',
+      });
+      trace.finishToolEvent(traceEv, {
+        ok: false,
+        errorCode: 'couple_only',
+        errorMessage: 'couple_only',
       });
       emit({ type: 'agent_step', step: stepNo, tool: call.name, status: 'failed', label: `${toolLabel(call.name)}不可用` });
       persistSession('running');
@@ -854,6 +914,11 @@ async function runAgentTaskInner(
         errorCode: 'circuit_open',
       });
       checks.push({ step: stepNo, tool: call.name, pass: false, evidence: '工具多次失败已被熔断停用' });
+      trace.finishToolEvent(traceEv, {
+        ok: false,
+        errorCode: 'circuit_open',
+        errorMessage: 'circuit_open',
+      });
       writeRecoveryAudit(call.name, call.args, 'tool_error', 'abort', stepNo);
       emit({ type: 'agent_step', step: stepNo, tool: call.name, status: 'failed', label: `${toolLabel(call.name)}多次失败，已停用` });
       persistSession('running', { lastError: `circuit_open:${call.name}` });
@@ -864,6 +929,11 @@ async function runAgentTaskInner(
     quotaSpent += def.quotaCost || 1;
     if (checkQuotaExhausted()) {
       quotaSpent -= def.quotaCost || 1;
+      trace.finishToolEvent(traceEv, {
+        ok: false,
+        errorCode: 'quota_exhausted',
+        errorMessage: 'quota_exhausted',
+      });
       return { kind: 'quota' };
     }
 
@@ -955,6 +1025,7 @@ async function runAgentTaskInner(
     let finalCheck: { pass: boolean; evidence: string } = { pass: false, evidence: '未执行' };
     let recoveryNote = '';
     let fallbackUsed = false;
+    let retriesUsed = 0;
     for (let attemptIdx = 0; attemptIdx <= 3; attemptIdx += 1) {
       const attempt = await runOnce(activeName, activeArgs);
       result = attempt.result;
@@ -967,7 +1038,20 @@ async function runAgentTaskInner(
       finalFailure = classifyToolResult(activeName, result);
       if (!finalFailure && !finalCheck.pass) finalFailure = 'verify_failed';
       if (!finalFailure) break; // 成功且验证通过
-      if (!recoveryOn) break; // 开关关：失败即按现状收尾，不重试不换路
+
+      const retryPolicy = resolveToolRetryPolicy(activeDef);
+      if (!recoveryOn) {
+        // 即使纠错总开关关闭，只读工具遇到瞬时超时/错误时仍按注册表 retryPolicy 指数退避重试
+        const isTransient = finalFailure === 'timeout' || finalFailure === 'tool_error';
+        if (retryPolicy.retryable && isTransient && activeDef.sideEffect === 'read' && retriesUsed < retryPolicy.maxRetries && !input.signal?.aborted) {
+          const backoff = Math.min(4000, Math.round((retryPolicy.baseDelayMs || 250) * Math.pow(2, retriesUsed)));
+          retriesUsed += 1;
+          await new Promise((r) => setTimeout(r, backoff));
+          if (input.signal?.aborted) break;
+          continue;
+        }
+        break;
+      }
 
       const { count, tripped } = breaker.recordFailure(activeName, finalFailure);
       const attemptNo = nextRecoveryAttempt(activeName, finalFailure);
@@ -975,8 +1059,10 @@ async function runAgentTaskInner(
       writeRecoveryAudit(activeName, activeArgs, finalFailure, action, stepNo);
       persistSession('running', { lastError: `${finalFailure}:${activeName}` });
 
-      if (action === 'retry' && !input.signal?.aborted) {
-        const backoff = RETRY_BACKOFF_MS[Math.min(attemptNo, RETRY_BACKOFF_MS.length - 1)] || 500;
+      if (action === 'retry' && !input.signal?.aborted && retriesUsed < Math.max(1, retryPolicy.maxRetries)) {
+        const policyBackoff = Math.round((retryPolicy.baseDelayMs || 250) * Math.pow(2, retriesUsed));
+        const backoff = Math.min(4000, policyBackoff || RETRY_BACKOFF_MS[Math.min(attemptNo, RETRY_BACKOFF_MS.length - 1)] || 500);
+        retriesUsed += 1;
         emit({ type: 'agent_step', step: stepNo, tool: activeName, status: 'started', label: `${toolLabel(activeName)}没成功，正在重试…` });
         await new Promise((r) => setTimeout(r, backoff));
         if (input.signal?.aborted) break;
@@ -1034,13 +1120,25 @@ async function runAgentTaskInner(
     if (pendingToolCall && pendingToolCall.name === call.name && opts?.bypassConfirm) {
       pendingToolCall = null;
     }
+    const stepDurationMs = Date.now() - stepStartedMs;
+    trace.finishToolEvent(traceEv, {
+      ok,
+      durationMs: stepDurationMs,
+      retries: retriesUsed,
+      verified: finalCheck.pass && !finalFailure,
+      verificationEvidence: finalCheck.evidence,
+      errorCode: stepErrorCode ?? null,
+      errorMessage: !ok && typeof result.error === 'string' ? result.error : null,
+      resultSummary: resultSummary.slice(0, 400),
+      backend: typeof result.backend === 'string' ? result.backend : undefined,
+    });
     emit({
       type: 'agent_step',
       step: stepNo,
       tool: call.name,
       status: ok ? 'done' : 'failed',
       label: activityDoneLabelForTool(call.name, ok, input.lang === 'en' ? 'en' : 'zh'),
-      durationMs: Date.now() - stepStartedMs,
+      durationMs: stepDurationMs,
       detail: resultSummary.slice(0, 240),
     });
     persistSession('running', {
@@ -1062,6 +1160,7 @@ async function runAgentTaskInner(
       persistSession('waiting_confirm', {
         result: { reply: `这一步需要你确认后我才能继续：${summary}。我先停在这里，你确认了我就接着办。`, stoppedReason: 'confirm_required', quotaSpent },
       });
+      trace.finalize({ status: 'waiting_confirm', stoppedReason: 'confirm_required', totalTokens });
       return {
         success: true,
         reply: `这一步需要你确认后我才能继续：${summary}。我先停在这里，你确认了我就接着办。`,
@@ -1078,12 +1177,15 @@ async function runAgentTaskInner(
         confirmRequest: { tool: pending.actionType, summary, confirmToken: pending.confirmToken },
         plan,
         totalTokens,
+        traceId,
+        parallelBatches: parallelBatchCount,
       };
     }
     if (pending && pending.status === 'cancelled') {
       // 已拒绝：不发送，收尾说明并终结任务
       const reply = '好的，这一步已经按你的决定取消了，没有向外发送任何内容。';
       persistSession('cancelled', { result: { reply, stoppedReason: 'cancelled', quotaSpent } });
+      trace.finalize({ status: 'cancelled', stoppedReason: 'cancelled', totalTokens });
       return {
         success: true,
         reply,
@@ -1099,6 +1201,8 @@ async function runAgentTaskInner(
         stoppedReason: 'cancelled',
         plan,
         totalTokens,
+        traceId,
+        parallelBatches: parallelBatchCount,
       };
     }
     if (pending && pending.status === 'confirmed') {
@@ -1148,6 +1252,7 @@ async function runAgentTaskInner(
             result: { reply: strikeReply, stoppedReason: 'persona_strike', quotaSpent },
             lastError: 'persona_striking',
           });
+          trace.finalize({ status: 'paused', stoppedReason: 'persona_strike', totalTokens });
           return {
             success: true,
             reply: strikeReply,
@@ -1163,6 +1268,8 @@ async function runAgentTaskInner(
             stoppedReason: 'persona_strike',
             plan,
             totalTokens,
+            traceId,
+            parallelBatches: parallelBatchCount,
           };
         }
       }
@@ -1192,6 +1299,7 @@ async function runAgentTaskInner(
         signal: input.signal,
       });
       if (plan) {
+        trace.setPlan(plan);
         try {
           oneAiDb.updateAgentPlan(taskId, plan as unknown as Record<string, unknown>);
         } catch {}
@@ -1207,6 +1315,7 @@ async function runAgentTaskInner(
       if (err?.name === 'AbortError' || input.signal?.aborted) {
         // 里程碑③：断线/中断绝不抛穿请求层（会打挂进程），停在 paused 等续跑
         persistSession('paused', { lastError: 'aborted' });
+        trace.finalize({ status: 'paused', stoppedReason: 'aborted', totalTokens });
         return {
           success: true,
           reply: composeHonestClose({ steps, reason: 'aborted', plan }),
@@ -1222,6 +1331,8 @@ async function runAgentTaskInner(
           stoppedReason: 'aborted',
           plan,
           totalTokens,
+          traceId,
+          parallelBatches: parallelBatchCount,
         };
       }
       plan = null;
@@ -1267,7 +1378,7 @@ async function runAgentTaskInner(
   // 云端分支与 resultVerifier CLOUD_ACTION_PROMPT_RE 同口径（含 2026-12-01 ipify 事件后补的
   // 「打开/访问/查/看 + 裸域名」与「查/看 IP」两支：打开 ipify.org、看看我的 IP 是多少）
   const ACTION_REQUEST_RE =
-    /((放|播放|来一首|听).{0,8}(歌|音乐))|(画.{0,10}(图|画))|(生成.{0,6}(图|图片))|(查一下|查查|搜一下|帮我查|查.{0,6}天气)|(记住|记下来)|(存.{0,4}(文件|下来)|建.{0,4}文件)|(分.{0,4}步|先.{1,20}再.{1,20}(最后|然后))|((运行|执行).{0,12}(命令|date|uname|ls|cat))|((云端电脑|容器|终端).{0,12}(运行|执行|跑|命令))|((真浏览器|云端浏览器|云端真浏览器|你的浏览器).{0,20}(打开|访问|查|看|转))|((打开|访问).{0,24}(把|并把).{0,20}(原样|发给我|告诉我))|((云端电脑|容器).{0,12}(打开|访问).{0,12}(网页|页面|网站))|((打开|访问|查|看|进).{0,16}[a-z0-9][a-z0-9-]*\.[a-z]{2,})|(ipify|公网\s*IP|出口\s*IP|我的\s*IP|(查|看|看看).{0,6}IP|IP\s*是多少)/i;
+    /((放|播放|来一首|听).{0,8}(歌|音乐))|(画.{0,10}(图|画))|(生成.{0,6}(图|图片))|(查一下|查查|搜一下|帮我查|查.{0,6}天气)|(记住|记下来)|(存.{0,4}(文件|下来)|建.{0,4}文件)|(分.{0,4}步|先.{1,20}再.{1,20}(最后|然后))|((运行|执行).{0,12}(命令|脚本|python|node|date|uname|ls|cat))|((云端电脑|容器|终端|工作区).{0,12}(运行|执行|跑|命令|搜索|编辑))|((真浏览器|云端浏览器|云端真浏览器|本地浏览器|你的浏览器).{0,20}(打开|访问|查|看|转|截图))|((打开|访问).{0,24}(把|并把).{0,20}(原样|发给我|告诉我))|((云端电脑|容器).{0,12}(打开|访问).{0,12}(网页|页面|网站))|((打开|访问|查|看|进).{0,16}[a-z0-9][a-z0-9-]*\.[a-z]{2,})|(ipify|公网\s*IP|出口\s*IP|我的\s*IP|(查|看|看看).{0,6}IP|IP\s*是多少)|(列出.{0,8}工具|可用工具|后台任务|查看任务状态)|(\b(run|execute)\s+(python|node|script|command|shell|tests?)\b|\b(open|visit|navigate|browse|screenshot)\s+(https?:\/\/|[a-z0-9-]+\.[a-z]{2,})|\b(list|show|check)\s+(available\s+)?tools?\b|\btool\s+catalog\b|\bworkspace\s+(search|edit|tree|exec)\b|\bbackground\s+task\b)/i;
   const startStepNo = steps.length + 1;
 
   // 首字节事件：首轮决策可能耗时十几秒，先发一个 started 事件让流式通道立刻有数据，
@@ -1325,6 +1436,7 @@ async function runAgentTaskInner(
       if (end > released) {
         const piece = buf.slice(released, end);
         released = end;
+        trace.markTtft();
         try {
           input.onTextDelta(piece);
         } catch {}
@@ -1362,15 +1474,16 @@ async function runAgentTaskInner(
 
     let decision;
     const roundGate = makeRoundStreamGate();
+    const decideFn = input.decideNextStepOverride || decideNextStep;
     try {
-      decision = await decideNextStep({
+      decision = await decideFn({
         systemPrompt: input.systemPrompt,
         history: input.history,
         userPrompt: input.prompt,
         stepSummaries: [
           ...steps.map(buildStepSummary),
           ...(nudgedNoTool > 0
-            ? ['系统提醒：你上一轮没有调用任何工具就直接回答了。用户要的是真正执行/真正查证，请先调用对应工具（放音乐用 control_music_player、画图用 generate_image_file、查资料用 web_research、天气用 get_weather、书库内容用 search_library/ask_book/read_section、用户数据用 library_progress、记住用 recall_or_save_memory、在云端电脑运行命令用 vps_run_command、用云端真浏览器打开网页用 vps_browser_act、读链接内容用 fetch_page_text），拿到真实结果后再回答，绝不能没执行就声称已完成，更不能编造 IP、时间戳、页面标题、天气、价格等数值。工具失败就如实说没查到。']
+            ? ['系统提醒：你上一轮没有调用任何工具就直接回答了。用户要的是真正执行/真正查证，请先调用对应工具（本地浏览器用 browser_session、工作区命令/脚本用 workspace_exec、工作区文件搜索编辑用 workspace_project、工具目录用 tool_catalog、后台任务用 background_task、放音乐用 control_music_player、画图用 generate_image_file、查资料用 web_research、天气用 get_weather、书库内容用 search_library/ask_book/read_section、用户数据用 library_progress、记住用 recall_or_save_memory、在云端电脑运行命令用 vps_run_command、用云端真浏览器打开网页用 vps_browser_act、读链接内容用 fetch_page_text），拿到真实结果后再回答，绝不能没执行就声称已完成，更不能编造 IP、时间戳、页面标题、天气、价格等数值。工具失败就如实说没查到。']
             : []),
         ],
         planSummary: plan
@@ -1401,12 +1514,22 @@ async function runAgentTaskInner(
       break;
     }
     totalTokens += decision.totalTokens;
-    if (decision.endpointId) lastDecisionEndpointId = decision.endpointId;
+    if (decision.endpointId) {
+      lastDecisionEndpointId = decision.endpointId;
+      const ep = oneAiDb.getEndpoint(decision.endpointId);
+      trace.setModel(decision.endpointId, ep?.providerId || null);
+    }
 
     if (!decision.success) {
       stoppedReason = 'model_error';
       if (steps.length === 0) {
         persistSession('failed', { errorMessage: decision.errorMessage || 'model_error', lastError: decision.errorMessage || 'model_error' });
+        trace.finalize({
+          status: 'failed',
+          stoppedReason,
+          error: decision.errorMessage || 'model_error',
+          totalTokens,
+        });
         cleanupTaskTimer();
         return {
           success: false,
@@ -1423,6 +1546,8 @@ async function runAgentTaskInner(
           stoppedReason,
           plan,
           totalTokens,
+          traceId,
+          parallelBatches: parallelBatchCount,
         };
       }
       break;
@@ -1505,6 +1630,7 @@ async function runAgentTaskInner(
       if (recoveryOn && steps.length === 0 && detectModelRefusal(decision.text, input.prompt)) {
         writeRecoveryAudit('(model)', {}, 'model_refusal', 'degrade', stepNo);
         persistSession('failed', { errorMessage: 'model_refusal', lastError: 'model_refusal' });
+        trace.finalize({ status: 'failed', stoppedReason: 'model_error', error: 'model_refusal', totalTokens });
         cleanupTaskTimer();
         return {
           success: false,
@@ -1522,6 +1648,8 @@ async function runAgentTaskInner(
           plan,
           totalTokens,
           verification: summarizeChecks(checks),
+          traceId,
+          parallelBatches: parallelBatchCount,
         };
       }
       roundGate.flush();
@@ -1534,39 +1662,107 @@ async function runAgentTaskInner(
     let lastExecutedTool = '';
     let lastExecutedOk = false;
     let lastExecutedResult: Record<string, unknown> | undefined;
-    for (const call of decision.toolCalls) {
-      const callKey = stableArgsKey(call.name, call.args);
 
-      // 重复检测：同工具同参连续出现第 2 次 → 判定打转，执行前停住
-      if (callKey === lastCallKey) {
-        stoppedReason = 'repeat';
-        stopLoop = true;
-        break;
+    const isSafeReadOnlyCall = (d: ToolDef, args: Record<string, unknown>): boolean => {
+      if (d.requiresConfirm || d.requiresConfirmFor?.(args)) return false;
+      if (d.sideEffect === 'read') return true;
+      const act = String(args?.action || '').trim().toLowerCase();
+      if (d.name === 'workspace_project') {
+        return act === 'list' || act === 'tree' || act === 'read' || act === 'search' || act === 'usage';
       }
-      lastCallKey = callKey;
+      if (d.name === 'workspace_files') {
+        return act === 'list' || act === 'read' || act === 'info';
+      }
+      if (d.name === 'background_task') {
+        return act === 'list' || act === 'status';
+      }
+      return false;
+    };
 
-      const outcome = await executeToolCall(call, stepNo);
-      if (outcome.kind === 'confirm_required') {
-        confirmRequest = { tool: call.name, summary: outcome.summary, confirmToken: outcome.confirmToken };
-        stoppedReason = 'confirm_required';
-        stopLoop = true;
-        break;
-      }
-      if (outcome.kind === 'quota') {
-        stoppedReason = 'quota';
-        stopLoop = true;
-        break;
-      }
-      if (outcome.kind === 'executed' || outcome.kind === 'reused') {
-        lastExecutedTool = call.name;
-        lastExecutedOk = outcome.ok;
-        lastExecutedResult = outcome.kind === 'executed' ? outcome.result : undefined;
-      }
+    const canRunParallelReadBatch =
+      decision.toolCalls.length >= 2 &&
+      decision.toolCalls.every((c) => {
+        const d = getToolDef(c.name);
+        if (!d) return false;
+        const isServerBacked = d.executor === 'server' || Boolean(input.extraServerHandlers?.[c.name]);
+        return isServerBacked && isSafeReadOnlyCall(d, c.args);
+      });
 
-      if (Date.now() - startedAt > deadlineMs) {
-        stoppedReason = 'deadline';
-        stopLoop = true;
-        break;
+    if (canRunParallelReadBatch) {
+      const uniqueCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
+      for (const c of decision.toolCalls) {
+        const ck = stableArgsKey(c.name, c.args);
+        if (ck === lastCallKey) {
+          stoppedReason = 'repeat';
+          stopLoop = true;
+          break;
+        }
+        lastCallKey = ck;
+        uniqueCalls.push(c);
+      }
+      if (!stopLoop && uniqueCalls.length > 0) {
+        const PARALLEL_CAP = 4;
+        for (let offset = 0; offset < uniqueCalls.length; offset += PARALLEL_CAP) {
+          const chunk = uniqueCalls.slice(offset, offset + PARALLEL_CAP);
+          const batchId = `pb_${stepNo}_${++parallelBatchCount}`;
+          const outcomes = await Promise.all(
+            chunk.map((c) => executeToolCall(c, stepNo, { parallelBatchId: batchId }))
+          );
+          for (let i = 0; i < outcomes.length; i += 1) {
+            const outcome = outcomes[i];
+            const call = chunk[i];
+            if (outcome.kind === 'quota') {
+              stoppedReason = 'quota';
+              stopLoop = true;
+            } else if (outcome.kind === 'executed' || outcome.kind === 'reused') {
+              lastExecutedTool = call.name;
+              lastExecutedOk = outcome.ok;
+              lastExecutedResult = outcome.kind === 'executed' ? outcome.result : undefined;
+            }
+          }
+          if (stopLoop) break;
+          if (Date.now() - startedAt > deadlineMs) {
+            stoppedReason = 'deadline';
+            stopLoop = true;
+            break;
+          }
+        }
+      }
+    } else {
+      for (const call of decision.toolCalls) {
+        const callKey = stableArgsKey(call.name, call.args);
+
+        // 重复检测：同工具同参连续出现第 2 次 → 判定打转，执行前停住
+        if (callKey === lastCallKey) {
+          stoppedReason = 'repeat';
+          stopLoop = true;
+          break;
+        }
+        lastCallKey = callKey;
+
+        const outcome = await executeToolCall(call, stepNo);
+        if (outcome.kind === 'confirm_required') {
+          confirmRequest = { tool: call.name, summary: outcome.summary, confirmToken: outcome.confirmToken };
+          stoppedReason = 'confirm_required';
+          stopLoop = true;
+          break;
+        }
+        if (outcome.kind === 'quota') {
+          stoppedReason = 'quota';
+          stopLoop = true;
+          break;
+        }
+        if (outcome.kind === 'executed' || outcome.kind === 'reused') {
+          lastExecutedTool = call.name;
+          lastExecutedOk = outcome.ok;
+          lastExecutedResult = outcome.kind === 'executed' ? outcome.result : undefined;
+        }
+
+        if (Date.now() - startedAt > deadlineMs) {
+          stoppedReason = 'deadline';
+          stopLoop = true;
+          break;
+        }
       }
     }
 
@@ -1969,6 +2165,17 @@ async function runAgentTaskInner(
   }
 
   emit({ type: 'agent_step', step: steps.length, status: 'finished', label: '干完了' });
+  try {
+    trace.setBrowserState(getBrowserPoolMetrics() as unknown as Record<string, unknown>);
+    trace.setContainerState(getCommandRunnerMetrics() as unknown as Record<string, unknown>);
+  } catch {}
+  trace.finalize({
+    status: finalStatus as ExecutionTraceRecorder['record']['status'],
+    stoppedReason,
+    verified: verification.verified,
+    verificationGaps: verification.gaps,
+    totalTokens,
+  });
   persistSession(finalStatus, {
     // 里程碑④：验证结论存 result_json（旧字段 reply/stoppedReason/quotaSpent 保持不变）
     // 里程碑⑤：双答元信息一并落盘（无双答时不写该字段，旧数据形状不变）
@@ -1976,6 +2183,7 @@ async function runAgentTaskInner(
       reply: reply.slice(0, 500),
       stoppedReason,
       quotaSpent,
+      traceId,
       verification,
       ...(dualMeta
         ? {
@@ -2010,6 +2218,8 @@ async function runAgentTaskInner(
     plan,
     totalTokens,
     verification,
+    traceId,
+    parallelBatches: parallelBatchCount,
     ...(dualMeta
       ? {
           dualAnswer: {

@@ -278,6 +278,54 @@ export function verifyToolResult(
         ? { pass: true, evidence: '网络诊断有实质数据' }
         : { pass: false, evidence: '网络诊断数据为空，结果未确认' };
     }
+    case 'browser_session': {
+      const results = Array.isArray(result.results) ? (result.results as Array<Record<string, unknown>>) : [];
+      if (result.closed === true) return { pass: true, evidence: '浏览器会话已关闭' };
+      if (results.length === 0) {
+        return { pass: false, evidence: '真浏览器会话称成功但没有动作结果，页面内容未确认' };
+      }
+      const okCount = results.filter((r) => r?.ok === true).length;
+      if (okCount === 0) {
+        return { pass: false, evidence: '真浏览器会话动作全部失败，页面内容未确认' };
+      }
+      const extracted = results.filter((r) => hasNonEmptyString(r?.text)).length;
+      return {
+        pass: true,
+        evidence: `真浏览器会话 ${okCount}/${results.length} 个动作成功${extracted ? `，提取到 ${extracted} 段页面文本` : ''}`,
+      };
+    }
+    case 'workspace_exec': {
+      const hasStdoutField = typeof result.stdout === 'string';
+      const hasExitCode = typeof result.exitCode === 'number';
+      if (!hasStdoutField || !hasExitCode) {
+        return { pass: false, evidence: '工作区命令缺少 stdout 或退出码，输出未确认' };
+      }
+      if (result.exitCode !== 0) {
+        return { pass: false, evidence: `工作区命令退出码非零（${String(result.exitCode)}）` };
+      }
+      return {
+        pass: true,
+        evidence: `工作区命令执行成功（exitCode=0，stdout ${String(result.stdout).trim().length} 字符）`,
+      };
+    }
+    case 'workspace_project': {
+      if (hasNonEmptyString(result.action)) {
+        return { pass: true, evidence: `工作区项目操作 ${String(result.action)} 成功` };
+      }
+      return { pass: false, evidence: '工作区项目操作缺少 action 确认' };
+    }
+    case 'background_task': {
+      if (hasNonEmptyString(result.action) && (result.task || Array.isArray(result.tasks))) {
+        return { pass: true, evidence: `后台任务操作 ${String(result.action)} 已确认` };
+      }
+      return { pass: false, evidence: '后台任务返回缺少任务状态数据' };
+    }
+    case 'tool_catalog': {
+      if (Array.isArray(result.tools)) {
+        return { pass: true, evidence: `工具目录返回 ${result.tools.length} 个工具记录` };
+      }
+      return { pass: false, evidence: '工具目录缺少 tools 数组' };
+    }
     default:
       if (result.dispatched === true) {
         // 打开类工具（open_browser/browser_and_search）下发≠打开：没有回读证据（页面真加载+可见）
@@ -473,40 +521,28 @@ export function detectUnbackedCompletionClaim(text: string, checks: StepCheck[])
   }
   // 真浏览器：声称已用真浏览器打开/访问网页、或断言页面标题/内容，必须有 vps_browser_act 步骤通过核对
   if (/((真浏览器|云端浏览器|云端真浏览器).{0,16}(打开|访问|查|看|转|已|成功))|(浏览器(已经|已)?(打开|访问)了)|(打开(了|过).{0,12}(网页|页面))|(页面.{0,8}(标题|大标题)是)/.test(t)) {
-    if (!hasPass(['vps_browser_act'])) return '回复声称已用真浏览器打开网页，但没有真浏览器步骤通过核对';
+    if (!hasPass(['vps_browser_act', 'browser_session'])) return '回复声称已用真浏览器打开网页，但没有真浏览器步骤通过核对';
   }
-  // 浏览声称：声称已去某站看过/走了一趟/访问了，必须有 vps_browser_act 步骤通过核对
-  // （2026-12-01 ipify 事件：「刚才帮你走了一趟 ipify」时没有任何浏览步骤）
   if (/(走了一趟|去了一趟|访问了|打开看了|去看了.{0,12}(网页|页面|网站|ipify|浏览器))/.test(t)) {
-    if (!hasPass(['vps_browser_act'])) return '回复声称已浏览/访问过网页，但没有真浏览器步骤通过核对';
+    if (!hasPass(['vps_browser_act', 'browser_session'])) return '回复声称已浏览/访问过网页，但没有真浏览器步骤通过核对';
   }
-  // IP / 时间戳断言：回复给出具体 IP 或 epoch 数值并归因于当前/公网/云端环境，必须有 vps_* 步骤通过核对
-  // （2026-11-29 假 IP/假日期事件补出口 IP/云端 IP；2026-12-01 ipify 事件再扩公网 IP/你的 IP/现在的 IP/IP 地址）
   if (IP_ASSERTION_PHRASE_RE.test(t) && extractVpsEvidenceTokens(t).length > 0) {
-    if (!hasPass(['vps_run_command', 'vps_browser_act', 'vps_net_diag'])) return '回复给出了 IP/时间戳数值，但没有云端工具步骤通过核对';
+    if (!hasPass(['vps_run_command', 'vps_browser_act', 'vps_net_diag', 'browser_session', 'workspace_exec'])) return '回复给出了 IP/时间戳数值，但没有真执行工具步骤通过核对';
   }
-  // GitHub 写入：声称已提交/已开 PR/已合并，必须有 github_write 步骤通过核对；
-  // 且 github_write 永远不合并，声称「已合并/已上线」即使有提交步骤也属夸大——
-  // 这里统一要求有通过步骤，无步骤一律判无证据（合并声称另有提示词铁律禁止）。
   if (/(已.*(开|创建).*(PR|Pull Request)|PR.*已开|已提交到.*GitHub|已推送到.*(GitHub|仓库)|已.*合并.*(PR|main)|合并了.*PR|代码已.*(提交|推送))/.test(t)) {
     if (!hasPass(['github_write'])) return '回复声称已往 GitHub 提交/开 PR/合并，但没有 GitHub 写入步骤通过核对';
   }
-  // 打开页面/视频：声称已打开/打开好了，必须有打开类步骤通过核对。
-  // 文字通道 open 类 dispatched 已降级不算通过，所以这里的「通过」只认真回读（语音 ack/真浏览器）。
   if (/(已打开|已经打开|打开好了|给你打开|为你打开|帮你打开了|打开了.{0,10}(网页|页面|视频|浏览器|网站|GitHub))/.test(t)) {
-    if (!hasPass(['open_browser', 'browser_and_search', 'vps_browser_act', 'watch_cinema_video', 'control_browser'])) return '回复声称页面/视频已打开，但没有打开步骤通过核对（下发不算打开）';
+    if (!hasPass(['open_browser', 'browser_and_search', 'vps_browser_act', 'browser_session', 'watch_cinema_video', 'control_browser'])) return '回复声称页面/视频已打开，但没有打开步骤通过核对（下发不算打开）';
   }
-  // 拨打电话：声称已拨打/正在拨打，必须有拨号步骤通过核对
   if (/(已拨打|已经拨打|拨打了|正在拨打|电话已拨|已经打给|拨通了)/.test(t)) {
     if (!hasPass(['send_to_partner', 'messaging_and_calls'])) return '回复声称电话已拨打，但没有拨号步骤通过核对';
   }
-  // 提交表单：声称已提交/提交成功，必须有提交步骤通过核对（GitHub 提交另有专规，这里兜网页提交；网页提交只走云端真浏览器）
   if (/(已提交|已经提交|提交成功|提交好了|已经交了|交上去了)/.test(t)) {
-    if (!hasPass(['vps_browser_act', 'github_write'])) return '回复声称已提交，但没有提交步骤通过核对';
+    if (!hasPass(['vps_browser_act', 'browser_session', 'github_write'])) return '回复声称已提交，但没有提交步骤通过核对';
   }
-  // 删除：声称已删除/删好了，必须有删除步骤通过核对
   if (/(已删除|已经删除|删除了|删好了|已经删|删掉了)/.test(t)) {
-    if (!hasPass(['workspace_files', 'memory_manage', 'recall_or_save_memory'])) return '回复声称已删除，但没有删除步骤通过核对';
+    if (!hasPass(['workspace_files', 'workspace_project', 'memory_manage', 'recall_or_save_memory'])) return '回复声称已删除，但没有删除步骤通过核对';
   }
   // 笼统完成：声称全办完了但一个通过的步骤都没有
   if (/(办完了|都做完了|全部完成|都搞定了|三件事.*(都|全).*(完|好)|都办好了)/.test(t)) {
@@ -576,12 +612,14 @@ export function guardUnbackedClaimsInDirectReply(reply: string, prompt?: string)
  * - 有成功步骤但令牌对不上 → 换成引用真实结果的诚实收尾，错数字不许留在回复里。
  */
 
-export const VPS_TOOL_NAMES = ['vps_run_command', 'vps_browser_act', 'vps_net_diag'] as const;
+export const VPS_TOOL_NAMES = ['vps_run_command', 'vps_browser_act', 'vps_net_diag', 'browser_session', 'workspace_exec'] as const;
 
 const VPS_TOOL_LABELS: Record<string, string> = {
   vps_run_command: '在云端电脑运行命令',
   vps_browser_act: '用云端真浏览器操作网页',
   vps_net_diag: '在云端电脑做网络诊断',
+  browser_session: '用真浏览器会话操作网页',
+  workspace_exec: '在隔离工作区执行命令',
 };
 
 /** 提取文本中的 IPv4 地址与 epoch 秒令牌（10 位、16–19 开头，约 2020–2033 年） */
