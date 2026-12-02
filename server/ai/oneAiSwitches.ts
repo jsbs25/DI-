@@ -143,6 +143,16 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 默认开，文字+语音双通道；env ONE_AI_OSIRIS_TOOLS=0 回滚（工具从注册表消失，
   // 行为与改动前一致）。实现见 server/ai/osirisTools.ts。
   ONE_AI_OSIRIS_TOOLS: true,
+  // 免费服务商通道开关（2026-12-03 Boss 下令把 Groq/Cerebras/OpenRouter/NVIDIA NIM/
+  // Mistral/Cloudflare Workers AI 都加进 Boss 后台）：默认开，但仍受「配了钥匙才启用」
+  // 约束——没配钥匙的通道路由器直接跳过，不报错不占位。env=0 可单独关掉某一家回滚。
+  // 谷歌优先定版不变：这些通道只进兜底/竞速池。
+  ONE_AI_PROVIDER_GROQ: true,
+  ONE_AI_PROVIDER_CEREBRAS: true,
+  ONE_AI_PROVIDER_OPENROUTER: true,
+  ONE_AI_PROVIDER_NVIDIA: true,
+  ONE_AI_PROVIDER_MISTRAL: true,
+  ONE_AI_PROVIDER_WORKERS_AI: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,

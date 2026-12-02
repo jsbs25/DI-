@@ -681,6 +681,8 @@ const ADAPTER_REGISTRY: Record<ProviderAdapterType, IAiProviderAdapter> = {
   zhipu: new OpenAiStandardAdapter('zhipu'),
   workers_ai: new WorkersAiAdapter(),
   huggingface: new OpenAiStandardAdapter('huggingface'),
+  nvidia: new OpenAiStandardAdapter('nvidia'),
+  mistral: new OpenAiStandardAdapter('mistral'),
 };
 
 export function getProviderAdapter(type: ProviderAdapterType): IAiProviderAdapter {

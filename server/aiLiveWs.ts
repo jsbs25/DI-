@@ -45,6 +45,7 @@ import { summarizeArgsShort, summarizeToolResultForModel } from './ai/reasoningE
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
 import { getBossAiModulesConfig, recordBossModuleAiEvent } from './oneAi/moduleAiConfig.ts';
+import { oneAiRouter } from './oneAi/router.ts';
 import {
   createPredictiveTutorController,
   popReadyClauses,
@@ -814,6 +815,60 @@ export function attachAiLiveWs(
           emitChunk(memRes.text);
           finishTurn(memRes.text, `one-${memRes.source}`);
           return;
+        }
+
+        // 2.5 多服务商免费池流式轮（2026-12-03 分工：语音通道也要能走到新池子）：
+        // Gemini Live 不可用时先走 oneAiRouter 池（谷歌优先、Groq 次选抢首字），
+        // 失败再落原 aiGateway 通道。保密锁滚动窗口与下方通道同口径。
+        if (oneAiRouter.hasAnyUsableEngine()) {
+          let poolStreamed = '';
+          const poolStartedAt = Date.now();
+          let poolFirstTokenMs = -1;
+          try {
+            const routed = await oneAiRouter.executeUnifiedTurn({
+              requestId: `voice_pool_${Date.now().toString(36)}`,
+              userId: null,
+              subjectKey: 'system:voice-fallback',
+              userTier: 'free',
+              prompt: params.prompt,
+              messages: [
+                { role: 'system' as const, content: ctx.systemPrompt },
+                ...ctx.mergedHistory
+                  .slice(-10)
+                  .filter((h) => h?.content)
+                  .map((h) => ({ role: h.role, content: h.content })),
+                { role: 'user' as const, content: params.prompt },
+              ],
+              mode: params.mode,
+              preferGeminiFirst: true,
+              preferProviderId: 'groq',
+              maxTokens: ctx.resolvedMaxTokens,
+              stream: true,
+              signal: controller.signal,
+              onDelta: (token: string) => {
+                if (controller.signal.aborted || activeTurnId !== params.turnId) return;
+                if (poolFirstTokenMs < 0) poolFirstTokenMs = Date.now() - poolStartedAt;
+                const cleanToken = stripAiControlTags(token).reply;
+                poolStreamed += token;
+                if (cleanToken && !hasConfidentialityLeak(poolStreamed)) {
+                  emitChunk(cleanToken);
+                }
+              },
+            });
+            if (controller.signal.aborted || activeTurnId !== params.turnId) return;
+            if (routed.success && (poolStreamed || routed.content)) {
+              const finalText = stripAiControlTags(routed.content || poolStreamed).reply;
+              if (!poolStreamed && finalText) {
+                emitChunk(finalText);
+              }
+              console.log(JSON.stringify({ tag: 'chat-latency', path: 'voice-ws-pool', firstTokenMs: poolFirstTokenMs, totalMs: Date.now() - poolStartedAt }));
+              finishTurn(finalText, 'ONE AI');
+              return;
+            }
+          } catch (poolErr: any) {
+            if (controller.signal.aborted || poolErr?.name === 'AbortError') return;
+            // 池子失败不中断：落到下方原 aiGateway 通道
+          }
         }
 
         // 3. Live DeepSeek / Ollama streaming turn

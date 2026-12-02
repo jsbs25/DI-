@@ -15,6 +15,23 @@ import { oneAiDb } from './db.ts';
 import { classifyAiTask } from './classifier.ts';
 import { estimateEndpointCostUsd, getProviderAdapter } from './providers.ts';
 import { getTierPolicy } from './quotaAndSecurity.ts';
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
+
+/** 免费服务商中央开关（2026-12-03）：六家各一个，默认开、env=0 可单独关；
+ *  没配钥匙时下方 hasApiKey 门槛照样跳过，不报错不占位。 */
+const PROVIDER_SWITCH_NAMES: Record<string, string> = {
+  groq: 'ONE_AI_PROVIDER_GROQ',
+  cerebras: 'ONE_AI_PROVIDER_CEREBRAS',
+  openrouter: 'ONE_AI_PROVIDER_OPENROUTER',
+  nvidia: 'ONE_AI_PROVIDER_NVIDIA',
+  mistral: 'ONE_AI_PROVIDER_MISTRAL',
+  workers_ai: 'ONE_AI_PROVIDER_WORKERS_AI',
+};
+
+function isProviderSwitchOn(providerId: string): boolean {
+  const name = PROVIDER_SWITCH_NAMES[providerId];
+  return !name || isOneAiSwitchOn(name);
+}
 
 export interface RouteExecuteParams {
   requestId: string;
@@ -40,6 +57,10 @@ export interface RouteExecuteParams {
   /** AI 中心定版（2026-12-02 Boss 下令）：每句话优先走谷歌 Gemini 免费通道，
    *  其他免费端点只在谷歌失败/超时时兜底，不许抢先出字。 */
   preferGeminiFirst?: boolean;
+  /** 服务商分工偏好（2026-12-03 Boss 认可方案）：给指定服务商决定性加分
+   *  （低于谷歌优先的 1000，不推翻谷歌定版；调用方在谷歌已证死时可同时关 preferGeminiFirst）。
+   *  用途：Groq 进 AI 中心快档对冲、Cerebras 额度接棒、OpenRouter 强免费难题轮、NVIDIA 书库重活。 */
+  preferProviderId?: string;
 }
 
 export interface RouteToolCall {
@@ -90,6 +111,18 @@ const DEFAULT_COOLDOWN_MS_BY_ERR: Record<ErrorCategory, number> = {
 };
 
 export class OneAiRouterEngine {
+  /** 指定服务商当前是否有可用端点（已批准+有钥匙+开关开+预算内），供对冲/分工选路。 */
+  public hasUsableProvider(providerId: string): boolean {
+    if (!isProviderSwitchOn(providerId)) return false;
+    const prov = oneAiDb.getProviderWithCreds(providerId);
+    if (!prov || prov.status !== 'active' || !prov.hasApiKey) return false;
+    if (!oneAiDb.isProviderWithinBudget(providerId).ok) return false;
+    const now = Date.now();
+    return oneAiDb
+      .listEndpoints({ approvalStatus: 'approved' })
+      .some((ep) => ep.providerId === providerId && ep.enabled && ep.healthStatus !== 'offline' && ep.cooldownUntil <= now);
+  }
+
   public hasAnyUsableEngine(): boolean {
     const endpoints = oneAiDb.listEndpoints({ approvalStatus: 'approved' });
     const now = Date.now();
@@ -97,6 +130,7 @@ export class OneAiRouterEngine {
       if (!ep.enabled || ep.healthStatus === 'offline' || ep.cooldownUntil > now) continue;
       const prov = oneAiDb.getProviderWithCreds(ep.providerId);
       if (!prov || prov.status !== 'active') continue;
+      if (!isProviderSwitchOn(prov.id)) continue;
       if (!prov.hasApiKey && !(prov.id === 'kilo' && ep.isFreeTier)) continue;
       if (oneAiDb.isProviderWithinBudget(prov.id).ok) return true;
     }
@@ -114,6 +148,7 @@ export class OneAiRouterEngine {
     forceEndpointId?: string;
     excludeProviders?: string[];
     preferGeminiFirst?: boolean;
+    preferProviderId?: string;
   }): { policy: RoutingPolicyRecord; candidates: ScoredCandidate[] } {
     const policy = oneAiDb.getRoutingPolicy(input.taskType);
     const tierLimits = getTierPolicy(input.userTier);
@@ -143,6 +178,7 @@ export class OneAiRouterEngine {
 
       const prov = oneAiDb.getProviderWithCreds(ep.providerId);
       if (!prov || prov.status !== 'active') continue;
+      if (!isProviderSwitchOn(prov.id)) continue;
       if (!prov.hasApiKey && !(prov.id === 'kilo' && ep.isFreeTier)) continue;
 
       // Zero-surprise budget cap lock
@@ -189,6 +225,8 @@ export class OneAiRouterEngine {
       // AI 中心谷歌优先（2026-12-02 定版）：决定性加分让 Gemini 端点排第一，
       // 硬过滤（隐私/付费锁/冷却/工具能力）不变；谷歌失败/超时后按原分数顺序兜底。
       const geminiFirstBonus = input.preferGeminiFirst && ep.providerId === 'gemini' ? 1000 : 0;
+      // 服务商分工偏好（2026-12-03）：指定服务商 +500，低于谷歌优先 1000，不推翻谷歌定版。
+      const providerPrefBonus = input.preferProviderId && ep.providerId === input.preferProviderId ? 500 : 0;
 
       const totalScore =
         policy.weightQuality * qualityScore +
@@ -197,7 +235,8 @@ export class OneAiRouterEngine {
         policy.weightHealth * healthScore +
         familyBonus +
         zdrBonus +
-        geminiFirstBonus;
+        geminiFirstBonus +
+        providerPrefBonus;
 
       scored.push({ endpoint: ep, canonical, provider: prov, score: totalScore });
     }
@@ -230,6 +269,7 @@ export class OneAiRouterEngine {
       forceEndpointId: params.forceEndpointIdForAdminTest,
       excludeProviders: params.excludeProviders,
       preferGeminiFirst: params.preferGeminiFirst,
+      preferProviderId: params.preferProviderId,
     });
 
     // Out-of-the-box shared free pool fallback when no private API keys / ZDR endpoints are configured yet.
@@ -251,6 +291,7 @@ export class OneAiRouterEngine {
         userTier: params.userTier,
         excludeProviders: params.excludeProviders,
         preferGeminiFirst: params.preferGeminiFirst,
+        preferProviderId: params.preferProviderId,
       });
       if (relaxed.candidates.length > 0) {
         policy = relaxed.policy;

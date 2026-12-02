@@ -61,6 +61,9 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   const [provMonthlyCap, setProvMonthlyCap] = useState('0');
   const [provZdr, setProvZdr] = useState(false);
   const [provStatus, setProvStatus] = useState<'active' | 'paused'>('active');
+  // Cloudflare Workers AI 需要 Account ID + Token 两项（2026-12-03 补）
+  const [provAccountId, setProvAccountId] = useState('');
+  const [busyProviderId, setBusyProviderId] = useState<string | null>(null);
 
   // Route simulator
   const [simPrompt, setSimPrompt] = useState('用 TypeScript 写一个二分查找并分析时间复杂度');
@@ -234,6 +237,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
     setProvMonthlyCap(String(p.monthlyUsdCap ?? 0));
     setProvZdr(Boolean(p.zdrEnabledAccount));
     setProvStatus(p.status || 'active');
+    setProvAccountId('');
   };
 
   // 打开配置面板后自动滚到面板并聚焦密钥输入框，避免面板在屏幕外看起来像没反应
@@ -261,6 +265,10 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
           monthlyUsdCap: Number(provMonthlyCap) || 0,
           zdrEnabledAccount: provZdr,
           status: provStatus,
+          // Cloudflare 需 Account ID；留空表示保留原值（不发送，避免清空）
+          ...(editingProvider.id === 'workers_ai' && provAccountId.trim()
+            ? { accountId: provAccountId.trim() }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -322,6 +330,48 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
       notify(err?.message || '发现失败');
     } finally {
       setDiscovering(false);
+    }
+  };
+
+  // 单卡实测激活（2026-12-03）：对该服务商的免费端点逐个真发探针请求，
+  // 通过即上线（discovered 端点由服务端探针自动晋升），失败如实报原因。
+  const handleProbeProvider = async (p: any) => {
+    const targets = endpoints
+      .filter((ep) => ep.providerId === p.id && ep.isFreeTier && ep.approvalStatus !== 'rejected' && ep.approvalStatus !== 'retired')
+      .slice(0, 3);
+    if (targets.length === 0) {
+      notify(isZh ? `${p.name} 暂无可探测的免费端点` : `No free endpoints for ${p.name}`);
+      return;
+    }
+    setBusyProviderId(p.id);
+    try {
+      let passed = 0;
+      let lastError = '';
+      let bestTtft = 0;
+      for (const ep of targets) {
+        const res = await fetch(`/api/admin/ai/endpoints/${encodeURIComponent(ep.endpointId)}/probe`, { method: 'POST' });
+        const data = await res.json();
+        if (data.ok) {
+          passed += 1;
+          if (!bestTtft || (data.ttftMs && data.ttftMs < bestTtft)) bestTtft = data.ttftMs || 0;
+        } else {
+          lastError = data.error || '不可用';
+        }
+      }
+      notify(
+        passed > 0
+          ? isZh
+            ? `${p.name} 实测通过 ${passed}/${targets.length} 个端点（最快首字 ${bestTtft}ms），已上线`
+            : `${p.name}: ${passed}/${targets.length} endpoints passed (${bestTtft}ms)`
+          : isZh
+            ? `${p.name} 实测未通过：${lastError}`
+            : `${p.name} probe failed: ${lastError}`
+      );
+      await loadAll();
+    } catch (err: any) {
+      notify(err?.message || '探针异常');
+    } finally {
+      setBusyProviderId(null);
     }
   };
 
@@ -670,13 +720,26 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         </div>
                         <div className="mt-1 font-mono text-[11px] text-slate-400">{p.baseUrl}</div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditProvider(p)}
-                        className="inline-flex min-h-9 shrink-0 cursor-pointer items-center rounded-lg border border-slate-300 dark:border-white/20 bg-white dark:bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/10"
-                      >
-                        {isZh ? '配置密钥与锁' : 'Configure'}
-                      </button>
+                      <div className="flex shrink-0 flex-col gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditProvider(p)}
+                          className="inline-flex min-h-9 cursor-pointer items-center rounded-lg border border-slate-300 dark:border-white/20 bg-white dark:bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/10"
+                        >
+                          {isZh ? '配置密钥与锁' : 'Configure'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyProviderId === p.id}
+                          onClick={() => void handleProbeProvider(p)}
+                          className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg border border-emerald-600/40 bg-emerald-600/10 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600/20 disabled:opacity-50"
+                        >
+                          <Activity className={`h-3 w-3 ${busyProviderId === p.id ? 'animate-pulse' : ''}`} />
+                          {busyProviderId === p.id
+                            ? isZh ? '实测中...' : 'Probing...'
+                            : isZh ? '一键实测激活' : 'Probe & Activate'}
+                        </button>
+                      </div>
                     </div>
                     <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">{p.notes}</p>
                     <div className="mt-3 flex flex-wrap gap-3 border-t border-slate-200 dark:border-white/10 pt-2 text-[11px] font-mono text-slate-400">
@@ -709,6 +772,18 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
                       />
                     </label>
+                    {editingProvider.id === 'workers_ai' && (
+                      <label className="block space-y-1 text-xs">
+                        <span className="text-slate-500 dark:text-slate-400">Cloudflare Account ID（留空表示保留原值）</span>
+                        <input
+                          type="text"
+                          value={provAccountId}
+                          onChange={(e) => setProvAccountId(e.target.value)}
+                          placeholder="在 Cloudflare 控制台右侧栏复制"
+                          className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                        />
+                      </label>
+                    )}
                     <label className="block space-y-1 text-xs">
                       <span className="text-slate-500 dark:text-slate-400">计费模式（零意外扣费锁）</span>
                       <select

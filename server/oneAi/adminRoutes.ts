@@ -140,6 +140,18 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
         freeTier: '每日 10,000 Neurons 免费额度',
         privacy: '不用输入输出训练模型 (ZDR)',
       },
+      nvidia: {
+        envVars: ['NVIDIA_API_KEY'],
+        signupUrl: 'https://build.nvidia.com/',
+        freeTier: '免费档约 40 RPM（Llama 3.3 70B 等）',
+        privacy: '官方标准隐私策略',
+      },
+      mistral: {
+        envVars: ['MISTRAL_API_KEY'],
+        signupUrl: 'https://console.mistral.ai/',
+        freeTier: 'La Plateforme 免费档（Mistral Small 等）',
+        privacy: '官方标准隐私策略',
+      },
       huggingface: {
         envVars: ['HF_TOKEN', 'HUGGINGFACE_API_KEY'],
         signupUrl: 'https://huggingface.co/settings/tokens',

@@ -51,7 +51,9 @@ export type ProviderAdapterType =
   | 'qwen'
   | 'zhipu'
   | 'workers_ai'
-  | 'huggingface';
+  | 'huggingface'
+  | 'nvidia'
+  | 'mistral';
 
 export type ErrorCategory =
   | 'auth_invalid'
