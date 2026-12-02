@@ -78,6 +78,9 @@ export const SITE_TOOL_NAMES: string[] = [
   'import_book_to_shelf', 'save_word_to_vocab', 'search_music',
 ];
 
+/** OSIRIS 风格公开数据三工具名（2026-12-03；仅 ONE_AI_OSIRIS_TOOLS 开启时出现在文字侧清单，默认开） */
+export const OSIRIS_TOOL_NAMES: string[] = ['flight_lookup', 'earthquake_lookup', 'news_live'];
+
 /** ONE AI CENTER 2.0 核心执行工具（持久化真浏览器、隔离工作区执行与项目管理、后台任务、工具目录） */
 export const AGENT_V2_TOOL_NAMES: string[] = [
   'browser_session',
@@ -121,6 +124,8 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 ...OSS_TOOL_NAMES,
 // 站内工具接入（ONE_AI_SITE_TOOLS 开关控制，listTextAgentTools 按开关过滤）
 ...SITE_TOOL_NAMES,
+// OSIRIS 风格公开数据三工具（ONE_AI_OSIRIS_TOOLS 开关控制，listTextAgentTools 按开关过滤）
+...OSIRIS_TOOL_NAMES,
 // ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制，listTextAgentTools 按开关过滤）
 ...LIBRARY_INTEL_TOOL_NAMES,
 // ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制，listTextAgentTools 按开关过滤）
@@ -162,6 +167,8 @@ const vpsOn = isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
 const ossOn = isOneAiSwitchOn('ONE_AI_OSS_TOOLS');
 // 站内工具接入：随 ONE_AI_SITE_TOOLS 开关出现（默认开）
 const siteToolsOn = isOneAiSwitchOn('ONE_AI_SITE_TOOLS');
+// OSIRIS 风格公开数据三工具：随 ONE_AI_OSIRIS_TOOLS 开关出现（默认开）
+const osirisOn = isOneAiSwitchOn('ONE_AI_OSIRIS_TOOLS');
 // 编排器角色工具子集（代码级硬过滤）：allowedTools 为数组时只保留名单内工具
 // （空数组 = 不给任何工具）；undefined/null = 不限制（与改动前一致）。
 const allowSet = Array.isArray(allowedTools) ? new Set(allowedTools) : null;
@@ -176,6 +183,7 @@ return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))
 .filter((d) => vpsOn || !VPS_TOOL_NAMES.includes(d.name))
 .filter((d) => ossOn || !OSS_TOOL_NAMES.includes(d.name))
 .filter((d) => siteToolsOn || !SITE_TOOL_NAMES.includes(d.name))
+.filter((d) => osirisOn || !OSIRIS_TOOL_NAMES.includes(d.name))
 .filter((d) => !allowSet || allowSet.has(d.name));
 }
 

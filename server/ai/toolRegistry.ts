@@ -516,6 +516,85 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     enabled: true,
     source: 'agent-orchestrator',
   },
+  // ---- OSIRIS 风格公开数据三工具（2026-12-03 Boss 拍板「就装这三个」；ONE_AI_OSIRIS_TOOLS 开关控制是否出现在文字/语音清单，默认开）----
+  {
+    name: 'flight_lookup',
+    description:
+      '查航班实时位置：给航班号（呼号，如 RJA101、UAE1）查这班飞机现在飞到哪了（位置、高度、速度、航向）；或给机场三字码（如 AMM 安曼、DXB 迪拜）看该机场周边正在飞的飞机。数据来自公开 ADS-B 广播。用户问「这班飞机飞到哪了/航班到哪了/机场上空有什么飞机」时用这个。铁律：只能转述工具真返回的位置数据；查不到就如实说没查到，绝不编造位置、高度或到达时间（数据源里没有预计到达时间，不要自己推算冒充）。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        callsign: { type: 'string', description: '航班呼号，如 RJA101、UAE1、ELY572（与 airport 二选一）' },
+        airport: { type: 'string', description: '机场三字码，如 AMM、DXB、DOH、IST、PEK（与 callsign 二选一）' },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        flights: { type: 'array', description: '飞机列表：呼号/注册号/机型/高度英尺/速度节/航向/经纬度' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 15000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'earthquake_lookup',
+    description:
+      '查地震：不给地区查全球近一天 4.5 级以上大震；给地区（约旦/安曼/中东/土耳其/中国/青海/日本）查该地区近 30 天的地震（默认 3 级以上，可调 minMagnitude）。数据来自 USGS 官方公开记录。用户问「最近哪里地震了/约旦地震了吗/有没有地震」时用这个。铁律：只能转述工具真返回的记录（震级、地点、时间 UTC、深度）；没有记录就如实说没查到，绝不编造地震。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        region: { type: 'string', description: '可选：约旦/安曼/中东/土耳其/中国/青海/日本；不给则查全球大震' },
+        minMagnitude: { type: 'number', description: '可选：地区查询的最低震级，默认 3' },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        earthquakes: { type: 'array', description: '地震列表：震级/地点/时间(UTC)/深度公里/经纬度' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 15000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'news_live',
+    description:
+      '看新闻直播：给出官方公开直播地址（半岛电视台阿拉伯语/英语、France 24 阿拉伯语、Sky News Arabia），拿到 embedUrl/watchUrl 后用 open_browser 在聊天小框里打开播放。用户说「放半岛电视台直播/看新闻直播/打开新闻台」时先用这个拿官方地址，再打开。铁律：只能用工具返回的官方地址，绝不编造或换用其他直播源。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        channel: { type: 'string', description: '可选：台名，如「半岛电视台」「France 24」「Sky News Arabia」；不给则列全部' },
+        language: { type: 'string', description: '可选：语言，如「阿拉伯语」「英语」' },
+      },
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        channels: { type: 'array', description: '频道列表：台名/语言/官方嵌入或观看地址' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 8000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
   // ---- VPS 远程容器工具（ONE_AGENT_WORKSPACE 开关控制是否出现在文字侧清单）----
   {
     name: 'vps_net_diag',
@@ -928,6 +1007,7 @@ const VOICE_SITE_TOOLS = new Set([
   'dictionary_lookup', 'translate_text', 'search_open_catalog',
   'import_book_to_shelf', 'save_word_to_vocab', 'search_music',
 ]);
+const VOICE_OSIRIS_TOOLS = new Set(['flight_lookup', 'earthquake_lookup', 'news_live']);
 
 export function isAlignedToolSwitchOn(name: string): boolean {
   if (VOICE_TEACHER_DISTILL_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_TEACHER_DISTILL');
@@ -936,6 +1016,7 @@ export function isAlignedToolSwitchOn(name: string): boolean {
   if (VOICE_VPS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
   if (VOICE_OSS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_OSS_TOOLS');
   if (VOICE_SITE_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_SITE_TOOLS');
+  if (VOICE_OSIRIS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_OSIRIS_TOOLS');
   if ((LIBRARY_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLibraryIntelEnabled();
   if ((LANGUAGE_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLanguageIntelEnabled();
   return true;
@@ -977,6 +1058,7 @@ const CONTAINER_CATEGORY_SET = new Set([
 ]);
 const RESEARCH_CATEGORY_SET = new Set([
   'web_research', 'lookup_live_knowledge', 'recent_trends', 'fetch_page_text', 'github_read', 'start_research',
+  'flight_lookup', 'earthquake_lookup', 'news_live',
 ]);
 const FILE_CATEGORY_SET = new Set([
   'workspace_files', 'create_file', 'download_file', 'read_workspace_document', 'generate_image_file',

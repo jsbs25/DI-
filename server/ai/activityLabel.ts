@@ -40,6 +40,9 @@ export const ACTIVITY_TOOL_LABELS: Record<string, string> = {
   web_research: '上网查资料',
   lookup_live_knowledge: '查实时资料',
   recent_trends: '看最近的动态',
+  flight_lookup: '查航班',
+  earthquake_lookup: '查地震',
+  news_live: '找新闻直播',
   fetch_page_text: '读网页',
   read_workspace_document: '读文件',
   vps_browser_act: '用真浏览器办事',
@@ -172,6 +175,18 @@ export function activityLabelForTool(
     case 'fetch_page_text': {
       const host = hostOf(firstArg(args, ['url', 'targetUrl', 'href']));
       return host ? wrap(zh ? `读 ${host} 上的内容` : `reading ${host}`) : wrap(zh ? '读网页' : 'a web page');
+    }
+    case 'flight_lookup': {
+      const q = cleanText(firstArg(args, ['callsign', 'flightNumber', 'airport']), 20);
+      return q ? wrap(zh ? `查航班 ${q}` : `checking flight ${q}`) : wrap(zh ? '查航班' : 'a flight');
+    }
+    case 'earthquake_lookup': {
+      const q = cleanText(firstArg(args, ['region']), 20);
+      return q ? wrap(zh ? `查${q}的地震` : `checking earthquakes in ${q}`) : wrap(zh ? '查地震' : 'earthquakes');
+    }
+    case 'news_live': {
+      const q = cleanText(firstArg(args, ['channel', 'language']), 24);
+      return q ? wrap(zh ? `找${q}的直播` : `finding live news (${q})`) : wrap(zh ? '找新闻直播' : 'live news');
     }
     case 'vps_run_command': {
       const cmd = cleanText(firstArg(args, ['command', 'cmd']), 36);

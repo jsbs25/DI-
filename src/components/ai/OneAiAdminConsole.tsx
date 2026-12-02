@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -223,6 +223,9 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
     setTimeout(() => setActionBanner(null), 4000);
   };
 
+  const editPanelRef = useRef<HTMLDivElement | null>(null);
+  const provKeyInputRef = useRef<HTMLInputElement | null>(null);
+
   const handleOpenEditProvider = (p: any) => {
     setEditingProvider(p);
     setProvKeyInput('');
@@ -232,6 +235,16 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
     setProvZdr(Boolean(p.zdrEnabledAccount));
     setProvStatus(p.status || 'active');
   };
+
+  // 打开配置面板后自动滚到面板并聚焦密钥输入框，避免面板在屏幕外看起来像没反应
+  useEffect(() => {
+    if (!editingProvider) return;
+    const t = setTimeout(() => {
+      editPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      provKeyInputRef.current?.focus({ preventScroll: true });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [editingProvider]);
 
   const handleSaveProvider = async () => {
     if (!editingProvider) return;
@@ -432,7 +445,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
     <div
       className={
         embedded
-          ? 'flex w-full flex-col overflow-hidden rounded-xl border border-slate-800 bg-[#0d121c] text-slate-100'
+          ? 'flex w-full flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d121c] text-slate-900 dark:text-slate-100'
           : 'flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1322] text-slate-900 dark:text-slate-100 shadow-2xl'
       }
     >
@@ -660,7 +673,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenEditProvider(p)}
-                        className="rounded-lg border border-slate-200 dark:border-white/15 px-2.5 py-1 text-xs hover:bg-slate-200 dark:hover:bg-white/10"
+                        className="inline-flex min-h-9 shrink-0 cursor-pointer items-center rounded-lg border border-slate-300 dark:border-white/20 bg-white dark:bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-white/10"
                       >
                         {isZh ? '配置密钥与锁' : 'Configure'}
                       </button>
@@ -675,6 +688,83 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                   </div>
                 ))}
               </div>
+
+              {editingProvider && (
+                <div ref={editPanelRef} className="rounded-xl border border-sky-500/40 bg-sky-500/5 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold">
+                      {isZh ? `配置 ${editingProvider.name}（密钥将经 AES-256-GCM 加密存库）` : `Configure ${editingProvider.name}`}
+                    </span>
+                    <button onClick={() => setEditingProvider(null)} className="text-xs text-slate-400">关闭</button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <label className="block space-y-1 text-xs">
+                      <span className="text-slate-500 dark:text-slate-400">API Key（留空表示保留原密钥）</span>
+                      <input
+                        ref={provKeyInputRef}
+                        type="password"
+                        value={provKeyInput}
+                        onChange={(e) => setProvKeyInput(e.target.value)}
+                        placeholder={editingProvider.apiKeyMask}
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs">
+                      <span className="text-slate-500 dark:text-slate-400">计费模式（零意外扣费锁）</span>
+                      <select
+                        value={provBillingMode}
+                        onChange={(e) => setProvBillingMode(e.target.value as any)}
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2 text-xs"
+                      >
+                        <option value="free_only">free_only（严禁付费调用）</option>
+                        <option value="capped_prepaid">capped_prepaid（受预算硬上限保护）</option>
+                      </select>
+                    </label>
+                    <label className="block space-y-1 text-xs">
+                      <span className="text-slate-500 dark:text-slate-400">渠道状态</span>
+                      <select
+                        value={provStatus}
+                        onChange={(e) => setProvStatus(e.target.value as any)}
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2 text-xs"
+                      >
+                        <option value="active">active（启用）</option>
+                        <option value="paused">paused（暂停）</option>
+                      </select>
+                    </label>
+                    <label className="block space-y-1 text-xs">
+                      <span className="text-slate-500 dark:text-slate-400">每日预算硬上限 (USD)</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={provDailyCap}
+                        onChange={(e) => setProvDailyCap(e.target.value)}
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                      />
+                    </label>
+                    <label className="block space-y-1 text-xs">
+                      <span className="text-slate-500 dark:text-slate-400">每月预算硬上限 (USD)</span>
+                      <input
+                        type="number"
+                        step="1"
+                        value={provMonthlyCap}
+                        onChange={(e) => setProvMonthlyCap(e.target.value)}
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                      />
+                    </label>
+                    <label className="flex items-center gap-2 pt-5 text-xs">
+                      <input type="checkbox" checked={provZdr} onChange={(e) => setProvZdr(e.target.checked)} />
+                      <span>已在该平台控制台开启 ZDR 零数据保留</span>
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveProvider()}
+                    className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500"
+                  >
+                    保存加密配置
+                  </button>
+                </div>
+              )}
 
               {providersGuide.length > 0 && (
                 <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.02] p-4 space-y-3">
@@ -728,81 +818,6 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                 </div>
               )}
 
-              {editingProvider && (
-                <div className="rounded-xl border border-sky-500/40 bg-sky-500/5 p-4 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-semibold">
-                      {isZh ? `配置 ${editingProvider.name}（密钥将经 AES-256-GCM 加密存库）` : `Configure ${editingProvider.name}`}
-                    </span>
-                    <button onClick={() => setEditingProvider(null)} className="text-xs text-slate-400">关闭</button>
-                  </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <label className="block space-y-1 text-xs">
-                      <span className="text-slate-400">API Key（留空表示保留原密钥）</span>
-                      <input
-                        type="password"
-                        value={provKeyInput}
-                        onChange={(e) => setProvKeyInput(e.target.value)}
-                        placeholder={editingProvider.apiKeyMask}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
-                      />
-                    </label>
-                    <label className="block space-y-1 text-xs">
-                      <span className="text-slate-400">计费模式（零意外扣费锁）</span>
-                      <select
-                        value={provBillingMode}
-                        onChange={(e) => setProvBillingMode(e.target.value as any)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2 text-xs"
-                      >
-                        <option value="free_only">free_only（严禁付费调用）</option>
-                        <option value="capped_prepaid">capped_prepaid（受预算硬上限保护）</option>
-                      </select>
-                    </label>
-                    <label className="block space-y-1 text-xs">
-                      <span className="text-slate-400">渠道状态</span>
-                      <select
-                        value={provStatus}
-                        onChange={(e) => setProvStatus(e.target.value as any)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2 text-xs"
-                      >
-                        <option value="active">active（启用）</option>
-                        <option value="paused">paused（暂停）</option>
-                      </select>
-                    </label>
-                    <label className="block space-y-1 text-xs">
-                      <span className="text-slate-400">每日预算硬上限 (USD)</span>
-                      <input
-                        type="number"
-                        step="0.1"
-                        value={provDailyCap}
-                        onChange={(e) => setProvDailyCap(e.target.value)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
-                      />
-                    </label>
-                    <label className="block space-y-1 text-xs">
-                      <span className="text-slate-400">每月预算硬上限 (USD)</span>
-                      <input
-                        type="number"
-                        step="1"
-                        value={provMonthlyCap}
-                        onChange={(e) => setProvMonthlyCap(e.target.value)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
-                      />
-                    </label>
-                    <label className="flex items-center gap-2 pt-5 text-xs">
-                      <input type="checkbox" checked={provZdr} onChange={(e) => setProvZdr(e.target.checked)} />
-                      <span>已在该平台控制台开启 ZDR 零数据保留</span>
-                    </label>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveProvider()}
-                    className="rounded-lg bg-sky-600 px-4 py-2 text-xs font-medium text-white hover:bg-sky-500"
-                  >
-                    保存加密配置
-                  </button>
-                </div>
-              )}
             </div>
           )}
 

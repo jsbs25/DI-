@@ -53,6 +53,7 @@ import {
   listTasks as listRuntimeTasks,
 } from '../agentRuntime/taskQueue.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
+import { earthquakeLookupTool, flightLookupTool, newsLiveTool } from './osirisTools.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import {
   assertSafePublicUrl,
@@ -986,6 +987,35 @@ const handlers: Record<string, VoiceToolHandler> = {
       return { ok: false, error: '查动态没成功；如实告诉用户这次没查到，不要编造。' };
     } finally {
       ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'done' });
+    }
+  },
+
+  // ---- OSIRIS 风格公开数据三工具（2026-12-03；ONE_AI_OSIRIS_TOOLS 门控，文字+语音双通道）----
+
+  flight_lookup: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'flight_lookup', status: 'start', step: 'search', query: String(args.callsign || args.airport || '') });
+    try {
+      return await flightLookupTool(args);
+    } finally {
+      ctx.sendToClient({ type: 'tool_activity', activity: 'flight_lookup', status: 'done' });
+    }
+  },
+
+  earthquake_lookup: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'earthquake_lookup', status: 'start', step: 'search', query: String(args.region || '') });
+    try {
+      return await earthquakeLookupTool(args);
+    } finally {
+      ctx.sendToClient({ type: 'tool_activity', activity: 'earthquake_lookup', status: 'done' });
+    }
+  },
+
+  news_live: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'news_live', status: 'start', step: 'search', query: String(args.channel || args.language || '') });
+    try {
+      return newsLiveTool(args);
+    } finally {
+      ctx.sendToClient({ type: 'tool_activity', activity: 'news_live', status: 'done' });
     }
   },
 

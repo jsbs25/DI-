@@ -61,6 +61,10 @@ export const KNOWN_SERVER_HANDLERS: ReadonlySet<string> = new Set([
   'recent_trends',
   'fetch_page_text',
   'read_workspace_document',
+  // OSIRIS 风格公开数据三工具
+  'flight_lookup',
+  'earthquake_lookup',
+  'news_live',
   // 站内工具接入
   'dictionary_lookup',
   'translate_text',

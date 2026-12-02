@@ -110,6 +110,12 @@ export function liveActionLabelForTool(name: string, isZh: boolean): string {
       return isZh ? '正在从书里提炼学习点…' : 'Pulling study points from the book…';
     case 'recent_trends':
       return isZh ? '正在看最近的动态…' : 'Checking recent updates…';
+    case 'flight_lookup':
+      return isZh ? '正在查航班…' : 'Checking the flight…';
+    case 'earthquake_lookup':
+      return isZh ? '正在查地震…' : 'Checking earthquakes…';
+    case 'news_live':
+      return isZh ? '正在找新闻直播…' : 'Finding live news…';
     case 'fetch_page_text':
       return isZh ? '正在读网页…' : 'Reading the page…';
     case 'read_workspace_document':

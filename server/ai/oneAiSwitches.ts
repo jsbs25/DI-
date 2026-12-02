@@ -138,6 +138,11 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 继续跑完，跑完主动发站内通知+推送汇报。默认开；env ONE_AI_PROACTIVE_REPORT=0
   // 回滚为断线即停（与改动前一致）。
   ONE_AI_PROACTIVE_REPORT: true,
+  // OSIRIS 风格公开数据三工具（2026-12-03 Boss 拍板「就装这三个」）：查航班
+  // （adsb.lol 公开 ADS-B）/ 查地震（USGS 公开数据）/ 新闻直播（官方公开流）
+  // 默认开，文字+语音双通道；env ONE_AI_OSIRIS_TOOLS=0 回滚（工具从注册表消失，
+  // 行为与改动前一致）。实现见 server/ai/osirisTools.ts。
+  ONE_AI_OSIRIS_TOOLS: true,
   // 紧急停止是刹车不是功能：true=全停，故默认必须为 false（不刹车）。
   // 真要全停：env ONE_AGENT_EMERGENCY_STOP=1 或 Boss 后台 DB flag。
   ONE_AGENT_EMERGENCY_STOP: false,

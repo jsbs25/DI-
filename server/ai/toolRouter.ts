@@ -120,8 +120,23 @@ export const TOOL_GROUPS: ToolGroup[] = [
   },
   {
     name: 'research',
-    tools: ['web_research', 'lookup_live_knowledge', 'recent_trends', 'fetch_page_text', 'browser_session'],
+    tools: ['web_research', 'lookup_live_knowledge', 'recent_trends', 'fetch_page_text', 'browser_session', 'news_live'],
     pattern: /(查一下|查查|搜一下|帮我查|帮我搜|搜索|最新|新闻|价格|多少钱|汇率|金价|油价|最近|动态|趋势|热搜|热点|读一下.{0,6}(网页|文章|链接)|search|news|latest|price|trending|recent|research|cite|sources)/i,
+  },
+  {
+    name: 'flight',
+    tools: ['flight_lookup'],
+    pattern: /(航班|飞机|航班号|飞到哪|飞到哪里|航班动态|机场.{0,6}(飞机|航班)|flight|airplane|plane\s+status)/i,
+  },
+  {
+    name: 'earthquake',
+    tools: ['earthquake_lookup'],
+    pattern: /(地震|震级|余震|earthquake|quake|seismic)/i,
+  },
+  {
+    name: 'news_live',
+    tools: ['news_live', 'open_browser', 'control_youtube'],
+    pattern: /(新闻直播|直播.{0,6}(新闻|电视台)|半岛电视台|半岛台|france\s*24|sky\s*news\s*arabia|天空新闻|看新闻|新闻台|live\s*news|news\s*live)/i,
   },
   {
     name: 'comms',
