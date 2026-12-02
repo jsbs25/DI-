@@ -4588,10 +4588,13 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                         </button>
                       </>
                     )}
+                    {/* 共享屏幕入口已摘（2026-12-03 用户下令去掉）：只摘按钮渲染，底层发布/观看逻辑保留不删 */}
+                    {false && (
                     <button type="button" onClick={()=>void toggleCallDevice('screenSharing')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${!callDevices.screenSharing ? 'border-white/15 bg-white/10 text-white' : 'border-cyan-400/35 bg-cyan-400/12 text-cyan-200'}`}>
                       {callDevices.screenSharing ? <MonitorOff className="w-5 h-5"/> : <Monitor className="w-5 h-5"/>}
                       <span>{callDevices.screenSharing ? '停止共享' : '共享屏幕'}</span>
                     </button>
+                    )}
                   </>
                 )}
                 {activeCall.scope === 'group' && ['connecting','active','reconnecting'].includes(activeCall.status) && (
