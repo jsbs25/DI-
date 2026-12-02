@@ -1629,6 +1629,13 @@ const BUILTIN_NEXT_SUGGESTIONS: Record<string, WorldNextReplySuggestion[]> = {
     { targetText: 'عفوًا، هل يمكنك أن تعيد ما قلته؟', vocalizedText: 'عَفْوًا، هَلْ يُمْكِنُكَ أَنْ تُعِيدَ مَا قُلْتَهُ؟', romanization: 'ʿafwan, hal yumkinuka an tuʿīda mā qultahu?', translationZh: '不好意思，你能再说一遍吗？', toneTagZh: '没听清' },
     { targetText: 'أنا بخير والحمد لله، شكرًا لك.', vocalizedText: 'أَنَا بِخَيْرٍ وَالْحَمْدُ لِلَّهِ، شُكْرًا لَكَ.', romanization: 'anā bi-khayrin wa-l-ḥamdu lillāhi, shukran laka.', translationZh: '我很好，感谢真主，谢谢你。', toneTagZh: '直接回答' },
     { targetText: 'هذا جميل جدًا، أخبرني المزيد.', vocalizedText: 'هٰذَا جَمِيلٌ جِدًّا، أَخْبِرْنِي الْمَزِيدَ.', romanization: 'hādhā jamīlun jiddan, akhbirnī al-mazīda.', translationZh: '这太好了，跟我多说说。', toneTagZh: '顺势反问' },
+    // 2026-12-03 扩容：池子只有 6 条时兜底模式两轮就重复，补 6 条全符号精选句
+    { targetText: 'شكرًا جزيلًا لك، أنت لطيف جدًا.', vocalizedText: 'شُكْرًا جَزِيلًا لَكَ، أَنْتَ لَطِيفٌ جِدًّا.', romanization: 'shukran jazīlan laka, anta laṭīfun jiddan.', translationZh: '非常感谢你，你真好。', toneTagZh: '直接回答' },
+    { targetText: 'أنا أحب هذا الموضوع كثيرًا.', vocalizedText: 'أَنَا أُحِبُّ هٰذَا الْمَوْضُوعَ كَثِيرًا.', romanization: 'anā uḥibbu hādhā al-mawḍūʿa kathīran.', translationZh: '我特别喜欢这个话题。', toneTagZh: '分享细节' },
+    { targetText: 'هل يمكنك أن تخبرني المزيد عن ذلك؟', vocalizedText: 'هَلْ يُمْكِنُكَ أَنْ تُخْبِرَنِي الْمَزِيدَ عَنْ ذٰلِكَ؟', romanization: 'hal yumkinuka an tukhbiranī al-mazīda ʿan dhālika?', translationZh: '你能多跟我说说这个吗？', toneTagZh: '顺势反问' },
+    { targetText: 'أنا أوافقك الرأي تمامًا.', vocalizedText: 'أَنَا أُوَافِقُكَ الرَّأْيَ تَمَامًا.', romanization: 'anā uwāfiquka ar-raʾya tamāman.', translationZh: '我完全同意你的看法。', toneTagZh: '直接回答' },
+    { targetText: 'ماذا تقصد بذلك؟', vocalizedText: 'مَاذَا تَقْصِدُ بِذٰلِكَ؟', romanization: 'mādhā taqṣidu bi-dhālika?', translationZh: '你这话是什么意思？', toneTagZh: '顺势反问' },
+    { targetText: 'أنا سعيد جدًا بالتحدث معك.', vocalizedText: 'أَنَا سَعِيدٌ جِدًّا بِالتَّحَدُّثِ مَعَكَ.', romanization: 'anā saʿīdun jiddan bi-t-taḥadduthi maʿaka.', translationZh: '和你聊天我特别开心。', toneTagZh: '分享细节' },
   ],
   en: [
     { targetText: "Yes, that's exactly right.", vocalizedText: "Yes, that's exactly right.", romanization: '/jes, ðæts ɪɡˈzæktli raɪt/', translationZh: '是的，完全正确。', toneTagZh: '直接回答' },
@@ -2183,9 +2190,12 @@ Immediately produce:
 
   // 后台续跑：无论先返回哪一路，LLM 结果都写入缓存供下一轮/替换使用
   void llmPromise.then((out) => {
-    const late = buildResult(out);
-    if (late.nextReplySuggestions.length >= 2) {
-      writeSuggestionCache(fastNextSuggestionCache, cacheKey, late);
+    // 只缓存真 AI 句：LLM 失败时的内置兜底绝不能写进缓存冒充 AI 结果
+    // （2026-12-03 生产实证：兜底句入缓存后同草稿永远命中内置句，贴合句再也回不来）
+    if (!out) return;
+    const normalized = normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang);
+    if (normalized.length >= 2) {
+      writeSuggestionCache(fastNextSuggestionCache, cacheKey, buildResult(out));
     }
   }).catch(() => {});
 
@@ -2196,10 +2206,15 @@ Immediately produce:
 
   if (raced.kind === 'llm') {
     const result = buildResult(raced.out);
-    if (result.nextReplySuggestions.length >= 2) {
+    // LLM 没给出 ≥2 条真句时 result 基本是内置兜底：标 instant 让前端知道是占位句
+    // （coach 贴合句回来必须替换），且绝不写缓存冒充 AI 结果（2026-12-03 修复）
+    const llmOk =
+      Boolean(raced.out) &&
+      normalizeNextSuggestions(raced.out?.nextReplySuggestions, params.targetLang).length >= 2;
+    if (llmOk) {
       writeSuggestionCache(fastNextSuggestionCache, cacheKey, result);
     }
-    return { ...result, timingMs: Date.now() - startedAt, cacheHit: false, instant: false };
+    return { ...result, timingMs: Date.now() - startedAt, cacheHit: false, instant: !llmOk };
   }
 
   // 软截止先到：内置精选句先行（真句可说，阿语全符号），AI 句后台补缓存
