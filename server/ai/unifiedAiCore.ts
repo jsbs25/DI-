@@ -132,11 +132,16 @@ function parseDataUrl(url: string): { mimeType: string; data: string } | null {
 function buildGeminiContents(req: UnifiedAiRequest): Array<{ role: 'user' | 'model'; parts: any[] }> {
   const contents: Array<{ role: 'user' | 'model'; parts: any[] }> = [];
   if (Array.isArray(req.history)) {
-    for (const h of req.history.slice(-12)) {
+    // 上下文瘦身（2026-12-02 速度轮）：快档聊天只带最近 6 轮、单条截断 800 字，
+    // 减少免费端点预填耗时（实测小回复 tokens 曾达 3940/4607）；深度/自主/OCR 保持 12 轮原样。
+    const isFastTurn = req.speed === 'fast' && req.mode !== 'library-ocr';
+    const historyWindow = isFastTurn ? req.history.slice(-6) : req.history.slice(-12);
+    for (const h of historyWindow) {
       if (!h?.content?.trim()) continue;
+      const text = h.content.trim();
       contents.push({
         role: h.role === 'assistant' ? 'model' : 'user',
-        parts: [{ text: h.content.trim() }],
+        parts: [{ text: isFastTurn && text.length > 800 ? `${text.slice(0, 800)}…` : text }],
       });
     }
   }
@@ -352,13 +357,23 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       sawQuotaExhausted = true;
     }
 
-    for (const model of modelsToTry) {
+    // 单模型尝试（串行与对冲共用，2026-12-02 对冲改造抽出）：
+    // emitDelta 由调用方决定是否转发给用户（对冲未裁决前不转发）；
+    // onFirstDelta 在首个非空 piece 到达时回调一次（对冲裁决用）；
+    // hedgeRef.intentional=true 表示被对冲裁决主动取消，不记模型失败/不进冷却。
+    const attemptGeminiModel = async (
+      model: string,
+      emitDelta: (piece: string) => void,
+      onFirstDelta?: () => void,
+      hedgeRef?: { intentional: boolean; controller?: AbortController }
+    ): Promise<{ fullText: string; totalTokens: number }> => {
       if (req.signal?.aborted) {
         const abortErr = new Error('Aborted');
         abortErr.name = 'AbortError';
         throw abortErr;
       }
       const attemptController = new AbortController();
+      if (hedgeRef) hedgeRef.controller = attemptController;
       const onParentAbort = () => attemptController.abort();
       if (req.signal) {
         req.signal.addEventListener('abort', onParentAbort, { once: true });
@@ -390,6 +405,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         });
         let fullText = '';
         let totalTokens = 0;
+        let firstDeltaFired = false;
         for await (const chunk of stream) {
           if (req.signal?.aborted) break;
           if (attemptController.signal.aborted) {
@@ -403,54 +419,171 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           const piece = chunk.text || '';
           if (piece) {
             fullText += piece;
-            req.onDelta?.(piece);
+            if (!firstDeltaFired) {
+              firstDeltaFired = true;
+              onFirstDelta?.();
+            }
+            emitDelta(piece);
           }
         }
         if (fullText.trim()) {
-          if (bossModuleId) {
-            recordBossModuleAiEvent(bossModuleId, {
-              provider: 'Gemini',
-              model,
-              latencyMs: Date.now() - startedAt,
-              status: model === modelsToTry[0] ? 'ok' : 'fallback',
-            });
-          }
-          return {
-            success: true,
-            content: fullText.trim(),
-            tokens:
-              totalTokens ||
-              Math.max(1, Math.ceil((req.prompt.length + fullText.length) / 2.8)),
-            modelLabel: model,
-          };
+          return { fullText, totalTokens };
         }
+        throw new Error('Gemini returned empty content');
       } catch (err: any) {
         if (req.signal?.aborted) {
           const abortErr = new Error('Aborted');
           abortErr.name = 'AbortError';
           throw abortErr;
         }
+        // 对冲裁决主动取消：不是模型故障，不记失败、不进冷却
+        if (hedgeRef?.intentional) {
+          const hedgeErr = new Error('HedgeAborted');
+          hedgeErr.name = 'HedgeAborted';
+          throw hedgeErr;
+        }
         const effectiveErr = attemptController.signal.aborted
           ? new Error(timedOutReason || `Gemini timeout (${idleTimeoutMs}ms)`)
           : err;
         const { isQuotaError, isDailyQuota, cooldownSec } = recordGeminiModelFailure(model, effectiveErr);
         if (isQuotaError) sawQuotaExhausted = true;
-        const isLast = model === modelsToTry[modelsToTry.length - 1];
         if (isQuotaError) {
           console.info(
             `[UnifiedAI:${model}] ${isDailyQuota ? 'daily' : 'rpm'} quota reached; cooling down ${cooldownSec}s and failing over.`
           );
-        } else if (isLast) {
-          console.warn(
-            `[UnifiedAI:${model}] failover (error):`,
-            String(effectiveErr?.message || effectiveErr).slice(0, 220)
-          );
         }
+        throw effectiveErr;
       } finally {
         if (idleHandle) clearTimeout(idleHandle);
         clearTimeout(hardHandle);
         if (req.signal) {
           req.signal.removeEventListener('abort', onParentAbort);
+        }
+      }
+    };
+
+    const toSuccess = (model: string, r: { fullText: string; totalTokens: number }): UnifiedAiResponse => {
+      if (bossModuleId) {
+        recordBossModuleAiEvent(bossModuleId, {
+          provider: 'Gemini',
+          model,
+          latencyMs: Date.now() - startedAt,
+          status: model === modelsToTry[0] ? 'ok' : 'fallback',
+        });
+      }
+      return {
+        success: true,
+        content: r.fullText.trim(),
+        tokens:
+          r.totalTokens ||
+          Math.max(1, Math.ceil((req.prompt.length + r.fullText.length) / 2.8)),
+        modelLabel: model,
+      };
+    };
+
+    // 并行对冲（2026-12-02 Boss 下令「要做到你这样」：发出去几乎马上开始出字）：
+    // 快档聊天轮次，首选模型 1.2s 内没出首字就并行启动第二模型，谁先出首字谁赢，
+    // 输的一路立刻取消（不记失败）。串行各等 5s 空闲超时的最坏路径（实测首字 16.6s）
+    // 被压到「对冲延迟 + 快的一路首字」。代价：慢轮次会多烧一份免费配额；
+    // 任一模型进冷却时 modelsToTry 自动缩短，对冲自然退回单路。
+    // 只对流式聊天轮开启（onDelta 存在、非书库/OCR/带图/深度/自主），工具轮与
+    // 书库双车道竞速（runLibraryAiRace）不受影响。
+    const hedgeEligible =
+      req.speed === 'fast' &&
+      typeof req.onDelta === 'function' &&
+      !hasVisualInput &&
+      !isFastOcr &&
+      !String(req.mode || '').startsWith('library') &&
+      modelsToTry.length >= 2;
+
+    if (hedgeEligible) {
+      const HEDGE_DELAY_MS = 1200;
+      const [modelA, modelB] = modelsToTry;
+      const refA: { intentional: boolean; controller?: AbortController } = { intentional: false };
+      const refB: { intentional: boolean; controller?: AbortController } = { intentional: false };
+      let winner: 'A' | 'B' | null = null;
+      let laneAFailed = false;
+      let laneBStarted = false;
+      let resolveLaneBStart: (() => void) | null = null;
+      const laneBStartSignal = new Promise<void>((r) => {
+        resolveLaneBStart = r;
+      });
+      const hedgeTimer = setTimeout(() => resolveLaneBStart?.(), HEDGE_DELAY_MS);
+
+      const makeEmit = (lane: 'A' | 'B') => (piece: string) => {
+        if (winner === lane) req.onDelta?.(piece);
+      };
+      const makeFirst = (lane: 'A' | 'B') => () => {
+        if (winner) return;
+        winner = lane;
+        clearTimeout(hedgeTimer);
+        // 输的一路立刻取消（意图性取消，不记失败）
+        const loserRef = lane === 'A' ? refB : refA;
+        loserRef.intentional = true;
+        loserRef.controller?.abort();
+        console.info(
+          `[UnifiedAI:hedge] winner=${lane === 'A' ? modelA : modelB} firstDeltaMs=${Date.now() - startedAt} laneBStarted=${laneBStarted}`
+        );
+      };
+
+      const laneAPromise = attemptGeminiModel(modelA, makeEmit('A'), makeFirst('A'), refA).catch((err: any) => {
+        laneAFailed = true;
+        resolveLaneBStart?.(); // A 提前失败：B 立刻顶上，不等对冲延迟
+        throw err;
+      });
+      // 防止未被 await 时的 unhandled rejection（结果在下方统一收）
+      laneAPromise.catch(() => {});
+      const laneBPromise = (async () => {
+        await laneBStartSignal;
+        if (winner === 'A') {
+          const hedgeErr = new Error('HedgeAborted');
+          hedgeErr.name = 'HedgeAborted';
+          throw hedgeErr;
+        }
+        laneBStarted = true;
+        return attemptGeminiModel(modelB, makeEmit('B'), makeFirst('B'), refB);
+      })();
+      laneBPromise.catch(() => {});
+
+      const settled = await Promise.allSettled([laneAPromise, laneBPromise]);
+      clearTimeout(hedgeTimer);
+      if (req.signal?.aborted) {
+        const abortErr = new Error('Aborted');
+        abortErr.name = 'AbortError';
+        throw abortErr;
+      }
+      const winSettled = winner === 'A' ? settled[0] : winner === 'B' ? settled[1] : null;
+      if (winSettled && winSettled.status === 'fulfilled') {
+        return toSuccess(winner === 'A' ? modelA : modelB, winSettled.value);
+      }
+      // 赢家已出字但中途失败：已转发的部分文字无法收回，串行重跑会重复出字。
+      // 此时若任一路有完整成功结果就用它；否则落到剩余模型串行 + 既有兜底链。
+      if (settled[0].status === 'fulfilled') return toSuccess(modelA, settled[0].value);
+      if (settled[1].status === 'fulfilled') return toSuccess(modelB, settled[1].value);
+      void laneAFailed;
+      // 两路都失败：继续串行试剩余模型（modelsToTry[2..]，通常为空）
+      for (const model of modelsToTry.slice(2)) {
+        try {
+          const r = await attemptGeminiModel(model, (piece) => req.onDelta?.(piece));
+          return toSuccess(model, r);
+        } catch (err: any) {
+          if (err?.name === 'AbortError') throw err;
+        }
+      }
+    } else {
+      for (const model of modelsToTry) {
+        try {
+          const r = await attemptGeminiModel(model, (piece) => req.onDelta?.(piece));
+          return toSuccess(model, r);
+        } catch (err: any) {
+          if (err?.name === 'AbortError') throw err;
+          const isLast = model === modelsToTry[modelsToTry.length - 1];
+          if (isLast) {
+            console.warn(
+              `[UnifiedAI:${model}] failover (error):`,
+              String(err?.message || err).slice(0, 220)
+            );
+          }
         }
       }
     }
