@@ -1304,6 +1304,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         bookTitle: book.title,
         language: book.language || (rtl ? 'ar' : 'auto'),
         fileHash: book.id,
+        // 2026-12-03 转文字修复：带上 bookId 与 pdfUrl，前端渲染失败时
+        // 服务端能直接定位本地 PDF 渲染兜底，不再只靠 fileHash 反查。
+        bookId: book.id,
+        pdfUrl: book.externalReadUrl || undefined,
       });
 
       // 1. Primary: SSE streaming endpoint (/api/library/ai/ocr-page-stream)

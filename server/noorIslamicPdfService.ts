@@ -3244,10 +3244,39 @@ export function registerNoorIslamicLibraryRoutes(
     );
   };
 
+  // OCR 语言兜底解析（2026-12-03 转文字修复）：前端 language 可能是
+  // 'auto'/空/与书不符，旧逻辑此时静默跳过 Tesseract 只剩视觉模型，
+  // 免费视觉链一慢一挂用户就看到转文字失败。服务端按书目兜底：请求
+  // 语言是明确语种码时优先；否则查书目 language；再不行看书名/简介
+  // 是否含阿拉伯字母。解析结果同时供 Tesseract 闸门与视觉提示词用。
+  const ARABIC_SCRIPT_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
+  const resolveOcrBookLanguage = (args: {
+    language: unknown;
+    fileHash: unknown;
+    bookId: unknown;
+  }): string => {
+    const reqLang = String(args.language || '').toLowerCase().trim();
+    if (reqLang && reqLang !== 'auto') return reqLang;
+    const id = String(args.bookId || args.fileHash || '').trim();
+    if (id) {
+      try {
+        const matched = (store.books || []).find((b: Book) => b.id === id);
+        const bookLang = String(matched?.language || '').toLowerCase().trim();
+        if (bookLang) return bookLang;
+        const probe = `${matched?.title || ''} ${matched?.description || ''}`;
+        if (ARABIC_SCRIPT_RE.test(probe)) return 'ar';
+      } catch {}
+    }
+    return reqLang || 'auto';
+  };
+
   // Tesseract 先行（2026-12-01 Boss 拍板）：阿语页先走 VPS 原生 Tesseract
   // （零额度、实测 CER 1.6%），置信度闸门达标才采用并落磁盘缓存；
-  // 不达标/失败/未配置一律返回 null，由调用方回落视觉模型老链，绝不假成功。
-  // 识别成功后顺带排整本预识别（有本地 PDF 时）。
+  // 不达标/失败/未配置回落视觉模型老链，绝不假成功。识别成功后顺带排
+  // 整本预识别（有本地 PDF 时）。2026-12-03 转文字修复：语言走服务端
+  // 兜底解析；闸门未达标但识别出成段文字时把结果带回给调用方作
+  // 「视觉全挂时的最后兜底」，不再直接丢弃；全程打 [OCR] 观测日志
+  // （只记页码/语言/置信/词数/耗时，不记正文与密钥）。
   const tryTesseractOcrPage = async (args: {
     language: unknown;
     resolvedImage: string;
@@ -3255,12 +3284,22 @@ export function registerNoorIslamicLibraryRoutes(
     bookId: unknown;
     pageNumber: unknown;
     pdfUrl: unknown;
-  }): Promise<string | null> => {
-    const lang = String(args.language || '').toLowerCase();
-    if (!lang.startsWith('ar')) return null;
-    if (!tesseractOcrEnabled()) return null;
+  }): Promise<{ text: string; gatePassed: boolean; wordCount: number } | null> => {
+    const pageLabel = String(args.pageNumber ?? '');
+    const lang = resolveOcrBookLanguage(args);
+    if (!lang.startsWith('ar')) {
+      console.info(`[OCR] tesseract skip lang=${lang || 'empty'} page=${pageLabel}`);
+      return null;
+    }
+    if (!tesseractOcrEnabled()) {
+      console.info('[OCR] tesseract skip disabled-by-env');
+      return null;
+    }
     const cfg = remoteContainerConfig();
-    if (!cfg.configured) return null;
+    if (!cfg.configured) {
+      console.info('[OCR] tesseract skip vps-not-configured');
+      return null;
+    }
     interactiveOcrInFlight += 1;
     try {
       const r = await ocrPageViaTesseract({
@@ -3269,14 +3308,23 @@ export function registerNoorIslamicLibraryRoutes(
         vpsAgentUrl: cfg.url,
         secret: cfg.secret,
       });
-      if (!tesseractGatePasses(r)) return null;
-      const clean = String(r?.text || '').trim();
-      if (!clean || isBogusOcrText(clean)) return null;
-      setOcrDiskCache(args.fileHash || args.bookId, args.pageNumber, clean, 'tesseract-ara');
-      const localPath = resolveLocalPdfPath(args.pdfUrl, args.bookId || args.fileHash);
-      const cacheId = sanitizeCacheSegment(args.fileHash || args.bookId);
-      if (localPath && cacheId) schedulePreOcrBook(cacheId, localPath);
-      return clean;
+      if (!r) {
+        console.info(`[OCR] tesseract no-result page=${pageLabel}`);
+        return null;
+      }
+      const clean = String(r.text || '').trim();
+      const gatePassed = tesseractGatePasses(r) && Boolean(clean) && !isBogusOcrText(clean);
+      console.info(
+        `[OCR] tesseract page=${pageLabel} conf=${r.avgConf} lowConf=${r.lowConfRatio} words=${r.wordCount} ms=${r.ms} gate=${gatePassed ? 'pass' : 'fail'}`
+      );
+      if (!clean) return null;
+      if (gatePassed) {
+        setOcrDiskCache(args.fileHash || args.bookId, args.pageNumber, clean, 'tesseract-ara');
+        const localPath = resolveLocalPdfPath(args.pdfUrl, args.bookId || args.fileHash);
+        const cacheId = sanitizeCacheSegment(args.fileHash || args.bookId);
+        if (localPath && cacheId) schedulePreOcrBook(cacheId, localPath);
+      }
+      return { text: clean, gatePassed, wordCount: r.wordCount };
     } catch {
       return null;
     } finally {
@@ -3318,13 +3366,20 @@ export function registerNoorIslamicLibraryRoutes(
     }
 
     // Tesseract 先行：达标直接返回，不达标回落下方视觉模型链。
-    const tessText = await tryTesseractOcrPage({ language, resolvedImage, fileHash, bookId, pageNumber, pdfUrl });
-    if (tessText) {
-      setOcrCache(cacheKey, tessText);
-      return res.json({ success: true, text: tessText });
+    // 2026-12-03 转文字修复：语言走服务端兜底解析；闸门未达标但成段
+    // 的 Tesseract 文字留作「视觉全挂时」的最后兜底（只进内存缓存、
+    // 不落磁盘，下次翻页仍可再试视觉链）。
+    const effectiveLanguage = resolveOcrBookLanguage({ language, fileHash, bookId });
+    const tess = await tryTesseractOcrPage({ language: effectiveLanguage, resolvedImage, fileHash, bookId, pageNumber, pdfUrl });
+    if (tess?.gatePassed) {
+      setOcrCache(cacheKey, tess.text);
+      console.info(`[OCR] ocr-page done source=tesseract page=${String(pageNumber ?? '')}`);
+      return res.json({ success: true, text: tess.text });
     }
+    const tessFallbackText =
+      tess && tess.wordCount >= 40 && tess.text.length >= 200 && !isBogusOcrText(tess.text) ? tess.text : '';
 
-    const prompt = `${String(bookTitle || 'Book').slice(0, 60)} P.${Number(pageNumber) || 1} (${String(language || 'auto')})`;
+    const prompt = `${String(bookTitle || 'Book').slice(0, 60)} P.${Number(pageNumber) || 1} (${String(effectiveLanguage || 'auto')})`;
     // Fast first attempt, longer second attempt (2026-11-30): dense scanned
     // pages (e.g. Arabic fiqh) legitimately need >12s on free vision models,
     // so a flat 12s cap pinned retryable failures as permanent. Backoff 1s
@@ -3338,7 +3393,7 @@ export function registerNoorIslamicLibraryRoutes(
       try {
         const result = await runUnifiedAiTurn({
           prompt,
-          systemInstruction: buildOcrSystemPrompt(language),
+          systemInstruction: buildOcrSystemPrompt(effectiveLanguage),
           imageBase64: resolvedImage,
           maxTokens: 1500,
           temperature: 0,
@@ -3353,6 +3408,7 @@ export function registerNoorIslamicLibraryRoutes(
         const clean = result.content.trim();
         setOcrCache(cacheKey, clean);
         setOcrDiskCache(fileHash || bookId, pageNumber, clean);
+        console.info(`[OCR] ocr-page done source=vision page=${String(pageNumber ?? '')} attempt=${attempt}`);
         return res.json({ success: true, text: clean });
       } catch (err: any) {
         lastError = err;
@@ -3360,6 +3416,14 @@ export function registerNoorIslamicLibraryRoutes(
         clearTimeout(timer);
       }
     }
+    // 视觉链全挂：有成段的 Tesseract 文字就先把整页文字给用户
+    // （2026-12-03 定版：转文字必须出完整页文字，不许空白/永转）。
+    if (tessFallbackText) {
+      setOcrCache(cacheKey, tessFallbackText);
+      console.info(`[OCR] ocr-page done source=tesseract-fallback page=${String(pageNumber ?? '')}`);
+      return res.json({ success: true, text: tessFallbackText });
+    }
+    console.info(`[OCR] ocr-page failed page=${String(pageNumber ?? '')} err=${String(lastError?.message || 'unknown').slice(0, 120)}`);
     return res.status(503).json({
       success: false,
       retryable: true,
@@ -3421,13 +3485,19 @@ export function registerNoorIslamicLibraryRoutes(
     }
 
     // Tesseract 先行：达标直接回整页文本，不达标回落下方视觉模型流式链。
-    const tessText = await tryTesseractOcrPage({ language, resolvedImage, fileHash, bookId, pageNumber, pdfUrl });
-    if (tessText) {
-      setOcrCache(cacheKey, tessText);
-      sendEvent({ done: true, text: tessText });
+    // 2026-12-03 转文字修复：语言走服务端兜底解析；闸门未达标但成段
+    // 的 Tesseract 文字留作「视觉全挂时」的最后兜底（只进内存缓存）。
+    const effectiveLanguage = resolveOcrBookLanguage({ language, fileHash, bookId });
+    const tess = await tryTesseractOcrPage({ language: effectiveLanguage, resolvedImage, fileHash, bookId, pageNumber, pdfUrl });
+    if (tess?.gatePassed) {
+      setOcrCache(cacheKey, tess.text);
+      console.info(`[OCR] ocr-page-stream done source=tesseract page=${String(pageNumber ?? '')}`);
+      sendEvent({ done: true, text: tess.text });
       res.end();
       return;
     }
+    const tessFallbackText =
+      tess && tess.wordCount >= 40 && tess.text.length >= 200 && !isBogusOcrText(tess.text) ? tess.text : '';
 
     const controller = new AbortController();
     // Overall cap so a hung free-model call cannot pin the stream forever;
@@ -3438,7 +3508,7 @@ export function registerNoorIslamicLibraryRoutes(
     };
     res.once('close', onClose);
 
-    const prompt = `${String(bookTitle || 'Book').slice(0, 60)} P.${Number(pageNumber) || 1} (${String(language || 'auto')})`;
+    const prompt = `${String(bookTitle || 'Book').slice(0, 60)} P.${Number(pageNumber) || 1} (${String(effectiveLanguage || 'auto')})`;
     let sentAnyDelta = false;
     try {
       let lastErrorMessage = '';
@@ -3452,7 +3522,7 @@ export function registerNoorIslamicLibraryRoutes(
         try {
           const result = await runUnifiedAiTurn({
             prompt,
-            systemInstruction: buildOcrSystemPrompt(language),
+            systemInstruction: buildOcrSystemPrompt(effectiveLanguage),
             imageBase64: resolvedImage,
             maxTokens: 1500,
             temperature: 0,
@@ -3471,6 +3541,7 @@ export function registerNoorIslamicLibraryRoutes(
             const clean = result.content.trim();
             setOcrCache(cacheKey, clean);
             setOcrDiskCache(fileHash || bookId, pageNumber, clean);
+            console.info(`[OCR] ocr-page-stream done source=vision page=${String(pageNumber ?? '')} attempt=${attempt}`);
             sendEvent({ done: true, text: clean });
             return;
           }
@@ -3481,7 +3552,16 @@ export function registerNoorIslamicLibraryRoutes(
           if (controller.signal.aborted) break;
         }
       }
+      // 视觉链全挂：有成段的 Tesseract 文字就先把整页文字给用户
+      // （2026-12-03 定版：转文字必须出完整页文字，不许空白/永转）。
+      if (!controller.signal.aborted && tessFallbackText) {
+        setOcrCache(cacheKey, tessFallbackText);
+        console.info(`[OCR] ocr-page-stream done source=tesseract-fallback page=${String(pageNumber ?? '')}`);
+        sendEvent({ done: true, text: tessFallbackText });
+        return;
+      }
       if (!controller.signal.aborted) {
+        console.info(`[OCR] ocr-page-stream failed page=${String(pageNumber ?? '')}`);
         sendEvent({ error: lastErrorMessage || 'OCR 识别暂时不可用。' });
       }
     } finally {

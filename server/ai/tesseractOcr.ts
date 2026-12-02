@@ -62,8 +62,9 @@ export function tesseractOcrUrl(vpsAgentUrl: string): string {
 }
 
 /**
- * 调 VPS Tesseract 服务识别一张页图。超时默认 15s（原生识别实测 2.3s CPU，
- * VPS 忙时 Nice 低优先级可达 ~5s，另加跨洋传输与串行排队）。
+ * 调 VPS Tesseract 服务识别一张页图。超时默认 25s（原生识别实测 2.3s CPU，
+ * VPS 忙时 Nice 低优先级 + 串行排队可达 20s+，另加跨洋传输；2026-12-03
+ * 转文字修复由 15s 抬到 25s，避免排队中的请求被客户端先掐死）。
  * 任何失败返回 null（调用方回落视觉模型），绝不抛错、绝不假成功。
  */
 export async function ocrPageViaTesseract(opts: {
@@ -90,7 +91,7 @@ export async function ocrPageViaTesseract(opts: {
         'X-One-Signature': signature,
       },
       body,
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 25_000),
     });
     if (!res.ok) return null;
     const data: any = await res.json().catch(() => null);
