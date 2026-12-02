@@ -5791,6 +5791,15 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       clearIdempotencyInFlight(quota.subjectKey, cleanIdem);
     }
   });
+  // delta 行自带填充冲刷（2026-12-02 速度轮实测：服务端首字 1.85s 已写出，
+  // 客户端 4.84s 才看到——小 delta 被反代缓冲攒着，等心跳填充才冲出来）。
+  // 每条 delta 行补 pad 到 ~4KB，越过常见代理缓冲阈值立即下发；前端忽略 pad 字段。
+  const writeDeltaLine = (text: string) => {
+    if (res.writableEnded) return;
+    const base = JSON.stringify({ delta: text });
+    const padLen = Math.max(0, 4096 - base.length);
+    res.write(padLen > 0 ? `${JSON.stringify({ delta: text, pad: ' '.repeat(padLen) })}\n` : `${base}\n`);
+  };
   let emitProgress: ((p: TextResearchProgress) => void) | undefined;
   if (stream === true) {
     openNdjsonStream();
@@ -6196,7 +6205,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
             if (!piece || res.writableEnded) return;
             if (!chatFirstDeltaAt) chatFirstDeltaAt = Date.now();
             agentStreamedAny = true;
-            res.write(`${JSON.stringify({ delta: piece })}\n`);
+            writeDeltaLine(piece);
           }
         : undefined,
       extraServerHandlers: {
@@ -6323,9 +6332,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       const result = await runOneAiOrGateway((token) => {
         if (!chatFirstDeltaAt) chatFirstDeltaAt = Date.now();
         streamedText += token;
-        if (!res.writableEnded) {
-          res.write(`${JSON.stringify({ delta: token })}\n`);
-        }
+        writeDeltaLine(token);
       });
 
       if (result.success) {
