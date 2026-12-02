@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Command } from 'cmdk';
-import { Search, Home, MessageSquare, BookOpen, GraduationCap, Music2, Clapperboard, Sparkles, Loader2 } from 'lucide-react';
+import { Search, Home, MessageSquare, BookOpen, GraduationCap, Clapperboard, Sparkles, Loader2 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import {
@@ -27,7 +27,6 @@ const ITEMS = [
   { tab: 'library', zh: '图书馆', en: 'Library', icon: BookOpen },
   { tab: 'arabic-learning', zh: '语言学习中心', en: 'Language Learning Center', icon: GraduationCap },
   { tab: 'chat', zh: '通讯中心', en: 'Communications Center', icon: MessageSquare },
-  { tab: 'venus', zh: '音乐中心', en: 'Music Center', icon: Music2 },
   { tab: 'video', zh: '视频中心', en: 'Video Center', icon: Clapperboard },
 ];
 

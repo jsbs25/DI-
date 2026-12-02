@@ -3,7 +3,6 @@ import {
   BookOpen,
   GraduationCap,
   MessageCircle,
-  Music,
   Sparkles,
   ClipboardList,
   ChevronRight,
@@ -199,13 +198,6 @@ export const OneHome: React.FC<Props> = ({
       action: () => onSelectTab('arabic-learning'),
     },
     {
-      id: 'music',
-      icon: Music,
-      title: isZh ? '音乐馆' : lang === 'ar' ? 'الموسيقى' : 'Music',
-      sub: isZh ? '聆听 · 歌单' : lang === 'ar' ? 'استمع واستمتع' : 'Listen · Playlists',
-      action: () => onSelectTab('venus'),
-    },
-    {
       id: 'garden',
       icon: MessageCircle,
       title: isZh ? '通讯中心' : lang === 'ar' ? 'التواصل' : 'Garden',
@@ -372,7 +364,6 @@ export const OneHome: React.FC<Props> = ({
               <button type="button" onClick={() => openAiChat('')}>{isZh ? '查资料' : lang === 'ar' ? 'ابحث' : 'Research'}</button>
               <button type="button" onClick={() => onSelectTab('arabic-learning')}>{isZh ? '学阿拉伯语' : lang === 'ar' ? 'تعلّم العربية' : 'Learn Arabic'}</button>
               <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('one-open-command-palette'))}>{isZh ? '找本书' : lang === 'ar' ? 'ابحث عن كتاب' : 'Find a book'}</button>
-              <button type="button" onClick={() => onSelectTab('venus')}>{isZh ? '放首歌' : lang === 'ar' ? 'شغّل أغنية' : 'Play music'}</button>
               <button type="button" onClick={() => (onOpenCallCenter ? onOpenCallCenter() : onSelectTab('chat'))}>{isZh ? '打电话' : lang === 'ar' ? 'اتصل' : 'Call'}</button>
             </div>
           </div>
@@ -413,7 +404,6 @@ export const OneHome: React.FC<Props> = ({
               { icon: BookOpen, label: isZh ? '晨读' : 'Read', action: () => onSelectTab('library') },
               { icon: GraduationCap, label: isZh ? '专注' : 'Focus', action: () => onSelectTab('arabic-learning') },
               { icon: Sparkles, label: isZh ? '问 AI' : 'Ask AI', action: () => openAiChat('') },
-              { icon: Music, label: isZh ? '放松' : 'Music', action: () => onSelectTab('venus') },
               { icon: MessageCircle, label: isZh ? '晚安' : 'Chat', action: () => onSelectTab('chat') },
             ].map((q) => {
               const QIcon = q.icon;

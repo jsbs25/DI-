@@ -5,7 +5,6 @@ import {
   Globe2,
   GraduationCap,
   MessageCircle,
-  Music2,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
@@ -44,7 +43,6 @@ const CORE_ITEMS: NavItem[] = [
   { id: 'aihub', tab: 'aihub', icon: Sparkles, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' } },
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言中心', en: 'Language', ar: 'مركز اللغات' } },
   { id: 'library', tab: 'library', icon: BookOpen, label: { zh: '图书馆', en: 'Library', ar: 'المكتبة' } },
-  { id: 'music', tab: 'venus', icon: Music2, label: { zh: '音乐', en: 'Music', ar: 'الموسيقى' } },
   { id: 'video', tab: 'video', icon: Clapperboard, label: { zh: '视频中心', en: 'Videos', ar: 'الفيديو' } },
   { id: 'chat', tab: 'chat', icon: MessageCircle, label: { zh: '通讯中心', en: 'Messages', ar: 'مركز التواصل' } },
 ];
