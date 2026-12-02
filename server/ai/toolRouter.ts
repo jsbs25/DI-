@@ -139,6 +139,51 @@ export const TOOL_GROUPS: ToolGroup[] = [
     pattern: /(新闻直播|直播.{0,6}(新闻|电视台)|半岛电视台|半岛台|france\s*24|sky\s*news\s*arabia|天空新闻|看新闻|新闻台|live\s*news|news\s*live)/i,
   },
   {
+    name: 'weather_radar',
+    tools: ['weather_radar', 'get_weather'],
+    pattern: /(天气雷达|雷达图|雨云|会下雨吗|下雨吗|雨势|weather\s*radar|rain\s*radar)/i,
+  },
+  {
+    name: 'public_camera',
+    tools: ['public_camera'],
+    pattern: /(摄像头|实景|路口.{0,4}(画面|实况)|traffic\s*camera|webcam|cctv)/i,
+  },
+  {
+    name: 'satellite',
+    tools: ['satellite_pass'],
+    pattern: /(卫星|空间站|过境|哈勃|satellite|iss|space\s*station)/i,
+  },
+  {
+    name: 'conflict',
+    tools: ['conflict_map'],
+    pattern: /(打仗|冲突区|冲突热点|战争|战况|conflict|war\s*zone)/i,
+  },
+  {
+    name: 'transit',
+    tools: ['transit_arrivals'],
+    pattern: /(下一班|到站|地铁.{0,6}(几点|什么时候|下一班)|公交.{0,6}(几点|什么时候|下一班)|火车.{0,6}(几点|下一班)|班次|departure|arrival|next\s*(train|bus|metro))/i,
+  },
+  {
+    name: 'prayer',
+    tools: ['prayer_times'],
+    pattern: /(礼拜|晨礼|晌礼|晡礼|昏礼|宵礼|prayer\s*time|fajr|maghrib|isha)/i,
+  },
+  {
+    name: 'parcel',
+    tools: ['parcel_lookup'],
+    pattern: /(快递|包裹|物流|单号|parcel|tracking\s*number|shipment)/i,
+  },
+  {
+    name: 'nearby',
+    tools: ['nearby_places'],
+    pattern: /(附近|周边.{0,6}(有|哪)|哪有|nearest|nearby|closest)/i,
+  },
+  {
+    name: 'flight_price',
+    tools: ['flight_price', 'open_browser'],
+    pattern: /(机票|票价|机票多少钱|flight\s*price|cheap\s*flight|airfare)/i,
+  },
+  {
     name: 'comms',
     tools: ['messaging_and_calls'],
     pattern: /(发消息|发帖|打电话|拨个电话|语音通话|视频通话|叫一下|喊一声|call|message)/i,

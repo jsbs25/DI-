@@ -81,6 +81,24 @@ export const SITE_TOOL_NAMES: string[] = [
 /** OSIRIS 风格公开数据三工具名（2026-12-03；仅 ONE_AI_OSIRIS_TOOLS 开启时出现在文字侧清单，默认开） */
 export const OSIRIS_TOOL_NAMES: string[] = ['flight_lookup', 'earthquake_lookup', 'news_live'];
 
+/** OSIRIS 第二批九工具名（2026-12-03；每工具一个开关，listTextAgentTools 按开关过滤） */
+export const OSIRIS2_TOOL_NAMES: string[] = [
+  'weather_radar', 'public_camera', 'satellite_pass', 'conflict_map', 'transit_arrivals',
+  'prayer_times', 'parcel_lookup', 'nearby_places', 'flight_price',
+];
+
+const OSIRIS2_TOOL_SWITCH: Record<string, string> = {
+  weather_radar: 'ONE_AI_WEATHER_RADAR',
+  public_camera: 'ONE_AI_PUBLIC_CAMERA',
+  satellite_pass: 'ONE_AI_SATELLITE_PASS',
+  conflict_map: 'ONE_AI_CONFLICT_MAP',
+  transit_arrivals: 'ONE_AI_TRANSIT_ARRIVALS',
+  prayer_times: 'ONE_AI_PRAYER_TIMES',
+  parcel_lookup: 'ONE_AI_PARCEL_LOOKUP',
+  nearby_places: 'ONE_AI_NEARBY_PLACES',
+  flight_price: 'ONE_AI_FLIGHT_PRICE',
+};
+
 /** ONE AI CENTER 2.0 核心执行工具（持久化真浏览器、隔离工作区执行与项目管理、后台任务、工具目录） */
 export const AGENT_V2_TOOL_NAMES: string[] = [
   'browser_session',
@@ -126,6 +144,8 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 ...SITE_TOOL_NAMES,
 // OSIRIS 风格公开数据三工具（ONE_AI_OSIRIS_TOOLS 开关控制，listTextAgentTools 按开关过滤）
 ...OSIRIS_TOOL_NAMES,
+// OSIRIS 第二批九工具（每工具一个开关，listTextAgentTools 按开关过滤）
+...OSIRIS2_TOOL_NAMES,
 // ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制，listTextAgentTools 按开关过滤）
 ...LIBRARY_INTEL_TOOL_NAMES,
 // ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制，listTextAgentTools 按开关过滤）
@@ -184,6 +204,7 @@ return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))
 .filter((d) => ossOn || !OSS_TOOL_NAMES.includes(d.name))
 .filter((d) => siteToolsOn || !SITE_TOOL_NAMES.includes(d.name))
 .filter((d) => osirisOn || !OSIRIS_TOOL_NAMES.includes(d.name))
+.filter((d) => !OSIRIS2_TOOL_SWITCH[d.name] || isOneAiSwitchOn(OSIRIS2_TOOL_SWITCH[d.name]))
 .filter((d) => !allowSet || allowSet.has(d.name));
 }
 

@@ -595,6 +595,184 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     enabled: true,
     source: 'agent-orchestrator',
   },
+  // ---- OSIRIS 风格公开数据第二批九工具（2026-12-03 Boss 点名；每工具一个开关，默认开）----
+  {
+    name: 'weather_radar',
+    description:
+      '看天气雷达：给地名（如「安曼」），小框出真实雷达图（近一小时雨云动画），并带当前降水量。用户问「会下雨吗/雨云到哪了/看看天气雷达」时用这个。铁律：雨势只能按工具返回的当前降水量说，雷达图细节以小框画面为准，不要编造未来预报。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: '地名，如「安曼」「伊斯坦布尔」' },
+      },
+      required: ['place'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'public_camera',
+    description:
+      '看公开摄像头：给城市，小框出交通部门公开摄像头画面（图片）。目前接了：伦敦、旧金山湾区、洛杉矶、圣地亚哥、萨克拉门托。用户说「看看伦敦的摄像头/路口实景」时用这个。铁律：没接源的城市如实说没有，不要编造画面内容。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        city: { type: 'string', description: '城市，如「伦敦」「洛杉矶」' },
+      },
+      required: ['city'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 30000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'satellite_pass',
+    description:
+      '查卫星过境：给地名（默认安曼）和卫星（国际空间站/中国空间站/哈勃），算下一次从该地上空过境的时间、方位、最大仰角，并给出卫星当前位置。用户问「空间站啥时候过安曼上空/卫星飞到哪了」时用这个。铁律：时刻是简化轨道推算的约数，回答必须带「约」并换算当地时间，不要编造亮度等没有的数据。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: '地名，如「安曼」；不给默认安曼' },
+        satellite: { type: 'string', description: '卫星名：国际空间站/中国空间站/哈勃；不给默认国际空间站' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 30000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'conflict_map',
+    description:
+      '看冲突热点：小框地图标出近期冲突涉及地区，附公开新闻报道标题与来源。用户问「哪里在打仗/冲突热点」时用这个。铁律：只转述工具返回的公开报道与来源、注明时间；不做立场判断、不推断伤亡、不编造战况。',
+    paramsSchema: { type: 'object', properties: {} },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 45000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'transit_arrivals',
+    description:
+      '查火车公交实时到站：给城市+站名，报下一班车几分钟后到、线路、方向、站台。目前接了公开实时源：伦敦（地铁/公交）、柏林（地铁/电车/公交/城铁）；约旦本地没有公开实时数据。用户问「下一班地铁几点/公交啥时候来」时用这个。铁律：只能转述工具返回的班次，没接源的城市如实说没有，不要编造班次。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        city: { type: 'string', description: '城市，如「伦敦」「柏林」' },
+        station: { type: 'string', description: '站名，如「Oxford Circus」「Alexanderplatz」' },
+      },
+      required: ['station'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'prayer_times',
+    description:
+      '查礼拜时间：给地名（默认安曼），报当天五次礼拜时间（晨礼/晌礼/晡礼/昏礼/宵礼）、日出与下一次礼拜还有多久，带伊斯兰历日期。用户问「今天礼拜时间/下一次礼拜几点」时用这个。铁律：只能转述工具返回的时间并说清计算方法（默认穆斯林世界联盟法），不要编造。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: '地名，如「安曼」「麦加」；不给默认安曼' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'parcel_lookup',
+    description:
+      '查快递：给快递单号，查物流状态；公开端点拿不到实时状态时给官方查询入口（可用 open_browser 在小框打开）。用户说「帮我查快递/包裹到哪了」时用这个。铁律：绝不编造物流状态；单号只用于当次查询，不要存进长期记忆。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        trackingNumber: { type: 'string', description: '快递单号' },
+      },
+      required: ['trackingNumber'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'nearby_places',
+    description:
+      '附近查找：给地名+类别（清真寺/药店/医院/诊所/充电桩/加油站/超市/餐馆/咖啡馆/ATM/银行/停车场/酒店/学校），小框地图标记+按距离列出。数据来自 OpenStreetMap。用户问「附近有清真寺吗/安曼哪有药店」时用这个。铁律：只能转述工具返回的地点与距离，地图没收录的不要编造。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: '地名，如「安曼」' },
+        category: { type: 'string', description: '类别：清真寺/药店/医院/充电桩/加油站/超市等' },
+      },
+      required: ['place', 'category'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 60000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 1000, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'flight_price',
+    description:
+      '查机票价格：给出出发/到达城市与日期，拿 Google Flights 官方搜索链接（用 open_browser 在小框打开看实时价格与航班），只查不订。用户问「安曼到伊斯坦布尔机票多少钱」时用这个。铁律：绝不编造价格和航班号；页面上抓到的价格字样只能说「页面上出现」，准确价格以打开页面为准。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: '出发城市，如「安曼」或 AMM' },
+        to: { type: 'string', description: '到达城市，如「伊斯坦布尔」或 IST' },
+        date: { type: 'string', description: '可选：日期 YYYY-MM-DD' },
+      },
+      required: ['from', 'to'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 25000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
   // ---- VPS 远程容器工具（ONE_AGENT_WORKSPACE 开关控制是否出现在文字侧清单）----
   {
     name: 'vps_net_diag',
@@ -1008,6 +1186,18 @@ const VOICE_SITE_TOOLS = new Set([
   'import_book_to_shelf', 'save_word_to_vocab', 'search_music',
 ]);
 const VOICE_OSIRIS_TOOLS = new Set(['flight_lookup', 'earthquake_lookup', 'news_live']);
+// OSIRIS 第二批九工具：每工具一个中央开关（默认开）
+const OSIRIS2_TOOL_SWITCH: Record<string, string> = {
+  weather_radar: 'ONE_AI_WEATHER_RADAR',
+  public_camera: 'ONE_AI_PUBLIC_CAMERA',
+  satellite_pass: 'ONE_AI_SATELLITE_PASS',
+  conflict_map: 'ONE_AI_CONFLICT_MAP',
+  transit_arrivals: 'ONE_AI_TRANSIT_ARRIVALS',
+  prayer_times: 'ONE_AI_PRAYER_TIMES',
+  parcel_lookup: 'ONE_AI_PARCEL_LOOKUP',
+  nearby_places: 'ONE_AI_NEARBY_PLACES',
+  flight_price: 'ONE_AI_FLIGHT_PRICE',
+};
 
 export function isAlignedToolSwitchOn(name: string): boolean {
   if (VOICE_TEACHER_DISTILL_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_TEACHER_DISTILL');
@@ -1017,6 +1207,7 @@ export function isAlignedToolSwitchOn(name: string): boolean {
   if (VOICE_OSS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_OSS_TOOLS');
   if (VOICE_SITE_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_SITE_TOOLS');
   if (VOICE_OSIRIS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_OSIRIS_TOOLS');
+  if (OSIRIS2_TOOL_SWITCH[name]) return isOneAiSwitchOn(OSIRIS2_TOOL_SWITCH[name]);
   if ((LIBRARY_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLibraryIntelEnabled();
   if ((LANGUAGE_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLanguageIntelEnabled();
   return true;
@@ -1059,6 +1250,8 @@ const CONTAINER_CATEGORY_SET = new Set([
 const RESEARCH_CATEGORY_SET = new Set([
   'web_research', 'lookup_live_knowledge', 'recent_trends', 'fetch_page_text', 'github_read', 'start_research',
   'flight_lookup', 'earthquake_lookup', 'news_live',
+  'weather_radar', 'public_camera', 'satellite_pass', 'conflict_map', 'transit_arrivals',
+  'prayer_times', 'parcel_lookup', 'nearby_places', 'flight_price',
 ]);
 const FILE_CATEGORY_SET = new Set([
   'workspace_files', 'create_file', 'download_file', 'read_workspace_document', 'generate_image_file',

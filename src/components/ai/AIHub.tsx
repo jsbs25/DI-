@@ -23,6 +23,7 @@ import {
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
 import { AgentWorkspacePanel } from './AgentWorkspacePanel.tsx';
 import { FlightLiveMap, type FlightMapSeed } from './FlightLiveMap.tsx';
+import { OsirisLiveCard, type OsirisCard } from './OsirisLiveCards.tsx';
 import { getRuntimeHealth } from './agentWorkspaceApi.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
@@ -454,6 +455,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   // 实时航班地图（2026-12-03 Boss 拍板）：查航班时聊天流里出小地图，飞机实时动
   const [flightMapOpen, setFlightMapOpen] = useState(false);
   const [flightMapSeed, setFlightMapSeed] = useState<FlightMapSeed | null>(null);
+  // OSIRIS 第二批小框卡片（2026-12-03 Boss 点名九功能）：雷达/摄像头/卫星/冲突/到站/礼拜/快递/附近/机票
+  const [osirisCard, setOsirisCard] = useState<OsirisCard | null>(null);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('browser');
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [browserUrl, setBrowserUrl] = useState('');
@@ -1695,6 +1698,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         ) {
           setFlightMapOpen(true);
         }
+        // OSIRIS 第二批卡片（文字通道）：工具跑完后凭接口取最近一张卡出小框
+        const OSIRIS2_CARD_TOOLS = [
+          'weather_radar', 'public_camera', 'satellite_pass', 'conflict_map', 'transit_arrivals',
+          'prayer_times', 'parcel_lookup', 'nearby_places', 'flight_price',
+        ];
+        if (event.tool && OSIRIS2_CARD_TOOLS.includes(event.tool) && event.status === 'done') {
+          void (async () => {
+            try {
+              const res = await fetch(apiUrl('/api/one-ai/osiris/card'), { credentials: 'include' });
+              if (!res.ok) return;
+              const data = (await res.json()) as { card?: OsirisCard | null };
+              if (data.card && data.card.kind) setOsirisCard(data.card);
+            } catch {}
+          })();
+        }
         if (!event.label) return;
         // 状态行跟服务端真实执行步走；finished 时由流结束统一清空
         if (event.status !== 'finished') emitLiveAction(event.label);
@@ -2683,6 +2701,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             emitLiveAction('');
             setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
           }
+          return;
+        }
+        // OSIRIS 第二批卡片：工具 done 事件带 osirisCard 载荷，小框出卡（雷达/摄像头/地图/列表/链接）
+        const osirisCardPayload = (msg as { osirisCard?: OsirisCard | null }).osirisCard;
+        if (osirisCardPayload && typeof osirisCardPayload === 'object' && osirisCardPayload.kind) {
+          setOsirisCard(osirisCardPayload);
+          if (typeof msg.label === 'string' && msg.label) emitLiveAction(msg.label);
           return;
         }
         // 实时航班地图：航班工具一跑就打开小地图（done 事件带 liveMap 种子定位）
@@ -3836,6 +3861,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   {/* 实时航班地图小框：查航班时出现，飞机在地图上实时动，文字回答照常在气泡里 */}
                   {flightMapOpen && (
                     <FlightLiveMap isZh={isZh} seed={flightMapSeed} onClose={() => setFlightMapOpen(false)} />
+                  )}
+                  {/* OSIRIS 第二批小框卡片：雷达/摄像头/卫星/冲突/到站/礼拜/快递/附近/机票 */}
+                  {osirisCard && (
+                    <OsirisLiveCard isZh={isZh} card={osirisCard} onClose={() => setOsirisCard(null)} />
                   )}
                   <div ref={chatEndRef} />
                 </div>

@@ -143,6 +143,22 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 默认开，文字+语音双通道；env ONE_AI_OSIRIS_TOOLS=0 回滚（工具从注册表消失，
   // 行为与改动前一致）。实现见 server/ai/osirisTools.ts。
   ONE_AI_OSIRIS_TOOLS: true,
+  // OSIRIS 风格公开数据第二批九工具（2026-12-03 Boss 点名）：天气雷达（RainViewer）/
+  // 公开摄像头（TfL+Caltrans）/ 卫星过境（CelesTrak TLE）/ 冲突区地图（GDELT+维基百科）/
+  // 火车公交到站（TfL+BVG）/ 礼拜时间（Aladhan）/ 快递查询（公开端点+官方入口）/
+  // 附近查找（OSM Overpass）/ 机票比价（Google Flights 只查不订）。每工具一个开关，
+  // 默认开，文字+语音双通道；env=0 单独回滚。实现见 server/ai/osirisTools2.ts。
+  // 礼拜时间计算方法默认穆斯林世界联盟法（Aladhan method=3），可用环境变量
+  // ONE_AI_PRAYER_METHOD 切换（如 4=麦加、13=土耳其、23=约旦），开关层只留参数不做 UI。
+  ONE_AI_WEATHER_RADAR: true,
+  ONE_AI_PUBLIC_CAMERA: true,
+  ONE_AI_SATELLITE_PASS: true,
+  ONE_AI_CONFLICT_MAP: true,
+  ONE_AI_TRANSIT_ARRIVALS: true,
+  ONE_AI_PRAYER_TIMES: true,
+  ONE_AI_PARCEL_LOOKUP: true,
+  ONE_AI_NEARBY_PLACES: true,
+  ONE_AI_FLIGHT_PRICE: true,
   // 最快优先（2026-12-03 Boss 改口「把刚刚弄进去的给我换成最快的」，取代
   // 2026-12-02「每句话都要谷歌优先」对普通聊天轮的口径）：AI 中心普通聊天轮
   // （快档、无图、非书库/语言）首选最快车道——Groq（配了钥匙时）→ 谷歌

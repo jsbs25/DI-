@@ -43,6 +43,15 @@ export const ACTIVITY_TOOL_LABELS: Record<string, string> = {
   flight_lookup: '查航班',
   earthquake_lookup: '查地震',
   news_live: '找新闻直播',
+  weather_radar: '看天气雷达',
+  public_camera: '看公开摄像头',
+  satellite_pass: '查卫星过境',
+  conflict_map: '看冲突热点',
+  transit_arrivals: '查实时到站',
+  prayer_times: '查礼拜时间',
+  parcel_lookup: '查快递',
+  nearby_places: '找附近的地点',
+  flight_price: '查机票价格',
   fetch_page_text: '读网页',
   read_workspace_document: '读文件',
   vps_browser_act: '用真浏览器办事',
@@ -187,6 +196,42 @@ export function activityLabelForTool(
     case 'news_live': {
       const q = cleanText(firstArg(args, ['channel', 'language']), 24);
       return q ? wrap(zh ? `找${q}的直播` : `finding live news (${q})`) : wrap(zh ? '找新闻直播' : 'live news');
+    }
+    case 'weather_radar': {
+      const q = cleanText(firstArg(args, ['place', 'city']), 20);
+      return q ? wrap(zh ? `看${q}的天气雷达` : `checking weather radar for ${q}`) : wrap(zh ? '看天气雷达' : 'weather radar');
+    }
+    case 'public_camera': {
+      const q = cleanText(firstArg(args, ['city', 'place']), 20);
+      return q ? wrap(zh ? `看${q}的公开摄像头` : `checking public cameras in ${q}`) : wrap(zh ? '看公开摄像头' : 'public cameras');
+    }
+    case 'satellite_pass': {
+      const q = cleanText(firstArg(args, ['satellite', 'place']), 20);
+      return q ? wrap(zh ? `查${q}的过境` : `checking satellite pass (${q})`) : wrap(zh ? '查卫星过境' : 'satellite pass');
+    }
+    case 'conflict_map': {
+      return wrap(zh ? '看冲突热点' : 'conflict hotspots');
+    }
+    case 'transit_arrivals': {
+      const q = cleanText(firstArg(args, ['station', 'line']), 24);
+      return q ? wrap(zh ? `查${q}的到站` : `checking arrivals at ${q}`) : wrap(zh ? '查实时到站' : 'live arrivals');
+    }
+    case 'prayer_times': {
+      const q = cleanText(firstArg(args, ['place', 'city']), 20);
+      return q ? wrap(zh ? `查${q}的礼拜时间` : `checking prayer times for ${q}`) : wrap(zh ? '查礼拜时间' : 'prayer times');
+    }
+    case 'parcel_lookup': {
+      return wrap(zh ? '查快递' : 'tracking a parcel');
+    }
+    case 'nearby_places': {
+      const q = cleanText(firstArg(args, ['category']), 16);
+      const p = cleanText(firstArg(args, ['place', 'city']), 16);
+      return wrap(zh ? `找${p ? `${p}附近的` : '附近的'}${q || '地点'}` : `finding nearby ${q || 'places'}`);
+    }
+    case 'flight_price': {
+      const f = cleanText(firstArg(args, ['from', 'origin']), 16);
+      const t = cleanText(firstArg(args, ['to', 'destination']), 16);
+      return f && t ? wrap(zh ? `查${f}到${t}的机票` : `checking flights ${f} → ${t}`) : wrap(zh ? '查机票价格' : 'flight prices');
     }
     case 'vps_run_command': {
       const cmd = cleanText(firstArg(args, ['command', 'cmd']), 36);

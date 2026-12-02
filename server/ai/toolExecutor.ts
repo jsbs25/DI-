@@ -54,6 +54,19 @@ import {
 } from '../agentRuntime/taskQueue.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
 import { earthquakeLookupTool, flightLookupTool, newsLiveTool, rememberLastFlightQuery, type LiveFlightQuery } from './osirisTools.ts';
+import {
+  cardFromResult,
+  conflictMapTool,
+  flightPriceTool,
+  nearbyPlacesTool,
+  parcelLookupTool,
+  prayerTimesTool,
+  publicCameraTool,
+  rememberOsirisCard,
+  satellitePassTool,
+  transitArrivalsTool,
+  weatherRadarTool,
+} from './osirisTools2.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import {
   assertSafePublicUrl,
@@ -1020,6 +1033,90 @@ const handlers: Record<string, VoiceToolHandler> = {
     } finally {
       ctx.sendToClient({ type: 'tool_activity', activity: 'news_live', status: 'done' });
     }
+  },
+
+  // ---- OSIRIS 第二批九工具（2026-12-03；每工具一个开关，文字+语音双通道；done 事件带 osirisCard 给前端小框）----
+
+  weather_radar: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'weather_radar', status: 'start', step: 'search', query: String(args.place || args.city || '') });
+    const result = await weatherRadarTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'weather_radar', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  public_camera: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'public_camera', status: 'start', step: 'search', query: String(args.city || args.place || '') });
+    const result = await publicCameraTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'public_camera', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  satellite_pass: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'satellite_pass', status: 'start', step: 'search', query: String(args.satellite || args.place || '') });
+    const result = await satellitePassTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'satellite_pass', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  conflict_map: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'conflict_map', status: 'start', step: 'search', query: '' });
+    const result = await conflictMapTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'conflict_map', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  transit_arrivals: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'transit_arrivals', status: 'start', step: 'search', query: String(args.station || args.line || '') });
+    const result = await transitArrivalsTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'transit_arrivals', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  prayer_times: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'prayer_times', status: 'start', step: 'search', query: String(args.place || args.city || '') });
+    const result = await prayerTimesTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'prayer_times', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  parcel_lookup: async (args, ctx) => {
+    // 单号不进状态行/日志回显，只报「查快递」
+    ctx.sendToClient({ type: 'tool_activity', activity: 'parcel_lookup', status: 'start', step: 'search', query: '' });
+    const result = await parcelLookupTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'parcel_lookup', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  nearby_places: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'nearby_places', status: 'start', step: 'search', query: `${String(args.place || '')} ${String(args.category || '')}`.trim() });
+    const result = await nearbyPlacesTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'nearby_places', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  flight_price: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'flight_price', status: 'start', step: 'search', query: `${String(args.from || '')}→${String(args.to || '')}` });
+    const result = await flightPriceTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'flight_price', status: 'done', osirisCard: card });
+    return result;
   },
 
   fetch_page_text: async (args, ctx) => {

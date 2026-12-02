@@ -288,6 +288,7 @@ import { mountLanguageIntel } from './server/languageIntel/index.ts';
 import { getBasicsCatalog, getBasicsUnit, findBasicsUnit } from './server/languageBasics.ts';
 import { isOneAiSwitchOn } from './server/ai/oneAiSwitches.ts';
 import { getLastFlightQuery, liveFlights } from './server/ai/osirisTools.ts';
+import { getLastOsirisCard } from './server/ai/osirisTools2.ts';
 import { detectOpensourceTtsLang, opensourceTtsLocaleOk, synthesizeOpensourceTts } from './server/ai/opensourceTts.ts';
 import { defaultRuntimeExecutor } from './server/agentRuntime/worker.ts';
 import { parseJsonSafe } from './server/agentRuntime/runtimeDb.ts';
@@ -5235,6 +5236,17 @@ app.get(['/api/ai/flights/live', '/api/one-ai/flights/live'], async (req, res) =
   }
   const data = await liveFlights(args);
   return res.json({ success: true, ...data });
+});
+
+// OSIRIS 第二批小框卡片：文字通道 agent_step 不带工具结果，前端凭此取最近一张卡
+// （天气雷达/摄像头/卫星/冲突/到站/礼拜/快递/附近/机票；公开数据载荷，登录校验同上）
+app.get(['/api/ai/osiris/card', '/api/one-ai/osiris/card'], (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ success: false, error: 'Authentication required' });
+  }
+  const card = getLastOsirisCard(String((sessionUser as any).id || ''));
+  return res.json({ success: true, ok: Boolean(card), card: card || null });
 });
 
 app.get(['/api/ai/traces', '/api/one-ai/traces'], (req, res) => {
