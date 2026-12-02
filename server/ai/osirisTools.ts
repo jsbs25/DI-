@@ -132,6 +132,135 @@ async function adsbQuery(path: string): Promise<AdsbAircraft[]> {
   throw lastErr instanceof Error ? lastErr : new Error('ADS-B 数据源不可达');
 }
 
+// ---------------------------------------------------------------------------
+// 实时航班地图（2026-12-03 Boss 拍板「加上实时地图」）
+// 前端小框地图轮询 /api/one-ai/flights/live，复用上面的 adsbQuery 与 30s 缓存，
+// 不另打免费源。只回真实广播数据；源挂了如实回空+原因，不编飞机。
+// ---------------------------------------------------------------------------
+
+export interface LiveFlight {
+  callsign?: string;
+  registration?: string;
+  aircraftType?: string;
+  altitudeFt?: number;
+  onGround: boolean;
+  groundSpeedKt?: number;
+  headingDeg?: number;
+  lat: number;
+  lon: number;
+}
+
+export interface LiveFlightQuery {
+  lat: number;
+  lon: number;
+  radiusNm: number;
+  callsign?: string;
+  airport?: string;
+  label: string;
+}
+
+/** 每位用户最近一次航班查询（地图无参打开时定位用）；公开数据，无个人信息。 */
+const lastFlightQueryByUser = new Map<string, { at: number; query: LiveFlightQuery }>();
+const LAST_QUERY_TTL_MS = 30 * 60_000;
+
+export function rememberLastFlightQuery(userKey: string, query: LiveFlightQuery): void {
+  if (!userKey) return;
+  if (lastFlightQueryByUser.size > 500) lastFlightQueryByUser.clear();
+  lastFlightQueryByUser.set(userKey, { at: Date.now(), query });
+  // 全局兜底一份（公开 ADS-B 中心点，不含用户数据）：文字/语音通道 uid 口径不一致时地图仍能定位
+  lastFlightQueryByUser.set('__last__', { at: Date.now(), query });
+}
+
+export function getLastFlightQuery(userKey: string): LiveFlightQuery | null {
+  const hit = lastFlightQueryByUser.get(userKey) || lastFlightQueryByUser.get('__last__');
+  if (!hit || Date.now() - hit.at > LAST_QUERY_TTL_MS) return null;
+  return hit.query;
+}
+
+export function resolveAirport(code: string): { name: string; lat: number; lon: number } | null {
+  return AIRPORTS[String(code || '').trim().toUpperCase()] || null;
+}
+
+function toLiveFlight(a: AdsbAircraft): LiveFlight | null {
+  if (typeof a.lat !== 'number' || typeof a.lon !== 'number') return null;
+  const s = summarizeAircraft(a);
+  return {
+    callsign: s.callsign as string | undefined,
+    registration: s.registration as string | undefined,
+    aircraftType: s.aircraftType as string | undefined,
+    altitudeFt: s.altitudeFt as number | undefined,
+    onGround: Boolean(s.onGround),
+    groundSpeedKt: s.groundSpeedKt as number | undefined,
+    headingDeg: s.headingDeg as number | undefined,
+    lat: a.lat,
+    lon: a.lon,
+  };
+}
+
+export async function liveFlights(args: {
+  lat?: number;
+  lon?: number;
+  radiusNm?: number;
+  callsign?: string;
+  airport?: string;
+}): Promise<{
+  ok: boolean;
+  error?: string;
+  center: { lat: number; lon: number };
+  radiusNm: number;
+  callsign?: string;
+  airport?: string;
+  label: string;
+  flights: LiveFlight[];
+  fetchedAt: string;
+  source: string;
+}> {
+  const fetchedAt = new Date().toISOString();
+  const source = 'adsb.lol 公开 ADS-B 数据（免钥匙）';
+  const callsign = String(args.callsign || '').trim().toUpperCase().replace(/\s+/g, '');
+  const airportCode = String(args.airport || '').trim().toUpperCase();
+  let center = { lat: 31.72, lon: 35.99 };
+  let label = '安曼周边';
+  let radiusNm = 60;
+  if (airportCode && AIRPORTS[airportCode]) {
+    const ap = AIRPORTS[airportCode];
+    center = { lat: ap.lat, lon: ap.lon };
+    label = `${airportCode} ${ap.name}周边`;
+  } else if (Number.isFinite(args.lat) && Number.isFinite(args.lon)) {
+    center = { lat: Number(args.lat), lon: Number(args.lon) };
+    label = '地图中心周边';
+  }
+  if (Number.isFinite(args.radiusNm)) {
+    radiusNm = Math.min(250, Math.max(10, Math.round(Number(args.radiusNm))));
+  }
+  try {
+    if (callsign) {
+      if (!/^[A-Z0-9]{3,10}$/.test(callsign)) {
+        return { ok: false, error: '航班号格式不对', center, radiusNm, callsign, label, flights: [], fetchedAt, source };
+      }
+      const list = await adsbQuery(`/callsign/${encodeURIComponent(callsign)}`);
+      const flights = list.map(toLiveFlight).filter((f): f is LiveFlight => Boolean(f));
+      if (flights.length) center = { lat: flights[0].lat, lon: flights[0].lon };
+      return {
+        ok: true,
+        center,
+        radiusNm: 80,
+        callsign,
+        label: `航班 ${callsign}`,
+        flights,
+        fetchedAt,
+        source,
+      };
+    }
+    const list = await adsbQuery(`/lat/${center.lat}/lon/${center.lon}/dist/${radiusNm}`);
+    const flights = list.map(toLiveFlight).filter((f): f is LiveFlight => Boolean(f));
+    return { ok: true, center, radiusNm, airport: airportCode || undefined, label, flights, fetchedAt, source };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return { ok: false, error: `航班数据源这次没拿到数据（${reason}）`, center, radiusNm, callsign: callsign || undefined, label, flights: [], fetchedAt, source };
+  }
+}
+
 export async function flightLookupTool(
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -149,11 +278,16 @@ export async function flightLookupTool(
           error: `公开 ADS-B 数据里没找到呼号 ${callsignRaw} 的飞机（可能还没起飞、已落地，或呼号写法不同）。如实告诉用户没查到，不要编造位置。`,
         };
       }
+      const first = list.map(summarizeAircraft).find((f) => typeof f.lat === 'number' && typeof f.lon === 'number');
       return {
         ok: true,
         source: 'adsb.lol 公开 ADS-B 数据（免钥匙）',
         flights: list.slice(0, 3).map(summarizeAircraft),
-        note: '这是飞机广播的真实位置数据（高度英尺、速度节）。只能转述这些数据；预计到达时间数据源里没有，不要编造。',
+        // 实时地图种子：前端小框据此定位并轮询 /api/one-ai/flights/live
+        liveMap: first
+          ? { lat: first.lat, lon: first.lon, radiusNm: 80, callsign: callsignRaw, label: `航班 ${callsignRaw}` }
+          : { callsign: callsignRaw, label: `航班 ${callsignRaw}` },
+        note: '这是飞机广播的真实位置数据（高度英尺、速度节）。只能转述这些数据；预计到达时间数据源里没有，不要编造。聊天小框会同步打开实时航班地图，文字回答照常给。',
       };
     }
     if (airportRaw) {
@@ -171,7 +305,8 @@ export async function flightLookupTool(
         airport: `${airportRaw} ${ap.name}`,
         nearbyCount: list.length,
         flights: list.slice(0, 10).map(summarizeAircraft),
-        note: '这是该机场周边约 60 海里内正在广播位置的飞机。只能转述这些数据，不要编造航班时刻表。',
+        liveMap: { lat: ap.lat, lon: ap.lon, radiusNm: 60, airport: airportRaw, label: `${airportRaw} ${ap.name}周边` },
+        note: '这是该机场周边约 60 海里内正在广播位置的飞机。只能转述这些数据，不要编造航班时刻表。聊天小框会同步打开实时航班地图，文字回答照常给。',
       };
     }
     return { ok: false, error: '查航班需要给出航班号（如 RJA101）或机场三字码（如 AMM）。' };

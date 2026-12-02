@@ -53,7 +53,7 @@ import {
   listTasks as listRuntimeTasks,
 } from '../agentRuntime/taskQueue.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
-import { earthquakeLookupTool, flightLookupTool, newsLiveTool } from './osirisTools.ts';
+import { earthquakeLookupTool, flightLookupTool, newsLiveTool, rememberLastFlightQuery, type LiveFlightQuery } from './osirisTools.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import {
   assertSafePublicUrl,
@@ -994,11 +994,14 @@ const handlers: Record<string, VoiceToolHandler> = {
 
   flight_lookup: async (args, ctx) => {
     ctx.sendToClient({ type: 'tool_activity', activity: 'flight_lookup', status: 'start', step: 'search', query: String(args.callsign || args.airport || '') });
-    try {
-      return await flightLookupTool(args);
-    } finally {
-      ctx.sendToClient({ type: 'tool_activity', activity: 'flight_lookup', status: 'done' });
+    const result = await flightLookupTool(args);
+    // 实时航班地图：把本次查询中心记下来（地图无参打开定位用），done 事件带 liveMap 种子给前端小框
+    const liveMap = (result as { liveMap?: LiveFlightQuery }).liveMap;
+    if (liveMap && typeof liveMap.lat === 'number' && typeof liveMap.lon === 'number') {
+      rememberLastFlightQuery(String(ctx.authUserId || ctx.uid || ''), liveMap);
     }
+    ctx.sendToClient({ type: 'tool_activity', activity: 'flight_lookup', status: 'done', liveMap: liveMap || null });
+    return result;
   },
 
   earthquake_lookup: async (args, ctx) => {

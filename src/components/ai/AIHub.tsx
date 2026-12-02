@@ -22,6 +22,7 @@ import {
 } from '../../utils/steadyVoicePlayer.ts';
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
 import { AgentWorkspacePanel } from './AgentWorkspacePanel.tsx';
+import { FlightLiveMap, type FlightMapSeed } from './FlightLiveMap.tsx';
 import { getRuntimeHealth } from './agentWorkspaceApi.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
@@ -450,6 +451,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   // Built-in Mini Browser & Mini Computer Workspace state (opens cleanly on demand or when AI opens a site/file)
   const [workspaceOpen, setWorkspaceOpen] = useState<boolean>(false);
+  // 实时航班地图（2026-12-03 Boss 拍板）：查航班时聊天流里出小地图，飞机实时动
+  const [flightMapOpen, setFlightMapOpen] = useState(false);
+  const [flightMapSeed, setFlightMapSeed] = useState<FlightMapSeed | null>(null);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('browser');
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
   const [browserUrl, setBrowserUrl] = useState('');
@@ -1684,6 +1688,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       };
       // 里程碑②：自主执行进度（agent_step）并入现有工作台面板展示，旧服务端不发此事件时无影响
       const handleAgentStep = (event: AIAgentStepEvent) => {
+        // 实时航班地图：文字通道航班工具一跑就打开小地图（无种子时接口按最近查询定位）
+        if (
+          (event.tool === 'flight_lookup' && (event.status === 'started' || event.status === 'done')) ||
+          (event.label && event.label.includes('查航班'))
+        ) {
+          setFlightMapOpen(true);
+        }
         if (!event.label) return;
         // 状态行跟服务端真实执行步走；finished 时由流结束统一清空
         if (event.status !== 'finished') emitLiveAction(event.label);
@@ -2672,6 +2683,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             emitLiveAction('');
             setWorkPanel((prev) => (prev ? { ...prev, done: true } : prev));
           }
+          return;
+        }
+        // 实时航班地图：航班工具一跑就打开小地图（done 事件带 liveMap 种子定位）
+        if (msg.activity === 'flight_lookup') {
+          const lm = (msg as { liveMap?: FlightMapSeed | null }).liveMap;
+          if (lm && (typeof lm.lat === 'number' || lm.callsign || lm.airport)) setFlightMapSeed(lm);
+          setFlightMapOpen(true);
+          if (typeof msg.label === 'string' && msg.label) emitLiveAction(msg.label);
           return;
         }
         // 实时动态（2026-12-01）：其余服务端工具（查天气/查词/搜书/真浏览器…）
@@ -3813,6 +3832,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         </button>
                       </div>
                     </div>
+                  )}
+                  {/* 实时航班地图小框：查航班时出现，飞机在地图上实时动，文字回答照常在气泡里 */}
+                  {flightMapOpen && (
+                    <FlightLiveMap isZh={isZh} seed={flightMapSeed} onClose={() => setFlightMapOpen(false)} />
                   )}
                   <div ref={chatEndRef} />
                 </div>

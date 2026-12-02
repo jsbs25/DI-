@@ -287,6 +287,7 @@ import { mountLanguageIntel } from './server/languageIntel/index.ts';
 // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程，开关 ONE_LANGUAGE_BASICS 控制
 import { getBasicsCatalog, getBasicsUnit, findBasicsUnit } from './server/languageBasics.ts';
 import { isOneAiSwitchOn } from './server/ai/oneAiSwitches.ts';
+import { getLastFlightQuery, liveFlights } from './server/ai/osirisTools.ts';
 import { detectOpensourceTtsLang, opensourceTtsLocaleOk, synthesizeOpensourceTts } from './server/ai/opensourceTts.ts';
 import { defaultRuntimeExecutor } from './server/agentRuntime/worker.ts';
 import { parseJsonSafe } from './server/agentRuntime/runtimeDb.ts';
@@ -5201,6 +5202,39 @@ app.get(['/api/ai/tools/catalog', '/api/one-ai/tools/catalog'], (req, res) => {
     availableCount: catalog.filter((t) => t.availability.available).length,
     tools: catalog,
   });
+});
+
+// 实时航班地图（2026-12-03 Boss 拍板「加上实时地图」）：前端小框轮询，复用 osirisTools
+// 的 adsbQuery + 30s 缓存，只回真实广播数据；无参时定位到该用户最近一次航班查询。
+app.get(['/api/ai/flights/live', '/api/one-ai/flights/live'], async (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ success: false, error: 'Authentication required' });
+  }
+  if (!isOneAiSwitchOn('ONE_AI_OSIRIS_TOOLS')) {
+    return res.json({ success: true, ok: false, error: '航班功能未开启', flights: [], fetchedAt: new Date().toISOString() });
+  }
+  const callsign = typeof req.query.callsign === 'string' ? req.query.callsign : undefined;
+  const airport = typeof req.query.airport === 'string' ? req.query.airport : undefined;
+  const latRaw = Number(req.query.lat);
+  const lonRaw = Number(req.query.lon);
+  const radiusRaw = Number(req.query.radius);
+  const hasCenter = Number.isFinite(latRaw) && Number.isFinite(lonRaw) && Math.abs(latRaw) <= 85 && Math.abs(lonRaw) <= 180;
+  let args: { lat?: number; lon?: number; radiusNm?: number; callsign?: string; airport?: string } = {
+    callsign,
+    airport,
+    lat: hasCenter ? latRaw : undefined,
+    lon: hasCenter ? lonRaw : undefined,
+    radiusNm: Number.isFinite(radiusRaw) ? radiusRaw : undefined,
+  };
+  if (!callsign && !airport && !hasCenter) {
+    const last = getLastFlightQuery(String((sessionUser as any).id || ''));
+    if (last) {
+      args = { lat: last.lat, lon: last.lon, radiusNm: last.radiusNm, callsign: last.callsign, airport: last.airport };
+    }
+  }
+  const data = await liveFlights(args);
+  return res.json({ success: true, ...data });
 });
 
 app.get(['/api/ai/traces', '/api/one-ai/traces'], (req, res) => {
