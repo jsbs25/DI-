@@ -546,10 +546,27 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     return dynamicSuggestions;
   }, [dynamicSuggestions, hasConversationStarted, langPreset.initialSuggestions]);
 
+  // 2026-12-03：记住本会话展示过的全部建议句（此前只报当前一批+开场句，
+  // 多轮后旧句掉出名单被服务端当新句再发，导致同一句重复出现）
+  const shownSuggestionTextsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const s of dynamicSuggestions) {
+      if (s.targetText) shownSuggestionTextsRef.current.add(s.targetText);
+    }
+  }, [dynamicSuggestions]);
+
+  // 2026-12-03：「备好中」兜底超时——任何路径漏清状态时 15 秒后强制结束，绝不长期挂着
+  useEffect(() => {
+    if (!suggestionsLoading) return;
+    const timer = window.setTimeout(() => setSuggestionsLoading(false), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [suggestionsLoading]);
+
   const getPreviousSuggestionTexts = useCallback((): string[] => {
     const current = dynamicSuggestionsRef.current.map((s) => s.targetText);
     const starter = langPreset.initialSuggestions.map((s) => s.targetText);
-    return Array.from(new Set([...current, ...starter])).slice(0, 6);
+    const shown = Array.from(shownSuggestionTextsRef.current);
+    return Array.from(new Set([...current, ...shown, ...starter])).slice(0, 12);
   }, [langPreset.initialSuggestions]);
 
   useEffect(() => {
@@ -823,18 +840,23 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
               setSuggestionsError('');
             }
             setSuggestionsLoading(false);
-          } else if (!keepReady && reqSeq === suggestionSeqRef.current) {
+          } else if (reqSeq === suggestionSeqRef.current) {
+            // 2026-12-03：最新一轮请求已落定就必须结束「备好中」，keepReady 分支此前漏清导致长期挂着
             setSuggestionsLoading(false);
           }
           return;
         }
-        if (!keepReady && reqSeq === suggestionSeqRef.current) {
-          setSuggestionsError(cleanCoachErrorText(data?.error, isZh ? '下一句教案生成暂时繁忙，点击右侧重试即可。' : 'Failed to refresh prompts.'));
+        if (reqSeq === suggestionSeqRef.current) {
+          if (!keepReady) {
+            setSuggestionsError(cleanCoachErrorText(data?.error, isZh ? '下一句教案生成暂时繁忙，点击右侧重试即可。' : 'Failed to refresh prompts.'));
+          }
           setSuggestionsLoading(false);
         }
       } catch {
-        if (!keepReady && reqSeq === suggestionSeqRef.current) {
-          setSuggestionsError(isZh ? '网络波动导致下一句提示未刷新，点击重试即可。' : 'Network issue refreshing next prompts.');
+        if (reqSeq === suggestionSeqRef.current) {
+          if (!keepReady) {
+            setSuggestionsError(isZh ? '网络波动导致下一句提示未刷新，点击重试即可。' : 'Network issue refreshing next prompts.');
+          }
           setSuggestionsLoading(false);
         }
       }

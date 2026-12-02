@@ -1714,13 +1714,95 @@ function buildBuiltinNextSuggestions(
   const pool = BUILTIN_NEXT_SUGGESTIONS[code] || BUILTIN_NEXT_SUGGESTIONS.ar;
   const prev = new Set((previousSuggestions || []).map((s) => normalizeCacheText(s)));
   const fresh = pool.filter((s) => !prev.has(normalizeCacheText(s.targetText)));
-  const usable = fresh.length >= 3 ? fresh : pool;
+  // 2026-12-03：未见过的永远排前面；见过的只在不够 3 条时垫底，避免整池回退导致重复上屏
+  const usable = fresh.length > 0 ? [...fresh, ...pool.filter((s) => prev.has(normalizeCacheText(s.targetText)))] : pool;
   let hash = 0;
   const seed = String(seedText || '');
   for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   const start = usable.length > 0 ? hash % usable.length : 0;
   const rotated = [...usable.slice(start), ...usable.slice(0, start)];
   return rotated.slice(0, 3).map((s) => ({ ...s }));
+}
+
+/* ------------------------------------------------------------------ */
+/* 阿语上屏质量门（2026-12-03 定版：阿语回复必须全符号、词间有空格）     */
+/* 免费模型偶发把词粘连、漏符号；上屏前校验，不过关先走一次修复重写，   */
+/* 修不好则由调用方降级内置精选句，绝不让粘连无符号文本上屏。           */
+/* ------------------------------------------------------------------ */
+
+const ARABIC_HARAKAT_CHARS = /[ً-ٰٓ]/;
+const ARABIC_LETTER_CHARS = /[؀-ۿ]/;
+
+function stripArabicHarakat(text: string): string {
+  return String(text || '').replace(/[ً-ٰٓـ]/g, '');
+}
+
+/** 符号覆盖率：带符号的字母数 / 阿语字母总数（粗算，足够做质量门）。 */
+function arabicHarakatRatio(text: string): number {
+  const s = String(text || '');
+  const letters = (s.match(/[؀-ۿ]/g) || []).length;
+  if (letters === 0) return 1;
+  const marks = (s.match(/[ً-ٰٓ]/g) || []).length;
+  return marks / letters;
+}
+
+/** 粘连检测：去符号后单 token 超过 13 个阿语字母，基本可判定为两词粘连。 */
+function hasGluedArabicToken(text: string): boolean {
+  const tokens = String(text || '').split(/\s+/).filter(Boolean);
+  return tokens.some((tok) => {
+    const core = stripArabicHarakat(tok).replace(/[^\u0600-\u06FF]/g, '');
+    return core.length > 13;
+  });
+}
+
+function arabicPlainOk(text: string): boolean {
+  const s = String(text || '');
+  if (!ARABIC_LETTER_CHARS.test(s)) return true;
+  return !hasGluedArabicToken(s);
+}
+
+function arabicVocalizedOk(text: string): boolean {
+  const s = String(text || '');
+  if (!ARABIC_LETTER_CHARS.test(s)) return true;
+  return arabicHarakatRatio(s) >= 0.3 && !hasGluedArabicToken(s);
+}
+
+const arabicRepairCache = new Map<string, { plain: string; vocalized: string }>();
+
+/** 把一句阿语重写成「词间空格正确 + 全符号」版本；失败返回 null（调用方降级）。 */
+async function repairArabicSentence(raw: string): Promise<{ plain: string; vocalized: string } | null> {
+  const src = String(raw || '').trim();
+  if (!src || !ARABIC_LETTER_CHARS.test(src)) return null;
+  const cacheKey = normalizeCacheText(src);
+  const hit = arabicRepairCache.get(cacheKey);
+  if (hit) return hit;
+  try {
+    const out = await generateStructuredJson<any>({
+      systemInstruction:
+        'You are an Arabic orthography corrector. Rewrite the given Arabic sentence EXACTLY with the same words and meaning, fixing ONLY word spacing (every word separated by a single space, never glue words together) and adding full harakat vowel marks to every word in the vocalized version. Modern Standard Arabic. Do not add, remove or change any word.',
+      prompt: `Arabic sentence to fix: "${src}"`,
+      responseSchema: {
+        type: Type.OBJECT,
+        properties: {
+          plain: { type: Type.STRING },
+          vocalized: { type: Type.STRING },
+        },
+        required: ['plain', 'vocalized'],
+      },
+      maxTokens: 400,
+      timeoutMs: 12_000,
+      hedgeAfterMs: 1200,
+    });
+    const plain = String(out?.plain || '').trim();
+    const vocalized = String(out?.vocalized || '').trim();
+    if (!plain || !vocalized || !arabicPlainOk(plain) || !arabicVocalizedOk(vocalized)) return null;
+    const result = { plain, vocalized };
+    if (arabicRepairCache.size > 300) arabicRepairCache.clear();
+    arabicRepairCache.set(cacheKey, result);
+    return result;
+  } catch {
+    return null;
+  }
 }
 
 /** 生成结果不足 3 条时用内置精选句补齐（避开已展示与本次已有，恒有内容）。 */
@@ -1882,10 +1964,11 @@ function getWorldLangLabel(code?: string) {
   return { code: k, ...(WORLD_LANG_LABELS[k] || WORLD_LANG_LABELS.ar) };
 }
 
-function normalizeNextSuggestions(raw: any): WorldNextReplySuggestion[] {
+function normalizeNextSuggestions(raw: any, targetLang?: string): WorldNextReplySuggestion[] {
   if (!Array.isArray(raw)) return [];
   const defaultTags = ['最自然接话', '展开聊聊', '顺势反问'];
   const seen = new Set<string>();
+  const isArabic = getWorldLangLabel(targetLang).code === 'ar';
   return raw
     .slice(0, 4)
     .map((item: any, idx: number) => ({
@@ -1897,6 +1980,8 @@ function normalizeNextSuggestions(raw: any): WorldNextReplySuggestion[] {
     }))
     .filter((s: WorldNextReplySuggestion) => {
       if (!s.targetText) return false;
+      // 阿语质量门（2026-12-03）：粘连/无符号的生成句不上屏，过滤后由内置精选句补齐
+      if (isArabic && (!arabicPlainOk(s.targetText) || !arabicVocalizedOk(s.vocalizedText))) return false;
       const key = s.targetText.toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
@@ -2081,7 +2166,7 @@ Immediately produce:
   const buildResult = (out: any) => ({
     partialTranslationZh: String(out?.partialTranslationZh || '').trim(),
     nextReplySuggestions: topUpNextSuggestions(
-      normalizeNextSuggestions(out?.nextReplySuggestions),
+      normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
       params.targetLang,
       params.previousSuggestions,
       `${tutorDraft}|${lastUserText}`
@@ -2258,7 +2343,7 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
   }
 
   const nextReplySuggestions = topUpNextSuggestions(
-    normalizeNextSuggestions(out?.nextReplySuggestions),
+    normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
     params.targetLang,
     params.previousSuggestions,
     `${tutorText}|${params.lastUserText || ''}`
@@ -2371,7 +2456,7 @@ Rules:
     gentleTipZh: String(out?.gentleTipZh || '').trim(),
     praiseZh: String(out?.praiseZh || '说得太棒啦！这句话接得又自然又温柔，继续大胆说下去哦。').trim(),
     nextReplySuggestions: topUpNextSuggestions(
-      normalizeNextSuggestions(out?.nextReplySuggestions),
+      normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
       params.targetLang,
       params.previousSuggestions,
       userText
@@ -2508,16 +2593,31 @@ Rules:
   }
 
   const nextReplySuggestions = topUpNextSuggestions(
-    normalizeNextSuggestions(out?.nextReplySuggestions),
+    normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
     params.targetLang,
     params.previousSuggestions,
     userText
   );
   const builtinReply = buildBuiltinTurnReply(params.targetLang);
 
+  // 阿语质量门（2026-12-03）：伙伴回复必须词间有空格、带符号版全符号。
+  // 不过关先修复重写，修不好降级内置暖句，绝不让粘连无符号文本上屏。
+  let replyAr = String(out?.replyAr || builtinReply.replyAr).trim();
+  let replyWithHarakat = String(out?.replyWithHarakat || out?.replyAr || builtinReply.replyWithHarakat).trim();
+  if (getWorldLangLabel(params.targetLang).code === 'ar' && (!arabicPlainOk(replyAr) || !arabicVocalizedOk(replyWithHarakat))) {
+    const repaired = await repairArabicSentence(replyAr);
+    if (repaired) {
+      replyAr = repaired.plain;
+      replyWithHarakat = repaired.vocalized;
+    } else {
+      replyAr = builtinReply.replyAr;
+      replyWithHarakat = builtinReply.replyWithHarakat;
+    }
+  }
+
   return {
-    replyAr: String(out?.replyAr || builtinReply.replyAr).trim(),
-    replyWithHarakat: String(out?.replyWithHarakat || out?.replyAr || builtinReply.replyWithHarakat).trim(),
+    replyAr,
+    replyWithHarakat,
     replyRomanization: String(out?.replyRomanization || builtinReply.replyRomanization).trim(),
     replyZh: String(out?.replyZh || builtinReply.replyZh).trim(),
     correction: {
@@ -2654,14 +2754,22 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
   }
 
   const nextReplySuggestions = topUpNextSuggestions(
-    normalizeNextSuggestions(out?.nextReplySuggestions),
+    normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
     params.targetLang,
     params.previousSuggestions,
     `${userText}|${assistantReplyText}`
   );
 
+  // 阿语质量门（2026-12-03）：语音转写常粘连无符号，带符号版不过关先修复重写；
+  // 修不好保留原文（须与已播出的语音一致），但生成句一律已在上面过滤+补齐。
+  let vocalizedText = String(out?.vocalizedText || assistantReplyText).trim();
+  if (getWorldLangLabel(params.targetLang).code === 'ar' && vocalizedText && !arabicVocalizedOk(vocalizedText)) {
+    const repaired = await repairArabicSentence(assistantReplyText || vocalizedText);
+    if (repaired) vocalizedText = repaired.vocalized;
+  }
+
   return {
-    vocalizedText: String(out?.vocalizedText || assistantReplyText).trim(),
+    vocalizedText,
     romanization: String(out?.romanization || '').trim(),
     translationZh: String(out?.translationZh || '').trim(),
     correction: {
