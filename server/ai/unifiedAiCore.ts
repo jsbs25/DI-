@@ -8,6 +8,7 @@ import {
   recordBossModuleAiEvent,
   resolveModuleFromMode,
 } from '../oneAi/moduleAiConfig.ts';
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 
 export interface UnifiedAiRequest {
   prompt: string;
@@ -293,6 +294,20 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     (bossModuleId === 'library' && (bossCfg.library.provider === 'one-ai-router' || bossCfg.library.primaryModel === 'one-ai-router')) ||
     (bossModuleId === 'language' && (bossCfg.language.provider === 'one-ai-router' || bossCfg.language.primaryModel === 'one-ai-router'));
 
+  // 最快优先（2026-12-03 Boss 改口「换成最快的」，取代普通聊天轮的谷歌优先口径）：
+  // AI 中心普通聊天轮（快档、无图、非 OCR、非书库/语言模块）首选最快车道
+  // （Groq 配了钥匙时打头，谷歌 flash-lite 对冲/兜底）；没配 Groq 钥匙自动
+  // 谷歌打头，不报错。工具轮走 reasoningEngine（仍谷歌优先），不在此列。
+  // env ONE_AI_FASTEST_FIRST_CHAT=0 回滚为谷歌优先。
+  const fastestFirstTurn =
+    isOneAiSwitchOn('ONE_AI_FASTEST_FIRST_CHAT') &&
+    req.speed === 'fast' &&
+    !hasVisualInput &&
+    !isFastOcr &&
+    bossModuleId !== 'library' &&
+    bossModuleId !== 'language' &&
+    !String(req.mode || '').startsWith('library');
+
   if (gemini && !forceRouterFirst) {
     const contents = buildGeminiContents(req);
     const isAutonomousTask = req.speed === 'autonomous';
@@ -469,7 +484,8 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     const attemptRouterLane = async (
       emitDelta: (piece: string) => void,
       onFirstDelta?: () => void,
-      hedgeRef?: { intentional: boolean; controller?: AbortController }
+      hedgeRef?: { intentional: boolean; controller?: AbortController },
+      preferProviderId: string = 'groq'
     ): Promise<{ fullText: string; totalTokens: number }> => {
       const laneController = new AbortController();
       if (hedgeRef) hedgeRef.controller = laneController;
@@ -494,9 +510,11 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           prompt: req.prompt,
           messages,
           mode: req.mode || 'general',
-          // 对冲 B 路明确要 Groq 抢首字，不叠加谷歌优先（谷歌 A 路已在并行）
+          // 路由车道明确要指定服务商抢首字（默认 Groq），不叠加谷歌优先；
+          // 最快优先序兜底（Groq 不可用时按速度序落到谷歌/Cerebras）
           preferGeminiFirst: false,
-          preferProviderId: 'groq',
+          preferFastest: true,
+          preferProviderId,
           maxTokens: maxOutputTokens,
           temperature: req.temperature,
           stream: true,
@@ -550,20 +568,27 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     // 任一模型进冷却时 modelsToTry 自动缩短，对冲自然退回单路。
     // 只对流式聊天轮开启（onDelta 存在、非书库/OCR/带图/深度/自主），工具轮与
     // 书库双车道竞速（runLibraryAiRace）不受影响。
+    // 最快优先（2026-12-03）：普通聊天轮且 Groq 已配钥匙可用时，Groq 车道打头
+    // （A 路立即发），谷歌首选模型变对冲 B 路（1.2s 没出首字并行启）；没配钥匙
+    // 自动回退原谷歌打头对冲，行为不变。
+    const groqUsable = oneAiRouter.hasUsableProvider('groq');
+    const groqFirstHedge = fastestFirstTurn && groqUsable;
     const hedgeEligible =
       req.speed === 'fast' &&
       typeof req.onDelta === 'function' &&
       !hasVisualInput &&
       !isFastOcr &&
       !String(req.mode || '').startsWith('library') &&
-      modelsToTry.length >= 2;
+      (modelsToTry.length >= 2 || (groqFirstHedge && modelsToTry.length >= 1));
 
     if (hedgeEligible) {
       const HEDGE_DELAY_MS = 1200;
       const [modelA, modelB] = modelsToTry;
       // Groq 已配钥匙可用时 B 路走 Groq 抢首字（2026-12-03 分工）；否则保持谷歌第二模型。
-      const useGroqLane = oneAiRouter.hasUsableProvider('groq');
-      const laneBLabel = useGroqLane ? 'ONE AI' : modelB;
+      // 最快优先时两路对调：A 路=Groq 立即发，B 路=谷歌首选模型对冲。
+      const useGroqLane = groqUsable;
+      const laneALabel = groqFirstHedge ? 'ONE AI' : modelA;
+      const laneBLabel = groqFirstHedge ? modelA : useGroqLane ? 'ONE AI' : modelB;
       const refA: { intentional: boolean; controller?: AbortController } = { intentional: false };
       const refB: { intentional: boolean; controller?: AbortController } = { intentional: false };
       let winner: 'A' | 'B' | null = null;
@@ -587,11 +612,15 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         loserRef.intentional = true;
         loserRef.controller?.abort();
         console.info(
-          `[UnifiedAI:hedge] winner=${lane === 'A' ? modelA : laneBLabel} firstDeltaMs=${Date.now() - startedAt} laneBStarted=${laneBStarted}`
+          `[UnifiedAI:hedge] winner=${lane === 'A' ? laneALabel : laneBLabel} firstDeltaMs=${Date.now() - startedAt} laneBStarted=${laneBStarted}`
         );
       };
 
-      const laneAPromise = attemptGeminiModel(modelA, makeEmit('A'), makeFirst('A'), refA).catch((err: any) => {
+      const laneAPromise = (
+        groqFirstHedge
+          ? attemptRouterLane(makeEmit('A'), makeFirst('A'), refA)
+          : attemptGeminiModel(modelA, makeEmit('A'), makeFirst('A'), refA)
+      ).catch((err: any) => {
         laneAFailed = true;
         resolveLaneBStart?.(); // A 提前失败：B 立刻顶上，不等对冲延迟
         throw err;
@@ -606,9 +635,11 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           throw hedgeErr;
         }
         laneBStarted = true;
-        return useGroqLane
-          ? attemptRouterLane(makeEmit('B'), makeFirst('B'), refB)
-          : attemptGeminiModel(modelB, makeEmit('B'), makeFirst('B'), refB);
+        return groqFirstHedge
+          ? attemptGeminiModel(modelA, makeEmit('B'), makeFirst('B'), refB)
+          : useGroqLane
+            ? attemptRouterLane(makeEmit('B'), makeFirst('B'), refB)
+            : attemptGeminiModel(modelB, makeEmit('B'), makeFirst('B'), refB);
       })();
       laneBPromise.catch(() => {});
 
@@ -621,15 +652,16 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       }
       const winSettled = winner === 'A' ? settled[0] : winner === 'B' ? settled[1] : null;
       if (winSettled && winSettled.status === 'fulfilled') {
-        return toSuccess(winner === 'A' ? modelA : laneBLabel, winSettled.value);
+        return toSuccess(winner === 'A' ? laneALabel : laneBLabel, winSettled.value);
       }
       // 赢家已出字但中途失败：已转发的部分文字无法收回，串行重跑会重复出字。
       // 此时若任一路有完整成功结果就用它；否则落到剩余模型串行 + 既有兜底链。
-      if (settled[0].status === 'fulfilled') return toSuccess(modelA, settled[0].value);
+      if (settled[0].status === 'fulfilled') return toSuccess(laneALabel, settled[0].value);
       if (settled[1].status === 'fulfilled') return toSuccess(laneBLabel, settled[1].value);
       void laneAFailed;
-      // 两路都失败：继续串行试剩余模型（modelsToTry[2..]，通常为空）
-      for (const model of modelsToTry.slice(2)) {
+      // 两路都失败：继续串行试剩余模型（谷歌打头时 [2..]，Groq 打头时谷歌只用了
+      // 首选模型作 B 路，剩余从 [1..] 起）
+      for (const model of modelsToTry.slice(groqFirstHedge ? 1 : 2)) {
         try {
           const r = await attemptGeminiModel(model, (piece) => req.onDelta?.(piece));
           return toSuccess(model, r);
@@ -638,6 +670,16 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         }
       }
     } else {
+      // 最快优先（2026-12-03）：非对冲的普通聊天轮，Groq 可用时先走 Groq 车道，
+      // 失败再落回谷歌串行（没配钥匙 groqUsable=false，行为与改动前一致）。
+      if (fastestFirstTurn && groqUsable) {
+        try {
+          const r = await attemptRouterLane((piece) => req.onDelta?.(piece));
+          return toSuccess('ONE AI', r);
+        } catch (err: any) {
+          if (err?.name === 'AbortError') throw err;
+        }
+      }
       for (const model of modelsToTry) {
         try {
           const r = await attemptGeminiModel(model, (piece) => req.onDelta?.(piece));
@@ -697,8 +739,11 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         // AI 中心轮次（非书库/语言）路由兜底同样谷歌优先（2026-12-02 定版）
         // 服务商分工（2026-12-03）：谷歌额度已证耗尽时 Cerebras 接棒（不再叠加谷歌优先，
         // 谷歌端点在池里只会再烧一次失败时间）；深度/自主难题轮 OpenRouter 强免费优先。
+        // 最快优先（2026-12-03 Boss 改口）：普通聊天轮兜底改按速度序选路
+        // （Groq > 谷歌 > Cerebras > Kilo > OpenRouter > NVIDIA），不再谷歌优先。
         preferGeminiFirst:
-          bossModuleId !== 'library' && bossModuleId !== 'language' && !sawQuotaExhausted,
+          bossModuleId !== 'library' && bossModuleId !== 'language' && !sawQuotaExhausted && !fastestFirstTurn,
+        preferFastest: fastestFirstTurn,
         preferProviderId: sawQuotaExhausted
           ? 'cerebras'
           : req.speed === 'deep' || req.speed === 'autonomous'
@@ -853,6 +898,46 @@ async function fetchProseViaNvidia(
 }
 
 /**
+ * Groq 车道（2026-12-03 最快优先）：书库竞速只加不减——Groq 配了钥匙才参赛，
+ * 走多服务商池指定 Groq 优先（LPU 超低延迟），关推理 + 正文下限与 NVIDIA
+ * 车道同口径；没配钥匙/开关关直接 null 不占位，失败一律 null。
+ */
+async function fetchProseViaGroq(
+  systemInstruction: string | undefined,
+  prompt: string,
+  maxTokens: number,
+  signal: AbortSignal,
+): Promise<string | null> {
+  if (!oneAiRouter.hasUsableProvider('groq')) return null;
+  try {
+    const routed = await oneAiRouter.executeUnifiedTurn({
+      requestId: `libgq_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      userId: null,
+      subjectKey: 'system:library-race',
+      userTier: 'free',
+      prompt,
+      messages: [
+        ...(systemInstruction ? [{ role: 'system' as const, content: systemInstruction }] : []),
+        { role: 'user' as const, content: prompt },
+      ],
+      mode: 'library-reading',
+      preferGeminiFirst: false,
+      preferFastest: true,
+      preferProviderId: 'groq',
+      maxTokens: Math.max(maxTokens, 1600),
+      reasoningEffort: 'none',
+      temperature: 0.3,
+      stream: false,
+      signal,
+    });
+    const text = routed.success ? routed.content.trim() : '';
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 书库阅读 AI 双车道竞速（2026-12-01 阅读助手修复，与查词 #337 定版同链路）：
  * Gemini 车道（runUnifiedAiTurn）∥ Kilo 免费车道，先拿到非空正文者赢。
  * 此前阅读助手走 oneAiRouter→aiGateway(DeepSeek) 旧链：路由无可用节点时
@@ -911,11 +996,29 @@ export async function runLibraryAiRace(req: UnifiedAiRequest): Promise<UnifiedAi
         : null,
     )
     .catch(() => null);
+  // Groq 车道（2026-12-03 最快优先，只加不减）：配了钥匙才参赛，没配不占位
+  const groqLane = fetchProseViaGroq(
+    req.systemInstruction,
+    req.prompt,
+    req.maxTokens ?? 2048,
+    controller.signal,
+  )
+    .then((text) =>
+      text
+        ? ({
+            success: true,
+            content: text,
+            tokens: Math.max(1, Math.ceil(text.length / 2.8)),
+            modelLabel: 'ONE AI',
+          } as UnifiedAiResponse)
+        : null,
+    )
+    .catch(() => null);
   try {
-    // 三车道：第一个拿到非空正文者赢；全空才算失败
+    // 四车道：第一个拿到非空正文者赢；全空才算失败
     const winner = await new Promise<UnifiedAiResponse | null>((resolve) => {
-      let remaining = 3;
-      for (const lane of [geminiLane, kiloLane, nvidiaLane]) {
+      let remaining = 4;
+      for (const lane of [geminiLane, kiloLane, nvidiaLane, groqLane]) {
         void lane.then((r) => {
           if (r && r.content.trim()) resolve(r);
           else if (--remaining === 0) resolve(null);

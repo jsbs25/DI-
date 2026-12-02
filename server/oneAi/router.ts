@@ -55,8 +55,15 @@ export interface RouteExecuteParams {
   forceEndpointIdForAdminTest?: string;
   excludeProviders?: string[];
   /** AI 中心定版（2026-12-02 Boss 下令）：每句话优先走谷歌 Gemini 免费通道，
-   *  其他免费端点只在谷歌失败/超时时兜底，不许抢先出字。 */
+   *  其他免费端点只在谷歌失败/超时时兜底，不许抢先出字。
+   *  2026-12-03 起普通聊天轮改走 preferFastest（Boss 改口要最快的）；
+   *  工具轮/查事实轮继续用本项保准确性。 */
   preferGeminiFirst?: boolean;
+  /** 最快优先（2026-12-03 Boss 改口）：按服务商实测速度序决定性加分
+   *  （Groq > 谷歌 > Cerebras > Kilo > OpenRouter > NVIDIA > 其余），
+   *  与 preferGeminiFirst 同时传时本项优先（谷歌加分被速度序覆盖）。
+   *  硬过滤（付费锁/隐私/冷却/工具能力）不变；没配钥匙的服务商照样跳过。 */
+  preferFastest?: boolean;
   /** 服务商分工偏好（2026-12-03 Boss 认可方案）：给指定服务商决定性加分
    *  （低于谷歌优先的 1000，不推翻谷歌定版；调用方在谷歌已证死时可同时关 preferGeminiFirst）。
    *  用途：Groq 进 AI 中心快档对冲、Cerebras 额度接棒、OpenRouter 强免费难题轮、NVIDIA 书库重活。 */
@@ -148,6 +155,7 @@ export class OneAiRouterEngine {
     forceEndpointId?: string;
     excludeProviders?: string[];
     preferGeminiFirst?: boolean;
+    preferFastest?: boolean;
     preferProviderId?: string;
   }): { policy: RoutingPolicyRecord; candidates: ScoredCandidate[] } {
     const policy = oneAiDb.getRoutingPolicy(input.taskType);
@@ -224,8 +232,21 @@ export class OneAiRouterEngine {
 
       // AI 中心谷歌优先（2026-12-02 定版）：决定性加分让 Gemini 端点排第一，
       // 硬过滤（隐私/付费锁/冷却/工具能力）不变；谷歌失败/超时后按原分数顺序兜底。
-      const geminiFirstBonus = input.preferGeminiFirst && ep.providerId === 'gemini' ? 1000 : 0;
-      // 服务商分工偏好（2026-12-03）：指定服务商 +500，低于谷歌优先 1000，不推翻谷歌定版。
+      // 最快优先（2026-12-03 Boss 改口，普通聊天轮）：按服务商实测速度序加分，
+      // 覆盖谷歌优先加分；同服务商内仍由 latencyScore（avgTtftMs）细排。
+      const FASTEST_PROVIDER_BONUS: Record<string, number> = {
+        groq: 1000,
+        gemini: 800,
+        cerebras: 600,
+        kilo: 400,
+        openrouter: 200,
+        nvidia: 100,
+      };
+      const fastestBonus = input.preferFastest ? (FASTEST_PROVIDER_BONUS[ep.providerId] ?? 0) : 0;
+      const geminiFirstBonus =
+        !input.preferFastest && input.preferGeminiFirst && ep.providerId === 'gemini' ? 1000 : 0;
+      // 服务商分工偏好（2026-12-03）：指定服务商 +500，与速度序叠加
+      // （如谷歌额度耗尽时 Cerebras 600+500 接棒排第一）。
       const providerPrefBonus = input.preferProviderId && ep.providerId === input.preferProviderId ? 500 : 0;
 
       const totalScore =
@@ -236,6 +257,7 @@ export class OneAiRouterEngine {
         familyBonus +
         zdrBonus +
         geminiFirstBonus +
+        fastestBonus +
         providerPrefBonus;
 
       scored.push({ endpoint: ep, canonical, provider: prov, score: totalScore });
@@ -269,6 +291,7 @@ export class OneAiRouterEngine {
       forceEndpointId: params.forceEndpointIdForAdminTest,
       excludeProviders: params.excludeProviders,
       preferGeminiFirst: params.preferGeminiFirst,
+      preferFastest: params.preferFastest,
       preferProviderId: params.preferProviderId,
     });
 
@@ -291,6 +314,7 @@ export class OneAiRouterEngine {
         userTier: params.userTier,
         excludeProviders: params.excludeProviders,
         preferGeminiFirst: params.preferGeminiFirst,
+        preferFastest: params.preferFastest,
         preferProviderId: params.preferProviderId,
       });
       if (relaxed.candidates.length > 0) {

@@ -143,10 +143,17 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 默认开，文字+语音双通道；env ONE_AI_OSIRIS_TOOLS=0 回滚（工具从注册表消失，
   // 行为与改动前一致）。实现见 server/ai/osirisTools.ts。
   ONE_AI_OSIRIS_TOOLS: true,
+  // 最快优先（2026-12-03 Boss 改口「把刚刚弄进去的给我换成最快的」，取代
+  // 2026-12-02「每句话都要谷歌优先」对普通聊天轮的口径）：AI 中心普通聊天轮
+  // （快档、无图、非书库/语言）首选最快车道——Groq（配了钥匙时）→ 谷歌
+  // flash-lite → Cerebras → 其余按速度序；对冲保留。工具轮/查事实轮仍谷歌
+  // 优先（reasoningEngine 不受此开关影响）。没配 Groq 钥匙自动谷歌打头。
+  // env ONE_AI_FASTEST_FIRST_CHAT=0 回滚为谷歌优先（与改动前一致）。
+  ONE_AI_FASTEST_FIRST_CHAT: true,
   // 免费服务商通道开关（2026-12-03 Boss 下令把 Groq/Cerebras/OpenRouter/NVIDIA NIM/
   // Mistral/Cloudflare Workers AI 都加进 Boss 后台）：默认开，但仍受「配了钥匙才启用」
   // 约束——没配钥匙的通道路由器直接跳过，不报错不占位。env=0 可单独关掉某一家回滚。
-  // 谷歌优先定版不变：这些通道只进兜底/竞速池。
+  // 工具轮谷歌优先定版不变：这些通道在工具轮只进兜底/竞速池。
   ONE_AI_PROVIDER_GROQ: true,
   ONE_AI_PROVIDER_CEREBRAS: true,
   ONE_AI_PROVIDER_OPENROUTER: true,
