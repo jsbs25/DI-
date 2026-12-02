@@ -1,12 +1,10 @@
 name: Deploy FR-One
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
-  group: fr-one-deploy
+  group: deploy-earth-one-production
   cancel-in-progress: false
 
 jobs:
