@@ -7,7 +7,6 @@ import {
   Globe2,
   Search,
   Film,
-  Music2,
   Moon,
   Network,
   Radar,
@@ -37,7 +36,6 @@ export const PRIMARY_NAV: NavItem[] = [
 
 export const EXPLORE_NAV: NavItem[] = [
   { id: 'saturn', tab: 'saturn', icon: Film, label: { zh: '影音', en: 'Cinema', ar: 'السينما' }, desktopPrimary: true },
-  { id: 'venus', tab: 'venus', icon: Music2, label: { zh: '音乐', en: 'Music', ar: 'الموسيقى' }, desktopPrimary: true },
   { id: 'moon', tab: 'moon', icon: Moon, label: { zh: '观星', en: 'Observatory', ar: 'المرصد' }, desktopPrimary: true },
   { id: 'knowledge', tab: 'knowledge', icon: Network, label: { zh: '知识', en: 'Knowledge', ar: 'المعرفة' }, desktopPrimary: true },
 ];
