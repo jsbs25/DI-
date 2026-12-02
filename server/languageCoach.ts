@@ -2029,7 +2029,9 @@ const fastNextSuggestionCache = new Map<
 const coachSuggestionCache = new Map<string, SuggestionCacheEntry<WorldTutorCoachResult>>();
 
 export function normalizeCacheText(text: string): string {
-  return String(text || '')
+  // 去阿语符号再比对：带符号版与无符号版是同一句，去重/缓存键不能当两句
+  // （2026-12-03：同一句换个符号形态又冒出来，就是这里没对齐）
+  return stripArabicHarakat(String(text || ''))
     .trim()
     .toLowerCase()
     .replace(/\s+/g, ' ')
@@ -2127,6 +2129,7 @@ Immediately produce:
    - Card 2 (toneTagZh: "分享细节"): adds a relatable human detail or personal feeling continuing the EXACT same thread.
    - Card 3 (toneTagZh: "顺势反问"): warmly reacts and asks a natural follow-up question back to the friend.
    - STRICT LOGICAL COHERENCE: Stay 100% consistent with facts the learner already stated in Recent chat. NEVER contradict earlier turns, NEVER repeat anything in DO_NOT_REPEAT, and NEVER output generic opening greetings once the chat has started!
+   - TOPIC ANCHOR (CRITICAL): Every card must pick up the SPECIFIC topic, words or question of the friend's latest line and the learner's last line. If the friend asked a question, Card 1 answers THAT exact question. If the learner asked the friend to repeat, slow down or explain, the cards continue from that request. Generic small-talk that could fit any conversation is FORBIDDEN whenever Recent chat exists.
    - Keep each sentence short, vivid, and easy to speak aloud. Arabic MUST include full harakat in vocalizedText. Plain text only, zero Markdown or emojis.`;
 
   const schema = {
@@ -2307,6 +2310,7 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
    - Card 2 (toneTagZh: "补充细节"): adds a specific, personal detail that stays 100% logically consistent with earlier turns.
    - Card 3 (toneTagZh: "顺势反问"): warmly responds and asks a natural, curious question back to keep the chat flowing.
    - CRITICAL: NEVER contradict facts the learner already stated earlier, NEVER repeat generic opening greetings once past turn 1, and NEVER repeat anything from DO_NOT_REPEAT!
+   - TOPIC ANCHOR (CRITICAL): Every card must pick up the SPECIFIC topic, words or question of the partner's latest line and the learner's last line. If the partner asked a question, Card 1 answers THAT exact question. If the learner asked the partner to repeat, slow down or explain, the cards continue from that request. Generic small-talk that could fit any conversation is FORBIDDEN whenever dialogue history exists.
    - Each suggestion has: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, toneTagZh.
 5. Plain text only, zero Markdown or emojis.
 6. STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic （现代标准阿拉伯语 / فصحى） with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space with correct word boundaries. targetText = clean standard script WITHOUT vowel marks; vocalizedText = the same sentence WITH full harakat vowel marks (Arabic) to guide pronunciation. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces.`;

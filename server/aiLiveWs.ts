@@ -1179,7 +1179,14 @@ export function attachAiLiveWs(
                       bufferedUserSpeech = '';
                     }
                   }
-                  const cleanChunk = stripAiControlTags(sc.outputTranscription.text, { preserveCodeBlocks: false }).reply;
+                  const rawTranscriptChunk = sc.outputTranscription.text;
+                  const cleanedChunk = stripAiControlTags(rawTranscriptChunk, { preserveCodeBlocks: false }).reply;
+                  // 保留增量片的首空格：stripAiControlTags 会 trim 每片，
+                  // 丢了词间空格就会在客户端拼成粘连阿语（2026-12-03 修复）
+                  const cleanChunk =
+                    cleanedChunk && /^\s/.test(rawTranscriptChunk) && !/^\s/.test(cleanedChunk)
+                      ? ` ${cleanedChunk}`
+                      : cleanedChunk;
                   currentAssistantSpeech += cleanChunk || '';
                   if (cleanChunk) {
                     safeSend(clientWs, {
