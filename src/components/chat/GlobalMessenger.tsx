@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import type { Conversation, ChatMessage, User, Language, ChannelIntegration } from '../../types/index.ts';
 import {
-  Send, Languages, Sparkles, MessageCircle, Globe, Search, Plug, ShieldAlert,
+  Send, Languages, Sparkles, MessageCircle, Smile, Globe, Search, Plug, ShieldAlert,
   Users, UserPlus, Check, X, ImagePlus, Paperclip, Reply, Trash2, Undo2,
   Wifi, WifiOff, RefreshCw, Info, Crown, Shield, LogOut, UserMinus,
   Download, ChevronLeft, ChevronRight, FileText, AlertTriangle, Eye, Copy,
