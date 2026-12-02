@@ -145,7 +145,7 @@ export function analyzeDialogueTurn(
 
   // 4. Kind classification
   let kind: DialogueIntentKind = 'factual_question';
-  if (/^(你好|您好|嗨|哈喽|在吗|早安|晚安|你在干嘛|干嘛呢|在干嘛|吃饭了吗|hi|hello|hey)[!！?？。~～]*$/i.test(normalized)) {
+  if (/^(你好|您好|嗨|哈喽|在吗|在不在|早安|早上好|晚安|你在干嘛|干嘛呢|在干嘛|吃饭了吗|谢谢|感谢|谢谢你|辛苦了|再见|拜拜|hi|hello|hey)[!！?？。~～呀啊哦啦哇]*$/i.test(normalized)) {
     kind = 'casual_greeting';
   } else if (/不对|不是(这|那|这个|我说的)|你理解错了|跑偏了|太长|像机器人|太官方|模板|废话|说人话|别啰嗦|not what i meant|too robotic/i.test(normalized)) {
     kind = 'disagreement_or_correction';

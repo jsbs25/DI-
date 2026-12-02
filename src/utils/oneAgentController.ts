@@ -1580,7 +1580,7 @@ export function matchPureSocialBanter(text: string, isZh: boolean): string | nul
   const raw = text.trim();
   const lower = raw.toLowerCase();
 
-  if (/^(你好|您好|哈喽|嗨|在吗|在不在|喂|one|wan|hello|hi|hey)[!！?？。~～]*$/i.test(raw)) {
+  if (/^(你好|您好|哈喽|嗨|在吗|在不在|喂|one|wan|hello|hi|hey)[!！?？。~～呀啊哦啦哇]*$/i.test(raw)) {
     return isZh
       ? '我在呢，一直都在听着你说话。今天过得怎么样，想聊点什么呀？'
       : 'Hey, I am right here with you. How is your day feeling so far?';

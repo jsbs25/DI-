@@ -633,6 +633,9 @@ onDelta: (piece: string) => {
   } catch {}
 },
 signal: params.signal,
+// AI 中心定版（2026-12-02）：云端电脑/真浏览器任务轮的决策与汇报模型轮次
+// 同样优先走谷歌 Gemini，其他免费端点只在谷歌失败/超时时兜底。
+preferGeminiFirst: true,
 excludeProviders: params.excludeProviders && params.excludeProviders.length > 0 ? params.excludeProviders : undefined,
 });
 } catch (err: any) {

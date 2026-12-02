@@ -163,6 +163,27 @@ function workspaceDownloadUrl(ctx: VoiceToolContext, safeName: string): string {
   return `/api/ai/files/${encodeURIComponent(safeName)}${qs}`;
 }
 
+/**
+ * 真网页截图落盘（2026-12-02 Boss 定版：呈现出来的必须是真实网页本身，
+ * 不是 AI 识别出来的文字）。把真浏览器返回的 PNG 存进用户工作区，
+ * 回 downloadUrl 供聊天界面把真页面画面直接呈现给用户；存失败回 '' 不挡主流程。
+ */
+function persistBrowserScreenshot(ctx: VoiceToolContext, imageBase64: unknown): string {
+  try {
+    if (typeof imageBase64 !== 'string' || imageBase64.length < 100) return '';
+    const scopeId = resolveWorkspaceScopeId(ctx);
+    if (!scopeId) return '';
+    const dir = path.resolve(process.cwd(), 'data', 'ai-files', scopeId);
+    const target = resolveConfinedFilePath(dir, `browser-shot-${Date.now().toString(36)}.png`);
+    if (!target) return '';
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(target.resolvedPath, Buffer.from(imageBase64, 'base64'));
+    return workspaceDownloadUrl(ctx, target.safeName);
+  } catch {
+    return '';
+  }
+}
+
 /** ONE LIBRARY INTELLIGENCE：图书馆工具服务懒单例（开关开时才组装；DB 走 getLibraryDb 单例，与路由层共享同一连接） */
 let libraryToolsPromise: Promise<{
   executeLibraryIntelTool: (
@@ -1291,7 +1312,10 @@ const handlers: Record<string, VoiceToolHandler> = {
     if (!/^https?:\/\//i.test(url)) return { ok: false, error: '需要给出 http/https 网址 url。' };
     if (!ctx.authUserId) return { ok: false, error: '真浏览器操作需要登录后使用（每用户独立浏览器数据，互不可见）。' };
     const rawActions = Array.isArray(args.actions) ? (args.actions as RemoteBrowserAction[]) : [];
-    const actions: RemoteBrowserAction[] = rawActions.length > 0 ? rawActions : [{ type: 'extractText' }];
+    const actions: RemoteBrowserAction[] = rawActions.length > 0 ? [...rawActions] : [{ type: 'extractText' }];
+    // 真页面呈现定版（2026-12-02）：每次打开网页都补一步截图，
+    // 把云端真浏览器看到的真实页面画面带回聊天界面呈现，不许只给 AI 识别文字。
+    if (!actions.some((a) => a.type === 'screenshot')) actions.push({ type: 'screenshot' });
     const timeoutRaw = Number(args.timeoutMs);
     // 真浏览器冷启动（建容器+Chromium 启动）在 1 核小机上常要几十秒：
     // 默认 75 秒、上限 90 秒（与 VPS agent clamp 对齐），不再 35 秒硬杀。
@@ -1334,6 +1358,8 @@ const handlers: Record<string, VoiceToolHandler> = {
       title: r.title,
       finalUrl: r.finalUrl,
       results: r.results,
+      imageBase64: r.imageBase64,
+      screenshotUrl: persistBrowserScreenshot(ctx, r.imageBase64) || undefined,
       summary: `真浏览器已打开 ${r.finalUrl || url}，${okCount} 个动作成功${failCount ? `、${failCount} 个失败` : ''}${downloads.length ? `；已下载 ${downloads.join('、')} 到你的工作区 downloads/` : ''}。`,
     };
   },
@@ -1422,6 +1448,8 @@ const handlers: Record<string, VoiceToolHandler> = {
           else if (t === 'screenshot') vpsActions.push({ type: 'screenshot' });
         }
         if (targetUrl) {
+          // 真页面呈现定版（2026-12-02）：补截图步，把真实页面画面带回呈现
+          if (!vpsActions.some((a) => a.type === 'screenshot')) vpsActions.push({ type: 'screenshot' });
           const r = await remoteBrowserAct(userKey, targetUrl, vpsActions, timeoutMs, ctx.signal);
           return r.ok
             ? {
@@ -1430,6 +1458,8 @@ const handlers: Record<string, VoiceToolHandler> = {
                 sessionId,
                 reusedSession: false,
                 results: r.results || [],
+                imageBase64: r.imageBase64,
+                screenshotUrl: persistBrowserScreenshot(ctx, r.imageBase64) || undefined,
                 summary: `VPS 远程真浏览器完成 ${vpsActions.length} 步操作。`,
               }
             : { ok: false, backend: 'remote-vps', error: r.reason || 'VPS 远程真浏览器执行失败。' };
@@ -1477,6 +1507,10 @@ const handlers: Record<string, VoiceToolHandler> = {
     if (url && rawActions.length === 0) {
       actions.push({ type: 'extractText' });
     }
+    // 真页面呈现定版（2026-12-02）：补截图步，把真实页面画面带回聊天界面呈现
+    if (!actions.some((a) => a.type === 'screenshot')) {
+      actions.push({ type: 'screenshot' });
+    }
 
     const r = await runPlaywrightActions(userKey, actions, {
       timeoutMs,
@@ -1501,6 +1535,7 @@ const handlers: Record<string, VoiceToolHandler> = {
       tabs: r.tabs,
       downloadPath: r.downloadPath,
       imageBase64: r.imageBase64,
+      screenshotUrl: persistBrowserScreenshot(ctx, r.imageBase64) || undefined,
       hasScreenshot: Boolean(r.imageBase64),
       results: r.results || [],
       durationMs: r.durationMs,

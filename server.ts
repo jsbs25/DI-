@@ -6053,6 +6053,8 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         prompt: userPrompt,
         messages: unifiedMessages,
         mode,
+        // AI 中心定版（2026-12-02）：每句话优先走谷歌 Gemini，其他端点只兜底
+        preferGeminiFirst: true,
         explicitPrivacyMode: resolvedPrivacy,
         hasPrivateMemoryContext: ctx.recalledMemories.length > 0,
         maxTokens: ctx.resolvedMaxTokens,

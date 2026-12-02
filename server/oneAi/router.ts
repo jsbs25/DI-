@@ -37,6 +37,9 @@ export interface RouteExecuteParams {
   onDelta?: (delta: string) => void;
   forceEndpointIdForAdminTest?: string;
   excludeProviders?: string[];
+  /** AI 中心定版（2026-12-02 Boss 下令）：每句话优先走谷歌 Gemini 免费通道，
+   *  其他免费端点只在谷歌失败/超时时兜底，不许抢先出字。 */
+  preferGeminiFirst?: boolean;
 }
 
 export interface RouteToolCall {
@@ -110,6 +113,7 @@ export class OneAiRouterEngine {
     userTier: UserTier;
     forceEndpointId?: string;
     excludeProviders?: string[];
+    preferGeminiFirst?: boolean;
   }): { policy: RoutingPolicyRecord; candidates: ScoredCandidate[] } {
     const policy = oneAiDb.getRoutingPolicy(input.taskType);
     const tierLimits = getTierPolicy(input.userTier);
@@ -182,13 +186,18 @@ export class OneAiRouterEngine {
       const familyBonus = policy.preferredFamilies.includes(canonical.family) ? 8 : 0;
       const zdrBonus = input.privacyMode === 'strict_zdr' && ep.dataRetentionPolicy === 'zdr' ? 10 : 0;
 
+      // AI 中心谷歌优先（2026-12-02 定版）：决定性加分让 Gemini 端点排第一，
+      // 硬过滤（隐私/付费锁/冷却/工具能力）不变；谷歌失败/超时后按原分数顺序兜底。
+      const geminiFirstBonus = input.preferGeminiFirst && ep.providerId === 'gemini' ? 1000 : 0;
+
       const totalScore =
         policy.weightQuality * qualityScore +
         policy.weightCost * costScore +
         policy.weightLatency * latencyScore +
         policy.weightHealth * healthScore +
         familyBonus +
-        zdrBonus;
+        zdrBonus +
+        geminiFirstBonus;
 
       scored.push({ endpoint: ep, canonical, provider: prov, score: totalScore });
     }
@@ -220,6 +229,7 @@ export class OneAiRouterEngine {
       userTier: params.userTier,
       forceEndpointId: params.forceEndpointIdForAdminTest,
       excludeProviders: params.excludeProviders,
+      preferGeminiFirst: params.preferGeminiFirst,
     });
 
     // Out-of-the-box shared free pool fallback when no private API keys / ZDR endpoints are configured yet.
@@ -240,6 +250,7 @@ export class OneAiRouterEngine {
         requiresStructuredOutput: classification.requiresStructuredOutput,
         userTier: params.userTier,
         excludeProviders: params.excludeProviders,
+        preferGeminiFirst: params.preferGeminiFirst,
       });
       if (relaxed.candidates.length > 0) {
         policy = relaxed.policy;

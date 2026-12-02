@@ -1607,6 +1607,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         ...prev,
         { id: activeStreamId!, role: 'assistant', content: '', model: 'ONE AI', mode: activeMode, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
       ]);
+      // 占位气泡建好就立刻标记为流式目标（2026-12-02 双气泡根因修复）：
+      // 此前只在首个 delta 到达时才 setStreamingMessageId，首字等待期间
+      // 占位气泡与独立状态卡同时渲染，用户看到两个「正在思考…」。
+      setStreamingMessageId(activeStreamId);
       let replyContent = '';
       // 语音流水线（Boss 2026-11-30）：流式出字时凑满一句就先朗读，不等全文
       const ttsGen = ++ttsGenRef.current;
@@ -3734,7 +3738,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     );
                   })}
 
-                  {isLoading && !streamingMessageId && (
+                  {isLoading && !streamingMessageId && !(messages[messages.length - 1]?.role === 'assistant' && !String(messages[messages.length - 1]?.content || '').trim()) && (
                     <div className="i2-status-card i2-glass inline-flex items-center gap-2 rounded-[22px] px-4 py-2.5 text-xs text-[var(--i2-text-secondary)]">
                       <WorkingDots className="text-[var(--i2-text)]" />
                       <span>
@@ -3745,7 +3749,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       </span>
                     </div>
                   )}
-                  {workPanel && !workPanel.done && streamingMessageId && (
+                  {workPanel && !workPanel.done && streamingMessageId && String(messages.find((m) => m.id === streamingMessageId)?.content || '').trim().length > 0 && (
                     <div className="i2-status-card inline-flex items-center gap-2 px-3 py-1.5 text-xs text-[var(--i2-text-secondary)]">
                       <WorkingDots className="text-[var(--i2-brand)]" />
                       <span className="truncate">{liveActionText || workPanel.steps[workPanel.steps.length - 1] || (isZh ? '正在干活…' : 'Working…')}</span>

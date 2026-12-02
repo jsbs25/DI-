@@ -745,6 +745,11 @@ async function runAgentTaskInner(
     if (toolName === 'download_file' && ok && typeof result.downloadUrl === 'string') {
       createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
     }
+    // 真网页截图：云端真浏览器看到的真实页面画面必须带回聊天界面呈现
+    // （2026-12-02 Boss 定版：呈现真实网页本身，不许只给 AI 识别文字）
+    if ((toolName === 'browser_session' || toolName === 'vps_browser_act') && ok && typeof result.screenshotUrl === 'string' && result.screenshotUrl) {
+      generatedImages.push({ url: result.screenshotUrl, fileName: '真实网页截图.png' });
+    }
     // 生图：图片必须带回聊天界面显示，不能只存文件就当完成
     if ((toolName === 'generate_image_file' || toolName === 'set_companion_avatar') && ok) {
       const url =

@@ -279,10 +279,12 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
   const startedAt = Date.now();
   const bossModuleId = resolveModuleFromMode(req.mode);
   const bossCfg = getBossAiModulesConfig();
+  // AI 中心定版（2026-12-02 Boss 下令「每句话都要有谷歌的」）：语音/伙伴（floating）
+  // 不再允许 Boss 配置把轮次改道到路由优先，谷歌 Gemini 直连永远先行；
+  // 书库/语言中心保持原 Boss 配置口径不变。
   const forceRouterFirst =
     (bossModuleId === 'library' && (bossCfg.library.provider === 'one-ai-router' || bossCfg.library.primaryModel === 'one-ai-router')) ||
-    (bossModuleId === 'language' && (bossCfg.language.provider === 'one-ai-router' || bossCfg.language.primaryModel === 'one-ai-router')) ||
-    (bossModuleId === 'floating' && (bossCfg.floating.textProvider === 'one-ai-router' || bossCfg.floating.textModel === 'one-ai-router'));
+    (bossModuleId === 'language' && (bossCfg.language.provider === 'one-ai-router' || bossCfg.language.primaryModel === 'one-ai-router'));
 
   if (gemini && !forceRouterFirst) {
     const contents = buildGeminiContents(req);
@@ -490,6 +492,8 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         prompt: req.prompt,
         messages,
         mode: req.mode || 'general',
+        // AI 中心轮次（非书库/语言）路由兜底同样谷歌优先（2026-12-02 定版）
+        preferGeminiFirst: bossModuleId !== 'library' && bossModuleId !== 'language',
         // 书库轮次（2026-12-01 查词三轮）：路由兜底多为免费推理模型，小 maxTokens
         // 会把预算全烧在思考上正文为空（沙箱实测 500 token → 0 字）。关推理 +
         // 给足下限，查词/阅读 AI 兜底才真有内容。
