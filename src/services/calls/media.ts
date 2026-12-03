@@ -19,6 +19,27 @@ function loadLiveKit(): Promise<LiveKitModule> {
   if (!liveKitModulePromise) liveKitModulePromise = import('livekit-client');
   return liveKitModulePromise;
 }
+
+// Krisp 前端降噪（2026-12-03 通话清晰度升级）：LiveKit Cloud 免费包含的 NC 模型，
+// 在浏览器里对麦克风轨做 AI 降噪（风扇/街道/音乐等环境噪），比浏览器自带
+// noiseSuppression 强一档；模型运行时从 LiveKit 下载，不进首屏包、不需要任何钥匙。
+// Safari < 17.4 等不支持的浏览器自动跳过，继续用浏览器自带降噪，不影响通话。
+let krispModulePromise: Promise<any> | null = null;
+const krispAttachedTracks = new WeakSet<object>();
+async function attachKrispNoiseFilter(track: any): Promise<void> {
+  try {
+    if (!track || typeof track.setProcessor !== 'function' || krispAttachedTracks.has(track)) return;
+    if (!krispModulePromise) krispModulePromise = import('@livekit/krisp-noise-filter');
+    const mod: any = await krispModulePromise;
+    if (typeof mod.isKrispNoiseFilterSupported === 'function' && !mod.isKrispNoiseFilterSupported()) return;
+    const processor = mod.KrispNoiseFilter();
+    await track.setProcessor(processor);
+    try { await processor.setEnabled?.(true); } catch {}
+    krispAttachedTracks.add(track);
+  } catch {
+    // Krisp 加载/挂载失败（模型下载被挡、浏览器不支持等）：静默回落浏览器自带降噪
+  }
+}
 const LK_SOURCE = { Microphone: 'microphone', Camera: 'camera', ScreenShare: 'screen_share' } as const;
 
 export type CallMediaPhase = 'idle' | 'acquiring' | 'connecting' | 'connected' | 'reconnecting' | 'disconnected' | 'failed' | 'blocked';
@@ -1147,7 +1168,13 @@ export class LiveKitCallSession implements ICallMediaSession {
       .on(RoomEvent.TrackUnsubscribed, () => this.refreshParticipants())
       .on(RoomEvent.TrackMuted, () => this.refreshParticipants())
       .on(RoomEvent.TrackUnmuted, () => this.refreshParticipants())
-      .on(RoomEvent.LocalTrackPublished, () => this.refreshParticipants())
+      .on(RoomEvent.LocalTrackPublished, (pub: any) => {
+        this.refreshParticipants();
+        // 本地麦克风轨一发布就挂 Krisp 降噪（初次发布与静音后重开麦克风都会走到这里）
+        try {
+          if (pub?.source === LK_SOURCE.Microphone && pub?.track) void attachKrispNoiseFilter(pub.track);
+        } catch {}
+      })
       .on(RoomEvent.LocalTrackUnpublished, () => this.refreshParticipants())
       .on(RoomEvent.ActiveSpeakersChanged, () => this.refreshParticipants())
       .on(RoomEvent.ConnectionQualityChanged, (quality: any, participant: any) => {

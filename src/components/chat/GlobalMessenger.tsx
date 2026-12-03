@@ -58,6 +58,45 @@ const VoiceAudioPlayer: React.FC<{ src: string; durationSec?: number; isMe?: boo
   const [curTime, setCurTime] = React.useState(0);
   const [totalTime, setTotalTime] = React.useState(durationSec || 0);
   const [rate, setRate] = React.useState<1 | 1.25 | 1.5 | 2>(1);
+  const [peaks, setPeaks] = React.useState<number[] | null>(null);
+
+  // 波形条（2026-12-03 语音清晰度升级）：解码出振幅峰值画成波形，点哪播哪；
+  // 解码失败（格式不支持等）自动回落原来的进度条，不影响播放。
+  React.useEffect(() => {
+    let cancelled = false;
+    setPeaks(null);
+    (async () => {
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        const res = await fetch(src);
+        if (!res.ok) return;
+        const buf = await res.arrayBuffer();
+        const ctx = new AudioCtx();
+        try {
+          const audioBuf = await ctx.decodeAudioData(buf);
+          const ch = audioBuf.getChannelData(0);
+          const bars = 42;
+          const block = Math.max(1, Math.floor(ch.length / bars));
+          const out: number[] = [];
+          for (let i = 0; i < bars; i++) {
+            let peak = 0;
+            const start = i * block;
+            const end = Math.min(ch.length, start + block);
+            for (let j = start; j < end; j += 8) {
+              const v = Math.abs(ch[j]);
+              if (v > peak) peak = v;
+            }
+            out.push(Math.max(0.08, Math.min(1, peak)));
+          }
+          if (!cancelled) setPeaks(out);
+        } finally {
+          try { await ctx.close(); } catch {}
+        }
+      } catch {}
+    })();
+    return () => { cancelled = true; };
+  }, [src]);
 
   React.useEffect(() => {
     setPlaying(false);
@@ -182,9 +221,21 @@ const VoiceAudioPlayer: React.FC<{ src: string; durationSec?: number; isMe?: boo
             el.currentTime = frac * dur;
             setCurTime(el.currentTime);
           }}
-          className="h-2.5 rounded-full bg-current/20 overflow-hidden cursor-pointer flex items-center"
+          className={`rounded-full bg-current/20 overflow-hidden cursor-pointer flex items-center px-1 ${peaks ? 'h-6 py-1' : 'h-2.5'}`}
         >
-          <div className="h-full rounded-full bg-current transition-[width] duration-75" style={{ width: `${progressPct}%` }} />
+          {peaks ? (
+            <div className="flex items-center gap-[2px] w-full h-full">
+              {peaks.map((p, i) => (
+                <div
+                  key={i}
+                  className="flex-1 rounded-full bg-current"
+                  style={{ height: `${Math.round(p * 100)}%`, opacity: (i + 1) / peaks.length <= progressPct / 100 ? 1 : 0.3 }}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="h-full rounded-full bg-current transition-[width] duration-75" style={{ width: `${progressPct}%` }} />
+          )}
         </div>
         <div className="flex items-center justify-between text-[10px] opacity-80 tabular-nums">
           <span>{playing || curTime > 0 ? `${fmt(curTime)} / ${fmt(dur)}` : fmt(dur)}</span>
