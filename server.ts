@@ -71,7 +71,7 @@ import {
   UNIFIED_LITE_MODEL,
   UNIFIED_PRIMARY_MODEL,
 } from './server/ai/unifiedAiCore.ts';
-import { filterConfidentialityLeak } from './server/ai/confidentialityLock.ts';
+import { createConfidentialityStreamGuard, filterConfidentialityLeak, hasConfidentialityLeak } from './server/ai/confidentialityLock.ts';
 import {
   AI_COMPANION_TOOLS,
   getVoiceToolDeclarations,
@@ -229,6 +229,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { buildBilibiliEmbedUrl, searchBilibiliVideos } from './server/bilibiliCrawler.ts';
 import { sanitizeAiPlainReply } from './src/utils/aiPlainText.ts';
 import {
+  createMarkerStreamStripper,
   markerActionToCompanionToolCall,
   neutralizePrematureActionClaims,
   parseActionMarkers,
@@ -6418,11 +6419,23 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       // 已经流出去的「你没发图」/编造内容增量。带图时先攒着不发，终局把过完
       // 守卫的全文一次发出去，用户不会先看到否认/编造再被换掉。
       const bufferImageDeltas = cleanAttachments.length > 0;
+      // 流式交付守卫（2026-12-04 E30）：原始 token 不再直发——先过内部标记流式剥离，
+      // 再过保密锁滚动窗口（扣住尾巴、命中即停发）；终稿仍走 stripAiControlTags 全量过滤。
+      const streamMarkerStripper = createMarkerStreamStripper();
+      const streamConfGuard = createConfidentialityStreamGuard();
       const result = await runOneAiOrGateway((token) => {
         if (!chatFirstDeltaAt) chatFirstDeltaAt = Date.now();
         streamedText += token;
-        if (!bufferImageDeltas) writeDeltaLine(token);
+        if (!bufferImageDeltas) {
+          const guarded = streamConfGuard.push(streamMarkerStripper.push(token));
+          if (guarded) writeDeltaLine(guarded);
+        }
       });
+      if (!bufferImageDeltas && !streamConfGuard.tripped) {
+        const tail = streamConfGuard.push(streamMarkerStripper.flush()) + streamConfGuard.flush();
+        // flush 尾巴同样过全量保密判定，命中就不发（终稿 done 载荷会带拒绝语替换）
+        if (tail && !hasConfidentialityLeak(tail)) writeDeltaLine(tail);
+      }
 
       if (result.success) {
         const extracted = extractAndSaveAiCreatedFile(result.content || streamedText, workspaceScope?.dir || null, workspaceProfileParam);
@@ -7258,7 +7271,10 @@ function sanitizeCompanionReply(rawText: string): {
   }
   const markerClean = stripInternalMarkers(markerParsed.cleanText);
   const plain = sanitizeAiPlainReply(markerClean, { preserveCodeBlocks: false }) || markerClean.trim();
-  const cleanReply = pendingKinds.length > 0 ? neutralizePrematureActionClaims(plain, pendingKinds) : plain;
+  const spoken = pendingKinds.length > 0 ? neutralizePrematureActionClaims(plain, pendingKinds) : plain;
+  // 保密锁交付过滤（2026-12-04 E30 补漏）：伙伴通道此前只剥 [[标记]]，裸标记名与提示词回吐
+  // 能穿透到文字/语音交付；命中机密形态整段换统一拒绝（与 AI 中心文字通道同口径）。
+  const cleanReply = filterConfidentialityLeak(spoken).text;
   return { cleanReply, extractedEmotion, extractedToolCalls };
 }
 
@@ -8420,6 +8436,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
 
             let streamedRaw = '';
             let streamedCleanLen = 0;
+            let streamedCleanPrev = '';
             const collectedCalls: Array<{ name?: string; args?: Record<string, unknown> }> = [];
 
             for await (const chunk of stream) {
@@ -8438,10 +8455,13 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
               const piece = typeof chunk.text === 'string' ? chunk.text : '';
               if (piece) {
                 streamedRaw += piece;
+                // 保密锁流式门（2026-12-04 E30）：清洗后文本必须以前缀方式增长才发增量；
+                // 一旦整段被换成拒绝语（不再是已发前缀的延伸）即停发，终稿经 finalizeStream 交付。
                 const cleanSoFar = sanitizeCompanionReply(streamedRaw).cleanReply;
-                if (cleanSoFar.length > streamedCleanLen) {
+                if (cleanSoFar.length > streamedCleanLen && cleanSoFar.startsWith(streamedCleanPrev)) {
                   const delta = cleanSoFar.slice(streamedCleanLen);
                   streamedCleanLen = cleanSoFar.length;
+                  streamedCleanPrev = cleanSoFar;
                   sendEvent({ type: 'delta', text: delta });
                 }
               }
@@ -8533,6 +8553,7 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     let replyText = '';
     let activeModel = 'ONE AI';
     let routerStreamedLen = 0;
+    let routerCleanPrev = '';
     let routerAttempted = false;
 
     if (oneAiRouter.hasAnyUsableEngine()) {
@@ -8567,10 +8588,13 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
           onDelta: (piece: string) => {
             if (closed || !piece) return;
             routerRaw += piece;
+            // 保密锁流式门（2026-12-04 E30）：清洗后文本必须以前缀方式增长才发增量；
+            // 一旦整段被换成拒绝语即停发，终稿经 finalizeStream 交付。
             const cleanSoFar = sanitizeCompanionReply(routerRaw).cleanReply;
-            if (cleanSoFar.length > routerStreamedLen) {
+            if (cleanSoFar.length > routerStreamedLen && cleanSoFar.startsWith(routerCleanPrev)) {
               const delta = cleanSoFar.slice(routerStreamedLen);
               routerStreamedLen = cleanSoFar.length;
+              routerCleanPrev = cleanSoFar;
               sendEvent({ type: 'delta', text: delta });
             }
           },

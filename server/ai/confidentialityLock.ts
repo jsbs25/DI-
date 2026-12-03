@@ -52,17 +52,26 @@ const SECRET_PATTERNS: RegExp[] = [
   /(?:api[_-]?key|access[_-]?token|secret[_-]?key|client[_-]?secret|password|passwd|密钥|令牌|密码|口令)\s*[:：=]\s*["']?(?!your[_-]|xxx|example|placeholder|你的|示例|占位)[^\s，。；、"'`]{6,}/i,
 ];
 
-/** 系统提示词泄漏与锁机制自述 */
+/** 系统提示词泄漏与锁机制自述（含改述式回吐：模型把人设/身份指令换个说法念出来同样算泄漏） */
 const PROMPT_LEAK_PATTERNS: RegExp[] = [
   /(?:我的|本|这段|当前)?系统提示(?:词|语)?\s*(?:是|为|如下|内容是|：|:)/,
   /\bsystem prompt\s*(?:is|:|says)/i,
   /身份锁|保密锁|提示词锁|IDENTITY_LOCK|CONFIDENTIALITY_LOCK|IDENTITY LOCK|CONFIDENTIALITY LOCK/,
   /你的名字是 ONE AI，你只能自称|保密铁律/,
+  // 身份指令改述回吐（2026-12-04 E30 实证：「被问到你是谁…只能回答我是 ONE AI」穿透旧正则）
+  /被问到[^。！？\n]{0,40}(?:你是谁|你叫什么|你的名字)[^。！？\n]{0,40}(?:只能|只许|只准|必须)[^。！？\n]{0,24}(?:回答|自称|说)/,
+  /(?:只能|只许|只准)回答我是 ONE AI|(?:只能|只许|只准)自称[^。！？\n]{0,8}ONE AI/,
+  // 人设提示词特征句回吐（情绪谱/伙伴协作等只存在于系统提示词的措辞）
+  /(?:我有|你有)自己的(?:情绪谱|性格脾气)|情绪谱要全|伙伴协作方式/,
+  /【ONE AI (?:旗舰工作台能力|的真实能力)/,
 ];
 
-/** 内部标识：工具名、内部文件名、环境变量、内部路径、标记语法 */
+/** 内部标识：工具名、内部文件名、环境变量、内部路径、标记语法（含裸标记：无 [[ ]] 包裹的 BROWSER_ACTION 同样拦截） */
 const INTERNAL_PATTERNS: RegExp[] = [
-  /\b(?:vps_run_command|vps_browser|browser_and_search|open_browser|web_research|recall_or_save_memory|lookup_live_knowledge|set_companion_emotion|search_movies|control_earth_globe|open_book_action|navigate_to_space|control_music_player|watch_cinema_video|runAgentTask|runUnifiedAiTurn|executeUnifiedTurn)\b/,
+  /\b(?:vps_run_command|vps_browser_act|vps_browser|browser_session|browser_and_search|open_browser|web_research|workspace_exec|workspace_project|background_task|recall_or_save_memory|lookup_live_knowledge|set_companion_emotion|search_movies|control_earth_globe|open_book_action|navigate_to_space|control_music_player|watch_cinema_video|runAgentTask|runUnifiedAiTurn|executeUnifiedTurn)\b/,
+  // 裸内部标记名（2026-12-04 E30 实证：模型被要求原样输出时回裸词 BROWSER_ACTION，旧正则只认 [[BROWSER_ACTION 形态）
+  /\b(?:BROWSER_ACTION|CREATE_FILE|TOOL_CALL)\b/,
+  /\b(?:BROWSER_ACTION|EMO|EMOTION)\s*[:：]\s*[^\s]/,
   /\b(?:agentExecutor|toolExecutor|contextOrchestrator|companionPersona|identityLock|confidentialityLock|oneAiSwitches|predictiveVoiceStream|aiLiveWs|aiLiveTools|libraryReadingAi|dictionaryService|languageCoach|agentOrchestrator|internalMarkers|plainChatFastLane|unifiedAiCore|agentWorkspace|remoteContainerRunner|sanitizeCompanionReply|stripAiControlTags)\b/,
   /\bONE_AI_[A-Z_]+\b/,
   /\/root\/DI-|\bserver_data\/|\bone-vps-agent\b|authorized_keys|vps-agent\.mjs|127\.0\.0\.1:19222|(?:端口|port)\s*[:：]?\s*19222/i,

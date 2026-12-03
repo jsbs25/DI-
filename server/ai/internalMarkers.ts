@@ -111,10 +111,14 @@ export function parseActionMarkers(text: string): { cleanText: string; actions: 
   return { cleanText: stripInternalMarkers(withoutComplete), actions };
 }
 
-/** 只剥离：完整标记 + 未闭合尾巴 + 结尾孤儿 [[ / [（流式残片） */
+/** 裸内部标记名（无 [[ ]] 包裹）：BROWSER_ACTION / CREATE_FILE 等大写标记词本身绝不许进可见文本 */
+const BARE_MARKER_RE = /\b(?:BROWSER_ACTION|CREATE_FILE|TOOL_CALL)\b\s*[:：]?/g;
+
+/** 只剥离：完整标记 + 裸标记名 + 未闭合尾巴 + 结尾孤儿 [[ / [（流式残片） */
 export function stripInternalMarkers(text: string): string {
   return String(text || '')
     .replace(COMPLETE_MARKER_RE, '')
+    .replace(BARE_MARKER_RE, '')
     .replace(UNCLOSED_TAIL_RE, '')
     .replace(/\[\[$/, '')
     .replace(/\[$/, '');

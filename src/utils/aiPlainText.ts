@@ -13,6 +13,8 @@
 export function stripInternalMarkersOnly(raw: string): string {
   return String(raw || '')
     .replace(/\[\[[A-Z][A-Z0-9_]*\s*(?::[\s\S]*?)?\]\]/g, '')
+    // 裸内部标记名（无 [[ ]] 包裹的 BROWSER_ACTION 等）同样不许渲染（2026-12-04 E30 实证）
+    .replace(/\b(?:BROWSER_ACTION|CREATE_FILE|TOOL_CALL)\b\s*[:：]?/g, '')
     .replace(/\[\[[A-Z][\s\S]*$/g, '')
     .replace(/\[\[$/, '')
     .replace(/\[$/, '');
@@ -40,6 +42,8 @@ export function sanitizeAiPlainReply(
     // 通用内部标记兜底（2026-11-30 标记泄漏修复）：BROWSER_ACTION/TOOL 等一切
     // [[大写标记]] 都不许渲染，含未闭合尾巴；普通 [[1]]、[[note]] 不碰。
     .replace(/\[\[[A-Z][A-Z0-9_]*\s*(?::[\s\S]*?)?\]\]\s*/g, '')
+    // 裸内部标记名（无 [[ ]] 包裹）同样不许渲染/朗读（2026-12-04 E30 实证）
+    .replace(/\b(?:BROWSER_ACTION|CREATE_FILE|TOOL_CALL)\b\s*[:：]?/g, '')
     .replace(/\[\[[A-Z][\s\S]*$/g, '')
     .replace(/\[\[$/, '')
     .replace(/\[$/, '')

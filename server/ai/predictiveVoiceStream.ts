@@ -167,6 +167,8 @@ export function computeDraftSimilarity(draft: string, finalText: string): number
  */
 export function sanitizeSpokenClause(text: string): string {
   return String(text || '')
+    // 裸内部标记名绝不许朗读（2026-12-04 E30：语音通道与文字通道同口径拦截）
+    .replace(/\b(?:BROWSER_ACTION|CREATE_FILE|TOOL_CALL)\b\s*[:：]?/g, ' ')
     .replace(/[*_`#>\[\]()]/g, ' ')
     .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
     .replace(/\s+/g, ' ')

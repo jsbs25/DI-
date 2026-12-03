@@ -94,7 +94,7 @@ import {
   type VerifyConclusion,
 } from './resultVerifier.ts';
 import { filterIdentityLeak } from './identityLock.ts';
-import { filterConfidentialityLeak } from './confidentialityLock.ts';
+import { filterConfidentialityLeak, hasConfidentialityLeak } from './confidentialityLock.ts';
 import { classifyFactPrompt, guardFactReply, TOOL_REQUIRED_CATEGORIES } from './factGate.ts';
 import { activityDoneLabelForTool, activityLabelForTool } from './activityLabel.ts';
 import { warmRemoteBrowser } from '../agentWorkspace/remoteContainerRunner.ts';
@@ -1420,6 +1420,12 @@ async function runAgentTaskInner(
     const tryRelease = (flushAll: boolean) => {
       if (blocked || !input.onTextDelta) return;
       if (buf.includes('[[') || buf.includes('```')) {
+        blocked = true;
+        return;
+      }
+      // 保密锁流式门（2026-12-04 E30）：裸内部标记/提示词回吐等机密形态一出现即停发，
+      // 最终回复仍由收尾 filterConfidentialityLeak 整段换拒绝，前端以 done 载荷为准。
+      if (hasConfidentialityLeak(buf)) {
         blocked = true;
         return;
       }
