@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Check, Code2, Copy, ExternalLink, Laptop, Play } from 'lucide-react';
+import { Check, Code2, Copy, ExternalLink, Laptop, LayoutGrid, Play } from 'lucide-react';
 
 interface AiMessageRendererProps {
   text: string;
   isZh: boolean;
   onSaveCodeToComputer?: (code: string, codeLang: string) => void;
+  onPinAsSpace?: (code: string, codeLang: string) => void;
   onOpenUrl?: (url: string) => void;
 }
 
@@ -277,10 +278,12 @@ export const AiMessageRenderer: React.FC<AiMessageRendererProps> = ({
   text,
   isZh,
   onSaveCodeToComputer,
+  onPinAsSpace,
   onOpenUrl,
 }) => {
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const [savedIdx, setSavedIdx] = useState<number | null>(null);
+  const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
   const [livePreviewMap, setLivePreviewMap] = useState<Record<number, boolean>>({});
   const parts = text.split(/(```[\s\S]*?```)/g);
 
@@ -306,7 +309,7 @@ export const AiMessageRenderer: React.FC<AiMessageRendererProps> = ({
                 <span className="font-mono tabular-nums">
                   {codeLang || 'code'} · {lineCount} {isZh ? '行' : 'lines'}
                 </span>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {isPreviewable && (
                     <button
                       type="button"
@@ -323,6 +326,24 @@ export const AiMessageRenderer: React.FC<AiMessageRendererProps> = ({
                         {previewOpen
                           ? isZh ? '查看源码' : 'View Code'
                           : isZh ? '现场运行' : 'Live Preview'}
+                      </span>
+                    </button>
+                  )}
+                  {isPreviewable && onPinAsSpace && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onPinAsSpace(buildInteractiveSrcDoc(codeBody, codeLang), codeLang);
+                        setPinnedIdx(idx);
+                        setTimeout(() => setPinnedIdx(null), 2000);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md bg-white/12 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-white/20 cursor-pointer"
+                    >
+                      {pinnedIdx === idx ? <Check className="h-3 w-3 text-emerald-300" /> : <LayoutGrid className="h-3 w-3" />}
+                      <span>
+                        {pinnedIdx === idx
+                          ? isZh ? '已固定到空间' : 'Pinned'
+                          : isZh ? '固定为空间' : 'Pin as Space'}
                       </span>
                     </button>
                   )}

@@ -157,6 +157,20 @@ export function getOrchestratorRun(id: string) {
   return agentFetch(`/api/agent-orchestrator/runs/${encodeURIComponent(id)}`);
 }
 
+export interface RunOrchestratorInput {
+  goal: string;
+  sessionId?: string;
+  lang?: string;
+  maxSubtasks?: number;
+}
+
+export function runOrchestratorTask(input: RunOrchestratorInput) {
+  return agentFetch('/api/agent-orchestrator/run', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
 // ── Browser：浏览器操作 ───────────────────────────────────────────────
 
 export function getBrowserCapabilities() {
@@ -169,8 +183,29 @@ export function listBrowserTasks() {
 
 // ── Workspace：云端工作空间 ───────────────────────────────────────────
 
-export function listWorkspaceFiles() {
-  return agentFetch('/api/agent-workspace/files');
+export function listWorkspaceFiles(path = '', recursive = false) {
+  const qs = new URLSearchParams();
+  if (path) qs.set('path', path);
+  if (recursive) qs.set('recursive', '1');
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return agentFetch(`/api/agent-workspace/files${suffix}`);
+}
+
+export function readWorkspaceFile(path: string) {
+  return agentFetch(`/api/agent-workspace/file?path=${encodeURIComponent(path)}`);
+}
+
+export function writeWorkspaceFile(path: string, content: string) {
+  return agentFetch('/api/agent-workspace/file', {
+    method: 'PUT',
+    body: JSON.stringify({ path, content }),
+  });
+}
+
+export function deleteWorkspaceFile(path: string) {
+  return agentFetch(`/api/agent-workspace/file?path=${encodeURIComponent(path)}`, {
+    method: 'DELETE',
+  });
 }
 
 export function getWorkspaceUsage() {
@@ -183,18 +218,44 @@ export function listWorkspaceJobs() {
 
 // ── Memory：长期记忆 ──────────────────────────────────────────────────
 
-export function listAgentMemories() {
-  return agentFetch('/api/agent-memory/list');
+export function listAgentMemories(params?: { q?: string; category?: string; status?: string }) {
+  const qs = new URLSearchParams();
+  if (params?.q) qs.set('q', params.q);
+  if (params?.category) qs.set('category', params.category);
+  if (params?.status) qs.set('status', params.status);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return agentFetch(`/api/agent-memory/list${suffix}`);
 }
 
 export function getAgentMemoryStatus() {
   return agentFetch('/api/agent-memory/status');
 }
 
+export function updateAgentMemory(
+  id: string,
+  patch: { summary?: string; category?: string; importance?: number; status?: string }
+) {
+  return agentFetch(`/api/agent-memory/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
 export function deleteAgentMemory(id: string) {
   return agentFetch(`/api/agent-memory/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
+}
+
+export function dedupAgentMemories(dryRun = true) {
+  return agentFetch('/api/agent-memory/dedup', {
+    method: 'POST',
+    body: JSON.stringify({ dryRun }),
+  });
+}
+
+export function exportAgentMemories() {
+  return agentFetch('/api/agent-memory/export');
 }
 
 // ── Security / Tools：安全与工具 ──────────────────────────────────────
@@ -207,8 +268,8 @@ export function getSecurityMatrix() {
   return agentFetch('/api/agent-security/matrix');
 }
 
-export function getSecurityAudit() {
-  return agentFetch('/api/agent-security/audit');
+export function getSecurityAudit(pageSize = 50) {
+  return agentFetch(`/api/agent-security/audit?pageSize=${pageSize}`);
 }
 
 export function setEmergencyStop(on: boolean) {

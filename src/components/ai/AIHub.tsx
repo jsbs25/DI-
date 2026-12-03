@@ -26,6 +26,10 @@ import { AiCenterStudioDrawer, type AiStudioTab } from './AiCenterStudioDrawer.t
 import { AiSlashCommandMenu, filterSlashCommands, type SlashCommandItem } from './AiSlashCommandMenu.tsx';
 import { AiMessageRenderer } from './AiMessageRenderer.tsx';
 import { MuseSidebarDrawer } from './MuseSidebarDrawer.tsx';
+import { MuseFeedIdeasSurface } from './MuseFeedIdeasSurface.tsx';
+import { MuseGoalsSurface } from './MuseGoalsSurface.tsx';
+import { MuseSpacesSurface } from './MuseSpacesSurface.tsx';
+import { MuseCloudVmSurface } from './MuseCloudVmSurface.tsx';
 import {
   loadMuseThreads,
   loadPersonalSpaces,
@@ -33,6 +37,7 @@ import {
   savePersonalSpaces,
   upsertMuseThread,
   type MusePersonalSpace,
+  type MuseSurface,
   type MuseThread,
 } from '../../utils/museThreads.ts';
 import { FlightLiveMap, type FlightMapSeed } from './FlightLiveMap.tsx';
@@ -82,6 +87,7 @@ import {
   Laptop,
   Loader2,
   Mic,
+  PanelLeftOpen,
   Paperclip,
   Plane,
   Plus,
@@ -412,6 +418,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [isDragOver, setIsDragOver] = useState(false);
   const [museThreads, setMuseThreads] = useState<MuseThread[]>(() => loadMuseThreads());
   const [personalSpaces, setPersonalSpaces] = useState<MusePersonalSpace[]>(() => loadPersonalSpaces(lang !== 'en'));
+  const [activeSurface, setActiveSurface] = useState<MuseSurface>('chat');
+  const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
+  const [draftSpaceIdea, setDraftSpaceIdea] = useState('');
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(true);
   const [strictPrivacyMode, setStrictPrivacyMode] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
@@ -3085,9 +3095,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     }
   }, [sessionId]);
 
-  const handleAddPersonalSpace = useCallback((space: Omit<MusePersonalSpace, 'id'>) => {
+  const handleSavePersonalSpace = useCallback((space: MusePersonalSpace) => {
     setPersonalSpaces((prev) => {
-      const next = [{ ...space, id: `space_${Date.now().toString(36)}` }, ...prev];
+      const exists = prev.some((s) => s.id === space.id);
+      const next = exists
+        ? prev.map((s) => (s.id === space.id ? space : s))
+        : [space, ...prev];
+      savePersonalSpaces(next);
+      return next;
+    });
+  }, []);
+
+  const handleTogglePinSpace = useCallback((spaceId: string) => {
+    setPersonalSpaces((prev) => {
+      const next = prev.map((s) => (s.id === spaceId ? { ...s, pinned: !s.pinned } : s));
       savePersonalSpaces(next);
       return next;
     });
@@ -3099,7 +3120,46 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       savePersonalSpaces(next);
       return next;
     });
+    setActiveSpaceId((curr) => (curr === spaceId ? null : curr));
   }, []);
+
+  const handlePinHtmlArtifactAsSpace = useCallback(
+    (html: string, _codeLang: string) => {
+      const titleMatch = html.match(/<title>([^<]{2,36})<\/title>/i) || html.match(/<h1[^>]*>([^<]{2,28})<\/h1>/i);
+      const derivedTitle = titleMatch?.[1]?.trim() || (isZh ? '对话生成的专属空间' : 'Generated Space');
+      const nextSpace: MusePersonalSpace = {
+        id: `space_${Date.now().toString(36)}`,
+        title: derivedTitle,
+        subtitle: isZh ? '从对话一键固定的交互式微应用' : 'Pinned interactive mini-app from chat',
+        prompt: derivedTitle,
+        mode: 'code',
+        kind: 'app',
+        html,
+        pinned: true,
+        updatedAt: Date.now(),
+        builtIn: false,
+      };
+      handleSavePersonalSpace(nextSpace);
+      setActiveSpaceId(nextSpace.id);
+      setActiveSurface('spaces');
+    },
+    [handleSavePersonalSpace, isZh]
+  );
+
+  const handleOpenSpaceFromSidebar = useCallback(
+    (sp: MusePersonalSpace) => {
+      if (sp.html) {
+        setActiveSpaceId(sp.id);
+        setActiveSurface('spaces');
+      } else {
+        setActiveSurface('chat');
+        setCapabilityMode(sp.mode);
+        void handleSend(sp.prompt, sp.mode);
+      }
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
 
   const handleAddMemory = async () => {
     const clean = newMemoryText.trim();
@@ -3252,6 +3312,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         openStudio(item.action.tab);
         return;
       }
+      if (item.action.kind === 'surface') {
+        setPromptInput('');
+        if (item.action.surface !== 'spaces') setActiveSpaceId(null);
+        setActiveSurface(item.action.surface);
+        return;
+      }
       if (item.action.kind === 'clear') {
         setPromptInput('');
         handleClearChat();
@@ -3378,28 +3444,223 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           </div>
         </div>
       )}
-      {/* Main Split Container: Pure White Muse Canvas on Left + On-Demand Mini Browser / Mini Computer on Right */}
+      {/* Main Muse Architecture Shell: Docked Collapsible Desktop Rail + Active Surface + Live Split Browser/VM */}
       <div ref={splitContainerRef} className="relative flex min-h-0 flex-1 overflow-hidden">
-        {/* Left Pane: Ultra-Clean Muse Chat & Clickable Live Voice Avatar */}
+        {/* Persistent Desktop Muse Sidebar Rail (collapsible cleanly) */}
+        {desktopSidebarOpen && (
+          <div className="hidden h-full lg:flex">
+            <MuseSidebarDrawer
+              open
+              variant="docked"
+              isZh={isZh}
+              companionName={companionDisplayName}
+              activeSurface={activeSurface}
+              activeSpaceId={activeSpaceId}
+              currentSessionId={sessionId}
+              threads={museThreads}
+              spaces={personalSpaces}
+              capabilityMode={capabilityMode}
+              modes={modes}
+              workspaceOpen={workspaceOpen}
+              workspaceTab={workspaceTab}
+              workspaceFileCount={workspaceFileCount}
+              memoryCount={memories.length}
+              hasMessages={messages.length > 0}
+              isAdmin={isAdmin}
+              onClose={() => setDesktopSidebarOpen(false)}
+              onSelectSurface={(surf) => {
+                if (surf === 'spaces' && activeSurface === 'spaces') setActiveSpaceId(null);
+                else if (surf !== 'spaces') setActiveSpaceId(null);
+                setActiveSurface(surf);
+              }}
+              onNewChat={handleClearChat}
+              onSelectThread={handleSelectThread}
+              onTogglePinThread={handleTogglePinThread}
+              onDeleteThread={handleDeleteThread}
+              onOpenSpace={handleOpenSpaceFromSidebar}
+              onDeleteSpace={handleDeletePersonalSpace}
+              onSelectMode={setCapabilityMode}
+              onOpenBrowser={() => openWorkspaceTo('browser')}
+              onOpenComputer={() => openWorkspaceTo('computer')}
+              onOpenStudio={() => openStudio('tools')}
+              onExportMarkdown={handleExportMarkdown}
+              onOpenAdmin={() => setShowAdminConsole(true)}
+              onBack={onBack}
+            />
+          </div>
+        )}
+
+        {/* Primary Active Surface Pane */}
         <section
-          className={`relative flex min-h-0 min-w-0 flex-col bg-[var(--i2-bg)] transition-[width] ${
+          className={`relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--i2-bg)] transition-[width] ${
             workspaceOpen
               ? workspaceExpanded
                 ? 'hidden'
-                : 'hidden lg:flex lg:w-[48%] xl:w-[46%]'
-              : 'flex w-full'
+                : 'hidden lg:flex'
+              : 'flex'
           }`}
         >
+          {/* Non-Chat Muse Surfaces: Feed & Ideas / Goals & Multi-Agent / Spaces / Cloud VM & Sentinel */}
+          {activeSurface !== 'chat' ? (
+            <div className="flex min-h-0 flex-1 flex-col">
+              {/* Quiet Top Surface Bar */}
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--i2-border)] px-4 py-3 sm:px-6">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowHubMenu(true)}
+                    aria-label={isZh ? '打开导航侧栏' : 'Open navigation'}
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text)] lg:hidden cursor-pointer"
+                  >
+                    <span className="flex flex-col gap-[4px]" aria-hidden="true">
+                      <span className="block h-[1.8px] w-[14px] rounded-full bg-[var(--i2-text)]" />
+                      <span className="block h-[1.8px] w-[14px] rounded-full bg-[var(--i2-text)]" />
+                    </span>
+                  </button>
+                  {!desktopSidebarOpen && (
+                    <button
+                      type="button"
+                      onClick={() => setDesktopSidebarOpen(true)}
+                      aria-label={isZh ? '展开侧栏' : 'Expand sidebar'}
+                      className="hidden h-9 w-9 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] lg:flex cursor-pointer"
+                    >
+                      <PanelLeftOpen className="h-4 w-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveSurface('chat')}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[var(--i2-fill-secondary)] px-3 text-[12.5px] font-medium text-[var(--i2-text)] hover:opacity-85 cursor-pointer"
+                  >
+                    <span>{isZh ? `回到与 ${companionDisplayName} 对话` : `Back to ${companionDisplayName}`}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {onOpenProfile && currentUser && (
+                    <ProfileAvatarButton
+                      currentUser={currentUser}
+                      onOpenProfile={onOpenProfile}
+                      size={36}
+                      className="i2-glass-strong shadow-[var(--i2-shadow-xs)]"
+                    />
+                  )}
+                  {onBack && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.dispatchEvent(new Event('one-close-live-companion'));
+                        onBack();
+                      }}
+                      aria-label={isZh ? '返回主页' : 'Back to home'}
+                      className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text)] cursor-pointer"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {activeSurface === 'feed' && (
+                <MuseFeedIdeasSurface
+                  isZh={isZh}
+                  companionName={companionDisplayName}
+                  memories={memories}
+                  onStartChat={(prompt, mode) => {
+                    setActiveSurface('chat');
+                    if (mode) setCapabilityMode(mode);
+                    void handleSend(prompt, mode);
+                  }}
+                  onBuildSpace={(ideaPrompt) => {
+                    setDraftSpaceIdea(ideaPrompt);
+                    setActiveSpaceId(null);
+                    setActiveSurface('spaces');
+                  }}
+                  onOpenSurface={(surf) => {
+                    if (surf !== 'spaces') setActiveSpaceId(null);
+                    setActiveSurface(surf);
+                  }}
+                  onOpenBrowser={() => {
+                    setActiveSurface('chat');
+                    openWorkspaceTo('browser');
+                  }}
+                />
+              )}
+
+              {activeSurface === 'goals' && (
+                <MuseGoalsSurface
+                  isZh={isZh}
+                  sessionId={sessionId}
+                  onOpenUrl={(url) => {
+                    setActiveSurface('chat');
+                    void navigateMiniBrowser(url, true);
+                  }}
+                  onSaveCodeToComputer={(code, codeLang) => {
+                    setActiveSurface('chat');
+                    void handleSaveCodeBlockToComputer(code, codeLang);
+                  }}
+                />
+              )}
+
+              {activeSurface === 'spaces' && (
+                <MuseSpacesSurface
+                  isZh={isZh}
+                  spaces={personalSpaces}
+                  activeSpaceId={activeSpaceId}
+                  draftIdeaPrompt={draftSpaceIdea}
+                  onConsumeDraftIdea={() => setDraftSpaceIdea('')}
+                  onSelectSpace={setActiveSpaceId}
+                  onSaveSpace={handleSavePersonalSpace}
+                  onTogglePinSpace={handleTogglePinSpace}
+                  onDeleteSpace={handleDeletePersonalSpace}
+                  onLaunchRoutine={(sp) => {
+                    setActiveSurface('chat');
+                    setCapabilityMode(sp.mode);
+                    void handleSend(sp.prompt, sp.mode);
+                  }}
+                  onOpenInComputer={(code, codeLang) => {
+                    setActiveSurface('chat');
+                    void handleSaveCodeBlockToComputer(code, codeLang);
+                  }}
+                />
+              )}
+
+              {activeSurface === 'vm' && (
+                <MuseCloudVmSurface
+                  isZh={isZh}
+                  isBoss={Boolean(isBoss || isAdmin)}
+                  fallbackMemories={memories}
+                  onOpenLiveBrowser={() => {
+                    setActiveSurface('chat');
+                    openWorkspaceTo('browser');
+                  }}
+                  onOpenStudio={(t) => openStudio(t || 'tools')}
+                  onOpenMiniComputer={() => {
+                    setActiveSurface('chat');
+                    openWorkspaceTo('computer');
+                  }}
+                  onDeleteFallbackMemory={(id) => void handleDeleteMemory(id)}
+                />
+              )}
+            </div>
+          ) : (
+            <>
           {/* Serene Top Area: Single Floating Circular '=' Button (Top-Left) + Centered Avatar with Overlapping White Name Pill.
               2026-12-01 透明覆盖层（用户定版）：活体形态区改成透明覆盖在聊天区上方，
               聊天记录从它下面滑过去，聊天区占满整高。活体形态本身/名字/动画不动；
               容器 pointer-events-none 让触摸穿透到聊天，只有按钮/头像/名字/语音条可点。 */}
           <div className={`pointer-events-none absolute inset-x-0 top-0 z-30 mx-auto flex w-full max-w-[620px] flex-col items-center px-5 ${sysKbOpen ? 'pt-3 pb-2' : 'pt-6 pb-3 sm:pt-8'}`}>
-            {/* Single Floating '=' Menu Button -> Opens Full-Height Serene Muse Slide-Over Sidebar */}
-            <div ref={hubMenuRef} className="pointer-events-auto absolute left-5 top-6 z-30 sm:top-8">
+            {/* Mobile '=' Menu Button + Desktop Expand Rail Button (only visible on desktop when rail is collapsed) */}
+            <div ref={hubMenuRef} className={`pointer-events-auto absolute left-5 top-6 z-30 sm:top-8 ${desktopSidebarOpen ? 'lg:hidden' : ''}`}>
               <button
                 type="button"
-                onClick={() => setShowHubMenu((v) => !v)}
+                onClick={() => {
+                  if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                    setDesktopSidebarOpen(true);
+                  } else {
+                    setShowHubMenu((v) => !v);
+                  }
+                }}
                 aria-label={isZh ? '打开对话与空间侧栏' : 'Open Muse sidebar'}
                 aria-expanded={showHubMenu}
                 className="flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-[0.96] cursor-pointer"
@@ -3689,45 +3950,30 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       <button
                         type="button"
                         onClick={() => {
-                          setCapabilityMode('code');
-                          void handleSend(
-                            isZh
-                              ? '现场帮我做一个极简高级的专注番茄钟与今日待办微应用，直接输出可交互的完整 HTML 代码块让我点开就用'
-                              : 'Build a sleek interactive focus timer and daily checklist widget as a single runnable HTML artifact right here',
-                            'code'
-                          );
+                          setActiveSpaceId(null);
+                          setActiveSurface('spaces');
                         }}
                         className="flex w-full items-center justify-between gap-3 py-3 text-[13.5px] text-[var(--i2-text-secondary)] transition-colors hover:text-[var(--i2-text)] cursor-pointer"
                       >
-                        <span className="truncate">{isZh ? '现场为我定制一个可交互小工具' : 'Build a live interactive mini-app for me'}</span>
+                        <span className="truncate">{isZh ? '一句话定制我的专属微应用空间（Spaces）' : 'Design a custom interactive Space mini-app'}</span>
                         <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-45" />
                       </button>
 
                       <button
                         type="button"
-                        onClick={() => {
-                          setWorkspaceTab('browser');
-                          setWorkspaceOpen(true);
-                        }}
+                        onClick={() => setActiveSurface('goals')}
                         className="flex w-full items-center justify-between gap-3 py-3 text-[13.5px] text-[var(--i2-text-secondary)] transition-colors hover:text-[var(--i2-text)] cursor-pointer"
                       >
-                        <span className="truncate">{isZh ? '打开内置浏览器查网页或看视频' : 'Browse any website or watch videos inline'}</span>
+                        <span className="truncate">{isZh ? '启动多智能体并行协作，或下达云端后台目标' : 'Launch multi-agent orchestration or cloud background goals'}</span>
                         <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-45" />
                       </button>
 
                       <button
                         type="button"
-                        onClick={() =>
-                          void handleSend(
-                            isZh
-                              ? '帮我整理一份今天的实时简报：看看全球重要科技进展、热门航班/天气动态，并用简洁要点呈现'
-                              : 'Prepare a live brief for today covering key global tech updates and real-time highlights',
-                            'research'
-                          )
-                        }
+                        onClick={() => setActiveSurface('feed')}
                         className="flex w-full items-center justify-between gap-3 py-3 text-[13.5px] text-[var(--i2-text-secondary)] transition-colors hover:text-[var(--i2-text)] cursor-pointer"
                       >
-                        <span className="truncate">{isZh ? '联网深度调研、实时航班或天气雷达' : 'Deep web research, live flights & weather radar'}</span>
+                        <span className="truncate">{isZh ? '查看今日动态流、后台汇报与个性化行动灵感' : 'Explore your live Feed, background reports & Ideas'}</span>
                         <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-45" />
                       </button>
                     </div>
@@ -3820,6 +4066,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                             text={answer}
                             isZh={isZh}
                             onSaveCodeToComputer={(code, codeLang) => void handleSaveCodeBlockToComputer(code, codeLang)}
+                            onPinAsSpace={handlePinHtmlArtifactAsSpace}
                             onOpenUrl={(url) => void navigateMiniBrowser(url, true)}
                           />
 
@@ -4237,6 +4484,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
             </div>
           </div>
+            </>
+          )}
         </section>
 
         {/* Right Pane: Built-in Mini Browser & Mini Computer Workspace.
@@ -4325,8 +4574,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
       <MuseSidebarDrawer
         open={showHubMenu}
+        variant="drawer"
         isZh={isZh}
         companionName={companionDisplayName}
+        activeSurface={activeSurface}
+        activeSpaceId={activeSpaceId}
         currentSessionId={sessionId}
         threads={museThreads}
         spaces={personalSpaces}
@@ -4338,26 +4590,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         memoryCount={memories.length}
         hasMessages={messages.length > 0}
         isAdmin={isAdmin}
-        agentRuntimeEnabled={agentRuntimeEnabled}
         onClose={() => setShowHubMenu(false)}
+        onSelectSurface={(surf) => {
+          if (surf === 'spaces' && activeSurface === 'spaces') setActiveSpaceId(null);
+          else if (surf !== 'spaces') setActiveSpaceId(null);
+          setActiveSurface(surf);
+        }}
         onNewChat={handleClearChat}
         onSelectThread={handleSelectThread}
         onTogglePinThread={handleTogglePinThread}
         onDeleteThread={handleDeleteThread}
-        onLaunchSpace={(sp) => {
-          setCapabilityMode(sp.mode);
-          void handleSend(sp.prompt, sp.mode);
-        }}
-        onAddSpace={handleAddPersonalSpace}
+        onOpenSpace={handleOpenSpaceFromSidebar}
         onDeleteSpace={handleDeletePersonalSpace}
         onSelectMode={setCapabilityMode}
         onOpenBrowser={() => openWorkspaceTo('browser')}
         onOpenComputer={() => openWorkspaceTo('computer')}
-        onToggleMemory={() => setShowMemoryDrawer((v) => !v)}
         onOpenStudio={() => openStudio('tools')}
         onExportMarkdown={handleExportMarkdown}
         onOpenAdmin={() => setShowAdminConsole(true)}
-        onOpenAgentWorkspace={() => setShowAgentWorkspace(true)}
         onBack={onBack}
       />
 

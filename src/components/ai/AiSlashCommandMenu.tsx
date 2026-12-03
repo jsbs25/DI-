@@ -4,14 +4,19 @@ import {
   BookOpen,
   CloudSun,
   Code2,
+  Compass,
   Cpu,
   Globe,
+  LayoutGrid,
   Plane,
   RotateCcw,
   Search,
+  Shield,
+  Target,
   Wrench,
 } from 'lucide-react';
 import type { AiStudioTab } from './AiCenterStudioDrawer.tsx';
+import type { MuseSurface } from '../../utils/museThreads.ts';
 
 export interface SlashCommandItem {
   id: string;
@@ -24,10 +29,51 @@ export interface SlashCommandItem {
   action:
     | { kind: 'prefill'; zhText: string; enText: string; mode?: 'general' | 'deep' | 'research' | 'code' | 'translate' }
     | { kind: 'studio'; tab: AiStudioTab }
+    | { kind: 'surface'; surface: MuseSurface }
     | { kind: 'clear' };
 }
 
 export const AI_SLASH_COMMANDS: SlashCommandItem[] = [
+  {
+    id: 'space',
+    command: '/space',
+    zhLabel: '定制专属空间微应用',
+    enLabel: 'Design a Space Mini-App',
+    zhDesc: '一句话生成可交互微应用并固定到侧栏随时使用',
+    enDesc: 'Generate a persistent interactive mini-app pinned to your sidebar',
+    icon: LayoutGrid,
+    action: { kind: 'surface', surface: 'spaces' },
+  },
+  {
+    id: 'goals',
+    command: '/goals',
+    zhLabel: '后台目标与多智能体协作',
+    enLabel: 'Goals & Multi-Agent',
+    zhDesc: '下达离线后台任务、定时托管或启动 7 角色并行编排',
+    enDesc: 'Launch cloud background goals, schedules, or parallel sub-agents',
+    icon: Target,
+    action: { kind: 'surface', surface: 'goals' },
+  },
+  {
+    id: 'feed',
+    command: '/feed',
+    zhLabel: '动态流与行动灵感',
+    enLabel: 'Feed & Ideas',
+    zhDesc: '查看后台汇报、主动灵感与记忆驱动建议',
+    enDesc: 'View proactive reports, schedules, and personalized ideas',
+    icon: Compass,
+    action: { kind: 'surface', surface: 'feed' },
+  },
+  {
+    id: 'vm',
+    command: '/vm',
+    zhLabel: '云端电脑、哨兵与记忆',
+    enLabel: 'Cloud VM & Sentinel',
+    zhDesc: '检查云端隔离工作区文件、Sentinel 审计日志与主动记忆',
+    enDesc: 'Inspect isolated cloud workspace, Sentinel audit logs, and memory',
+    icon: Shield,
+    action: { kind: 'surface', surface: 'vm' },
+  },
   {
     id: 'research',
     command: '/research',
