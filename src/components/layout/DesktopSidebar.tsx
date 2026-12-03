@@ -111,7 +111,7 @@ export const DesktopSidebar: React.FC<Props> = ({
           {!collapsed && <span className="qh-sealmark" aria-hidden="true">独一</span>}
         </button>
         {!collapsed && (
-          <button type="button" onClick={onToggleCollapsed} className="rounded-lg p-1.5 text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer" title={lang === 'en' ? 'Collapse' : '收起'}>
+          <button type="button" onClick={onToggleCollapsed} aria-label={lang === 'en' ? 'Collapse sidebar' : '收起侧边栏'} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer" title={lang === 'en' ? 'Collapse' : '收起'}>
             <PanelLeftClose className="h-4 w-4" />
           </button>
         )}

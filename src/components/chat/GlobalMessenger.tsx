@@ -2992,7 +2992,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           </div>
         </div>
 
-        {notice && <div className="mb-2.5 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2 text-xs text-[var(--color-one-text)] backdrop-blur-lg flex items-center justify-between gap-2"><span className="min-w-0">{notice}</span><button onClick={()=>setNotice(null)} className="opacity-70 hover:opacity-100 p-1 shrink-0 cursor-pointer">×</button></div>}
+        {notice && <div className="mb-2.5 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2 text-xs text-[var(--color-one-text)] backdrop-blur-lg flex items-center justify-between gap-2"><span className="min-w-0">{notice}</span><button onClick={()=>setNotice(null)} aria-label={lang==='ar'?'إغلاق':lang==='zh'?'关闭提示':'Dismiss'} className="opacity-70 hover:opacity-100 inline-flex h-9 w-9 items-center justify-center rounded-lg shrink-0 cursor-pointer">×</button></div>}
 
         {/* Clean Underline Navigation Tabs */}
         <div className="flex items-center gap-4 border-b border-[var(--color-one-border)] mb-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -3618,12 +3618,12 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             </div>
             {inChatQuery.trim() && (
               <div className="max-h-36 overflow-y-auto overscroll-contain space-y-1 text-xs">
-                {inChatSearching && <p className="text-slate-400 py-1">查找中…</p>}
-                {!inChatSearching && inChatResults.length === 0 && <p className="text-slate-400 py-1">未找到匹配消息</p>}
+                {inChatSearching && <p className="text-[var(--i2-text-secondary)] py-1">查找中…</p>}
+                {!inChatSearching && inChatResults.length === 0 && <p className="text-[var(--i2-text-secondary)] py-1">未找到匹配消息</p>}
                 {inChatResults.map(r => (
                   <button key={r.id} type="button" onClick={() => scrollToMessage(r.id)} className="w-full text-left px-2.5 py-1.5 rounded-lg bg-[var(--i2-fill-secondary)] hover:bg-sky-50 dark:hover:bg-sky-500/15 flex items-center justify-between gap-2">
                     <span className="truncate text-slate-700 dark:text-slate-200"><b>{r.senderName}:</b> {r.content || '[附件]'}</span>
-                    <span className="text-[10px] text-slate-400 shrink-0 tabular-nums">{new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    <span className="text-[11px] text-[var(--i2-text-tertiary)] shrink-0 tabular-nums">{new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                   </button>
                 ))}
               </div>
@@ -3744,7 +3744,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                       {reactionPickerMsgId === msg.id && (
                         <div className={`absolute bottom-full mb-1.5 z-20 flex items-center gap-1 i2-glass-strong rounded-xl px-2 py-1 shadow-[var(--i2-shadow-md)] ${isMe ? 'right-0' : 'left-0'}`}>
                           {QUICK_REACTIONS.map(em => (
-                            <button key={em} type="button" onClick={() => void toggleReaction(msg, em)} className="w-7 h-7 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-sm flex items-center justify-center">
+                            <button key={em} type="button" aria-label={em} onClick={() => void toggleReaction(msg, em)} className="w-9 h-9 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-base flex items-center justify-center">
                               {em}
                             </button>
                           ))}
@@ -3780,7 +3780,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     <div className="flex items-start gap-2">
                       {p.kind === 'image' && p.previewUrl ? <img src={p.previewUrl} alt={p.name} className="w-14 h-14 object-cover rounded-md border border-[var(--i2-border)]"/> : <div className="w-10 h-10 rounded-md bg-[var(--i2-fill-secondary)] flex items-center justify-center"><FileText className="w-4 h-4 text-slate-500 dark:text-slate-300"/></div>}
                       <div className="min-w-0 flex-1"><p className="text-xs text-slate-800 dark:text-slate-200 truncate">{p.name}</p><p className="text-[10px] text-slate-500">{formatBytes(p.size)} · {p.mimeType || 'file'}</p></div>
-                      <button type="button" onClick={()=>removePending(p.id)} className="p-1 rounded hover:bg-[var(--i2-fill)] text-slate-400"><X className="w-3.5 h-3.5"/></button>
+                      <button type="button" aria-label="移除" onClick={()=>removePending(p.id)} className="inline-flex h-8 w-8 items-center justify-center rounded hover:bg-[var(--i2-fill)] text-[var(--i2-text-tertiary)]"><X className="w-4 h-4"/></button>
                     </div>
                     <div className="h-1.5 rounded-full bg-[var(--i2-fill-secondary)] overflow-hidden"><div className={`h-full ${p.status==='error'?'bg-rose-500':'bg-sky-500'}`} style={{ width: `${p.progress}%` }} /></div>
                     <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
@@ -4207,7 +4207,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-400 mt-0.5 truncate tabular-nums">
+                <p className="text-[11px] text-[var(--i2-text-tertiary)] mt-0.5 truncate tabular-nums">
                   {showVideoStage ? '高清视频通话' : '语音通话'} · {mediaPhaseLabel}
                   {stats?.videoCodec ? ` · ${stats.videoCodec}` : ''}
                   {stats?.usingRelay ? '（加密中继）' : ''}

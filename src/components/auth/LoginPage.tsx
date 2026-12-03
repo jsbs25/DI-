@@ -49,7 +49,7 @@ const GoogleLoginButton: React.FC<{ isLight: boolean; disabled?: boolean; label:
   <>
     <div className="flex items-center gap-3 pt-1" aria-hidden="true">
       <span className={`h-px flex-1 ${isLight ? 'bg-slate-200' : 'bg-sky-300/15'}`} />
-      <span className={`text-[11px] ${isLight ? 'text-slate-400' : 'text-sky-200/50'}`}>或</span>
+      <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-sky-200/50'}`}>或</span>
       <span className={`h-px flex-1 ${isLight ? 'bg-slate-200' : 'bg-sky-300/15'}`} />
     </div>
     <button
@@ -65,7 +65,7 @@ const GoogleLoginButton: React.FC<{ isLight: boolean; disabled?: boolean; label:
       <GoogleGIcon className="w-[18px] h-[18px] shrink-0" />
       <span>{label}</span>
     </button>
-    <p className={`text-[11px] leading-relaxed text-center ${isLight ? 'text-slate-400' : 'text-sky-200/50'}`}>{hint}</p>
+    <p className={`text-[11px] leading-relaxed text-center ${isLight ? 'text-slate-500' : 'text-sky-200/50'}`}>{hint}</p>
   </>
 );
 
@@ -2463,7 +2463,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     <span>{L('登录', 'Sign In')}</span>
                   </button>
                 </div>
-                <p className={`text-[11px] leading-relaxed ${isLight ? 'text-slate-400' : 'text-sky-200/50'}`}>
+                <p className={`text-[11px] leading-relaxed ${isLight ? 'text-slate-500' : 'text-sky-200/50'}`}>
                   {L('已绑定邮箱的账号可用验证码直接登录；还没绑定的请先用钥匙码进入，在个人中心绑定邮箱。', 'Accounts with a linked email can sign in with a code. Otherwise enter with your key first, then link your email.')}
                 </p>
               </div>

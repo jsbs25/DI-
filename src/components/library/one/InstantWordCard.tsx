@@ -289,7 +289,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               type="button"
               onClick={handlePlayAudio}
               aria-label="Pronounce word"
-              className={`w-7 h-7 rounded-full flex items-center justify-center border border-current/15 transition-colors ${
+              className={`w-9 h-9 rounded-full flex items-center justify-center border border-current/15 transition-colors ${
                 speaking ? 'bg-[var(--i2-seal)] text-white border-[var(--i2-seal)]' : 'hover:bg-black/5 dark:hover:bg-white/10'
               }`}
             >
@@ -436,7 +436,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         <button
           type="button"
           onClick={() => onDeepDive('explain', word, contextSentence)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] hover:opacity-90"
+          className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] hover:opacity-90"
         >
           <Sparkles className="w-3.5 h-3.5 text-[var(--i2-seal)]" />
           {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : 'AI 精讲'}
@@ -445,7 +445,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         <button
           type="button"
           onClick={() => onDeepDive('translate', contextSentence || word, contextSentence)}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
+          className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[36px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
         >
           <Languages className="w-3.5 h-3.5" />
           {locale === 'en' ? 'Translate Sentence' : locale === 'ar' ? 'ترجمة الجملة' : '翻译全句'}
@@ -454,7 +454,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         <button
           type="button"
           onClick={() => onDeepDive(wordIsArabic ? 'arabic_grammar' : 'grammar', word, contextSentence)}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
+          className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[36px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
         >
           <GraduationCap className="w-3.5 h-3.5" />
           {wordIsArabic
@@ -474,7 +474,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
           type="button"
           disabled={savingVocab || vocabSaved}
           onClick={() => void handleSaveVocab()}
-          className="ms-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-65"
+          className="ms-auto inline-flex items-center gap-1 px-2.5 py-2 min-h-[36px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-65"
         >
           {savingVocab ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />

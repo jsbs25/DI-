@@ -334,7 +334,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 type="button"
                 onClick={onOpenBossKeys}
                 title={lang === 'zh' ? 'Boss 钥匙码管理（生成 1月/2月/3月/1年解锁码）' : 'Boss Unlock Key Manager'}
-                className="flex h-8 sm:h-9 items-center gap-1.5 rounded-lg border border-[var(--color-one-gold)] bg-[var(--color-one-gold-soft)] px-2.5 text-[11.5px] font-semibold text-[var(--color-one-gold)] transition hover:bg-[var(--i2-fill)] active:scale-[0.96] cursor-pointer shrink-0"
+                className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--color-one-gold)] bg-[var(--color-one-gold-soft)] px-2.5 text-[11.5px] font-semibold text-[var(--color-one-gold)] transition hover:bg-[var(--i2-fill)] active:scale-[0.96] cursor-pointer shrink-0"
               >
                 <KeyRound className="h-3.5 w-3.5 text-[var(--color-one-gold)] shrink-0" />
                 <span className="whitespace-nowrap">{lang === 'en' ? 'Keys' : '钥匙码'}</span>
@@ -352,7 +352,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     : lang === 'zh' ? '开启后台来电与消息推送通知' : 'Enable background call & message alerts'
                 }
                 aria-label="Enable background notifications"
-                className={`flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
+                className={`flex h-9 w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
                 {pushPerm === 'granted' ? (
                   <BellRing className="h-4 w-4 text-[var(--i2-brand)]" />
@@ -368,7 +368,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onToggleTheme}
                 title={theme === 'dark' ? (lang === 'zh' ? '切换冰晶亮色玻璃' : 'Switch to Arctic Light Glass') : (lang === 'zh' ? '切换深空暗色玻璃' : 'Switch to Obsidian Glass')}
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-                className={`${isGardenHome ? 'hidden md:flex' : 'flex'} h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
+                className={`${isGardenHome ? 'hidden md:flex' : 'flex'} h-9 w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
                 {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
               </button>
@@ -380,7 +380,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 aria-expanded={langMenuOpen}
                 aria-haspopup="menu"
                 onClick={() => { setLangMenuOpen(v => !v); setUserDropdownOpen(false); }}
-                className={`flex h-8 sm:h-9 items-center gap-0.5 rounded-lg px-2 text-[11px] font-medium transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
+                className={`flex h-9 items-center gap-0.5 rounded-lg px-2 text-[11px] font-medium transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
                 <span className="uppercase">{lang}</span>
                 <ChevronDown className="h-3 w-3 opacity-70" />
@@ -413,7 +413,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-expanded={userDropdownOpen}
                   aria-haspopup="menu"
                   onClick={() => { setUserDropdownOpen(v => !v); setLangMenuOpen(false); }}
-                  className={`flex h-8 sm:h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
+                  className={`flex h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
                   title={currentUser.displayName}
                 >
                   <span className="relative h-6 w-6 sm:h-7 sm:w-7 shrink-0">
@@ -507,7 +507,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onOpenAuth}
-                className="h-8 sm:h-9 whitespace-nowrap rounded-lg bg-[var(--i2-brand)] px-3 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
+                className="h-9 whitespace-nowrap rounded-lg bg-[var(--i2-brand)] px-3 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
               >
                 {t.signIn || 'Sign in'}
               </button>

@@ -3506,7 +3506,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     placeholder={isZh ? '添加一条重要偏好或目标…' : 'Add a preference or goal…'}
                     className="h-8 flex-1 rounded-xl bg-[var(--i2-surface-elevated)] px-3 text-xs text-[var(--i2-text)] ring-1 ring-[var(--i2-border)] outline-none focus:ring-[var(--i2-border-strong)]"
                   />
-                  <button type="button" onClick={() => void handleAddMemory()} className="inline-flex h-8 items-center justify-center gap-1 rounded-xl bg-[var(--i2-gray-900)] px-3 text-xs font-medium text-white hover:bg-[var(--i2-gray-800)] cursor-pointer shrink-0">
+                  <button type="button" onClick={() => void handleAddMemory()} className="inline-flex h-9 items-center justify-center gap-1 rounded-xl bg-[var(--i2-gray-900)] px-3 text-xs font-medium text-white hover:bg-[var(--i2-gray-800)] cursor-pointer shrink-0">
                     <Plus className="h-3.5 w-3.5" />
                     <span>{isZh ? '保存' : 'Save'}</span>
                   </button>
@@ -3539,8 +3539,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           )}
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
-                          <button type="button" onClick={() => { setEditingMemoryId(m.id); setEditingMemoryText(m.summary); }} className="p-1 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)] cursor-pointer"><Edit3 className="h-3 w-3" /></button>
-                          <button type="button" onClick={() => void handleDeleteMemory(m.id)} className="p-1 text-[var(--i2-text-tertiary)] hover:text-[var(--i2-danger)] cursor-pointer"><Trash2 className="h-3 w-3" /></button>
+                          <button type="button" aria-label={isZh ? '编辑记忆' : 'Edit memory'} onClick={() => { setEditingMemoryId(m.id); setEditingMemoryText(m.summary); }} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)] cursor-pointer"><Edit3 className="h-4 w-4" /></button>
+                          <button type="button" aria-label={isZh ? '删除记忆' : 'Delete memory'} onClick={() => void handleDeleteMemory(m.id)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] hover:text-[var(--i2-danger)] cursor-pointer"><Trash2 className="h-4 w-4" /></button>
                         </div>
                       </div>
                     ))}

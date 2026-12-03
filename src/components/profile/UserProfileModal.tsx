@@ -146,7 +146,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           )}
           <button
             onClick={onClose}
-            className="absolute top-3 right-3 p-2 rounded-xl border border-white/10 bg-black/30 text-slate-300 hover:text-white backdrop-blur-sm cursor-pointer"
+            aria-label="关闭"
+            className="absolute top-3 right-3 inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-black/30 text-slate-300 hover:text-white backdrop-blur-sm cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
