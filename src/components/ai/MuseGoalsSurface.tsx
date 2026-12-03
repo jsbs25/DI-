@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   Loader2,
+  MessageSquare,
   Pause,
   Play,
   Plus,
@@ -40,6 +41,7 @@ interface MuseGoalsSurfaceProps {
   sessionId: string;
   onOpenUrl?: (url: string) => void;
   onSaveCodeToComputer?: (code: string, codeLang: string) => void;
+  onContinueInChat?: (prompt: string) => void;
 }
 
 type GoalsTab = 'goals' | 'orchestrator' | 'schedules';
@@ -84,6 +86,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
   sessionId,
   onOpenUrl,
   onSaveCodeToComputer,
+  onContinueInChat,
 }) => {
   const [tab, setTab] = useState<GoalsTab>('goals');
   const [loading, setLoading] = useState(true);
@@ -99,11 +102,12 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
   const [taskLogsMap, setTaskLogsMap] = useState<Record<string, any[]>>({});
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
-  // Schedules state
+  // Schedules state (supports interval + real cron expressions!)
   const [schedules, setSchedules] = useState<any[]>([]);
   const [schedName, setSchedName] = useState('');
   const [schedPrompt, setSchedPrompt] = useState('');
-  const [schedFreq, setSchedFreq] = useState<'hourly' | 'daily' | 'every6h'>('daily');
+  const [schedPreset, setSchedPreset] = useState<'daily' | 'every6h' | 'hourly' | 'cron_morning' | 'cron_monday' | 'cron_custom'>('daily');
+  const [customCron, setCustomCron] = useState('0 9 * * *');
   const [submittingSched, setSubmittingSched] = useState(false);
 
   // Multi-Agent Contemplating Orchestrator state
@@ -113,8 +117,8 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
   const [runningOrch, setRunningOrch] = useState(false);
   const [selectedOrchRun, setSelectedOrchRun] = useState<{ run: any; subtasks: any[] } | null>(null);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const [taskRes, healthRes, schedRes, rolesRes, runsRes] = await Promise.all([
         listRuntimeTasks(),
@@ -131,13 +135,33 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
       if (rolesRes.ok) setRoles(pickArray(rolesRes.data, ['roles']));
       if (runsRes.ok) setOrchRuns(pickArray(runsRes.data, ['runs']));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  // Smart Auto-Polling: poll every 4s while any background goal is queued or running
+  const hasActiveTasks = tasks.some((t) =>
+    ['queued', 'pending', 'running', 'in_progress'].includes(String(t.status || '').toLowerCase())
+  );
+
+  useEffect(() => {
+    if (!hasActiveTasks || authNeeded) return;
+    const timer = window.setInterval(() => {
+      void loadAll(true);
+      if (expandedTaskId) {
+        void getRuntimeTask(expandedTaskId).then((res) => {
+          if (res.ok && res.data) {
+            setTaskLogsMap((prev) => ({ ...prev, [expandedTaskId]: pickArray(res.data, ['logs']) }));
+          }
+        });
+      }
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveTasks, authNeeded, expandedTaskId, loadAll]);
 
   const handleCreateGoal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -157,7 +181,11 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
       } else {
         setGoalTitle('');
         setGoalPrompt('');
-        setActionMsg(isZh ? '已加入云端后台队列，关掉页面也会继续执行并在完成后主动汇报。' : 'Queued in cloud runtime — continues even if you close this tab.');
+        setActionMsg(
+          isZh
+            ? '已加入云端后台队列并开始实时跟踪，关掉页面也会继续跑完并主动汇报。'
+            : 'Queued in cloud runtime with live tracking — continues even if you close this tab.'
+        );
         await loadAll();
       }
     } finally {
@@ -196,12 +224,20 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
     setSubmittingSched(true);
     setActionMsg(null);
     try {
+      const isCron = schedPreset.startsWith('cron_');
+      const cronExpr =
+        schedPreset === 'cron_morning'
+          ? '0 8 * * *'
+          : schedPreset === 'cron_monday'
+            ? '0 9 * * 1'
+            : customCron.trim() || '0 9 * * *';
       const everyMs =
-        schedFreq === 'hourly' ? 3_600_000 : schedFreq === 'every6h' ? 21_600_000 : 86_400_000;
+        schedPreset === 'hourly' ? 3_600_000 : schedPreset === 'every6h' ? 21_600_000 : 86_400_000;
+
       const res = await createRuntimeSchedule({
         name: schedName.trim() || prompt.slice(0, 28),
-        kind: 'interval',
-        spec: { everyMs },
+        kind: isCron ? 'cron' : 'interval',
+        spec: isCron ? { expr: cronExpr } : { everyMs },
         taskTemplate: {
           title: schedName.trim() || prompt.slice(0, 28),
           prompt,
@@ -253,7 +289,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
           },
           subtasks: Array.isArray(res.data.subtasks) ? res.data.subtasks : [],
         });
-        await loadAll();
+        await loadAll(true);
       }
     } finally {
       setRunningOrch(false);
@@ -272,7 +308,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-6 sm:px-8">
-      <div className="mx-auto w-full max-w-[900px] space-y-6">
+      <div className="mx-auto w-full max-w-[920px] space-y-6">
         {/* Header */}
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--i2-border)] pb-5">
           <div>
@@ -285,18 +321,26 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
             </h1>
             <p className="mt-1 text-[13.5px] text-[var(--i2-text-secondary)]">
               {isZh
-                ? '关掉页面依然在云端持续运行的长周期目标、定时巡检，以及 7 角色并行的深度协作引擎。'
-                : 'Long-running cloud goals that keep executing offline, recurring routines, and 7-role parallel sub-agent orchestration.'}
+                ? '关掉页面依然在云端持续运行的长周期目标、Cron 定时托管，以及 7 角色并行的深度协作引擎。'
+                : 'Long-running cloud goals with live auto-tracking, Cron schedules, and 7-role parallel sub-agent orchestration.'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadAll()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-[12.5px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>{isZh ? '刷新状态' : 'Refresh'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {hasActiveTasks && (
+              <span className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--i2-brand-soft)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--i2-brand)]">
+                <Loader2 className="h-3 w-3 animate-spin" />
+                <span>{isZh ? '实时自动刷新中' : 'Live tracking'}</span>
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-[12.5px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>{isZh ? '刷新状态' : 'Refresh'}</span>
+            </button>
+          </div>
         </header>
 
         {/* Sub-Nav Tabs */}
@@ -348,7 +392,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
         {authNeeded && (
           <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 text-[13px] text-[var(--i2-text-secondary)]">
             {isZh
-              ? '请先登录账号，以启用云端后台目标队列、定时计划和多智能体协作记录的个人隔离存储。'
+              ? '请先登录账号，以启用云端后台目标队列、Cron 定时计划和多智能体协作记录的个人隔离存储。'
               : 'Please sign in to create and persist cloud background goals, schedules, and multi-agent runs.'}
           </div>
         )}
@@ -379,7 +423,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
               />
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11.5px] text-[var(--i2-text-tertiary)]">
-                  {isZh ? '进入 One Runtime 队列 · 完成后自动推送到动态流' : 'Runs in One Runtime · Auto-reports to Feed'}
+                  {isZh ? '进入 One Runtime 队列 · 自动轮询进度并推送结果' : 'Runs in One Runtime · Auto-polls & notifies on completion'}
                 </span>
                 <button
                   type="submit"
@@ -436,11 +480,6 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
                                 {t.prompt}
                               </p>
                             )}
-                            {resultStr && (
-                              <p className="mt-1.5 line-clamp-3 rounded-xl bg-[var(--i2-fill-secondary)]/55 px-3 py-2 text-[12.5px] leading-relaxed text-[var(--i2-text)]">
-                                {resultStr}
-                              </p>
-                            )}
                             <div className="mt-1.5 font-mono text-[11px] text-[var(--i2-text-tertiary)]">
                               {formatTime(t.updatedAt || t.createdAt)}
                             </div>
@@ -448,6 +487,22 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
                         </button>
 
                         <div className="flex shrink-0 items-center gap-1">
+                          {resultStr && onContinueInChat && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onContinueInChat(
+                                  isZh
+                                    ? `基于刚完成的后台目标「${t.title || ''}」的结果，帮我继续深入拆解下一步：\n\n${resultStr.slice(0, 1200)}`
+                                    : `Continue from completed goal "${t.title || ''}":\n\n${resultStr.slice(0, 1200)}`
+                                )
+                              }
+                              className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--i2-border)] px-2.5 text-[11.5px] font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                            >
+                              <MessageSquare className="h-3 w-3" />
+                              <span>{isZh ? '发到对话' : 'Discuss'}</span>
+                            </button>
+                          )}
                           {(s === 'running' || s === 'queued') && (
                             <button
                               type="button"
@@ -491,6 +546,17 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
                         </div>
                       </div>
 
+                      {resultStr && (
+                        <div className="border-t border-[var(--i2-border)] bg-[var(--i2-fill-secondary)]/30 px-4 py-3">
+                          <AiMessageRenderer
+                            text={resultStr}
+                            isZh={isZh}
+                            onOpenUrl={onOpenUrl}
+                            onSaveCodeToComputer={onSaveCodeToComputer}
+                          />
+                        </div>
+                      )}
+
                       {isOpen && (
                         <div className="border-t border-[var(--i2-border)] bg-[var(--i2-bg)]/60 px-4 py-3">
                           <div className="mb-1.5 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
@@ -529,17 +595,15 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
               onSubmit={(e) => void handleRunOrchestrator(e)}
               className="space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4"
             >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="text-[13.5px] font-semibold text-[var(--i2-text)]">
-                    {isZh ? '多智能体深度协作 · Contemplating Mode' : 'Multi-Agent Parallel Contemplating Mode'}
-                  </div>
-                  <p className="mt-0.5 text-[12px] text-[var(--i2-text-secondary)]">
-                    {isZh
-                      ? '输入一个复杂目标，ONE AI 会自动拆成子任务图（DAG），调度多个专业子智能体并行研究、执行与交叉核验。'
-                      : 'Decomposes complex objectives into a parallel DAG across specialized sub-agents and synthesizes a verified final report.'}
-                  </p>
+              <div>
+                <div className="text-[13.5px] font-semibold text-[var(--i2-text)]">
+                  {isZh ? '多智能体深度协作 · Contemplating Mode' : 'Multi-Agent Parallel Contemplating Mode'}
                 </div>
+                <p className="mt-0.5 text-[12px] text-[var(--i2-text-secondary)]">
+                  {isZh
+                    ? '输入一个复杂目标，ONE AI 会自动拆成子任务图（DAG），调度多个专业子智能体并行研究、执行与交叉核验。'
+                    : 'Decomposes complex objectives into a parallel DAG across specialized sub-agents and synthesizes a verified final report.'}
+                </p>
               </div>
 
               {roles.length > 0 && (
@@ -577,7 +641,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
 
             {selectedOrchRun && (
               <div className="space-y-4 rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] p-5">
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="text-[11px] font-medium text-[var(--i2-brand)]">
                       {isZh ? '多智能体协作报告' : 'Orchestrated Report'}
@@ -586,9 +650,27 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
                       {selectedOrchRun.run.goal}
                     </h3>
                   </div>
-                  <span className={`text-[12px] font-medium ${statusTone(String(selectedOrchRun.run.status || ''))}`}>
-                    {statusLabel(String(selectedOrchRun.run.status || ''), isZh)}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {selectedOrchRun.run.report && onContinueInChat && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onContinueInChat(
+                            isZh
+                              ? `基于这份多智能体调研报告「${selectedOrchRun.run.goal}」，请帮我进一步追问并提炼行动清单：\n\n${String(selectedOrchRun.run.report).slice(0, 1500)}`
+                              : `Follow up on this multi-agent report "${selectedOrchRun.run.goal}":\n\n${String(selectedOrchRun.run.report).slice(0, 1500)}`
+                          )
+                        }
+                        className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--i2-border)] px-2.5 text-[12px] font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        <span>{isZh ? '发到对话追问' : 'Continue in Chat'}</span>
+                      </button>
+                    )}
+                    <span className={`text-[12px] font-medium ${statusTone(String(selectedOrchRun.run.status || ''))}`}>
+                      {statusLabel(String(selectedOrchRun.run.status || ''), isZh)}
+                    </span>
+                  </div>
                 </div>
 
                 {selectedOrchRun.subtasks.length > 0 && (
@@ -656,7 +738,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
           </div>
         )}
 
-        {/* TAB 3: Recurring Schedules */}
+        {/* TAB 3: Recurring Schedules (Interval + Cron) */}
         {tab === 'schedules' && (
           <div className="space-y-5">
             <form
@@ -664,7 +746,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
               className="space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4"
             >
               <div className="text-[13px] font-semibold text-[var(--i2-text)]">
-                {isZh ? '新建云端定时托管计划' : 'New Recurring Cloud Schedule'}
+                {isZh ? '新建云端定时托管计划（支持间隔与 Cron）' : 'New Cloud Schedule (Interval or Cron)'}
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
@@ -675,15 +757,27 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
                   className="h-9 flex-1 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 text-[13px] text-[var(--i2-text)] outline-none"
                 />
                 <select
-                  value={schedFreq}
-                  onChange={(e) => setSchedFreq(e.target.value as any)}
+                  value={schedPreset}
+                  onChange={(e) => setSchedPreset(e.target.value as any)}
                   className="h-9 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 text-[13px] text-[var(--i2-text)] outline-none"
                 >
                   <option value="daily">{isZh ? '每 24 小时执行一次' : 'Every 24 hours'}</option>
                   <option value="every6h">{isZh ? '每 6 小时执行一次' : 'Every 6 hours'}</option>
                   <option value="hourly">{isZh ? '每 1 小时执行一次' : 'Every 1 hour'}</option>
+                  <option value="cron_morning">{isZh ? '每天早上 8:00 (Cron)' : 'Daily at 8:00 AM (Cron)'}</option>
+                  <option value="cron_monday">{isZh ? '每周一早上 9:00 (Cron)' : 'Mondays at 9:00 AM (Cron)'}</option>
+                  <option value="cron_custom">{isZh ? '自定义 Cron 表达式' : 'Custom Cron expression'}</option>
                 </select>
               </div>
+              {schedPreset === 'cron_custom' && (
+                <input
+                  type="text"
+                  value={customCron}
+                  onChange={(e) => setCustomCron(e.target.value)}
+                  placeholder="0 9 * * *"
+                  className="h-9 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 font-mono text-[12.5px] text-[var(--i2-text)] outline-none"
+                />
+              )}
               <textarea
                 rows={2}
                 value={schedPrompt}
@@ -728,7 +822,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
                       )}
                       <div className="mt-1 flex items-center gap-2 font-mono text-[11px] text-[var(--i2-text-tertiary)]">
                         <Clock className="h-3 w-3" />
-                        <span>{sc.kind}</span>
+                        <span>{sc.kind === 'cron' && sc.spec?.expr ? `cron (${sc.spec.expr})` : sc.kind}</span>
                         {sc.nextRunAt && <span>· {isZh ? '下次：' : 'Next: '}{formatTime(sc.nextRunAt)}</span>}
                       </div>
                     </div>

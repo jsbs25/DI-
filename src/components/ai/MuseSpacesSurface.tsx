@@ -2,13 +2,18 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  Cloud,
   Code2,
   Copy,
+  Download,
   Laptop,
   LayoutGrid,
   Loader2,
+  Maximize2,
+  Minimize2,
   Pin,
   Play,
+  Save,
   Sparkles,
   Trash2,
   Wand2,
@@ -20,6 +25,7 @@ import {
   type MuseMode,
   type MusePersonalSpace,
 } from '../../utils/museThreads.ts';
+import { writeWorkspaceFile } from './agentWorkspaceApi.ts';
 
 interface MuseSpacesSurfaceProps {
   isZh: boolean;
@@ -66,15 +72,27 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
   const [builderPrompt, setBuilderPrompt] = useState('');
   const [builderTitle, setBuilderTitle] = useState('');
   const [building, setBuilding] = useState(false);
+  const [streamChars, setStreamChars] = useState(0);
   const [buildError, setBuildError] = useState<string | null>(null);
 
   // Active space viewer controls
   const [refinePrompt, setRefinePrompt] = useState('');
   const [refining, setRefining] = useState(false);
   const [showSource, setShowSource] = useState(false);
+  const [editableHtml, setEditableHtml] = useState('');
+  const [sourceDirty, setSourceDirty] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [cloudSyncedId, setCloudSyncedId] = useState<string | null>(null);
 
   const activeSpace = activeSpaceId ? spaces.find((s) => s.id === activeSpaceId) || null : null;
+
+  useEffect(() => {
+    if (activeSpace?.html) {
+      setEditableHtml(activeSpace.html);
+      setSourceDirty(false);
+    }
+  }, [activeSpace?.id, activeSpace?.updatedAt, activeSpace?.html]);
 
   useEffect(() => {
     if (draftIdeaPrompt && draftIdeaPrompt.trim()) {
@@ -84,7 +102,17 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
     }
   }, [draftIdeaPrompt, onConsumeDraftIdea, onSelectSpace]);
 
+  const syncSpaceToCloudVm = async (space: MusePersonalSpace) => {
+    if (!space.html) return;
+    const safeSlug = space.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'custom_space';
+    const res = await writeWorkspaceFile(`muse-spaces/${safeSlug}.html`, space.html);
+    if (res.ok) {
+      setCloudSyncedId(space.id);
+    }
+  };
+
   const generateHtmlMiniApp = async (instruction: string, previousHtml?: string): Promise<string> => {
+    setStreamChars(0);
     const systemDirective = previousHtml
       ? isZh
         ? `请根据以下修改要求，直接改造这份单文件可交互 HTML 微应用，并返回完整的单个 \`\`\`html 代码块（不要省略任何代码，保留已有有效功能，所有样式与脚本内联，数据用 localStorage 持久化，视觉风格保持干净克制的现代暖白质感）：\n\n修改要求：${instruction}\n\n当前 HTML：\n\`\`\`html\n${previousHtml.slice(0, 14000)}\n\`\`\``
@@ -95,6 +123,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
 
     const res = await fetch('/api/one-ai/chat', {
       method: 'POST',
+      credentials: 'include',
       headers: { 'Content-Type': 'application/json', ...aiMemoryTokenHeaders() },
       body: JSON.stringify({
         message: systemDirective,
@@ -108,6 +137,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
     let streamed = '';
     const result = await readAIStream(res, (delta) => {
       streamed += delta;
+      setStreamChars(streamed.length);
     });
     const fullText = result.reply || streamed;
     const html = extractHtmlArtifactFromReply(fullText);
@@ -146,6 +176,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
         builtIn: false,
       };
       onSaveSpace(nextSpace);
+      void syncSpaceToCloudVm(nextSpace);
       onSelectSpace(nextSpace.id);
       setBuilderTitle('');
       setBuilderPrompt('');
@@ -154,6 +185,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
       setBuildError(err?.message || (isZh ? '生成专属空间失败，请重试。' : 'Failed to build Space.'));
     } finally {
       setBuilding(false);
+      setStreamChars(0);
     }
   };
 
@@ -164,29 +196,65 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
     setBuildError(null);
     try {
       const updatedHtml = await generateHtmlMiniApp(refinePrompt.trim(), activeSpace.html);
-      onSaveSpace({
+      const updated: MusePersonalSpace = {
         ...activeSpace,
         html: updatedHtml,
         updatedAt: Date.now(),
-      });
+      };
+      onSaveSpace(updated);
+      void syncSpaceToCloudVm(updated);
       setRefinePrompt('');
     } catch (err: any) {
       setBuildError(err?.message || (isZh ? '更新空间失败，请重试。' : 'Failed to update Space.'));
     } finally {
       setRefining(false);
+      setStreamChars(0);
     }
+  };
+
+  const handleApplyEditedSource = () => {
+    if (!activeSpace || !editableHtml.trim()) return;
+    const updated: MusePersonalSpace = {
+      ...activeSpace,
+      html: editableHtml,
+      updatedAt: Date.now(),
+    };
+    onSaveSpace(updated);
+    void syncSpaceToCloudVm(updated);
+    setSourceDirty(false);
+    setShowSource(false);
+  };
+
+  const handleDownloadSpace = (space: MusePersonalSpace) => {
+    if (!space.html) return;
+    try {
+      const blob = new Blob([space.html], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${space.title.replace(/[^\w\u4e00-\u9fa5-]+/g, '_') || 'muse-space'}.html`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {}
   };
 
   // Active Live Mini-App Viewport
   if (activeSpace && activeSpace.html) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col bg-[var(--i2-bg)]">
+      <div
+        className={`flex min-h-0 flex-1 flex-col bg-[var(--i2-bg)] ${
+          fullscreen ? 'fixed inset-0 z-[95]' : ''
+        }`}
+      >
         {/* Top Control Bar */}
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-border)] px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => {
+                setFullscreen(false);
                 onSelectSpace(null);
                 setShowSource(false);
               }}
@@ -196,8 +264,16 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               <span>{isZh ? '全部空间' : 'All Spaces'}</span>
             </button>
             <div className="min-w-0">
-              <div className="truncate text-[14.5px] font-semibold text-[var(--i2-text)]">
-                {activeSpace.title}
+              <div className="flex items-center gap-2">
+                <span className="truncate text-[14.5px] font-semibold text-[var(--i2-text)]">
+                  {activeSpace.title}
+                </span>
+                {cloudSyncedId === activeSpace.id && (
+                  <span className="hidden items-center gap-1 text-[11px] text-emerald-600 sm:inline-flex">
+                    <Cloud className="h-3 w-3" />
+                    <span>{isZh ? '已同步云端工作区' : 'Cloud synced'}</span>
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -213,7 +289,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               }`}
             >
               <Pin className="h-3.5 w-3.5" />
-              <span>{activeSpace.pinned ? (isZh ? '已固定侧栏' : 'Pinned') : isZh ? '固定到侧栏' : 'Pin'}</span>
+              <span>{activeSpace.pinned ? (isZh ? '已固定' : 'Pinned') : isZh ? '固定侧栏' : 'Pin'}</span>
             </button>
 
             <button
@@ -222,7 +298,28 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-[12px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
             >
               {showSource ? <Play className="h-3.5 w-3.5" /> : <Code2 className="h-3.5 w-3.5" />}
-              <span>{showSource ? (isZh ? '返回运行' : 'Live View') : isZh ? '源码' : 'Source'}</span>
+              <span>{showSource ? (isZh ? '返回运行' : 'Live View') : isZh ? '编辑源码' : 'Edit Code'}</span>
+            </button>
+
+            {showSource && sourceDirty && (
+              <button
+                type="button"
+                onClick={handleApplyEditedSource}
+                className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--i2-brand)] px-3 text-[12px] font-medium text-white cursor-pointer"
+              >
+                <Save className="h-3.5 w-3.5" />
+                <span>{isZh ? '保存并运行' : 'Apply & Run'}</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleDownloadSpace(activeSpace)}
+              title={isZh ? '下载独立 HTML 微应用' : 'Download standalone HTML'}
+              className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-[12px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">{isZh ? '下载' : 'Export'}</span>
             </button>
 
             {onOpenInComputer && (
@@ -232,7 +329,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
                 className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-[12px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
               >
                 <Laptop className="h-3.5 w-3.5" />
-                <span>{isZh ? '小电脑编辑' : 'Edit'}</span>
+                <span className="hidden sm:inline">{isZh ? '小电脑' : 'Canvas'}</span>
               </button>
             )}
 
@@ -248,17 +345,32 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               className="inline-flex h-8 items-center gap-1 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-[12px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
             >
               {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
+              <span className="hidden sm:inline">{copied ? (isZh ? '已复制' : 'Copied') : isZh ? '复制' : 'Copy'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFullscreen((f) => !f)}
+              aria-label={fullscreen ? (isZh ? '退出全屏' : 'Exit fullscreen') : isZh ? '全屏运行' : 'Fullscreen'}
+              className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              {fullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
             </button>
           </div>
         </div>
 
-        {/* Sandboxed Live Mini-App Canvas */}
+        {/* Sandboxed Live Mini-App Canvas OR Live Editable Source Editor */}
         <div className="min-h-0 flex-1 overflow-hidden bg-white">
           {showSource ? (
-            <pre className="h-full overflow-auto bg-[#17191C] p-5 font-mono text-[12.5px] leading-6 text-[#F1F2F3]">
-              <code>{activeSpace.html}</code>
-            </pre>
+            <textarea
+              value={editableHtml}
+              onChange={(e) => {
+                setEditableHtml(e.target.value);
+                setSourceDirty(true);
+              }}
+              spellCheck={false}
+              className="h-full w-full resize-none bg-[#17191C] p-5 font-mono text-[12.5px] leading-6 text-[#F1F2F3] outline-none"
+            />
           ) : (
             <iframe
               key={`${activeSpace.id}_${activeSpace.updatedAt || 0}`}
@@ -275,10 +387,8 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
           onSubmit={(e) => void handleRefineSpace(e)}
           className="shrink-0 border-t border-[var(--i2-border)] bg-[var(--i2-bg)] px-4 py-3 sm:px-6"
         >
-          {buildError && (
-            <div className="mb-2 text-[12px] text-rose-600">{buildError}</div>
-          )}
-          <div className="mx-auto flex max-w-[760px] items-center gap-2">
+          {buildError && <div className="mb-2 text-[12px] text-rose-600">{buildError}</div>}
+          <div className="mx-auto flex max-w-[780px] items-center gap-2">
             <Wand2 className="h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
             <input
               type="text"
@@ -286,8 +396,8 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               onChange={(e) => setRefinePrompt(e.target.value)}
               placeholder={
                 isZh
-                  ? '一句话继续改造这个空间，例如：加上数据导出按钮、增加分类筛选…'
-                  : 'Ask ONE AI to refine this Space live, e.g. add export or dark mode…'
+                  ? '一句话继续改造这个空间，例如：加上数据导出按钮、增加搜索筛选或切换深色主题…'
+                  : 'Ask ONE AI to refine this Space live, e.g. add CSV export or dark mode…'
               }
               className="h-9 flex-1 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-[13px] text-[var(--i2-text)] outline-none focus:border-[var(--i2-border-strong)]"
             />
@@ -297,7 +407,15 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--i2-gray-900)] px-3.5 text-[12.5px] font-medium text-white disabled:opacity-40 cursor-pointer"
             >
               {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-              <span>{refining ? (isZh ? '改造中…' : 'Updating…') : isZh ? '实时改造' : 'Update'}</span>
+              <span>
+                {refining
+                  ? isZh
+                    ? `改造中${streamChars > 0 ? ` (${streamChars}字)` : '…'}`
+                    : `Updating${streamChars > 0 ? ` (${streamChars})` : '…'}`
+                  : isZh
+                    ? '实时改造'
+                    : 'Update'}
+              </span>
             </button>
           </div>
         </form>
@@ -308,7 +426,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
   // Spaces Gallery + On-Demand Space Generator
   return (
     <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-6 sm:px-8">
-      <div className="mx-auto w-full max-w-[900px] space-y-8">
+      <div className="mx-auto w-full max-w-[920px] space-y-8">
         <header className="border-b border-[var(--i2-border)] pb-5">
           <div className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--i2-text-tertiary)]">
             <LayoutGrid className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
@@ -319,8 +437,8 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
           </h1>
           <p className="mt-1 text-[13.5px] text-[var(--i2-text-secondary)]">
             {isZh
-              ? '一句话现场生成你专属的可交互微应用，永久保存在这里并固定到侧栏，随时打开即用、随时一句话改造。'
-              : 'Describe any personal mini-app in plain language — ONE AI builds it live, runs it right here, and pins it to your sidebar.'}
+              ? '一句话现场生成你专属的可交互微应用，自动保存并同步到云端工作区，支持全屏运行、源码直编、独立下载与一句话迭代改造。'
+              : 'Describe any personal mini-app — ONE AI builds it live, runs it in a sandbox, syncs to your cloud workspace, and lets you refine it anytime.'}
           </p>
         </header>
 
@@ -333,8 +451,10 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
             <div className="text-[14px] font-semibold text-[var(--i2-text)]">
               {isZh ? '一句话生成新的专属空间' : 'Design a New Space on Demand'}
             </div>
-            <span className="text-[11.5px] text-[var(--i2-text-tertiary)]">
-              {isZh ? '生成后即可运行与持续迭代' : 'Runs immediately in sandbox'}
+            <span className="font-mono text-[11.5px] text-[var(--i2-text-tertiary)] tabular-nums">
+              {building && streamChars > 0
+                ? isZh ? `正在实时写入代码 · ${streamChars} 字符` : `Streaming code · ${streamChars} chars`
+                : isZh ? '沙箱安全隔离运行' : 'Sandboxed live execution'}
             </span>
           </div>
 
@@ -380,7 +500,15 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--i2-gray-900)] px-4 text-[13px] font-medium text-white disabled:opacity-40 cursor-pointer"
             >
               {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-              <span>{building ? (isZh ? '正在现场构建空间…' : 'Building Space…') : isZh ? '立即生成并打开' : 'Generate Space'}</span>
+              <span>
+                {building
+                  ? isZh
+                    ? `正在构建空间${streamChars > 0 ? ` (${streamChars}字)` : '…'}`
+                    : `Building${streamChars > 0 ? ` (${streamChars})` : '…'}`
+                  : isZh
+                    ? '立即生成并打开'
+                    : 'Generate Space'}
+              </span>
             </button>
           </div>
         </form>
@@ -409,6 +537,16 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
                           : isZh ? '快捷工作流 · Routine' : 'Quick Routine'}
                       </span>
                       <div className="flex items-center gap-1">
+                        {isApp && (
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadSpace(sp)}
+                            title={isZh ? '下载 HTML' : 'Download HTML'}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => onTogglePinSpace(sp.id)}

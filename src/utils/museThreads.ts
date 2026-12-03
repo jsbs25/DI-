@@ -11,6 +11,15 @@ export type MuseMode = 'general' | 'deep' | 'research' | 'code' | 'translate';
 
 export type MuseSurface = 'chat' | 'feed' | 'goals' | 'spaces' | 'vm';
 
+export interface MuseSubtaskInfo {
+  id: string;
+  role: string;
+  title: string;
+  status: string;
+  summary?: string;
+  error?: string;
+}
+
 export interface MuseStoredMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -28,6 +37,7 @@ export interface MuseStoredMessage {
   movies?: any[];
   timeline?: any[];
   timelinePlan?: any[];
+  orchestratorSubtasks?: MuseSubtaskInfo[];
 }
 
 export interface MuseThread {
@@ -62,6 +72,110 @@ const SPACES_STORAGE_KEY = 'earth-one-muse-spaces:v2';
 const LEGACY_SPACES_STORAGE_KEY = 'earth-one-muse-spaces:v1';
 const MAX_THREADS = 28;
 const MAX_MESSAGES_PER_THREAD = 36;
+
+const LANGUAGE_FLASHCARDS_STARTER_HTML = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+  :root { --bg:#faf9f7; --card:#fff; --ink:#171717; --muted:#737373; --line:#e8e5df; --brand:#b8402e; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Segoe UI',sans-serif; }
+  .wrap { max-width:680px; margin:0 auto; display:grid; gap:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:20px; padding:22px; }
+  .top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  h1 { margin:0; font-size:15px; font-weight:600; }
+  .sub { font-size:12px; color:var(--muted); margin-top:3px; }
+  .stage { margin-top:18px; min-height:190px; border:1px solid var(--line); border-radius:18px; background:#fcfbf9; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px; cursor:pointer; user-select:none; transition:border-color .15s; }
+  .stage:hover { border-color:#171717; }
+  .front { font-size:34px; font-weight:600; line-height:1.4; }
+  .translit { font-size:13px; color:var(--muted); margin-top:6px; font-family:ui-monospace,monospace; }
+  .back { font-size:18px; font-weight:500; color:var(--brand); margin-top:14px; }
+  .hint { font-size:11.5px; color:var(--muted); margin-top:10px; }
+  .actions { display:flex; gap:8px; justify-content:center; margin-top:16px; flex-wrap:wrap; }
+  button { font:inherit; cursor:pointer; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:12px; padding:8px 14px; font-size:13px; font-weight:500; }
+  button.primary { background:var(--ink); color:#fff; border-color:var(--ink); }
+  button.good { background:#15803d; color:#fff; border-color:#15803d; }
+  form { display:grid; grid-template-columns:1fr 1fr auto; gap:8px; margin-top:12px; }
+  @media(max-width:520px){ form { grid-template-columns:1fr; } }
+  input { border:1px solid var(--line); border-radius:12px; padding:8px 11px; font:inherit; font-size:13px; outline:none; }
+  .stats { font-variant-numeric:tabular-nums; font-size:12px; color:var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="top">
+      <div>
+        <h1>阿语 / 外语词卡记忆空间</h1>
+        <div class="sub">点击词卡翻转查看释义 · 掌握进度自动保存</div>
+      </div>
+      <div class="stats" id="stats">0 / 0</div>
+    </div>
+    <div class="stage" id="stage"></div>
+    <div class="actions">
+      <button id="prev">上一张</button>
+      <button id="flip">翻转释义</button>
+      <button class="good" id="master">记住了 ✓</button>
+      <button class="primary" id="next">下一张</button>
+    </div>
+  </div>
+  <div class="card">
+    <h1>添加新词卡</h1>
+    <form id="addForm">
+      <input id="wFront" placeholder="原词，如：مَكتَبَة / serendipity" />
+      <input id="wBack" placeholder="释义与读音，如：图书馆 (maktaba)" />
+      <button class="primary" type="submit">加入词库</button>
+    </form>
+  </div>
+</div>
+<script>
+  const KEY = 'one_muse_flashcards_v1';
+  let cards = [
+    { id:1, front:'مَكْتَبَة', translit:'maktabah', back:'图书馆 · Library', mastered:false },
+    { id:2, front:'تَعَلُّم', translit:'taʿallum', back:'学习 · Learning', mastered:false },
+    { id:3, front:'نُور', translit:'nūr', back:'光亮、灯火 · Light', mastered:false },
+    { id:4, front:'اِسْتِكْشَاف', translit:'istikshāf', back:'探索、发现 · Exploration', mastered:false }
+  ];
+  try { const s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (Array.isArray(s) && s.length) cards = s; } catch {}
+  let idx = 0, flipped = false;
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(cards)); } catch {} };
+  const render = () => {
+    if (idx >= cards.length) idx = 0;
+    const c = cards[idx];
+    const masteredCount = cards.filter(x => x.mastered).length;
+    document.getElementById('stats').textContent = '已掌握 ' + masteredCount + ' / ' + cards.length + ' · 第 ' + (idx + 1) + ' 张';
+    const st = document.getElementById('stage');
+    st.innerHTML = '';
+    const f = document.createElement('div'); f.className = 'front'; f.textContent = c.front; st.append(f);
+    if (c.translit) { const tr = document.createElement('div'); tr.className = 'translit'; tr.textContent = c.translit; st.append(tr); }
+    if (flipped) {
+      const b = document.createElement('div'); b.className = 'back'; b.textContent = c.back; st.append(b);
+    } else {
+      const h = document.createElement('div'); h.className = 'hint'; h.textContent = c.mastered ? '已掌握 · 点击翻转复习' : '点击词卡翻转查看释义'; st.append(h);
+    }
+    document.getElementById('master').textContent = c.mastered ? '已掌握 ✓' : '记住了 ✓';
+  };
+  document.getElementById('stage').onclick = () => { flipped = !flipped; render(); };
+  document.getElementById('flip').onclick = () => { flipped = !flipped; render(); };
+  document.getElementById('next').onclick = () => { idx = (idx + 1) % cards.length; flipped = false; render(); };
+  document.getElementById('prev').onclick = () => { idx = (idx - 1 + cards.length) % cards.length; flipped = false; render(); };
+  document.getElementById('master').onclick = () => { cards[idx].mastered = !cards[idx].mastered; save(); render(); };
+  document.getElementById('addForm').onsubmit = (e) => {
+    e.preventDefault();
+    const f = document.getElementById('wFront').value.trim();
+    const b = document.getElementById('wBack').value.trim();
+    if (!f || !b) return;
+    cards.push({ id: Date.now(), front: f, translit: '', back: b, mastered: false });
+    idx = cards.length - 1; flipped = false;
+    document.getElementById('wFront').value = ''; document.getElementById('wBack').value = '';
+    save(); render();
+  };
+  render();
+</script>
+</body>
+</html>`;
 
 const FOCUS_HABIT_STARTER_HTML = `<!doctype html>
 <html lang="zh-CN">
@@ -292,6 +406,19 @@ export function getDefaultPersonalSpaces(isZh: boolean): MusePersonalSpace[] {
       mode: 'code',
       kind: 'app',
       html: DECISION_BUDGET_STARTER_HTML,
+      pinned: true,
+      builtIn: true,
+    },
+    {
+      id: 'space_language_flashcards',
+      title: isZh ? '阿语 / 外语词卡空间' : 'Language Flashcards Space',
+      subtitle: isZh ? '互动词卡翻转、掌握度统计与自定义词库' : 'Interactive flip cards with mastery progress & custom deck',
+      prompt: isZh
+        ? '做一个支持阿语与外语的互动词卡记忆空间，支持翻转查看释义、标记已掌握与自由添加新词卡。'
+        : 'Build an interactive language flashcard study Space with card flip, mastery tracking, and custom word entry.',
+      mode: 'code',
+      kind: 'app',
+      html: LANGUAGE_FLASHCARDS_STARTER_HTML,
       pinned: true,
       builtIn: true,
     },

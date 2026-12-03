@@ -1,4 +1,5 @@
 import { apiUrl } from '../../apiBase.ts';
+import { aiMemoryTokenHeaders } from '../../utils/aiProfile.ts';
 
 /**
  * ONE AI 自主智能体工作台 —— 前端接口层。
@@ -18,8 +19,10 @@ export interface AgentApiResult<T = any> {
 async function agentFetch<T = any>(path: string, init?: RequestInit): Promise<AgentApiResult<T>> {
   try {
     const res = await fetch(apiUrl(path), {
+      credentials: 'include',
       ...init,
       headers: {
+        ...aiMemoryTokenHeaders(),
         ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
         ...(init?.headers || {}),
       },
@@ -181,6 +184,13 @@ export function listBrowserTasks() {
   return agentFetch('/api/agent-browser/tasks');
 }
 
+export function captureBrowserScreenshot(url: string) {
+  return agentFetch('/api/agent-browser/screenshot', {
+    method: 'POST',
+    body: JSON.stringify({ url }),
+  });
+}
+
 // ── Workspace：云端工作空间 ───────────────────────────────────────────
 
 export function listWorkspaceFiles(path = '', recursive = false) {
@@ -205,6 +215,13 @@ export function writeWorkspaceFile(path: string, content: string) {
 export function deleteWorkspaceFile(path: string) {
   return agentFetch(`/api/agent-workspace/file?path=${encodeURIComponent(path)}`, {
     method: 'DELETE',
+  });
+}
+
+export function runWorkspaceCommand(cmd: string, args: string[] = [], timeoutMs = 30000) {
+  return agentFetch('/api/agent-workspace/run', {
+    method: 'POST',
+    body: JSON.stringify({ cmd, args, timeoutMs }),
   });
 }
 

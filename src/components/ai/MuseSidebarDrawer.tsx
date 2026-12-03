@@ -38,6 +38,8 @@ interface MuseSidebarDrawerProps {
   workspaceTab: string;
   workspaceFileCount: number;
   memoryCount: number;
+  unreadFeedCount?: number;
+  activeGoalsCount?: number;
   hasMessages: boolean;
   isAdmin: boolean;
   onClose: () => void;
@@ -83,6 +85,8 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
   workspaceTab,
   workspaceFileCount,
   memoryCount,
+  unreadFeedCount = 0,
+  activeGoalsCount = 0,
   hasMessages,
   isAdmin,
   onClose,
@@ -156,10 +160,28 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
     if (isDrawer) onClose();
   };
 
-  const navSurfaces: Array<{ id: MuseSurface; label: string; icon: React.ComponentType<any>; badge?: number }> = [
+  const navSurfaces: Array<{
+    id: MuseSurface;
+    label: string;
+    icon: React.ComponentType<any>;
+    badge?: number;
+    highlight?: boolean;
+  }> = [
     { id: 'chat', label: isZh ? '对话' : 'Chat', icon: MessageSquare },
-    { id: 'feed', label: isZh ? '动态与灵感' : 'Feed & Ideas', icon: Compass },
-    { id: 'goals', label: isZh ? '目标与多智能体' : 'Goals & Agents', icon: Target },
+    {
+      id: 'feed',
+      label: isZh ? '动态与灵感' : 'Feed & Ideas',
+      icon: Compass,
+      badge: unreadFeedCount,
+      highlight: unreadFeedCount > 0,
+    },
+    {
+      id: 'goals',
+      label: isZh ? '目标与多智能体' : 'Goals & Agents',
+      icon: Target,
+      badge: activeGoalsCount,
+      highlight: activeGoalsCount > 0,
+    },
     { id: 'spaces', label: isZh ? '专属空间' : 'Spaces', icon: LayoutGrid, badge: spaces.length },
     { id: 'vm', label: isZh ? '云端电脑与哨兵' : 'Cloud VM & Sentinel', icon: Shield },
   ];
@@ -290,8 +312,14 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
                   <span>{item.label}</span>
                 </span>
                 {typeof item.badge === 'number' && item.badge > 0 && (
-                  <span className="font-mono text-[11px] tabular-nums text-[var(--i2-text-tertiary)]">
-                    {item.badge}
+                  <span
+                    className={
+                      item.highlight
+                        ? 'rounded-full bg-[var(--i2-brand-soft)] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums text-[var(--i2-brand)]'
+                        : 'font-mono text-[11px] tabular-nums text-[var(--i2-text-tertiary)]'
+                    }
+                  >
+                    {item.badge > 99 ? '99+' : item.badge}
                   </span>
                 )}
               </button>

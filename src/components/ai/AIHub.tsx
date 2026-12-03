@@ -37,12 +37,19 @@ import {
   savePersonalSpaces,
   upsertMuseThread,
   type MusePersonalSpace,
+  type MuseSubtaskInfo,
   type MuseSurface,
   type MuseThread,
 } from '../../utils/museThreads.ts';
 import { FlightLiveMap, type FlightMapSeed } from './FlightLiveMap.tsx';
 import { OsirisLiveCard, type OsirisCard } from './OsirisLiveCards.tsx';
-import { getRuntimeHealth } from './agentWorkspaceApi.ts';
+import {
+  getRuntimeHealth,
+  listRuntimeNotifications,
+  listRuntimeTasks,
+  pickArray,
+  runOrchestratorTask,
+} from './agentWorkspaceApi.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
 import { AudioLiveClient } from './audioLiveClient.ts';
@@ -145,6 +152,8 @@ interface Message {
   /** ONE NEXT §6.3：本轮真实执行时间线（来自 agent_step 事件），完成后折叠展示 */
   timeline?: TimelineStep[];
   timelinePlan?: TimelinePlanItem[];
+  /** Multi-Agent Contemplating subtasks from /api/agent-orchestrator/run */
+  orchestratorSubtasks?: MuseSubtaskInfo[];
 }
 
 interface MemoryItem {
@@ -422,6 +431,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
   const [draftSpaceIdea, setDraftSpaceIdea] = useState('');
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState<boolean>(true);
+  const [contemplatingMode, setContemplatingMode] = useState<boolean>(false);
+  const [unreadFeedCount, setUnreadFeedCount] = useState<number>(0);
+  const [activeGoalsCount, setActiveGoalsCount] = useState<number>(0);
+  const [expandedOrchCards, setExpandedOrchCards] = useState<Record<string, boolean>>({});
   const [strictPrivacyMode, setStrictPrivacyMode] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
@@ -455,6 +468,44 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // 侧栏实时角标轮询：动态未读数 + 运行中/排队中云端目标数（轻量 30s 周期 + 切页立即刷新）
+  useEffect(() => {
+    if (!currentUser) {
+      setUnreadFeedCount(0);
+      setActiveGoalsCount(0);
+      return;
+    }
+    let cancelled = false;
+    const pollBadges = async () => {
+      try {
+        const [notifRes, taskRes] = await Promise.all([
+          listRuntimeNotifications(),
+          listRuntimeTasks(),
+        ]);
+        if (cancelled) return;
+        if (notifRes.ok) {
+          const allNotifs = pickArray(notifRes.data, ['notifications', 'items', 'data']);
+          const unread = allNotifs.filter((n: any) => !n?.readAt && !n?.read);
+          setUnreadFeedCount(unread.length);
+        }
+        if (taskRes.ok) {
+          const tasks = pickArray(taskRes.data, ['tasks', 'items', 'data']);
+          const active = tasks.filter((t: any) => t?.status === 'running' || t?.status === 'queued').length;
+          setActiveGoalsCount(active);
+        }
+      } catch {
+        // silent background poll
+      }
+    };
+    void pollBadges();
+    const timer = window.setInterval(() => {
+      void pollBadges();
+    }, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [currentUser, activeSurface]);
   // 语音「思考中」：用户说完（转写到达）后模型还没出声时显示，出声/工具/轮次结束即清
   const [voiceThinking, setVoiceThinking] = useState(false);
   const voiceThinkTimerRef = useRef<number | null>(null);
@@ -1697,6 +1748,63 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       // 此前只在首个 delta 到达时才 setStreamingMessageId，首字等待期间
       // 占位气泡与独立状态卡同时渲染，用户看到两个「正在思考…」。
       setStreamingMessageId(activeStreamId);
+
+      // Multi-Agent Contemplating Mode: dispatch directly to real /api/agent-orchestrator/run
+      // and gracefully fall back to normal /api/one-ai/chat (deep) if unauthenticated or unavailable.
+      if (
+        contemplatingMode &&
+        !overrideMode &&
+        !options?.proactive &&
+        imagesToSend.length === 0 &&
+        docsToSend.length === 0 &&
+        textToSend.length >= 2
+      ) {
+        emitLiveAction(
+          isZh
+            ? '多智能体并行拆解与协作中…'
+            : 'Multi-agent team contemplating & executing…'
+        );
+        const orchRes = await runOrchestratorTask({
+          goal: textToSend,
+          sessionId,
+          lang: isZh ? 'zh' : 'en',
+          maxSubtasks: 5,
+        });
+        if (orchRes.ok && orchRes.data?.report) {
+          const rawSubtasks = Array.isArray(orchRes.data.subtasks) ? orchRes.data.subtasks : [];
+          const normalizedSubtasks: MuseSubtaskInfo[] = rawSubtasks.map((st: any, idx: number) => ({
+            id: String(st?.id || `sub_${idx}`),
+            role: String(st?.role || 'worker'),
+            title: String(st?.title || st?.goal || `Subtask ${idx + 1}`),
+            status: String(st?.status || 'completed'),
+            summary: typeof st?.summary === 'string'
+              ? st.summary
+              : typeof st?.output === 'string'
+                ? st.output.slice(0, 260)
+                : undefined,
+            error: typeof st?.error === 'string' ? st.error : undefined,
+          }));
+          const finalReport = sanitizeAiPlainReply(String(orchRes.data.report));
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === activeStreamId
+                ? {
+                    ...m,
+                    content: finalReport,
+                    mode: 'deep',
+                    model: isZh ? 'ONE AI · 多智能体协同' : 'ONE AI · Multi-Agent',
+                    orchestratorSubtasks: normalizedSubtasks,
+                  }
+                : m
+            )
+          );
+          return finalReport;
+        }
+        // If 401/503/other error, cleanly fall through to standard deep chat so user never hits a dead end
+        payload.mode = 'reasoning';
+        emitLiveAction(isZh ? '正在切换深度对话继续处理…' : 'Continuing with deep reasoning…');
+      }
+
       let replyContent = '';
       // 语音流水线（Boss 2026-11-30）：流式出字时凑满一句就先朗读，不等全文
       const ttsGen = ++ttsGenRef.current;
@@ -3465,6 +3573,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               workspaceTab={workspaceTab}
               workspaceFileCount={workspaceFileCount}
               memoryCount={memories.length}
+              unreadFeedCount={unreadFeedCount}
+              activeGoalsCount={activeGoalsCount}
               hasMessages={messages.length > 0}
               isAdmin={isAdmin}
               onClose={() => setDesktopSidebarOpen(false)}
@@ -3599,6 +3709,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     setActiveSurface('chat');
                     void handleSaveCodeBlockToComputer(code, codeLang);
                   }}
+                  onContinueInChat={(prompt) => {
+                    setActiveSurface('chat');
+                    setCapabilityMode('deep');
+                    void handleSend(prompt, 'deep');
+                  }}
                 />
               )}
 
@@ -3640,6 +3755,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     openWorkspaceTo('computer');
                   }}
                   onDeleteFallbackMemory={(id) => void handleDeleteMemory(id)}
+                  onMemoriesChanged={() => void fetchMemories()}
                 />
               )}
             </div>
@@ -4062,6 +4178,64 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         )}
 
                         <div className="i2-glass w-fit max-w-[92%] rounded-[26px] px-5 py-4 text-[15px] text-[var(--i2-text)]">
+                          {Array.isArray(msg.orchestratorSubtasks) && msg.orchestratorSubtasks.length > 0 && (() => {
+                            const isOpen = expandedOrchCards[msg.id] ?? true;
+                            const doneCount = msg.orchestratorSubtasks.filter(
+                              (s) => s.status === 'completed' || s.status === 'done'
+                            ).length;
+                            return (
+                              <div className="mb-3 overflow-hidden rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]/85">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedOrchCards((prev) => ({ ...prev, [msg.id]: !isOpen }))
+                                  }
+                                  className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-[12px] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                                >
+                                  <span className="inline-flex items-center gap-1.5 font-medium text-[var(--i2-text)]">
+                                    <Cpu className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
+                                    <span>
+                                      {isZh
+                                        ? `多智能体并行协作 · ${doneCount}/${msg.orchestratorSubtasks.length} 项子任务完成`
+                                        : `Multi-Agent Contemplating · ${doneCount}/${msg.orchestratorSubtasks.length} subtasks done`}
+                                    </span>
+                                  </span>
+                                  {isOpen ? (
+                                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+                                  ) : (
+                                    <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+                                  )}
+                                </button>
+                                {isOpen && (
+                                  <div className="space-y-1.5 border-t border-[var(--i2-border)] px-3.5 py-2.5">
+                                    {msg.orchestratorSubtasks.map((st) => (
+                                      <div
+                                        key={st.id}
+                                        className="rounded-xl bg-[var(--i2-bg)]/80 px-2.5 py-2 text-[12px]"
+                                      >
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-medium text-[var(--i2-text)]">
+                                            <span className="mr-1.5 font-mono text-[10.5px] uppercase text-[var(--i2-brand)]">
+                                              [{st.role}]
+                                            </span>
+                                            {st.title}
+                                          </span>
+                                          <span className="shrink-0 font-mono text-[10.5px] text-[var(--i2-text-tertiary)]">
+                                            {st.status}
+                                          </span>
+                                        </div>
+                                        {(st.summary || st.error) && (
+                                          <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[var(--i2-text-secondary)]">
+                                            {st.error || st.summary}
+                                          </p>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
                           <AiMessageRenderer
                             text={answer}
                             isZh={isZh}
@@ -4378,6 +4552,61 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               />
             )}
 
+            {/* Quiet Muse Quick-Mode Strip directly above the Silver-Ring Composer */}
+            <div className="mb-1.5 flex items-center justify-between gap-2 overflow-x-auto px-1 no-scrollbar">
+              <div className="flex items-center gap-1">
+                {modes.slice(0, 4).map((m) => {
+                  const active = !contemplatingMode && capabilityMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setContemplatingMode(false);
+                        setCapabilityMode(m.id);
+                      }}
+                      className={`rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[var(--i2-gray-900)] text-white'
+                          : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setContemplatingMode((v) => !v)}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    contemplatingMode
+                      ? 'bg-[var(--i2-brand)] text-white'
+                      : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
+                  }`}
+                  title={
+                    isZh
+                      ? '开启后将由主控智能体并行拆解并调动多个专业子智能体协同完成复杂任务'
+                      : 'Dispatch complex requests to the parallel Multi-Agent Orchestrator'
+                  }
+                >
+                  <Cpu className="h-3 w-3" />
+                  <span>{isZh ? '多智能体协作' : 'Multi-Agent'}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => openWorkspaceTo('browser')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  workspaceOpen && workspaceTab === 'browser'
+                    ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
+                    : 'text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
+                }`}
+              >
+                <Globe className="h-3 w-3" />
+                <span>{isZh ? '云浏览器' : 'Browser'}</span>
+              </button>
+            </div>
+
             {/* 方案 C 银环朱砂点：外层银环（29.5px）+ 内层玻璃（28px，同心） */}
             <div className="one-composer-ring rounded-[29.5px] p-[1.5px]">
             <div className="i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2">
@@ -4588,6 +4817,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         workspaceTab={workspaceTab}
         workspaceFileCount={workspaceFileCount}
         memoryCount={memories.length}
+        unreadFeedCount={unreadFeedCount}
+        activeGoalsCount={activeGoalsCount}
         hasMessages={messages.length > 0}
         isAdmin={isAdmin}
         onClose={() => setShowHubMenu(false)}
