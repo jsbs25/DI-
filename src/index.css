@@ -275,8 +275,8 @@
     --i2-gray-100: #F1F2F3;
     --i2-gray-200: #E7E9EB;
     --i2-gray-300: #D8DDE2;
-    --i2-gray-400: #B3B9C1;
-    --i2-gray-500: #8D95A1;
+    --i2-gray-400: #707A86;
+    --i2-gray-500: #5F6873;
     --i2-gray-600: #6B727C;
     --i2-gray-700: #4F555E;
     --i2-gray-800: #383C42;
@@ -286,7 +286,7 @@
     --i2-text: #26292E;
     --i2-text-secondary: #4F555E;
     --i2-text-tertiary: #565C64;
-    --i2-text-quaternary: #9AA1A9;
+    --i2-text-quaternary: #646E7A;
     /* Color — brand (graphite ink; cinnabar lives in --i2-seal) */
     --i2-brand: #26292E;
     --i2-brand-hover: #17191C;
@@ -525,7 +525,7 @@ html.dark {
   --i2-text: #f5f3ee;
   --i2-text-secondary: rgba(245, 243, 238, 0.72);
   --i2-text-tertiary: rgba(245, 243, 238, 0.52);
-  --i2-text-quaternary: rgba(245, 243, 238, 0.34);
+  --i2-text-quaternary: rgba(245, 243, 238, 0.55);
   --i2-brand: #c6ccd5;
   --i2-brand-hover: #d9dee6;
   --i2-brand-active: #d55a3c;
@@ -1385,7 +1385,7 @@ html.dark .eo-original-vars {
     --i2-text: #26292E;
     --i2-text-secondary: #4F555E;
     --i2-text-tertiary: #565C64;
-    --i2-text-quaternary: #9AA1A9;
+    --i2-text-quaternary: #646E7A;
     --i2-brand: #26292E;
     --i2-brand-hover: #17191C;
     --i2-brand-active: #B8381F;
@@ -1423,7 +1423,7 @@ html.dark .eo-original-vars {
     --i2-text: #f5f3ee;
     --i2-text-secondary: rgba(245, 243, 238, 0.72);
     --i2-text-tertiary: rgba(245, 243, 238, 0.52);
-    --i2-text-quaternary: rgba(245, 243, 238, 0.34);
+    --i2-text-quaternary: rgba(245, 243, 238, 0.55);
     --i2-brand: #c6ccd5;
     --i2-brand-hover: #d9dee6;
     --i2-brand-active: #d55a3c;
@@ -2499,4 +2499,32 @@ textarea[class*="border"]:focus-visible,
 select[class*="border"]:focus-visible {
   outline: 2px solid var(--i2-seal, #B8381F);
   outline-offset: 1px;
+}
+
+/* ===== 苹果 HIG 修复（2026-12-03，下载版技能审查）=====
+   1) 10px 小字低于苹果 11pt 可读下限（typography.md / accessibility.md）：
+      全站 text-[10px] 统一抬到 11px（含角标/时间戳等信息性小字）。 */
+.text-\[10px\] { font-size: 11px; }
+
+/* 2) 「降低透明度」系统设置响应（materials.md / accessibility.md）：
+      玻璃层改同底实色、去 backdrop 模糊。 */
+@media (prefers-reduced-transparency: reduce) {
+  .one-topbar, .i2-glass, [class*="backdrop-blur"] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .one-topbar { background: var(--i2-bg, #F1F2F3) !important; }
+  html.dark .one-topbar { background: var(--i2-bg, #0C0B0F) !important; }
+}
+
+/* 3) 「提高对比度」系统设置响应：弱对比文字色再深一档。 */
+@media (prefers-contrast: more) {
+  :root, html:not(.dark) {
+    --i2-text-quaternary: #4F555E;
+    --i2-gray-500: #4F555E;
+    --i2-gray-400: #5F6873;
+  }
+  html.dark {
+    --i2-text-quaternary: rgba(245, 243, 238, 0.72);
+  }
 }

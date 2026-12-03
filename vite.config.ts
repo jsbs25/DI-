@@ -56,7 +56,7 @@ export default defineConfig(() => {
                 name: 'ONE 独一',
                 short_name: 'ONE 独一',
                 description:
-                  '独一·燃灯同学学习庭院：AI 伙伴、语言中心、图书馆、音乐与通讯中心，陪你读书学语言。',
+                  '独一·燃灯同学学习庭院：AI 伙伴、语言中心、图书馆与通讯中心，陪你读书学语言。',
                 lang: 'zh-CN',
                 dir: 'ltr',
                 orientation: 'any',
@@ -67,7 +67,7 @@ export default defineConfig(() => {
                 start_url: '/',
                 scope: '/',
                 prefer_related_applications: false,
-                categories: ['social', 'communication', 'music', 'education'],
+                categories: ['social', 'communication', 'education'],
                 // 从其他 App 分享链接/文字到 EARTH ONE，直接交给 AI 处理
                 share_target: {
                   action: '/',
@@ -80,13 +80,6 @@ export default defineConfig(() => {
                     short_name: '信息',
                     description: '直接打开独立聊天信息界面',
                     url: '/?module=chat',
-                    icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
-                  },
-                  {
-                    name: '音乐空间',
-                    short_name: '音乐',
-                    description: '打开独立音乐播放器',
-                    url: '/?module=venus',
                     icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
                   },
                   {
