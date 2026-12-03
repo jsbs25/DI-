@@ -1058,6 +1058,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
               {errorMsg && (
                 <div
+                  role="alert"
                   className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
                     isLight
                       ? 'border-rose-200 bg-rose-50 text-rose-700'
@@ -1070,6 +1071,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
               {infoMsg && (
                 <div
+                  role="status"
                   className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2 ${
                     isLight
                       ? 'border-amber-200 bg-amber-50 text-amber-800'
@@ -1157,6 +1159,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       <input
                         type="text"
                         inputMode="numeric"
+                        autoComplete="one-time-code"
                         maxLength={8}
                         value={forgotOtpCode}
                         onChange={(e) => setForgotOtpCode(e.target.value)}
@@ -1876,6 +1879,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
             {errorMsg && (
               <div
+                role="alert"
                 className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
                   isLight
                     ? 'border-rose-200 bg-rose-50 text-rose-700'
@@ -2069,6 +2073,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         >
           {errorMsg && (
             <div
+              role="alert"
               className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed ${
                 isLight
                   ? 'border-rose-200 bg-rose-50 text-rose-700'
@@ -2081,6 +2086,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
           {infoMsg && (
             <div
+              role="status"
               className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2 ${
                 isLight
                   ? 'border-sky-200 bg-sky-50 text-sky-800'
@@ -2177,7 +2183,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       )}
                       <div className="mt-2 flex items-center gap-3">
                         {wechatContact.qr && (
-                          <img src={wechatContact.qr} alt={L('微信加好友二维码', 'WeChat QR')} className="w-32 h-32 rounded-lg border bg-white object-contain p-1" />
+                          <img src={wechatContact.qr} alt={L('微信加好友二维码', 'WeChat QR')} loading="lazy" decoding="async" className="w-32 h-32 rounded-lg border bg-white object-contain p-1" />
                         )}
                         <div>
                           <div className="text-sm flex flex-wrap items-center gap-2">

@@ -141,6 +141,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             <img
               src={user.banner}
               alt="Profile banner"
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover opacity-60"
             />
           )}

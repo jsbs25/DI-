@@ -63,8 +63,8 @@ export const OneToastHost: React.FC = () => {
       if (!text) return;
       const id = Date.now() + Math.random();
       setItems((prev) => [...prev.slice(-2), { id, text }]);
-      window.setTimeout(() => setItems((prev) => prev.map((t) => (t.id === id ? { ...t, leaving: true } : t))), 2400);
-      window.setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), 2650);
+      window.setTimeout(() => setItems((prev) => prev.map((t) => (t.id === id ? { ...t, leaving: true } : t))), 3200);
+      window.setTimeout(() => setItems((prev) => prev.filter((t) => t.id !== id)), 3400);
     };
     window.addEventListener(TOAST_EVENT, on);
     return () => window.removeEventListener(TOAST_EVENT, on);
