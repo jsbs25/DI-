@@ -716,6 +716,14 @@ async function generateStructuredJson<T>(opts: {
    * 一次调用，不明显增加额度消耗；0/未设 = 关闭（原串行行为）。
    */
   hedgeAfterMs?: number;
+  /**
+   * 最快优先（2026-12-03 Boss 定版：「下一句这样说，一定要优化」）：
+   * ONE AI Router 按实测速度序选路（Groq 打头、谷歌对冲，与 AI 中心
+   * ONE_AI_FASTEST_FIRST_CHAT 同口径）与 Gemini 直连对冲并行竞速，
+   * 先成功者胜出。只给「下一句」链的调用点开；硬过滤（付费锁/隐私/
+   * 冷却）不变，付费调用恒为 0。未设 = 原行为（Gemini 直连优先）。
+   */
+  fastestFirst?: boolean;
 }): Promise<T> {
   const ai = getGeminiClient();
   // 保密锁（2026-12-01）：所有陪练函数共用此卡口，统一拼锁，不逐个函数改
@@ -871,7 +879,7 @@ async function generateStructuredJson<T>(opts: {
 
   const jsonShapeHint = JSON.stringify(schemaToJsonHint(opts.responseSchema));
 
-  const routerRunner = (excludeGemini: boolean): Promise<T | null> =>
+  const routerRunner = (excludeGemini: boolean, fastest = false): Promise<T | null> =>
     withTimeout(
       oneAiRouter
         .executeUnifiedTurn({
@@ -890,6 +898,8 @@ async function generateStructuredJson<T>(opts: {
           mode: 'language-tutor',
           requiresStructuredOutput: false,
           excludeProviders: excludeGemini ? ['gemini'] : undefined,
+          // 最快优先（2026-12-03）：速度序选路 Groq > 谷歌 > Cerebras > Kilo…
+          preferFastest: fastest || undefined,
           maxTokens: 1200,
           stream: false,
         })
@@ -940,6 +950,9 @@ async function generateStructuredJson<T>(opts: {
     // 竞速对冲：首选模型超过 hedgeAfterMs 还没返回（或已快速失败）时并行启动
     // 第二候选，先成功者胜出、败者立即中止。把「首选慢→等满 7 秒软超时→
     // 再串行试下一个」的尾延迟压掉；首选快时不发第二次调用。
+    // Gemini 直连候选链（对冲竞速或串行）：抽成函数，供最快优先时与
+    // ONE AI Router 速度序车道并行竞速（2026-12-03）。行为与原内联代码一致。
+    const runGeminiCandidates = async (): Promise<T | null> => {
     const hedgeAfterMs = Math.max(0, opts.hedgeAfterMs ?? 0);
     if (hedgeAfterMs > 0 && geminiCandidates.length >= 2) {
       const [firstModel, secondModel] = geminiCandidates;
@@ -1022,6 +1035,50 @@ async function generateStructuredJson<T>(opts: {
           return scrubStructuredStrings(result);
         }
       }
+    }
+    return null;
+    };
+
+    // 最快优先（2026-12-03 Boss 定版）：Router 速度序车道（Groq 打头、谷歌
+    // 对冲）与 Gemini 直连对冲并行竞速，先成功者胜出；两路都失败再走原兜底。
+    if (opts.fastestFirst) {
+      const firstSuccess = (promises: Array<Promise<T | null>>): Promise<T | null> =>
+        new Promise((resolve) => {
+          let pending = promises.length;
+          let done = false;
+          for (const p of promises) {
+            void p
+              .then((v) => {
+                if (done) return;
+                if (v) {
+                  done = true;
+                  resolve(v);
+                  return;
+                }
+                pending -= 1;
+                if (pending === 0) resolve(null);
+              })
+              .catch(() => {
+                if (done) return;
+                pending -= 1;
+                if (pending === 0) resolve(null);
+              });
+          }
+        });
+      const raced = await firstSuccess([routerRunner(false, true), runGeminiCandidates()]);
+      if (raced) {
+        recordBossModuleAiEvent('language', {
+          provider: 'ONE AI Router (fastest) / Gemini',
+          model: 'fastest-first',
+          voice: langCfg.voiceName,
+          latencyMs: Date.now() - startedAt,
+          status: 'ok',
+        });
+        return scrubStructuredStrings(raced);
+      }
+    } else {
+      const geminiResult = await runGeminiCandidates();
+      if (geminiResult) return geminiResult;
     }
     const routed = await routerRunner(true);
     if (routed) {
@@ -1711,6 +1768,117 @@ const BUILTIN_NEXT_SUGGESTIONS: Record<string, WorldNextReplySuggestion[]> = {
   ],
 };
 
+/**
+ * 内置兜底话题句（2026-12-03 Boss 定版：「下一句这样说，一定要优化」）：
+ * 兜底不再随机给通用句——先按当前对话话题取同类句（食物/天气/学习/旅行/
+ * 家庭/健康/告别），没有命中话题才用通用池。阿语全符号；目前备阿/英两语，
+ * 其他语言自动回落通用池（通用池 10 语言齐备）。
+ */
+const BUILTIN_TOPIC_SUGGESTIONS: Record<string, Record<string, WorldNextReplySuggestion[]>> = {
+  ar: {
+    food: [
+      { targetText: 'أحب القهوة كثيرًا، هل تحبها أنت أيضًا؟', vocalizedText: 'أُحِبُّ الْقَهْوَةَ كَثِيرًا، هَلْ تُحِبُّهَا أَنْتَ أَيْضًا؟', romanization: 'uḥibbu al-qahwata kathīran, hal tuḥibbuhā anta ayḍan?', translationZh: '我特别喜欢咖啡，你也喜欢吗？', toneTagZh: '顺势反问' },
+      { targetText: 'أنا جائع قليلًا، هل نأكل شيئًا؟', vocalizedText: 'أَنَا جَائِعٌ قَلِيلًا، هَلْ نَأْكُلُ شَيْئًا؟', romanization: 'anā jāʾiʿun qalīlan, hal naʾkulu shayʾan?', translationZh: '我有点饿了，我们吃点东西吧？', toneTagZh: '分享细节' },
+      { targetText: 'هذا الطعام لذيذ جدًا.', vocalizedText: 'هٰذَا الطَّعَامُ لَذِيذٌ جِدًّا.', romanization: 'hādhā aṭ-ṭaʿāmu ladhīdhun jiddan.', translationZh: '这饭太好吃了。', toneTagZh: '直接回答' },
+    ],
+    weather: [
+      { targetText: 'الجو جميل اليوم، أليس كذلك؟', vocalizedText: 'الْجَوُّ جَمِيلٌ الْيَوْمَ، أَلَيْسَ كَذٰلِكَ؟', romanization: 'al-jawwu jamīlun al-yawma, alaysa kadhālika?', translationZh: '今天天气真好，对吧？', toneTagZh: '顺势反问' },
+      { targetText: 'أشعر بالبرد قليلًا اليوم.', vocalizedText: 'أَشْعُرُ بِالْبَرْدِ قَلِيلًا الْيَوْمَ.', romanization: 'ashʿuru bi-l-bardi qalīlan al-yawma.', translationZh: '我今天有点冷。', toneTagZh: '分享细节' },
+      { targetText: 'هل ستمطر غدًا؟', vocalizedText: 'هَلْ سَتُمْطِرُ غَدًا؟', romanization: 'hal satumṭiru ghadan?', translationZh: '明天会下雨吗？', toneTagZh: '顺势反问' },
+    ],
+    study: [
+      { targetText: 'أنا أتعلم العربية كل يوم.', vocalizedText: 'أَنَا أَتَعَلَّمُ الْعَرَبِيَّةَ كُلَّ يَوْمٍ.', romanization: 'anā ataʿallamu al-ʿarabiyyata kulla yawmin.', translationZh: '我每天都在学阿拉伯语。', toneTagZh: '分享细节' },
+      { targetText: 'هذه الكلمة صعبة قليلًا عليّ.', vocalizedText: 'هٰذِهِ الْكَلِمَةُ صَعْبَةٌ قَلِيلًا عَلَيَّ.', romanization: 'hādhihi al-kalimatu ṣaʿbatun qalīlan ʿalayya.', translationZh: '这个词对我有点难。', toneTagZh: '分享细节' },
+      { targetText: 'هل يمكنك أن تعلمني كلمة جديدة؟', vocalizedText: 'هَلْ يُمْكِنُكَ أَنْ تُعَلِّمَنِي كَلِمَةً جَدِيدَةً؟', romanization: 'hal yumkinuka an tuʿallimanī kalimatan jadīdatan?', translationZh: '你能教我一个新词吗？', toneTagZh: '顺势反问' },
+    ],
+    travel: [
+      { targetText: 'أحب السفر إلى المدن الجديدة.', vocalizedText: 'أُحِبُّ السَّفَرَ إِلَى الْمُدُنِ الْجَدِيدَةِ.', romanization: 'uḥibbu as-safara ilā al-muduni al-jadīdati.', translationZh: '我喜欢去新城市旅行。', toneTagZh: '分享细节' },
+      { targetText: 'هل زرت هذه المدينة من قبل؟', vocalizedText: 'هَلْ زُرْتَ هٰذِهِ الْمَدِينَةَ مِنْ قَبْلُ؟', romanization: 'hal zurta hādhihi al-madīnata min qablu?', translationZh: '你以前来过这座城市吗？', toneTagZh: '顺势反问' },
+      { targetText: 'أريد أن أسافر في العطلة.', vocalizedText: 'أُرِيدُ أَنْ أُسَافِرَ فِي الْعُطْلَةِ.', romanization: 'urīdu an usāfira fī al-ʿuṭlati.', translationZh: '我想假期去旅行。', toneTagZh: '分享细节' },
+    ],
+    family: [
+      { targetText: 'عائلتي تعيش في مدينة صغيرة.', vocalizedText: 'عَائِلَتِي تَعِيشُ فِي مَدِينَةٍ صَغِيرَةٍ.', romanization: 'ʿāʾilatī taʿīshu fī madīnatin ṣaghīratin.', translationZh: '我的家人住在一座小城里。', toneTagZh: '分享细节' },
+      { targetText: 'أمي تحب الطبخ كثيرًا.', vocalizedText: 'أُمِّي تُحِبُّ الطَّبْخَ كَثِيرًا.', romanization: 'ummī tuḥibbu aṭ-ṭabkha kathīran.', translationZh: '我妈妈特别喜欢做饭。', toneTagZh: '分享细节' },
+      { targetText: 'هل لديك إخوة؟', vocalizedText: 'هَلْ لَدَيْكَ إِخْوَةٌ؟', romanization: 'hal ladayka ikhwatun?', translationZh: '你有兄弟姐妹吗？', toneTagZh: '顺势反问' },
+    ],
+    health: [
+      { targetText: 'أنا متعب قليلًا اليوم.', vocalizedText: 'أَنَا مُتْعَبٌ قَلِيلًا الْيَوْمَ.', romanization: 'anā mutʿabun qalīlan al-yawma.', translationZh: '我今天有点累。', toneTagZh: '分享细节' },
+      { targetText: 'أشعر بتحسن الآن، شكرًا لك.', vocalizedText: 'أَشْعُرُ بِتَحَسُّنٍ الْآنَ، شُكْرًا لَكَ.', romanization: 'ashʿuru bi-taḥassunin al-ʾāna, shukran laka.', translationZh: '我现在好多了，谢谢你。', toneTagZh: '直接回答' },
+      { targetText: 'هل تشعر بخير؟', vocalizedText: 'هَلْ تَشْعُرُ بِخَيْرٍ؟', romanization: 'hal tashʿuru bi-khayrin?', translationZh: '你感觉好吗？', toneTagZh: '顺势反问' },
+    ],
+    goodbye: [
+      { targetText: 'سعدت كثيرًا بالحديث معك، إلى اللقاء.', vocalizedText: 'سَعِدْتُ كَثِيرًا بِالْحَدِيثِ مَعَكَ، إِلَى اللِّقَاءِ.', romanization: 'saʿidtu kathīran bi-l-ḥadīthi maʿaka, ilā al-liqāʾi.', translationZh: '和你聊天很开心，再见。', toneTagZh: '直接回答' },
+      { targetText: 'أراك غدًا إن شاء الله.', vocalizedText: 'أَرَاكَ غَدًا إِنْ شَاءَ اللهُ.', romanization: 'arāka ghadan in shāʾa allāhu.', translationZh: '明天见。', toneTagZh: '直接回答' },
+      { targetText: 'تصبح على خير.', vocalizedText: 'تُصْبِحُ عَلَى خَيْرٍ.', romanization: 'tuṣbiḥu ʿalā khayrin.', translationZh: '晚安。', toneTagZh: '直接回答' },
+    ],
+  },
+  en: {
+    food: [
+      { targetText: 'I love coffee. Do you like it too?', vocalizedText: 'I love coffee. Do you like it too?', romanization: '/aɪ lʌv ˈkɒfi duː juː laɪk ɪt tuː/', translationZh: '我特别喜欢咖啡，你也喜欢吗？', toneTagZh: '顺势反问' },
+      { targetText: "I'm a little hungry. Shall we eat something?", vocalizedText: "I'm a little hungry. Shall we eat something?", romanization: '/aɪm ə ˈlɪtl ˈhʌŋɡri ʃæl wiː iːt ˈsʌmθɪŋ/', translationZh: '我有点饿了，我们吃点东西吧？', toneTagZh: '分享细节' },
+      { targetText: 'This food is really delicious.', vocalizedText: 'This food is really delicious.', romanization: '/ðɪs fuːd ɪz ˈrɪəli dɪˈlɪʃəs/', translationZh: '这饭太好吃了。', toneTagZh: '直接回答' },
+    ],
+    weather: [
+      { targetText: "The weather is lovely today, isn't it?", vocalizedText: "The weather is lovely today, isn't it?", romanization: '/ðə ˈweðə ɪz ˈlʌvli təˈdeɪ ˈɪznt ɪt/', translationZh: '今天天气真好，对吧？', toneTagZh: '顺势反问' },
+      { targetText: 'I feel a little cold today.', vocalizedText: 'I feel a little cold today.', romanization: '/aɪ fiːl ə ˈlɪtl kəʊld təˈdeɪ/', translationZh: '我今天有点冷。', toneTagZh: '分享细节' },
+      { targetText: 'Will it rain tomorrow?', vocalizedText: 'Will it rain tomorrow?', romanization: '/wɪl ɪt reɪn təˈmɒrəʊ/', translationZh: '明天会下雨吗？', toneTagZh: '顺势反问' },
+    ],
+    study: [
+      { targetText: 'I learn English every day.', vocalizedText: 'I learn English every day.', romanization: '/aɪ lɜːn ˈɪŋɡlɪʃ ˈevri deɪ/', translationZh: '我每天都在学英语。', toneTagZh: '分享细节' },
+      { targetText: 'This word is a little hard for me.', vocalizedText: 'This word is a little hard for me.', romanization: '/ðɪs wɜːd ɪz ə ˈlɪtl hɑːd fə miː/', translationZh: '这个词对我有点难。', toneTagZh: '分享细节' },
+      { targetText: 'Can you teach me a new word?', vocalizedText: 'Can you teach me a new word?', romanization: '/kæn juː tiːtʃ miː ə njuː wɜːd/', translationZh: '你能教我一个新词吗？', toneTagZh: '顺势反问' },
+    ],
+    travel: [
+      { targetText: 'I love traveling to new cities.', vocalizedText: 'I love traveling to new cities.', romanization: '/aɪ lʌv ˈtrævlɪŋ tuː njuː ˈsɪtiz/', translationZh: '我喜欢去新城市旅行。', toneTagZh: '分享细节' },
+      { targetText: 'Have you been to this city before?', vocalizedText: 'Have you been to this city before?', romanization: '/hæv juː biːn tuː ðɪs ˈsɪti bɪˈfɔː/', translationZh: '你以前来过这座城市吗？', toneTagZh: '顺势反问' },
+      { targetText: 'I want to travel during the holiday.', vocalizedText: 'I want to travel during the holiday.', romanization: '/aɪ wɒnt tuː ˈtrævl ˈdjʊərɪŋ ðə ˈhɒlədeɪ/', translationZh: '我想假期去旅行。', toneTagZh: '分享细节' },
+    ],
+    family: [
+      { targetText: 'My family lives in a small city.', vocalizedText: 'My family lives in a small city.', romanization: '/maɪ ˈfæməli lɪvz ɪn ə smɔːl ˈsɪti/', translationZh: '我的家人住在一座小城里。', toneTagZh: '分享细节' },
+      { targetText: 'My mother loves cooking very much.', vocalizedText: 'My mother loves cooking very much.', romanization: '/maɪ ˈmʌðə lʌvz ˈkʊkɪŋ ˈveri mʌtʃ/', translationZh: '我妈妈特别喜欢做饭。', toneTagZh: '分享细节' },
+      { targetText: 'Do you have any brothers or sisters?', vocalizedText: 'Do you have any brothers or sisters?', romanization: '/duː juː hæv ˈeni ˈbrʌðəz ɔː ˈsɪstəz/', translationZh: '你有兄弟姐妹吗？', toneTagZh: '顺势反问' },
+    ],
+    health: [
+      { targetText: "I'm a little tired today.", vocalizedText: "I'm a little tired today.", romanization: '/aɪm ə ˈlɪtl ˈtaɪəd təˈdeɪ/', translationZh: '我今天有点累。', toneTagZh: '分享细节' },
+      { targetText: 'I feel better now, thank you.', vocalizedText: 'I feel better now, thank you.', romanization: '/aɪ fiːl ˈbetə naʊ θæŋk juː/', translationZh: '我现在好多了，谢谢你。', toneTagZh: '直接回答' },
+      { targetText: 'Are you feeling well?', vocalizedText: 'Are you feeling well?', romanization: '/ɑː juː ˈfiːlɪŋ wel/', translationZh: '你感觉好吗？', toneTagZh: '顺势反问' },
+    ],
+    goodbye: [
+      { targetText: 'It was great talking with you. Goodbye!', vocalizedText: 'It was great talking with you. Goodbye!', romanization: '/ɪt wɒz ɡreɪt ˈtɔːkɪŋ wɪð juː ɡʊdˈbaɪ/', translationZh: '和你聊天很开心，再见。', toneTagZh: '直接回答' },
+      { targetText: 'See you tomorrow!', vocalizedText: 'See you tomorrow!', romanization: '/siː juː təˈmɒrəʊ/', translationZh: '明天见。', toneTagZh: '直接回答' },
+      { targetText: 'Good night!', vocalizedText: 'Good night!', romanization: '/ɡʊd naɪt/', translationZh: '晚安。', toneTagZh: '直接回答' },
+    ],
+  },
+};
+
+const SUGGESTION_TOPIC_KEYWORDS: Array<{ topic: string; keywords: string[] }> = [
+  { topic: 'food', keywords: ['吃', '喝', '咖啡', '茶', '饭', '饿', '菜单', '好吃', '美食', 'coffee', 'tea', 'food', 'eat', 'hungry', 'menu', 'delicious', 'breakfast', 'lunch', 'dinner', 'قهوة', 'شاي', 'طعام', 'أكل', 'جائع', 'فطور', 'غداء', 'عشاء', 'لذيذ'] },
+  { topic: 'weather', keywords: ['天气', '下雨', '雨', '冷', '热', '雪', '晴', '阴', 'weather', 'rain', 'cold', 'hot', 'snow', 'sunny', 'cloudy', 'طقس', 'مطر', 'بارد', 'حار', 'ثلج', 'مشمس'] },
+  { topic: 'study', keywords: ['学', '学习', '单词', '语法', '课', '学校', '老师', '考试', 'learn', 'study', 'word', 'grammar', 'lesson', 'school', 'teacher', 'exam', 'أتعلم', 'تعلم', 'لغة', 'كلمة', 'درس', 'مدرسة', 'معلم', 'امتحان'] },
+  { topic: 'travel', keywords: ['旅行', '旅游', '城市', '机场', '酒店', '火车', '飞机', 'travel', 'trip', 'city', 'airport', 'hotel', 'train', 'flight', 'visit', 'سفر', 'مدينة', 'مطار', 'فندق', 'قطار', 'طائرة'] },
+  { topic: 'family', keywords: ['家人', '妈妈', '爸爸', '母亲', '父亲', '朋友', '孩子', '兄弟', '姐妹', 'family', 'mother', 'father', 'mom', 'dad', 'friend', 'brother', 'sister', 'عائلة', 'أمي', 'أبي', 'صديق', 'أخ', 'أخت'] },
+  { topic: 'health', keywords: ['病', '累', '医生', '身体', '疼', '头疼', '感冒', '健康', 'sick', 'tired', 'doctor', 'pain', 'headache', 'health', 'مريض', 'تعب', 'طبيب', 'ألم', 'صداع', 'صحة'] },
+  { topic: 'goodbye', keywords: ['再见', '晚安', '明天见', '拜拜', 'goodbye', 'bye', 'good night', 'see you', 'مع السلامة', 'تصبح', 'إلى اللقاء'] },
+];
+
+/** 从当前对话文本识别话题（兜底取句用）；识别不到返回 null（走通用池）。 */
+function detectSuggestionTopic(text?: string): string | null {
+  const s = String(text || '').toLowerCase();
+  if (!s) return null;
+  for (const { topic, keywords } of SUGGESTION_TOPIC_KEYWORDS) {
+    const hit = keywords.some((k) => {
+      const kw = k.toLowerCase();
+      // 拉丁字母关键词必须整词命中（否则 eat 会误伤 weather、tea 误伤 teacher）
+      if (/^[a-z ]+$/.test(kw)) {
+        return new RegExp(`(^|[^a-z])${kw.replace(/ /g, '\\s+')}([^a-z]|$)`).test(s);
+      }
+      return s.includes(kw);
+    });
+    if (hit) return topic;
+  }
+  return null;
+}
+
 /** 内置兜底轮换：按上下文种子轮转起点，避开学员已见过的句子，恒返回 3 条。 */
 function buildBuiltinNextSuggestions(
   targetLang: string | undefined,
@@ -1732,7 +1900,16 @@ function buildBuiltinNextSuggestions(
     return [...arr.slice(start), ...arr.slice(0, start)];
   };
   const seenPool = pool.filter((s) => prev.has(normalizeCacheText(s.targetText)));
-  const ordered = fresh.length >= 3 ? rotate(fresh) : [...rotate(fresh), ...rotate(seenPool)];
+  // 话题优先（2026-12-03）：当前对话命中话题时，同类未见句排最前面，
+  // 兜底句与正在聊的内容同类，不再随机通用句。
+  const topic = detectSuggestionTopic(seedText);
+  const topicPool = (topic && BUILTIN_TOPIC_SUGGESTIONS[code]?.[topic]) || [];
+  const topicFresh = topicPool.filter((s) => !prev.has(normalizeCacheText(s.targetText)));
+  const topicSeen = topicPool.filter((s) => prev.has(normalizeCacheText(s.targetText)));
+  const ordered =
+    fresh.length + topicFresh.length >= 3
+      ? [...rotate(topicFresh), ...rotate(fresh)]
+      : [...rotate(topicFresh), ...rotate(fresh), ...rotate(topicSeen), ...rotate(seenPool)];
   return ordered.slice(0, 3).map((s) => ({ ...s }));
 }
 
@@ -1824,14 +2001,18 @@ function topUpNextSuggestions(
   previousSuggestions?: string[],
   seedText?: string
 ): WorldNextReplySuggestion[] {
-  if (existing.length >= 3) return existing.slice(0, 3);
-  const seen = new Set(existing.map((s) => normalizeCacheText(s.targetText)));
+  // 去重硬过滤（2026-12-03）：生成句与本会话已展示过的任何一句相同（去符号比对）
+  // 一律不上屏——提示词里的 DO_NOT_REPEAT 只是软约束，模型偶尔仍会复读旧句。
+  const prevSet = new Set((previousSuggestions || []).map((s) => normalizeCacheText(s)));
+  const freshExisting = existing.filter((s) => !prevSet.has(normalizeCacheText(s.targetText)));
+  if (freshExisting.length >= 3) return freshExisting.slice(0, 3);
+  const seen = new Set(freshExisting.map((s) => normalizeCacheText(s.targetText)));
   const fillers = buildBuiltinNextSuggestions(
     targetLang,
-    [...(previousSuggestions || []), ...existing.map((s) => s.targetText)],
+    [...(previousSuggestions || []), ...freshExisting.map((s) => s.targetText)],
     seedText
   ).filter((s) => !seen.has(normalizeCacheText(s.targetText)));
-  return [...existing, ...fillers].slice(0, 3);
+  return [...freshExisting, ...fillers].slice(0, 3);
 }
 
 /** 实时对话回合兜底回复（免费端点全忙时伙伴先 warm 地接一句，绝不冷场报错）。 */
@@ -1884,6 +2065,12 @@ The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natur
       systemInstruction,
       prompt,
       responseSchema: schema,
+      // rescue 慢修复（2026-12-02 规格 + 2026-12-03 Boss 放行）：补对冲三参，
+      // 串行等满 24s 改并行竞速；再走最快车道（Groq 打头、谷歌对冲）。
+      maxTokens: 900,
+      timeoutMs: 18_000,
+      hedgeAfterMs: 1500,
+      fastestFirst: true,
     });
   } catch (err) {
     // 额度耗尽/模型链全失败：六种语言全部给内置兜底卡（2026-12-01 补齐法/西/日/韩）
@@ -2124,7 +2311,7 @@ export async function draftFastNextSuggestions(params: {
     .slice(-6)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Friend'}: ${h.text}`)
     .join('\n');
-  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
+  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 12).join(' | ');
 
   const systemInstruction = `Ultra-fast, warm, logically sharp real-time ${langInfo.nameEn} (${langInfo.nameZh}) speaking coach (scenario: ${scenario}, level: ${level}).
 STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
@@ -2171,6 +2358,7 @@ Immediately produce:
         maxTokens: 720,
         timeoutMs: 20_000,
         hedgeAfterMs: 1000,
+        fastestFirst: true,
       });
     } catch {
       // 免费端点全忙：内置精选句立即兜底，学员永远有下一句可说（2026-12-01 定版）
@@ -2313,7 +2501,7 @@ export async function coachWorldTutorUtterance(params: {
     .slice(-8)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Partner'}: ${h.text}`)
     .join('\n');
-  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
+  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 12).join(' | ');
 
   const systemInstruction = `You are a warm, attentive, genuinely human ${langInfo.nameEn} (${langInfo.nameZh}) conversation coach teaching a Chinese friend what to say NEXT in an ongoing live voice call (scenario: ${scenario}, level: ${level}).
 Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said aloud:
@@ -2360,6 +2548,7 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
       maxTokens: 900,
       timeoutMs: 22_000,
       hedgeAfterMs: 1500,
+      fastestFirst: true,
     });
   } catch {
     // 免费端点全忙：内置精选句兜底，原文照常展示（2026-12-01 定版）
@@ -2407,7 +2596,7 @@ export async function analyzeWorldLiveUtterance(params: {
     .slice(-10)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Partner'}: ${h.text}`)
     .join('\n');
-  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
+  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 12).join(' | ');
 
   const systemInstruction = `You are a genuinely warm, caring, real-human ${langInfo.nameEn} (${langInfo.nameZh}) friend-coach reviewing what a Chinese learner JUST said in a live voice chat (scenario: ${scenario}, level: ${level}).
 Rules:
@@ -2464,6 +2653,7 @@ Rules:
       maxTokens: 950,
       timeoutMs: 22_000,
       hedgeAfterMs: 1500,
+      fastestFirst: true,
     });
   } catch {
     // 免费端点全忙：温柔鼓励 + 内置精选句兜底，绝不把报错给学员（2026-12-01 定版）
@@ -2529,7 +2719,7 @@ export async function runWorldLiveFallbackTurn(params: {
     .slice(-10)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Friend'}: ${h.text}`)
     .join('\n');
-  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
+  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 12).join(' | ');
 
   const systemInstruction = `You are a REAL, deeply warm, emotionally alive native ${langInfo.nameEn} (${langInfo.nameZh}) close friend chatting face-to-face with a Chinese learner (scenario: "${scenario}", level: ${level}).
 STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
@@ -2610,6 +2800,7 @@ Rules:
       maxTokens: 1200,
       timeoutMs: 24_000,
       hedgeAfterMs: 2000,
+      fastestFirst: true,
     });
   } catch {
     // 免费端点全忙：伙伴用内置暖句接话 + 内置精选句，绝不冷场报错（2026-12-01 定版）
@@ -2702,7 +2893,7 @@ export async function enrichStreamedWorldTurn(params: {
     .slice(-10)
     .map((h) => `${h.role === 'user' ? 'Learner' : 'Friend'}: ${h.text}`)
     .join('\n');
-  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 6).join(' | ');
+  const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 12).join(' | ');
 
   const systemInstruction = `You are a warm, genuinely human ${langInfo.nameEn} (${langInfo.nameZh}) friend-coach enriching an ongoing live voice call (scenario: "${scenario}", level: ${level}).
 The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. Produce crisp, heartfelt structured study support:
@@ -2771,6 +2962,7 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
       maxTokens: 1100,
       timeoutMs: 18_000,
       hedgeAfterMs: 1500,
+      fastestFirst: true,
     });
   } catch {
     // 免费端点全忙：原文照常展示 + 内置精选句兜底（2026-12-01 定版）
