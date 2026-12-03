@@ -297,12 +297,20 @@ export class OneAiRouterEngine {
 
     // Out-of-the-box shared free pool fallback when no private API keys / ZDR endpoints are configured yet.
     // STRICT SECURITY INVARIANT: Never downgrade explicit strict_zdr or private memory turns to may_train pools!
+    // 2026-12-03 带图轮次补漏：classifier 把带图轮次一律升 strict_zdr，ZDR 候选只剩谷歌端点，
+    // 谷歌免费额度耗尽/冷却时带图轮次零候选全线失败（用户实测发图识别不了、探针复现）。
+    // 带图本身不是敏感内容：无显式 strict_zdr、无私人记忆上下文、提示词不含敏感词时，
+    // 允许带图轮次在 ZDR 候选耗尽后放宽到 standard 池（Kilo 免费视觉端点），与 no_training 放宽同口径。
+    const promptLooksSensitive = /(?:密码|密钥|token|身份证|银行卡|私人|私密|日记|源码|源代码|合同|confidential|private|secret)/i.test(
+      params.prompt || ''
+    );
     if (
       candidates.length === 0 &&
       !params.forceEndpointIdForAdminTest &&
       params.explicitPrivacyMode !== 'strict_zdr' &&
       !params.hasPrivateMemoryContext &&
-      classification.privacyMode === 'no_training'
+      !promptLooksSensitive &&
+      (classification.privacyMode === 'no_training' || classification.hasImages)
     ) {
       const relaxed = this.selectCandidates({
         taskType: classification.taskType,

@@ -6152,6 +6152,21 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       }
     }
 
+    // 带图轮次绝不落纯文字网关（2026-12-03）：网关看不到图，只会回「你没发图」
+    // 或编造图内容（探针实测：纯红图答「透明的」、红圈答「泰迪熊」）。能看图的
+    // 通道全失败时诚实说暂时看不了，不让文字模型装作看过图。
+    if (cleanAttachments.length > 0) {
+      return {
+        success: true,
+        content:
+          '这张图我这次没能看清楚，可能是看图通道暂时忙。换一张小一点的图再发给我，或者稍等一会儿再发，我马上帮你看。',
+        tokens: 40,
+        modelLabel: 'ONE AI',
+        taskType: undefined as string | undefined,
+        privacyMode: resolvedPrivacy,
+      };
+    }
+
     const usesStructuredHistory =
       resolvedModelId.startsWith('deepseek') ||
       resolvedModelId === 'custom' ||
@@ -6399,10 +6414,14 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     openNdjsonStream();
     let streamedText = '';
     try {
+      // 带图轮次流式缓冲（2026-12-03）：guardImageDenial 只能换最终文案，拦不住
+      // 已经流出去的「你没发图」/编造内容增量。带图时先攒着不发，终局把过完
+      // 守卫的全文一次发出去，用户不会先看到否认/编造再被换掉。
+      const bufferImageDeltas = cleanAttachments.length > 0;
       const result = await runOneAiOrGateway((token) => {
         if (!chatFirstDeltaAt) chatFirstDeltaAt = Date.now();
         streamedText += token;
-        writeDeltaLine(token);
+        if (!bufferImageDeltas) writeDeltaLine(token);
       });
 
       if (result.success) {
@@ -6438,6 +6457,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
           console.info(
             `[ai-chat] path=${chatPath} firstDeltaMs=${chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null} totalMs=${Date.now() - chatStartedAt}`
           );
+          if (bufferImageDeltas) {
+            res.write(`${JSON.stringify({ delta: finalContent })}\n`);
+          }
           res.write(
             `${JSON.stringify({
               done: true,
