@@ -758,6 +758,8 @@ class DataStore {
   tmdbSettings: { apiKey: string } = { apiKey: '' };
   // OMDb 评分配置（Boss 后台填写免费 API 密钥，存服务器数据文件；后台表单优先，表单为空时用环境变量 OMDB_API_KEY；密钥绝不进代码仓库）
   omdbSettings: { apiKey: string } = { apiKey: '' };
+  // 火灾热点 NASA FIRMS 配置（Boss 后台填写免费 MAP_KEY，邮箱注册即发；存服务器数据文件；后台表单优先，表单为空时用环境变量 ONE_FIRMS_MAP_KEY；密钥绝不进代码仓库）
+  firmsSettings: { mapKey: string } = { mapKey: '' };
   // GitHub 只读查询配置（里程碑⑤ github_read 工具；Boss 后台填写 token，存服务器数据文件；后台表单优先，表单为空时用环境变量 GITHUB_TOKEN；token 绝不进代码仓库、不下发前端）
   githubSettings: { token: string } = { token: '' };
   // Cloudflare 生图配置（工具中心 generate_image_file 用；Boss 后台填写 API Token + Account ID，存服务器数据文件；
@@ -974,6 +976,7 @@ class DataStore {
       vpsAgentSettings: this.vpsAgentSettings,
       tmdbSettings: this.tmdbSettings,
       omdbSettings: this.omdbSettings,
+      firmsSettings: this.firmsSettings,
       githubSettings: this.githubSettings,
       cloudflareImageSettings: this.cloudflareImageSettings,
       companionAvatarSettings: this.companionAvatarSettings,
@@ -1175,6 +1178,10 @@ class DataStore {
       const oks = (data as any).omdbSettings;
       if (oks && typeof oks === 'object') {
         this.omdbSettings = { apiKey: String(oks.apiKey || '') };
+      }
+      const fks = (data as any).firmsSettings;
+      if (fks && typeof fks === 'object') {
+        this.firmsSettings = { mapKey: String(fks.mapKey || '') };
       }
       const ghs = (data as any).githubSettings;
       if (ghs && typeof ghs === 'object') {
@@ -2126,6 +2133,27 @@ class DataStore {
     this.tmdbSettings = next;
     this.persist();
     return this.getTmdbSettingsMasked();
+  }
+
+  // 火灾热点 NASA FIRMS：后台表单优先，表单为空时用环境变量 ONE_FIRMS_MAP_KEY
+  firmsMapKey(): string {
+    return this.firmsSettings.mapKey.trim() || (process.env.ONE_FIRMS_MAP_KEY || '').trim();
+  }
+
+  getFirmsSettingsMasked() {
+    const key = this.firmsMapKey();
+    return {
+      hasMapKey: Boolean(key),
+      configured: Boolean(key),
+    };
+  }
+
+  setFirmsSettings(partial: Partial<{ mapKey: string }>) {
+    const next = { ...this.firmsSettings };
+    if (typeof partial.mapKey === 'string' && partial.mapKey.trim()) next.mapKey = partial.mapKey.trim().slice(0, 512);
+    this.firmsSettings = next;
+    this.persist();
+    return this.getFirmsSettingsMasked();
   }
 
   // OMDb 评分：后台表单优先，表单为空时用环境变量 OMDB_API_KEY

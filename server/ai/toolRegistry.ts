@@ -773,6 +773,437 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     enabled: true,
     source: 'agent-orchestrator',
   },
+  // ---- 公开数据第三批 22 工具（2026-12-03 Boss 说「都要」；每工具一个开关，默认开）----
+  {
+    name: 'quran_lookup',
+    description:
+      '查古兰经经文：给章节号（如 2:255、第 36 章）或经文名（宝座经文），返回阿拉伯原文+中文译文+英文译文+诵读音频；给 keyword 则在英文译本内搜索。用户说「查一下宝座经文/读一下第 36 章/搜一下讲慈悯的经文」时用这个。铁律：经文只能原样转述工具返回，绝不改写或编造经文。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        ref: { type: 'string', description: '章节号如「2:255」「第36章」或经文名如「宝座经文」' },
+        keyword: { type: 'string', description: '可选：英文关键词搜索（无 ref 时用）' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 30000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'fx_convert',
+    description:
+      '汇率换算：给金额和两种货币（美元/第纳尔/人民币/欧元等），按央行参考汇率换算。用户问「100 美元换多少第纳尔/1000 人民币是多少第纳尔」时用这个。铁律：注明是参考汇率、兑换店实际价略有差别；只能转述工具返回的汇率。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        amount: { type: 'number', description: '金额，如 100' },
+        from: { type: 'string', description: '源货币，如「美元」「USD」「人民币」' },
+        to: { type: 'string', description: '目标货币，如「第纳尔」「JOD」' },
+      },
+      required: ['from', 'to'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'gold_price',
+    description:
+      '查金价：返回国际现货金价（美元/盎司）和每克价（默认第纳尔/克），含 24K/21K/18K。用户问「今天金价多少一克」时用这个。铁律：注明不含加工费、金店售价更高；只能转述工具返回的数。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        currency: { type: 'string', description: '可选：货币，如「第纳尔」「人民币」；不给默认第纳尔' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'air_quality',
+    description:
+      '查空气质量：给地名，返回 PM2.5/PM10 和 AQI。用户问「安曼今天空气怎么样/适合跑步吗」时用这个。铁律：这是模型估算值不是监测站实测，回答要注明「估算」；只能转述工具返回的数。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: '地名，如「安曼」；不给默认安曼' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'sun_times',
+    description:
+      '查日出日落：给地名，返回今天和明天的日出/日落时间与昼长。用户问「安曼今天几点日落」时用这个。铁律：只能转述工具返回的当地时间。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: '地名，如「安曼」；不给默认安曼' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'world_clock',
+    description:
+      '世界时钟/时区换算：查某城市现在几点、与安曼时差，或把某地时间换算到另一地。用户问「现在北京几点/安曼下午 3 点是北京时间几点」时用这个。铁律：只能转述工具返回的时间。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: '目标城市，如「北京」「麦加」「伦敦」' },
+        from: { type: 'string', description: '可选：换算的出发城市' },
+        at: { type: 'string', description: '可选：出发地时间 HH:MM' },
+      },
+      required: ['place'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 10000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'unit_convert',
+    description:
+      '单位换算：长度/重量/面积/体积/温度（英里公里、华氏摄氏、斤公斤等）。用户问「100 华氏度是多少摄氏度/5 英里多少公里」时用这个。铁律：只能转述工具返回的结果。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        value: { type: 'number', description: '数值，如 100' },
+        from: { type: 'string', description: '源单位，如「华氏度」「英里」「斤」' },
+        to: { type: 'string', description: '目标单位，如「摄氏度」「公里」「公斤」' },
+      },
+      required: ['value', 'from', 'to'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 10000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'arabic_conjugation',
+    description:
+      '阿拉伯语动词变位表：给三字母词根（如 كتب），返回过去/现在/命令/被动全表（带符号）+主动/被动分词+动名词。用户说「كتب 的变位表」时用这个。铁律：只覆盖健全三字母 Form I 动词；弱动词工具会如实拒绝，不要自己编变位表。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        root: { type: 'string', description: '三字母词根，如「كتب」「جلس」' },
+        presentVowel: { type: 'string', description: '可选：现在时第二字母元音 a/i/u（常用动词已内置，不给自动）' },
+      },
+      required: ['root'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 10000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'etymology_lookup',
+    description:
+      '查词源：给词（阿语/英语等），返回 Wiktionary 词条的词源段。用户问「كتاب 这个词的词源是什么」时用这个。铁律：只能转述/翻译词条内容，词条没有的不要编。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        word: { type: 'string', description: '要查的词，如「كتاب」「book」' },
+      },
+      required: ['word'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'recipe_lookup',
+    description:
+      '查菜谱：给菜名/食材（英文更准，如 chicken）或说随机一道，返回配料和做法。用户说「教我做一道鸡肉菜/今晚吃什么随机一道」时用这个。铁律：只能转述/翻译返回的配料和步骤，不要编造步骤。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '菜名或食材，如「chicken」「beef」；随机时可空' },
+        random: { type: 'boolean', description: '可选：true 时随机一道' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'space_weather',
+    description:
+      '查太空天气：返回当前 Kp 指数和地磁暴等级。用户问「今天有地磁暴吗/Kp 多少」时用这个。铁律：约旦纬度低极光基本看不到，不要说能看到极光；只能转述工具返回的数。',
+    paramsSchema: { type: 'object', properties: {} },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'crypto_price',
+    description:
+      '查加密货币价格：比特币/以太坊等现货价（美元+约旦第纳尔），只查价。用户问「比特币现在多少钱」时用这个。铁律：只能转述价格，不要给投资建议、不要预测涨跌。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        coin: { type: 'string', description: '币种，如「比特币」「BTC」「以太坊」' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'vuln_intel',
+    description:
+      '查漏洞情报：无参数返回 CISA 最近列入的已知被利用漏洞；给 CVE 号查单条；给软件名按厂商/产品过滤。用户问「最近有什么严重漏洞被利用/CVE-2024-xxxx 是什么」时用这个。铁律：只能转述名单数据，不要编造名单外的漏洞。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '可选：CVE 号或软件名；不给则看最近列入的' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 30000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'sanctions_lookup',
+    description:
+      '查制裁名单：给人名/公司名，在美国 OFAC SDN 官方名单里比对有没有同名条目。用户说「查一下 XXX 在不在制裁名单」时用这个。铁律：同名不等于本人，绝不能说某人被制裁了；只能说名单里有/没有同名条目。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: '人名或公司名（英文更准）' },
+      },
+      required: ['name'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 60000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'fire_hotspots',
+    description:
+      '查火灾热点：给地名，返回附近近 3 天 NASA 卫星火点并在小框地图标出。用户问「约旦附近有火灾吗」时用这个。铁律：火点是热异常不全是火灾，不要断言；未配置钥匙时工具会如实说明，不要编造火点。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: '地名，如「约旦」「安曼」' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 45000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'cinema_listings',
+    description:
+      '电影排片入口：给城市（默认安曼），小框出 elCinema 排片页链接点开看今日场次。用户问「安曼今天有什么电影」时用这个。铁律：站内没有排片数据，绝不能编造片名、场次或票价，只能让用户点开页面看。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        city: { type: 'string', description: '城市，如「安曼」' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 10000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'hotel_search',
+    description:
+      '酒店比价入口：给城市，小框出 Booking/Agoda 官方搜索页链接点开比价，只查不订。用户说「查一下安曼的酒店」时用这个。铁律：绝不能编造酒店名、价格或评分，只能让用户点开搜索页看。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        city: { type: 'string', description: '城市，如「安曼」' },
+      },
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 10000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'jordan_fuel_price',
+    description:
+      '查约旦油价：返回约旦政府每月公布的油价（90/95 号汽油、柴油、煤油、液化气罐），带月份。用户问「约旦现在油价多少」时用这个。铁律：这是每月公布价不是实时价，回答必须带月份；不要编造其他月份价格。',
+    paramsSchema: { type: 'object', properties: {} },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 10000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'stock_quote',
+    description:
+      '股票行情入口：给股票代码（如 AAPL），小框出 Google Finance/Yahoo 行情页链接点开看。用户问「苹果股价多少」时用这个。铁律：站内没有股价数据，绝不能编造股价或涨跌，也不要给投资建议，只能让用户点开行情页看。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        symbol: { type: 'string', description: '股票代码，如「AAPL」「TSLA」' },
+      },
+      required: ['symbol'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 10000,
+    retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'route_planner',
+    description:
+      '查路线：给起点和终点（可带开车/步行/骑行），算路线、距离和时长，小框地图画线。用户说「从安曼大学到机场怎么走」时用这个。铁律：时间和距离是估算（不含实时路况），回答带「约」；不要编造路况。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: '起点，如「安曼大学」' },
+        to: { type: 'string', description: '终点，如「阿丽娅王后机场」' },
+        mode: { type: 'string', description: '可选：开车/步行/骑行，不给默认开车' },
+      },
+      required: ['from', 'to'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 30000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'satellite_view',
+    description:
+      '看卫星图：给地名，小框出该地卫星实景图（可拖可缩放）。用户说「看看化隆的卫星图/安曼卫星图」时用这个。铁律：影像非实时，不要描述图里没有的东西。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: '地名，如「化隆」「安曼」' },
+      },
+      required: ['place'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 20000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'map_explorer',
+    description:
+      '地图找地方：给地名（可带类别如清真寺/药店/市场），小框出可拖可缩放地图并标出附近点位。用户说「看看安曼的地图/安曼附近的清真寺」时用这个。铁律：只能转述返回的点位，不要编造店名或距离。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        place: { type: 'string', description: '地名，如「安曼」' },
+        category: { type: 'string', description: '可选：类别，如「清真寺」「药店」「市场」' },
+      },
+      required: ['place'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 45000,
+    retryPolicy: { maxRetries: 1, baseDelayMs: 800, retryable: true },
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
   // ---- VPS 远程容器工具（ONE_AGENT_WORKSPACE 开关控制是否出现在文字侧清单）----
   {
     name: 'vps_net_diag',
@@ -1199,6 +1630,32 @@ const OSIRIS2_TOOL_SWITCH: Record<string, string> = {
   flight_price: 'ONE_AI_FLIGHT_PRICE',
 };
 
+// 公开数据第三批 22 工具：每工具一个中央开关（默认开）
+const OSIRIS3_TOOL_SWITCH: Record<string, string> = {
+  quran_lookup: 'ONE_AI_QURAN_LOOKUP',
+  fx_convert: 'ONE_AI_FX_CONVERT',
+  gold_price: 'ONE_AI_GOLD_PRICE',
+  air_quality: 'ONE_AI_AIR_QUALITY',
+  sun_times: 'ONE_AI_SUN_TIMES',
+  world_clock: 'ONE_AI_WORLD_CLOCK',
+  unit_convert: 'ONE_AI_UNIT_CONVERT',
+  arabic_conjugation: 'ONE_AI_ARABIC_CONJUGATION',
+  etymology_lookup: 'ONE_AI_ETYMOLOGY',
+  recipe_lookup: 'ONE_AI_RECIPE',
+  space_weather: 'ONE_AI_SPACE_WEATHER',
+  crypto_price: 'ONE_AI_CRYPTO_PRICE',
+  vuln_intel: 'ONE_AI_VULN_INTEL',
+  sanctions_lookup: 'ONE_AI_SANCTIONS_LOOKUP',
+  fire_hotspots: 'ONE_AI_FIRE_HOTSPOTS',
+  cinema_listings: 'ONE_AI_CINEMA_LISTINGS',
+  hotel_search: 'ONE_AI_HOTEL_SEARCH',
+  jordan_fuel_price: 'ONE_AI_JORDAN_FUEL_PRICE',
+  stock_quote: 'ONE_AI_STOCK_QUOTE',
+  route_planner: 'ONE_AI_ROUTE_PLANNER',
+  satellite_view: 'ONE_AI_SATELLITE_VIEW',
+  map_explorer: 'ONE_AI_MAP_EXPLORER',
+};
+
 export function isAlignedToolSwitchOn(name: string): boolean {
   if (VOICE_TEACHER_DISTILL_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_TEACHER_DISTILL');
   if (name === 'github_write') return isOneAiSwitchOn('ONE_GITHUB_WRITE');
@@ -1208,6 +1665,7 @@ export function isAlignedToolSwitchOn(name: string): boolean {
   if (VOICE_SITE_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_SITE_TOOLS');
   if (VOICE_OSIRIS_TOOLS.has(name)) return isOneAiSwitchOn('ONE_AI_OSIRIS_TOOLS');
   if (OSIRIS2_TOOL_SWITCH[name]) return isOneAiSwitchOn(OSIRIS2_TOOL_SWITCH[name]);
+  if (OSIRIS3_TOOL_SWITCH[name]) return isOneAiSwitchOn(OSIRIS3_TOOL_SWITCH[name]);
   if ((LIBRARY_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLibraryIntelEnabled();
   if ((LANGUAGE_INTEL_TOOL_NAMES as readonly string[]).includes(name)) return isLanguageIntelEnabled();
   return true;
@@ -1252,6 +1710,11 @@ const RESEARCH_CATEGORY_SET = new Set([
   'flight_lookup', 'earthquake_lookup', 'news_live',
   'weather_radar', 'public_camera', 'satellite_pass', 'conflict_map', 'transit_arrivals',
   'prayer_times', 'parcel_lookup', 'nearby_places', 'flight_price',
+  'quran_lookup', 'fx_convert', 'gold_price', 'air_quality', 'sun_times', 'world_clock',
+  'unit_convert', 'arabic_conjugation', 'etymology_lookup', 'recipe_lookup', 'space_weather',
+  'crypto_price', 'vuln_intel', 'sanctions_lookup', 'fire_hotspots', 'cinema_listings',
+  'hotel_search', 'jordan_fuel_price', 'stock_quote', 'route_planner', 'satellite_view',
+  'map_explorer',
 ]);
 const FILE_CATEGORY_SET = new Set([
   'workspace_files', 'create_file', 'download_file', 'read_workspace_document', 'generate_image_file',

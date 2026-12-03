@@ -184,6 +184,101 @@ export const TOOL_GROUPS: ToolGroup[] = [
     pattern: /(机票|票价|机票多少钱|flight\s*price|cheap\s*flight|airfare)/i,
   },
   {
+    name: 'quran',
+    tools: ['quran_lookup'],
+    pattern: /(古兰经|经文|宝座经文|开端章|雅辛|quran|qur'?an|ayah|surah)/i,
+  },
+  {
+    name: 'fx_gold',
+    tools: ['fx_convert', 'gold_price'],
+    pattern: /(汇率|换多少|换成|兑换|金价|黄金.{0,4}(多少|价格|一克)|一克金|fx|exchange\s*rate|gold\s*price)/i,
+  },
+  {
+    name: 'air_sun',
+    tools: ['air_quality', 'sun_times'],
+    pattern: /(空气质量|空气怎么样|pm2\.?5|aqi|雾霾|日出|日落|几点天黑|air\s*quality|sunrise|sunset)/i,
+  },
+  {
+    name: 'clock_unit',
+    tools: ['world_clock', 'unit_convert'],
+    pattern: /(现在几点|时差|北京时间|时区|换算|华氏|摄氏|英里.{0,4}公里|公里.{0,4}英里|多少斤|多少公斤|time\s*zone|convert)/i,
+  },
+  {
+    name: 'arabic_conjugation',
+    tools: ['arabic_conjugation', 'dictionary_lookup'],
+    pattern: /(变位|动词变位|conjugation|conjugate)/i,
+  },
+  {
+    name: 'etymology',
+    tools: ['etymology_lookup', 'dictionary_lookup'],
+    pattern: /(词源|etymology|origin\s*of\s*the\s*word)/i,
+  },
+  {
+    name: 'recipe',
+    tools: ['recipe_lookup'],
+    pattern: /(菜谱|做法|怎么做.{0,4}(菜|鸡|牛|羊|鱼|饭|面)|今晚吃|随机一道|recipe|how\s*to\s*cook)/i,
+  },
+  {
+    name: 'space_weather',
+    tools: ['space_weather'],
+    pattern: /(地磁暴|太空天气|kp\s*指数|太阳风暴|geomagnetic|space\s*weather)/i,
+  },
+  {
+    name: 'crypto',
+    tools: ['crypto_price'],
+    pattern: /(比特币|以太坊|加密货币|狗狗币|bitcoin|ethereum|btc|eth|crypto)/i,
+  },
+  {
+    name: 'vuln',
+    tools: ['vuln_intel'],
+    pattern: /(漏洞|cve[-\s]?\d|vulnerabilit|exploit)/i,
+  },
+  {
+    name: 'sanctions',
+    tools: ['sanctions_lookup'],
+    pattern: /(制裁名单|制裁|sanction|ofac|sdn)/i,
+  },
+  {
+    name: 'fire',
+    tools: ['fire_hotspots'],
+    pattern: /(火灾|火点|野火|山火|fire\s*hotspot|wildfire)/i,
+  },
+  {
+    name: 'cinema',
+    tools: ['cinema_listings'],
+    pattern: /(电影排片|排片|影院.{0,4}(场次|电影)|看电影|cinema|showtime)/i,
+  },
+  {
+    name: 'hotel',
+    tools: ['hotel_search'],
+    pattern: /(酒店|住宿|订房|hotel)/i,
+  },
+  {
+    name: 'fuel',
+    tools: ['jordan_fuel_price'],
+    pattern: /(油价|汽油.{0,4}(多少|价格)|柴油.{0,4}(多少|价格)|fuel\s*price|gas\s*price)/i,
+  },
+  {
+    name: 'stock',
+    tools: ['stock_quote'],
+    pattern: /(股价|股票|stock|share\s*price)/i,
+  },
+  {
+    name: 'route',
+    tools: ['route_planner'],
+    pattern: /(怎么走|路线|导航|从.{1,12}到.{1,12}(怎么|路线|多远)|route|directions)/i,
+  },
+  {
+    name: 'satellite_view',
+    tools: ['satellite_view'],
+    pattern: /(卫星图|卫星地图|satellite\s*(view|image|map))/i,
+  },
+  {
+    name: 'map_explorer',
+    tools: ['map_explorer', 'nearby_places'],
+    pattern: /(地图|找地方|map|where\s*is)/i,
+  },
+  {
     name: 'comms',
     tools: ['messaging_and_calls'],
     pattern: /(发消息|发帖|打电话|拨个电话|语音通话|视频通话|叫一下|喊一声|call|message)/i,

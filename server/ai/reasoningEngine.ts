@@ -99,6 +99,40 @@ const OSIRIS2_TOOL_SWITCH: Record<string, string> = {
   flight_price: 'ONE_AI_FLIGHT_PRICE',
 };
 
+/** 公开数据第三批 22 工具名（2026-12-03；每工具一个开关，listTextAgentTools 按开关过滤） */
+export const OSIRIS3_TOOL_NAMES: string[] = [
+  'quran_lookup', 'fx_convert', 'gold_price', 'air_quality', 'sun_times', 'world_clock',
+  'unit_convert', 'arabic_conjugation', 'etymology_lookup', 'recipe_lookup', 'space_weather',
+  'crypto_price', 'vuln_intel', 'sanctions_lookup', 'fire_hotspots', 'cinema_listings',
+  'hotel_search', 'jordan_fuel_price', 'stock_quote', 'route_planner', 'satellite_view',
+  'map_explorer',
+];
+
+const OSIRIS3_TOOL_SWITCH: Record<string, string> = {
+  quran_lookup: 'ONE_AI_QURAN_LOOKUP',
+  fx_convert: 'ONE_AI_FX_CONVERT',
+  gold_price: 'ONE_AI_GOLD_PRICE',
+  air_quality: 'ONE_AI_AIR_QUALITY',
+  sun_times: 'ONE_AI_SUN_TIMES',
+  world_clock: 'ONE_AI_WORLD_CLOCK',
+  unit_convert: 'ONE_AI_UNIT_CONVERT',
+  arabic_conjugation: 'ONE_AI_ARABIC_CONJUGATION',
+  etymology_lookup: 'ONE_AI_ETYMOLOGY',
+  recipe_lookup: 'ONE_AI_RECIPE',
+  space_weather: 'ONE_AI_SPACE_WEATHER',
+  crypto_price: 'ONE_AI_CRYPTO_PRICE',
+  vuln_intel: 'ONE_AI_VULN_INTEL',
+  sanctions_lookup: 'ONE_AI_SANCTIONS_LOOKUP',
+  fire_hotspots: 'ONE_AI_FIRE_HOTSPOTS',
+  cinema_listings: 'ONE_AI_CINEMA_LISTINGS',
+  hotel_search: 'ONE_AI_HOTEL_SEARCH',
+  jordan_fuel_price: 'ONE_AI_JORDAN_FUEL_PRICE',
+  stock_quote: 'ONE_AI_STOCK_QUOTE',
+  route_planner: 'ONE_AI_ROUTE_PLANNER',
+  satellite_view: 'ONE_AI_SATELLITE_VIEW',
+  map_explorer: 'ONE_AI_MAP_EXPLORER',
+};
+
 /** ONE AI CENTER 2.0 核心执行工具（持久化真浏览器、隔离工作区执行与项目管理、后台任务、工具目录） */
 export const AGENT_V2_TOOL_NAMES: string[] = [
   'browser_session',
@@ -146,6 +180,8 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 ...OSIRIS_TOOL_NAMES,
 // OSIRIS 第二批九工具（每工具一个开关，listTextAgentTools 按开关过滤）
 ...OSIRIS2_TOOL_NAMES,
+// 公开数据第三批 22 工具（每工具一个开关，listTextAgentTools 按开关过滤）
+...OSIRIS3_TOOL_NAMES,
 // ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制，listTextAgentTools 按开关过滤）
 ...LIBRARY_INTEL_TOOL_NAMES,
 // ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制，listTextAgentTools 按开关过滤）
@@ -205,6 +241,7 @@ return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))
 .filter((d) => siteToolsOn || !SITE_TOOL_NAMES.includes(d.name))
 .filter((d) => osirisOn || !OSIRIS_TOOL_NAMES.includes(d.name))
 .filter((d) => !OSIRIS2_TOOL_SWITCH[d.name] || isOneAiSwitchOn(OSIRIS2_TOOL_SWITCH[d.name]))
+.filter((d) => !OSIRIS3_TOOL_SWITCH[d.name] || isOneAiSwitchOn(OSIRIS3_TOOL_SWITCH[d.name]))
 .filter((d) => !allowSet || allowSet.has(d.name));
 }
 

@@ -67,6 +67,30 @@ import {
   transitArrivalsTool,
   weatherRadarTool,
 } from './osirisTools2.ts';
+import {
+  airQualityTool,
+  arabicConjugationTool,
+  cinemaListingsTool,
+  cryptoPriceTool,
+  etymologyLookupTool,
+  fireHotspotsTool,
+  fxConvertTool,
+  goldPriceTool,
+  hotelSearchTool,
+  jordanFuelPriceTool,
+  mapExplorerTool,
+  quranLookupTool,
+  recipeLookupTool,
+  routePlannerTool,
+  sanctionsLookupTool,
+  satelliteViewTool,
+  spaceWeatherTool,
+  stockQuoteTool,
+  sunTimesTool,
+  unitConvertTool,
+  vulnIntelTool,
+  worldClockTool,
+} from './osirisTools3.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import {
   assertSafePublicUrl,
@@ -1118,6 +1142,207 @@ const handlers: Record<string, VoiceToolHandler> = {
     ctx.sendToClient({ type: 'tool_activity', activity: 'flight_price', status: 'done', osirisCard: card });
     return result;
   },
+
+  // ---- 公开数据第三批 22 工具（2026-12-03；每工具一个开关，文字+语音双通道；done 事件带 osirisCard）----
+
+  quran_lookup: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'quran_lookup', status: 'start', step: 'search', query: String(args.ref || args.keyword || '') });
+    const result = await quranLookupTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'quran_lookup', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  fx_convert: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'fx_convert', status: 'start', step: 'search', query: String(args.from || '') });
+    const result = await fxConvertTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'fx_convert', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  gold_price: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'gold_price', status: 'start', step: 'search', query: String(args.currency || '') });
+    const result = await goldPriceTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'gold_price', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  air_quality: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'air_quality', status: 'start', step: 'search', query: String(args.place || args.city || '') });
+    const result = await airQualityTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'air_quality', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  sun_times: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'sun_times', status: 'start', step: 'search', query: String(args.place || args.city || '') });
+    const result = await sunTimesTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'sun_times', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  world_clock: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'world_clock', status: 'start', step: 'search', query: String(args.place || args.city || '') });
+    const result = await worldClockTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'world_clock', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  unit_convert: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'unit_convert', status: 'start', step: 'search', query: String(args.from || '') });
+    const result = await unitConvertTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'unit_convert', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  arabic_conjugation: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'arabic_conjugation', status: 'start', step: 'search', query: String(args.root || args.verb || '') });
+    const result = await arabicConjugationTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'arabic_conjugation', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  etymology_lookup: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'etymology_lookup', status: 'start', step: 'search', query: String(args.word || '') });
+    const result = await etymologyLookupTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'etymology_lookup', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  recipe_lookup: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'recipe_lookup', status: 'start', step: 'search', query: String(args.query || '') });
+    const result = await recipeLookupTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'recipe_lookup', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  space_weather: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'space_weather', status: 'start', step: 'search', query: '' });
+    const result = await spaceWeatherTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'space_weather', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  crypto_price: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'crypto_price', status: 'start', step: 'search', query: String(args.coin || args.symbol || '') });
+    const result = await cryptoPriceTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'crypto_price', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  vuln_intel: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'vuln_intel', status: 'start', step: 'search', query: String(args.query || '') });
+    const result = await vulnIntelTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'vuln_intel', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  sanctions_lookup: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'sanctions_lookup', status: 'start', step: 'search', query: String(args.name || '') });
+    const result = await sanctionsLookupTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'sanctions_lookup', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  fire_hotspots: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'fire_hotspots', status: 'start', step: 'search', query: String(args.place || args.city || '') });
+    const result = await fireHotspotsTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'fire_hotspots', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  cinema_listings: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'cinema_listings', status: 'start', step: 'search', query: String(args.city || args.place || '') });
+    const result = await cinemaListingsTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'cinema_listings', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  hotel_search: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'hotel_search', status: 'start', step: 'search', query: String(args.city || args.place || '') });
+    const result = await hotelSearchTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'hotel_search', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  jordan_fuel_price: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'jordan_fuel_price', status: 'start', step: 'search', query: '' });
+    const result = await jordanFuelPriceTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'jordan_fuel_price', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  stock_quote: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'stock_quote', status: 'start', step: 'search', query: String(args.symbol || '') });
+    const result = await stockQuoteTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'stock_quote', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  route_planner: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'route_planner', status: 'start', step: 'search', query: String(args.from || '') });
+    const result = await routePlannerTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'route_planner', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  satellite_view: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'satellite_view', status: 'start', step: 'search', query: String(args.place || args.city || '') });
+    const result = await satelliteViewTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'satellite_view', status: 'done', osirisCard: card });
+    return result;
+  },
+
+  map_explorer: async (args, ctx) => {
+    ctx.sendToClient({ type: 'tool_activity', activity: 'map_explorer', status: 'start', step: 'search', query: String(args.place || args.city || '') });
+    const result = await mapExplorerTool(args);
+    const card = cardFromResult(result);
+    if (card) rememberOsirisCard(String(ctx.authUserId || ctx.uid || ''), card);
+    ctx.sendToClient({ type: 'tool_activity', activity: 'map_explorer', status: 'done', osirisCard: card });
+    return result;
+  },
+
 
   fetch_page_text: async (args, ctx) => {
     const rawUrl = String(args.url || '').trim();

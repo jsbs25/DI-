@@ -1530,6 +1530,29 @@ app.post('/api/boss/omdb-settings', async (req, res) => {
   }
 });
 
+// 火灾热点 NASA FIRMS MAP_KEY（fire_hotspots 工具用；Boss 后台表单存服务器数据文件，接口只回打码状态）
+app.get('/api/boss/firms-settings', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  res.json({ success: true, settings: store.getFirmsSettingsMasked() });
+});
+
+app.post('/api/boss/firms-settings', async (req, res) => {
+  if (!verifyMutationOrigin(req, res)) return;
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  try {
+    let settings: any;
+    await store.mutate(async () => {
+      settings = store.setFirmsSettings(req.body || {});
+      store.addAudit(boss.id, 'firms_settings_update', 'FIRMS settings updated', req.ip);
+    });
+    return res.json({ success: true, settings });
+  } catch (err: any) {
+    return res.status(400).json({ success: false, error: err?.message || '保存失败。' });
+  }
+});
+
 // 里程碑⑤ GitHub 只读 token（github_read 工具用；Boss 后台表单存服务器数据文件，接口只回打码状态）
 app.get('/api/boss/github-settings', (req, res) => {
   const boss = requireBossUser(req, res);
@@ -6026,7 +6049,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     // 只拦短回复：真看过图的回答一般较长且在描述图里内容，短句+否认措辞才是没看成图
     if (
       content.trim().length <= 140 &&
-      /(没发图|没看到[^。！？]{0,12}(图|附件)|没有[^。！？]{0,8}附件|未收到[^。！？]{0,8}图|看不到[^。！？]{0,12}(图|图片)|把[^。！？]{0,12}(图片|图)发(给我|来|上来)|发(图片|图)(给我|来|上来)|还没(把|将)?[^。！？]{0,8}(发|传)(图|图片|上来|过来)|没看见|啥都没传|没传过来|只看到一句话|发张图|截个图[^。！？]{0,10}发)/.test(content)
+      /(没发图|没看到[^。！？]{0,12}(图|附件)|没有[^。！？]{0,8}附件|未收到[^。！？]{0,8}图|看不到[^。！？]{0,12}(图|图片)|把[^。！？]{0,12}(图片|图)(发|上传|传)(给我|来|上来|过来)|发(图片|图)(给我|来|上来)|(上传|传)(图片|图|给我|上来|过来)|还没(把|将)?[^。！？]{0,8}(发|传)(图|图片|上来|过来)|需要先看到|先看到[^。！？]{0,8}才能|没看见|啥都没传|没传过来|只看到一句话|发张图|截个图[^。！？]{0,10}发)/.test(content)
     ) {
       return '这张图我这次没能看清楚，可能是图太大或通道暂时不支持看图。换一张小一点的图再发给我，或者把图里的内容用文字说给我，我照样帮你。';
     }

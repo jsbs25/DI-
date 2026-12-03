@@ -202,6 +202,8 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
   const [savingTmdbSettings, setSavingTmdbSettings] = useState(false);
   const [omdbSettings, setOmdbSettings] = useState({ apiKey: '', hasApiKey: false, configured: false });
   const [savingOmdbSettings, setSavingOmdbSettings] = useState(false);
+  const [firmsSettings, setFirmsSettings] = useState({ mapKey: '', hasMapKey: false, configured: false });
+  const [savingFirmsSettings, setSavingFirmsSettings] = useState(false);
   const [savingFixed, setSavingFixed] = useState(false);
   // 钥匙码申请（解锁页访客提交）
   const [keyApplications, setKeyApplications] = useState<any[]>([]);
@@ -306,6 +308,9 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
           const omres = await fetch('/api/boss/omdb-settings');
           const omdata = await omres.json().catch(() => ({}));
           if (omres.ok && omdata?.success && omdata.settings) setOmdbSettings((prev) => ({ ...prev, hasApiKey: Boolean(omdata.settings.hasApiKey), configured: Boolean(omdata.settings.configured) }));
+          const fires = await fetch('/api/boss/firms-settings');
+          const fidesData = await fires.json().catch(() => ({}));
+          if (fires.ok && fidesData?.success && fidesData.settings) setFirmsSettings((prev) => ({ ...prev, hasMapKey: Boolean(fidesData.settings.hasMapKey), configured: Boolean(fidesData.settings.configured) }));
           const ares = await fetch('/api/boss/key-applications');
           const adata = await ares.json().catch(() => ({}));
           if (ares.ok && adata?.success) setKeyApplications(adata.applications || []);
@@ -716,6 +721,30 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
       flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
     } finally {
       setSavingOmdbSettings(false);
+    }
+  };
+
+  const handleSaveFirmsSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingFirmsSettings) return;
+    setSavingFirmsSettings(true);
+    try {
+      const res = await fetch('/api/boss/firms-settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mapKey: firmsSettings.mapKey }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data?.success) {
+        setFirmsSettings((prev) => ({ ...prev, mapKey: '', hasMapKey: Boolean(data.settings?.hasMapKey), configured: Boolean(data.settings?.configured) }));
+        flashBanner('ok', L('火灾热点设置已保存，AI 中心可查卫星火点。', 'FIRMS settings saved.'));
+      } else {
+        flashBanner('err', data?.error || L('保存失败，请重试。', 'Save failed, please retry.'));
+      }
+    } catch {
+      flashBanner('err', L('网络错误，保存失败。', 'Network error, save failed.'));
+    } finally {
+      setSavingFirmsSettings(false);
     }
   };
 
@@ -1721,6 +1750,25 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                   </div>
                   <button type="submit" disabled={savingOmdbSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
                     {savingOmdbSettings ? L('保存中…', 'Saving…') : L('保存 OMDb 评分设置', 'Save OMDb Settings')}
+                  </button>
+                </form>
+
+                {/* NASA FIRMS Fire Hotspots Settings */}
+                <form onSubmit={handleSaveFirmsSettings} className={`${t.card} space-y-3 p-4`}>
+                  <div>
+                    <div className={`text-sm font-semibold ${t.heading}`}>{L('火灾热点（NASA FIRMS）', 'Fire Hotspots (NASA FIRMS)')}{firmsSettings.configured ? L('（已生效）', ' (active)') : ''}</div>
+                    <p className={`mt-1 text-xs ${t.muted}`}>
+                      {L('AI 中心「查火灾热点」用 NASA 卫星火点数据，需要一个免费 MAP_KEY：在 firms.modaps.eosdis.nasa.gov/api/map_key/ 用邮箱注册即发（无审批），把钥匙填进来保存即生效。密钥只存在服务器上，不会进代码仓库，也不会显示在页面上。表单填了以表单为准；表单为空时用服务器环境变量 ONE_FIRMS_MAP_KEY。不填则该工具会如实说未配置。', 'The fire-hotspots tool uses NASA FIRMS satellite data and needs a free MAP_KEY: register with your email at firms.modaps.eosdis.nasa.gov/api/map_key/ and paste it here. Secrets stay on the server only.')}
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3">
+                    <label className="block space-y-1.5">
+                      <span className={`text-xs font-medium ${t.subtext}`}>{L('FIRMS MAP_KEY', 'FIRMS MAP_KEY')}{firmsSettings.hasMapKey ? L('（已保存，留空不改）', ' (saved)') : ''}</span>
+                      <input type="password" value={firmsSettings.mapKey} onChange={(e) => setFirmsSettings({ ...firmsSettings, mapKey: e.target.value })} placeholder={L('NASA FIRMS 邮件里收到的钥匙', 'Key from your NASA FIRMS email')} className={`h-10 w-full rounded-lg border px-3 text-xs font-mono outline-none ${t.input}`} />
+                    </label>
+                  </div>
+                  <button type="submit" disabled={savingFirmsSettings} className={`h-10 rounded-lg px-4 text-xs font-semibold transition disabled:opacity-50 ${t.primaryBtn || 'bg-sky-600 text-white hover:bg-sky-500'}`}>
+                    {savingFirmsSettings ? L('保存中…', 'Saving…') : L('保存火灾热点设置', 'Save FIRMS Settings')}
                   </button>
                 </form>
 

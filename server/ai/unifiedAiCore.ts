@@ -720,18 +720,33 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       }
     }
     // OCR vision turns need longer than the generic 14s anti-stall cap.
-    const routerTimer = setTimeout(() => routerController.abort(), isFastOcr ? 40_000 : 14_000);
+    // 2026-12-03：普通带图轮次同样放宽到 40s，看图模型首字本就比纯文字慢，
+    // 14s 掐断会让带图兜底永远跑不完。
+    const routerTimer = setTimeout(
+      () => routerController.abort(),
+      isFastOcr || hasVisualInput ? 40_000 : 14_000
+    );
     try {
       // Forward the image as a vision part (2026-11-30): without this the
       // router classified OCR turns as text-only, picked a text model, and
       // its "no image provided" reply was cached as page text.
+      // 2026-12-03 补漏：AI 中心发图走的是 attachments（不是 imageBase64），
+      // 此前兜底只转发 imageBase64，带图轮次落到路由兜底时图片被整段丢弃，
+      // 路由按纯文字选了文本模型，模型回「请把图片上传给我」（用户实测）。
+      // 现在 attachments 一并转发，路由才能按 hasImages 只选支持看图的端点。
+      const visionParts: Array<{ type: 'image_url'; imageUrl: string }> = [];
+      if (req.imageBase64) {
+        visionParts.push({ type: 'image_url', imageUrl: req.imageBase64 });
+      }
+      if (Array.isArray(req.attachments)) {
+        for (const att of req.attachments.slice(0, 3)) {
+          if (att?.imageUrl && typeof att.imageUrl === 'string') {
+            visionParts.push({ type: 'image_url', imageUrl: att.imageUrl });
+          }
+        }
+      }
       const userContent: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; imageUrl: string }> =
-        req.imageBase64
-          ? [
-              { type: 'text', text: req.prompt },
-              { type: 'image_url', imageUrl: req.imageBase64 },
-            ]
-          : req.prompt;
+        visionParts.length > 0 ? [{ type: 'text', text: req.prompt }, ...visionParts] : req.prompt;
       // 与对冲车道同口径瘦身（2026-12-03 Groq 429 根治）：快档轮只带最近 6 条、
       // 单条截 800 字；深度/自主/OCR 轮保持原样（最近 10 条不截断）。
       const isFastRouterTurn = req.speed === 'fast' && !isFastOcr;

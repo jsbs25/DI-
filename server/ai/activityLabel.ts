@@ -52,6 +52,28 @@ export const ACTIVITY_TOOL_LABELS: Record<string, string> = {
   parcel_lookup: '查快递',
   nearby_places: '找附近的地点',
   flight_price: '查机票价格',
+  quran_lookup: '查古兰经经文',
+  fx_convert: '查汇率',
+  gold_price: '查金价',
+  air_quality: '查空气质量',
+  sun_times: '查日出日落',
+  world_clock: '查世界时钟',
+  unit_convert: '换算单位',
+  arabic_conjugation: '查动词变位',
+  etymology_lookup: '查词源',
+  recipe_lookup: '查菜谱',
+  space_weather: '查太空天气',
+  crypto_price: '查加密货币价格',
+  vuln_intel: '查漏洞情报',
+  sanctions_lookup: '查制裁名单',
+  fire_hotspots: '查火灾热点',
+  cinema_listings: '找电影排片',
+  hotel_search: '找酒店',
+  jordan_fuel_price: '查约旦油价',
+  stock_quote: '找股票行情',
+  route_planner: '查路线',
+  satellite_view: '看卫星图',
+  map_explorer: '看地图找地方',
   fetch_page_text: '读网页',
   read_workspace_document: '读文件',
   vps_browser_act: '用真浏览器办事',
@@ -232,6 +254,92 @@ export function activityLabelForTool(
       const f = cleanText(firstArg(args, ['from', 'origin']), 16);
       const t = cleanText(firstArg(args, ['to', 'destination']), 16);
       return f && t ? wrap(zh ? `查${f}到${t}的机票` : `checking flights ${f} → ${t}`) : wrap(zh ? '查机票价格' : 'flight prices');
+    }
+    case 'quran_lookup': {
+      const q = cleanText(firstArg(args, ['ref', 'keyword']), 20);
+      return q ? wrap(zh ? `查经文 ${q}` : `looking up Quran ${q}`) : wrap(zh ? '查古兰经经文' : 'Quran verses');
+    }
+    case 'fx_convert': {
+      const f = cleanText(firstArg(args, ['from']), 10);
+      const t = cleanText(firstArg(args, ['to']), 10);
+      return f && t ? wrap(zh ? `查${f}换${t}的汇率` : `checking ${f} → ${t} rate`) : wrap(zh ? '查汇率' : 'exchange rates');
+    }
+    case 'gold_price': {
+      return wrap(zh ? '查今日金价' : 'gold price');
+    }
+    case 'air_quality': {
+      const q = cleanText(firstArg(args, ['place', 'city']), 20);
+      return q ? wrap(zh ? `查${q}的空气质量` : `checking air quality in ${q}`) : wrap(zh ? '查空气质量' : 'air quality');
+    }
+    case 'sun_times': {
+      const q = cleanText(firstArg(args, ['place', 'city']), 20);
+      return q ? wrap(zh ? `查${q}的日出日落` : `checking sunrise/sunset for ${q}`) : wrap(zh ? '查日出日落' : 'sunrise/sunset');
+    }
+    case 'world_clock': {
+      const q = cleanText(firstArg(args, ['place', 'city']), 20);
+      return q ? wrap(zh ? `查${q}现在几点` : `checking time in ${q}`) : wrap(zh ? '查世界时钟' : 'world clock');
+    }
+    case 'unit_convert': {
+      return wrap(zh ? '换算单位' : 'converting units');
+    }
+    case 'arabic_conjugation': {
+      const q = cleanText(firstArg(args, ['root', 'verb']), 12);
+      return q ? wrap(zh ? `查 ${q} 的变位表` : `conjugating ${q}`) : wrap(zh ? '查动词变位' : 'verb conjugation');
+    }
+    case 'etymology_lookup': {
+      const q = cleanText(firstArg(args, ['word']), 20);
+      return q ? wrap(zh ? `查「${q}」的词源` : `checking etymology of ${q}`) : wrap(zh ? '查词源' : 'etymology');
+    }
+    case 'recipe_lookup': {
+      const q = cleanText(firstArg(args, ['query']), 20);
+      return q ? wrap(zh ? `查${q}的做法` : `finding a recipe for ${q}`) : wrap(zh ? '查菜谱' : 'recipes');
+    }
+    case 'space_weather': {
+      return wrap(zh ? '查太空天气' : 'space weather');
+    }
+    case 'crypto_price': {
+      const q = cleanText(firstArg(args, ['coin', 'symbol']), 12);
+      return q ? wrap(zh ? `查${q}的价格` : `checking ${q} price`) : wrap(zh ? '查加密货币价格' : 'crypto prices');
+    }
+    case 'vuln_intel': {
+      const q = cleanText(firstArg(args, ['query']), 24);
+      return q ? wrap(zh ? `查漏洞 ${q}` : `checking vulnerability ${q}`) : wrap(zh ? '查漏洞情报' : 'vulnerability intel');
+    }
+    case 'sanctions_lookup': {
+      const q = cleanText(firstArg(args, ['name']), 24);
+      return q ? wrap(zh ? `查制裁名单「${q}」` : `checking sanctions list for ${q}`) : wrap(zh ? '查制裁名单' : 'sanctions list');
+    }
+    case 'fire_hotspots': {
+      const q = cleanText(firstArg(args, ['place', 'city']), 20);
+      return q ? wrap(zh ? `查${q}附近的火点` : `checking fire hotspots near ${q}`) : wrap(zh ? '查火灾热点' : 'fire hotspots');
+    }
+    case 'cinema_listings': {
+      const q = cleanText(firstArg(args, ['city', 'place']), 20);
+      return q ? wrap(zh ? `找${q}的电影排片` : `finding cinema listings in ${q}`) : wrap(zh ? '找电影排片' : 'cinema listings');
+    }
+    case 'hotel_search': {
+      const q = cleanText(firstArg(args, ['city', 'place']), 20);
+      return q ? wrap(zh ? `找${q}的酒店` : `finding hotels in ${q}`) : wrap(zh ? '找酒店' : 'hotels');
+    }
+    case 'jordan_fuel_price': {
+      return wrap(zh ? '查约旦油价' : 'Jordan fuel prices');
+    }
+    case 'stock_quote': {
+      const q = cleanText(firstArg(args, ['symbol']), 12);
+      return q ? wrap(zh ? `找 ${q} 的行情` : `finding ${q} quote`) : wrap(zh ? '找股票行情' : 'stock quotes');
+    }
+    case 'route_planner': {
+      const f = cleanText(firstArg(args, ['from']), 16);
+      const t = cleanText(firstArg(args, ['to']), 16);
+      return f && t ? wrap(zh ? `查${f}到${t}的路线` : `routing ${f} → ${t}`) : wrap(zh ? '查路线' : 'routes');
+    }
+    case 'satellite_view': {
+      const q = cleanText(firstArg(args, ['place', 'city']), 20);
+      return q ? wrap(zh ? `看${q}的卫星图` : `satellite view of ${q}`) : wrap(zh ? '看卫星图' : 'satellite view');
+    }
+    case 'map_explorer': {
+      const q = cleanText(firstArg(args, ['place', 'city']), 20);
+      return q ? wrap(zh ? `看${q}的地图` : `map of ${q}`) : wrap(zh ? '看地图找地方' : 'maps');
     }
     case 'vps_run_command': {
       const cmd = cleanText(firstArg(args, ['command', 'cmd']), 36);

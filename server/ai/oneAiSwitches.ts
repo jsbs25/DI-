@@ -159,6 +159,33 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   ONE_AI_PARCEL_LOOKUP: true,
   ONE_AI_NEARBY_PLACES: true,
   ONE_AI_FLIGHT_PRICE: true,
+  // 公开数据第三批 22 工具（2026-12-03 Boss 说「都要」）：古兰经经文/汇率/金价/空气质量/
+  // 日出日落/世界时钟/单位换算/阿语变位/词源/菜谱/太空天气/加密货币/漏洞情报/制裁名单/
+  // 火灾热点（需 FIRMS 免费钥匙，后台表单填）/电影排片/酒店/约旦油价/股票行情（入口组）/
+  // 查路线/卫星图/地图找地方。每工具一个开关，默认开，文字+语音双通道；env=0 单独回滚。
+  // 实现见 server/ai/osirisTools3.ts。
+  ONE_AI_QURAN_LOOKUP: true,
+  ONE_AI_FX_CONVERT: true,
+  ONE_AI_GOLD_PRICE: true,
+  ONE_AI_AIR_QUALITY: true,
+  ONE_AI_SUN_TIMES: true,
+  ONE_AI_WORLD_CLOCK: true,
+  ONE_AI_UNIT_CONVERT: true,
+  ONE_AI_ARABIC_CONJUGATION: true,
+  ONE_AI_ETYMOLOGY: true,
+  ONE_AI_RECIPE: true,
+  ONE_AI_SPACE_WEATHER: true,
+  ONE_AI_CRYPTO_PRICE: true,
+  ONE_AI_VULN_INTEL: true,
+  ONE_AI_SANCTIONS_LOOKUP: true,
+  ONE_AI_FIRE_HOTSPOTS: true,
+  ONE_AI_CINEMA_LISTINGS: true,
+  ONE_AI_HOTEL_SEARCH: true,
+  ONE_AI_JORDAN_FUEL_PRICE: true,
+  ONE_AI_STOCK_QUOTE: true,
+  ONE_AI_ROUTE_PLANNER: true,
+  ONE_AI_SATELLITE_VIEW: true,
+  ONE_AI_MAP_EXPLORER: true,
   // 最快优先（2026-12-03 Boss 改口「把刚刚弄进去的给我换成最快的」，取代
   // 2026-12-02「每句话都要谷歌优先」对普通聊天轮的口径）：AI 中心普通聊天轮
   // （快档、无图、非书库/语言）首选最快车道——Groq（配了钥匙时）→ 谷歌

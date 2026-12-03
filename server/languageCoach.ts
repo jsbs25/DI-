@@ -1780,36 +1780,57 @@ const BUILTIN_TOPIC_SUGGESTIONS: Record<string, Record<string, WorldNextReplySug
       { targetText: 'أحب القهوة كثيرًا، هل تحبها أنت أيضًا؟', vocalizedText: 'أُحِبُّ الْقَهْوَةَ كَثِيرًا، هَلْ تُحِبُّهَا أَنْتَ أَيْضًا؟', romanization: 'uḥibbu al-qahwata kathīran, hal tuḥibbuhā anta ayḍan?', translationZh: '我特别喜欢咖啡，你也喜欢吗？', toneTagZh: '顺势反问' },
       { targetText: 'أنا جائع قليلًا، هل نأكل شيئًا؟', vocalizedText: 'أَنَا جَائِعٌ قَلِيلًا، هَلْ نَأْكُلُ شَيْئًا؟', romanization: 'anā jāʾiʿun qalīlan, hal naʾkulu shayʾan?', translationZh: '我有点饿了，我们吃点东西吧？', toneTagZh: '分享细节' },
       { targetText: 'هذا الطعام لذيذ جدًا.', vocalizedText: 'هٰذَا الطَّعَامُ لَذِيذٌ جِدًّا.', romanization: 'hādhā aṭ-ṭaʿāmu ladhīdhun jiddan.', translationZh: '这饭太好吃了。', toneTagZh: '直接回答' },
+      { targetText: 'أريد كوبًا من الشاي من فضلك.', vocalizedText: 'أُرِيدُ كُوبًا مِنَ الشَّايِ مِنْ فَضْلِكَ.', romanization: 'urīdu kūban mina ash-shāyi min faḍlika.', translationZh: '我想要一杯茶，谢谢。', toneTagZh: '直接回答' },
+      { targetText: 'هل عندكم عصير برتقال؟', vocalizedText: 'هَلْ عِنْدَكُمْ عَصِيرُ بُرْتُقَالٍ؟', romanization: 'hal ʿindakum ʿaṣīru burtuqālin?', translationZh: '你们有橙汁吗？', toneTagZh: '顺势反问' },
+      { targetText: 'أحب الطعام الحار كثيرًا.', vocalizedText: 'أُحِبُّ الطَّعَامَ الْحَارَّ كَثِيرًا.', romanization: 'uḥibbu aṭ-ṭaʿāma al-ḥārra kathīran.', translationZh: '我特别喜欢辣的食物。', toneTagZh: '分享细节' },
     ],
     weather: [
       { targetText: 'الجو جميل اليوم، أليس كذلك؟', vocalizedText: 'الْجَوُّ جَمِيلٌ الْيَوْمَ، أَلَيْسَ كَذٰلِكَ؟', romanization: 'al-jawwu jamīlun al-yawma, alaysa kadhālika?', translationZh: '今天天气真好，对吧？', toneTagZh: '顺势反问' },
       { targetText: 'أشعر بالبرد قليلًا اليوم.', vocalizedText: 'أَشْعُرُ بِالْبَرْدِ قَلِيلًا الْيَوْمَ.', romanization: 'ashʿuru bi-l-bardi qalīlan al-yawma.', translationZh: '我今天有点冷。', toneTagZh: '分享细节' },
       { targetText: 'هل ستمطر غدًا؟', vocalizedText: 'هَلْ سَتُمْطِرُ غَدًا؟', romanization: 'hal satumṭiru ghadan?', translationZh: '明天会下雨吗？', toneTagZh: '顺势反问' },
+      { targetText: 'أحب الجو المشمس كثيرًا.', vocalizedText: 'أُحِبُّ الْجَوَّ الْمُشْمِسَ كَثِيرًا.', romanization: 'uḥibbu al-jawwa al-mushmisa kathīran.', translationZh: '我特别喜欢晴天。', toneTagZh: '分享细节' },
+      { targetText: 'الجو حار جدًا في الصيف هنا.', vocalizedText: 'الْجَوُّ حَارٌّ جِدًّا فِي الصَّيْفِ هُنَا.', romanization: 'al-jawwu ḥārrun jiddan fī aṣ-ṣayfi hunā.', translationZh: '这里夏天特别热。', toneTagZh: '分享细节' },
+      { targetText: 'هل تحب الشتاء أم الصيف؟', vocalizedText: 'هَلْ تُحِبُّ الشِّتَاءَ أَمِ الصَّيْفَ؟', romanization: 'hal tuḥibbu ash-shitāʾa ami aṣ-ṣayfa?', translationZh: '你喜欢冬天还是夏天？', toneTagZh: '顺势反问' },
     ],
     study: [
       { targetText: 'أنا أتعلم العربية كل يوم.', vocalizedText: 'أَنَا أَتَعَلَّمُ الْعَرَبِيَّةَ كُلَّ يَوْمٍ.', romanization: 'anā ataʿallamu al-ʿarabiyyata kulla yawmin.', translationZh: '我每天都在学阿拉伯语。', toneTagZh: '分享细节' },
       { targetText: 'هذه الكلمة صعبة قليلًا عليّ.', vocalizedText: 'هٰذِهِ الْكَلِمَةُ صَعْبَةٌ قَلِيلًا عَلَيَّ.', romanization: 'hādhihi al-kalimatu ṣaʿbatun qalīlan ʿalayya.', translationZh: '这个词对我有点难。', toneTagZh: '分享细节' },
       { targetText: 'هل يمكنك أن تعلمني كلمة جديدة؟', vocalizedText: 'هَلْ يُمْكِنُكَ أَنْ تُعَلِّمَنِي كَلِمَةً جَدِيدَةً؟', romanization: 'hal yumkinuka an tuʿallimanī kalimatan jadīdatan?', translationZh: '你能教我一个新词吗？', toneTagZh: '顺势反问' },
+      { targetText: 'أدرس اللغة العربية في الجامعة.', vocalizedText: 'أَدْرُسُ اللُّغَةَ الْعَرَبِيَّةَ فِي الْجَامِعَةِ.', romanization: 'adrusu al-lughata al-ʿarabiyyata fī al-jāmiʿati.', translationZh: '我在大学学阿拉伯语。', toneTagZh: '分享细节' },
+      { targetText: 'أحب أن أتكلم معك كل يوم.', vocalizedText: 'أُحِبُّ أَنْ أَتَكَلَّمَ مَعَكَ كُلَّ يَوْمٍ.', romanization: 'uḥibbu an atakallama maʿaka kulla yawmin.', translationZh: '我喜欢每天和你聊天。', toneTagZh: '分享细节' },
+      { targetText: 'ما معنى هذه الكلمة؟', vocalizedText: 'مَا مَعْنَى هٰذِهِ الْكَلِمَةِ؟', romanization: 'mā maʿnā hādhihi al-kalimati?', translationZh: '这个词是什么意思？', toneTagZh: '顺势反问' },
     ],
     travel: [
       { targetText: 'أحب السفر إلى المدن الجديدة.', vocalizedText: 'أُحِبُّ السَّفَرَ إِلَى الْمُدُنِ الْجَدِيدَةِ.', romanization: 'uḥibbu as-safara ilā al-muduni al-jadīdati.', translationZh: '我喜欢去新城市旅行。', toneTagZh: '分享细节' },
       { targetText: 'هل زرت هذه المدينة من قبل؟', vocalizedText: 'هَلْ زُرْتَ هٰذِهِ الْمَدِينَةَ مِنْ قَبْلُ؟', romanization: 'hal zurta hādhihi al-madīnata min qablu?', translationZh: '你以前来过这座城市吗？', toneTagZh: '顺势反问' },
       { targetText: 'أريد أن أسافر في العطلة.', vocalizedText: 'أُرِيدُ أَنْ أُسَافِرَ فِي الْعُطْلَةِ.', romanization: 'urīdu an usāfira fī al-ʿuṭlati.', translationZh: '我想假期去旅行。', toneTagZh: '分享细节' },
+      { targetText: 'أريد أن أزور إسطنبول في الصيف.', vocalizedText: 'أُرِيدُ أَنْ أَزُورَ إِسْطَنْبُولَ فِي الصَّيْفِ.', romanization: 'urīdu an azūra isṭanbūla fī aṣ-ṣayfi.', translationZh: '我想夏天去伊斯坦布尔。', toneTagZh: '分享细节' },
+      { targetText: 'هل سافرت إلى الصين من قبل؟', vocalizedText: 'هَلْ سَافَرْتَ إِلَى الصِّينِ مِنْ قَبْلُ؟', romanization: 'hal sāfarta ilā aṣ-ṣīni min qablu?', translationZh: '你以前去过中国吗？', toneTagZh: '顺势反问' },
+      { targetText: 'أحب السفر مع عائلتي.', vocalizedText: 'أُحِبُّ السَّفَرَ مَعَ عَائِلَتِي.', romanization: 'uḥibbu as-safara maʿa ʿāʾilatī.', translationZh: '我喜欢和家人一起旅行。', toneTagZh: '分享细节' },
     ],
     family: [
       { targetText: 'عائلتي تعيش في مدينة صغيرة.', vocalizedText: 'عَائِلَتِي تَعِيشُ فِي مَدِينَةٍ صَغِيرَةٍ.', romanization: 'ʿāʾilatī taʿīshu fī madīnatin ṣaghīratin.', translationZh: '我的家人住在一座小城里。', toneTagZh: '分享细节' },
       { targetText: 'أمي تحب الطبخ كثيرًا.', vocalizedText: 'أُمِّي تُحِبُّ الطَّبْخَ كَثِيرًا.', romanization: 'ummī tuḥibbu aṭ-ṭabkha kathīran.', translationZh: '我妈妈特别喜欢做饭。', toneTagZh: '分享细节' },
       { targetText: 'هل لديك إخوة؟', vocalizedText: 'هَلْ لَدَيْكَ إِخْوَةٌ؟', romanization: 'hal ladayka ikhwatun?', translationZh: '你有兄弟姐妹吗？', toneTagZh: '顺势反问' },
+      { targetText: 'أعيش مع عائلتي في عمّان.', vocalizedText: 'أَعِيشُ مَعَ عَائِلَتِي فِي عَمَّانَ.', romanization: 'aʿīshu maʿa ʿāʾilatī fī ʿammāna.', translationZh: '我和家人住在安曼。', toneTagZh: '分享细节' },
+      { targetText: 'أبي يعمل في مدينة أخرى.', vocalizedText: 'أَبِي يَعْمَلُ فِي مَدِينَةٍ أُخْرَى.', romanization: 'abī yaʿmalu fī madīnatin ukhrā.', translationZh: '我爸爸在另一个城市工作。', toneTagZh: '分享细节' },
+      { targetText: 'هل تعيش قريبًا من عائلتك؟', vocalizedText: 'هَلْ تَعِيشُ قَرِيبًا مِنْ عَائِلَتِكَ؟', romanization: 'hal taʿīshu qarīban min ʿāʾilatika?', translationZh: '你住得离家人近吗？', toneTagZh: '顺势反问' },
     ],
     health: [
       { targetText: 'أنا متعب قليلًا اليوم.', vocalizedText: 'أَنَا مُتْعَبٌ قَلِيلًا الْيَوْمَ.', romanization: 'anā mutʿabun qalīlan al-yawma.', translationZh: '我今天有点累。', toneTagZh: '分享细节' },
       { targetText: 'أشعر بتحسن الآن، شكرًا لك.', vocalizedText: 'أَشْعُرُ بِتَحَسُّنٍ الْآنَ، شُكْرًا لَكَ.', romanization: 'ashʿuru bi-taḥassunin al-ʾāna, shukran laka.', translationZh: '我现在好多了，谢谢你。', toneTagZh: '直接回答' },
       { targetText: 'هل تشعر بخير؟', vocalizedText: 'هَلْ تَشْعُرُ بِخَيْرٍ؟', romanization: 'hal tashʿuru bi-khayrin?', translationZh: '你感觉好吗？', toneTagZh: '顺势反问' },
+      { targetText: 'أحتاج أن أنام مبكرًا اليوم.', vocalizedText: 'أَحْتَاجُ أَنْ أَنَامَ مُبَكِّرًا الْيَوْمَ.', romanization: 'aḥtāju an anāma mubakkiran al-yawma.', translationZh: '我今天需要早点睡。', toneTagZh: '分享细节' },
+      { targetText: 'أمشي كل يوم لصحتي.', vocalizedText: 'أَمْشِي كُلَّ يَوْمٍ لِصِحَّتِي.', romanization: 'amshī kulla yawmin li-ṣiḥḥatī.', translationZh: '我每天走路锻炼身体。', toneTagZh: '分享细节' },
+      { targetText: 'هل نمت جيدًا البارحة؟', vocalizedText: 'هَلْ نِمْتَ جَيِّدًا الْبَارِحَةَ؟', romanization: 'hal nimta jayyidan al-bāriḥata?', translationZh: '你昨晚睡得好吗？', toneTagZh: '顺势反问' },
     ],
     goodbye: [
       { targetText: 'سعدت كثيرًا بالحديث معك، إلى اللقاء.', vocalizedText: 'سَعِدْتُ كَثِيرًا بِالْحَدِيثِ مَعَكَ، إِلَى اللِّقَاءِ.', romanization: 'saʿidtu kathīran bi-l-ḥadīthi maʿaka, ilā al-liqāʾi.', translationZh: '和你聊天很开心，再见。', toneTagZh: '直接回答' },
       { targetText: 'أراك غدًا إن شاء الله.', vocalizedText: 'أَرَاكَ غَدًا إِنْ شَاءَ اللهُ.', romanization: 'arāka ghadan in shāʾa allāhu.', translationZh: '明天见。', toneTagZh: '直接回答' },
       { targetText: 'تصبح على خير.', vocalizedText: 'تُصْبِحُ عَلَى خَيْرٍ.', romanization: 'tuṣbiḥu ʿalā khayrin.', translationZh: '晚安。', toneTagZh: '直接回答' },
+      { targetText: 'كان الحديث معك ممتعًا، شكرًا لك.', vocalizedText: 'كَانَ الْحَدِيثُ مَعَكَ مُمْتِعًا، شُكْرًا لَكَ.', romanization: 'kāna al-ḥadīthu maʿaka mumtiʿan, shukran laka.', translationZh: '和你聊天很愉快，谢谢你。', toneTagZh: '直接回答' },
+      { targetText: 'نتكلم غدًا في نفس الوقت؟', vocalizedText: 'نَتَكَلَّمُ غَدًا فِي نَفْسِ الْوَقْتِ؟', romanization: 'natakallamu ghadan fī nafsi al-waqti?', translationZh: '我们明天同一时间聊？', toneTagZh: '顺势反问' },
+      { targetText: 'مع السلامة، أراك قريبًا.', vocalizedText: 'مَعَ السَّلَامَةِ، أَرَاكَ قَرِيبًا.', romanization: 'maʿa as-salāmati, arāka qarīban.', translationZh: '再见，很快再见。', toneTagZh: '直接回答' },
     ],
   },
   en: {
@@ -1817,42 +1838,63 @@ const BUILTIN_TOPIC_SUGGESTIONS: Record<string, Record<string, WorldNextReplySug
       { targetText: 'I love coffee. Do you like it too?', vocalizedText: 'I love coffee. Do you like it too?', romanization: '/aɪ lʌv ˈkɒfi duː juː laɪk ɪt tuː/', translationZh: '我特别喜欢咖啡，你也喜欢吗？', toneTagZh: '顺势反问' },
       { targetText: "I'm a little hungry. Shall we eat something?", vocalizedText: "I'm a little hungry. Shall we eat something?", romanization: '/aɪm ə ˈlɪtl ˈhʌŋɡri ʃæl wiː iːt ˈsʌmθɪŋ/', translationZh: '我有点饿了，我们吃点东西吧？', toneTagZh: '分享细节' },
       { targetText: 'This food is really delicious.', vocalizedText: 'This food is really delicious.', romanization: '/ðɪs fuːd ɪz ˈrɪəli dɪˈlɪʃəs/', translationZh: '这饭太好吃了。', toneTagZh: '直接回答' },
+      { targetText: 'Can I have a cup of tea, please?', vocalizedText: 'Can I have a cup of tea, please?', romanization: '/kæn aɪ hæv ə kʌp əv tiː pliːz/', translationZh: '我想要一杯茶，谢谢。', toneTagZh: '直接回答' },
+      { targetText: 'Do you have orange juice?', vocalizedText: 'Do you have orange juice?', romanization: '/duː juː hæv ˈɒrɪndʒ dʒuːs/', translationZh: '你们有橙汁吗？', toneTagZh: '顺势反问' },
+      { targetText: 'I love spicy food very much.', vocalizedText: 'I love spicy food very much.', romanization: '/aɪ lʌv ˈspaɪsi fuːd ˈveri mʌtʃ/', translationZh: '我特别喜欢辣的食物。', toneTagZh: '分享细节' },
     ],
     weather: [
       { targetText: "The weather is lovely today, isn't it?", vocalizedText: "The weather is lovely today, isn't it?", romanization: '/ðə ˈweðə ɪz ˈlʌvli təˈdeɪ ˈɪznt ɪt/', translationZh: '今天天气真好，对吧？', toneTagZh: '顺势反问' },
       { targetText: 'I feel a little cold today.', vocalizedText: 'I feel a little cold today.', romanization: '/aɪ fiːl ə ˈlɪtl kəʊld təˈdeɪ/', translationZh: '我今天有点冷。', toneTagZh: '分享细节' },
       { targetText: 'Will it rain tomorrow?', vocalizedText: 'Will it rain tomorrow?', romanization: '/wɪl ɪt reɪn təˈmɒrəʊ/', translationZh: '明天会下雨吗？', toneTagZh: '顺势反问' },
+      { targetText: 'I love sunny days very much.', vocalizedText: 'I love sunny days very much.', romanization: '/aɪ lʌv ˈsʌni deɪz ˈveri mʌtʃ/', translationZh: '我特别喜欢晴天。', toneTagZh: '分享细节' },
+      { targetText: 'It is very hot here in summer.', vocalizedText: 'It is very hot here in summer.', romanization: '/ɪt ɪz ˈveri hɒt hɪə ɪn ˈsʌmə/', translationZh: '这里夏天特别热。', toneTagZh: '分享细节' },
+      { targetText: 'Do you like winter or summer?', vocalizedText: 'Do you like winter or summer?', romanization: '/duː juː laɪk ˈwɪntə ɔː ˈsʌmə/', translationZh: '你喜欢冬天还是夏天？', toneTagZh: '顺势反问' },
     ],
     study: [
       { targetText: 'I learn English every day.', vocalizedText: 'I learn English every day.', romanization: '/aɪ lɜːn ˈɪŋɡlɪʃ ˈevri deɪ/', translationZh: '我每天都在学英语。', toneTagZh: '分享细节' },
       { targetText: 'This word is a little hard for me.', vocalizedText: 'This word is a little hard for me.', romanization: '/ðɪs wɜːd ɪz ə ˈlɪtl hɑːd fə miː/', translationZh: '这个词对我有点难。', toneTagZh: '分享细节' },
       { targetText: 'Can you teach me a new word?', vocalizedText: 'Can you teach me a new word?', romanization: '/kæn juː tiːtʃ miː ə njuː wɜːd/', translationZh: '你能教我一个新词吗？', toneTagZh: '顺势反问' },
+      { targetText: 'I study English at university.', vocalizedText: 'I study English at university.', romanization: '/aɪ ˈstʌdi ˈɪŋɡlɪʃ ət ˌjuːnɪˈvɜːsəti/', translationZh: '我在大学学英语。', toneTagZh: '分享细节' },
+      { targetText: 'I love talking with you every day.', vocalizedText: 'I love talking with you every day.', romanization: '/aɪ lʌv ˈtɔːkɪŋ wɪð juː ˈevri deɪ/', translationZh: '我喜欢每天和你聊天。', toneTagZh: '分享细节' },
+      { targetText: 'What does this word mean?', vocalizedText: 'What does this word mean?', romanization: '/wɒt dʌz ðɪs wɜːd miːn/', translationZh: '这个词是什么意思？', toneTagZh: '顺势反问' },
     ],
     travel: [
       { targetText: 'I love traveling to new cities.', vocalizedText: 'I love traveling to new cities.', romanization: '/aɪ lʌv ˈtrævlɪŋ tuː njuː ˈsɪtiz/', translationZh: '我喜欢去新城市旅行。', toneTagZh: '分享细节' },
       { targetText: 'Have you been to this city before?', vocalizedText: 'Have you been to this city before?', romanization: '/hæv juː biːn tuː ðɪs ˈsɪti bɪˈfɔː/', translationZh: '你以前来过这座城市吗？', toneTagZh: '顺势反问' },
       { targetText: 'I want to travel during the holiday.', vocalizedText: 'I want to travel during the holiday.', romanization: '/aɪ wɒnt tuː ˈtrævl ˈdjʊərɪŋ ðə ˈhɒlədeɪ/', translationZh: '我想假期去旅行。', toneTagZh: '分享细节' },
+      { targetText: 'I want to visit Istanbul this summer.', vocalizedText: 'I want to visit Istanbul this summer.', romanization: '/aɪ wɒnt tuː ˈvɪzɪt ˌɪstænˈbʊl ðɪs ˈsʌmə/', translationZh: '我想今年夏天去伊斯坦布尔。', toneTagZh: '分享细节' },
+      { targetText: 'Have you ever been to China?', vocalizedText: 'Have you ever been to China?', romanization: '/hæv juː ˈevə biːn tuː ˈtʃaɪnə/', translationZh: '你去过中国吗？', toneTagZh: '顺势反问' },
+      { targetText: 'I love traveling with my family.', vocalizedText: 'I love traveling with my family.', romanization: '/aɪ lʌv ˈtrævlɪŋ wɪð maɪ ˈfæməli/', translationZh: '我喜欢和家人一起旅行。', toneTagZh: '分享细节' },
     ],
     family: [
       { targetText: 'My family lives in a small city.', vocalizedText: 'My family lives in a small city.', romanization: '/maɪ ˈfæməli lɪvz ɪn ə smɔːl ˈsɪti/', translationZh: '我的家人住在一座小城里。', toneTagZh: '分享细节' },
       { targetText: 'My mother loves cooking very much.', vocalizedText: 'My mother loves cooking very much.', romanization: '/maɪ ˈmʌðə lʌvz ˈkʊkɪŋ ˈveri mʌtʃ/', translationZh: '我妈妈特别喜欢做饭。', toneTagZh: '分享细节' },
       { targetText: 'Do you have any brothers or sisters?', vocalizedText: 'Do you have any brothers or sisters?', romanization: '/duː juː hæv ˈeni ˈbrʌðəz ɔː ˈsɪstəz/', translationZh: '你有兄弟姐妹吗？', toneTagZh: '顺势反问' },
+      { targetText: 'I live with my family in Amman.', vocalizedText: 'I live with my family in Amman.', romanization: '/aɪ lɪv wɪð maɪ ˈfæməli ɪn əˈmɑːn/', translationZh: '我和家人住在安曼。', toneTagZh: '分享细节' },
+      { targetText: 'My father works in another city.', vocalizedText: 'My father works in another city.', romanization: '/maɪ ˈfɑːðə wɜːks ɪn əˈnʌðə ˈsɪti/', translationZh: '我爸爸在另一个城市工作。', toneTagZh: '分享细节' },
+      { targetText: 'Do you live near your family?', vocalizedText: 'Do you live near your family?', romanization: '/duː juː lɪv nɪə jɔː ˈfæməli/', translationZh: '你住得离家人近吗？', toneTagZh: '顺势反问' },
     ],
     health: [
       { targetText: "I'm a little tired today.", vocalizedText: "I'm a little tired today.", romanization: '/aɪm ə ˈlɪtl ˈtaɪəd təˈdeɪ/', translationZh: '我今天有点累。', toneTagZh: '分享细节' },
       { targetText: 'I feel better now, thank you.', vocalizedText: 'I feel better now, thank you.', romanization: '/aɪ fiːl ˈbetə naʊ θæŋk juː/', translationZh: '我现在好多了，谢谢你。', toneTagZh: '直接回答' },
       { targetText: 'Are you feeling well?', vocalizedText: 'Are you feeling well?', romanization: '/ɑː juː ˈfiːlɪŋ wel/', translationZh: '你感觉好吗？', toneTagZh: '顺势反问' },
+      { targetText: 'I need to sleep early today.', vocalizedText: 'I need to sleep early today.', romanization: '/aɪ niːd tuː sliːp ˈɜːli təˈdeɪ/', translationZh: '我今天需要早点睡。', toneTagZh: '分享细节' },
+      { targetText: 'I walk every day for my health.', vocalizedText: 'I walk every day for my health.', romanization: '/aɪ wɔːk ˈevri deɪ fə maɪ helθ/', translationZh: '我每天走路锻炼身体。', toneTagZh: '分享细节' },
+      { targetText: 'Did you sleep well last night?', vocalizedText: 'Did you sleep well last night?', romanization: '/dɪd juː sliːp wel lɑːst naɪt/', translationZh: '你昨晚睡得好吗？', toneTagZh: '顺势反问' },
     ],
     goodbye: [
       { targetText: 'It was great talking with you. Goodbye!', vocalizedText: 'It was great talking with you. Goodbye!', romanization: '/ɪt wɒz ɡreɪt ˈtɔːkɪŋ wɪð juː ɡʊdˈbaɪ/', translationZh: '和你聊天很开心，再见。', toneTagZh: '直接回答' },
       { targetText: 'See you tomorrow!', vocalizedText: 'See you tomorrow!', romanization: '/siː juː təˈmɒrəʊ/', translationZh: '明天见。', toneTagZh: '直接回答' },
       { targetText: 'Good night!', vocalizedText: 'Good night!', romanization: '/ɡʊd naɪt/', translationZh: '晚安。', toneTagZh: '直接回答' },
+      { targetText: 'It was fun talking with you, thank you.', vocalizedText: 'It was fun talking with you, thank you.', romanization: '/ɪt wɒz fʌn ˈtɔːkɪŋ wɪð juː θæŋk juː/', translationZh: '和你聊天很愉快，谢谢你。', toneTagZh: '直接回答' },
+      { targetText: 'Shall we talk tomorrow at the same time?', vocalizedText: 'Shall we talk tomorrow at the same time?', romanization: '/ʃæl wiː tɔːk təˈmɒrəʊ ət ðə seɪm taɪm/', translationZh: '我们明天同一时间聊？', toneTagZh: '顺势反问' },
+      { targetText: 'Goodbye, see you soon.', vocalizedText: 'Goodbye, see you soon.', romanization: '/ɡʊdˈbaɪ siː juː suːn/', translationZh: '再见，很快再见。', toneTagZh: '直接回答' },
     ],
   },
 };
 
 const SUGGESTION_TOPIC_KEYWORDS: Array<{ topic: string; keywords: string[] }> = [
-  { topic: 'food', keywords: ['吃', '喝', '咖啡', '茶', '饭', '饿', '菜单', '好吃', '美食', 'coffee', 'tea', 'food', 'eat', 'hungry', 'menu', 'delicious', 'breakfast', 'lunch', 'dinner', 'قهوة', 'شاي', 'طعام', 'أكل', 'جائع', 'فطور', 'غداء', 'عشاء', 'لذيذ'] },
+  { topic: 'food', keywords: ['吃', '喝', '咖啡', '茶', '饭', '饿', '菜单', '好吃', '美食', '糖', '牛奶', '果汁', '蛋糕', '面包', '餐厅', 'coffee', 'tea', 'food', 'eat', 'hungry', 'menu', 'delicious', 'breakfast', 'lunch', 'dinner', 'sugar', 'milk', 'juice', 'cake', 'bread', 'restaurant', 'cafe', 'drink', 'قهوة', 'شاي', 'طعام', 'أكل', 'جائع', 'فطور', 'غداء', 'عشاء', 'لذيذ', 'سكر', 'حليب', 'عصير', 'كعك', 'خبز', 'مطعم', 'مقهى', 'تشرب', 'يشرب', 'أشرب'] },
   { topic: 'weather', keywords: ['天气', '下雨', '雨', '冷', '热', '雪', '晴', '阴', 'weather', 'rain', 'cold', 'hot', 'snow', 'sunny', 'cloudy', 'طقس', 'مطر', 'بارد', 'حار', 'ثلج', 'مشمس'] },
   { topic: 'study', keywords: ['学', '学习', '单词', '语法', '课', '学校', '老师', '考试', 'learn', 'study', 'word', 'grammar', 'lesson', 'school', 'teacher', 'exam', 'أتعلم', 'تعلم', 'لغة', 'كلمة', 'درس', 'مدرسة', 'معلم', 'امتحان'] },
   { topic: 'travel', keywords: ['旅行', '旅游', '城市', '机场', '酒店', '火车', '飞机', 'travel', 'trip', 'city', 'airport', 'hotel', 'train', 'flight', 'visit', 'سفر', 'مدينة', 'مطار', 'فندق', 'قطار', 'طائرة'] },
@@ -1861,29 +1903,58 @@ const SUGGESTION_TOPIC_KEYWORDS: Array<{ topic: string; keywords: string[] }> = 
   { topic: 'goodbye', keywords: ['再见', '晚安', '明天见', '拜拜', 'goodbye', 'bye', 'good night', 'see you', 'مع السلامة', 'تصبح', 'إلى اللقاء'] },
 ];
 
-/** 从当前对话文本识别话题（兜底取句用）；识别不到返回 null（走通用池）。 */
-function detectSuggestionTopic(text?: string): string | null {
-  const s = String(text || '').toLowerCase();
-  if (!s) return null;
-  for (const { topic, keywords } of SUGGESTION_TOPIC_KEYWORDS) {
-    const hit = keywords.some((k) => {
-      const kw = k.toLowerCase();
-      // 拉丁字母关键词必须整词命中（否则 eat 会误伤 weather、tea 误伤 teacher）
-      if (/^[a-z ]+$/.test(kw)) {
-        return new RegExp(`(^|[^a-z])${kw.replace(/ /g, '\\s+')}([^a-z]|$)`).test(s);
-      }
-      return s.includes(kw);
-    });
-    if (hit) return topic;
+/** 阿语话题词整词命中：去符号归一后按整词比对（允许 ال/介词前缀与物主后缀），
+ *  防子串误伤——2026-12-03 生产实证：تأخذها 含子串「أخ」被误判家庭话题。 */
+function arabicTopicKeywordHit(tokens: string[], kw: string): boolean {
+  const nkw = normalizeArabicForRelevance(kw);
+  return tokens.some((tok) => {
+    let t = tok;
+    if (t.startsWith('ال') && t.length > 4) t = t.slice(2);
+    if (t.length > 4 && 'بلكفو'.includes(t[0])) {
+      t = t.slice(1);
+      if (t.startsWith('ال') && t.length > 4) t = t.slice(2);
+    }
+    if (t === nkw) return true;
+    if (nkw.length >= 4 && t.startsWith(nkw)) return true;
+    return ['ي', 'ك', 'ه', 'ها', 'نا', 'هم', 'تي'].some((suf) => t === nkw + suf);
+  });
+}
+
+/** 从对话文本按顺序识别话题（兜底取句用）：先扫陪练最新一句，再扫学员上一句与更早轮次，
+ *  陪练刚换的新话题优先于学员上一句的旧话题。识别不到返回 null（走通用池）。 */
+function detectSuggestionTopicFromTexts(texts: string[]): string | null {
+  for (const text of texts) {
+    const s = String(text || '').toLowerCase();
+    if (!s) continue;
+    const arTokens = normalizeArabicForRelevance(text).match(/[\p{L}]+/gu) || [];
+    for (const { topic, keywords } of SUGGESTION_TOPIC_KEYWORDS) {
+      const hit = keywords.some((k) => {
+        const kw = k.toLowerCase();
+        // 拉丁字母关键词必须整词命中（否则 eat 会误伤 weather、tea 误伤 teacher）
+        if (/^[a-z ]+$/.test(kw)) {
+          return new RegExp(`(^|[^a-z])${kw.replace(/ /g, '\\s+')}([^a-z]|$)`).test(s);
+        }
+        if (/[؀-ۿ]/.test(kw)) return arabicTopicKeywordHit(arTokens, kw);
+        return s.includes(kw);
+      });
+      if (hit) return topic;
+    }
   }
   return null;
 }
 
-/** 内置兜底轮换：按上下文种子轮转起点，避开学员已见过的句子，恒返回 3 条。 */
+/** 从当前对话文本识别话题（兜底取句用）；识别不到返回 null（走通用池）。 */
+function detectSuggestionTopic(text?: string): string | null {
+  return detectSuggestionTopicFromTexts([text || '']);
+}
+
+/** 内置兜底轮换：按上下文种子轮转起点，避开学员已见过的句子，恒返回 3 条。
+ *  topicTexts 按优先级给对话文本（陪练最新句在前），话题识别先扫靠前的文本。 */
 function buildBuiltinNextSuggestions(
   targetLang: string | undefined,
   previousSuggestions?: string[],
-  seedText?: string
+  seedText?: string,
+  topicTexts?: string[]
 ): WorldNextReplySuggestion[] {
   const code = getWorldLangLabel(targetLang).code;
   const pool = BUILTIN_NEXT_SUGGESTIONS[code] || BUILTIN_NEXT_SUGGESTIONS.ar;
@@ -1901,15 +1972,23 @@ function buildBuiltinNextSuggestions(
   };
   const seenPool = pool.filter((s) => prev.has(normalizeCacheText(s.targetText)));
   // 话题优先（2026-12-03）：当前对话命中话题时，同类未见句排最前面，
-  // 兜底句与正在聊的内容同类，不再随机通用句。
-  const topic = detectSuggestionTopic(seedText);
+  // 兜底句与正在聊的内容同类，不再随机通用句。话题按 topicTexts 顺序识别
+  // （陪练最新句优先），同话题已见句也排在通用新句前面——贴合优先于新鲜，
+  // 同一话题聊到第三轮宁可复用同类句，也不给无关的通用句。
+  const topic = detectSuggestionTopicFromTexts(
+    topicTexts && topicTexts.length ? topicTexts : [seedText || '']
+  );
   const topicPool = (topic && BUILTIN_TOPIC_SUGGESTIONS[code]?.[topic]) || [];
   const topicFresh = topicPool.filter((s) => !prev.has(normalizeCacheText(s.targetText)));
   const topicSeen = topicPool.filter((s) => prev.has(normalizeCacheText(s.targetText)));
-  const ordered =
-    fresh.length + topicFresh.length >= 3
-      ? [...rotate(topicFresh), ...rotate(fresh)]
-      : [...rotate(topicFresh), ...rotate(fresh), ...rotate(topicSeen), ...rotate(seenPool)];
+  // 同话题已见句再分一层：最近展示的 3 条垫到通用新句之后，避免连轮原样重复；
+  // 更早的同话题句仍排在通用新句前面（贴合优先于新鲜）。
+  const recentPrev = new Set((previousSuggestions || []).slice(-3).map((s) => normalizeCacheText(s)));
+  const topicSeenOlder = topicSeen.filter((s) => !recentPrev.has(normalizeCacheText(s.targetText)));
+  const topicSeenRecent = topicSeen.filter((s) => recentPrev.has(normalizeCacheText(s.targetText)));
+  const ordered = topic
+    ? [...rotate(topicFresh), ...rotate(topicSeenOlder), ...rotate(fresh), ...rotate(topicSeenRecent), ...rotate(seenPool)]
+    : [...rotate(fresh), ...rotate(seenPool)];
   return ordered.slice(0, 3).map((s) => ({ ...s }));
 }
 
@@ -1999,7 +2078,8 @@ function topUpNextSuggestions(
   existing: WorldNextReplySuggestion[],
   targetLang: string | undefined,
   previousSuggestions?: string[],
-  seedText?: string
+  seedText?: string,
+  topicTexts?: string[]
 ): WorldNextReplySuggestion[] {
   // 去重硬过滤（2026-12-03）：生成句与本会话已展示过的任何一句相同（去符号比对）
   // 一律不上屏——提示词里的 DO_NOT_REPEAT 只是软约束，模型偶尔仍会复读旧句。
@@ -2010,7 +2090,8 @@ function topUpNextSuggestions(
   const fillers = buildBuiltinNextSuggestions(
     targetLang,
     [...(previousSuggestions || []), ...freshExisting.map((s) => s.targetText)],
-    seedText
+    seedText,
+    topicTexts
   ).filter((s) => !seen.has(normalizeCacheText(s.targetText)));
   return [...freshExisting, ...fillers].slice(0, 3);
 }
@@ -2084,11 +2165,19 @@ The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natur
     const fallback = buildInstantRescueFallback(params.targetLang);
     if (fallback) return fallback;
   }
+  // 贴合门（2026-12-03）：与对方上一句零关键词重叠的卡片剔除；全剔则走内置兜底卡。
+  const relevantExpressions = expressions.filter(
+    (c) => gradeSuggestionRelevance(c.targetText, [params.lastNpcLine || ''], params.targetLang) !== 'off'
+  );
+  if (relevantExpressions.length === 0) {
+    const fallback = buildInstantRescueFallback(params.targetLang);
+    if (fallback) return fallback;
+  }
 
   return {
     targetLang: params.targetLang,
     coachReplyZh: String(out.coachReplyZh || '别紧张，直接选下面任意一句开口说就行，点小喇叭可以先听示范：').trim(),
-    expressions,
+    expressions: relevantExpressions.length > 0 ? relevantExpressions : expressions,
   };
 }
 
@@ -2187,6 +2276,120 @@ function normalizeNextSuggestions(raw: any, targetLang?: string): WorldNextReply
       return true;
     })
     .slice(0, 3);
+}
+
+/* ------------------------------------------------------------------ */
+/* 贴合度校验门（2026-12-03）：生成句必须接住陪练最新一句的话题        */
+/* 免费模型偶发输出与当前对话无关的通用句（生产探针实证：陪练问猫几岁，*/
+/* 建议句却是「谢谢你，你真好」）。上屏前按关键词重叠打分：零重叠判跑题 */
+/* 剔除；整批跑题先重生成一次，再不行才走内置话题兜底。                */
+/* ------------------------------------------------------------------ */
+
+const RELEVANCE_AR_STOP = new Set(
+  'هل ما ماذا من في الى علي عن ان أن إن لا لم لن هو هي أنا انت أنت نحن هم هذا هذه ذلك تلك كان كانت يكون تكون عند لدى بين بعد قبل عندي عندك مع معك معي لي لك له لها به بها فيه فيها منه منها اليه اليها عليه عليها نعم شكرا اهلا مرحبا كيف متى اين أين لماذا كم اي أي جدا كثيرا قليلا الان الآن اليوم غدا امس أيضًا أيضا فقط حتى او أو ام أم بل لكن ثم قد لقد سوف'.split(' ')
+);
+const RELEVANCE_EN_STOP = new Set(
+  'the a an and or but if then else when while of at by for with about into through after over between out against during without before under around among i you he she it we they me him her us them my your his its our their this that these those am is are was were be been being have has had do does did will would shall should can could may might must to from in on as so than too very just today tomorrow yesterday'.split(' ')
+);
+
+function normalizeArabicForRelevance(text: string): string {
+  return stripArabicHarakat(String(text || ''))
+    .replace(/[إأآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ئ/g, 'ي');
+}
+
+/** 贴合度分词：纯字母切分（阿语标点 ؟、不入词），去停用词与常见词缀，做轻量词干归一。 */
+function relevanceTokens(text: string, langCode: string): string[] {
+  const src = langCode === 'ar' ? normalizeArabicForRelevance(text) : String(text || '').toLowerCase();
+  const raw = src.match(/[\p{L}]+/gu) || [];
+  const out: string[] = [];
+  for (const rawTok of raw) {
+    let tok = rawTok;
+    if (langCode === 'ar') {
+      if (RELEVANCE_AR_STOP.has(tok) || tok.length < 3) continue;
+      if (tok.startsWith('ال') && tok.length > 4) tok = tok.slice(2);
+      if (tok.length > 4 && 'بلكفو'.includes(tok[0])) {
+        tok = tok.slice(1);
+        if (tok.startsWith('ال') && tok.length > 4) tok = tok.slice(2);
+      }
+      if (tok.length > 4 && 'اتين'.includes(tok[0])) tok = tok.slice(1);
+      for (const suf of ['ها', 'هم', 'نا', 'ه', 'ك', 'ي']) {
+        if (tok.length > 4 && tok.endsWith(suf)) {
+          tok = tok.slice(0, -suf.length);
+          break;
+        }
+      }
+      if (tok.length >= 3) out.push(tok);
+    } else if (langCode === 'en') {
+      if (RELEVANCE_EN_STOP.has(tok) || tok.length < 3) continue;
+      for (const suf of ['ing', 'ed', 'es', 's']) {
+        if (tok.length > 4 && tok.endsWith(suf)) {
+          tok = tok.slice(0, -suf.length);
+          break;
+        }
+      }
+      out.push(tok);
+    } else if (tok.length >= 2) {
+      out.push(tok);
+    }
+  }
+  return out;
+}
+
+type RelevanceGrade = 'strong' | 'weak' | 'off' | 'skip';
+
+/** 给一句建议打贴合分：与陪练最新句+学员上一句的关键词零重叠 = 跑题。锚点为空（纯问候等）不判。 */
+function gradeSuggestionRelevance(suggestionText: string, anchorTexts: string[], langCode: string): RelevanceGrade {
+  const anchor = new Set<string>();
+  for (const t of anchorTexts) for (const tok of relevanceTokens(t, langCode)) anchor.add(tok);
+  if (anchor.size === 0) return 'skip';
+  const sugToks = relevanceTokens(suggestionText, langCode);
+  if (sugToks.length === 0) return 'skip';
+  const hits = sugToks.filter((t) => anchor.has(t)).length;
+  if (hits === 0) return 'off';
+  const ratio = hits / sugToks.length;
+  return hits >= 2 || ratio >= 0.25 ? 'strong' : 'weak';
+}
+
+function filterRelevantSuggestions(
+  suggestions: WorldNextReplySuggestion[],
+  anchorTexts: string[],
+  targetLang?: string
+): { kept: WorldNextReplySuggestion[]; offCount: number; weakCount: number } {
+  const langCode = getWorldLangLabel(targetLang).code;
+  const kept: WorldNextReplySuggestion[] = [];
+  let offCount = 0;
+  let weakCount = 0;
+  for (const s of suggestions) {
+    const grade = gradeSuggestionRelevance(s.targetText, anchorTexts, langCode);
+    if (grade === 'off') {
+      offCount += 1;
+      continue;
+    }
+    if (grade === 'weak') weakCount += 1;
+    kept.push(s);
+  }
+  return { kept, offCount, weakCount };
+}
+
+/** 整批是否跑题：跑题≥2 条，或一条强贴合都没有且跑题+弱贴合≥2 条。 */
+function batchOffTopic(
+  r: { kept: WorldNextReplySuggestion[]; offCount: number; weakCount: number },
+  total: number
+): boolean {
+  if (total === 0) return false;
+  if (r.offCount >= 2) return true;
+  const strongCount = r.kept.length - r.weakCount;
+  return strongCount === 0 && r.offCount + r.weakCount >= 2;
+}
+
+/** 陪练最新一句的关键词（拼进提示词，逼模型复用原词接话）。 */
+function anchorKeywordsForPrompt(text: string, targetLang?: string, max = 6): string {
+  const langCode = getWorldLangLabel(targetLang).code;
+  return [...new Set(relevanceTokens(text, langCode))].slice(0, max).join('، ');
 }
 
 const NEXT_SUGGESTION_SCHEMA = {
@@ -2338,20 +2541,27 @@ Immediately produce:
     required: ['partialTranslationZh', 'nextReplySuggestions'],
   };
 
+  const historyTexts = (params.history || []).map((h) => h.text);
+  const anchorTexts = [tutorDraft, lastUserText, ...historyTexts.slice(-4)];
   const promptParts = [
     historyStr ? `Recent chat (maintain full logical continuity):\n${historyStr}` : '',
     lastUserText ? `Learner just said: "${lastUserText}"` : '',
     tutorDraft ? `Friend is saying RIGHT NOW (${langInfo.nameEn}): "${tutorDraft}"` : '',
+    tutorDraft
+      ? `ANSWER TARGET (CRITICAL): Card 1 MUST directly answer the friend's current line above. Key words from that line: ${anchorKeywordsForPrompt(tutorDraft, params.targetLang)}. Every card must reuse at least one key word or clearly react to its specific content. Sentences that could fit any conversation are FORBIDDEN.`
+      : '',
     prevSugStr ? `DO_NOT_REPEAT: ${prevSugStr}` : '',
   ].filter(Boolean);
 
   // 软截止竞速（2026-12-02 定版：AI 回答之前，下一句一定要先出来）：
-  // LLM 1200ms 内回来就用 AI 贴合句；超过软截止先返回内置精选句让学员立刻有句可说，
+  // LLM 在软截止内回来就用 AI 贴合句；超过软截止先返回内置精选句让学员立刻有句可说，
   // LLM 继续在后台跑完并写入缓存，前端并行调用回来后无感替换。
-  const SOFT_DEADLINE_MS = 1200;
+  // 2026-12-03：即时通道已保证毫秒级先上屏，fast-next 软截止放宽到 2500ms，
+  // 让更多轮次能等到真 AI 句（免费端点 1200ms 内基本回不来，探针实证）。
+  const SOFT_DEADLINE_MS = 2500;
   const llmPromise = (async (): Promise<any> => {
     try {
-      return await generateStructuredJson<any>({
+      const first = await generateStructuredJson<any>({
         systemInstruction,
         prompt: promptParts.join('\n'),
         responseSchema: schema,
@@ -2360,6 +2570,29 @@ Immediately produce:
         hedgeAfterMs: 1000,
         fastestFirst: true,
       });
+      // 贴合度校验门（2026-12-03）：整批跑题带硬指令重生成一次（仍在软截止竞速内，
+      // 超时则后台写缓存供下一轮命中）。
+      const normalized = normalizeNextSuggestions(first?.nextReplySuggestions, params.targetLang);
+      const rel = filterRelevantSuggestions(normalized, anchorTexts, params.targetLang);
+      if (normalized.length > 0 && batchOffTopic(rel, normalized.length)) {
+        try {
+          const retry = await generateStructuredJson<any>({
+            systemInstruction,
+            prompt: `${promptParts.join('\n')}\nRETRY (CRITICAL): Your previous suggestions did NOT answer the friend's current line: "${tutorDraft}". Every card MUST directly answer or react to THAT exact line and reuse its key words (${anchorKeywordsForPrompt(tutorDraft, params.targetLang)}). Generic sentences are FORBIDDEN.`,
+            responseSchema: schema,
+            maxTokens: 720,
+            timeoutMs: 20_000,
+            hedgeAfterMs: 1000,
+            fastestFirst: true,
+          });
+          const retryNormalized = normalizeNextSuggestions(retry?.nextReplySuggestions, params.targetLang);
+          const retryRel = filterRelevantSuggestions(retryNormalized, anchorTexts, params.targetLang);
+          if (retryRel.kept.length > rel.kept.length) return retry;
+        } catch {
+          // 重试失败：回第一批，buildResult 会剔跑题句再兜底补齐
+        }
+      }
+      return first;
     } catch {
       // 免费端点全忙：内置精选句立即兜底，学员永远有下一句可说（2026-12-01 定版）
       return null;
@@ -2369,10 +2602,15 @@ Immediately produce:
   const buildResult = (out: any) => ({
     partialTranslationZh: String(out?.partialTranslationZh || '').trim(),
     nextReplySuggestions: topUpNextSuggestions(
-      normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
+      filterRelevantSuggestions(
+        normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
+        anchorTexts,
+        params.targetLang
+      ).kept,
       params.targetLang,
       params.previousSuggestions,
-      `${tutorDraft}|${lastUserText}`
+      `${tutorDraft}|${lastUserText}`,
+      anchorTexts
     ),
   });
 
@@ -2380,9 +2618,14 @@ Immediately produce:
   void llmPromise.then((out) => {
     // 只缓存真 AI 句：LLM 失败时的内置兜底绝不能写进缓存冒充 AI 结果
     // （2026-12-03 生产实证：兜底句入缓存后同草稿永远命中内置句，贴合句再也回不来）
+    // 贴合门（2026-12-03）：跑题句剔除后不足 2 条也不缓存。
     if (!out) return;
-    const normalized = normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang);
-    if (normalized.length >= 2) {
+    const kept = filterRelevantSuggestions(
+      normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
+      anchorTexts,
+      params.targetLang
+    ).kept;
+    if (kept.length >= 2) {
       writeSuggestionCache(fastNextSuggestionCache, cacheKey, buildResult(out));
     }
   }).catch(() => {});
@@ -2398,7 +2641,11 @@ Immediately produce:
     // （coach 贴合句回来必须替换），且绝不写缓存冒充 AI 结果（2026-12-03 修复）
     const llmOk =
       Boolean(raced.out) &&
-      normalizeNextSuggestions(raced.out?.nextReplySuggestions, params.targetLang).length >= 2;
+      filterRelevantSuggestions(
+        normalizeNextSuggestions(raced.out?.nextReplySuggestions, params.targetLang),
+        anchorTexts,
+        params.targetLang
+      ).kept.length >= 2;
     if (llmOk) {
       writeSuggestionCache(fastNextSuggestionCache, cacheKey, result);
     }
@@ -2411,7 +2658,8 @@ Immediately produce:
     nextReplySuggestions: buildBuiltinNextSuggestions(
       params.targetLang,
       params.previousSuggestions,
-      `${tutorDraft}|${lastUserText}`
+      `${tutorDraft}|${lastUserText}`,
+      anchorTexts
     ),
   };
   return { ...instantResult, timingMs: Date.now() - startedAt, cacheHit: false, instant: true };
@@ -2459,7 +2707,8 @@ export function draftInstantNextSuggestions(params: {
     nextReplySuggestions: buildBuiltinNextSuggestions(
       params.targetLang,
       params.previousSuggestions,
-      `${tutorDraft}|${lastUserText}`
+      `${tutorDraft}|${lastUserText}`,
+      [tutorDraft, lastUserText]
     ),
     timingMs: Date.now() - startedAt,
     cacheHit: false,
@@ -2532,10 +2781,12 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
     required: ['vocalizedText', 'romanization', 'translationZh', 'nextReplySuggestions'],
   };
 
+  const historyTexts = (params.history || []).map((h) => h.text);
   const promptParts = [
     historyStr ? `Recent dialogue (keep full logical continuity):\n${historyStr}` : '',
     params.lastUserText ? `Learner's previous message: "${params.lastUserText}"` : '',
     `Partner JUST said in ${langInfo.nameEn}: "${tutorText}"`,
+    `ANSWER TARGET (CRITICAL): Card 1 MUST directly answer the partner's latest line above. Key words from that line: ${anchorKeywordsForPrompt(tutorText, params.targetLang)}. Every card must reuse at least one key word or clearly react to its specific content. Sentences that could fit any conversation are FORBIDDEN.`,
     prevSugStr ? `DO_NOT_REPEAT these old suggestions: ${prevSugStr}` : '',
   ].filter(Boolean);
 
@@ -2555,11 +2806,40 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
     out = null;
   }
 
+  // 贴合度校验门（2026-12-03）：生成句与陪练最新句零关键词重叠 = 跑题，剔除；
+  // 整批跑题带硬指令重生成一次；再不行用贴合部分 + 话题兜底补齐。
+  const anchorTexts = [tutorText, params.lastUserText || '', ...historyTexts.slice(-4)];
+  let normalized = normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang);
+  let relevance = filterRelevantSuggestions(normalized, anchorTexts, params.targetLang);
+  if (out && normalized.length > 0 && batchOffTopic(relevance, normalized.length)) {
+    try {
+      const retryOut = await generateStructuredJson<any>({
+        systemInstruction,
+        prompt: `${promptParts.join('\n\n')}\n\nRETRY (CRITICAL): Your previous suggestions did NOT answer the partner's latest line: "${tutorText}". Every card MUST directly answer or react to THAT exact line and reuse its key words (${anchorKeywordsForPrompt(tutorText, params.targetLang)}). Generic sentences are FORBIDDEN.`,
+        responseSchema: schema,
+        maxTokens: 900,
+        timeoutMs: 22_000,
+        hedgeAfterMs: 1500,
+        fastestFirst: true,
+      });
+      const retryNormalized = normalizeNextSuggestions(retryOut?.nextReplySuggestions, params.targetLang);
+      const retryRelevance = filterRelevantSuggestions(retryNormalized, anchorTexts, params.targetLang);
+      if (retryRelevance.kept.length > relevance.kept.length) {
+        out = retryOut;
+        normalized = retryNormalized;
+        relevance = retryRelevance;
+      }
+    } catch {
+      // 重试失败：用第一批的贴合部分 + 话题兜底
+    }
+  }
+  const llmKeptCount = relevance.kept.length;
   const nextReplySuggestions = topUpNextSuggestions(
-    normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
+    relevance.kept,
     params.targetLang,
     params.previousSuggestions,
-    `${tutorText}|${params.lastUserText || ''}`
+    `${tutorText}|${params.lastUserText || ''}`,
+    anchorTexts
   );
 
   const result: WorldTutorCoachResult = {
@@ -2568,7 +2848,9 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
     translationZh: String(out?.translationZh || '').trim(),
     nextReplySuggestions,
   };
-  if (result.nextReplySuggestions.length >= 2) {
+  // 只缓存真 AI 句：LLM 失败/跑题时的内置兜底绝不能写进缓存冒充 AI 结果
+  // （2026-12-03 生产实证：兜底入缓存后同陪练句永远命中通用句，贴合句再也回不来）
+  if (llmKeptCount >= 2) {
     writeSuggestionCache(coachSuggestionCache, cacheKey, result);
   }
   return { ...result, timingMs: Date.now() - startedAt, cacheHit: false };
@@ -2606,6 +2888,7 @@ Rules:
 3. If the learner's sentence is already natural (or they spoke Chinese asking how to express something): set hasError=false, put the natural ${langInfo.nameEn} form in correctedAr / correctedWithHarakat / romanization / meaningZh, and write a warm, reassuring gentleTipZh.
 4. ALSO provide nextReplySuggestions: EXACTLY 3 BRAND-NEW, logically continuous ${langInfo.nameEn} follow-up sentences the learner can say NEXT to naturally extend the exact topic they JUST brought up!
    - CRITICAL: Keep full logical consistency with Recent dialogue—build forward on the learner's exact meaning ("顺着往下聊", "分享细节", "反问对方").
+   - ANSWER TARGET (CRITICAL): Every card must reuse at least one key word from what the learner JUST said or clearly react to its specific content. Sentences that could fit any conversation are FORBIDDEN.
    - CRITICAL: NEVER repeat any sentence in DO_NOT_REPEAT and NEVER fall back to generic opening greetings!
    - Each suggestion must have: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, and short toneTagZh.
 5. Plain text only, zero Markdown or emojis.
@@ -2670,10 +2953,14 @@ Rules:
     gentleTipZh: String(out?.gentleTipZh || '').trim(),
     praiseZh: String(out?.praiseZh || '说得太棒啦！这句话接得又自然又温柔，继续大胆说下去哦。').trim(),
     nextReplySuggestions: topUpNextSuggestions(
-      normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
+      filterRelevantSuggestions(normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang), [
+        userText,
+        ...(params.history || []).map((h) => h.text).slice(-4),
+      ], params.targetLang).kept,
       params.targetLang,
       params.previousSuggestions,
-      userText
+      userText,
+      [userText, ...(params.history || []).map((h) => h.text).slice(-4)]
     ),
   };
 }
@@ -2747,6 +3034,7 @@ Rules:
    - Card 2 (toneTagZh: "展开聊聊"): shares a vivid personal detail consistent with earlier turns.
    - Card 3 (toneTagZh: "顺势反问"): warmly responds and asks you a natural question back.
    - CRITICAL: NEVER repeat anything in DO_NOT_REPEAT, NEVER contradict earlier turns, and NEVER output opening greetings once the chat is underway!
+   - ANSWER TARGET (CRITICAL): Every card must reuse at least one key word from YOUR new question in replyAr or clearly react to its specific content. Sentences that could fit any conversation are FORBIDDEN.
    - Each suggestion has: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, toneTagZh.
 5. Keep every field crisp and concise for ultra-fast streaming speed. Plain text only, zero Markdown or emojis.`;
 
@@ -2807,13 +3095,26 @@ Rules:
     out = null;
   }
 
+  const builtinReply = buildBuiltinTurnReply(params.targetLang);
+  // 建议句要回答的是伙伴 replyAr 里的新问题：先取 replyAr 原文作贴合锚点，
+  // 跑题的生成句剔除后按话题兜底补齐（2026-12-03 贴合门）。
+  const replyArRaw = String(out?.replyAr || builtinReply.replyAr).trim();
+  const fallbackAnchorTexts = [
+    replyArRaw,
+    userText,
+    ...(params.history || []).map((h) => h.text).slice(-4),
+  ];
   const nextReplySuggestions = topUpNextSuggestions(
-    normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
+    filterRelevantSuggestions(
+      normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
+      fallbackAnchorTexts,
+      params.targetLang
+    ).kept,
     params.targetLang,
     params.previousSuggestions,
-    userText
+    userText,
+    fallbackAnchorTexts
   );
-  const builtinReply = buildBuiltinTurnReply(params.targetLang);
 
   // 阿语质量门（2026-12-03）：伙伴回复必须词间有空格、带符号版全符号。
   // 不过关先修复重写，修不好降级内置暖句，绝不让粘连无符号文本上屏。
@@ -2911,6 +3212,7 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
    - Card 2 (toneTagZh: "展开聊聊"): shares a vivid personal detail consistent with earlier turns.
    - Card 3 (toneTagZh: "顺势反问"): warmly reacts and asks a natural follow-up question back.
    - CRITICAL: NEVER contradict facts from Recent dialogue, NEVER repeat anything in DO_NOT_REPEAT, and NEVER output generic opening greetings!
+   - ANSWER TARGET (CRITICAL): Every card must reuse at least one key word from the friend's reply above or clearly react to its specific content. Sentences that could fit any conversation are FORBIDDEN.
    - Arabic MUST include full harakat in vocalizedText. Plain text only, zero Markdown or emojis.`;
 
   const schema = {
@@ -2969,11 +3271,21 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
     out = null;
   }
 
+  const enrichAnchorTexts = [
+    assistantReplyText,
+    userText,
+    ...(params.history || []).map((h) => h.text).slice(-4),
+  ];
   const nextReplySuggestions = topUpNextSuggestions(
-    normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
+    filterRelevantSuggestions(
+      normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
+      enrichAnchorTexts,
+      params.targetLang
+    ).kept,
     params.targetLang,
     params.previousSuggestions,
-    `${userText}|${assistantReplyText}`
+    `${userText}|${assistantReplyText}`,
+    enrichAnchorTexts
   );
 
   // 阿语质量门（2026-12-03）：语音转写常粘连无符号，带符号版不过关先修复重写；

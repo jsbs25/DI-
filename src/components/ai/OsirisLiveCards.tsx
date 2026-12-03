@@ -18,7 +18,7 @@ export interface OsirisCardMarker {
 }
 
 export interface OsirisCard {
-  kind: 'radar' | 'markers' | 'cameras' | 'list' | 'links';
+  kind: 'radar' | 'markers' | 'cameras' | 'list' | 'links' | 'route' | 'satellite' | 'text';
   title: string;
   center?: { lat: number; lon: number };
   zoom?: number;
@@ -27,6 +27,10 @@ export interface OsirisCard {
   cameras?: Array<{ name: string; imageUrl: string; source: string }>;
   rows?: Array<{ main: string; sub?: string }>;
   links?: Array<{ name: string; url: string }>;
+  route?: Array<{ lat: number; lon: number }>;
+  baseTemplate?: string;
+  paragraphs?: string[];
+  audioUrl?: string;
   sourceNote?: string;
 }
 
@@ -54,9 +58,11 @@ const MiniMap: React.FC<{
   zoom: number;
   markers?: OsirisCardMarker[];
   overlayTemplate?: string;
+  baseTemplate?: string;
+  route?: Array<{ lat: number; lon: number }>;
   onCenterChange?: (c: { lat: number; lon: number }) => void;
   onZoomChange?: (z: number) => void;
-}> = ({ isZh, center, zoom, markers = [], overlayTemplate, onCenterChange, onZoomChange }) => {
+}> = ({ isZh, center, zoom, markers = [], overlayTemplate, baseTemplate, route, onCenterChange, onZoomChange }) => {
   const boxRef = useRef<HTMLDivElement>(null);
   const [boxSize, setBoxSize] = useState({ w: 560, h: 280 });
   const [selected, setSelected] = useState<OsirisCardMarker | null>(null);
@@ -92,7 +98,9 @@ const MiniMap: React.FC<{
         const wrappedX = ((tx % maxTile) + maxTile) % maxTile;
         list.push({
           key: `${tx}-${ty}`,
-          base: `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${ty}.png`,
+          base: baseTemplate
+            ? baseTemplate.replace('{z}', String(zoom)).replace('{x}', String(wrappedX)).replace('{y}', String(ty))
+            : `https://tile.openstreetmap.org/${zoom}/${wrappedX}/${ty}.png`,
           overlay: overlayTemplate
             ? overlayTemplate.replace('{z}', String(zoom)).replace('{x}', String(wrappedX)).replace('{y}', String(ty))
             : undefined,
@@ -102,7 +110,7 @@ const MiniMap: React.FC<{
       }
     }
     return { list, minX, minY };
-  }, [center, zoom, boxSize, overlayTemplate]);
+  }, [center, zoom, boxSize, overlayTemplate, baseTemplate]);
 
   const dragRef = useRef<{ x: number; y: number } | null>(null);
   const onPointerDown = (e: React.PointerEvent) => {
@@ -121,7 +129,7 @@ const MiniMap: React.FC<{
   };
 
   const markerColor = (m: OsirisCardMarker) =>
-    m.kind === 'conflict' ? '#B8381F' : m.kind === 'satellite' ? '#7a5c00' : m.kind === 'place' ? '#2f3a45' : '#8a6d1f';
+    m.kind === 'conflict' || m.kind === 'fire' ? '#B8381F' : m.kind === 'satellite' ? '#7a5c00' : m.kind === 'place' ? '#2f3a45' : '#8a6d1f';
 
   return (
     <div
@@ -131,7 +139,7 @@ const MiniMap: React.FC<{
       onPointerMove={onPointerMove}
       onPointerUp={() => (dragRef.current = null)}
       onPointerCancel={() => (dragRef.current = null)}
-      onDoubleClick={() => onZoomChange?.(Math.min(14, zoom + 1))}
+      onDoubleClick={() => onZoomChange?.(Math.min(18, zoom + 1))}
     >
       {tiles.list.map((t) => (
         <React.Fragment key={t.key}>
@@ -176,7 +184,7 @@ const MiniMap: React.FC<{
       )}
       {onZoomChange && (
         <div className="absolute bottom-2 right-2 z-20 flex flex-col overflow-hidden rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)]/95 shadow-[var(--i2-shadow-sm)]">
-          <button type="button" aria-label={isZh ? '放大地图' : 'Zoom in'} onClick={() => onZoomChange(Math.min(14, zoom + 1))} className="flex h-8 w-8 items-center justify-center text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
+          <button type="button" aria-label={isZh ? '放大地图' : 'Zoom in'} onClick={() => onZoomChange(Math.min(18, zoom + 1))} className="flex h-8 w-8 items-center justify-center text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
             <Plus className="h-4 w-4" />
           </button>
           <button type="button" aria-label={isZh ? '缩小地图' : 'Zoom out'} onClick={() => onZoomChange(Math.max(2, zoom - 1))} className="flex h-8 w-8 items-center justify-center border-t border-[var(--i2-border)] text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
@@ -184,7 +192,27 @@ const MiniMap: React.FC<{
           </button>
         </div>
       )}
-      <div className="pointer-events-none absolute bottom-1 left-2 z-10 text-[10px] text-[#4a5a68]/80">© OpenStreetMap contributors</div>
+      {route && route.length > 1 && (
+        <svg className="pointer-events-none absolute inset-0 z-[5] h-full w-full">
+          <polyline
+            fill="none"
+            stroke="#B8381F"
+            strokeWidth={3}
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            opacity={0.85}
+            points={route
+              .map((pt) => {
+                const p = project(pt.lat, pt.lon, zoom);
+                return `${p.x - tiles.minX},${p.y - tiles.minY}`;
+              })
+              .join(' ')}
+          />
+        </svg>
+      )}
+      <div className="pointer-events-none absolute bottom-1 left-2 z-10 text-[10px] text-[#4a5a68]/80">
+        {baseTemplate ? 'Esri, Maxar, Earthstar Geographics' : '© OpenStreetMap contributors'}
+      </div>
     </div>
   );
 };
@@ -254,13 +282,15 @@ export const OsirisLiveCard: React.FC<{
         </button>
       </div>
 
-      {(card.kind === 'radar' || card.kind === 'markers') && (
+      {(card.kind === 'radar' || card.kind === 'markers' || card.kind === 'route' || card.kind === 'satellite') && (
         <MiniMap
           isZh={isZh}
           center={center}
           zoom={zoom}
           markers={card.markers}
           overlayTemplate={card.kind === 'radar' ? frame?.tileTemplate : undefined}
+          baseTemplate={card.kind === 'satellite' ? card.baseTemplate : undefined}
+          route={card.kind === 'route' ? card.route : undefined}
           onCenterChange={setCenter}
           onZoomChange={setZoom}
         />
@@ -277,7 +307,18 @@ export const OsirisLiveCard: React.FC<{
         </div>
       )}
 
-      {(card.kind === 'list' || (card.kind === 'markers' && card.rows?.length)) && (
+      {card.kind === 'text' && (
+        <div className="max-h-[320px] space-y-2 overflow-y-auto px-3 py-2.5">
+          {(card.paragraphs || []).map((p, i) => (
+            <p key={i} className="whitespace-pre-wrap text-[13px] leading-relaxed text-[var(--i2-text)]">{p}</p>
+          ))}
+          {card.audioUrl && (
+            <audio controls preload="none" src={card.audioUrl} className="h-9 w-full" />
+          )}
+        </div>
+      )}
+
+      {(card.kind === 'list' || ((card.kind === 'markers' || card.kind === 'route') && card.rows?.length)) && (
         <ul className="max-h-[260px] divide-y divide-[var(--i2-border)] overflow-y-auto">
           {(card.rows || []).map((r, i) => (
             <li key={i} className="flex items-baseline justify-between gap-3 px-3 py-2">
@@ -288,7 +329,7 @@ export const OsirisLiveCard: React.FC<{
         </ul>
       )}
 
-      {card.kind === 'links' && (
+      {(card.kind === 'links' || (card.links?.length && card.kind !== 'text')) && (
         <div className="flex flex-col gap-1.5 p-2">
           {(card.links || []).map((l, i) => (
             <a
