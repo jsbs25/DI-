@@ -51,7 +51,7 @@ export const VIDEO_QUALITY_PRESETS: Record<CallVideoQuality, VideoQualityPresetC
     fps: 30,
     maxBitrate: 10_000_000,
     sdpMinKbps: 600,
-    sdpStartKbps: 3000,
+    sdpStartKbps: 1500,
     sdpMaxKbps: 11000,
     label: '4K 至臻超清',
     shortLabel: '4K 2160p',
@@ -64,7 +64,7 @@ export const VIDEO_QUALITY_PRESETS: Record<CallVideoQuality, VideoQualityPresetC
     fps: 30,
     maxBitrate: 6_000_000,
     sdpMinKbps: 450,
-    sdpStartKbps: 2200,
+    sdpStartKbps: 1200,
     sdpMaxKbps: 6500,
     label: '2K 至臻超清',
     shortLabel: '2K 1440p',
@@ -77,7 +77,7 @@ export const VIDEO_QUALITY_PRESETS: Record<CallVideoQuality, VideoQualityPresetC
     fps: 30,
     maxBitrate: 3_500_000,
     sdpMinKbps: 250,
-    sdpStartKbps: 1400,
+    sdpStartKbps: 900,
     sdpMaxKbps: 3800,
     label: '1080p 全高清',
     shortLabel: '1080p HD',
@@ -90,7 +90,7 @@ export const VIDEO_QUALITY_PRESETS: Record<CallVideoQuality, VideoQualityPresetC
     fps: 30,
     maxBitrate: 1_650_000,
     sdpMinKbps: 180,
-    sdpStartKbps: 750,
+    sdpStartKbps: 600,
     sdpMaxKbps: 1800,
     label: '720p 流畅高清',
     shortLabel: '720p 流畅',
@@ -103,14 +103,16 @@ export const VIDEO_QUALITY_PRESETS: Record<CallVideoQuality, VideoQualityPresetC
     fps: 24,
     maxBitrate: 750_000,
     sdpMinKbps: 120,
-    sdpStartKbps: 360,
+    sdpStartKbps: 300,
     sdpMaxKbps: 850,
     label: '480p 极速省流',
     shortLabel: '480p 极速',
   },
 };
 
-const PREF_QUALITY_KEY = 'earth_one_call_video_quality_v3';
+// v4（2026-12-03 通话质量修复）：默认档从 4K 降为 720p 自适应起步，旧 key 里存的
+// 4K 默认值一并作废，避免老用户继续被 4K 高码率拖卡；手动选档仍可再选高档。
+const PREF_QUALITY_KEY = 'earth_one_call_video_quality_v4';
 const PREF_FPS_KEY = 'earth_one_call_fps';
 const PREF_CLARITY_KEY = 'earth_one_call_clarity_mode_v2';
 
@@ -119,9 +121,11 @@ export function getPreferredVideoQuality(): CallVideoQuality {
     const raw = localStorage.getItem(PREF_QUALITY_KEY) as CallVideoQuality | null;
     if (raw && raw in VIDEO_QUALITY_PRESETS) return raw;
   } catch {}
-  // 默认最高档（2026-12-01 定版：画质拉满）；设备/网络撑不住时由 ideal 约束、
-  // 采集阶梯回退与 simulcast 自适应降档保通话不断，恢复后自动升回。
-  return 'uhd4k';
+  // 默认 720p 自适应起步（2026-12-03 通话质量修复，取代 2026-12-01 的 4K 默认）：
+  // 手机网络下 4K/10Mbps 默认档是卡顿与杂音的主因（视频抢带宽、五层编码压 CPU）。
+  // 720p 起步 + simulcast 分层 + adaptiveStream 按元素尺寸/带宽自动升降层，
+  // 好网络自动升到 1080p 层，弱网自动降层保流畅；高档仍可在通话设置里手动选。
+  return 'hd720';
 }
 
 export function setPreferredVideoQuality(q: CallVideoQuality): void {
@@ -353,7 +357,9 @@ function enhanceSdpForHdCalls(sdp: string | undefined, quality: CallVideoQuality
       // Crystal-clear voice Opus with In-Band FEC packet-loss recovery & DTX bandwidth saving
       if (!/maxaveragebitrate=/i.test(line)) line += ';maxaveragebitrate=64000';
       if (!/useinbandfec=/i.test(line)) line += ';useinbandfec=1';
-      if (!/usedtx=/i.test(line)) line += ';usedtx=1';
+      // DTX 关（2026-12-03 通话质量修复）：静音期舒适噪声与语音切换的咔哒/嘶声
+      // 是「有杂音」体感来源之一，关掉后语音连续、杂音明显减少，带宽代价很小。
+      if (!/usedtx=/i.test(line)) line += ';usedtx=0';
       if (!/minptime=/i.test(line)) line += ';minptime=10';
       if (!/stereo=/i.test(line)) line += ';stereo=0';
       if (!/sprop-stereo=/i.test(line)) line += ';sprop-stereo=0';
@@ -428,6 +434,14 @@ export interface CallMediaParticipantView {
   audioTrack?: MediaStreamTrack | null;
   videoTrack?: MediaStreamTrack | null;
   screenTrack?: MediaStreamTrack | null;
+  // LiveKit 轨对象（仅 LiveKit 会话有值，P2P 会话为空）。UI 渲染 LiveKit 远端视频
+  // 必须走 track.attach()：adaptiveStream 靠 attach 注册的元素做可见性/尺寸判断，
+  // 只塞 srcObject 时 SDK 认为轨不可见会暂停上行，表现为「对方视频黑屏/看不到」
+  // （livekit-client 源码原话：use remoteVideoTrack.attach() ... otherwise your
+  // video tracks might never start）。2026-12-03 通话质量修复。
+  audioLkTrack?: any | null;
+  videoLkTrack?: any | null;
+  screenLkTrack?: any | null;
 }
 
 export interface MediaDeviceOption {
@@ -813,6 +827,9 @@ export class LiveKitCallSession implements ICallMediaSession {
     let audioTrack: MediaStreamTrack | null = prev.audioTrack || null;
     let videoTrack: MediaStreamTrack | null = prev.videoTrack || null;
     let screenTrack: MediaStreamTrack | null = prev.screenTrack || null;
+    let audioLkTrack: any | null = prev.audioLkTrack || null;
+    let videoLkTrack: any | null = prev.videoLkTrack || null;
+    let screenLkTrack: any | null = prev.screenLkTrack || null;
     let audioEnabled = !!prev.audioEnabled;
     let videoEnabled = !!prev.videoEnabled;
     let screenShareEnabled = !!prev.screenShareEnabled;
@@ -821,15 +838,19 @@ export class LiveKitCallSession implements ICallMediaSession {
       const subscribed = pub.isSubscribed !== false;
       const muted = !!pub.isMuted;
       const mt = trackToMedia(pub.track || pub);
+      const lk = pub.track && typeof pub.track.attach === 'function' ? pub.track : null;
       if (src === LK_SOURCE.Microphone) {
         audioEnabled = subscribed && !muted && !!(mt || pub.track);
         if (mt) audioTrack = mt;
+        if (lk) audioLkTrack = lk;
       } else if (src === LK_SOURCE.Camera) {
         videoEnabled = subscribed && !muted && !!(mt || pub.track);
         if (mt) videoTrack = mt;
+        if (lk) videoLkTrack = lk;
       } else if (src === LK_SOURCE.ScreenShare || src === 'screenShare') {
         screenShareEnabled = subscribed && !muted && !!(mt || pub.track);
         if (mt) screenTrack = mt;
+        if (lk) screenLkTrack = lk;
       }
     }
     this.state.participants[id] = {
@@ -845,6 +866,9 @@ export class LiveKitCallSession implements ICallMediaSession {
       audioTrack,
       videoTrack,
       screenTrack,
+      audioLkTrack,
+      videoLkTrack,
+      screenLkTrack,
     };
   }
 
@@ -858,12 +882,10 @@ export class LiveKitCallSession implements ICallMediaSession {
       const remotes: RemoteParticipant[] = Array.from(room.remoteParticipants?.values?.() || []);
       for (const rp of remotes) {
         this.upsertParticipant(rp, false);
-        // 接收端优先最高层：远端视频轨订阅质量拉到 HIGH（VideoQuality.HIGH=2），
-        // 网络撑不住时 adaptiveStream 仍会按元素尺寸/带宽自动降层保流畅。
-        try {
-          const vpubs: any[] = Array.from((rp as any).videoTrackPublications?.values?.() || []);
-          for (const pub of vpubs) pub?.setVideoQuality?.(2 as any);
-        } catch {}
+        // 不再手动把订阅质量钉死 HIGH（2026-12-03 通话质量修复）：此前每次刷新都
+        // setVideoQuality(2) 强拉最高层（4K 档即 2160p/约 10Mbps），手机网络必卡；
+        // 且手动质量与 adaptiveStream 的元素尺寸自适应互相打架。改为完全交给
+        // adaptiveStream：按视频元素实际尺寸 + 带宽自动选层，弱网自动降层。
       }
     } catch {}
     for (const [id, v] of Object.entries(keep)) {
@@ -872,6 +894,9 @@ export class LiveKitCallSession implements ICallMediaSession {
         if (!cur.audioTrack && v.audioTrack) cur.audioTrack = v.audioTrack;
         if (!cur.videoTrack && v.videoTrack) cur.videoTrack = v.videoTrack;
         if (!cur.screenTrack && v.screenTrack) cur.screenTrack = v.screenTrack;
+        if (!cur.audioLkTrack && v.audioLkTrack) cur.audioLkTrack = v.audioLkTrack;
+        if (!cur.videoLkTrack && v.videoLkTrack) cur.videoLkTrack = v.videoLkTrack;
+        if (!cur.screenLkTrack && v.screenLkTrack) cur.screenLkTrack = v.screenLkTrack;
       }
     }
     this.emit({ participants: { ...this.state.participants } });
@@ -1092,7 +1117,7 @@ export class LiveKitCallSession implements ICallMediaSession {
         // 弱网接收端自动拿低层保流畅（此前顶层写死 720p，选高画质也发不出高层）
         videoSimulcastLayers:
           this.videoQuality === 'uhd4k'
-            ? [VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080, VideoPresets.h1440, VideoPresets.h2160]
+            ? [VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080, VideoPresets.h2160]
             : this.videoQuality === 'uhd2k'
               ? [VideoPresets.h360, VideoPresets.h720, VideoPresets.h1080, VideoPresets.h1440]
               : this.videoQuality === 'hd1080'
@@ -1106,7 +1131,8 @@ export class LiveKitCallSession implements ICallMediaSession {
           maxBitrate: 3_200_000,
           maxFramerate: 24,
         },
-        dtx: true,
+        // DTX 关（2026-12-03 通话质量修复）：治静音期舒适噪声/切换咔哒声；RED 保留抗丢包。
+        dtx: false,
         red: true,
         // 语音最高质量档：Opus 64kbps 单声道（48kHz 采样，降噪/回声消除/自动增益保持开启）
         audioPreset: { maxBitrate: 64_000 },
@@ -1293,8 +1319,13 @@ export class LiveKitCallSession implements ICallMediaSession {
             const params: any = sender.getParameters();
             if (params?.encodings?.length) {
               params.degradationPreference = isScreen ? 'maintain-resolution' : this.clarityMode === 'clarity' ? 'balanced' : 'maintain-framerate';
-              params.encodings[0].maxBitrate = isScreen ? 3_200_000 : p.maxBitrate;
-              params.encodings[0].maxFramerate = isScreen ? 24 : effectiveFps;
+              // 只调帧率、不再手动改 encodings[0].maxBitrate（2026-12-03 通话质量修复）：
+              // simulcast 下 encodings 与分层一一对应，只改 [0] 会把低层码率上限顶到
+              // 顶层数值、打乱 LiveKit 按层分配的码率（h360/h720/h1080 各有预设），
+              // 是卡顿来源之一。各层码率完全交给 publishDefaults 的分层预设。
+              for (const enc of params.encodings) {
+                enc.maxFramerate = isScreen ? 24 : effectiveFps;
+              }
               await sender.setParameters(params);
             }
           } catch {}

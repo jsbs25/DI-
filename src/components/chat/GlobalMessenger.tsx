@@ -204,6 +204,10 @@ const VoiceAudioPlayer: React.FC<{ src: string; durationSec?: number; isMe?: boo
 
 const CallTrackView: React.FC<{
   track?: MediaStreamTrack | null;
+  // LiveKit 轨对象（仅 LiveKit 会话）：有值时必须走 track.attach()/detach() 渲染。
+  // adaptiveStream 靠 attach 注册的元素判断可见性与尺寸，只塞 srcObject 时 SDK
+  // 认为轨不可见会暂停上行，表现为对方视频黑屏/看不到（2026-12-03 通话质量修复）。
+  lkTrack?: any | null;
   kind: 'video' | 'audio';
   muted?: boolean;
   sinkId?: string;
@@ -212,7 +216,7 @@ const CallTrackView: React.FC<{
   playbackRetryTick?: number;
   onPlaybackBlocked?: (blocked: boolean) => void;
   onVideoRef?: (el: HTMLVideoElement | null) => void;
-}> = React.memo(({ track, kind, muted, sinkId, className, mirror, playbackRetryTick = 0, onPlaybackBlocked, onVideoRef }) => {
+}> = React.memo(({ track, lkTrack, kind, muted, sinkId, className, mirror, playbackRetryTick = 0, onPlaybackBlocked, onVideoRef }) => {
   const ref = React.useRef<HTMLVideoElement & HTMLAudioElement | null>(null);
   const attachedTrackRef = React.useRef<MediaStreamTrack | null>(null);
   const onPlaybackBlockedRef = React.useRef(onPlaybackBlocked);
@@ -238,7 +242,7 @@ const CallTrackView: React.FC<{
   React.useEffect(() => {
     const el = ref.current as any;
     if (!el) return;
-    if (!track) {
+    if (!track && !lkTrack) {
       attachedTrackRef.current = null;
       try { el.srcObject = null; } catch {}
       return;
@@ -246,7 +250,14 @@ const CallTrackView: React.FC<{
     try {
       el.muted = !!muted;
       if (!muted) el.volume = 1;
-      if (attachedTrackRef.current !== track || !el.srcObject) {
+      if (lkTrack && typeof lkTrack.attach === 'function') {
+        // LiveKit 轨：走 SDK attach 注册元素（adaptiveStream 可见性/尺寸判断依赖它），
+        // 否则远端视频会被判定不可见而暂停，表现为黑屏/看不到。
+        if (attachedTrackRef.current !== lkTrack) {
+          attachedTrackRef.current = lkTrack;
+          try { lkTrack.attach(el); } catch { if (track) el.srcObject = new MediaStream([track]); }
+        }
+      } else if (track && (attachedTrackRef.current !== track || !el.srcObject)) {
         attachedTrackRef.current = track;
         el.srcObject = new MediaStream([track]);
       }
@@ -272,19 +283,23 @@ const CallTrackView: React.FC<{
     };
     tryPlay();
     const handleUnmute = () => tryPlay();
-    track.addEventListener?.('unmute', handleUnmute);
+    track?.addEventListener?.('unmute', handleUnmute);
     el.addEventListener?.('canplay', handleUnmute);
     el.addEventListener?.('loadedmetadata', handleUnmute);
     return () => {
-      track.removeEventListener?.('unmute', handleUnmute);
+      track?.removeEventListener?.('unmute', handleUnmute);
       el.removeEventListener?.('canplay', handleUnmute);
       el.removeEventListener?.('loadedmetadata', handleUnmute);
-      if (attachedTrackRef.current === track) {
+      if (lkTrack && attachedTrackRef.current === lkTrack) {
+        attachedTrackRef.current = null;
+        try { lkTrack.detach?.(el); } catch {}
+        try { if (el) el.srcObject = null; } catch {}
+      } else if (attachedTrackRef.current === track) {
         attachedTrackRef.current = null;
         try { if (el) el.srcObject = null; } catch {}
       }
     };
-  }, [track, kind, muted, sinkId, playbackRetryTick]);
+  }, [track, lkTrack, kind, muted, sinkId, playbackRetryTick]);
 
   if (kind === 'audio') return <audio ref={ref as any} autoPlay playsInline muted={!!muted} />;
   return <video ref={ref as any} autoPlay playsInline muted={!!muted} className={className} style={mirror ? { transform: 'scaleX(-1)' } : undefined} />;
@@ -4123,7 +4138,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
         const persistentAudioRenderers = (
           <div className="fixed w-px h-px opacity-0 pointer-events-none overflow-hidden" aria-hidden="true">
-            {tilesToRender.map((p: any) => p.audioTrack ? <CallTrackView key={`aud_${p.identity}`} track={p.audioTrack} kind="audio" sinkId={mediaState.selectedAudioOutputId} playbackRetryTick={playbackRetryTick} onPlaybackBlocked={setAudioPlaybackBlocked} /> : null)}
+            {tilesToRender.map((p: any) => p.audioTrack ? <CallTrackView key={`aud_${p.identity}`} track={p.audioTrack} lkTrack={p.audioLkTrack} kind="audio" sinkId={mediaState.selectedAudioOutputId} playbackRetryTick={playbackRetryTick} onPlaybackBlocked={setAudioPlaybackBlocked} /> : null)}
           </div>
         );
 
@@ -4148,7 +4163,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 <button
                   type="button"
                   onClick={() => setCallMinimized(false)}
-                  className="min-h-[34px] min-w-[34px] cursor-pointer rounded-xl bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] inline-flex items-center justify-center"
+                  className="min-h-[44px] min-w-[44px] cursor-pointer rounded-xl bg-[var(--color-one-surface-soft)] text-[var(--color-one-text)] inline-flex items-center justify-center"
                   title="展开通话"
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
@@ -4158,7 +4173,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     type="button"
                     onClick={() => void endOrCancelActiveCall()}
                     disabled={!!callAction}
-                    className="min-h-[34px] min-w-[34px] cursor-pointer rounded-xl bg-[var(--i2-danger)] text-white inline-flex items-center justify-center"
+                    className="min-h-[44px] min-w-[44px] cursor-pointer rounded-xl bg-[var(--i2-danger)] text-white inline-flex items-center justify-center"
                     title="挂断"
                   >
                     <PhoneOff className="w-3.5 h-3.5" />
@@ -4204,7 +4219,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     <button
                       type="button"
                       onClick={captureCallSnapshot}
-                      className="min-h-[38px] min-w-[38px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 inline-flex items-center justify-center cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 inline-flex items-center justify-center cursor-pointer"
                       title="高清帧截图"
                     >
                       <Camera className="w-4 h-4" />
@@ -4212,7 +4227,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     <button
                       type="button"
                       onClick={() => void triggerNativePiP()}
-                      className="hidden sm:inline-flex min-h-[38px] min-w-[38px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 items-center justify-center cursor-pointer"
+                      className="hidden sm:inline-flex min-h-[44px] min-w-[44px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 items-center justify-center cursor-pointer"
                       title="浏览器画中画悬浮"
                     >
                       <PictureInPicture2 className="w-4 h-4" />
@@ -4220,14 +4235,14 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     <button
                       type="button"
                       onClick={() => void toggleStageFullscreen()}
-                      className="hidden sm:inline-flex min-h-[38px] min-w-[38px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 items-center justify-center cursor-pointer"
+                      className="hidden sm:inline-flex min-h-[44px] min-w-[44px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 items-center justify-center cursor-pointer"
                       title={isStageFullscreen ? '退出全屏' : '全屏'}
                     >
                       {isStageFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
                     </button>
                   </>
                 )}
-                <button type="button" onClick={()=>setCallMinimized(true)} className="min-h-[38px] min-w-[38px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 inline-flex items-center justify-center cursor-pointer" title="最小化">
+                <button type="button" onClick={()=>setCallMinimized(true)} className="min-h-[44px] min-w-[44px] rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-slate-200 inline-flex items-center justify-center cursor-pointer" title="最小化">
                   <Minimize2 className="w-4 h-4"/>
                 </button>
               </div>
@@ -4241,6 +4256,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     <div className="relative w-full h-full min-h-[220px] rounded-2xl bg-[var(--i2-gray-950)] border border-white/10 overflow-hidden flex items-center justify-center">
                       <CallTrackView
                         track={localP.screenTrack || localP.videoTrack}
+                        lkTrack={localP.screenLkTrack || localP.videoLkTrack}
                         kind="video"
                         muted
                         className={`w-full h-full ${localP?.screenTrack || videoFit === 'contain' ? 'object-contain bg-[var(--i2-gray-950)]' : 'object-cover'}`}
@@ -4257,6 +4273,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                         {p.screenTrack ? (
                           <CallTrackView
                             track={p.screenTrack}
+                            lkTrack={p.screenLkTrack}
                             kind="video"
                             className="w-full h-full object-contain bg-[var(--i2-gray-950)]"
                             onVideoRef={tileIdx === 0 ? handlePrimaryVideoRef : undefined}
@@ -4264,6 +4281,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                         ) : p.videoTrack ? (
                           <CallTrackView
                             track={p.videoTrack}
+                            lkTrack={p.videoLkTrack}
                             kind="video"
                             className={`w-full h-full ${videoFit === 'contain' ? 'object-contain bg-[var(--i2-gray-950)]' : 'object-cover'}`}
                             onVideoRef={tileIdx === 0 ? handlePrimaryVideoRef : undefined}
@@ -4297,6 +4315,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                       tilesToRender[0]?.screenTrack || tilesToRender[0]?.videoTrack ? (
                         <CallTrackView
                           track={tilesToRender[0]?.screenTrack || tilesToRender[0]?.videoTrack}
+                          lkTrack={tilesToRender[0]?.screenLkTrack || tilesToRender[0]?.videoLkTrack}
                           kind="video"
                           className={`w-full h-full ${tilesToRender[0]?.screenTrack || videoFit === 'contain' ? 'object-contain bg-[var(--i2-gray-950)]' : 'object-cover'}`}
                         />
@@ -4306,6 +4325,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     ) : localP?.videoTrack || localP?.screenTrack ? (
                       <CallTrackView
                         track={localP.screenTrack || localP.videoTrack}
+                        lkTrack={localP.screenLkTrack || localP.videoLkTrack}
                         kind="video"
                         muted
                         className={`w-full h-full ${localP?.screenTrack || videoFit === 'contain' ? 'object-contain bg-[var(--i2-gray-950)]' : 'object-cover'}`}
@@ -4359,7 +4379,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                       <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-300" />
                       <span>高清画质与设备控制</span>
                     </span>
-                    <button type="button" onClick={() => setShowHdMenu(false)} className="h-6 w-6 rounded-lg hover:bg-white/10 inline-flex items-center justify-center text-slate-400 hover:text-white cursor-pointer">
+                    <button type="button" onClick={() => setShowHdMenu(false)} className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-white/10 inline-flex items-center justify-center text-slate-400 hover:text-white cursor-pointer">
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </div>
