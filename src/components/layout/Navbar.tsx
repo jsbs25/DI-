@@ -251,9 +251,8 @@ export const Navbar: React.FC<NavbarProps> = ({
         className={`one-topbar eo-original-vars i2-vars-original fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[calc(var(--one-safe-top)+6px)] ${headerSurface}`}
       >
         <div className="mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] sm:pl-[max(1.25rem,var(--one-safe-left))] sm:pr-[max(1.25rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))]">
-          {/* Column 1 (Left): Brand Medallion on Home; Single Return-Home Control inside Sub-Modules */}
+          {/* Column 1 (Left): Brand Medallion on every page (Boss 2026-12-03: 通话页等子页面顶部与全站同一套，左上角不再空白；点击回庭院主页） */}
           <div className="flex min-w-0 items-center justify-self-start">
-            {isGardenHome ? (
               <button
                 type="button"
                 onClick={() => {
@@ -273,7 +272,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </span>
                 <span className="qh-sealmark hidden sm:inline-flex" aria-hidden="true">独一</span>
               </button>
-            ) : null}
           </div>
 
           {/* Column 2 (Center): Live Clock/Weather Slot on Home; Crisp Title inside Sub-Modules */}
