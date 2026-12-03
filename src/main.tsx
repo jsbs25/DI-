@@ -7,7 +7,9 @@ import '@fontsource/noto-naskh-arabic/arabic-600.css';
 import '@fontsource/noto-naskh-arabic/arabic-700.css';
 import '@fontsource/scheherazade-new/arabic-400.css';
 import '@fontsource/scheherazade-new/arabic-700.css';
+import { ErrorBoundary } from 'react-error-boundary';
 import App from './App.tsx';
+import ErrorFallback from './components/ErrorFallback.tsx';
 import './index.css';
 import { getApiBase } from './apiBase.ts';
 import { initNativeRuntime, isNativeApp } from './utils/nativeRuntime.ts';
@@ -146,4 +148,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(
+  <ErrorBoundary FallbackComponent={ErrorFallback} onError={(err) => console.error('[ONE] page error', err)}>
+    <App />
+  </ErrorBoundary>,
+);

@@ -50,6 +50,7 @@
     "pdfkit": "^0.21.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "react-error-boundary": "^6.1.6",
     "sqlite-vec": "^0.1.9",
     "tesseract.js": "^7.0.0",
     "three": "^0.187.0",
