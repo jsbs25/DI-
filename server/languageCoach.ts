@@ -2073,6 +2073,28 @@ async function repairArabicSentence(raw: string): Promise<{ plain: string; vocal
   }
 }
 
+/** 阿语建议句符号修复（2026-12-03 语音贴合修复二轮）：带符号版符号不足的
+ * 生成句逐句修复成全符号再上屏（并行、带缓存）；修复失败保留原句——
+ * 贴合优先，绝不因符号问题把生成句换成内置通用句。 */
+async function repairArabicSuggestionVocalization(
+  suggestions: WorldNextReplySuggestion[],
+  targetLang?: string
+): Promise<WorldNextReplySuggestion[]> {
+  if (getWorldLangLabel(targetLang).code !== 'ar' || suggestions.length === 0) return suggestions;
+  return Promise.all(
+    suggestions.map(async (s) => {
+      if (arabicVocalizedOk(s.vocalizedText)) return s;
+      const repaired = await repairArabicSentence(s.targetText).catch(() => null);
+      if (!repaired) return s;
+      return {
+        ...s,
+        targetText: repaired.plain || s.targetText,
+        vocalizedText: repaired.vocalized || s.vocalizedText,
+      };
+    })
+  );
+}
+
 /** 生成结果不足 3 条时用内置精选句补齐（避开已展示与本次已有，恒有内容）。 */
 function topUpNextSuggestions(
   existing: WorldNextReplySuggestion[],
@@ -2301,8 +2323,12 @@ function normalizeNextSuggestions(raw: any, targetLang?: string): WorldNextReply
     }))
     .filter((s: WorldNextReplySuggestion) => {
       if (!s.targetText) return false;
-      // 阿语质量门（2026-12-03）：粘连/无符号的生成句不上屏，过滤后由内置精选句补齐
-      if (isArabic && (!arabicPlainOk(s.targetText) || !arabicVocalizedOk(s.vocalizedText))) return false;
+      // 阿语质量门（2026-12-03 语音贴合修复二轮）：只剔粘连/非阿语原文的生成句。
+      // 原先连「带符号版符号不足」也整批剔除——免费模型常返回符号不足的
+      // vocalizedText，导致阿语生成句全灭、永远回内置通用句（生产实证：
+      // coach 阿语四轮全回内置食物池）。符号不足改由 repairArabicSuggestionVocalization
+      // 修复后上屏，不再因符号问题丢弃贴合句。
+      if (isArabic && !arabicPlainOk(s.targetText)) return false;
       const key = s.targetText.toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
@@ -2667,12 +2693,17 @@ Immediately produce:
           });
           const retryNormalized = normalizeNextSuggestions(retry?.nextReplySuggestions, params.targetLang);
           const retryRel = filterRelevantSuggestions(retryNormalized, anchorTexts, params.targetLang);
-          if (retryRel.kept.length > rel.kept.length) return retry;
+          if (retryRel.kept.length > rel.kept.length) {
+            // 符号修复后返回（后台写缓存的也是全符号贴合句）
+            const repairedRetry = await repairArabicSuggestionVocalization(retryRel.kept, params.targetLang);
+            return { ...retry, nextReplySuggestions: repairedRetry };
+          }
         } catch {
           // 重试失败：回第一批，buildResult 会剔跑题句再兜底补齐
         }
       }
-      return first;
+      const repairedFirst = await repairArabicSuggestionVocalization(rel.kept, params.targetLang);
+      return { ...first, nextReplySuggestions: repairedFirst };
     } catch {
       // 免费端点全忙：内置精选句立即兜底，学员永远有下一句可说（2026-12-01 定版）
       return null;
@@ -2933,8 +2964,10 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
     }
   }
   const llmKeptCount = relevance.kept.length;
+  // 符号修复后再补齐/入缓存：缓存里存的也是全符号贴合句
+  const repairedKept = await repairArabicSuggestionVocalization(relevance.kept, params.targetLang);
   const nextReplySuggestions = topUpNextSuggestions(
-    relevance.kept,
+    repairedKept,
     params.targetLang,
     params.previousSuggestions,
     `${tutorText}|${params.lastUserText || ''}`,
@@ -3203,12 +3236,16 @@ Rules:
     userText,
     ...(params.history || []).map((h) => h.text).slice(-4),
   ];
-  const nextReplySuggestions = topUpNextSuggestions(
+  const fallbackRepairedKept = await repairArabicSuggestionVocalization(
     filterRelevantSuggestions(
       normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
       fallbackAnchorTexts,
       params.targetLang
     ).kept,
+    params.targetLang
+  );
+  const nextReplySuggestions = topUpNextSuggestions(
+    fallbackRepairedKept,
     params.targetLang,
     params.previousSuggestions,
     userText,
@@ -3402,8 +3439,9 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
       // 重试失败：用第一批的贴合部分 + 话题兜底
     }
   }
+  const enrichRepairedKept = await repairArabicSuggestionVocalization(enrichRel.kept, params.targetLang);
   const nextReplySuggestions = topUpNextSuggestions(
-    enrichRel.kept,
+    enrichRepairedKept,
     params.targetLang,
     params.previousSuggestions,
     `${userText}|${assistantReplyText}`,
