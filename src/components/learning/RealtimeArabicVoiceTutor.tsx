@@ -656,8 +656,9 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
       const userLine = String(opts.lastUserText || '').trim();
       if (!draft && !userLine) return;
 
-      // 长度分桶：草稿每长 40 字允许补发一轮（2026-12-03 对齐修复），同桶内仍去重
-      const dedupeKey = `${opts.labelMode}:${draft.slice(0, 40)}:${userLine.slice(0, 60)}:${Math.floor(draft.length / 40)}`;
+      // 长度分桶：草稿每长 16 字允许补发一轮（2026-12-03 语音贴合修复：原 40 字桶
+      // 让短回复的后半句永远等不到刷新，半句建议一直挂屏），同桶内仍去重
+      const dedupeKey = `${opts.labelMode}:${draft.slice(0, 40)}:${userLine.slice(0, 60)}:${Math.floor(draft.length / 16)}`;
       if (dedupeKey === lastFastNextPromptKeyRef.current) return;
       lastFastNextPromptKeyRef.current = dedupeKey;
 
@@ -694,6 +695,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
             body: JSON.stringify({
               tutorDraftText: draft,
               lastUserText: lastUserTurn,
+              history: recentHistory,
               previousSuggestions,
               targetLang: targetLangCode,
               level,
@@ -842,11 +844,15 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
           turnsRef.current = turnsRef.current.map(patchTurn);
           setTurns((prev) => prev.map(patchTurn));
           // Only overwrite suggestions if we didn't already serve them mid-speech OR if the tutor's full reply meaningfully extended beyond the mid-speech draft
-          // 2026-12-03：当前上屏的若只是即时通道内置占位句，coach 贴合句无条件替换
+          // 2026-12-03 语音贴合修复：半句 fast-next 只看见陪练说到一半的草稿，
+          // 生成句答的可能是前半句（问候/铺垫），不是完整问题。coach 是唯一
+          // 看见全句的生成，必须无条件替换半句建议——原门槛「全句比草稿长
+          // 20 字才替换」让短回复（全句 24–28 字）永远换不掉半句句。
+          // 仅当半句触发时草稿已是全句（earlySentLen >= 全句长）才保留先到句防闪烁。
+          const draftWasFull =
+            typeof options?.earlySentLen === 'number' && options.earlySentLen >= clean.length;
           const meaningfullyExtended =
-            suggestionsFromInstantRef.current ||
-            !keepReady ||
-            (typeof options?.earlySentLen === 'number' && clean.length > options.earlySentLen + 20);
+            suggestionsFromInstantRef.current || !keepReady || !draftWasFull;
           if (reqSeq === suggestionSeqRef.current && meaningfullyExtended) {
             if (freshSuggestions.length > 0) {
               setDynamicSuggestions(freshSuggestions);
@@ -2055,17 +2061,18 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
         setLiveTutorDraft(currentDraft);
 
         // INSTANT MID-SPEECH PREDICTION: Do NOT wait for turn_complete!
-        // 2026-12-03 对齐修复：4 字就触发时陪练还没说出要点，建议句只能给通用句；
-        // 改为碰到分句符（≥10 字）或攒够 20 字再触发，且草稿再长 40 字允许
-        // 补发一轮用更完整上下文刷新（coach 已定稿后不再补发）。
+        // 2026-12-03 语音贴合修复：逗号（،,）不再算分句符——陪练常以「问候，
+        // 问题？」开场，逗号处触发只能生成问候回复、答不了后面的问题。
+        // 改为句末符（≥12 字）或攒够 20 字再触发，草稿再长 16 字补发刷新
+        // （coach 已定稿后不再补发）。
         {
-          const hitClauseBreak = /[.?!؟。！？،,]/.test(currentDraft) && currentDraft.length >= 10;
+          const hitClauseBreak = /[.?!؟。！？]/.test(currentDraft) && currentDraft.length >= 12;
           const shouldFireFirst =
             !earlyCoachTriggeredRef.current && (currentDraft.length >= 20 || hitClauseBreak);
           const shouldRefine =
             earlyCoachTriggeredRef.current &&
             !coachAppliedTurnRef.current &&
-            currentDraft.length >= earlyCoachSentTextRef.current.length + 40;
+            currentDraft.length >= earlyCoachSentTextRef.current.length + 16;
           if (shouldFireFirst || shouldRefine) {
             if (earlyCoachTimerRef.current) {
               window.clearTimeout(earlyCoachTimerRef.current);

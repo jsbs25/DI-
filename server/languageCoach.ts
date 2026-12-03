@@ -2129,7 +2129,7 @@ export async function generateSpokenRescue(params: {
 STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
 The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natural, caring Chinese sentence (coachReplyZh—like a real friend whispering the perfect phrase beside them), and immediately give 3 ready-to-say ${langMeta.nameEn} replies (simple / natural / native) that LOGICALLY and DIRECTLY respond to what the other person just said, with natural Chinese meaning, phonetic guide, and "|" chunkGuide. Zero Markdown or emojis.\n${buildClockPromptSection(new Date(), undefined, 'en')}`;
 
-  const prompt = `Lang: ${langMeta.nameEn} (${level}). Scene: ${params.situation || '日常口语'}. Other person JUST said: "${params.lastNpcLine || '(greeting)'}". Learner wants to express: "${params.userIntentZh || '不知道怎么自然接话'}".`;
+  const prompt = `Lang: ${langMeta.nameEn} (${level}). Scene: ${params.situation || '日常口语'}. Other person JUST said: "${params.lastNpcLine || '(greeting)'}". Learner wants to express: "${params.userIntentZh || '不知道怎么自然接话'}".\nANSWER TARGET (CRITICAL): Every expression MUST directly answer or react to what the other person JUST said above and reuse its key words (${anchorKeywordsForPrompt(params.lastNpcLine || '', params.targetLang)}). Generic greetings that could fit any conversation are FORBIDDEN.`;
 
   const schema = {
     type: Type.OBJECT,
@@ -2160,15 +2160,41 @@ The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natur
     throw err;
   }
 
-  const expressions = normalizeRescueCards(out.expressions);
+  let expressions = normalizeRescueCards(out.expressions, params.targetLang);
   if (expressions.length === 0) {
     const fallback = buildInstantRescueFallback(params.targetLang);
     if (fallback) return fallback;
   }
-  // 贴合门（2026-12-03）：与对方上一句零关键词重叠的卡片剔除；全剔则走内置兜底卡。
-  const relevantExpressions = expressions.filter(
+  // 贴合门（2026-12-03）：与对方上一句零关键词重叠的卡片剔除。
+  // 语音修复：全剔时先带硬指令重生成一次，再不行才走内置兜底卡——
+  // 旧逻辑全剔直接通用兜底，生产探针实证阿语 rescue 频繁回通用问候句。
+  let relevantExpressions = expressions.filter(
     (c) => gradeSuggestionRelevance(c.targetText, [params.lastNpcLine || ''], params.targetLang) !== 'off'
   );
+  if (relevantExpressions.length === 0 && expressions.length > 0) {
+    try {
+      const retryOut = await generateStructuredJson<any>({
+        systemInstruction,
+        prompt: `${prompt}\nRETRY (CRITICAL): Your previous expressions did NOT answer what the other person just said: "${params.lastNpcLine || ''}". Every expression MUST directly answer or react to THAT exact line and reuse its key words (${anchorKeywordsForPrompt(params.lastNpcLine || '', params.targetLang)}). Generic greetings are FORBIDDEN.`,
+        responseSchema: schema,
+        maxTokens: 900,
+        timeoutMs: 18_000,
+        hedgeAfterMs: 1500,
+        fastestFirst: true,
+      });
+      const retryExpressions = normalizeRescueCards(retryOut.expressions, params.targetLang);
+      const retryRelevant = retryExpressions.filter(
+        (c) => gradeSuggestionRelevance(c.targetText, [params.lastNpcLine || ''], params.targetLang) !== 'off'
+      );
+      if (retryRelevant.length > 0) {
+        out = retryOut;
+        expressions = retryExpressions;
+        relevantExpressions = retryRelevant;
+      }
+    } catch {
+      // 重试失败：走内置兜底卡
+    }
+  }
   if (relevantExpressions.length === 0) {
     const fallback = buildInstantRescueFallback(params.targetLang);
     if (fallback) return fallback;
@@ -2181,7 +2207,7 @@ The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natur
   };
 }
 
-function normalizeRescueCards(raw: any): SpokenRescueCard[] {
+function normalizeRescueCards(raw: any, targetLang?: string): SpokenRescueCard[] {
   if (!Array.isArray(raw)) return [];
   const levels: Array<'simple' | 'natural' | 'native'> = ['simple', 'natural', 'native'];
   const defaultLabels = ['新手最稳', '日常自然', '母语地道'];
@@ -2201,7 +2227,14 @@ function normalizeRescueCards(raw: any): SpokenRescueCard[] {
         chunkGuide: String(item?.chunkGuide || item?.targetText || '').trim(),
       };
     })
-    .filter((c) => Boolean(c.targetText));
+    .filter((c) => {
+      if (!c.targetText) return false;
+      // 阿语急救卡必须是阿语原文（生产探针实证偶发整卡罗马音冒充 targetText）
+      if (targetLang && getWorldLangLabel(targetLang).code === 'ar' && !ARABIC_LETTER_CHARS.test(c.targetText)) {
+        return false;
+      }
+      return true;
+    });
 }
 
 export interface ArabicLiveCorrectionResult {
@@ -2386,6 +2419,44 @@ function batchOffTopic(
   return strongCount === 0 && r.offCount + r.weakCount >= 2;
 }
 
+/** 建议批里是否有一句与「最新一句」（主锚点：陪练最新句+学员上一句）强贴合。
+ * 2026-12-03 语音贴合修复：旧门只看与「最新句+历史」的总重叠，历史旧话题词
+ * 也能让跑题句过关（实证：陪练已换话题问旅行，建议仍是天气句且不触发重生成）。
+ * 主锚点强贴合缺席时应重生成一次。 */
+function hasStrongPrimaryMatch(
+  suggestions: WorldNextReplySuggestion[],
+  primaryTexts: string[],
+  targetLang?: string
+): boolean {
+  const langCode = getWorldLangLabel(targetLang).code;
+  return suggestions.some(
+    (s) => gradeSuggestionRelevance(s.targetText, primaryTexts, langCode) === 'strong'
+  );
+}
+
+/** 主锚点内容词数：问候类（锚点<2）不判强贴合，避免无谓重生成。 */
+function primaryAnchorSize(primaryTexts: string[], targetLang?: string): number {
+  const langCode = getWorldLangLabel(targetLang).code;
+  const set = new Set<string>();
+  for (const t of primaryTexts) for (const tok of relevanceTokens(t, langCode)) set.add(tok);
+  return set.size;
+}
+
+/** 整批是否需要带硬指令重生成：旧跑题判定，或主锚点有内容却无一句强贴合。 */
+function batchNeedsRetry(
+  suggestions: WorldNextReplySuggestion[],
+  r: { kept: WorldNextReplySuggestion[]; offCount: number; weakCount: number },
+  primaryTexts: string[],
+  targetLang?: string
+): boolean {
+  if (suggestions.length === 0) return false;
+  if (batchOffTopic(r, suggestions.length)) return true;
+  return (
+    primaryAnchorSize(primaryTexts, targetLang) >= 2 &&
+    !hasStrongPrimaryMatch(suggestions, primaryTexts, targetLang)
+  );
+}
+
 /** 陪练最新一句的关键词（拼进提示词，逼模型复用原词接话）。 */
 function anchorKeywordsForPrompt(text: string, targetLang?: string, max = 6): string {
   const langCode = getWorldLangLabel(targetLang).code;
@@ -2495,8 +2566,16 @@ export async function draftFastNextSuggestions(params: {
   const level = params.level || 'beginner';
   const scenario = params.scenario || '日常轻松聊天';
 
-  // 缓存命中：常用回合直接返回（过滤已展示过的建议句，不足 2 条则重新生成）
-  const cacheKey = suggestionCacheKey([params.targetLang, level, tutorDraft, lastUserText]);
+  // 缓存命中：常用回合直接返回（过滤已展示过的建议句，不足 2 条则重新生成）。
+  // 语音修复：缓存键带最近 2 轮历史——同陪练句在不同上下文（如「你呢？」）
+  // 含义不同，旧键不含历史会跨会话串话。
+  const cacheKey = suggestionCacheKey([
+    params.targetLang,
+    level,
+    tutorDraft,
+    lastUserText,
+    ...(params.history || []).slice(-2).map((h) => h.text),
+  ]);
   const cached = readSuggestionCache(fastNextSuggestionCache, cacheKey);
   if (cached) {
     const fresh = filterFreshSuggestions(cached.nextReplySuggestions, params.previousSuggestions);
@@ -2571,10 +2650,11 @@ Immediately produce:
         fastestFirst: true,
       });
       // 贴合度校验门（2026-12-03）：整批跑题带硬指令重生成一次（仍在软截止竞速内，
-      // 超时则后台写缓存供下一轮命中）。
+      // 超时则后台写缓存供下一轮命中）。语音修复：只靠历史旧话题词过关、
+      // 与陪练最新句无强贴合的批次同样重生成。
       const normalized = normalizeNextSuggestions(first?.nextReplySuggestions, params.targetLang);
       const rel = filterRelevantSuggestions(normalized, anchorTexts, params.targetLang);
-      if (normalized.length > 0 && batchOffTopic(rel, normalized.length)) {
+      if (batchNeedsRetry(normalized, rel, [tutorDraft, lastUserText], params.targetLang)) {
         try {
           const retry = await generateStructuredJson<any>({
             systemInstruction,
@@ -2674,6 +2754,7 @@ Immediately produce:
 export function draftInstantNextSuggestions(params: {
   tutorDraftText?: string;
   lastUserText?: string;
+  history?: Array<{ role: 'user' | 'assistant'; text: string }>;
   previousSuggestions?: string[];
   targetLang?: string;
   level?: StudyLevel;
@@ -2688,7 +2769,15 @@ export function draftInstantNextSuggestions(params: {
   const tutorDraft = String(params.tutorDraftText || '').trim();
   const lastUserText = String(params.lastUserText || '').trim();
   const level = params.level || 'beginner';
-  const cacheKey = suggestionCacheKey([params.targetLang, level, tutorDraft, lastUserText]);
+  // 与 fast-next 同口径的缓存键（含最近 2 轮历史），保证即时通道能命中
+  // fast-next 后台写好的贴合句缓存。
+  const cacheKey = suggestionCacheKey([
+    params.targetLang,
+    level,
+    tutorDraft,
+    lastUserText,
+    ...(params.history || []).slice(-2).map((h) => h.text),
+  ]);
   const cached = readSuggestionCache(fastNextSuggestionCache, cacheKey);
   if (cached) {
     const fresh = filterFreshSuggestions(cached.nextReplySuggestions, params.previousSuggestions);
@@ -2708,7 +2797,9 @@ export function draftInstantNextSuggestions(params: {
       params.targetLang,
       params.previousSuggestions,
       `${tutorDraft}|${lastUserText}`,
-      [tutorDraft, lastUserText]
+      // 语音修复：即时兜底的话题识别带上最近历史——半句草稿常无话题词，
+      // 只看草稿+上一句会掉回通用池或误判旧话题。
+      [tutorDraft, lastUserText, ...(params.history || []).slice(-2).map((h) => h.text)]
     ),
     timingMs: Date.now() - startedAt,
     cacheHit: false,
@@ -2737,7 +2828,14 @@ export async function coachWorldTutorUtterance(params: {
   const level = params.level || 'beginner';
   const scenario = params.scenario || '日常轻松聊天';
 
-  const cacheKey = suggestionCacheKey([params.targetLang, level, tutorText, params.lastUserText]);
+  // 语音修复：缓存键带最近 2 轮历史，防同陪练句跨上下文串话（见 fast-next 注释）
+  const cacheKey = suggestionCacheKey([
+    params.targetLang,
+    level,
+    tutorText,
+    params.lastUserText,
+    ...(params.history || []).slice(-2).map((h) => h.text),
+  ]);
   const cached = readSuggestionCache(coachSuggestionCache, cacheKey);
   if (cached) {
     const fresh = filterFreshSuggestions(cached.nextReplySuggestions, params.previousSuggestions);
@@ -2811,7 +2909,8 @@ Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said
   const anchorTexts = [tutorText, params.lastUserText || '', ...historyTexts.slice(-4)];
   let normalized = normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang);
   let relevance = filterRelevantSuggestions(normalized, anchorTexts, params.targetLang);
-  if (out && normalized.length > 0 && batchOffTopic(relevance, normalized.length)) {
+  // 语音修复：与陪练最新句无强贴合（只靠历史词过关）的批次同样重生成一次
+  if (out && batchNeedsRetry(normalized, relevance, [tutorText, params.lastUserText || ''], params.targetLang)) {
     try {
       const retryOut = await generateStructuredJson<any>({
         systemInstruction,
@@ -3276,12 +3375,35 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
     userText,
     ...(params.history || []).map((h) => h.text).slice(-4),
   ];
+  // 语音修复：预测语音通道此前只有过滤+兜底、没有重生成——整批跑题时
+  // 直接掉内置话题句。与 coach/fast-next 同口径：跑题或无主锚点强贴合时
+  // 带硬指令重生成一次（enrich 在音频播放期后台跑，多一次调用不挡语音）。
+  let enrichNormalized = normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang);
+  let enrichRel = filterRelevantSuggestions(enrichNormalized, enrichAnchorTexts, params.targetLang);
+  if (out && batchNeedsRetry(enrichNormalized, enrichRel, [assistantReplyText, userText], params.targetLang)) {
+    try {
+      const retryOut = await generateStructuredJson<any>({
+        systemInstruction,
+        prompt: `${promptParts.join('\n\n')}\n\nRETRY (CRITICAL): Your previous nextReplySuggestions did NOT answer the friend's reply: "${assistantReplyText}". Every card MUST directly answer or react to THAT exact reply and reuse its key words (${anchorKeywordsForPrompt(assistantReplyText, params.targetLang)}). Generic sentences are FORBIDDEN.`,
+        responseSchema: schema,
+        maxTokens: 1100,
+        timeoutMs: 18_000,
+        hedgeAfterMs: 1500,
+        fastestFirst: true,
+      });
+      const retryNormalized = normalizeNextSuggestions(retryOut?.nextReplySuggestions, params.targetLang);
+      const retryRel = filterRelevantSuggestions(retryNormalized, enrichAnchorTexts, params.targetLang);
+      if (retryRel.kept.length > enrichRel.kept.length) {
+        out = retryOut;
+        enrichNormalized = retryNormalized;
+        enrichRel = retryRel;
+      }
+    } catch {
+      // 重试失败：用第一批的贴合部分 + 话题兜底
+    }
+  }
   const nextReplySuggestions = topUpNextSuggestions(
-    filterRelevantSuggestions(
-      normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang),
-      enrichAnchorTexts,
-      params.targetLang
-    ).kept,
+    enrichRel.kept,
     params.targetLang,
     params.previousSuggestions,
     `${userText}|${assistantReplyText}`,

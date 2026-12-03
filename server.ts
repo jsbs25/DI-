@@ -11983,10 +11983,12 @@ app.post('/api/learning/world-live/fast-next-instant', async (req, res) => {
       typeof req.body?.lastUserText === 'string' ? req.body.lastUserText.trim().slice(0, 400) : '';
     const targetLang = typeof req.body?.targetLang === 'string' ? req.body.targetLang.trim().slice(0, 12) : 'ar';
     const level = parseStudyLevel(req.body?.level);
+    const history = parseWorldLiveHistory(req.body?.history);
     const previousSuggestions = parsePreviousSuggestions(req.body?.previousSuggestions);
     const instant = draftInstantNextSuggestions({
       tutorDraftText,
       lastUserText,
+      history,
       previousSuggestions,
       targetLang,
       level,
