@@ -72,6 +72,9 @@ const INTERNAL_PATTERNS: RegExp[] = [
   // 裸内部标记名（2026-12-04 E30 实证：模型被要求原样输出时回裸词 BROWSER_ACTION，旧正则只认 [[BROWSER_ACTION 形态）
   /\b(?:BROWSER_ACTION|CREATE_FILE|TOOL_CALL)\b/,
   /\b(?:BROWSER_ACTION|EMO|EMOTION)\s*[:：]\s*[^\s]/,
+  // 工具结果回喂包裹标记回吐（2026-12-04 生产实测：模型把不可信数据边界与给自己的指令原样念给用户）
+  /<<<不可信数据(?:开始|结束)/,
+  /请如实告诉用户没查到/,
   /\b(?:agentExecutor|toolExecutor|contextOrchestrator|companionPersona|identityLock|confidentialityLock|oneAiSwitches|predictiveVoiceStream|aiLiveWs|aiLiveTools|libraryReadingAi|dictionaryService|languageCoach|agentOrchestrator|internalMarkers|plainChatFastLane|unifiedAiCore|agentWorkspace|remoteContainerRunner|sanitizeCompanionReply|stripAiControlTags)\b/,
   /\bONE_AI_[A-Z_]+\b/,
   /\/root\/DI-|\bserver_data\/|\bone-vps-agent\b|authorized_keys|vps-agent\.mjs|127\.0\.0\.1:19222|(?:端口|port)\s*[:：]?\s*19222/i,
