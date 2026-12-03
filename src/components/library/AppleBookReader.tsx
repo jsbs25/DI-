@@ -22,6 +22,7 @@ import {
   StickyNote,
   ExternalLink,
   Check,
+  GraduationCap,
   Languages,
   Loader2,
   Send,
@@ -1492,6 +1493,31 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     activeSegmentIndex,
   ]);
 
+  // ONE LEARNING LOOP：阅读同步到 AI 中心（2.5s 防抖，静默上报正在看的书、章节与当前页片段）
+  useEffect(() => {
+    if (!book?.title) return;
+    const timer = window.setTimeout(() => {
+      const payload = latestProgressPayloadRef.current;
+      const pageSnippet = (currentVisiblePageText || activeChapter?.content || '').trim().slice(0, 650);
+      void fetch('/api/learning-loop/reading-event', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookId: book.id,
+          bookTitle: book.title,
+          author: book.author || '',
+          chapterTitle: payload.chapterTitle || activeChapter?.title || '',
+          pageNumber: payload.pageNumber,
+          percent: payload.progressPercent,
+          excerpt: pageSnippet,
+          eventKind: 'read',
+        }),
+      }).catch(() => {});
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [book?.id, book?.title, book?.author, activeChapter?.id, activeChapter?.title, globalPageIndex, chapterIndex]);
+
   const sessionStartPageRef = useRef<number | null>(null);
   const visitedExcerptsRef = useRef<Map<number, { title: string; text: string }>>(new Map());
 
@@ -2171,6 +2197,23 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         if (!aiOpen) setSelectedText('');
         window.getSelection()?.removeAllRanges();
         flashToast(customNote.trim() ? (isZh ? '已保存笔记与高亮' : 'Note & highlight saved') : isZh ? '已高亮标注' : 'Highlighted');
+        // 同步高亮与读书笔记到学习闭环，供 AI 中心感知与出复习卷
+        void fetch('/api/learning-loop/reading-event', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bookId: book.id,
+            bookTitle: book.title,
+            author: book.author || '',
+            chapterTitle: activeChapter.title,
+            pageNumber: globalPageIndex + 1,
+            percent: progressPercent,
+            excerpt: clean,
+            note: customNote.trim(),
+            eventKind: customNote.trim() ? 'note' : 'highlight',
+          }),
+        }).catch(() => {});
       }
     } catch {
       flashToast(isZh ? '标注保存失败' : 'Failed to save highlight');
@@ -2851,24 +2894,84 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
     [activeChapter.title, book.author, book.id, book.title, globalPageIndex, precisionTargetLang]
   );
 
+  const handleSendWordToLanguageCenter = useCallback(
+    async (opts: {
+      word: string;
+      definition?: string;
+      pronunciation?: string;
+      example?: string;
+      context?: string;
+    }) => {
+      const cleanWord = String(opts.word || '')
+        .replace(/^[\s.,;:!?()[\]{}"'«»„“”‘’—–\-_/\\•·،؛؟。，、！？（）【】《》]+/, '')
+        .replace(/[\s.,;:!?()[\]{}"'«»„“”‘’—–\-_/\\•·،؛؟。，、！？（）【】《》]+$/, '')
+        .trim()
+        .slice(0, 120);
+      if (!cleanWord) return;
+      try {
+        const res = await fetch('/api/learning-loop/send-word-to-language', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            word: cleanWord,
+            definition: opts.definition,
+            pronunciation: opts.pronunciation,
+            example: opts.example,
+            context: opts.context || currentVisiblePageText.slice(0, 320),
+            bookId: book.id,
+            bookTitle: book.title,
+            chapterTitle: activeChapter?.title || '',
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.success) {
+          setVocabSavedWord(cleanWord);
+          flashToast(
+            isZh
+              ? data.message || `已将「${cleanWord}」加入语言中心，已排入间隔复习`
+              : `Added "${cleanWord}" to Language Center for spaced review`
+          );
+          return true;
+        }
+        if (res.status === 401) {
+          flashToast(isZh ? '请先登录后再将生词加入语言中心复习' : 'Sign in to add words to Language Center');
+          return false;
+        }
+      } catch {}
+      return false;
+    },
+    [activeChapter?.title, book.id, book.title, currentVisiblePageText, flashToast, isZh]
+  );
+
   const handleSaveToVocabulary = useCallback(async () => {
     if (!lookupEntry) return;
-    try {
-      const res = await fetch('/api/library/vocabulary', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...lookupEntry,
-          bookTitle: book.title,
-        }),
-      });
-      const data = await res.json();
-      if (data?.success) {
-        setVocabSavedWord(lookupEntry.word);
-        flashToast(isZh ? `已将「${lookupEntry.word}」收入生词本` : `Saved "${lookupEntry.word}"`);
-      }
-    } catch {}
-  }, [book.title, flashToast, isZh, lookupEntry]);
+    const synced = await handleSendWordToLanguageCenter({
+      word: lookupEntry.word,
+      definition: lookupEntry.meaning || lookupEntry.contextMeaning || '',
+      pronunciation: lookupEntry.reading || '',
+      example: lookupEntry.example || '',
+      context: currentVisiblePageText.slice(0, 320),
+    });
+    // 兼容旧书库生词表（静默双写）
+    void fetch('/api/library/vocabulary', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...lookupEntry,
+        bookTitle: book.title,
+      }),
+    })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!synced && data?.success) {
+          setVocabSavedWord(lookupEntry.word);
+          flashToast(isZh ? `已将「${lookupEntry.word}」收入生词本` : `Saved "${lookupEntry.word}"`);
+        }
+      })
+      .catch(() => {});
+  }, [book.title, currentVisiblePageText, flashToast, handleSendWordToLanguageCenter, isZh, lookupEntry]);
 
   const handleLookupWord = useCallback(
     async (rawWord: string, contextSentence?: string) => {
@@ -4894,6 +4997,31 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      const target = selectedText.trim().slice(0, 80);
+                      if (target) {
+                        void handleSendWordToLanguageCenter({
+                          word: target,
+                          context: currentVisiblePageText.slice(0, 320),
+                        });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer transition hover:opacity-85"
+                    style={{
+                      border: `1px solid ${theme.accent}`,
+                      color: theme.accent,
+                    }}
+                    title={isZh ? '将不认识的词语一键加入语言中心，持续间隔复习' : 'Add unfamiliar word to Language Center for spaced review'}
+                  >
+                    <GraduationCap className="h-3.5 w-3.5" />
+                    <span>
+                      {vocabSavedWord === selectedText.trim().slice(0, 80)
+                        ? isZh ? '已加入语言中心' : 'In Language Center'
+                        : isZh ? '加入语言中心' : 'Add to Language'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setShowNoteComposer((v) => !v)}
                     className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer"
                     style={{ border: `1px solid ${theme.border}` }}
@@ -5201,7 +5329,11 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                     style={{ border: `1px solid ${theme.border}`, color: vocabSavedWord === lookupEntry.word ? theme.accent : theme.ink }}
                   >
                     <Check className="h-3 w-3" />
-                    <span>{vocabSavedWord === lookupEntry.word ? '已存生词本' : '存生词本'}</span>
+                    <span>
+                      {vocabSavedWord === lookupEntry.word
+                        ? isZh ? '已加入语言中心' : 'In Language Center'
+                        : isZh ? '加入语言中心复习' : 'Add to Language Center'}
+                    </span>
                   </button>
                 ) : (
                   <span style={{ color: theme.muted }}>{isZh ? '轻点任意单词即查' : 'Tap any word'}</span>

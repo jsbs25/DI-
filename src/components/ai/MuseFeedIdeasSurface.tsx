@@ -23,6 +23,7 @@ import {
   markNotificationRead,
   pickArray,
 } from './agentWorkspaceApi.ts';
+import { MuseLearningLoopPanel } from './MuseLearningLoopPanel.tsx';
 import type { MuseMode, MuseSurface } from '../../utils/museThreads.ts';
 
 interface MemoryPreview {
@@ -39,6 +40,7 @@ interface MuseFeedIdeasSurfaceProps {
   onBuildSpace: (ideaPrompt: string) => void;
   onOpenSurface: (surface: MuseSurface) => void;
   onOpenBrowser: (urlOrQuery?: string) => void;
+  onNavigateTab?: (tab: string) => void;
 }
 
 interface IdeaCard {
@@ -82,6 +84,7 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
   onBuildSpace,
   onOpenSurface,
   onOpenBrowser,
+  onNavigateTab,
 }) => {
   const [loading, setLoading] = useState(true);
   const [notifications, setNotifications] = useState<any[]>([]);
@@ -273,6 +276,14 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
             </div>
           </button>
         </div>
+
+        {/* Section 0: Unified Learning Loop (Library <-> Language Center <-> Scheduled AI Review Papers) */}
+        <MuseLearningLoopPanel
+          isZh={isZh}
+          onStartChat={onStartChat}
+          onNavigateTab={onNavigateTab}
+          onPapersChanged={() => void loadFeed()}
+        />
 
         {/* Section 1: Muse Proactive Ideas */}
         <section className="space-y-3">

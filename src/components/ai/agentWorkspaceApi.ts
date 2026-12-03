@@ -309,3 +309,35 @@ export function getToolsCatalog() {
 export function listDeveloperRuns() {
   return agentFetch('/api/agent-developer/runs');
 }
+
+// ── Learning Loop：图书馆 ↔ 语言中心 ↔ AI 中心学习闭环 ────────────────
+
+export function getLearningLoopSummary() {
+  return agentFetch('/api/learning-loop/summary');
+}
+
+export function generateLearningReviewPapers(count = 3, lang: 'zh' | 'en' = 'zh') {
+  return agentFetch('/api/learning-loop/papers/generate', {
+    method: 'POST',
+    body: JSON.stringify({ count, lang }),
+  });
+}
+
+export function submitLearningReviewPaper(paperId: string, answers: Record<string, string>) {
+  return agentFetch(`/api/learning-loop/papers/${encodeURIComponent(paperId)}/submit`, {
+    method: 'POST',
+    body: JSON.stringify({ answers }),
+  });
+}
+
+export function updateLearningQuizSchedule(patch: {
+  enabled?: boolean;
+  cadence?: 'daily' | 'every_2_days' | 'every_3_days' | 'weekly';
+  hourOfDay?: number;
+  papersPerBatch?: number;
+}) {
+  return agentFetch('/api/learning-loop/schedule', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  });
+}

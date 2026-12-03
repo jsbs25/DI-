@@ -285,6 +285,7 @@ import { mountLibraryIntel } from './server/libraryIntel/index.ts';
 import { mountReadingEngine } from './server/readingEngine/index.ts';
 // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次）：语言智能，开关 ONE_LANGUAGE_INTEL 控制
 import { mountLanguageIntel } from './server/languageIntel/index.ts';
+import { mountLearningLoop } from './server/learningLoop/index.ts';
 // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程，开关 ONE_LANGUAGE_BASICS 控制
 import { getBasicsCatalog, getBasicsUnit, findBasicsUnit } from './server/languageBasics.ts';
 import { isOneAiSwitchOn } from './server/ai/oneAiSwitches.ts';
@@ -12381,6 +12382,12 @@ async function startServer() {
     await mountReadingEngine(app, { getSessionUser, verifyMutationOrigin });
   } catch (err) {
     console.warn('[ONE Reading Engine] 挂载失败（不影响主服务）:', err);
+  }
+  // ONE LEARNING LOOP：图书馆 ↔ 语言中心 ↔ AI 中心三方学习闭环 + 定时多套复习卷引擎
+  try {
+    mountLearningLoop(app, { getSessionUser, verifyMutationOrigin });
+  } catch (err) {
+    console.warn('[ONE Learning Loop] 挂载失败（不影响主服务）:', err);
   }
   const wss = new WebSocketServer({ noServer: true });
   attachMessengerWs(wss as any);

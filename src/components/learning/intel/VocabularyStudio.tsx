@@ -3,7 +3,7 @@
 // / 掌握状态统计（已掌握 / 正在学习 / 容易遗忘 / 经常答错 / 长期未复习）。卡片与调度都在服务端，不存本地。
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Layers, Loader2, Plus, RotateCcw, Volume2 } from 'lucide-react';
+import { BookOpen, CheckCircle2, Layers, Loader2, Plus, RotateCcw, Volume2 } from 'lucide-react';
 import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
 import type { Language } from '../../../types/index.ts';
 import {
@@ -48,16 +48,56 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
   const [saving, setSaving] = useState(false);
   const [savedCard, setSavedCard] = useState<VocabCard | null>(null);
   const [error, setError] = useState('');
+  const [libraryWords, setLibraryWords] = useState<
+    Array<{
+      id: string;
+      word: string;
+      lang: string;
+      definition: string;
+      pronunciation: string;
+      masteryState: string;
+      sourceBook?: string;
+      context?: string;
+    }>
+  >([]);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [due, ov] = await Promise.all([
+      const [due, ov, loopRes] = await Promise.all([
         languageIntelApi.getDueVocabulary(targetLang),
         languageIntelApi.getAssessmentOverview(targetLang).catch(() => null),
+        fetch('/api/learning-loop/summary', { credentials: 'include' })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
       ]);
-      setQueue(due.cards);
+      const loopFocus: any[] = Array.isArray(loopRes?.snapshot?.focusVocab) ? loopRes.snapshot.focusVocab : [];
+      const fromLib = loopFocus.filter((w) => w?.sourceBook);
+      setLibraryWords(fromLib);
+
+      // Merge any newly added due Library words from other languages if current queue is empty
+      const mergedQueue = [...due.cards];
+      if (mergedQueue.length === 0 && fromLib.length > 0) {
+        const seen = new Set(mergedQueue.map((c) => c.id));
+        for (const lw of fromLib) {
+          if (lw.id && !seen.has(lw.id)) {
+            seen.add(lw.id);
+            mergedQueue.push({
+              id: lw.id,
+              word: lw.word,
+              targetLang: lw.lang || 'en',
+              pos: '',
+              definition: lw.definition || '',
+              pronunciation: lw.pronunciation || '',
+              examples: lw.context ? [{ target: lw.context }] : [],
+              masteryState: lw.masteryState || 'new',
+            });
+          }
+        }
+      }
+
+      setQueue(mergedQueue);
       setIndex(0);
       setFlipped(false);
       setReviewed(0);
@@ -247,6 +287,15 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
           </div>
           <div className="px-5 py-8 text-center sm:px-8">
             <p className="text-xs text-[color:var(--color-one-text-dim)]">{zh ? '还记得这个词吗？' : 'Do you remember this word?'}</p>
+            {(() => {
+              const libMeta = libraryWords.find((w) => w.id === card.id || w.word.toLowerCase() === card.word.toLowerCase());
+              return libMeta?.sourceBook ? (
+                <div className="mt-2 inline-flex items-center gap-1 rounded-full bg-[var(--i2-brand-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--i2-brand)]">
+                  <BookOpen className="h-3 w-3" />
+                  <span>{zh ? `来自图书馆 · 《${libMeta.sourceBook}》` : `From Library · ${libMeta.sourceBook}`}</span>
+                </div>
+              ) : null;
+            })()}
             <div className="mt-4 flex items-center justify-center gap-3">
               <span dir={tp.dir} lang={tp.lang} className={`${tp.className} text-4xl font-semibold text-[color:var(--color-one-text)] sm:text-5xl`} style={tp.style}>
                 {card.word}
@@ -307,6 +356,81 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
           </div>
         </section>
       ) : null}
+
+      {/* 来自图书馆的生词复习队列 */}
+      {libraryWords.length > 0 && (
+        <section className="i2-card p-5" aria-label={zh ? '来自图书馆的生词' : 'Words from Library'}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+                <BookOpen className="h-4 w-4 text-[var(--i2-brand)]" />
+                <span>{zh ? `来自图书馆的生词（${libraryWords.length}）` : `Words from Library (${libraryWords.length})`}</span>
+              </h3>
+              <p className="mt-1 text-xs text-[color:var(--color-one-text-muted)]">
+                {zh
+                  ? '在图书馆阅读时一键加入的陌生词，已同步至语言中心 FSRS 记忆曲线，并会自动纳入 AI 中心定时复习卷。'
+                  : 'Words captured while reading in the Library — scheduled via FSRS and included in AI Center review papers.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const extra: VocabCard[] = libraryWords.map((lw) => ({
+                  id: lw.id,
+                  word: lw.word,
+                  targetLang: lw.lang || 'en',
+                  pos: '',
+                  definition: lw.definition || '',
+                  pronunciation: lw.pronunciation || '',
+                  examples: lw.context ? [{ target: lw.context }] : [],
+                  masteryState: lw.masteryState || 'new',
+                }));
+                setQueue(extra);
+                setIndex(0);
+                setFlipped(false);
+                setReviewed(0);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-3.5 text-xs font-medium text-[var(--i2-on-brand)] hover:opacity-90 cursor-pointer"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              <span>{zh ? '专项复习这批词' : 'Review These Now'}</span>
+            </button>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            {libraryWords.slice(0, 8).map((lw) => (
+              <div
+                key={lw.id}
+                className="flex items-start justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--i2-fill-secondary)]/55 p-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold text-[color:var(--color-one-text)]">{lw.word}</span>
+                    <span className="rounded bg-[var(--i2-brand-soft)] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[var(--i2-brand)]">
+                      {lw.lang}
+                    </span>
+                  </div>
+                  {lw.definition && (
+                    <p className="mt-0.5 line-clamp-1 text-xs text-[color:var(--color-one-text-muted)]">{lw.definition}</p>
+                  )}
+                  {lw.sourceBook && (
+                    <p className="mt-1 truncate text-[11px] text-[color:var(--color-one-text-dim)]">
+                      {zh ? `出自《${lw.sourceBook}》` : `From "${lw.sourceBook}"`}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void speakExpressively({ text: lw.word, lang: lw.lang || 'en', module: 'language', emotion: 'warm_tutor', voiceName: 'Charon' })}
+                  aria-label={zh ? '听发音' : 'Listen'}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)] cursor-pointer"
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 收藏新词 */}
       <section className="i2-card p-5" aria-label={zh ? '收藏新词' : 'Save a word'}>

@@ -37,6 +37,7 @@ import {
   type PersonaStateRecord,
 } from './personaState.ts';
 import { buildClockPromptSection } from '../../src/utils/clockContext.ts';
+import { buildLearningLoopPromptSection } from '../learningLoop/context.ts';
 
 export { resolveCompanionPersona, resolveCompanionPersonaId } from './companionPersona.ts';
 
@@ -132,10 +133,12 @@ export function composeHumanSystemPrompt(params: {
   profileSummary?: string;
   pageContext?: string;
   companionPersona?: string;
+  /** 跨模块学习闭环上下文（图书馆阅读 + 语言中心生词 + 复习卷状态） */
+  learningLoopContext?: string;
   /** 用户时区（客户端上报；缺省 Asia/Amman）。时钟段按此时区注入真实日期时间。 */
   timeZone?: string;
 }): string {
-  const { mode, userDisplayName, session, intent, recalledMemories, knowledgeEntries, profileSummary, pageContext, companionPersona } = params;
+  const { mode, userDisplayName, session, intent, recalledMemories, knowledgeEntries, profileSummary, pageContext, companionPersona, learningLoopContext } = params;
   // 时钟段（2026-12-01 日期说错修复）：所有对话提示词注入真实当前日期时间，
   // 日期/星期/时间类问题以此为准，禁止模型凭记忆或对话历史推断。
   const clockSection = buildClockPromptSection(new Date(), params.timeZone);
@@ -243,6 +246,9 @@ export function composeHumanSystemPrompt(params: {
     pageContext
       ? `\n当前网页实时上下文感知（不要盲目复述）：\n${pageContext}`
       : '',
+    learningLoopContext && learningLoopContext.trim()
+      ? `\n${learningLoopContext.trim()}`
+      : '',
     companionPersona
       ? `\n你的伙伴人设与性格（最高优先级，自然融入每句回复）：\n${companionPersona}`
       : '',
@@ -334,6 +340,9 @@ export function prepareDialogueContext(params: {
     }
   }
 
+  const learningLoopContext =
+    params.mode === 'translator' ? '' : buildLearningLoopPromptSection(params.userId);
+
   const systemPrompt = appendPersonaStateSection(
     appendTaskStateSummary(
       composeHumanSystemPrompt({
@@ -346,6 +355,7 @@ export function prepareDialogueContext(params: {
         profileSummary: userProfile?.summaryText || '',
         pageContext: params.pageContext,
         companionPersona: params.companionPersona,
+        learningLoopContext,
         timeZone: params.timeZone,
       }),
       params.taskStateSummary

@@ -243,6 +243,19 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setVocabSaved(true);
+        void fetch('/api/learning-loop/reading-event', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            bookId: book.id,
+            bookTitle: book.title,
+            excerpt: contextSentence || word,
+            word: entry?.lemma || word,
+            targetLang: payload.lang || (wordIsArabic ? 'ar' : 'en'),
+            eventKind: 'vocab_sent',
+          }),
+        }).catch(() => {});
       } else {
         setError(
           data?.error ||

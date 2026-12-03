@@ -44,6 +44,7 @@ import {
 import { FlightLiveMap, type FlightMapSeed } from './FlightLiveMap.tsx';
 import { OsirisLiveCard, type OsirisCard } from './OsirisLiveCards.tsx';
 import {
+  getLearningLoopSummary,
   getRuntimeHealth,
   listRuntimeNotifications,
   listRuntimeTasks,
@@ -478,16 +479,21 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     let cancelled = false;
     const pollBadges = async () => {
       try {
-        const [notifRes, taskRes] = await Promise.all([
+        const [notifRes, taskRes, loopRes] = await Promise.all([
           listRuntimeNotifications(),
           listRuntimeTasks(),
+          getLearningLoopSummary(),
         ]);
         if (cancelled) return;
+        let feedUnread = 0;
         if (notifRes.ok) {
           const allNotifs = pickArray(notifRes.data, ['notifications', 'items', 'data']);
-          const unread = allNotifs.filter((n: any) => !n?.readAt && !n?.read);
-          setUnreadFeedCount(unread.length);
+          feedUnread += allNotifs.filter((n: any) => !n?.readAt && !n?.read).length;
         }
+        if (loopRes.ok && typeof loopRes.data?.snapshot?.unreadPaperCount === 'number') {
+          feedUnread += loopRes.data.snapshot.unreadPaperCount;
+        }
+        setUnreadFeedCount(feedUnread);
         if (taskRes.ok) {
           const tasks = pickArray(taskRes.data, ['tasks', 'items', 'data']);
           const active = tasks.filter((t: any) => t?.status === 'running' || t?.status === 'queued').length;
@@ -3694,6 +3700,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     setActiveSurface('chat');
                     openWorkspaceTo('browser');
                   }}
+                  onNavigateTab={onNavigateTab}
                 />
               )}
 
