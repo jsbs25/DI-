@@ -85,6 +85,10 @@ export const ACTIVITY_TOOL_LABELS: Record<string, string> = {
   import_book_to_shelf: '把书放上书架',
   save_word_to_vocab: '存生词',
   search_music: '找歌',
+  get_learning_loop_status: '查看图书馆与语言学习闭环',
+  generate_review_papers: '生成综合复习卷',
+  send_library_word_to_language: '把图书馆生词送入语言中心',
+  configure_review_schedule: '设置定时复习卷计划',
   search_library: '书库里找书',
   ask_book: '问书里的内容',
   read_section: '读书里的章节',
@@ -177,6 +181,20 @@ export function activityLabelForTool(
       const q = cleanText(firstArg(args, ['query', 'q', 'title']), 30);
       return q ? wrap(zh ? `找「${q}」` : `finding “${q}”`) : wrap(zh ? '找歌' : 'music');
     }
+    case 'get_learning_loop_status':
+      return wrap(zh ? '查看图书馆阅读与语言学习闭环状态' : 'checking your Library & Language learning loop');
+    case 'generate_review_papers': {
+      const c = Number(args.count ?? args.paperCount ?? 3);
+      return wrap(zh ? `为你生成 ${Number.isFinite(c) ? c : 3} 套综合复习卷` : `generating review test papers`);
+    }
+    case 'send_library_word_to_language': {
+      const w = cleanText(firstArg(args, ['word', 'text']), 30);
+      return w
+        ? wrap(zh ? `把「${w}」送入语言中心复习` : `sending “${w}” to Language Center`)
+        : wrap(zh ? '把生词送入语言中心' : 'sending a word to Language Center');
+    }
+    case 'configure_review_schedule':
+      return wrap(zh ? '更新定时复习卷推送计划' : 'updating your review paper schedule');
     case 'search_library': {
       const q = cleanText(firstArg(args, ['query', 'q', 'title']), 30);
       return q ? wrap(zh ? `书库里找「${q}」` : `searching your library for “${q}”`) : wrap(zh ? '书库里找书' : 'your library');

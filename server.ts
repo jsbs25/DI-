@@ -286,6 +286,8 @@ import { mountReadingEngine } from './server/readingEngine/index.ts';
 // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次）：语言智能，开关 ONE_LANGUAGE_INTEL 控制
 import { mountLanguageIntel } from './server/languageIntel/index.ts';
 import { mountLearningLoop } from './server/learningLoop/index.ts';
+import { recordReadingEvent } from './server/learningLoop/db.ts';
+import { mountMuseState } from './server/museState/index.ts';
 // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程，开关 ONE_LANGUAGE_BASICS 控制
 import { getBasicsCatalog, getBasicsUnit, findBasicsUnit } from './server/languageBasics.ts';
 import { isOneAiSwitchOn } from './server/ai/oneAiSwitches.ts';
@@ -10891,6 +10893,26 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
     // Locator 化位置（增量字段）：store 层清洗 + last-write-wins；旧客户端不传则行为不变
     locator: body.locator !== undefined ? body.locator : undefined,
   });
+  try {
+    const book = store.books.find((b) => b.id === bookId);
+    const chapter =
+      typeof body.chapterId === 'string' && book?.chapters
+        ? book.chapters.find((c) => c.id === body.chapterId)
+        : undefined;
+    if (book) {
+      recordReadingEvent({
+        userId,
+        bookId: book.id,
+        bookTitle: book.title,
+        author: book.author || '',
+        chapterTitle: chapter?.title || (typeof body.chapterTitle === 'string' ? body.chapterTitle : ''),
+        pageNumber: body.pageNumber !== undefined && Number.isFinite(Number(body.pageNumber)) ? Number(body.pageNumber) : null,
+        percent: Number.isFinite(progress) ? (progress <= 1 && progress > 0 ? Math.round(progress * 100) : progress) : null,
+        excerpt: typeof body.excerpt === 'string' ? body.excerpt : (chapter?.content || '').slice(0, 320),
+        eventKind: 'read',
+      });
+    }
+  } catch {}
   res.json({ success: true, item });
 });
 
@@ -11006,6 +11028,18 @@ app.post('/api/library/books/:id/knowledge-notes', (req, res) => {
     aiExplanation,
     evidenceResult.evidence.citation
   );
+  try {
+    recordReadingEvent({
+      userId: user.id,
+      bookId: book.id,
+      bookTitle: book.title,
+      author: book.author || '',
+      chapterTitle: evidenceResult.evidence.chapter.title || '',
+      excerpt: evidenceResult.evidence.selectedPassage || '',
+      note: note || aiExplanation.slice(0, 400),
+      eventKind: 'note',
+    });
+  } catch {}
   res.json({ success: true, annotation });
 });
 
@@ -11015,6 +11049,16 @@ app.post('/api/library/books/:id/progress', (req, res) => {
   const { progress } = req.body;
   const book = store.updateReadingProgress(req.params.id, progress);
   if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
+  try {
+    recordReadingEvent({
+      userId: user.id,
+      bookId: book.id,
+      bookTitle: book.title,
+      author: book.author || '',
+      percent: Number.isFinite(Number(progress)) ? Number(progress) : null,
+      eventKind: 'read',
+    });
+  } catch {}
   res.json({ success: true, readProgress: book.readProgress });
 });
 
@@ -11044,6 +11088,21 @@ app.post('/api/library/books/:id/annotations', (req, res) => {
       pageIndex: typeof pageIndex === 'number' && Number.isFinite(pageIndex) ? pageIndex : undefined,
     }
   );
+  try {
+    const book = store.books.find((b) => b.id === req.params.id);
+    const ch = book?.chapters?.find((c) => c.id === String(chapterId || 'ch1'));
+    recordReadingEvent({
+      userId: user.id,
+      bookId: req.params.id,
+      bookTitle: book?.title || '图书馆书籍',
+      author: book?.author || '',
+      chapterTitle: ch?.title || '',
+      pageNumber: typeof pageIndex === 'number' && Number.isFinite(pageIndex) ? pageIndex : null,
+      excerpt: selectedText.slice(0, 1200),
+      note: typeof note === 'string' ? note.slice(0, 800) : '',
+      eventKind: kind === 'note' || (typeof note === 'string' && note.trim()) ? 'note' : 'highlight',
+    });
+  } catch {}
   res.json({ success: true, annotation: ann });
 });
 
@@ -12388,6 +12447,12 @@ async function startServer() {
     mountLearningLoop(app, { getSessionUser, verifyMutationOrigin });
   } catch (err) {
     console.warn('[ONE Learning Loop] 挂载失败（不影响主服务）:', err);
+  }
+  // ONE MUSE STATE：AI 中心专属空间（Spaces）与多线程会话服务端 SQLite 持久化
+  try {
+    mountMuseState(app, { getSessionUser, verifyMutationOrigin });
+  } catch (err) {
+    console.warn('[ONE Muse State] 挂载失败（不影响主服务）:', err);
   }
   const wss = new WebSocketServer({ noServer: true });
   attachMessengerWs(wss as any);

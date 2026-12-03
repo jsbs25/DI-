@@ -76,6 +76,8 @@ export const OSS_TOOL_NAMES: string[] = ['recent_trends', 'fetch_page_text', 're
 export const SITE_TOOL_NAMES: string[] = [
   'dictionary_lookup', 'translate_text', 'search_open_catalog',
   'import_book_to_shelf', 'save_word_to_vocab', 'search_music',
+  'get_learning_loop_status', 'generate_review_papers',
+  'send_library_word_to_language', 'configure_review_schedule',
 ];
 
 /** OSIRIS 风格公开数据三工具名（2026-12-03；仅 ONE_AI_OSIRIS_TOOLS 开启时出现在文字侧清单，默认开） */

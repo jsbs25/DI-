@@ -44,12 +44,18 @@ import {
 import { FlightLiveMap, type FlightMapSeed } from './FlightLiveMap.tsx';
 import { OsirisLiveCard, type OsirisCard } from './OsirisLiveCards.tsx';
 import {
+  deleteMuseSpaceBackend,
+  deleteMuseThreadBackend,
   getLearningLoopSummary,
   getRuntimeHealth,
+  listMuseSpaces,
+  listMuseThreads,
   listRuntimeNotifications,
   listRuntimeTasks,
   pickArray,
   runOrchestratorTask,
+  saveMuseSpaceBackend,
+  upsertMuseThreadBackend,
 } from './agentWorkspaceApi.ts';
 import { CompanionAvatar } from './CompanionAvatar.tsx';
 import { createCompanionLipSyncSource, createCompanionVisemeSource } from './visemeSource.ts';
@@ -835,6 +841,74 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       setMuseThreads((prev) => upsertMuseThread(prev, sessionId, messages as any, capabilityMode, isZh));
     }
   }, [messages, sessionId, capabilityMode, isZh]);
+
+  // Hydrate Muse Spaces & Multi-Thread history from SQLite backend (/api/muse/*) when signed in
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [spacesRes, threadsRes] = await Promise.all([listMuseSpaces(), listMuseThreads()]);
+        if (cancelled) return;
+        if (spacesRes.ok && Array.isArray(spacesRes.data?.spaces)) {
+          const serverSpaces = spacesRes.data.spaces as MusePersonalSpace[];
+          if (serverSpaces.length > 0) {
+            setPersonalSpaces((prev) => {
+              const byId = new Map<string, MusePersonalSpace>();
+              for (const s of serverSpaces) byId.set(s.id, s);
+              for (const s of prev) {
+                if (!byId.has(s.id)) byId.set(s.id, s);
+              }
+              const merged = [...byId.values()];
+              savePersonalSpaces(merged);
+              return merged;
+            });
+          }
+        }
+        if (threadsRes.ok && Array.isArray(threadsRes.data?.threads)) {
+          const serverThreads = threadsRes.data.threads as MuseThread[];
+          if (serverThreads.length > 0) {
+            setMuseThreads((prev) => {
+              const byId = new Map<string, MuseThread>();
+              for (const t of serverThreads) byId.set(t.id, t);
+              for (const t of prev) {
+                const ex = byId.get(t.id);
+                if (!ex || (t.updatedAt || 0) > (ex.updatedAt || 0)) byId.set(t.id, t);
+              }
+              const merged = [...byId.values()].sort((a, b) => {
+                if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+                return (b.updatedAt || 0) - (a.updatedAt || 0);
+              });
+              saveMuseThreads(merged);
+              return merged;
+            });
+          }
+        }
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Debounced server-side sync for active Muse thread whenever messages settle
+  useEffect(() => {
+    if (!sessionId || messages.length === 0) return;
+    const active = museThreads.find((t) => t.id === sessionId);
+    if (!active) return;
+    const timer = window.setTimeout(() => {
+      void upsertMuseThreadBackend({
+        id: active.id,
+        title: active.title,
+        preview: active.preview,
+        mode: active.mode,
+        pinned: Boolean(active.pinned),
+        messages: active.messages,
+        createdAt: active.createdAt,
+        updatedAt: active.updatedAt,
+      });
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [sessionId, messages.length, museThreads]);
 
   useEffect(() => {
     try {
@@ -3193,6 +3267,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     setMuseThreads((prev) => {
       const next = prev.map((t) => (t.id === threadId ? { ...t, pinned: !t.pinned } : t));
       saveMuseThreads(next);
+      const updated = next.find((t) => t.id === threadId);
+      if (updated) {
+        void upsertMuseThreadBackend({
+          id: updated.id,
+          title: updated.title,
+          preview: updated.preview,
+          mode: updated.mode,
+          pinned: Boolean(updated.pinned),
+          messages: updated.messages,
+          createdAt: updated.createdAt,
+          updatedAt: updated.updatedAt,
+        });
+      }
       return next;
     });
   }, []);
@@ -3203,6 +3290,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       saveMuseThreads(next);
       return next;
     });
+    void deleteMuseThreadBackend(threadId);
     if (threadId === sessionId) {
       setSessionId(createLocalSessionId());
       setMessages([]);
@@ -3218,12 +3306,37 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       savePersonalSpaces(next);
       return next;
     });
+    void saveMuseSpaceBackend({
+      id: space.id,
+      title: space.title,
+      subtitle: space.subtitle,
+      prompt: space.prompt,
+      mode: space.mode,
+      kind: space.kind || (space.html ? 'app' : 'routine'),
+      html: space.html,
+      pinned: Boolean(space.pinned),
+      builtIn: Boolean(space.builtIn),
+    });
   }, []);
 
   const handleTogglePinSpace = useCallback((spaceId: string) => {
     setPersonalSpaces((prev) => {
       const next = prev.map((s) => (s.id === spaceId ? { ...s, pinned: !s.pinned } : s));
       savePersonalSpaces(next);
+      const updated = next.find((s) => s.id === spaceId);
+      if (updated) {
+        void saveMuseSpaceBackend({
+          id: updated.id,
+          title: updated.title,
+          subtitle: updated.subtitle,
+          prompt: updated.prompt,
+          mode: updated.mode,
+          kind: updated.kind || (updated.html ? 'app' : 'routine'),
+          html: updated.html,
+          pinned: Boolean(updated.pinned),
+          builtIn: Boolean(updated.builtIn),
+        });
+      }
       return next;
     });
   }, []);
@@ -3234,6 +3347,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       savePersonalSpaces(next);
       return next;
     });
+    void deleteMuseSpaceBackend(spaceId);
     setActiveSpaceId((curr) => (curr === spaceId ? null : curr));
   }, []);
 

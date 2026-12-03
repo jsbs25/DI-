@@ -25,7 +25,7 @@ import {
   type MuseMode,
   type MusePersonalSpace,
 } from '../../utils/museThreads.ts';
-import { writeWorkspaceFile } from './agentWorkspaceApi.ts';
+import { generateMuseSpaceBackend, writeWorkspaceFile } from './agentWorkspaceApi.ts';
 
 interface MuseSpacesSurfaceProps {
   isZh: boolean;
@@ -158,23 +158,49 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
     setBuilding(true);
     setBuildError(null);
     try {
-      const html = await generateHtmlMiniApp(prompt);
-      const title =
-        builderTitle.trim() ||
-        prompt.replace(/^(帮我|请|为我|做|做一个|制作一个|生成一个)\s*/i, '').slice(0, 18) ||
-        (isZh ? '我的专属空间' : 'Custom Space');
-      const nextSpace: MusePersonalSpace = {
-        id: `space_${Date.now().toString(36)}`,
-        title,
-        subtitle: prompt.slice(0, 36) + (prompt.length > 36 ? '…' : ''),
+      let nextSpace: MusePersonalSpace | null = null;
+      const backendRes = await generateMuseSpaceBackend({
         prompt,
-        mode: 'code',
-        kind: 'app',
-        html,
-        pinned: true,
-        updatedAt: Date.now(),
-        builtIn: false,
-      };
+        title: builderTitle.trim() || undefined,
+        lang: isZh ? 'zh' : 'en',
+      });
+      if (backendRes.ok && backendRes.data?.space?.html) {
+        const sp = backendRes.data.space;
+        nextSpace = {
+          id: sp.id,
+          title: sp.title,
+          subtitle: sp.subtitle || (prompt.slice(0, 36) + (prompt.length > 36 ? '…' : '')),
+          prompt: sp.prompt || prompt,
+          mode: sp.mode || 'code',
+          kind: 'app',
+          html: sp.html,
+          pinned: sp.pinned ?? true,
+          updatedAt: sp.updatedAt || Date.now(),
+          builtIn: false,
+        };
+      } else if (backendRes.status === 401 || backendRes.status === 403 || backendRes.status === 404) {
+        // Unauthenticated fallback via unified chat stream
+        const html = await generateHtmlMiniApp(prompt);
+        const title =
+          builderTitle.trim() ||
+          prompt.replace(/^(帮我|请|为我|做|做一个|制作一个|生成一个)\s*/i, '').slice(0, 18) ||
+          (isZh ? '我的专属空间' : 'Custom Space');
+        nextSpace = {
+          id: `space_${Date.now().toString(36)}`,
+          title,
+          subtitle: prompt.slice(0, 36) + (prompt.length > 36 ? '…' : ''),
+          prompt,
+          mode: 'code',
+          kind: 'app',
+          html,
+          pinned: true,
+          updatedAt: Date.now(),
+          builtIn: false,
+        };
+      } else {
+        throw new Error(backendRes.error || (isZh ? '服务端生成微应用失败，请重试。' : 'Failed to build Space.'));
+      }
+
       onSaveSpace(nextSpace);
       void syncSpaceToCloudVm(nextSpace);
       onSelectSpace(nextSpace.id);
@@ -195,10 +221,25 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
     setRefining(true);
     setBuildError(null);
     try {
-      const updatedHtml = await generateHtmlMiniApp(refinePrompt.trim(), activeSpace.html);
+      let updatedHtml: string | null = null;
+      const backendRes = await generateMuseSpaceBackend({
+        prompt: refinePrompt.trim(),
+        title: activeSpace.title,
+        spaceId: activeSpace.id,
+        previousHtml: activeSpace.html,
+        lang: isZh ? 'zh' : 'en',
+      });
+      if (backendRes.ok && backendRes.data?.space?.html) {
+        updatedHtml = backendRes.data.space.html;
+      } else if (backendRes.status === 401 || backendRes.status === 403 || backendRes.status === 404) {
+        updatedHtml = await generateHtmlMiniApp(refinePrompt.trim(), activeSpace.html);
+      } else {
+        throw new Error(backendRes.error || (isZh ? '更新空间失败，请重试。' : 'Failed to update Space.'));
+      }
+
       const updated: MusePersonalSpace = {
         ...activeSpace,
-        html: updatedHtml,
+        html: updatedHtml!,
         updatedAt: Date.now(),
       };
       onSaveSpace(updated);

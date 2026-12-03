@@ -33,6 +33,9 @@ import {
 } from './library/precisionTranslationService.ts';
 import { renderServerPdfPageImage } from './library/serverPdfPageRenderer.ts';
 import { remoteContainerConfig } from './agentWorkspace/remoteContainerRunner.ts';
+import { saveWord } from './languageIntel/vocabulary.ts';
+import { recordReadingEvent } from './learningLoop/db.ts';
+import { detectWordStudyLang } from './learningLoop/index.ts';
 import { ocrPageViaTesseract, tesseractGatePasses, tesseractOcrEnabled } from './ai/tesseractOcr.ts';
 
 type DataStore = typeof appStore;
@@ -4405,7 +4408,7 @@ export function registerNoorIslamicLibraryRoutes(
     return res.json({ success: true, items });
   });
 
-  app.post('/api/library/vocabulary', (req: Request, res: Response) => {
+  app.post('/api/library/vocabulary', async (req: Request, res: Response) => {
     const sessionUser = requireLibrarySessionUser(req, res);
     if (!sessionUser) return;
     const userId = sessionUser.id;
@@ -4438,7 +4441,37 @@ export function registerNoorIslamicLibraryRoutes(
     if (existingIdx >= 0) all[existingIdx] = item;
     else all.unshift(item);
     writeVocabBank(all);
-    return res.json({ success: true, item });
+
+    // Server-side closed-loop bridge: mirror into Language Center FSRS & Learning Loop DB
+    let syncedToLanguageCenter = false;
+    try {
+      const targetLang = detectWordStudyLang(cleanWord);
+      const contextSummary = [
+        item.bookTitle ? `《${item.bookTitle}》` : '',
+        item.contextSentence || item.example || '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, 500);
+      const saved = await saveWord(userId, targetLang, cleanWord, {
+        context: contextSummary || undefined,
+        definition: cleanMeaning,
+        pronunciation: item.reading || undefined,
+        example: item.example || item.contextSentence || undefined,
+      });
+      syncedToLanguageCenter = Boolean(saved?.ok);
+      recordReadingEvent({
+        userId,
+        bookId: item.bookId || '',
+        bookTitle: item.bookTitle || '图书馆生词本',
+        excerpt: item.contextSentence || cleanMeaning,
+        word: cleanWord,
+        targetLang,
+        eventKind: 'vocab_sent',
+      });
+    } catch {}
+
+    return res.json({ success: true, item, syncedToLanguageCenter });
   });
 
   app.delete('/api/library/vocabulary/:id', (req: Request, res: Response) => {

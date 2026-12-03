@@ -33,6 +33,7 @@ import {
   type LibDocument,
   type LibProgress,
 } from './db.ts';
+import { recordReadingEvent } from '../learningLoop/db.ts';
 /** 入库契约（与 A 的 ingest.ts IngestInput/IngestResult 对齐，index.ts 做适配） */
 export interface LibraryIngestInput {
   userId: string;
@@ -659,6 +660,16 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
        ON CONFLICT(user_id, doc_id) DO UPDATE SET locator_json = excluded.locator_json,
          percent = excluded.percent, updated_at = excluded.updated_at`,
     ).run(user.id, r.value.id, locatorJson, percent, now);
+    try {
+      recordReadingEvent({
+        userId: user.id,
+        bookId: r.value.id,
+        bookTitle: r.value.title || '文档',
+        author: r.value.author || '',
+        percent: Math.round(percent * 100),
+        eventKind: 'read',
+      });
+    } catch {}
     res.json({
       success: true,
       progress: { user_id: user.id, doc_id: r.value.id, locator_json: locatorJson, percent, updated_at: now },
@@ -716,6 +727,17 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
       `INSERT INTO lib_annotations (id, user_id, doc_id, chapter_id, locator_json, quote, note, color, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(row.id, row.user_id, row.doc_id, row.chapter_id, row.locator_json, row.quote, row.note, row.color, row.created_at);
+    try {
+      recordReadingEvent({
+        userId: user.id,
+        bookId: r.value.id,
+        bookTitle: r.value.title || '文档',
+        author: r.value.author || '',
+        excerpt: quote,
+        note,
+        eventKind: note ? 'note' : 'highlight',
+      });
+    } catch {}
     res.status(201).json({ success: true, annotation: row });
   });
 

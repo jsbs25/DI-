@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { getLearningLoopDb, listReadingEvents, listReviewPapers, type LearningReadingEvent } from './db.ts';
 import { getLanguageDb, LANGUAGE_DB_PATH } from '../languageIntel/db.ts';
 import { LIBRARY_DB_PATH } from '../libraryIntel/db.ts';
+import { store } from '../store.ts';
 
 export interface UnifiedBookActivity {
   bookTitle: string;
@@ -211,6 +212,59 @@ function readLibraryIntelDataSafe(userId: string): {
   }
 }
 
+function readLegacyStoreLibrarySafe(userId: string): {
+  books: UnifiedBookActivity[];
+  annotations: Array<{ bookTitle: string; chapterTitle: string; quote: string; note: string; createdAt: number }>;
+} {
+  try {
+    const shelf = store.getBookShelf(userId) || [];
+    const bookById = new Map(store.books.map((b) => [b.id, b]));
+    const books: UnifiedBookActivity[] = [];
+    for (const item of shelf.slice(0, 10)) {
+      const book = bookById.get(item.bookId);
+      if (!book || !book.title) continue;
+      const ch = item.lastReadChapterId
+        ? book.chapters?.find((c) => c.id === item.lastReadChapterId)
+        : book.chapters?.[0];
+      const pct = Number.isFinite(Number(item.progress))
+        ? Number(item.progress) <= 1 && Number(item.progress) > 0
+          ? Math.round(Number(item.progress) * 100)
+          : Math.round(Number(item.progress))
+        : null;
+      books.push({
+        bookTitle: book.title,
+        author: book.author || '',
+        chapterTitle: ch?.title || '',
+        percent: pct,
+        lastExcerpt: (ch?.content || book.description || '').slice(0, 320),
+        highlights: [],
+        updatedAt: Date.parse(String(item.updatedAt || item.savedAt || '')) || 0,
+      });
+    }
+
+    const annotations: Array<{ bookTitle: string; chapterTitle: string; quote: string; note: string; createdAt: number }> = [];
+    for (const ann of store.bookAnnotations || []) {
+      if (ann.userId !== userId) continue;
+      const quote = String(ann.selectedText || '').trim();
+      const note = String(ann.note || '').trim();
+      if (!quote && !note) continue;
+      const book = bookById.get(ann.bookId);
+      const ch = book?.chapters?.find((c) => c.id === ann.chapterId);
+      annotations.push({
+        bookTitle: book?.title || '图书馆书籍',
+        chapterTitle: ch?.title || '',
+        quote: quote.slice(0, 320),
+        note: note.slice(0, 240),
+        createdAt: Date.parse(String(ann.createdAt || '')) || 0,
+      });
+    }
+    annotations.sort((a, b) => b.createdAt - a.createdAt);
+    return { books, annotations: annotations.slice(0, 12) };
+  } catch {
+    return { books: [], annotations: [] };
+  }
+}
+
 export function getUserLearningSnapshot(userId: string): UserLearningSnapshot {
   const uid = String(userId || '').trim();
   if (!uid) {
@@ -239,9 +293,10 @@ export function getUserLearningSnapshot(userId: string): UserLearningSnapshot {
   }
 
   const libIntel = readLibraryIntelDataSafe(uid);
+  const legacyLib = readLegacyStoreLibrarySafe(uid);
   const langData = readLanguageDataSafe(uid);
 
-  // Merge books from learning_reading_events + library.db progress
+  // Merge books from learning_reading_events + library.db progress + store bookshelf
   const bookMap = new Map<string, UnifiedBookActivity>();
   for (const ev of events) {
     if (!ev.bookTitle) continue;
@@ -268,7 +323,7 @@ export function getUserLearningSnapshot(userId: string): UserLearningSnapshot {
       }
     }
   }
-  for (const b of libIntel.books) {
+  for (const b of [...libIntel.books, ...legacyLib.books]) {
     if (!b.bookTitle) continue;
     const key = b.bookTitle.toLowerCase();
     if (!bookMap.has(key)) bookMap.set(key, b);
@@ -279,9 +334,16 @@ export function getUserLearningSnapshot(userId: string): UserLearningSnapshot {
     .slice(0, 8);
 
   const recentHighlights: UserLearningSnapshot['recentHighlights'] = [];
+  const seenHighlightKeys = new Set<string>();
+  const pushHighlight = (h: { bookTitle: string; chapterTitle: string; quote: string; note: string; createdAt: number }) => {
+    const k = `${h.bookTitle.toLowerCase()}|${h.quote.slice(0, 80)}|${h.note.slice(0, 60)}`;
+    if (seenHighlightKeys.has(k)) return;
+    seenHighlightKeys.add(k);
+    recentHighlights.push(h);
+  };
   for (const ev of events) {
     if ((ev.eventKind === 'highlight' || ev.eventKind === 'note') && (ev.excerpt || ev.note)) {
-      recentHighlights.push({
+      pushHighlight({
         bookTitle: ev.bookTitle,
         chapterTitle: ev.chapterTitle,
         quote: ev.excerpt.slice(0, 320),
@@ -290,8 +352,8 @@ export function getUserLearningSnapshot(userId: string): UserLearningSnapshot {
       });
     }
   }
-  for (const ann of libIntel.annotations) {
-    recentHighlights.push(ann);
+  for (const ann of [...libIntel.annotations, ...legacyLib.annotations]) {
+    pushHighlight(ann);
   }
   recentHighlights.sort((a, b) => b.createdAt - a.createdAt);
 

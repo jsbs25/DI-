@@ -1401,6 +1401,92 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     enabled: true,
     source: 'agent-orchestrator',
   },
+  // ---- ONE LEARNING LOOP 跨模块闭环工具（图书馆 ↔ 语言中心 ↔ AI 中心）----
+  {
+    name: 'get_learning_loop_status',
+    description:
+      '查看用户在「图书馆」近期阅读的书目/章节/高亮笔记、「语言中心」的生词总数/到期复习数/错题，以及「AI 中心」待完成复习卷与定时出卷计划。当用户问「我最近读了什么书/语言中心有多少词要复习/我有几套复习卷/看看我的学习闭环」时必须先调本工具真查。',
+    paramsSchema: {
+      type: 'object',
+      properties: {},
+      required: [],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'read',
+    timeoutMs: 12000,
+    quotaCost: 0,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'generate_review_papers',
+    description:
+      '根据用户在图书馆读过的内容与语言中心收藏的生词/错题，立即在服务端生成 1 到 3 套结构化复习卷（默认 3 套：词汇精测卷、书库阅读理解卷、综合实战卷），持久化保存并推送到「动态与复习卷」面板供用户在线作答与自动批改。当用户说「给我出几套复习卷/考考我最近学的/生成测试卷」时调用。要登录。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        count: { type: 'number', description: '可选：生成套数，1 到 3 套，默认 3 套' },
+      },
+      required: [],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'write',
+    timeoutMs: 45000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'send_library_word_to_language',
+    description:
+      '把用户在图书馆或阅读中遇到的不认识的词直接送入语言中心（FSRS 间隔复习队列）并绑定所属书名与原句语境，同步纳入 AI 中心后续复习卷素材。要登录。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        word: { type: 'string', description: '要加入语言中心的生词或短语' },
+        lang: { type: 'string', description: '可选：语言代码如 ar / en / zh / fr / ja，不传则自动识别' },
+        bookTitle: { type: 'string', description: '可选：来源书名' },
+        chapterTitle: { type: 'string', description: '可选：来源章节' },
+        context: { type: 'string', description: '可选：该词在书中的原句语境' },
+        definition: { type: 'string', description: '可选：中文释义' },
+      },
+      required: ['word'],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'write',
+    timeoutMs: 20000,
+    quotaCost: 1,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
+  {
+    name: 'configure_review_schedule',
+    description:
+      '修改服务端自动定时出卷计划（开启或暂停、出卷周期、推送时间、每次发几套复习卷）。当用户说「每天晚上8点给我发2套复习卷」「每周给我出一套测试」「暂停自动发复习卷」时调用。要登录。',
+    paramsSchema: {
+      type: 'object',
+      properties: {
+        enabled: { type: 'boolean', description: '可选：true 开启，false 暂停' },
+        cadence: {
+          type: 'string',
+          description: '可选：周期 daily（每天）/ every_2_days（每2天）/ every_3_days（每3天）/ weekly（每周）',
+        },
+        hourOfDay: { type: 'number', description: '可选：推送小时 0 到 23（如晚上 8 点传 20）' },
+        papersPerBatch: { type: 'number', description: '可选：每次推送套数 1 到 3' },
+      },
+      required: [],
+    },
+    executor: 'server',
+    channels: ['text', 'voice'],
+    sideEffect: 'write',
+    timeoutMs: 12000,
+    quotaCost: 0,
+    enabled: true,
+    source: 'agent-orchestrator',
+  },
   // ---- ONE LIBRARY INTELLIGENCE 图书馆工具（ONE_LIBRARY_INTEL 开关控制是否出现在文字侧清单）----
   ...LIBRARY_INTEL_TOOL_DEFS,
   // ---- ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制是否出现在文字侧清单）----
@@ -1615,6 +1701,8 @@ const VOICE_OSS_TOOLS = new Set(['recent_trends', 'fetch_page_text', 'read_works
 const VOICE_SITE_TOOLS = new Set([
   'dictionary_lookup', 'translate_text', 'search_open_catalog',
   'import_book_to_shelf', 'save_word_to_vocab', 'search_music',
+  'get_learning_loop_status', 'generate_review_papers',
+  'send_library_word_to_language', 'configure_review_schedule',
 ]);
 const VOICE_OSIRIS_TOOLS = new Set(['flight_lookup', 'earthquake_lookup', 'news_live']);
 // OSIRIS 第二批九工具：每工具一个中央开关（默认开）

@@ -341,3 +341,72 @@ export function updateLearningQuizSchedule(patch: {
     body: JSON.stringify(patch),
   });
 }
+
+// ── Muse State：专属微应用 Spaces 与多线程会话服务端持久化 ─────────────
+
+export function listMuseSpaces() {
+  return agentFetch('/api/muse/spaces');
+}
+
+export function saveMuseSpaceBackend(space: {
+  id: string;
+  title: string;
+  subtitle?: string;
+  prompt?: string;
+  mode?: string;
+  kind?: 'app' | 'routine';
+  html?: string;
+  pinned?: boolean;
+  builtIn?: boolean;
+}) {
+  return agentFetch(`/api/muse/spaces/${encodeURIComponent(space.id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(space),
+  });
+}
+
+export function deleteMuseSpaceBackend(id: string) {
+  return agentFetch(`/api/muse/spaces/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+export function generateMuseSpaceBackend(input: {
+  prompt: string;
+  title?: string;
+  spaceId?: string;
+  previousHtml?: string;
+  lang?: 'zh' | 'en';
+}) {
+  return agentFetch('/api/muse/spaces/generate', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function listMuseThreads() {
+  return agentFetch('/api/muse/threads');
+}
+
+export function upsertMuseThreadBackend(thread: {
+  id: string;
+  title?: string;
+  preview?: string;
+  mode?: string;
+  pinned?: boolean;
+  messages?: unknown[];
+  createdAt?: number;
+  updatedAt?: number;
+}) {
+  return agentFetch(`/api/muse/threads/${encodeURIComponent(thread.id)}`, {
+    method: 'PUT',
+    body: JSON.stringify(thread),
+  });
+}
+
+export function deleteMuseThreadBackend(id: string) {
+  return agentFetch(`/api/muse/threads/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+

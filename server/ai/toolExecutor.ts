@@ -68,6 +68,12 @@ import {
   weatherRadarTool,
 } from './osirisTools2.ts';
 import {
+  configureReviewScheduleTool,
+  generateReviewPapersTool,
+  getLearningLoopStatusTool,
+  sendLibraryWordToLanguageTool,
+} from '../learningLoop/tools.ts';
+import {
   airQualityTool,
   arabicConjugationTool,
   cinemaListingsTool,
@@ -324,6 +330,15 @@ const handlers: Record<string, VoiceToolHandler> = {
   save_word_to_vocab: async (args, ctx) =>
     saveWordToVocabTool(args, { authUserId: ctx.authUserId, lang: ctx.lang, signal: ctx.signal }),
   search_music: async (args) => searchMusicTool(args),
+  // ONE LEARNING LOOP 跨模块学习闭环工具（图书馆 ↔ 语言中心 ↔ AI 中心）
+  get_learning_loop_status: async (args, ctx) =>
+    getLearningLoopStatusTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
+  generate_review_papers: async (args, ctx) =>
+    generateReviewPapersTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
+  send_library_word_to_language: async (args, ctx) =>
+    sendLibraryWordToLanguageTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
+  configure_review_schedule: async (args, ctx) =>
+    configureReviewScheduleTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
   // 天气（2026-11-28 Boss 验收未过修复）：复用站内免费天气服务 Open-Meteo，
   // 问天气先调本工具拿真实数据，不再走通用抓网页（weather.com.cn 抓取不稳）。
   get_weather: async (args, ctx) => {

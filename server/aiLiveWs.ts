@@ -41,6 +41,7 @@ import {
 } from './aiLiveTools.ts';
 import { executeVoiceServerTool } from './ai/toolExecutor.ts';
 import { getToolDef } from './ai/toolRegistry.ts';
+import { buildLearningLoopPromptSection } from './learningLoop/context.ts';
 import { summarizeArgsShort, summarizeToolResultForModel } from './ai/reasoningEngine.ts';
 import { solvePrecisionQuery } from '../src/utils/precisionSolver.ts';
 import { matchPureSocialBanter } from '../src/utils/oneAgentController.ts';
@@ -984,6 +985,7 @@ export function attachAiLiveWs(
           personaStateSection = undefined;
         }
       }
+      const learningLoopVoiceSection = !isTutorMode && authUser?.id ? buildLearningLoopPromptSection(authUser.id) : '';
       const systemInstruction = (isTutorMode
         ? buildWorldLanguageVoiceTutorSystemInstruction(
             latestTutorLang,
@@ -1002,6 +1004,7 @@ export function attachAiLiveWs(
             resolveCompanionPersona({ memberNumber: latestMemberNumber, aiName: latestAiName }),
             personaStateSection
           ) +
+          (learningLoopVoiceSection ? `\n\n${learningLoopVoiceSection}` : '') +
           // 安静形态（第 3 批）：接通时用户正在看视频 → 注入安静陪看规则
           (latestWatchingVideo
             ? '\n\nQUIET COMPANION MODE (CRITICAL): The user is currently watching a video. Stay quietly alongside them: do not speak first, do not start topics, do not ask questions, and do not comment on the video unless the user speaks to you first. If the user does speak, reply briefly and warmly, then return to quiet companionship.'
