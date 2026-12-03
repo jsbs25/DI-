@@ -1107,8 +1107,9 @@ export default function App() {
   // 阶段 3：桌面左侧导航常驻（含主页；AI 中心是全屏聊天工作区，保持无侧栏）
   const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub';
   // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
-  // chat/aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
-  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub' && currentTab !== 'chat';
+  // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
+  // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
+  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub';
 
   return (
     <PlayerProvider>
@@ -1290,7 +1291,7 @@ export default function App() {
           workspaceClassName={
             currentTab !== 'chat' && agentSnap.commDrawerOpen
               ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
-              : 'h-full w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] flex flex-col min-h-0'
+              : 'h-full w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col min-h-0'
           }
           quickAction={messengerQuickAction}
           onBackToHome={() => {
