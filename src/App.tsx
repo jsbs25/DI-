@@ -1129,7 +1129,9 @@ export default function App() {
       </Suspense>
 
       <div className={showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[232px]' : 'lg:pl-[72px]') : ''}>
-      {currentTab !== 'library' && currentTab !== 'aihub' && (
+      {/* Boss 2026-12-03 定版：书库顶部与全站同一套——书库页也渲染全局顶栏（ONE 徽标+标题+头像），
+          书库自带 header 降为顶栏下的工具条（搜索/导入/主题/通讯），不再自成一套顶栏。AI 中心仍为全屏工作区除外。 */}
+      {currentTab !== 'aihub' && (
         <Navbar
           currentTab={currentTab}
           immersive={immersive}
@@ -1312,7 +1314,7 @@ export default function App() {
         )}
         {hasOpenedLibrary && (
         <div className={currentTab === 'library' ? `block ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'library'}>
-          <div className="min-h-[100dvh] w-full max-w-full pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col text-[var(--color-one-text)]">
+          <div className="h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col text-[var(--color-one-text)]">
             <DigitalLibrary
               lang={lang}
               currentUser={currentUser}

@@ -30,7 +30,6 @@ import {
   queuePendingProgressSync,
   saveBookProgress,
 } from '../../utils/readerPreferences.ts';
-import { ProfileAvatarButton } from '../layout/ProfileAvatarButton.tsx';
 import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
 import { ExternalBookSearch } from './ExternalBookSearch.tsx';
 import { OpenCatalogResults } from './OpenCatalogResults.tsx';
@@ -961,7 +960,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className={`h-[100dvh] w-full flex overflow-hidden ${
+      className={`h-full w-full flex overflow-hidden ${
         isDark ? 'dark bg-[var(--i2-bg)] text-[var(--i2-text)]' : 'bg-[var(--i2-bg)] text-[var(--i2-text)]'
       }`}
     >
@@ -998,7 +997,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       {/* CENTER WORKSPACE (Shared fluid canvas tailored per breakpoint) */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* Quiet Top Header */}
+        {/* 书库工具条（Boss 2026-12-03 定版：顶部与全站同一套——全局顶栏已在 App 层渲染
+            ONE 徽标+「图书馆」标题+个人中心头像，本 header 只留书库自己的工具，不再重复品牌/返回/头像） */}
         <header className="one-lib-topbar eo-original-vars i2-vars-original h-14 px-4 sm:px-6 border-b flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             {/* Tablet sidebar trigger */}
@@ -1010,20 +1010,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             >
               <Menu className="w-4 h-4" />
             </button>
-            {/* Mobile back & brand */}
-            <div className="flex items-center gap-2 lg:hidden min-w-0">
-              {onBackToApp && (
-                <button
-                  type="button"
-                  onClick={onBackToApp}
-                  aria-label={t.backToApp}
-                  className="w-9 h-9 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)]"
-                >
-                  <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
-                </button>
-              )}
-              <span className="text-[16px] font-semibold tracking-tight truncate">{t.brand}</span>
-            </div>
 
             {/* Desktop global search */}
             <div className="hidden md:flex items-center relative w-72 xl:w-80">
@@ -1084,9 +1070,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             )}
 
             {headerCommSlot}
-
-            {/* 个人中心入口（与庭院/通讯中心顶栏右上角头像一致） */}
-            <ProfileAvatarButton currentUser={currentUser} onOpenProfile={onOpenProfile} size={36} />
           </div>
         </header>
 
