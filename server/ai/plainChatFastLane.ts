@@ -63,6 +63,39 @@ export interface PlainChatFastLaneInput {
   complexity?: 'simple' | 'medium' | 'deep' | string;
 }
 
+/** 明确表示「接着做刚才那个任务」的短句：有未完成任务时这类话必须回引擎续跑，不能走快道只动嘴 */
+const TASK_CONTINUATION_RE =
+  /^(继续|接着|然后呢|做完了吗|做完没|好了吗|好了没|接着做|继续做|往下做|做下去|continue|go on|keep going)[。！？!?.\s]*$/i;
+const TASK_CONTINUATION_PHRASE_RE =
+  /(接着做|继续做|往下做|把.{0,10}做完|做完.{0,6}(了吗|没)|刚才那个.{0,8}(继续|接着|做完))/;
+
+export function looksLikeTaskContinuation(prompt: string): boolean {
+  const p = String(prompt || '').trim();
+  if (!p) return false;
+  if (TASK_CONTINUATION_RE.test(p)) return true;
+  if (p.length <= 40 && TASK_CONTINUATION_PHRASE_RE.test(p)) return true;
+  return false;
+}
+
+/**
+ * 未完成任务是否应挡住快道（2026-12-03 打字慢根治）。
+ * 旧口径：只要有可续跑任务（running/paused/failed/waiting_confirm/pending），所有消息
+ * 一律进引擎——任务一旦 paused/failed，前端每轮都带着同一个 taskId，用户之后每一句
+ * 普通聊天都被引擎当续跑吞掉（实测同句重播、长时间无回复），用户感知为「打字不会回」。
+ * 新口径：只有「等用户确认」（waiting_confirm）或用户明确说继续时才挡；其余纯聊天照走
+ * 快道，任务本体保留可续跑（任务摘要仍注入提示词）。开关 ONE_AI_FASTLANE_RESUMABLE_OK=0
+ * 回滚旧口径。
+ */
+export function taskBlocksFastLane(
+  task: { status?: string } | null | undefined,
+  prompt: string
+): boolean {
+  if (!task) return false;
+  if (!isOneAiSwitchOn('ONE_AI_FASTLANE_RESUMABLE_OK')) return true;
+  if (task.status === 'waiting_confirm') return true;
+  return looksLikeTaskContinuation(prompt);
+}
+
 /**
  * 是否纯对话快速通道。保守判定：长度、复杂度、意图种类、动作/资料模式任一不合 → false。
  * 调用方还需叠加各自的硬条件（无附件、无续跑任务、无确定性工具命中、无预取资料上下文等）。

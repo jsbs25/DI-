@@ -175,6 +175,10 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 只决定要不要调工具）改 preferFastest（Groq 打头），工具执行后的总结轮保持谷歌
   // 优先不变。env ONE_AI_FASTEST_FIRST_DECIDE=0 回滚为全程谷歌优先。
   ONE_AI_FASTEST_FIRST_DECIDE: true,
+  // 续跑任务不再吞普通聊天（2026-12-03 打字慢根治）：未完成任务（paused/failed 等）
+  // 存在时，纯聊天句照走快道，只有 waiting_confirm 或用户明确说「继续」才回引擎续跑；
+  // 任务本体保留可续。env ONE_AI_FASTLANE_RESUMABLE_OK=0 回滚为「有任务全进引擎」。
+  ONE_AI_FASTLANE_RESUMABLE_OK: true,
   // 免费服务商通道开关（2026-12-03 Boss 下令把 Groq/Cerebras/OpenRouter/NVIDIA NIM/
   // Mistral/Cloudflare Workers AI 都加进 Boss 后台）：默认开，但仍受「配了钥匙才启用」
   // 约束——没配钥匙的通道路由器直接跳过，不报错不占位。env=0 可单独关掉某一家回滚。

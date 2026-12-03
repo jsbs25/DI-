@@ -658,6 +658,22 @@ export class OneAiDatabase {
         doc: 'https://www.llama.com/',
       },
       {
+        canonicalId: 'meta/llama-3.1-8b-instruct',
+        family: 'llama',
+        displayName: 'Llama 3.1 8B Instruct',
+        version: '3.1',
+        category: 'chat',
+        ctx: 131072,
+        maxOut: 8192,
+        img: false,
+        audio: false,
+        tools: true,
+        json: true,
+        code: true,
+        license: 'Llama 3.1 Community License',
+        doc: 'https://www.llama.com/',
+      },
+      {
         canonicalId: 'mistral/mistral-small',
         family: 'mistral',
         displayName: 'Mistral Small',
@@ -927,7 +943,7 @@ export class OneAiDatabase {
         upstreamId: 'llama-3.3-70b-versatile',
         apiType: 'openai_chat',
         isFree: true,
-        freeNote: 'Groq Developer Free Tier (约 30 RPM / 1K RPD)',
+        freeNote: 'Groq Developer Free Tier (约 30 RPM / 1K RPD / 12K TPM / 100K TPD)',
         inPrice: 0,
         outPrice: 0,
         mayTrain: false,
@@ -937,6 +953,27 @@ export class OneAiDatabase {
         tps: 260,
         quality: 83,
         toolRel: 84,
+      },
+      {
+        // Groq 第二端点（2026-12-03 打字慢根治）：70B 免费档只有 100K TPD，
+        // 登录态长提示词几轮就烧完 → 429 冷却（Boss 后台实测连续失败 6、冷却 222s）。
+        // 8B Instant 免费档 500K TPD / 14.4K RPD，70B 冷却时自动接棒，Groq 快道不断。
+        id: 'ep_groq_llama31_8b',
+        canonicalId: 'meta/llama-3.1-8b-instruct',
+        providerId: 'groq',
+        upstreamId: 'llama-3.1-8b-instant',
+        apiType: 'openai_chat',
+        isFree: true,
+        freeNote: 'Groq Developer Free Tier (约 30 RPM / 14.4K RPD / 500K TPD)',
+        inPrice: 0,
+        outPrice: 0,
+        mayTrain: false,
+        retention: 'zdr',
+        approval: 'approved',
+        ttft: 150,
+        tps: 560,
+        quality: 72,
+        toolRel: 75,
       },
       {
         id: 'ep_cerebras_llama33_70b',
@@ -1464,7 +1501,10 @@ export class OneAiDatabase {
     }
 
     const envMapping: Array<{ providerId: string; keyEnv: string[] }> = [
-      { providerId: 'gemini', keyEnv: ['GEMINI_API_KEY'] },
+      // geminiClient 直连读 GEMINI_API_KEY || GOOGLE_API_KEY；此处必须同口径，
+      // 否则生产只配 GOOGLE_API_KEY 时路由层谷歌端点无钥匙被过滤，引擎决策轮
+      // 只剩 Groq 一条道，Groq 429/冷却即整轮 model_error（2026-12-03 打字慢根治）。
+      { providerId: 'gemini', keyEnv: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'] },
       { providerId: 'groq', keyEnv: ['GROQ_API_KEY'] },
       { providerId: 'cerebras', keyEnv: ['CEREBRAS_API_KEY'] },
       { providerId: 'deepseek', keyEnv: ['DEEPSEEK_API_KEY', 'CUSTOM_API_KEY'] },

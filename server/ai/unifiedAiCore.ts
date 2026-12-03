@@ -497,9 +497,19 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       const laneTimer = setTimeout(() => laneController.abort(), 14_000);
       let sawFirst = false;
       try {
+        // 车道载荷瘦身（2026-12-03 Groq 429 根治）：旧口径带最近 10 条未截断历史 +
+        // maxTokens 全量（快档 4096），登录态长历史一轮可达数千 token，Groq 免费档
+        // 12K TPM/100K TPD 很快耗尽 → 429 连续失败进冷却（Boss 后台实测连续失败 6、
+        // 冷却 222s）。与 Gemini 快道同口径：最近 6 条、单条截 800 字；输出上限 2048。
         const messages = [
           ...(req.systemInstruction ? [{ role: 'system' as const, content: req.systemInstruction }] : []),
-          ...(req.history || []).slice(-10).filter((h) => h?.content).map((h) => ({ role: h.role, content: h.content })),
+          ...(req.history || [])
+            .slice(-6)
+            .filter((h) => h?.content)
+            .map((h) => {
+              const text = String(h.content);
+              return { role: h.role, content: text.length > 800 ? `${text.slice(0, 800)}…` : text };
+            }),
           { role: 'user' as const, content: req.prompt },
         ];
         const routed = await oneAiRouter.executeUnifiedTurn({
@@ -515,7 +525,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           preferGeminiFirst: false,
           preferFastest: true,
           preferProviderId,
-          maxTokens: maxOutputTokens,
+          maxTokens: Math.min(maxOutputTokens, 2048),
           temperature: req.temperature,
           stream: true,
           signal: laneController.signal,
@@ -722,9 +732,18 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
               { type: 'image_url', imageUrl: req.imageBase64 },
             ]
           : req.prompt;
+      // 与对冲车道同口径瘦身（2026-12-03 Groq 429 根治）：快档轮只带最近 6 条、
+      // 单条截 800 字；深度/自主/OCR 轮保持原样（最近 10 条不截断）。
+      const isFastRouterTurn = req.speed === 'fast' && !isFastOcr;
       const messages = [
         ...(req.systemInstruction ? [{ role: 'system' as const, content: req.systemInstruction }] : []),
-        ...(req.history || []).slice(-10).filter((h) => h?.content).map((h) => ({ role: h.role, content: h.content })),
+        ...(req.history || [])
+          .slice(isFastRouterTurn ? -6 : -10)
+          .filter((h) => h?.content)
+          .map((h) => {
+            const text = String(h.content);
+            return { role: h.role, content: isFastRouterTurn && text.length > 800 ? `${text.slice(0, 800)}…` : text };
+          }),
         { role: 'user' as const, content: userContent },
       ];
       const isLibraryTurn = req.mode === 'library-fast' || req.mode === 'library-reading';

@@ -415,8 +415,21 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
     // 别人的任务 id：不续跑、不泄露，按新任务处理
     existingTask = null;
   }
+  // 终态任务只对「重复提交同一问句」重播缓存结果（2026-12-03 打字慢根治）：
+  // 前端任务状态偶发未清（任务已完成但 taskStatus 未回 completed）时，用户下一句
+  // 新问题会被旧口径直接重播旧答案，看起来像「不会回/答非所问」。新问句按新任务处理。
+  let reuseRequestedTaskId = true;
+  if (existingTask && isTerminalTaskStatus(existingTask.status)) {
+    const samePrompt = (existingTask.intentSummary || '') === input.prompt.trim().slice(0, 200);
+    if (!samePrompt) {
+      existingTask = null;
+      reuseRequestedTaskId = false;
+    }
+  }
   const taskId =
-    existingTask?.taskId || requestedTaskId || `agt_${startedAt.toString(36)}_${randomBytes(4).toString('hex')}`;
+    existingTask?.taskId ||
+    (reuseRequestedTaskId ? requestedTaskId : null) ||
+    `agt_${startedAt.toString(36)}_${randomBytes(4).toString('hex')}`;
   const resumed = Boolean(existingTask);
 
   const emptyResult = (partial: Partial<AgentRunResult>): AgentRunResult => ({

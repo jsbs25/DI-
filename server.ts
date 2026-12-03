@@ -94,7 +94,7 @@ import { runAgentTask, sanitizeClientTaskId, type AgentStepEvent } from './serve
 import { cancelPartnerTask, runPartnerAgentTask } from './server/ai/partnerBackground.ts';
 import { guardUnbackedClaimsInDirectReply } from './server/ai/resultVerifier.ts';
 import { isTextToolsEnabled } from './server/ai/reasoningEngine.ts';
-import { isPlainConversationalTurn } from './server/ai/plainChatFastLane.ts';
+import { isPlainConversationalTurn, taskBlocksFastLane } from './server/ai/plainChatFastLane.ts';
 import { buildPersonaStatePromptSection } from './server/ai/personaState.ts';
 import {
   buildTaskStateSummary,
@@ -6197,13 +6197,14 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   }
 
   // 纯聊天快速通道（2026-11-29 速度修复）：问候/闲聊/简单问答跳过执行引擎，
-  // 直接走下方真流式链路；动作/资料类、深度、带附件、续跑任务一律不走快速通道。
+  // 直接走下方真流式链路；动作/资料类、深度、带附件一律不走快速通道。
+  // 续跑任务口径（2026-12-03 打字慢根治，取代「有可续跑任务全禁快道」）：任务一旦
+  // paused/failed，前端每轮都带同一 taskId，旧口径让之后每一句普通聊天都被引擎当
+  // 续跑吞掉（同句重播/长时间无回复，用户感知「打字不会回」）。新口径：只有等确认
+  // （waiting_confirm）或用户明确说继续时才回引擎，纯聊天照走快道，任务本体保留可续。
   const plainChatFastLane =
     cleanAttachments.length === 0 &&
-    // 前端每轮都带 taskId（新建任务 id），按「带 taskId 就不走快速通道」会让
-    // 真实用户永远走慢的执行引擎（2026-12-01 登录态复查：沙箱无 taskId 测出
-    // 1.8s，用户带 taskId 实测 6–14s+尖峰）。只有真有可续跑任务时才禁用快速通道。
-    !resumableTask &&
+    !taskBlocksFastLane(resumableTask, userPrompt) &&
     (mode === 'general' || mode === 'voice-agent') &&
     isPlainConversationalTurn({
       prompt: userPrompt,
@@ -7418,11 +7419,12 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
   // 纯聊天快速通道（2026-11-30 延迟排查）：伙伴接口此前没有快速通道，
   // 「你好」也要进自主执行引擎（全量工具+多轮决策+候选串行重试），实测 15–20 秒。
   // 问候/闲聊/简单问答跳过执行引擎，直接走下方 Gemini 链路（lite 优先、候选收紧）；
-  // 动作/资料类、深度、续跑任务一律不走快速通道，与文字通道口径一致。
+  // 动作/资料类、深度一律不走快速通道，与文字通道口径一致。
   // 2026-12-03 对齐文字通道口径：前端每轮都带 taskId，按「带 taskId 就不走快道」
-  // 会让真实用户永远走慢引擎；只有真有可续跑任务时才禁用快速通道。
+  // 会让真实用户永远走慢引擎；续跑任务口径同日再改：只有等确认或用户明确说继续
+  // 才挡快道，未完成任务不再吞普通聊天（打字慢根治）。
   const plainChatFastLane =
-    !resumableTask &&
+    !taskBlocksFastLane(resumableTask, cleanPrompt) &&
     isPlainConversationalTurn({
       prompt: cleanPrompt,
       intentKind: ctx.intent.kind,
@@ -8083,13 +8085,14 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
 
     // 3a. 纯聊天快速通道（2026-11-29 速度修复）：问候/闲聊/简单问答不进执行引擎，
     // 直接落到下方 Gemini 真流式通道，首字从「整轮攒完」提前到「生成即出」。
-    // 条件保守：有确定性工具命中、带续跑任务、已预取资料上下文、动作/资料类措辞、
+    // 条件保守：有确定性工具命中、已预取资料上下文、动作/资料类措辞、
     // 深度复杂度，任一成立都不走快速通道，行为与改动前一致。
     // 2026-12-03 对齐文字通道口径：前端每轮都带 taskId，按「带 taskId 就不走快道」
-    // 会让真实用户永远走慢引擎；只有真有可续跑任务时才禁用快速通道。
+    // 会让真实用户永远走慢引擎；续跑任务口径同日再改：只有等确认或用户明确说继续
+    // 才挡快道，未完成任务不再吞普通聊天（打字慢根治）。
     const plainChatFastLane =
       detTools.length === 0 &&
-      !resumableTask &&
+      !taskBlocksFastLane(resumableTask, cleanPrompt) &&
       !streamResearchContext &&
       isPlainConversationalTurn({
         prompt: cleanPrompt,
