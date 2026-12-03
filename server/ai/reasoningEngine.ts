@@ -664,7 +664,12 @@ onDelta: (piece: string) => {
 signal: params.signal,
 // AI 中心定版（2026-12-02）：云端电脑/真浏览器任务轮的决策与汇报模型轮次
 // 同样优先走谷歌 Gemini，其他免费端点只在谷歌失败/超时时兜底。
-preferGeminiFirst: true,
+// 2026-12-03 放宽（Boss「打字回得很慢」）：仅第一轮决策（stepSummaries 为空、
+// 只决定要不要调工具）改最快序（Groq 打头）压首字；工具执行后的总结轮保持
+// 谷歌优先不变。开关 ONE_AI_FASTEST_FIRST_DECIDE=0 回滚为全程谷歌优先。
+...(params.stepSummaries.length === 0 && isOneAiSwitchOn('ONE_AI_FASTEST_FIRST_DECIDE')
+  ? { preferFastest: true }
+  : { preferGeminiFirst: true }),
 excludeProviders: params.excludeProviders && params.excludeProviders.length > 0 ? params.excludeProviders : undefined,
 });
 } catch (err: any) {

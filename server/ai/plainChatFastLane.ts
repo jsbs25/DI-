@@ -14,6 +14,7 @@
  */
 import type { DialogueIntentKind } from './intentAnalyzer.ts';
 import { classifyFactPrompt, TOOL_REQUIRED_CATEGORIES } from './factGate.ts';
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 
 /** 动作/工具类请求：命中任一 → 不走快速通道（必须进执行引擎真执行） */
 const ACTION_LIKE_RE =
@@ -22,6 +23,32 @@ const ACTION_LIKE_RE =
 /** 实时资料类请求：命中 → 不走快速通道（要走执行引擎的查资料工具拿真实来源） */
 const RESEARCH_LIKE_RE =
   /(最新|新闻|今天(几号|星期|天气|新闻|价格|多少钱|汇率|金价|油价|有什么)|现在.*(价格|多少钱|天气|几点|几号)|官网|调研|查一下|查一查|帮我查|搜一下|帮我搜|搜索|上网|打开浏览器|浏览器|看看这个链接|这个链接|在哪里打开|在哪打开|你查|查查|搜搜|search\s+the\s+web|web\s+search|latest\s+|look\s+up|find\s+sources|cite\s+sources|https?:\/\/)/i;
+
+/**
+ * 实时公开数据类请求（2026-12-03 快道放宽时补的收紧项）：OSIRIS 三工具（航班/地震/新闻直播）
+ * 与后续公开数据工具（卫星/摄像头/冲突区/礼拜时间/快递/机票/附近查）都必须进引擎真查，
+ * 旧正则认不出「安曼上空有哪些飞机」这类裸问，会误放进快道让模型凭空答。命中 → 不走快速通道。
+ * 这一项与放宽无关、恒生效（只收紧不放宽），不受 ONE_AI_FASTLANE_WIDEN 开关影响。
+ */
+const LIVE_DATA_RE =
+  /(飞机|航班|地震|直播|卫星|空间站|摄像头|冲突区|冲突|礼拜时间|快递|机票|附近(有|哪里|哪儿|的)?(清真寺|药店|医院|充电桩|加油站|超市|餐厅|咖啡馆|银行)|flight|earthquake|satellite|livestream|live\s*stream)/i;
+
+/**
+ * 生成类「任务」措辞（2026-12-03 快道放宽）：intentAnalyzer 把带「帮我/给我」的句子一律判
+ * task_control 并被快道排除，但「给我讲讲伊斯兰教的历史」「帮我写个作文」这类纯生成、
+ * 无需调工具的句子进引擎只会多绕一轮决策。命中生成类措辞且其余守卫全过 → 可走快道。
+ */
+const GENERATIVE_TASK_RE =
+  /(讲讲|讲一讲|介绍一下|解释一下|说说|聊聊|写一首|写个|写一篇|写段|编个|编一|续写|改写|润色|翻译一下|总结一下|概括一下|列举|举个例子|举例)/;
+
+/** 深度复杂度下仍可走快道的意图种类（2026-12-03 放宽）：纯讨论/续聊/玩笑/情绪类不因长度被误判深度 */
+const DEEP_OK_KINDS = new Set<DialogueIntentKind>([
+  'brainstorm_or_discussion',
+  'follow_up_continuation',
+  'humor_or_banter',
+  'emotional_vent',
+  'disagreement_or_correction',
+]);
 
 /** 快速通道的意图白名单之外的意图种类（深度分析/任务控制/记忆管理不走快速通道） */
 const NON_FASTLANE_KINDS = new Set<DialogueIntentKind>([
@@ -45,14 +72,35 @@ export function isPlainConversationalTurn(input: PlainChatFastLaneInput): boolea
   if (!prompt) return false;
   // 长输入多半是复杂任务/粘贴材料，走引擎更稳
   if (prompt.length > 400) return false;
-  if (input.complexity === 'deep') return false;
-  if (input.intentKind && NON_FASTLANE_KINDS.has(input.intentKind as DialogueIntentKind)) return false;
+  // 快道放宽总开关（2026-12-03 Boss 反馈「语音秒回，打字回得很慢」）：
+  // env ONE_AI_FASTLANE_WIDEN=0 时行为与放宽前完全一致（仅保留 LIVE_DATA 收紧项）。
+  const widen = isOneAiSwitchOn('ONE_AI_FASTLANE_WIDEN');
+  const kind = input.intentKind as DialogueIntentKind | undefined;
+  if (input.complexity === 'deep') {
+    // 放宽③：讨论/续聊/玩笑/情绪类句子常因长度或会话话题被标 deep，其实仍是纯对话；
+    // 200 字以内且意图种类在白名单 → 不因 deep 挡快道。deep_analysis_request 不在此列。
+    if (!widen || !kind || !DEEP_OK_KINDS.has(kind) || prompt.length > 200) return false;
+  }
+  if (kind && NON_FASTLANE_KINDS.has(kind)) {
+    // 放宽②：task_control 里纯生成措辞（讲讲/介绍一下/写个作文/翻译一下…）无需调工具，
+    // 其余守卫（动作/资料/事实门）在下方照常执行，命中任一仍回引擎。
+    const generativeTask = widen && kind === 'task_control' && GENERATIVE_TASK_RE.test(prompt);
+    if (!generativeTask) return false;
+  }
   if (ACTION_LIKE_RE.test(prompt)) return false;
-  if (RESEARCH_LIKE_RE.test(prompt)) return false;
+  // 实时公开数据（航班/地震/直播/卫星/摄像头/冲突区/礼拜时间/快递/机票/附近查）恒收紧：
+  // 必须进引擎真查，任何开关状态下都不进快道。
+  if (LIVE_DATA_RE.test(prompt)) return false;
   // 事实门（2026-12-01 驯服）：事实类问句（天气/价格/新闻/书库内容/用户数据/网页内容，
   // 含「安曼天气」「比特币多少钱」这类无动作词的裸问）一律不走快道——必须进引擎
   // 调工具真查，查完才开口。日期时间有注入时钟背书、记忆回忆有记忆注入，不在此列。
   const factCategory = classifyFactPrompt(prompt);
   if (factCategory && TOOL_REQUIRED_CATEGORIES.has(factCategory)) return false;
+  if (RESEARCH_LIKE_RE.test(prompt)) {
+    // 放宽①：纯日期时间问句（今天几号/星期几/现在几点）有提示词注入的真实时钟背书，
+    // 旧 RESEARCH 正则把「今天几号」也挡去引擎白绕一圈。仅当事实门分类为 datetime
+    // （说明没有天气/价格/新闻等其他实时诉求）时放行，其余实时资料仍回引擎。
+    if (!widen || factCategory !== 'datetime') return false;
+  }
   return true;
 }

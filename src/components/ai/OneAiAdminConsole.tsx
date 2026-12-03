@@ -748,6 +748,39 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                       <span>month: ${p.currentMonthSpendUsd.toFixed(4)} / ${p.monthlyUsdCap}</span>
                       <span>status: {p.status}</span>
                     </div>
+                    {/* 车道状态（2026-12-03）：只显示状态不显示钥匙——最近调用时间/成败/是否冷却中，
+                        数据来自 /catalog 端点遥测（lastTestedAt/consecutiveFailures/cooldownUntil） */}
+                    {(() => {
+                      const eps = endpoints.filter((ep) => ep.providerId === p.id && ep.enabled);
+                      if (eps.length === 0) return null;
+                      const nowMs = Date.now();
+                      const lastCall = eps.reduce((acc: string, ep: any) => (ep.lastTestedAt && ep.lastTestedAt > acc ? ep.lastTestedAt : acc), '');
+                      const lastEp = eps.find((ep: any) => ep.lastTestedAt && ep.lastTestedAt === lastCall);
+                      const coolingEp = eps.find((ep: any) => Number(ep.cooldownUntil || 0) > nowMs);
+                      const maxFails = eps.reduce((acc: number, ep: any) => Math.max(acc, Number(ep.consecutiveFailures || 0)), 0);
+                      const lastOk = lastEp ? Number(lastEp.consecutiveFailures || 0) === 0 && lastEp.healthStatus === 'healthy' : null;
+                      return (
+                        <div className="mt-2 flex flex-wrap gap-3 text-[11px] font-mono text-slate-400">
+                          <span>
+                            {isZh ? '车道最近调用' : 'last call'}:{' '}
+                            {lastCall ? new Date(lastCall).toLocaleString(isZh ? 'zh-CN' : 'en-US', { hour12: false }) : isZh ? '暂无' : 'none'}
+                          </span>
+                          {lastOk !== null && (
+                            <span className={lastOk ? 'text-emerald-400' : 'text-amber-400'}>
+                              {lastOk
+                                ? isZh ? '最近成功' : 'last ok'
+                                : `${isZh ? '最近失败' : 'last failed'}${lastEp?.lastErrorCategory ? ` (${lastEp.lastErrorCategory})` : ''}`}
+                            </span>
+                          )}
+                          <span>
+                            {coolingEp
+                              ? `${isZh ? '冷却中，剩' : 'cooling'} ${Math.max(1, Math.ceil((Number(coolingEp.cooldownUntil) - nowMs) / 1000))}s`
+                              : isZh ? '未冷却' : 'not cooling'}
+                          </span>
+                          <span>{isZh ? '连续失败' : 'fails'}: {maxFails}</span>
+                        </div>
+                      );
+                    })()}
                   </div>
                 ))}
               </div>

@@ -166,6 +166,15 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 优先（reasoningEngine 不受此开关影响）。没配 Groq 钥匙自动谷歌打头。
   // env ONE_AI_FASTEST_FIRST_CHAT=0 回滚为谷歌优先（与改动前一致）。
   ONE_AI_FASTEST_FIRST_CHAT: true,
+  // 文字快道放宽（2026-12-03 Boss 反馈「语音秒回，打字回得很慢」）：日常聊天句
+  // （介绍自己/讲笑话/闲聊/生成类小任务/纯日期时间问句/讨论续聊）直接走快档单轮，
+  // 不再进执行引擎多步。事实门不放松：天气/价格/新闻/书库/网页/用户数据与
+  // 航班/地震/直播等实时数据仍必须进引擎真查。env ONE_AI_FASTLANE_WIDEN=0 回滚。
+  ONE_AI_FASTLANE_WIDEN: true,
+  // 执行引擎首轮决策最快序（2026-12-03 同批）：decideNextStep 第一轮（还没调过工具、
+  // 只决定要不要调工具）改 preferFastest（Groq 打头），工具执行后的总结轮保持谷歌
+  // 优先不变。env ONE_AI_FASTEST_FIRST_DECIDE=0 回滚为全程谷歌优先。
+  ONE_AI_FASTEST_FIRST_DECIDE: true,
   // 免费服务商通道开关（2026-12-03 Boss 下令把 Groq/Cerebras/OpenRouter/NVIDIA NIM/
   // Mistral/Cloudflare Workers AI 都加进 Boss 后台）：默认开，但仍受「配了钥匙才启用」
   // 约束——没配钥匙的通道路由器直接跳过，不报错不占位。env=0 可单独关掉某一家回滚。

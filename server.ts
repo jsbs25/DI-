@@ -7419,8 +7419,10 @@ app.post(['/api/ai/companion-turn', '/api/one-ai/companion-turn'], async (req, r
   // 「你好」也要进自主执行引擎（全量工具+多轮决策+候选串行重试），实测 15–20 秒。
   // 问候/闲聊/简单问答跳过执行引擎，直接走下方 Gemini 链路（lite 优先、候选收紧）；
   // 动作/资料类、深度、续跑任务一律不走快速通道，与文字通道口径一致。
+  // 2026-12-03 对齐文字通道口径：前端每轮都带 taskId，按「带 taskId 就不走快道」
+  // 会让真实用户永远走慢引擎；只有真有可续跑任务时才禁用快速通道。
   const plainChatFastLane =
-    !requestedTaskId &&
+    !resumableTask &&
     isPlainConversationalTurn({
       prompt: cleanPrompt,
       intentKind: ctx.intent.kind,
@@ -8083,9 +8085,11 @@ app.post(['/api/ai/companion-turn-stream', '/api/one-ai/companion-turn-stream'],
     // 直接落到下方 Gemini 真流式通道，首字从「整轮攒完」提前到「生成即出」。
     // 条件保守：有确定性工具命中、带续跑任务、已预取资料上下文、动作/资料类措辞、
     // 深度复杂度，任一成立都不走快速通道，行为与改动前一致。
+    // 2026-12-03 对齐文字通道口径：前端每轮都带 taskId，按「带 taskId 就不走快道」
+    // 会让真实用户永远走慢引擎；只有真有可续跑任务时才禁用快速通道。
     const plainChatFastLane =
       detTools.length === 0 &&
-      !requestedTaskId &&
+      !resumableTask &&
       !streamResearchContext &&
       isPlainConversationalTurn({
         prompt: cleanPrompt,
