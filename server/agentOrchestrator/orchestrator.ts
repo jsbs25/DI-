@@ -88,6 +88,8 @@ export interface OrchestratedInput {
 userId: string;
 sessionId: string;
 goal: string;
+/** 调用方预生成 runId（前端进度轮询用）：合法格式才采用，否则服务端生成 */
+runId?: string;
 lang?: string;
 userTier?: UserTier;
 maxSubtasks?: number;
@@ -336,7 +338,10 @@ export async function runOrchestratedTask(
 input: OrchestratedInput,
 deps: OrchestratedDeps = {}
 ): Promise<OrchestratedResult> {
-const runId = newRunId();
+const runId =
+typeof input.runId === 'string' && /^[a-zA-Z0-9_-]{8,64}$/.test(input.runId)
+? input.runId
+: newRunId();
 const enabled = deps.enabled?? isAgentOrchestratorEnabled();
 const goal = String(input.goal || '').trim();
 const lang = input.lang || 'zh';

@@ -67,6 +67,8 @@ export function registerAgentOrchestratorRoutes(app: Express, deps: AgentOrchest
       ? Math.max(1, Math.min(6, Math.floor(maxSubtasksRaw)))
       : undefined;
     const lang = String(req.body?.lang || 'zh').slice(0, 16);
+    // 前端可预生成 runId 以便并行轮询 GET /runs/:id 看子任务进度（格式校验在编排层）
+    const clientRunId = String(req.body?.runId || '').trim().slice(0, 64) || undefined;
 
     try {
       const result = await runOrchestratedTask(
@@ -74,6 +76,7 @@ export function registerAgentOrchestratorRoutes(app: Express, deps: AgentOrchest
           userId: user.id,
           sessionId,
           goal,
+          runId: clientRunId,
           lang,
           userTier: resolveTier(user),
           deadlineMs,

@@ -660,7 +660,16 @@ params.stepSummaries.length > 0
 .filter(Boolean)
 .join('\n\n');
 
-const systemContent = [params.systemPrompt, AGENT_DECISION_INSTRUCTIONS, taskStateSection]
+// 旗舰模式条真车道指令（2026-12-04）：云浏览器模式强制先走真浏览器工具链；
+// 联网调研模式强制先真查再答。不新增工具，只给既有决策轮加模式约束。
+const modeLaneInstruction =
+params.mode === 'browser'
+? '【云浏览器模式】本轮必须使用真浏览器工具完成任务：优先调用 vps_browser_act 或 browser_session 真实打开网页、读取内容并截图回传；没有真浏览器工具返回之前，不得凭记忆回答网页内容，工具失败就如实说打不开。'
+: params.mode === 'research'
+? '【联网调研模式】本轮必须先调用检索/浏览类工具拿到真实来源再作答，并标明来源；没有工具返回不得编造最新信息。'
+: '';
+
+const systemContent = [params.systemPrompt, AGENT_DECISION_INSTRUCTIONS, modeLaneInstruction, taskStateSection]
 .filter(Boolean)
 .join('\n\n');
 

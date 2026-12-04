@@ -56,6 +56,27 @@ export function classifyAiTask(input: {
     confidence = 0.98;
     reason = 'Multimodal image input detected';
     privacyMode = 'strict_zdr';
+  } else if (mode === 'code') {
+    // 旗舰模式条「代码工程」显式车道（2026-12-04）：真走代码任务策略，不再只靠提示词
+    taskType = 'D';
+    confidence = 0.98;
+    reason = 'Explicit code mode from AI center mode bar';
+    if (!input.explicitPrivacyMode) privacyMode = 'strict_zdr';
+  } else if (mode === 'reasoning' || mode === 'deep') {
+    // 旗舰模式条「深度思考」显式车道：真走复杂推理策略
+    taskType = 'C';
+    confidence = 0.98;
+    reason = 'Explicit deep reasoning mode from AI center mode bar';
+  } else if (mode === 'browser') {
+    // 旗舰模式条「云浏览器」显式车道：真走智能体工具策略（真浏览器工具链）
+    taskType = 'N';
+    confidence = 0.98;
+    reason = 'Explicit cloud browser mode from AI center mode bar';
+  } else if (mode === 'research') {
+    // 旗舰模式条「联网调研」显式车道：真走实时事实策略并强制工具
+    taskType = 'G';
+    confidence = 0.98;
+    reason = 'Explicit research mode from AI center mode bar';
   } else if (mode === 'crawler' || mode === 'internal-digest') {
     taskType = 'O';
     confidence = 0.98;
@@ -117,7 +138,7 @@ export function classifyAiTask(input: {
     privacyMode,
     estimatedInputTokens,
     hasImages,
-    requiresTools: Boolean(input.requiresTools || taskType === 'N'),
+    requiresTools: Boolean(input.requiresTools || taskType === 'N' || mode === 'research' || mode === 'browser'),
     requiresStructuredOutput: Boolean(input.requiresStructuredOutput || taskType === 'K' || taskType === 'N'),
     reason,
   };
