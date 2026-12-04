@@ -63,7 +63,7 @@ interface CacheEntry {
  * - TTL 30 天（词典条目不变），上限 2000 条 LRU。
  */
 const CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const MAX_CACHE_ITEMS = 2000;
+const MAX_CACHE_ITEMS = 6000;
 const dictCache = new Map<string, CacheEntry>();
 
 const DICT_CACHE_FILE = path.resolve(
@@ -173,7 +173,23 @@ function arabicWiktionaryVariants(word: string): string[] {
   const bare = word.replace(/[ً-ٰٟـ]/g, '').trim();
   const variants = [word, bare];
   if (bare.startsWith('ال') && bare.length > 3) variants.push(bare.slice(2));
-  return Array.from(new Set(variants.filter(Boolean)));
+  // Common clitic + definite article prefixes (وال/بال/فال/كال/لل)
+  for (const p of ['وال', 'بال', 'فال', 'كال']) {
+    if (bare.startsWith(p) && bare.length > p.length + 2) {
+      variants.push(bare.slice(p.length));
+      variants.push(`ال${bare.slice(p.length)}`);
+    }
+  }
+  if (bare.startsWith('لل') && bare.length > 4) {
+    variants.push(bare.slice(2));
+    variants.push(`ال${bare.slice(2)}`);
+  }
+  for (const p of ['و', 'ف', 'ب', 'ل', 'ك']) {
+    if (bare.startsWith(p) && bare.length > 4) {
+      variants.push(bare.slice(1));
+    }
+  }
+  return Array.from(new Set(variants.filter(Boolean))).slice(0, 5);
 }
 
 async function fetchWiktionaryBasic(
@@ -437,11 +453,14 @@ interface SlimDictionaryResult {
   meaningZh?: string;
   meaningEn?: string;
   contextMeaning?: string;
+  usage?: string;
+  example?: string;
   synonyms?: string[];
   antonyms?: string[];
+  wordForms?: string[];
 }
 
-const SLIM_SYSTEM_INSTRUCTION = `你是多语双解词典引擎。只返回严格 JSON（不要 markdown 代码块）：{"lemma":"词典原形","reading":"完整标音+拉丁转写（阿语带 Tashkeel）","root":"三母词根或留空","partOfSpeech":"词性","meaningZh":"核心中文释义（一句）","meaningEn":"concise English gloss","contextMeaning":"在此语境下的确切含义（中文，一句，无语境留空）","synonyms":["近义词，最多4个"],"antonyms":["反义词，最多3个，没有合适的给空数组不要硬凑"]}` + '\n' + CONFIDENTIALITY_LOCK_PROMPT;
+const SLIM_SYSTEM_INSTRUCTION = `你是权威多语双解词典引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。只返回严格 JSON（不要 markdown 代码块）：{"lemma":"词典原形","reading":"完整发音（阿语带完整标音Tashkeel+拉丁转写；英语给IPA音标；汉语给拼音）","root":"词根/词源（如阿语三母词根 ك-ت-ب 或英语词根，无则留空）","partOfSpeech":"词性","meaningZh":"精准核心中文释义（1-2个最常用义项，分号隔开）","meaningEn":"concise English gloss","contextMeaning":"结合原句语境的确切含义（中文一句，无语境留空）","usage":"1条高频搭配或语法用法提示（简短中文）","example":"1句简短自然例句及中文翻译","synonyms":["近义词，最多4个"],"antonyms":["反义词，最多3个，无则空数组"],"wordForms":["常见词形变化/复数/变位，最多3个"]}` + '\n' + CONFIDENTIALITY_LOCK_PROMPT;
 
 function parseSlimDictionaryJson(raw: string): SlimDictionaryResult | null {
   const cleaned = (raw || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
@@ -550,13 +569,15 @@ function buildEntryFromSlim(
   detectedLang: 'en' | 'ar' | 'zh' | 'other',
   slim: SlimDictionaryResult,
 ): AuthoritativeDictionaryEntry {
+  const exampleRaw = typeof slim.example === 'string' ? slim.example.trim() : '';
+  const examples: DictionaryExample[] = exampleRaw ? [{ en: exampleRaw }] : [];
   const senses: DictionarySense[] = slim.meaningZh || slim.meaningEn
     ? [
         {
           partOfSpeech: String(slim.partOfSpeech || '词条'),
           definitionEn: String(slim.meaningEn || ''),
           definitionZh: slim.meaningZh ? String(slim.meaningZh) : undefined,
-          examples: [],
+          examples,
         },
       ]
     : [];
@@ -566,14 +587,15 @@ function buildEntryFromSlim(
     language: detectedLang,
     reading: slim.reading?.trim() || '',
     root: slim.root?.trim() || undefined,
-    wordForms: [],
+    usageNote: slim.usage?.trim() || undefined,
+    wordForms: Array.isArray(slim.wordForms) ? slim.wordForms.map(String).filter(Boolean).slice(0, 4) : [],
     contextMeaning: slim.contextMeaning?.trim() || undefined,
     senses,
     collocations: [],
     synonyms: Array.isArray(slim.synonyms) ? slim.synonyms.map(String).filter(Boolean).slice(0, 6) : [],
     antonyms: Array.isArray(slim.antonyms) ? slim.antonyms.map(String).filter(Boolean).slice(0, 4) : [],
     related: [],
-    sources: ['ONE Lexicon · 速查'],
+    sources: ['ONE Lexicon · 极速精解'],
     partial: true,
   };
 }
@@ -788,109 +810,149 @@ async function lookupAuthoritativeDictionaryInner(
   if (exactHit) return exactHit;
   const baseHit = ctxHash ? getCached(baseKey) : null;
   if (baseHit && baseHit.senses.length > 0) {
-    // 基础条目命中：立即返回（无语境义），后台补语境富集写精确键，客户端稍后重取升级
+    // 基础条目命中：立即返回（0ms），后台补语境富集写精确键，客户端稍后重取升级
     void enrichDictionaryInBackground(normalizedWord, detectedLang, contextSentence, exactKey, baseKey);
     return { ...baseHit, contextMeaning: undefined, partial: true };
+  }
+
+  // 阿语形态二级缓存命中（剥离冠词/连词前缀后命中基础词条 -> 0ms 瞬出，后台补原形精解）
+  if (detectedLang === 'ar') {
+    for (const variant of arabicWiktionaryVariants(normalizedWord).slice(1)) {
+      const vKey = `ar:${normalizeArabicForKey(variant)}:`;
+      const vHit = getCached(vKey);
+      if (vHit && vHit.senses.length > 0) {
+        void enrichDictionaryInBackground(normalizedWord, detectedLang, contextSentence, exactKey, baseKey);
+        return {
+          ...vHit,
+          word: normalizedWord,
+          contextMeaning: undefined,
+          partial: true,
+        };
+      }
+    }
   }
 
   const sources: string[] = [];
 
   if (detectedLang === 'en') {
-    // 快速通道：免费词典先行（约 0.3–0.6s），AI 中文富集并行跑但只等到总预算 1s；
-    // 超时先返回免费词典条目（partial），AI 完成后在后台写缓存，客户端重取即升级。
+    // 英文三车道并行极速通道：免费词典(音标/音频) ∥ Slim 极速中文释义 ∥ Cambridge 全量双解；
+    // 0.6–1.2s 内即可同时返回音标 + 真人发音 + 精准中文释义 + 语境义，全量例句/搭配后台无缝升级。
     const startedAt = Date.now();
+    const slimPromise = fetchSlimDictionaryEntry(normalizedWord, contextSentence);
     const aiPromise = fetchAiCambridgeEnrichment(normalizedWord, 'en', contextSentence);
     const relatedPromise = fetchDatamuseRelated(normalizedWord);
     const freeDict = await fetchFreeDictionaryEn(normalizedWord);
-    // freeDict 到手后 AI 只多等 350ms（总预算 1s 封顶）：首屏尽快出字，中文富集后台补
-    const budgetLeft = Math.max(0, Math.min(1000 - (Date.now() - startedAt), 350));
+
+    const budgetLeft = Math.max(250, Math.min(1300 - (Date.now() - startedAt), 650));
     let aiRich: Partial<AuthoritativeDictionaryEntry> | null = null;
+    let slimRich: SlimDictionaryResult | null = null;
     let related: string[] = [];
-    if (budgetLeft > 0) {
-      aiRich = await Promise.race([
-        aiPromise,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), budgetLeft)),
-      ]);
-    }
-    if (aiRich) {
+
+    const firstFast = await Promise.race([
+      aiPromise.then((a) => ({ kind: 'full' as const, a })),
+      slimPromise.then((s) => ({ kind: 'slim' as const, s })),
+      new Promise<{ kind: 'timeout' }>((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), budgetLeft)),
+    ]);
+
+    if (firstFast.kind === 'full' && firstFast.a) {
+      aiRich = firstFast.a;
       related = await Promise.race([
         relatedPromise,
-        new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 300)),
+        new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 220)),
       ]);
-    } else if (freeDict) {
-      // 后台继续富集并写缓存（不阻塞本次响应；与 enrichInFlight 防重共用）
-      if (!enrichInFlight.has(exactKey)) {
-        enrichInFlight.add(exactKey);
-        void (async () => {
-          try {
-            const [aiDone, relatedDone] = await Promise.all([aiPromise, relatedPromise]);
-            if (!aiDone) return;
-            const full = buildEnglishEntry(normalizedWord, freeDict, aiDone, relatedDone);
-            if (full.senses.length > 0) {
-              setCached(exactKey, full);
-              setCached(baseKey, { ...full, contextMeaning: undefined });
-            }
-          } catch {
-          } finally {
-            enrichInFlight.delete(exactKey);
+    } else if (firstFast.kind === 'slim' && firstFast.s) {
+      slimRich = firstFast.s;
+    }
+
+    const scheduleEnBgFinish = () => {
+      if (enrichInFlight.has(exactKey)) return;
+      enrichInFlight.add(exactKey);
+      void (async () => {
+        try {
+          const [aiDone, relatedDone] = await Promise.all([aiPromise, relatedPromise]);
+          if (!aiDone) return;
+          const full = buildEnglishEntry(normalizedWord, freeDict, aiDone, relatedDone, [
+            ...(freeDict ? ['Oxford/Wiktionary Phonetics'] : []),
+            ...(relatedDone.length > 0 ? ['Datamuse Lexicon'] : []),
+            'Cambridge Bilingual Standard',
+          ]);
+          if (full.senses.length > 0) {
+            setCached(exactKey, full);
+            setCached(baseKey, { ...full, contextMeaning: undefined });
           }
-        })();
-      }
-    } else {
-      // 免费词典无结果：AI 竞速 2.8s 预算，超时先返回 partial，AI 后台跑完写缓存
-      aiRich = await raceAiBudget(aiPromise);
-      if (aiRich) {
-        related = await Promise.race([
-          relatedPromise,
-          new Promise<string[]>((resolve) => setTimeout(() => resolve([]), 300)),
-        ]);
-      } else if (!enrichInFlight.has(exactKey)) {
-        enrichInFlight.add(exactKey);
-        void (async () => {
-          try {
-            const [aiDone, relatedDone] = await Promise.all([aiPromise, relatedPromise]);
-            if (!aiDone) return;
-            const full = buildEnglishEntry(normalizedWord, freeDict, aiDone, relatedDone);
-            if (full.senses.length > 0) {
-              setCached(exactKey, full);
-              setCached(baseKey, { ...full, contextMeaning: undefined });
-            }
-          } catch {
-          } finally {
-            enrichInFlight.delete(exactKey);
-          }
-        })();
-      }
+        } catch {
+        } finally {
+          enrichInFlight.delete(exactKey);
+        }
+      })();
+    };
+
+    if (!aiRich && !slimRich && !freeDict) {
+      // 免费词典无结果：等 slim 或 ai（上限 1.6s）
+      const racedFallback = await Promise.race([
+        slimPromise.then((s) => ({ kind: 'slim' as const, s })),
+        aiPromise.then((a) => ({ kind: 'full' as const, a })),
+        new Promise<{ kind: 'timeout' }>((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), 1600)),
+      ]);
+      if (racedFallback.kind === 'full' && racedFallback.a) aiRich = racedFallback.a;
+      else if (racedFallback.kind === 'slim' && racedFallback.s) slimRich = racedFallback.s;
     }
 
     if (freeDict) sources.push('Oxford/Wiktionary Phonetics');
     if (related.length > 0) sources.push('Datamuse Lexicon');
     if (aiRich) sources.push('Cambridge Bilingual Standard');
+    else if (slimRich) sources.push('ONE Lexicon · 极速精解');
 
-    const entry = buildEnglishEntry(normalizedWord, freeDict, aiRich, related, sources);
-    if (!aiRich) entry.partial = true;
+    // 若 slim 抢先到达，将其融入 aiRich 兼容结构与 freeDict 合并（音标/音频 + 中文核心义一步到位）
+    const effectiveRich: Partial<AuthoritativeDictionaryEntry> | null =
+      aiRich ||
+      (slimRich
+        ? {
+            lemma: slimRich.lemma,
+            ukPhonetic: freeDict?.ukPhonetic || slimRich.reading,
+            usPhonetic: freeDict?.usPhonetic || slimRich.reading,
+            etymology: slimRich.root,
+            usageNote: slimRich.usage,
+            contextMeaning: slimRich.contextMeaning,
+            wordForms: slimRich.wordForms || [],
+            synonyms: slimRich.synonyms || [],
+            antonyms: slimRich.antonyms || [],
+            senses:
+              slimRich.meaningZh || slimRich.meaningEn
+                ? [
+                    {
+                      partOfSpeech: slimRich.partOfSpeech || freeDict?.senses?.[0]?.partOfSpeech || 'term',
+                      definitionEn: slimRich.meaningEn || freeDict?.senses?.[0]?.definitionEn || '',
+                      definitionZh: slimRich.meaningZh,
+                      examples: slimRich.example ? [{ en: slimRich.example }] : freeDict?.senses?.[0]?.examples || [],
+                    },
+                    ...(freeDict?.senses || []).slice(1, 3),
+                  ]
+                : undefined,
+          }
+        : null);
+
+    const entry = buildEnglishEntry(normalizedWord, freeDict, effectiveRich, related, sources);
+    if (!aiRich) {
+      entry.partial = true;
+      scheduleEnBgFinish();
+    }
     if (entry.senses.length > 0 && !entry.partial) {
       setCached(exactKey, entry);
       setCached(baseKey, { ...entry, contextMeaning: undefined });
     } else if (entry.senses.length > 0 && entry.partial) {
-      // 快速通道条目也写基础键：重复查词立即返回（仍标 partial，后台继续富集升级），
-      // 避免 AI 慢/失败时每次查词都重新付 1s 竞速成本。
       setCached(baseKey, { ...entry, contextMeaning: undefined });
     }
     return entry;
   }
 
-
-  // Non-English (Arabic, Chinese, etc.)（2026-12-01 查词三轮两阶段）：
-  // 一阶段速查（slim：中文核心义+近反义词，Gemini/Kilo 双车道竞速）先行，
-  // 1.8s 预算内回来就先出中文词卡；全量富集并行在后台跑完覆盖缓存。
-  // 此前只有全量一条链：免费端点尖峰/推理模型空正文/JSON 截断任一发生，
-  // 词卡就只剩转圈（用户 2026-12-01 18:35 截图实证）。
+  // Non-English (Arabic, Chinese, etc.)：
+  // 极速三车道竞速：Slim 双车道（Gemini ∥ Kilo）+ 全量富集 + Wiktionary 并行；
+  // 1.5s 硬预算出第一屏中文精解，全量在后台补全并写盘，二次点击 0ms 瞬开。
   const slimPromise = fetchSlimDictionaryEntry(normalizedWord, contextSentence);
   const aiPromise = fetchAiCambridgeEnrichment(normalizedWord, detectedLang, contextSentence);
   const wikiPromise = fetchWiktionaryBasic(normalizedWord, detectedLang);
 
-  // 后台收尾：slim 先落地写基础缓存（重复点立即有中文），全量落地后覆盖为完整条目
   const scheduleBackgroundFinish = () => {
     if (enrichInFlight.has(exactKey)) return;
     enrichInFlight.add(exactKey);
@@ -917,12 +979,10 @@ async function lookupAuthoritativeDictionaryInner(
     })();
   };
 
-  // 单截止竞速（2.2s）：速查与全量谁先到用谁；沙箱实测 Kilo 速查 0.96–1.9s，
-  // 旧 1.8s 预算临界常错过。截止未到则回 Wiktionary partial（已并行跑完）。
   const raced = await Promise.race([
     slimPromise.then((s) => ({ kind: 'slim' as const, slim: s })),
     aiPromise.then((a) => ({ kind: 'full' as const, aiRich: a })),
-    new Promise<{ kind: 'timeout' }>((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), 2200)),
+    new Promise<{ kind: 'timeout' }>((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), 1500)),
   ]);
   if (raced.kind === 'slim' && raced.slim) {
     const slimEntry = buildEntryFromSlim(normalizedWord, detectedLang, raced.slim);
@@ -939,12 +999,14 @@ async function lookupAuthoritativeDictionaryInner(
       setCached(baseKey, { ...full, contextMeaning: undefined });
       return full;
     }
-    // 全量解析出但无义项（截断/空壳）：按未命中处理，不回空卡
   }
 
   const entry = buildMultilingualEntry(normalizedWord, detectedLang, null, sources);
   entry.partial = true;
-  const wikiSenses = await wikiPromise.catch(() => null);
+  const wikiSenses = await Promise.race([
+    wikiPromise.catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 500)),
+  ]);
   if (wikiSenses && wikiSenses.length > 0 && entry.senses.length === 0) {
     entry.senses = wikiSenses;
     entry.sources = ['Wiktionary'];
@@ -1027,3 +1089,161 @@ export function lookupAuthoritativeDictionary(
   lookupInFlight.set(key, pending);
   return pending;
 }
+
+const BATCH_SYSTEM_INSTRUCTION =
+  `你是多语权威词典批量引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。请对输入词列表返回严格 JSON 数组（不要 markdown 代码块），每项结构：{"word":"原词(与输入完全一致)","lemma":"原形","reading":"发音（阿语完整标音Tashkeel+拉丁转写；英语IPA；汉语拼音）","root":"词根(如 ك-ت-ب)或留空","partOfSpeech":"词性","meaningZh":"精准中文释义","meaningEn":"concise English gloss","usage":"1条高频搭配(简短中文)","synonyms":["近义词最多3个"]}` +
+  '\n' +
+  CONFIDENTIALITY_LOCK_PROMPT;
+
+/**
+ * 整页高频/生词单次批量预热：
+ * 1) 命中内存/磁盘缓存的词 0ms 立即返回；
+ * 2) 未命中词最多 10 个打包成 1 次并发竞速 AI 调用（Gemini fast ∥ Kilo free），
+ *    结果全部写入 dictCache + 磁盘缓存，用户点词直接 0ms 秒开！
+ */
+export async function lookupBatchWordsFast(
+  rawWords: string[],
+  bookTitle?: string,
+): Promise<Record<string, AuthoritativeDictionaryEntry>> {
+  const uniqueClean = Array.from(
+    new Set(
+      rawWords
+        .map((w) => String(w || '').trim().slice(0, 64))
+        .filter((w) => w.length >= 2),
+    ),
+  ).slice(0, 12);
+
+  const out: Record<string, AuthoritativeDictionaryEntry> = {};
+  const missing: Array<{ raw: string; normalized: string; lang: 'en' | 'ar' | 'zh' | 'other'; baseKey: string }> = [];
+
+  for (const raw of uniqueClean) {
+    const lang = detectLanguage(raw);
+    const normalized = lang === 'en' ? raw.toLowerCase().replace(/[^a-z\s'-]/g, '').trim() : raw;
+    if (!normalized) continue;
+    const keyWord = lang === 'ar' ? normalizeArabicForKey(normalized) : normalized.toLowerCase();
+    const baseKey = `${lang}:${keyWord}:`;
+    const hit = getCached(baseKey);
+    if (hit && hit.senses.length > 0) {
+      out[raw] = hit;
+    } else {
+      missing.push({ raw, normalized, lang, baseKey });
+    }
+  }
+
+  if (missing.length === 0) return out;
+
+  const batchSlice = missing.slice(0, 10);
+  const prompt = [
+    bookTitle ? `书籍背景：《${String(bookTitle).slice(0, 80)}》` : '',
+    `请依次解释以下 ${batchSlice.length} 个词条（严格按 JSON 数组输出，顺序与词条对应）：`,
+    batchSlice.map((m, idx) => `${idx + 1}. ${m.raw}`).join('\n'),
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const controller = new AbortController();
+  const parseBatch = (text: string): any[] | null => {
+    const cleaned = (text || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    const match = cleaned.match(/\[[\s\S]*\]/);
+    if (!match) return null;
+    try {
+      const arr = JSON.parse(match[0]);
+      return Array.isArray(arr) ? arr : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const geminiLane = (async () => {
+    try {
+      const r = await runUnifiedAiTurn({
+        systemInstruction: BATCH_SYSTEM_INSTRUCTION,
+        prompt,
+        speed: 'fast',
+        mode: 'library-fast',
+        maxTokens: 1600,
+        temperature: 0.2,
+        signal: controller.signal,
+      });
+      return parseBatch(r.content || '');
+    } catch {
+      return null;
+    }
+  })();
+
+  const kiloLane = (async () => {
+    try {
+      const res = await fetch('https://api.kilo.ai/api/gateway/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(7500)]),
+        body: JSON.stringify({
+          model: 'nvidia/nemotron-3.5-super-vl:free',
+          max_tokens: 1500,
+          temperature: 0.2,
+          reasoning: { effort: 'none' },
+          include_reasoning: false,
+          messages: [
+            { role: 'system', content: BATCH_SYSTEM_INSTRUCTION },
+            { role: 'user', content: prompt },
+          ],
+        }),
+      });
+      if (!res.ok) return null;
+      const json: any = await res.json().catch(() => null);
+      return parseBatch(String(json?.choices?.[0]?.message?.content || ''));
+    } catch {
+      return null;
+    }
+  })();
+
+  let items: any[] | null = null;
+  try {
+    items = await Promise.race([
+      geminiLane.then((r) => r ?? kiloLane),
+      kiloLane.then((r) => r ?? geminiLane),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 7000)),
+    ]);
+  } finally {
+    controller.abort();
+  }
+
+  if (Array.isArray(items)) {
+    const byNorm = new Map(
+      batchSlice.map((m) => [
+        m.lang === 'ar' ? normalizeArabicForKey(m.normalized) : m.normalized.toLowerCase(),
+        m,
+      ]),
+    );
+    items.forEach((rawItem, idx) => {
+      if (!rawItem || typeof rawItem !== 'object') return;
+      const item = scrubStructuredStrings(rawItem) as any;
+      const itemWord = String(item.word || '').trim();
+      const lookupKey = itemWord
+        ? detectLanguage(itemWord) === 'ar'
+          ? normalizeArabicForKey(itemWord)
+          : itemWord.toLowerCase()
+        : '';
+      const target = (lookupKey && byNorm.get(lookupKey)) || batchSlice[idx];
+      if (!target) return;
+      const entry = buildEntryFromSlim(target.normalized, target.lang, {
+        lemma: item.lemma,
+        reading: item.reading,
+        root: item.root,
+        partOfSpeech: item.partOfSpeech,
+        meaningZh: item.meaningZh,
+        meaningEn: item.meaningEn,
+        usage: item.usage,
+        synonyms: Array.isArray(item.synonyms) ? item.synonyms : [],
+      });
+      if (entry.senses.length > 0) {
+        // Keep partial=true so full context/examples still upgrade seamlessly when user taps in a specific sentence
+        setCached(target.baseKey, { ...entry, contextMeaning: undefined });
+        out[target.raw] = entry;
+      }
+    });
+  }
+
+  return out;
+}
+

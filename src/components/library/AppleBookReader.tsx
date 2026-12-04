@@ -48,7 +48,7 @@ import { speakSpiritReply, stopSpiritSpeech } from '../../agent/agentClient.ts';
 import { streamLibraryAi } from '../../utils/libraryAiStream.ts';
 import {
   fetchWordLookupEntry,
-  getCachedWordLookup,
+  getCachedWordLookupWithBaseFallback,
   pollWordLookupUpgrade,
   setCachedWordLookup,
   wordLookupCacheKey,
@@ -2990,34 +2990,39 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       const lang = isZh ? 'zh' : 'en';
       const cacheKey = wordLookupCacheKey(cleaned, ctx, lang);
       type Entry = NonNullable<typeof lookupEntry>;
-      const cached = getCachedWordLookup<Entry>(cacheKey);
-      if (cached && !cached.partial) {
-        setLookupEntry(cached);
+      const cachedHit = getCachedWordLookupWithBaseFallback<Entry>(cleaned, ctx, lang);
+      if (cachedHit && cachedHit.isExact && !cachedHit.entry.partial) {
+        setLookupEntry(cachedHit.entry);
         setLookupLoading(false);
         return;
       }
-      setLookupLoading(true);
-      setLookupEntry(cached);
+      // 命中基础词缓存或本地持久化缓存：0ms 立即展示，不转骨架屏，后台静默补全本句语境义
+      setLookupLoading(!cachedHit);
+      setLookupEntry(cachedHit ? cachedHit.entry : null);
 
       const payload = { word: cleaned, contextSentence: ctx, bookTitle: book.title, lang };
       const runId = ++lookupRunRef.current;
       const { entry, error } = await fetchWordLookupEntry<Entry>(payload);
+      if (lookupRunRef.current !== runId) return;
       if (entry) {
-        setCachedWordLookup(cacheKey, entry);
-        setLookupEntry(entry);
+        const merged = cachedHit ? { ...cachedHit.entry, ...entry, meaning: entry.meaning || cachedHit.entry.meaning } : entry;
+        setCachedWordLookup(cacheKey, merged);
+        setLookupEntry(merged);
         setLookupLoading(false);
-        if (entry.partial) {
+        if (merged.partial) {
           pollWordLookupUpgrade<Entry>(
             payload,
             cacheKey,
             () => lookupRunRef.current !== runId,
             (upgraded) => setLookupEntry(upgraded),
-            // 轮询耗尽（约 90s 富集仍未落地）：停 partial 态，不再无限等
+            // 轮询耗尽：停 partial 态，不再无限等
             () => setLookupEntry((prev) => (prev ? { ...prev, partial: false } : prev)),
           );
         }
-      } else {
+      } else if (!cachedHit) {
         setLookupError(error || (isZh ? '暂时未能查出该词释义。' : 'Could not look up word.'));
+        setLookupLoading(false);
+      } else {
         setLookupLoading(false);
       }
     },

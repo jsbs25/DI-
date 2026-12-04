@@ -18,7 +18,8 @@ import { RingDots } from '../../ui/interactions.tsx';
 import { buildLanguageCenterVocabPayload } from './AiReadingAssistant.tsx';
 import {
   fetchWordLookupEntry,
-  getCachedWordLookup,
+  getCachedWordLookupWithBaseFallback,
+  normalizeLookupWordKey,
   pollWordLookupUpgrade,
   setCachedWordLookup,
   wordLookupCacheKey,
@@ -106,12 +107,34 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         },
       );
     };
-    const cached = getCachedWordLookup<WordLookupEntry>(cacheKey);
-    if (cached) {
-      setEntry(cached);
+    const cachedHit = getCachedWordLookupWithBaseFallback<WordLookupEntry>(word, contextSentence, locale);
+    if (cachedHit) {
+      setEntry(cachedHit.entry);
       setLoading(false);
-      // 缓存命中 partial 时必须重启升级轮询（此前直接 return，词卡转圈永不升级）
-      if (cached.partial && !cached.enrichTimedOut) startPolling();
+      if (cachedHit.isExact) {
+        // 缓存命中 partial 时必须重启升级轮询（此前直接 return，词卡转圈永不升级）
+        if (cachedHit.entry.partial && !cachedHit.entry.enrichTimedOut) startPolling();
+        return;
+      }
+      // 命中了页面预热/跨句基础词条：0ms 立即出卡，同时静默在后台补全本句语境义
+      void fetchWordLookupEntry<WordLookupEntry>(payload).then(({ entry: ctxEntry }) => {
+        if (cancelled || !ctxEntry) return;
+        const merged: WordLookupEntry = {
+          ...cachedHit.entry,
+          ...ctxEntry,
+          meaning: ctxEntry.meaning || cachedHit.entry.meaning,
+          reading: ctxEntry.reading || cachedHit.entry.reading,
+          root: ctxEntry.root || cachedHit.entry.root,
+          usage: ctxEntry.usage || cachedHit.entry.usage,
+          example: ctxEntry.example || cachedHit.entry.example,
+          synonyms: ctxEntry.synonyms?.length ? ctxEntry.synonyms : cachedHit.entry.synonyms,
+          antonyms: ctxEntry.antonyms?.length ? ctxEntry.antonyms : cachedHit.entry.antonyms,
+          wordForms: ctxEntry.wordForms?.length ? ctxEntry.wordForms : cachedHit.entry.wordForms,
+        };
+        setCachedWordLookup(cacheKey, merged);
+        setEntry(merged);
+        if (merged.partial) startPolling();
+      });
       return;
     }
 
@@ -319,8 +342,13 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               </span>
             )}
           </div>
-          {(entry?.reading || entry?.root) && (
+          {(entry?.reading || entry?.root || (entry?.lemma && normalizeLookupWordKey(entry.lemma) !== normalizeLookupWordKey(entry.word || word))) && (
             <div className="mt-1 flex items-center gap-2 flex-wrap text-[12px] opacity-70">
+              {entry.lemma && normalizeLookupWordKey(entry.lemma) !== normalizeLookupWordKey(entry.word || word) && (
+                <span dir={wordIsArabic ? 'rtl' : 'ltr'} className="font-medium opacity-90">
+                  {locale === 'en' ? `Base: ${entry.lemma}` : locale === 'ar' ? `الأصل: ${entry.lemma}` : `原形: ${entry.lemma}`}
+                </span>
+              )}
               {entry.reading && <span>{entry.reading}</span>}
               {entry.root && (
                 <span className="text-[var(--i2-seal)]">

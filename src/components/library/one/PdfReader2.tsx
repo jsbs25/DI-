@@ -56,12 +56,7 @@ import {
   READER_FONT_FAMILIES,
   type ReaderFontFamilyId,
 } from '../../../utils/readerPreferences.ts';
-import {
-  fetchWordLookupEntry,
-  getCachedWordLookup,
-  setCachedWordLookup,
-  wordLookupCacheKey,
-} from '../../../utils/wordLookup.ts';
+import { prefetchWordsBatch } from '../../../utils/wordLookup.ts';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -1421,6 +1416,58 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     const hydrateReaderPage = async () => {
       const targetPage = currentPage;
 
+      // 滚动预取后续 3 页（即使当前页命中缓存或为数字 PDF，也持续保持前方 3 页 0ms 热缓冲）
+      // 后台预取走轻量非流式 `/api/library/ai/ocr-page`（服务端已启用 Tesseract ∥ Vision 竞速 + 磁盘落盘）
+      const prefetchOnePage = async (nextPage: number) => {
+        if (cancelled) return;
+        try {
+          const nextEmb = await extractEmbeddedPageText(nextPage);
+          if (nextEmb.length >= 25) {
+            pageTextCacheRef.current.set(nextPage, nextEmb);
+            setPageTextMap((prev) => (prev[nextPage] === nextEmb ? prev : { ...prev, [nextPage]: nextEmb }));
+            return;
+          }
+          const nextJpeg = await renderPageToSafeJpeg(nextPage);
+          if (!isValidPageImageDataUrl(nextJpeg) || cancelled) return;
+          const res = await fetch('/api/library/ai/ocr-page', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+              pageImageBase64: nextJpeg,
+              pageNumber: nextPage,
+              bookTitle: book.title,
+              language: book.language || (rtl ? 'ar' : 'auto'),
+              fileHash: book.id,
+              bookId: book.id,
+              pdfUrl: book.externalReadUrl || undefined,
+            }),
+          });
+          const data = await res.json().catch(() => null);
+          if (res.ok && data?.success && typeof data.text === 'string' && data.text.trim().length >= 4) {
+            const nextClean = data.text.trim();
+            pageTextCacheRef.current.set(nextPage, nextClean);
+            writeCachedPageText(book.id, nextPage, nextClean);
+            setPageTextMap((prev) => ({ ...prev, [nextPage]: nextClean }));
+          }
+        } catch {}
+      };
+
+      const scheduleRollingPrefetch = () => {
+        [250, 1000, 2100].forEach((delay, i) => {
+          const nextPage = targetPage + 1 + i;
+          if (
+            nextPage <= numPages &&
+            !pageTextCacheRef.current.has(nextPage) &&
+            !readCachedPageText(book.id, nextPage) &&
+            !ocrPrefetchedPagesRef.current.has(nextPage)
+          ) {
+            ocrPrefetchedPagesRef.current.add(nextPage);
+            window.setTimeout(() => void prefetchOnePage(nextPage), delay);
+          }
+        });
+      };
+
       // 1. Check in-memory cache / localStorage cache first (0ms!)
       const existingText =
         pageTextCacheRef.current.get(targetPage) ||
@@ -1429,6 +1476,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         pageTextCacheRef.current.set(targetPage, existingText);
         setPageTextMap((prev) => (prev[targetPage] === existingText ? prev : { ...prev, [targetPage]: existingText }));
         setReaderLoadingPage(null);
+        scheduleRollingPrefetch();
         return;
       }
 
@@ -1441,6 +1489,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         pageTextCacheRef.current.set(targetPage, embedded);
         setPageTextMap((prev) => ({ ...prev, [targetPage]: embedded }));
         setReaderLoadingPage(null);
+        scheduleRollingPrefetch();
         return;
       }
 
@@ -1460,6 +1509,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           writeCachedPageText(book.id, targetPage, clean);
           setPageTextMap((prev) => ({ ...prev, [targetPage]: clean }));
           setReaderLoadingPage(null);
+          scheduleRollingPrefetch();
           return;
         }
         setReaderLoadingPage(null);
@@ -1490,42 +1540,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         setPageTextMap((prev) => ({ ...prev, [targetPage]: clean }));
         setReaderStreamingText('');
         setReaderLoadingPage(null);
-
-        // Quietly prefetch the next 3 pages so turning pages feels instant!
-        // (2026-11-30 提速轮：提前 1 页→2 页；2026-12-01 提速二轮：→3 页，错开
-        // 400/1400/2600ms 不抢当前页资源；OCR 单页本身快不了，靠预取把等待藏起来)
-        const prefetchOnePage = async (nextPage: number) => {
-          if (cancelled) return;
-          try {
-            const nextEmb = await extractEmbeddedPageText(nextPage);
-            if (nextEmb.length >= 25) {
-              pageTextCacheRef.current.set(nextPage, nextEmb);
-              setPageTextMap((prev) => ({ ...prev, [nextPage]: nextEmb }));
-              return;
-            }
-            const nextJpeg = await renderPageToSafeJpeg(nextPage);
-            if (!isValidPageImageDataUrl(nextJpeg) || cancelled) return;
-            const nextOcr = await runStreamingOcrForPage(nextPage, nextJpeg);
-            if (nextOcr.text && nextOcr.text.trim().length >= 4) {
-              const nextClean = nextOcr.text.trim();
-              pageTextCacheRef.current.set(nextPage, nextClean);
-              writeCachedPageText(book.id, nextPage, nextClean);
-              setPageTextMap((prev) => ({ ...prev, [nextPage]: nextClean }));
-            }
-          } catch {}
-        };
-        [400, 1400, 2600].forEach((delay, i) => {
-          const nextPage = targetPage + 1 + i;
-          if (
-            nextPage <= numPages &&
-            !pageTextCacheRef.current.has(nextPage) &&
-            !readCachedPageText(book.id, nextPage) &&
-            !ocrPrefetchedPagesRef.current.has(nextPage)
-          ) {
-            ocrPrefetchedPagesRef.current.add(nextPage);
-            window.setTimeout(() => void prefetchOnePage(nextPage), delay);
-          }
-        });
+        scheduleRollingPrefetch();
       } else {
         setReaderLoadingPage(null);
         setReaderStreamingText('');
@@ -1800,49 +1815,68 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       .filter(Boolean);
   }, [activeReaderText]);
 
-  // 本页高频词后台预缓存（2026-12-01 查词三轮）：文字模式页面文本就绪后，
-  // 空闲时把本页最高频的 8 个阿语词提前查好（服务端磁盘缓存 + 会话缓存），
-  // 用户点词时直接命中、零等待。节流 900ms/词、翻页即停、已缓存跳过；
-  // 查词接口只走登录门不扣日额度，预查不会吃掉用户的 AI 额度。
+  // 本页高频词单次批量后台预热（2026-12-04 查词四轮）：
+  // 支持阿语 + 英语双语！把原先 8 次串行请求合并为 1 次 `/api/library/ai/lookup-batch`
+  // 批量预热（最多 12 个实词，跳过常见虚词/停用词与已缓存词），结果直接落入内存 + localStorage；
+  // 用户点开任意预热词 0ms 秒出词卡，并在后台静默补全本句语境义。
   const prefetchedPagesRef = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (displayMode !== 'reader' || !activeReaderText || !activeTextIsArabic) return;
+    if (displayMode !== 'reader' || !activeReaderText || activeReaderText.length < 24) return;
+    // 仍在流式识别时等待全文就绪后再预热，避免半截词
+    if (readerLoadingPage === currentPage && !pageTextMap[currentPage]) return;
     const pageKey = `${book.id}:${currentPage}`;
     if (prefetchedPagesRef.current.has(pageKey)) return;
     prefetchedPagesRef.current.add(pageKey);
-    let cancelled = false;
-    const timers: number[] = [];
+
+    const EN_STOP_WORDS = new Set([
+      'that', 'this', 'with', 'from', 'they', 'have', 'were', 'been', 'will', 'would',
+      'there', 'their', 'about', 'which', 'when', 'what', 'where', 'your', 'more', 'also',
+      'some', 'into', 'than', 'then', 'them', 'these', 'those', 'only', 'very', 'just',
+      'like', 'over', 'such', 'most', 'many', 'much', 'even', 'made', 'make', 'could',
+      'should', 'after', 'before', 'other', 'first', 'through', 'because', 'between',
+    ]);
+    const AR_STOP_WORDS = new Set([
+      'من', 'في', 'على', 'إلى', 'الى', 'عن', 'مع', 'هذا', 'هذه', 'ذلك', 'تلك', 'الذي',
+      'التي', 'الذين', 'كان', 'كانت', 'يكون', 'ليس', 'كما', 'بين', 'عند', 'بعد', 'قبل',
+      'حتى', 'وقد', 'فإن', 'فان', 'لأن', 'لان', 'وهو', 'وهي', 'وهم', 'على', 'منه', 'منها',
+    ]);
+
     const freq = new Map<string, number>();
     for (const tok of tokenizeInteractiveWords(activeReaderText)) {
       if (!tok.isWord) continue;
       const w = cleanTappedWord(tok.text);
-      if (w.length < 3 || !/[\u0600-\u06FF]/.test(w)) continue;
-      freq.set(w, (freq.get(w) || 0) + 1);
+      if (!w) continue;
+      if (/[\u0600-\u06FF]/.test(w)) {
+        const bare = w.replace(/[\u064B-\u065F\u0670\u0640]/g, '');
+        if (bare.length < 3 || AR_STOP_WORDS.has(bare)) continue;
+        freq.set(w, (freq.get(w) || 0) + 1);
+      } else if (/^[a-zA-Z][a-zA-Z'-]{3,}$/.test(w)) {
+        const lower = w.toLowerCase();
+        if (EN_STOP_WORDS.has(lower)) continue;
+        freq.set(lower, (freq.get(lower) || 0) + 1);
+      }
     }
+
     const topWords = Array.from(freq.entries())
       .sort((a, b) => b[1] - a[1])
-      .slice(0, 8)
-      .map(([w]) => w)
-      .filter((w) => !getCachedWordLookup(wordLookupCacheKey(w, '', locale)));
-    topWords.forEach((w, i) => {
-      const t = window.setTimeout(() => {
-        if (cancelled) return;
-        const ctx = extractContextSentence(activeReaderText, w);
-        const key = wordLookupCacheKey(w, ctx, locale);
-        if (getCachedWordLookup(key)) return;
-        void fetchWordLookupEntry({ word: w, contextSentence: ctx, bookTitle: book.title, lang: locale }).then(
-          ({ entry }) => {
-            if (entry) setCachedWordLookup(key, entry);
-          },
-        );
-      }, 1200 + i * 900);
-      timers.push(t);
-    });
+      .slice(0, 12)
+      .map(([w]) => w);
+    if (topWords.length === 0) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void prefetchWordsBatch(topWords, {
+        bookTitle: book.title,
+        lang: locale,
+        signal: controller.signal,
+      });
+    }, 350);
+
     return () => {
-      cancelled = true;
-      timers.forEach((t) => window.clearTimeout(t));
+      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [activeReaderText, activeTextIsArabic, book.id, book.title, currentPage, displayMode, locale]);
+  }, [activeReaderText, book.id, book.title, currentPage, displayMode, locale, pageTextMap, readerLoadingPage]);
 
   const openAiForCurrentPage = async (action: ReadingAiAction = 'explain') => {
     const pageTxt =
