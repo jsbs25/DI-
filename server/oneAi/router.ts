@@ -106,7 +106,7 @@ interface ScoredCandidate {
 
 const DEFAULT_COOLDOWN_MS_BY_ERR: Record<ErrorCategory, number> = {
   auth_invalid: 30 * 60 * 1000,
-  quota_exhausted: 20 * 60 * 1000,
+  quota_exhausted: 6 * 60 * 60 * 1000,
   rate_limited: 4 * 1000,
   model_deprecated: 24 * 60 * 60 * 1000,
   context_overflow: 0,
@@ -248,6 +248,13 @@ export class OneAiRouterEngine {
       // 服务商分工偏好（2026-12-03）：指定服务商 +500，与速度序叠加
       // （如谷歌额度耗尽时 Cerebras 600+500 接棒排第一）。
       const providerPrefBonus = input.preferProviderId && ep.providerId === input.preferProviderId ? 500 : 0;
+      // 最快优先时同服务商内按吞吐细排（2026-12-04 免费提速①）：
+      // Groq 70B 免费档只有 100K TPD，长提示词几轮烧光 → 429 冷却（Boss 后台实测
+      // 连续失败进冷却）；8B Instant 有 500K TPD 且吞吐约 560 tok/s。快道（preferFastest）
+      // 让高吞吐小模型打头，大模型留作候选兜底与难问题；非快道轮次不加此分，
+      // 质量序不变，查事实/工具轮走谷歌优先不受影响。加分上限 60 小于服务商档差（≥100），
+      // 不会翻转服务商顺序，只在同一服务商内部细排。
+      const fastestTpsBonus = input.preferFastest ? Math.min(60, (ep.avgTps || 0) / 10) : 0;
 
       const totalScore =
         policy.weightQuality * qualityScore +
@@ -258,13 +265,14 @@ export class OneAiRouterEngine {
         zdrBonus +
         geminiFirstBonus +
         fastestBonus +
-        providerPrefBonus;
+        providerPrefBonus +
+        fastestTpsBonus;
 
       scored.push({ endpoint: ep, canonical, provider: prov, score: totalScore });
     }
 
     scored.sort((a, b) => b.score - a.score);
-    return { policy, candidates: scored.slice(0, 5) };
+    return { policy, candidates: scored.slice(0, 3) };
   }
 
   public async executeUnifiedTurn(params: RouteExecuteParams): Promise<RouteExecuteResult> {
@@ -431,13 +439,13 @@ export class OneAiRouterEngine {
               : params.stream && Boolean(params.onDelta)
               ? 22_000
               : 26_000,
-            firstByteTimeoutMs: !(params.stream && Boolean(params.onDelta))
-              ? 0
-              : isInteractiveCompanion
+            firstByteTimeoutMs: isInteractiveCompanion
               ? Math.min(5000, Math.max(3500, policy.maxFirstByteTimeoutMs))
               : params.mode === 'agent'
               ? Math.min(5000, Math.max(4500, policy.maxFirstByteTimeoutMs))
-              : Math.min(8500, Math.max(4500, policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : 0)),
+              : params.stream && Boolean(params.onDelta)
+              ? Math.min(8500, Math.max(4500, policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : 0))
+              : Math.max(policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : policy.maxFirstByteTimeoutMs),
             signal: params.signal,
           },
           { apiKey: cand.provider.apiKey, accountId: cand.provider.accountId }
