@@ -192,7 +192,7 @@ import {
 } from './server/pushNotificationService.ts';
 import { attachMessengerWs, wsBroadcastConversationEvent, wsBroadcastToUser, broadcastToUsers, isUserViewingConversation, getWsHealthMetrics, getOnlineWsUserIds } from './server/messengerWs.ts';
 import { getSystemHealthSnapshot, startEventLoopMonitor } from './server/systemHealth.ts';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, brotliCompress, constants as zlibConstants } from 'node:zlib';
 import { attachAiLiveWs } from './server/aiLiveWs.ts';
 import {
   reportPresence as reportPartnerPresence,
@@ -347,13 +347,24 @@ app.use((_req, res, next) => {
   next();
 });
 
-// Lightweight gzip compression for JSON/text API responses > 1KB (skips SSE & binary streams)
+// Lightweight compression for JSON/text API responses > 1KB (skips SSE & binary streams)
+// 2026-12-04 免费提速⑤：客户端支持 br 时优先 Brotli（异步压缩不卡事件循环，
+// 质量 5 速度/体积平衡），失败或不支持时回退原 gzip 路径，行为兼容。
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api/') || req.method === 'HEAD') return next();
   const acceptEnc = String(req.headers['accept-encoding'] || '');
-  if (!acceptEnc.includes('gzip')) return next();
+  const wantsBrotli = /\bbr\b/.test(acceptEnc);
+  if (!wantsBrotli && !acceptEnc.includes('gzip')) return next();
 
   const origJson = res.json.bind(res);
+  const sendGzip = (raw: string) => {
+    const compressed = gzipSync(Buffer.from(raw, 'utf8'));
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', String(compressed.length));
+    return res.send(compressed);
+  };
   res.json = ((body: any) => {
     try {
       if (res.headersSent || res.getHeader('Content-Encoding')) {
@@ -361,12 +372,29 @@ app.use((req, res, next) => {
       }
       const raw = JSON.stringify(body);
       if (raw && raw.length > 1024) {
-        const compressed = gzipSync(Buffer.from(raw, 'utf8'));
-        res.setHeader('Content-Type', 'application/json; charset=utf-8');
-        res.setHeader('Content-Encoding', 'gzip');
-        res.setHeader('Vary', 'Accept-Encoding');
-        res.setHeader('Content-Length', String(compressed.length));
-        return res.send(compressed);
+        if (wantsBrotli) {
+          brotliCompress(
+            Buffer.from(raw, 'utf8'),
+            { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } },
+            (err, compressed) => {
+              try {
+                if (err || res.headersSent) {
+                  if (!res.headersSent) sendGzip(raw);
+                  return;
+                }
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.setHeader('Content-Encoding', 'br');
+                res.setHeader('Vary', 'Accept-Encoding');
+                res.setHeader('Content-Length', String(compressed.length));
+                res.send(compressed);
+              } catch {
+                if (!res.headersSent) origJson(body);
+              }
+            },
+          );
+          return res;
+        }
+        return sendGzip(raw);
       }
     } catch {
       // Fallback to uncompressed json
