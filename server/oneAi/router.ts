@@ -106,7 +106,7 @@ interface ScoredCandidate {
 
 const DEFAULT_COOLDOWN_MS_BY_ERR: Record<ErrorCategory, number> = {
   auth_invalid: 30 * 60 * 1000,
-  quota_exhausted: 6 * 60 * 60 * 1000,
+  quota_exhausted: 20 * 60 * 1000,
   rate_limited: 4 * 1000,
   model_deprecated: 24 * 60 * 60 * 1000,
   context_overflow: 0,
@@ -272,7 +272,7 @@ export class OneAiRouterEngine {
     }
 
     scored.sort((a, b) => b.score - a.score);
-    return { policy, candidates: scored.slice(0, 3) };
+    return { policy, candidates: scored.slice(0, 5) };
   }
 
   public async executeUnifiedTurn(params: RouteExecuteParams): Promise<RouteExecuteResult> {
@@ -439,13 +439,13 @@ export class OneAiRouterEngine {
               : params.stream && Boolean(params.onDelta)
               ? 22_000
               : 26_000,
-            firstByteTimeoutMs: isInteractiveCompanion
+            firstByteTimeoutMs: !(params.stream && Boolean(params.onDelta))
+              ? 0
+              : isInteractiveCompanion
               ? Math.min(5000, Math.max(3500, policy.maxFirstByteTimeoutMs))
               : params.mode === 'agent'
               ? Math.min(5000, Math.max(4500, policy.maxFirstByteTimeoutMs))
-              : params.stream && Boolean(params.onDelta)
-              ? Math.min(8500, Math.max(4500, policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : 0))
-              : Math.max(policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : policy.maxFirstByteTimeoutMs),
+              : Math.min(8500, Math.max(4500, policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : 0)),
             signal: params.signal,
           },
           { apiKey: cand.provider.apiKey, accountId: cand.provider.accountId }
