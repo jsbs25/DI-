@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -82,6 +82,38 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
   const [editableHtml, setEditableHtml] = useState('');
   const [sourceDirty, setSourceDirty] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+
+  // 真全屏（2026-12-04）：优先浏览器 Fullscreen API；不可用/被拒时回落 CSS 覆盖层
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) setFullscreen(false);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    if (fullscreen) {
+      if (document.fullscreenElement) {
+        try {
+          await document.exitFullscreen();
+        } catch {}
+      }
+      setFullscreen(false);
+      return;
+    }
+    const el = viewportRef.current;
+    if (el && typeof el.requestFullscreen === 'function') {
+      try {
+        await el.requestFullscreen();
+        setFullscreen(true);
+        return;
+      } catch {}
+    }
+    // API 不可用（如 iOS Safari 对普通元素限制）：回落 CSS 覆盖层
+    setFullscreen(true);
+  };
   const [copied, setCopied] = useState(false);
   const [cloudSyncedId, setCloudSyncedId] = useState<string | null>(null);
 
@@ -285,8 +317,9 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
   if (activeSpace && activeSpace.html) {
     return (
       <div
+        ref={viewportRef}
         className={`flex min-h-0 flex-1 flex-col bg-[var(--i2-bg)] ${
-          fullscreen ? 'fixed inset-0 z-[95]' : ''
+          fullscreen && !document.fullscreenElement ? 'fixed inset-0 z-[95]' : ''
         }`}
       >
         {/* Top Control Bar */}
@@ -295,6 +328,9 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
             <button
               type="button"
               onClick={() => {
+                if (document.fullscreenElement) {
+                  void document.exitFullscreen().catch(() => {});
+                }
                 setFullscreen(false);
                 onSelectSpace(null);
                 setShowSource(false);
@@ -391,7 +427,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
 
             <button
               type="button"
-              onClick={() => setFullscreen((f) => !f)}
+              onClick={() => void toggleFullscreen()}
               aria-label={fullscreen ? (isZh ? '退出全屏' : 'Exit fullscreen') : isZh ? '全屏运行' : 'Fullscreen'}
               className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
             >

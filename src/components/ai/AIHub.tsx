@@ -47,6 +47,7 @@ import {
   deleteMuseSpaceBackend,
   deleteMuseThreadBackend,
   getLearningLoopSummary,
+  getOrchestratorRun,
   getRuntimeHealth,
   listMuseSpaces,
   listMuseThreads,
@@ -139,7 +140,7 @@ interface AIHubProps {
   onOpenProfile?: () => void;
 }
 
-type AiCapabilityMode = 'general' | 'deep' | 'research' | 'code' | 'translate';
+type AiCapabilityMode = 'general' | 'deep' | 'research' | 'code' | 'translate' | 'browser';
 
 interface Message {
   id: string;
@@ -1695,6 +1696,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       research: isZh ? '请结合最新联网检索结果给出有明确来源的调研结论：\n' : 'Research online and provide a well-sourced synthesis:\n',
       code: isZh ? '请作为资深架构师给出严谨的技术方案与可运行代码（若需直接保存成文件请附带 [[CREATE_FILE:文件名]]...[[/CREATE_FILE]]）：\n' : 'Act as a senior architect and provide rigorous production code (include [[CREATE_FILE:filename]]...[[/CREATE_FILE]] when saving to workspace):\n',
       translate: isZh ? '请进行高质量翻译/润色，并在需要时解释关键用词：\n' : 'Provide high-quality translation/polish and explain key wording when needed:\n',
+      browser: isZh ? '请使用云端真浏览器真实打开网页完成任务，并把看到的内容和截图带回来：\n' : 'Use the cloud real browser to actually open web pages and bring back what you saw with screenshots:\n',
     };
     const promptPrefix = modePrefixMap[activeMode];
 
@@ -1729,6 +1731,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     const looksLikeWebTask =
       !isExplicitRealBrowserRequest &&
       (activeMode === 'research' ||
+        activeMode === 'browser' ||
         Boolean(videoTopic) ||
         /(https?:\/\/|查一下|查一查|搜一下|搜索|上网|打开浏览器|小浏览器|打开百度|打开知乎|打开维基|打开github|最新|新闻|帮我找|调研)/i.test(textToSend));
     if (looksLikeWebTask) {
@@ -1844,12 +1847,50 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             ? '多智能体并行拆解与协作中…'
             : 'Multi-agent team contemplating & executing…'
         );
+        // 进度回传（2026-12-04）：预生成 runId，POST 执行期间并行轮询
+        // GET /runs/:id，把每个子任务的实时状态刷进气泡折叠卡，不再干等全部跑完
+        const clientRunId = `orch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+        let orchPollTimer: ReturnType<typeof setInterval> | null = null;
+        const stopOrchPoll = () => {
+          if (orchPollTimer) {
+            clearInterval(orchPollTimer);
+            orchPollTimer = null;
+          }
+        };
+        orchPollTimer = setInterval(() => {
+          void (async () => {
+            try {
+              const runRes = await getOrchestratorRun(clientRunId);
+              if (!runRes.ok) return;
+              const liveSubtasks = Array.isArray(runRes.data?.subtasks) ? runRes.data.subtasks : [];
+              if (liveSubtasks.length === 0) return;
+              const liveNormalized: MuseSubtaskInfo[] = liveSubtasks.map((st: any, idx: number) => ({
+                id: String(st?.id || `sub_${idx}`),
+                role: String(st?.role || 'worker'),
+                title: String(st?.title || `Subtask ${idx + 1}`),
+                status: String(st?.status || 'pending'),
+                summary: typeof st?.summary === 'string' ? st.summary : undefined,
+                error: typeof st?.error === 'string' ? st.error : undefined,
+              }));
+              const doneCount = liveNormalized.filter((s) => s.status === 'completed' || s.status === 'failed' || s.status === 'skipped').length;
+              emitLiveAction(
+                isZh
+                  ? `多智能体协作中：${doneCount}/${liveNormalized.length} 个子任务已完成…`
+                  : `Multi-agent working: ${doneCount}/${liveNormalized.length} subtasks done…`
+              );
+              setMessages((prev) =>
+                prev.map((m) => (m.id === activeStreamId ? { ...m, orchestratorSubtasks: liveNormalized } : m))
+              );
+            } catch {}
+          })();
+        }, 2000);
         const orchRes = await runOrchestratorTask({
           goal: textToSend,
           sessionId,
           lang: isZh ? 'zh' : 'en',
           maxSubtasks: 5,
-        });
+          runId: clientRunId,
+        }).finally(stopOrchPoll);
         if (orchRes.ok && orchRes.data?.report) {
           const rawSubtasks = Array.isArray(orchRes.data.subtasks) ? orchRes.data.subtasks : [];
           const normalizedSubtasks: MuseSubtaskInfo[] = rawSubtasks.map((st: any, idx: number) => ({
@@ -4716,12 +4757,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               </div>
               <button
                 type="button"
-                onClick={() => openWorkspaceTo('browser')}
+                onClick={() => {
+                  // 云浏览器真模式（2026-12-04）：点选即切到 browser 对话模式（服务端走真浏览器工具链），同时打开工作区浏览器页签看画面
+                  setCapabilityMode('browser');
+                  openWorkspaceTo('browser');
+                }}
                 className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  workspaceOpen && workspaceTab === 'browser'
+                  capabilityMode === 'browser' || (workspaceOpen && workspaceTab === 'browser')
                     ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
                     : 'text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
                 }`}
+                title={isZh ? '云浏览器模式：对话走云端真浏览器打开网页并截图回来' : 'Cloud browser mode: chat runs through the real cloud browser'}
               >
                 <Globe className="h-3 w-3" />
                 <span>{isZh ? '云浏览器' : 'Browser'}</span>

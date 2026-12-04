@@ -7,7 +7,7 @@
  *    and quick Routine Workflows that users can pin to the sidebar and launch on demand.
  */
 
-export type MuseMode = 'general' | 'deep' | 'research' | 'code' | 'translate';
+export type MuseMode = 'general' | 'deep' | 'research' | 'code' | 'translate' | 'browser';
 
 export type MuseSurface = 'chat' | 'feed' | 'goals' | 'spaces' | 'vm';
 

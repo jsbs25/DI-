@@ -165,6 +165,8 @@ export interface RunOrchestratorInput {
   sessionId?: string;
   lang?: string;
   maxSubtasks?: number;
+  /** 前端预生成 runId：并行轮询 getOrchestratorRun(runId) 看子任务进度 */
+  runId?: string;
 }
 
 export function runOrchestratorTask(input: RunOrchestratorInput) {
