@@ -35,10 +35,13 @@ export function normalizeHttpError(
   if (status === 401 || status === 403 || /invalid api key|unauthorized|incorrect api key/i.test(lower)) {
     category = 'auth_invalid';
     retryable = true; // switch to another healthy provider
-  } else if (status === 402 || /insufficient.*balance|quota.*exceeded|payment required|credit/i.test(lower)) {
+  } else if (/per.?minute|requests_per_minute|tokens_per_minute|rate limit|fleet_capacity_exhausted|too many requests/i.test(lower)) {
+    category = 'rate_limited';
+    retryable = true;
+  } else if (status === 402 || /insufficient.*balance|quota.*exceeded|exceeded.*quota|payment required|credit/i.test(lower)) {
     category = 'quota_exhausted';
     retryable = true;
-  } else if (status === 429 || /rate limit|fleet_capacity_exhausted|too many requests/i.test(lower)) {
+  } else if (status === 429) {
     category = 'rate_limited';
     retryable = true;
   } else if (status === 404 || /model.*not found|does not exist|deprecated/i.test(lower)) {
@@ -140,7 +143,8 @@ export class OpenAiStandardAdapter implements IAiProviderAdapter {
     let firstByteTimer: ReturnType<typeof setTimeout> | null = null;
     let receivedAnyPayload = false;
 
-    if (req.firstByteTimeoutMs > 0) {
+    // 非流式请求在整段生成完毕前不会吐出首字节，绝不能用 3.5-5.5s 的首字超时误杀正常响应
+    if (req.stream && req.firstByteTimeoutMs > 0) {
       firstByteTimer = setTimeout(() => {
         if (!receivedAnyPayload) controller.abort();
       }, req.firstByteTimeoutMs);
@@ -187,13 +191,25 @@ export class OpenAiStandardAdapter implements IAiProviderAdapter {
       if (req.responseFormat && req.responseFormat.type === 'json_object' && !isReasoning) {
         bodyPayload.response_format = { type: 'json_object' };
       }
-      // 推理开关（2026-12-01 查词三轮）：仅对明确支持 reasoning 参数的网关发送，
-      // 避免严格校验的端点因未知字段 400。'none' 时同时关掉推理内容回传。
-      if (req.reasoningEffort && (this.adapterType === 'kilo' || this.adapterType === 'openrouter')) {
-        bodyPayload.reasoning = { effort: req.reasoningEffort };
-        if (req.reasoningEffort === 'none') {
-          bodyPayload.include_reasoning = false;
+      // 推理开关（2026-12-04 实测修复）：
+      // 1) Kilo/OpenRouter 的 nvidia/nemotron-* 默认开启长推理，容易吃光 max_tokens 导致 content 为空且耗时 4-12s；
+      //    未显式要求 medium/high 深度推理时默认设 effort:'none' + include_reasoning:false（实测 548-1098ms 稳定出正文）。
+      // 2) kilo-auto/free 传 effort:'none' 会返回空 content，需跳过 reasoning 参数并确保 max_tokens >= 1024 防思考占满输出。
+      const isKiloAuto = /^kilo-auto\//i.test(req.upstreamModelId);
+      const isOpenRouterAuto = /^openrouter\/free$/i.test(req.upstreamModelId);
+      const isNemotronReasoning = /nvidia\/nemotron-/i.test(req.upstreamModelId);
+      if ((this.adapterType === 'kilo' || this.adapterType === 'openrouter') && !isKiloAuto) {
+        const effectiveEffort =
+          req.reasoningEffort || (isNemotronReasoning ? 'none' : undefined);
+        if (effectiveEffort) {
+          bodyPayload.reasoning = { effort: effectiveEffort };
+          if (effectiveEffort === 'none') {
+            bodyPayload.include_reasoning = false;
+          }
         }
+      }
+      if ((isKiloAuto || isOpenRouterAuto) && typeof bodyPayload.max_tokens === 'number' && bodyPayload.max_tokens < 1024) {
+        bodyPayload.max_tokens = 1024;
       }
 
       if (this.adapterType === 'openrouter' && req.privacyMode === 'strict_zdr') {

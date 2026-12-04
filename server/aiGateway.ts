@@ -523,7 +523,7 @@ ${page.content.slice(0, 4500)}
         messages,
         mode,
         temperature,
-        maxTokens,
+        maxTokens: maxTokens ?? 1024,
         stream: Boolean(onToken),
         signal,
         onDelta: onToken
@@ -533,7 +533,10 @@ ${page.content.slice(0, 4500)}
       }
       if (!this.isUsableKey(this.deepseekKey) && this.localOllamaModels.length === 0) {
         // 身份锁/保密锁：路由层原始错误只记服务端日志，不露给用户
-        if (routed.errorMessage) console.warn('[AIGateway] router failed:', String(routed.errorMessage).slice(0, 220));
+        console.warn(
+          '[AIGateway] router failed:',
+          `category=${routed.errorCategory || 'unknown'} endpoint=${routed.selectedEndpointId || 'none'} failovers=${routed.failoverCount} ms=${routed.totalMs}`
+        );
         return { success: false, content: '', errorMessage: 'ONE AI 这会儿有点忙，你再说一遍，我马上接着。' };
       }
     }

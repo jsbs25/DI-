@@ -1476,8 +1476,22 @@ export class OneAiDatabase {
     this.db
       .prepare(`UPDATE ai_providers SET base_url = 'https://api.kilo.ai/api/gateway', updated_at = ? WHERE id = 'kilo' AND base_url LIKE '%ai-gateway.kilo.ai%'`)
       .run(now);
+    // 2026-12-04: 下线 Kilo 上游已删除的模型（cohere/north-mini-code:free、inclusionai/ling-3.2-flash:free），避免占用故障转移名额
     this.db
-      .prepare(`UPDATE model_endpoints SET approval_status = 'approved', enabled = 1, health_status = 'healthy', cooldown_until = 0, updated_at = ? WHERE endpoint_id IN ('ep_kilo_auto_free', 'ep_kilo_ernie_free') AND approval_status != 'rejected'`)
+      .prepare(
+        `UPDATE model_endpoints
+         SET enabled = 0, approval_status = 'rejected', health_status = 'offline', updated_at = ?
+         WHERE endpoint_id IN ('ep_kilo_cohere_code_free', 'ep_kilo_ling_flash_free')
+            OR upstream_model_id IN ('cohere/north-mini-code:free', 'inclusionai/ling-3.2-flash:free')`
+      )
+      .run(now);
+    this.db
+      .prepare(
+        `UPDATE model_endpoints
+         SET approval_status = 'approved', enabled = 1, health_status = 'healthy', cooldown_until = 0, consecutive_failures = 0, updated_at = ?
+         WHERE endpoint_id IN ('ep_kilo_nemotron_lightning_free', 'ep_kilo_nemotron_ultra_free', 'ep_kilo_auto_free', 'ep_kilo_openrouter_free', 'ep_kilo_ernie_free')
+           AND approval_status != 'rejected'`
+      )
       .run(now);
     // Clear expired cooldowns on boot so restarted server starts fresh
     this.db.prepare(`UPDATE model_endpoints SET health_status = 'healthy', cooldown_until = 0 WHERE health_status = 'cooldown' AND cooldown_until < ?`).run(Date.now() + 120_000);
