@@ -148,12 +148,13 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
     return res.json({ success: true, export: admin.exportMemories(userId) });
   });
 
-  app.post('/api/agent-memory/dedup', (req, res) => {
+  app.post('/api/agent-memory/dedup', async (req, res) => {
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
     const dryRun = req.body?.dryRun !== false;
     const threshold = typeof req.body?.threshold === 'number' ? req.body.threshold : undefined;
-    const report = admin.dedupMemories(userId, { dryRun, threshold });
+    // 真语义去重优先（mem0 向量余弦）；向量不可用时内部降级词面并在报告里标注 method
+    const report = await admin.dedupMemoriesSemantic(userId, { dryRun, threshold });
     return res.json({ success: true, report });
   });
 }

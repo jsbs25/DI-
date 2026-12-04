@@ -23,7 +23,7 @@ type AIMemoryRecord,
 type MemoryCategory,
 type MemoryStatus,
 } from '../ai/memoryStore.ts';
-import { isSemanticMemoryEnabled} from '../ai/semanticMemory.ts';
+import { cosineSimilarity, getEmbeddingProvider, isSemanticMemoryEnabled} from '../ai/semanticMemory.ts';
 
 export interface MemoryListQuery {
 q?: string;
@@ -70,6 +70,9 @@ scanned: number;
 groups: DedupGroupReport[];
 supersededCount: number;
 ranAt: string;
+/** 实际用的相似度方法：semantic-vector=真向量余弦（mem0 fastembed）；lexical-jaccard=词面兜底（如实标注，不冒充语义） */
+method?: 'semantic-vector' | 'lexical-jaccard';
+methodNote?: string;
 }
 
 export interface MemoryStats {
@@ -138,6 +141,7 @@ updateMemory(userId: string, id: string, patch: MemoryUpdatePatch): AIMemoryReco
 deleteMemory(userId: string, id: string): boolean;
 exportMemories(userId: string): MemoryExportResult;
 dedupMemories(userId: string, opts?: { dryRun?: boolean; threshold?: number}): DedupReport;
+dedupMemoriesSemantic(userId: string, opts?: { dryRun?: boolean; threshold?: number}): Promise<DedupReport>;
 getStats(userId: string): MemoryStats;
 close(): void;
 }
@@ -306,6 +310,110 @@ scanned: rows.length,
 groups,
 supersededCount,
 ranAt: new Date().toISOString(),
+method: 'lexical-jaccard',
+methodNote: '词面 Jaccard 相似度（同步兜底路径，非向量语义）',
+};
+}
+
+/**
+ * 真语义去重（2026-12-04 旗舰后端补强）：用 getEmbeddingProvider（mem0
+ * fast-bge-small-zh-v1.5 本地向量，或 Boss 配置的外部 embedding 端点）对每条
+ * 记忆摘要算向量，余弦相似度 >= 阈值（默认 0.86）判重复。
+ * 向量不可用（provider 为 null / 任一 embed 失败 / 维度不一致）时整轮降级回
+ * 词面 Jaccard，并在报告 method/methodNote 里如实标注，绝不冒充语义。
+ * 聚类与落库口径与 dedupMemories 完全一致（贪心聚类、superseded 直写+清 FTS）。
+ */
+async function dedupMemoriesSemantic(
+userId: string,
+opts: { dryRun?: boolean; threshold?: number} = {}
+): Promise<DedupReport> {
+const uid = cleanUserId(userId);
+const dryRun = opts.dryRun!== false;
+const threshold =
+typeof opts.threshold === 'number' && opts.threshold > 0 && opts.threshold <= 1? opts.threshold: 0.86;
+const provider = getEmbeddingProvider();
+if (!provider || isGuestBucketBlocked(uid)) {
+const fallback = dedupMemories(userId, { dryRun, threshold: opts.threshold});
+return {
+...fallback,
+method: 'lexical-jaccard',
+methodNote: !provider
+? '向量提供方不可用（mem0 未启用或未配置 embedding 端点），已降级词面 Jaccard，非向量语义'
+: '游客桶隔离拦截，未扫描',
+};
+}
+const conn = getDb();
+const rows = conn
+.prepare(`SELECT * FROM ai_memories WHERE user_id =? AND status = 'active' ORDER BY importance DESC, updated_at DESC`)
+.all(uid)
+.map(mapRow);
+const vectors = new Map<string, number[]>();
+for (const row of rows) {
+const vec = await provider.embed(row.summary).catch(() => null);
+if (!vec || vec.length === 0) {
+const fallback = dedupMemories(userId, { dryRun, threshold: opts.threshold});
+return {
+...fallback,
+method: 'lexical-jaccard',
+methodNote: `向量计算失败（记忆 ${row.id} 无向量返回），已整轮降级词面 Jaccard，非向量语义`,
+};
+}
+vectors.set(row.id, vec);
+}
+const groups: DedupGroupReport[] = [];
+const assigned = new Set<string>();
+for (const candidate of rows) {
+if (assigned.has(candidate.id)) continue;
+const group: DedupGroupReport = {
+keepId: candidate.id,
+keepSummary: candidate.summary,
+supersededIds: [],
+similarities: [],
+};
+const candVec = vectors.get(candidate.id) || [];
+for (const other of rows) {
+if (other.id === candidate.id || assigned.has(other.id)) continue;
+const sim = cosineSimilarity(candVec, vectors.get(other.id) || []);
+if (sim >= threshold) {
+group.supersededIds.push(other.id);
+group.similarities.push(Number(sim.toFixed(4)));
+assigned.add(other.id);
+}
+}
+if (group.supersededIds.length > 0) {
+assigned.add(candidate.id);
+groups.push(group);
+}
+}
+let supersededCount = 0;
+if (!dryRun) {
+const now = Date.now();
+const stmt = conn.prepare(
+`UPDATE ai_memories SET status = 'superseded', superseded_by =?, updated_at =? WHERE id =? AND user_id =? AND status = 'active'`
+);
+const ftsStmt = conn.prepare('DELETE FROM ai_memories_fts WHERE memory_id =?');
+for (const group of groups) {
+for (const dupId of group.supersededIds) {
+const info = stmt.run(group.keepId, now, dupId, uid);
+if (Number(info.changes || 0) > 0) {
+ftsStmt.run(dupId);
+supersededCount++;
+}
+}
+}
+} else {
+supersededCount = groups.reduce((n, g) => n + g.supersededIds.length, 0);
+}
+return {
+userId: uid,
+dryRun,
+threshold,
+scanned: rows.length,
+groups,
+supersededCount,
+ranAt: new Date().toISOString(),
+method: 'semantic-vector',
+methodNote: `真向量余弦相似度（${provider.model}）`,
 };
 }
 
@@ -336,6 +444,7 @@ updateMemory,
 deleteMemory,
 exportMemories,
 dedupMemories,
+dedupMemoriesSemantic,
 getStats,
 close() {
 if (db) {
