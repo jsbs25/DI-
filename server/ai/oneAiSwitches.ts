@@ -121,6 +121,11 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 2026-12-01 23:59 Boss 决定：声音换回谷歌（全站谷歌低沉男声 Charon 那套），
   // 默认关；Piper 代码与 VPS 服务保留，env ONE_OPENSOURCE_TTS=1 可再开。
   ONE_OPENSOURCE_TTS: false,
+  // TTS 语音磁盘缓存（2026-12-04 免费提速②）：/api/ai/tts 合成音频在内存缓存后
+  // 再加一层磁盘缓存（server_data/tts-cache，上限 3000 条/300MB、TTL 30 天），
+  // 只缓存短文本（词表/字母/例句 ≤200 字），重启不冷、重复点读瞬间出声；
+  // env ONE_TTS_DISK_CACHE=0 回滚为纯内存缓存（与改动前一致）。
+  ONE_TTS_DISK_CACHE: true,
   // AI 中心实时语音换开源声音（2026-12-01 23:40 Boss 拍板「把实时语音换成我的
   // 开源声音，能打断」）：伙伴模式实时语音不再直转谷歌原生音频，改为模型转写
   // 文字按句送 Piper 流式合成（/synthesize-stream），PCM 走原 audio 消息下发；

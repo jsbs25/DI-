@@ -17,6 +17,7 @@ import {
 } from './server/store.ts';
 import { bossAccountId, bossEmail, scrubBossSecretText } from './server/bossIdentity.ts';
 import { estimateSegmentTimings, type TtsTimingSegmentInput } from './server/ttsTiming.ts';
+import { getTtsDiskCache, setTtsDiskCache, TTS_DISK_CACHE_MAX_TEXT_LEN } from './server/ttsDiskCache.ts';
 import type { AccessKeyDuration, AccessKeyRecord, KeyApplicationRecord } from './src/types/index.ts';
 import { toPublicUser } from './server/privacy.ts';
 import { canViewProfileByPolicy, canSearchByField } from './server/privacyPolicy.ts';
@@ -8745,6 +8746,9 @@ app.post('/api/ai/tts', async (req, res) => {
   if (!cleanText) {
     return res.status(400).json({ success: false, error: 'text is required' });
   }
+  // TTS 磁盘缓存（2026-12-04 免费提速②）：只缓存短文本（词表/字母/例句），
+  // 长对话回复不落盘；内存缓存行为不变，磁盘层在内存未命中时兜底、合成成功后回写。
+  const ttsDiskCacheable = cleanText.length <= TTS_DISK_CACHE_MAX_TEXT_LEN;
   // 朗读高亮跟随（增量）：客户端可传 segments:[{id,text}]，响应增量返回按长度比例
   // 估算的时间区间 timings（estimated:true，谷歌 TTS 无词级时间戳，不冒充精确值）。
   const ttsSegments: TtsTimingSegmentInput[] = Array.isArray(req.body?.segments)
@@ -8820,6 +8824,25 @@ app.post('/api/ai/tts', async (req, res) => {
           ...timingsFor(Buffer.from(osCached.audioBase64, 'base64')),
         });
       }
+      if (ttsDiskCacheable) {
+        const osDiskHit = getTtsDiskCache(osCacheKey);
+        if (osDiskHit) {
+          if (geminiTtsWavCache.size >= 96) {
+            const oldest = geminiTtsWavCache.keys().next().value;
+            if (oldest) geminiTtsWavCache.delete(oldest);
+          }
+          geminiTtsWavCache.set(osCacheKey, osDiskHit);
+          return res.json({
+            success: true,
+            mimeType: 'audio/wav',
+            model: osDiskHit.model,
+            voiceName: osDiskHit.voice,
+            audioBase64: osDiskHit.audioBase64,
+            cached: true,
+            ...timingsFor(Buffer.from(osDiskHit.audioBase64, 'base64')),
+          });
+        }
+      }
       const vpsCfg = store.vpsAgentConfig();
       const osResult = await synthesizeOpensourceTts({
         text: cleanText,
@@ -8836,6 +8859,7 @@ app.post('/api/ai/tts', async (req, res) => {
           if (oldest) geminiTtsWavCache.delete(oldest);
         }
         geminiTtsWavCache.set(osCacheKey, { audioBase64, model: 'piper-tts', voice: osResult.voice });
+        if (ttsDiskCacheable) setTtsDiskCache(osCacheKey, { audioBase64, model: 'piper-tts', voice: osResult.voice });
         recordBossModuleAiEvent('voice', {
           provider: 'Piper OpenSource TTS',
           model: 'piper-tts',
@@ -8888,6 +8912,28 @@ app.post('/api/ai/tts', async (req, res) => {
       cached: true,
       ...timingsFor(Buffer.from(cached.audioBase64, 'base64')),
     });
+  }
+
+  // 磁盘缓存层（2026-12-04 免费提速②）：内存未命中先查磁盘（重启不冷），
+  // 命中回填内存直接出声；只对短文本（词表/字母/例句）生效。
+  if (ttsDiskCacheable) {
+    const diskHit = getTtsDiskCache(cacheKey);
+    if (diskHit) {
+      if (geminiTtsWavCache.size >= 96) {
+        const oldest = geminiTtsWavCache.keys().next().value;
+        if (oldest) geminiTtsWavCache.delete(oldest);
+      }
+      geminiTtsWavCache.set(cacheKey, diskHit);
+      return res.json({
+        success: true,
+        mimeType: 'audio/wav',
+        model: diskHit.model,
+        voiceName: diskHit.voice,
+        audioBase64: diskHit.audioBase64,
+        cached: true,
+        ...timingsFor(Buffer.from(diskHit.audioBase64, 'base64')),
+      });
+    }
   }
 
   let lastErr: any = null;
@@ -8951,6 +8997,7 @@ app.post('/api/ai/tts', async (req, res) => {
         if (oldest) geminiTtsWavCache.delete(oldest);
       }
       geminiTtsWavCache.set(cacheKey, { audioBase64, model: ttsModel, voice: safeVoice });
+      if (ttsDiskCacheable) setTtsDiskCache(cacheKey, { audioBase64, model: ttsModel, voice: safeVoice });
 
       recordBossModuleAiEvent('voice', {
         provider: 'Gemini 3.8 Expressive TTS',
