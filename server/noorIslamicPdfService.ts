@@ -666,7 +666,7 @@ async function fetchIslamHousePage(
       attachments,
       sourcePageUrl: `https://islamhouse.com/${lang}/${contentType}/${row.id || ''}`,
       fileSize: primaryAtt?.size,
-      coverImage: '/assets/library/cover-arabian-nights.jpg',
+      coverImage: '/assets/library/cover-arabian-nights.webp',
     });
   }
 
@@ -838,7 +838,7 @@ async function searchShamelaBooks(query: string, limit = 6): Promise<IslamicPdfB
             id: `shamela_${bookId || crypto.createHash('md5').update(title + author).digest('hex').slice(0, 10)}`,
             title, author, description: desc, language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en', contentType: 'books',
             source: 'shamela' as any, sourceName: 'المكتبة الشاملة · Shamela', attachments: [], sourcePageUrl,
-            coverImage: '/assets/library/cover-arabian-nights.jpg',
+            coverImage: '/assets/library/cover-arabian-nights.webp',
           });
         }
         if (out.length) return out;
@@ -858,7 +858,7 @@ async function searchShamelaBooks(query: string, limit = 6): Promise<IslamicPdfB
             id: `shamela_${bid}`, title, author: 'المكتبة الشاملة', description: 'كتاب من المكتبة الشاملة.', 
             language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en', contentType: 'books',
             source: 'shamela' as any, sourceName: 'المكتبة الشاملة · Shamela', attachments: [],
-            sourcePageUrl: `https://shamela.ws/book/${bid}`, coverImage: '/assets/library/cover-arabian-nights.jpg',
+            sourcePageUrl: `https://shamela.ws/book/${bid}`, coverImage: '/assets/library/cover-arabian-nights.webp',
           });
         }
         if (out.length) return out;
@@ -923,7 +923,7 @@ async function searchWaqfeyaBooks(query: string, limit = 6): Promise<IslamicPdfB
         downloadUrl,
         attachments: pdfUrl ? [{ type: 'PDF', url: pdfUrl, streamUrl: streamUrl!, downloadUrl: downloadUrl! }] : [],
         sourcePageUrl,
-        coverImage: '/assets/library/cover-arabian-nights.jpg',
+        coverImage: '/assets/library/cover-arabian-nights.webp',
       });
     }
     return out;
@@ -962,7 +962,7 @@ async function searchDorarBooks(query: string, limit = 6): Promise<IslamicPdfBoo
           sourceName: 'الدرر السنية · Dorar',
           attachments: [],
           sourcePageUrl: url,
-          coverImage: '/assets/library/cover-arabian-nights.jpg',
+          coverImage: '/assets/library/cover-arabian-nights.webp',
         });
       }
       return out;
@@ -988,7 +988,7 @@ async function searchDorarBooks(query: string, limit = 6): Promise<IslamicPdfBoo
         sourceName: 'الدرر السنية · Dorar',
         attachments: [],
         sourcePageUrl: href,
-        coverImage: '/assets/library/cover-arabian-nights.jpg',
+        coverImage: '/assets/library/cover-arabian-nights.webp',
       });
     }
     return out;
@@ -1090,7 +1090,7 @@ async function searchWikisourceBooks(query: string, langPref: 'ar'|'zh'|'en'|'al
           id: `ws_${l}_${row.pageid || crypto.createHash('md5').update(sourcePageUrl).digest('hex').slice(0,10)}`,
           title, author: 'Wikisource', description: String(row?.snippet || '').replace(/<[^>]+>/g,'').slice(0,220) || 'Wikisource 公版文本。',
           language: l, contentType: 'books', source: 'wikisource' as any, sourceName: `Wikisource (${l})`,
-          attachments: [], sourcePageUrl, coverImage: '/assets/library/cover-arabian-nights.jpg',
+          attachments: [], sourcePageUrl, coverImage: '/assets/library/cover-arabian-nights.webp',
         });
       }
     } catch {}
@@ -1123,7 +1123,7 @@ async function searchOapenBooks(query: string, limit = 5): Promise<IslamicPdfBoo
         id: `oapen_${uuid || crypto.createHash('md5').update(title).digest('hex').slice(0,10)}`,
         title, author, description: get('dc.description.abstract').slice(0,240) || 'OAPEN 开放获取学术书。',
         language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en', contentType: 'books', source: 'oapen' as any, sourceName: 'OAPEN',
-        attachments: [], sourcePageUrl, coverImage: '/assets/library/cover-arabian-nights.jpg',
+        attachments: [], sourcePageUrl, coverImage: '/assets/library/cover-arabian-nights.webp',
       });
     }
     return out;
@@ -1150,7 +1150,7 @@ async function searchDoabBooks(query: string, limit = 5): Promise<IslamicPdfBook
         id: `doab_${crypto.createHash('md5').update(href).digest('hex').slice(0,10)}`,
         title, author: 'DOAB', description: 'Directory of Open Access Books 开放获取图书。',
         language: /[\u0600-\u06FF]/.test(title) ? 'ar' : 'en', contentType: 'books', source: 'doab' as any, sourceName: 'DOAB',
-        attachments: [], sourcePageUrl: href, coverImage: '/assets/library/cover-arabian-nights.jpg',
+        attachments: [], sourcePageUrl: href, coverImage: '/assets/library/cover-arabian-nights.webp',
       });
     }
     return out;
@@ -1167,7 +1167,7 @@ async function searchNlcBooks(query: string, limit = 4): Promise<IslamicPdfBookI
     author: '中国国家图书馆 · NLC',
     description: '在中国国家图书馆官方检索页查看该关键词的馆藏与数字资源。',
     language: /[\u4e00-\u9fff]/.test(q) ? 'zh' : 'en', contentType: 'books', source: 'nlc' as any, sourceName: '中国国家图书馆 NLC',
-    attachments: [], sourcePageUrl: url, coverImage: '/assets/library/cover-arabian-nights.jpg',
+    attachments: [], sourcePageUrl: url, coverImage: '/assets/library/cover-arabian-nights.webp',
   }];
 }
 
@@ -1182,7 +1182,7 @@ async function searchZlibBooks(query: string, limit = 4): Promise<IslamicPdfBook
     description: '在 Z-Library 来源页检索该书名（外部来源，仅提供跳转）。',
     language: /[\u0600-\u06FF]/.test(q) ? 'ar' : /[\u4e00-\u9fff]/.test(q) ? 'zh' : 'en',
     contentType: 'books', source: 'zlib' as any, sourceName: 'Z-Library',
-    attachments: [], sourcePageUrl: url, coverImage: '/assets/library/cover-arabian-nights.jpg',
+    attachments: [], sourcePageUrl: url, coverImage: '/assets/library/cover-arabian-nights.webp',
   }];
 }
 
@@ -1245,7 +1245,7 @@ async function searchArxivWorks(query: string, limit = 5): Promise<IslamicPdfBoo
         ],
         sourcePageUrl: `https://arxiv.org/abs/${arxivId}`,
         year: published || undefined,
-        coverImage: '/assets/library/cover-cosmos.jpg',
+        coverImage: '/assets/library/cover-cosmos.webp',
       });
     }
     return out;
@@ -1373,7 +1373,7 @@ async function searchGutenbergBooks(query: string, limit = 5): Promise<IslamicPd
             ]
           : [],
         sourcePageUrl: `https://www.gutenberg.org/ebooks/${row.id}`,
-        coverImage: '/assets/library/cover-little-prince.jpg',
+        coverImage: '/assets/library/cover-little-prince.webp',
       });
     }
     return out;
@@ -1446,7 +1446,7 @@ export async function queryNoorIslamicPdfs(opts: {
                 ? [{ type: 'PDF', url: b.externalReadUrl!, streamUrl: b.externalReadUrl!, downloadUrl: dlUrl! }]
                 : [],
               sourcePageUrl: b.sourceUrl || b.externalReadUrl || '',
-              coverImage: b.coverImage || '/assets/library/cover-arabian-nights.jpg',
+              coverImage: b.coverImage || '/assets/library/cover-arabian-nights.webp',
               savedBookId: b.id,
               onShelf: shelfBookIds.has(b.id),
             };
@@ -2332,7 +2332,7 @@ export function registerNoorIslamicLibraryRoutes(
               externalReadUrl: streamUrl,
               formatType: 'pdf',
               textAvailability: 'full_text',
-              coverImage: typeof coverImage === 'string' && coverImage.startsWith('/') ? coverImage : '/assets/library/cover-arabian-nights.jpg',
+              coverImage: typeof coverImage === 'string' && coverImage.startsWith('/') ? coverImage : '/assets/library/cover-arabian-nights.webp',
               description: String(description || '已加入 ONE 书架的高清流式原版 PDF 书籍，支持秒开翻页与 AI 伴读。').slice(0, 420),
               readProgress: 0,
               chapters: [],
@@ -2377,7 +2377,7 @@ export function registerNoorIslamicLibraryRoutes(
             coverImage:
               typeof coverImage === 'string' && coverImage.startsWith('/')
                 ? coverImage
-                : '/assets/library/cover-arabian-nights.jpg',
+                : '/assets/library/cover-arabian-nights.webp',
             description: String(
               description || '已直接下载到 ONE 网站书架的原版 PDF，支持 AI 逐页讲解与点词查义。'
             ).slice(0, 420),
@@ -2454,7 +2454,7 @@ export function registerNoorIslamicLibraryRoutes(
         coverImage:
           typeof coverImage === 'string' && coverImage.startsWith('/')
             ? coverImage
-            : '/assets/library/cover-arabian-nights.jpg',
+            : '/assets/library/cover-arabian-nights.webp',
         description: String(description || '已下载到 ONE 网站书架的原著全文，支持 AI 逐页讲解与点词查义。').slice(0, 420),
         readProgress: 0,
         chapters,
@@ -2580,7 +2580,7 @@ export function registerNoorIslamicLibraryRoutes(
       };
 
       // Save optional Page-1 cover thumbnail to disk so store.json stays lean
-      let coverUrl = cleanLang === 'ar' ? '/assets/library/cover-arabian-nights.jpg' : '/assets/library/cover-little-prince.jpg';
+      let coverUrl = cleanLang === 'ar' ? '/assets/library/cover-arabian-nights.webp' : '/assets/library/cover-little-prince.webp';
       if (typeof coverImageBase64 === 'string' && coverImageBase64.startsWith('data:image/')) {
         try {
           const imgB64 = coverImageBase64.replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/, '');

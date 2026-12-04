@@ -1662,7 +1662,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         author: isZh ? 'PDF 电子版' : 'PDF Electronic Edition',
         language: result.language,
         category: result.language === 'ar' ? 'islamic_studies' : 'literature',
-        coverImage: result.coverImage || '/assets/library/cover-little-prince.jpg',
+        coverImage: result.coverImage || '/assets/library/cover-little-prince.webp',
         description: isZh
           ? `共 ${result.pageCount} 页 · 已整本自动转为 ${result.chapters.length} 章节电子版`
           : `${result.pageCount} pages · Converted into ${result.chapters.length} electronic chapters`,

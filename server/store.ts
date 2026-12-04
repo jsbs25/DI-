@@ -1035,8 +1035,26 @@ class DataStore {
       // Assign bespoke cover to Tang Poetry classic if present without cover
       const tangPoetry = byId.get('wikisource_classic_唐诗三百首');
       if (tangPoetry && !tangPoetry.coverImage) {
-        tangPoetry.coverImage = '/assets/library/cover-tang-poetry.jpg';
+        tangPoetry.coverImage = '/assets/library/cover-tang-poetry.webp';
         migrated = true;
+      }
+
+      // 封面 WebP 迁移（2026-12-04 免费提速④）：16 张本地封面已转 WebP
+      // （14.9MB→1.22MB，原 JPG 文件保留可回滚），存量书的 .jpg 引用在加载时
+      // 改写为 .webp；cover-origin-species 无对应文件（历史悬空引用）不改。
+      const WEBP_COVERS = new Set([
+        'cover-ai-computing', 'cover-anne-green-gables', 'cover-arabian-nights',
+        'cover-art-of-war', 'cover-cosmos', 'cover-daodejing', 'cover-great-gatsby',
+        'cover-jane-eyre', 'cover-little-prince', 'cover-meditations',
+        'cover-pride-prejudice', 'cover-room-with-view', 'cover-spring-romance',
+        'cover-tang-poetry', 'cover-walden', 'cover-wuthering-heights',
+      ]);
+      for (const b of this.books) {
+        const m = /^\/assets\/library\/(cover-[a-z-]+)\.jpg$/.exec(b.coverImage || '');
+        if (m && WEBP_COVERS.has(m[1])) {
+          b.coverImage = `/assets/library/${m[1]}.webp`;
+          migrated = true;
+        }
       }
 
       // Deduplicate legacy wikisource Sun Tzu if curated bilingual Art of War is present

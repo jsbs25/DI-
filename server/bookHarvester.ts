@@ -68,7 +68,7 @@ export const CURATED_MODERN_NOVELS: HarvestNovelEntry[] = [
     author: '郁达夫',
     year: '1923',
     category: 'romance',
-    coverImage: '/assets/library/cover-spring-romance.jpg',
+    coverImage: '/assets/library/cover-spring-romance.webp',
     description:
       '中国现代浪漫主义文学经典中短篇小说。写上海春夜阁楼里青年作家与女工陈二妹之间温柔克制、彼此照亮的都市温情故事，全文采自正规公版现代文学出版底本。',
   },
@@ -82,7 +82,7 @@ export const CURATED_MODERN_NOVELS: HarvestNovelEntry[] = [
     year: '1847',
     publisher: 'Smith, Elder & Co. / Internet Archive 典藏全本',
     category: 'romance',
-    coverImage: '/assets/library/cover-jane-eyre.jpg',
+    coverImage: '/assets/library/cover-jane-eyre.webp',
     description:
       '世界言情与成长文学巅峰之作。独立坚韧的家庭教师简·爱与桑菲尔德庄园主人罗切斯特之间跨越阶层与命运的炽热爱恋，支持一键中文精译与双语对照阅读。',
   },
@@ -96,7 +96,7 @@ export const CURATED_MODERN_NOVELS: HarvestNovelEntry[] = [
     year: '1847',
     publisher: 'Thomas Cautley Newby / Internet Archive 原版全本',
     category: 'romance',
-    coverImage: '/assets/library/cover-wuthering-heights.jpg',
+    coverImage: '/assets/library/cover-wuthering-heights.webp',
     description:
       '约克郡荒原上惊心动魄的爱恨传奇。希斯克利夫与凯瑟琳跨越生死的炽烈情感，被誉为世界文学中最震撼人心的哥特言情经典，全本支持实时中文精译。',
   },
@@ -110,7 +110,7 @@ export const CURATED_MODERN_NOVELS: HarvestNovelEntry[] = [
     year: '1925',
     publisher: 'Charles Scribner’s Sons / Internet Archive 原版全本',
     category: 'modern_fiction',
-    coverImage: '/assets/library/cover-great-gatsby.jpg',
+    coverImage: '/assets/library/cover-great-gatsby.webp',
     description:
       '爵士时代最璀璨的现代都市爱情小说。长岛海湾对岸那盏绿灯、奢华夏夜派对与盖茨比执着一生的深情幻梦，打开即可享受精准中文译读。',
   },
@@ -124,7 +124,7 @@ export const CURATED_MODERN_NOVELS: HarvestNovelEntry[] = [
     year: '1908',
     publisher: 'Edward Arnold / Internet Archive 原版全本',
     category: 'romance',
-    coverImage: '/assets/library/cover-room-with-view.jpg',
+    coverImage: '/assets/library/cover-room-with-view.webp',
     description:
       '温柔明媚的现代浪漫爱情小说。佛罗伦萨阳光露台上的奇妙换房邂逅，让年轻女孩露西在世俗礼教与热烈真心之间勇敢奔向爱情。',
   },
@@ -138,7 +138,7 @@ export const CURATED_MODERN_NOVELS: HarvestNovelEntry[] = [
     year: '1908',
     publisher: 'L. C. Page & Co. / Internet Archive 原版全本',
     category: 'modern_fiction',
-    coverImage: '/assets/library/cover-anne-green-gables.jpg',
+    coverImage: '/assets/library/cover-anne-green-gables.webp',
     description:
       '温暖治愈的现代成长小说经典。红发少女安妮带着天马行空的想象力来到爱德华王子岛绿山墙农舍，收获真挚亲情、友情与青涩悸动。',
   },
@@ -380,14 +380,14 @@ export async function runBookHarvest(options?: { maxBackfill?: number }): Promis
   if (pride && pride.category !== 'romance') {
     store.updateBook('book_pride', {
       category: 'romance',
-      coverImage: '/assets/library/cover-pride-prejudice.jpg',
+      coverImage: '/assets/library/cover-pride-prejudice.webp',
     });
   }
   const littlePrince = store.books.find((b) => b.id === 'book_little_prince');
   if (littlePrince && littlePrince.category !== 'modern_fiction') {
     store.updateBook('book_little_prince', {
       category: 'modern_fiction',
-      coverImage: '/assets/library/cover-little-prince.jpg',
+      coverImage: '/assets/library/cover-little-prince.webp',
     });
   }
 
