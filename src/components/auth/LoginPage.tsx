@@ -2020,6 +2020,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 type="text"
                 autoComplete="off"
                 spellCheck={false}
+                aria-label={L('钥匙码', 'Access key')}
                 value={unlockCode}
                 onChange={(e) => setUnlockCode(e.target.value)}
                 disabled={loading}
