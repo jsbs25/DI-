@@ -17,9 +17,6 @@ import {
   Sparkles,
   Sun,
 } from 'lucide-react';
-import { siteIntro } from '../../config/siteIntro.ts';
-import { PWAInstallButton } from '../layout/PWAInstallButton.tsx';
-import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { getClientDeviceId } from '../../utils/deviceId.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
@@ -35,39 +32,6 @@ interface LoginPageProps {
 }
 
 const BOSS_TRIGGER_HASHES = new Set(['26c983ad', 'ab6d338e', 'd24a4750']);
-
-const GoogleGIcon: React.FC<{ className?: string }> = ({ className }) => (
-  <svg className={className} viewBox="0 0 48 48" aria-hidden="true">
-    <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z" />
-    <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z" />
-    <path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z" />
-    <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z" />
-  </svg>
-);
-
-const GoogleLoginButton: React.FC<{ isLight: boolean; disabled?: boolean; label: string; hint: string }> = ({ isLight, disabled, label, hint }) => (
-  <>
-    <div className="flex items-center gap-3 pt-1" aria-hidden="true">
-      <span className={`h-px flex-1 ${isLight ? 'bg-slate-200' : 'bg-sky-300/15'}`} />
-      <span className={`text-[11px] ${isLight ? 'text-slate-500' : 'text-sky-200/50'}`}>或</span>
-      <span className={`h-px flex-1 ${isLight ? 'bg-slate-200' : 'bg-sky-300/15'}`} />
-    </div>
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={() => { window.location.href = '/api/auth/google/start'; }}
-      className={`w-full h-11 rounded-xl text-sm font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2.5 border ${
-        isLight
-          ? 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200 shadow-[0_4px_16px_rgba(15,23,42,0.08)]'
-          : 'bg-white/95 hover:bg-white text-slate-800 border-white/20 shadow-[0_4px_16px_rgba(0,0,0,0.35)]'
-      }`}
-    >
-      <GoogleGIcon className="w-[18px] h-[18px] shrink-0" />
-      <span>{label}</span>
-    </button>
-    <p className={`text-[11px] leading-relaxed text-center ${isLight ? 'text-slate-500' : 'text-sky-200/50'}`}>{hint}</p>
-  </>
-);
 
 const fnv1aHex = (input: string): string => {
   let h = 0x811c9dc5;
@@ -1981,14 +1945,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 {!loading && !isTransitioning && <ArrowRight className="w-4 h-4" />}
               </button>
 
-              {status.googleConfigured && (
-                <GoogleLoginButton
-                  isLight={isLight}
-                  disabled={loading || isTransitioning}
-                  label={L('用 Google 登录', 'Continue with Google')}
-                  hint={L('已绑定 Google 的账号可直接登录；还没绑定的请先用钥匙码进入，在通讯中心绑定 Google。', 'Accounts already linked to Google can sign in directly. Otherwise enter with your key first, then link Google in the Comms Centre.')}
-                />
-              )}
             </form>
           </div>
         </main>
@@ -2029,40 +1985,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         }}
       />
 
-      <div className="fixed right-4 top-[calc(var(--one-safe-top)+0.75rem)] z-30 flex items-center gap-2">
-        <button
-          type="button"
-          data-testid="login-theme-toggle"
-          onClick={handleToggleTheme}
-          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium backdrop-blur-md transition cursor-pointer ${
-            isLight
-              ? 'border-sky-200 bg-white/85 text-slate-700 hover:bg-white shadow-xs'
-              : 'border-sky-300/20 bg-slate-950/60 text-sky-100 hover:bg-slate-900'
-          }`}
-        >
-          {isLight ? <Moon className="h-3.5 w-3.5 text-slate-600" /> : <Sun className="h-3.5 w-3.5 text-amber-300" />}
-          <span>{isLight ? L('夜间', 'Night') : L('白天', 'Day')}</span>
-        </button>
-        <PWAInstallButton lang={lang} />
-      </div>
-
       <div className="relative z-10 w-full max-w-[420px]">
         <div>
-        <div className="mb-6 flex flex-col items-center text-center">
-          <ParadiseBrandEmblem
-            surface={isLight ? 'garden-day' : 'garden-night'}
-            variant="crest"
-            size={70}
-            subtitle="ONE · ACCESS KEY"
-          />
-          <h1 className={`mt-5 text-[24px] leading-tight font-semibold tracking-tight text-balance ${isLight ? 'text-slate-900' : 'text-white'}`}>
-            {L('欢迎来到 ONE', 'Welcome to ONE', 'مرحباً بك في ONE')}
-          </h1>
-          <p className={`mt-1.5 text-[13px] leading-relaxed ${isLight ? 'text-slate-600' : 'text-sky-200/72'}`}>
-            {L('无需注册账号，输入有效钥匙码即可直接进入', 'No account setup required. Enter your access key to continue.')}
-          </p>
-        </div>
-
         <div
           className={`rounded-[28px] border p-6 sm:p-7 backdrop-blur-2xl ${
             isLight
@@ -2084,29 +2008,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </div>
           )}
 
-          {infoMsg && (
-            <div
-              role="status"
-              className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs leading-relaxed flex items-start gap-2 ${
-                isLight
-                  ? 'border-sky-200 bg-sky-50 text-sky-800'
-                  : 'border-sky-400/35 bg-sky-500/14 text-sky-100'
-              }`}
-            >
-              <CheckCircle2 className={`w-4 h-4 shrink-0 mt-0.5 ${isLight ? 'text-sky-600' : 'text-sky-300'}`} />
-              <span>{infoMsg}</span>
-            </div>
-          )}
-
           <form onSubmit={handleSubmit} className="space-y-4">
             <label className="block space-y-1.5">
               <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-slate-700' : 'text-sky-100/90'}`}>
                 <span className="inline-flex items-center gap-1.5">
                   <KeyRound className={`w-3.5 h-3.5 ${isLight ? 'text-sky-600' : 'text-sky-300'}`} />
                   <span>{L('钥匙码（解锁码）', 'Access Unlock Key')}</span>
-                </span>
-                <span className={`text-[11px] font-normal ${isLight ? 'text-sky-700' : 'text-sky-300/80'}`}>
-                  {L('支持 1月 / 2月 / 3月 / 1年', '1m / 2m / 3m / 1y')}
                 </span>
               </span>
               <input
@@ -2148,242 +2055,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </label>
             )}
 
-            {/* 申请解锁码入口：没有钥匙码的新用户在这里申请 */}
-            <div className={`rounded-xl border p-3 ${isLight ? 'border-sky-200/80 bg-sky-50/60' : 'border-sky-300/15 bg-slate-950/40'}`}>
-              <button
-                type="button"
-                onClick={() => setShowApply((v) => !v)}
-                className={`w-full flex items-center justify-between text-xs font-semibold cursor-pointer ${isLight ? 'text-sky-700' : 'text-sky-200'}`}
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <KeyRound className="w-3.5 h-3.5" />
-                  {L('没有钥匙码？申请解锁码', 'No key yet? Apply for one')}
-                </span>
-                <span>{showApply ? '−' : '+'}</span>
-              </button>
-
-              {showApply && (
-                <div className="mt-3 space-y-3">
-                  {applyResult ? (
-                    <div className={`rounded-lg border px-3 py-2.5 text-xs leading-relaxed ${isLight ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-emerald-400/30 bg-emerald-500/10 text-emerald-100'}`}>
-                      <div className="font-semibold">{L('申请已提交，请加微信付款', 'Application submitted — add us on WeChat to pay')}</div>
-                      <div className="mt-1">
-                        {L('申请编号：', 'Application number: ')}
-                        <span className="font-mono font-bold tracking-wider">{applyResult.claimCode}</span>
-                      </div>
-                      <div className="mt-1">
-                        {L('申请时长：', 'Duration: ')}
-                        <span className="font-bold">{applyDurationLabel(applyResult.duration)}</span>
-                      </div>
-                      {applyResult.amount && (
-                        <div className="mt-1">
-                          {L('应付金额：', 'Amount due: ')}
-                          <span className="font-bold">{applyResult.amount}</span>
-                        </div>
-                      )}
-                      <div className="mt-2 flex items-center gap-3">
-                        {wechatContact.qr && (
-                          <img src={wechatContact.qr} alt={L('微信加好友二维码', 'WeChat QR')} loading="lazy" decoding="async" className="w-32 h-32 rounded-lg border bg-white object-contain p-1" />
-                        )}
-                        <div>
-                          <div className="text-sm flex flex-wrap items-center gap-2">
-                            <span>
-                              {L('微信号：', 'WeChat ID: ')}
-                              <span className="font-mono font-bold select-all">{wechatIdDisplay}</span>
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => { void navigator.clipboard?.writeText(wechatIdDisplay).catch(() => undefined); setWechatCopied(true); window.setTimeout(() => setWechatCopied(false), 2000); }}
-                              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold cursor-pointer ${isLight ? 'bg-emerald-600 text-white hover:bg-emerald-500' : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'}`}
-                            >
-                              {wechatCopied ? L('已复制', 'Copied') : L('复制微信号', 'Copy ID')}
-                            </button>
-                          </div>
-                          <div className="mt-1">{wechatContact.qr ? L('扫码加微信好友', 'Scan to add on WeChat') : L('搜微信号加好友', 'Search the ID to add')}</div>
-                        </div>
-                      </div>
-                      <div className="mt-3">
-                        <div className="font-semibold">{L('把这段话复制发到微信：', 'Copy this message to WeChat:')}</div>
-                        <div className={`mt-1.5 rounded-lg border px-3 py-2 text-[12.5px] leading-relaxed select-all ${isLight ? 'border-emerald-200 bg-white text-emerald-900' : 'border-emerald-400/25 bg-slate-950/50 text-emerald-50'}`}>
-                          {applyCopyText}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => { void navigator.clipboard?.writeText(applyCopyText).catch(() => undefined); setApplyTextCopied(true); window.setTimeout(() => setApplyTextCopied(false), 2000); }}
-                          className={`mt-2 w-full h-9 rounded-lg text-xs font-semibold transition active:scale-[0.96] cursor-pointer ${isLight ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-emerald-400/90 hover:bg-emerald-300 text-slate-950'}`}
-                        >
-                          {applyTextCopied ? L('已复制', 'Copied') : L('复制这段话', 'Copy Message')}
-                        </button>
-                      </div>
-                      <div className="mt-2">
-                        {L('加微信后把这段话发过去并付款（备注时长），站长确认后开通；开通后可用这个邮箱验证码直接登录，也可凭「邮箱 + 申请编号」在下方查询领取钥匙码。', 'Add us on WeChat, send this message and pay (note the duration). Once confirmed you can sign in with this email code, or claim your key below with email + number.')}
-                      </div>
-                      {autoKeyCode ? (
-                        <div className="mt-2">
-                          <div className="font-semibold">{L('已开通，您的钥匙码：', 'Approved! Your key: ')}</div>
-                          <div className="mt-1 font-mono font-bold tracking-wider break-all">{autoKeyCode}</div>
-                          <button
-                            type="button"
-                            onClick={() => { setUnlockCode(autoKeyCode); setShowApply(false); }}
-                            className={`mt-2 rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${isLight ? 'bg-sky-600 text-white hover:bg-sky-500' : 'bg-sky-400 text-slate-950 hover:bg-sky-300'}`}
-                          >
-                            {L('填入上方解锁框', 'Fill into the unlock box above')}
-                          </button>
-                        </div>
-                      ) : paidMarked ? (
-                        <div className="mt-2 font-semibold">{L('已收到付款通知，正在等待站长确认…', 'Payment notice received, waiting for confirmation…')}</div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleMarkPaid()}
-                          disabled={paidMarking}
-                          className={`mt-2 w-full h-9 rounded-lg text-xs font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 inline-flex items-center justify-center gap-2 ${
-                            isLight ? 'bg-emerald-600 hover:bg-emerald-500 text-white' : 'bg-emerald-400/90 hover:bg-emerald-300 text-slate-950'
-                          }`}
-                        >
-                          {paidMarking && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                          <span>{L('我已在微信付款', 'I have paid on WeChat')}</span>
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <>
-                      <input
-                        type="email"
-                        autoComplete="email"
-                        value={applyEmail}
-                        onChange={(e) => setApplyEmail(e.target.value)}
-                        disabled={applySubmitting}
-                        placeholder={L('您的邮箱（QQ 邮箱 / Gmail）', 'Your email (QQ Mail / Gmail)')}
-                        className={`h-10 w-full rounded-lg border px-3 text-sm outline-none transition disabled:opacity-50 ${
-                          isLight
-                            ? 'border-sky-200 bg-white text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15'
-                            : 'border-sky-300/20 bg-slate-950/60 text-white placeholder:text-slate-400/60 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20'
-                        }`}
-                      />
-                      {(() => {
-                        const tiers = ([
-                          { id: '1m' as const, label: L('1月', '1m'), price: siteIntro.prices.month1 },
-                          { id: '2m' as const, label: L('2月', '2m'), price: siteIntro.prices.month2 },
-                          { id: '3m' as const, label: L('3月', '3m'), price: siteIntro.prices.month3 },
-                          { id: '6m' as const, label: L('6月', '6m'), price: price6m },
-                          { id: '1y' as const, label: L('1年', '1y'), price: siteIntro.prices.year },
-                        ]).filter((tier) => tier.price);
-                        return (
-                          <div className={`grid gap-1.5 ${tiers.length === 5 ? 'grid-cols-5' : 'grid-cols-4'}`}>
-                            {tiers.map((tier) => {
-                              const selected = applyDuration === tier.id;
-                              return (
-                                <button
-                                  key={tier.id}
-                                  type="button"
-                                  disabled={applySubmitting}
-                                  onClick={() => setApplyDuration(tier.id)}
-                                  className={`rounded-lg border px-1 py-1.5 text-center transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-45 ${
-                                    selected
-                                      ? isLight
-                                        ? 'border-sky-500 bg-sky-600 text-white'
-                                        : 'border-sky-300 bg-sky-400 text-slate-950'
-                                      : isLight
-                                        ? 'border-sky-200 bg-white text-slate-700 hover:border-sky-400'
-                                        : 'border-sky-300/20 bg-slate-950/60 text-sky-100/85 hover:border-sky-400/50'
-                                  }`}
-                                >
-                                  <span className="block text-[11px] font-semibold">{tier.label}</span>
-                                  <span className="block text-[10px] mt-0.5">{tier.price}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        );
-                      })()}
-                      <button
-                        type="button"
-                        onClick={() => void handleApplyKey()}
-                        disabled={!applyEmail.trim() || applySubmitting}
-                        className={`w-full h-10 rounded-lg text-xs font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2 ${
-                          isLight ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'bg-sky-400/90 hover:bg-sky-300 text-slate-950'
-                        }`}
-                      >
-                        {applySubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                        <span>{L('提交申请', 'Submit Application')}</span>
-                      </button>
-                    </>
-                  )}
-
-                  {/* 查询领取 */}
-                  <div className={`border-t pt-3 ${isLight ? 'border-sky-200/70' : 'border-sky-300/12'}`}>
-                    <div className={`text-[11px] font-semibold ${isLight ? 'text-slate-600' : 'text-sky-200/70'}`}>
-                      {L('已申请？查询领取钥匙码', 'Already applied? Claim your key')}
-                    </div>
-                    <div className="mt-2 flex gap-2">
-                      <input
-                        type="email"
-                        autoComplete="email"
-                        value={claimEmail}
-                        onChange={(e) => setClaimEmail(e.target.value)}
-                        disabled={claimLoading}
-                        placeholder={L('申请时填的邮箱', 'Email you applied with')}
-                        className={`h-9 min-w-0 flex-1 rounded-lg border px-2.5 text-xs outline-none transition disabled:opacity-50 ${
-                          isLight
-                            ? 'border-sky-200 bg-white text-slate-900 placeholder:text-slate-400 focus:border-sky-500'
-                            : 'border-sky-300/20 bg-slate-950/60 text-white placeholder:text-slate-400/60 focus:border-sky-400'
-                        }`}
-                      />
-                      <input
-                        type="text"
-                        autoComplete="off"
-                        spellCheck={false}
-                        value={claimCodeInput}
-                        onChange={(e) => setClaimCodeInput(e.target.value.toUpperCase())}
-                        disabled={claimLoading}
-                        placeholder="SQ-XXXXXXXX"
-                        className={`h-9 w-[118px] shrink-0 rounded-lg border px-2.5 text-xs font-mono outline-none transition disabled:opacity-50 ${
-                          isLight
-                            ? 'border-sky-200 bg-white text-slate-900 placeholder:text-slate-400 focus:border-sky-500'
-                            : 'border-sky-300/20 bg-slate-950/60 text-white placeholder:text-slate-400/60 focus:border-sky-400'
-                        }`}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleClaimKey()}
-                        disabled={!claimEmail.trim() || !claimCodeInput.trim() || claimLoading}
-                        className={`h-9 shrink-0 rounded-lg px-3 text-xs font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5 ${
-                          isLight ? 'bg-slate-800 hover:bg-slate-700 text-white' : 'bg-white/95 hover:bg-white text-slate-900'
-                        }`}
-                      >
-                        {claimLoading && <Loader2 className="w-3 h-3 animate-spin" />}
-                        <span>{L('查询', 'Check')}</span>
-                      </button>
-                    </div>
-                    {claimResult && (
-                      <div className={`mt-2 rounded-lg border px-3 py-2 text-xs leading-relaxed ${isLight ? 'border-sky-200 bg-white text-slate-700' : 'border-sky-300/20 bg-slate-950/60 text-sky-100/90'}`}>
-                        {claimResult.status === 'approved' && claimResult.keyCode ? (
-                          <>
-                            <div>{L('已开通，您的钥匙码：', 'Approved! Your key: ')}</div>
-                            <div className="mt-1 font-mono font-bold tracking-wider break-all">{claimResult.keyCode}</div>
-                            <button
-                              type="button"
-                              onClick={() => { setUnlockCode(claimResult.keyCode || ''); setShowApply(false); }}
-                              className={`mt-2 rounded-md px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${isLight ? 'bg-sky-600 text-white hover:bg-sky-500' : 'bg-sky-400 text-slate-950 hover:bg-sky-300'}`}
-                            >
-                              {L('填入上方解锁框', 'Fill into the unlock box above')}
-                            </button>
-                          </>
-                        ) : claimResult.status === 'rejected' ? (
-                          <span>{L('这条申请未通过，请核对邮箱后重新申请，或联系站长。', 'This application was not approved. Please re-apply or contact the site owner.')}</span>
-                        ) : claimResult.status === 'paid' ? (
-                          <span>{L('已收到付款通知，站长核对确认后即可在这里领取，请稍后再来查询。', 'Payment received, awaiting confirmation. Check back here soon.')}</span>
-                        ) : (
-                          <span>{L('申请处理中，站长确认后即可在这里领取，请稍后再来查询。', 'Still processing. Check back here once confirmed.')}</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
             <button
               type="submit"
               disabled={!canSubmit}
@@ -2404,86 +2075,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               {!loading && !isTransitioning && <ArrowRight className="w-4 h-4" />}
             </button>
 
-            {status.googleConfigured && (
-              <GoogleLoginButton
-                isLight={isLight}
-                disabled={loading || isTransitioning}
-                label={L('用 Google 登录', 'Continue with Google')}
-                hint={L('已绑定 Google 的账号可直接登录；还没绑定的请先用钥匙码进入，在通讯中心绑定 Google。', 'Accounts already linked to Google can sign in directly. Otherwise enter with your key first, then link Google in the Comms Centre.')}
-              />
-            )}
-
-            {status.smtpConfigured && (
-              <div className={`space-y-2.5 rounded-xl border p-3 ${isLight ? 'border-sky-200/80 bg-sky-50/60' : 'border-sky-300/15 bg-slate-950/40'}`}>
-                <div className={`text-xs font-semibold ${isLight ? 'text-slate-700' : 'text-sky-100/90'}`}>{L('邮箱验证码登录', 'Email Code Sign-in')}</div>
-                <div className="flex gap-2">
-                  <input
-                    type="email"
-                    autoComplete="email"
-                    value={otpEmail}
-                    onChange={(e) => setOtpEmail(e.target.value)}
-                    disabled={otpSending || otpLoggingIn}
-                    placeholder={L('QQ 邮箱 / Gmail', 'QQ Mail / Gmail')}
-                    className={`h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm outline-none transition disabled:opacity-50 ${
-                      isLight
-                        ? 'border-sky-200 bg-white text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15'
-                        : 'border-sky-300/20 bg-slate-950/60 text-white placeholder:text-slate-400/60 focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleSendOtp()}
-                    disabled={!otpEmail.trim() || otpSending || otpCooldown > 0}
-                    className={`h-10 shrink-0 rounded-lg px-3 text-xs font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                      isLight ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'bg-sky-400/90 hover:bg-sky-300 text-slate-950'
-                    }`}
-                  >
-                    {otpSending ? L('发送中…', 'Sending…') : otpCooldown > 0 ? `${otpCooldown}s` : L('发送验证码', 'Send Code')}
-                  </button>
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    value={otpCode}
-                    onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                    disabled={otpLoggingIn}
-                    placeholder={L('6 位验证码', '6-digit code')}
-                    className={`h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm tracking-[0.3em] outline-none transition disabled:opacity-50 ${
-                      isLight
-                        ? 'border-sky-200 bg-white text-slate-900 placeholder:text-slate-400 placeholder:tracking-normal focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15'
-                        : 'border-sky-300/20 bg-slate-950/60 text-white placeholder:text-slate-400/60 placeholder:tracking-normal focus:border-sky-400 focus:ring-2 focus:ring-sky-400/20'
-                    }`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void handleOtpLogin()}
-                    disabled={!otpChallengeId || otpCode.trim().length < 6 || otpLoggingIn || isTransitioning}
-                    className={`h-10 shrink-0 rounded-lg px-4 text-xs font-semibold transition active:scale-[0.96] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-1.5 ${
-                      isLight ? 'bg-slate-800 hover:bg-slate-700 text-white' : 'bg-white/95 hover:bg-white text-slate-900'
-                    }`}
-                  >
-                    {otpLoggingIn && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>{L('登录', 'Sign In')}</span>
-                  </button>
-                </div>
-                <p className={`text-[11px] leading-relaxed ${isLight ? 'text-slate-500' : 'text-sky-200/50'}`}>
-                  {L('已绑定邮箱的账号可用验证码直接登录；还没绑定的请先用钥匙码进入，在个人中心绑定邮箱。', 'Accounts with a linked email can sign in with a code. Otherwise enter with your key first, then link your email.')}
-                </p>
-              </div>
-            )}
           </form>
 
-          <div className={`mt-5 pt-4 border-t flex items-center justify-center gap-1.5 text-[11px] text-center ${
-            isLight ? 'border-slate-200 text-slate-500' : 'border-sky-300/12 text-sky-200/65'
-          }`}>
-            <ShieldCheck className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-sky-600' : 'text-sky-300'}`} />
-            <span>
-              {L('无需注册账号 · 钥匙码到期后自动失效', 'No registration required · Keys expire automatically')}
-            </span>
-          </div>
         </div>
 
         {couplePostAuthOverlays}
