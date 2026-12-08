@@ -2156,9 +2156,10 @@ function buildBuiltinTurnReply(
   const code = getWorldLangLabel(targetLang).code;
   const variants = BUILTIN_TURN_REPLY_VARIANTS[code];
   if (variants && historyLength > 0) {
-    let hash = historyLength;
+    // 按学员轮次顺序轮换，保证连续兜底不重句（seedText 仅作同轮稳定偏移）
+    let hash = 0;
     for (let i = 0; i < seedText.length; i += 1) hash = (hash * 31 + seedText.charCodeAt(i)) >>> 0;
-    return { ...variants[hash % variants.length] };
+    return { ...variants[(historyLength + (hash % variants.length)) % variants.length] };
   }
   return { ...(BUILTIN_TURN_REPLIES[code] || BUILTIN_TURN_REPLIES.ar) };
 }
@@ -3273,8 +3274,8 @@ Rules:
 
   const builtinReply = buildBuiltinTurnReply(
     params.targetLang,
-    (params.history || []).length,
-    userText
+    (params.history || []).filter((h) => h.role === 'user').length,
+    ''
   );
   // 建议句要回答的是伙伴 replyAr 里的新问题：先取 replyAr 原文作贴合锚点，
   // 跑题的生成句剔除后按话题兜底补齐（2026-12-03 贴合门）。
@@ -3310,22 +3311,33 @@ Rules:
   // 不过关先修复重写，修不好降级内置暖句，绝不让粘连无符号文本上屏。
   let replyAr = String(out?.replyAr || builtinReply.replyAr).trim();
   let replyWithHarakat = String(out?.replyWithHarakat || out?.replyAr || builtinReply.replyWithHarakat).trim();
-  if (getWorldLangLabel(params.targetLang).code === 'ar' && (!arabicPlainOk(replyAr) || !arabicVocalizedOk(replyWithHarakat))) {
-    const repaired = await repairArabicSentence(replyAr);
+  let replyDowngraded = !out?.replyAr;
+  if (
+    getWorldLangLabel(params.targetLang).code === 'ar' &&
+    (!ARABIC_LETTER_CHARS.test(replyAr) || !arabicPlainOk(replyAr) || !arabicVocalizedOk(replyWithHarakat))
+  ) {
+    // 模型偶发整句英文冒充阿语回复（2026-12-08 生产探针实证）：无阿语字母直接降级，
+    // 不送修复（修复只处理阿语粘连/符号），且罗马音/中文与降级句保持一致。
+    const repaired = ARABIC_LETTER_CHARS.test(replyAr) ? await repairArabicSentence(replyAr) : null;
     if (repaired) {
       replyAr = repaired.plain;
       replyWithHarakat = repaired.vocalized;
     } else {
       replyAr = builtinReply.replyAr;
       replyWithHarakat = builtinReply.replyWithHarakat;
+      replyDowngraded = true;
     }
   }
 
   return {
     replyAr,
     replyWithHarakat,
-    replyRomanization: String(out?.replyRomanization || builtinReply.replyRomanization).trim(),
-    replyZh: String(out?.replyZh || builtinReply.replyZh).trim(),
+    replyRomanization: replyDowngraded
+      ? builtinReply.replyRomanization
+      : String(out?.replyRomanization || builtinReply.replyRomanization).trim(),
+    replyZh: replyDowngraded
+      ? builtinReply.replyZh
+      : String(out?.replyZh || builtinReply.replyZh).trim(),
     correction: {
       hasError: Boolean(out?.hasError),
       userSaid: userText,
