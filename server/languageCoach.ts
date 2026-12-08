@@ -2132,8 +2132,34 @@ const BUILTIN_TURN_REPLIES: Record<string, { replyAr: string; replyWithHarakat: 
   zh: { replyAr: '你好！很高兴和你聊天。你今天怎么样？', replyWithHarakat: '你好！很高兴和你聊天。你今天怎么样？', replyRomanization: 'nǐ hǎo! hěn gāoxìng hé nǐ liáotiān. nǐ jīntiān zěnmeyàng?', replyZh: '你好！很高兴和你聊天。你今天怎么样？' },
 };
 
-function buildBuiltinTurnReply(targetLang: string | undefined) {
+/** 兜底接话轮换句（2026-12-08 阿语口语升级）：模型全忙时不再永远同一句问候，
+ *  按轮次轮换自然的承接句，避免「一直就那么几个」；有上下文时不用开场问候。 */
+const BUILTIN_TURN_REPLY_VARIANTS: Record<string, Array<{ replyAr: string; replyWithHarakat: string; replyRomanization: string; replyZh: string }>> = {
+  ar: [
+    { replyAr: 'فهمت عليك، هذا جميل. وماذا حدث بعد ذلك؟', replyWithHarakat: 'فَهِمْتُ عَلَيْكَ، هٰذَا جَمِيلٌ. وَمَاذَا حَدَثَ بَعْدَ ذٰلِكَ؟', replyRomanization: 'fahimtu ʿalayka, hādhā jamīlun. wa-mādhā ḥadatha baʿda dhālika?', replyZh: '我懂你的意思，这很好。那之后又发生了什么？' },
+    { replyAr: 'حقًا؟ أحب أن أسمع المزيد عن هذا. كيف شعرت وقتها؟', replyWithHarakat: 'حَقًّا؟ أُحِبُّ أَنْ أَسْمَعَ الْمَزِيدَ عَنْ هٰذَا. كَيْفَ شَعَرْتَ وَقْتَهَا؟', replyRomanization: 'ḥaqqan? uḥibbu an asmaʿa al-mazīda ʿan hādhā. kayfa shaʿarta waqtahā?', replyZh: '真的吗？我想多听听这个。你当时感觉怎么样？' },
+    { replyAr: 'جميل جدًا. وأنت، ماذا تفضّل عادةً في مثل هذا الموقف؟', replyWithHarakat: 'جَمِيلٌ جِدًّا. وَأَنْتَ، مَاذَا تُفَضِّلُ عَادَةً فِي مِثْلِ هٰذَا الْمَوْقِفِ؟', replyRomanization: 'jamīlun jiddan. wa-anta, mādhā tufaḍḍilu ʿādatan fī mithli hādhā al-mawqifi?', replyZh: '真不错。那你呢，这种时候你通常喜欢怎么做？' },
+    { replyAr: 'أرى، هذا يحدث كثيرًا. هل تريد أن نتحدث عن خططك لبقية اليوم؟', replyWithHarakat: 'أَرَى، هٰذَا يَحْدُثُ كَثِيرًا. هَلْ تُرِيدُ أَنْ نَتَحَدَّثَ عَنْ خُطَطِكَ لِبَقِيَّةِ الْيَوْمِ؟', replyRomanization: 'arā, hādhā yaḥduthu kathīran. hal turīdu an nataḥaddatha ʿan khuṭaṭika li-baqiyyati al-yawmi?', replyZh: '我明白，这种事常有。想聊聊你今天剩下的安排吗？' },
+  ],
+  en: [
+    { replyAr: 'I see, that sounds lovely. What happened next?', replyWithHarakat: 'I see, that sounds lovely. What happened next?', replyRomanization: '/aɪ siː ðæt saʊndz ˈlʌvli wɒt ˈhæpənd nekst/', replyZh: '我明白，听起来真好。后来呢？' },
+    { replyAr: 'Really? I would love to hear more about that. How did you feel then?', replyWithHarakat: 'Really? I would love to hear more about that. How did you feel then?', replyRomanization: '/ˈrɪəli aɪ wʊd lʌv tə hɪə mɔːr əˈbaʊt ðæt haʊ dɪd juː fiːl ðen/', replyZh: '真的吗？我想多听听。你当时感觉怎么样？' },
+    { replyAr: 'That is nice. And you, what do you usually prefer in a situation like that?', replyWithHarakat: 'That is nice. And you, what do you usually prefer in a situation like that?', replyRomanization: '/ðæt ɪz naɪs ənd juː wɒt duː juː ˈjuːʒuəli prɪˈfɜːr ɪn ə ˌsɪtʃuˈeɪʃən laɪk ðæt/', replyZh: '真不错。那你呢，这种时候你通常喜欢怎么做？' },
+  ],
+};
+
+function buildBuiltinTurnReply(
+  targetLang: string | undefined,
+  historyLength = 0,
+  seedText = ''
+) {
   const code = getWorldLangLabel(targetLang).code;
+  const variants = BUILTIN_TURN_REPLY_VARIANTS[code];
+  if (variants && historyLength > 0) {
+    let hash = historyLength;
+    for (let i = 0; i < seedText.length; i += 1) hash = (hash * 31 + seedText.charCodeAt(i)) >>> 0;
+    return { ...variants[hash % variants.length] };
+  }
   return { ...(BUILTIN_TURN_REPLIES[code] || BUILTIN_TURN_REPLIES.ar) };
 }
 
@@ -2163,8 +2189,12 @@ The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natur
   };
 
   let out: any;
+  // 端到端兜底时限（2026-12-07 rescue 超时修复）：timeoutMs 只卡单次模型
+  // 尝试，串行候选链 + 贴合门重试会把总耗时乘到 100 秒以上，Cloudflare
+  // 直接 524；25 秒内无模型返回立刻走内置兜底卡，不再等。
+  const rescueStartedAt = Date.now();
   try {
-    out = await generateStructuredJson<any>({
+    out = await withTimeout(generateStructuredJson<any>({
       systemInstruction,
       prompt,
       responseSchema: schema,
@@ -2174,7 +2204,12 @@ The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natur
       timeoutMs: 18_000,
       hedgeAfterMs: 1500,
       fastestFirst: true,
-    });
+    }), 25_000);
+    if (!out) {
+      const fallback = buildInstantRescueFallback(params.targetLang);
+      if (fallback) return fallback;
+      throw new Error('rescue timed out');
+    }
   } catch (err) {
     // 额度耗尽/模型链全失败：六种语言全部给内置兜底卡（2026-12-01 补齐法/西/日/韩）
     const fallback = buildInstantRescueFallback(params.targetLang);
@@ -2193,9 +2228,11 @@ The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natur
   let relevantExpressions = expressions.filter(
     (c) => gradeSuggestionRelevance(c.targetText, [params.lastNpcLine || ''], params.targetLang) !== 'off'
   );
-  if (relevantExpressions.length === 0 && expressions.length > 0) {
+  // 贴合门重试只在首 call 够快时才做（已耗 ≥20 秒就直接兜底，不再叠加），
+  // 且重试本身硬卡 10 秒；两段合计最坏约 35 秒，远低于 Cloudflare 约 100 秒线。
+  if (relevantExpressions.length === 0 && expressions.length > 0 && Date.now() - rescueStartedAt < 20_000) {
     try {
-      const retryOut = await generateStructuredJson<any>({
+      const retryOut = await withTimeout(generateStructuredJson<any>({
         systemInstruction,
         prompt: `${prompt}\nRETRY (CRITICAL): Your previous expressions did NOT answer what the other person just said: "${params.lastNpcLine || ''}". Every expression MUST directly answer or react to THAT exact line and reuse its key words (${anchorKeywordsForPrompt(params.lastNpcLine || '', params.targetLang)}). Generic greetings are FORBIDDEN.`,
         responseSchema: schema,
@@ -2203,7 +2240,8 @@ The learner paused ("我不知道该怎么讲"). Reassure them warmly in 1 natur
         timeoutMs: 18_000,
         hedgeAfterMs: 1500,
         fastestFirst: true,
-      });
+      }), 10_000);
+      if (!retryOut) throw new Error('rescue retry timed out');
       const retryExpressions = normalizeRescueCards(retryOut.expressions, params.targetLang);
       const retryRelevant = retryExpressions.filter(
         (c) => gradeSuggestionRelevance(c.targetText, [params.lastNpcLine || ''], params.targetLang) !== 'off'
@@ -3168,7 +3206,8 @@ Rules:
    - CRITICAL: NEVER repeat anything in DO_NOT_REPEAT, NEVER contradict earlier turns, and NEVER output opening greetings once the chat is underway!
    - ANSWER TARGET (CRITICAL): Every card must reuse at least one key word from YOUR new question in replyAr or clearly react to its specific content. Sentences that could fit any conversation are FORBIDDEN.
    - Each suggestion has: targetText, vocalizedText (full harakat for Arabic), romanization, translationZh, toneTagZh.
-5. Keep every field crisp and concise for ultra-fast streaming speed. Plain text only, zero Markdown or emojis.`;
+5. Keep every field crisp and concise for ultra-fast streaming speed. Plain text only, zero Markdown or emojis.
+6. VARIETY (CRITICAL): Vary your sentence openings, reactions and question shapes every turn. NEVER reuse the same opening words, praise formula or question pattern as your previous replies in Recent dialogue, and never recycle a suggestion sentence shape from DO_NOT_REPEAT with only one word changed. Each turn must sound freshly spoken, not templated.`;
 
   const schema = {
     type: Type.OBJECT,
@@ -3213,21 +3252,30 @@ Rules:
 
   let out: any = null;
   try {
-    out = await generateStructuredJson<any>({
-      systemInstruction,
-      prompt: promptParts.join('\n\n'),
-      responseSchema: schema,
-      maxTokens: 1200,
-      timeoutMs: 24_000,
-      hedgeAfterMs: 2000,
-      fastestFirst: true,
-    });
+    // 整轮总时限（2026-12-08 阿语口语升级）：单次尝试 24 秒、串行候选链会叠加，
+    // 整轮硬卡 20 秒，超时立刻走轮换兜底接话，不让学员干等到 Cloudflare 断开。
+    out = await withTimeout(
+      generateStructuredJson<any>({
+        systemInstruction,
+        prompt: promptParts.join('\n\n'),
+        responseSchema: schema,
+        maxTokens: 1200,
+        timeoutMs: 24_000,
+        hedgeAfterMs: 1500,
+        fastestFirst: true,
+      }),
+      20_000
+    );
   } catch {
     // 免费端点全忙：伙伴用内置暖句接话 + 内置精选句，绝不冷场报错（2026-12-01 定版）
     out = null;
   }
 
-  const builtinReply = buildBuiltinTurnReply(params.targetLang);
+  const builtinReply = buildBuiltinTurnReply(
+    params.targetLang,
+    (params.history || []).length,
+    userText
+  );
   // 建议句要回答的是伙伴 replyAr 里的新问题：先取 replyAr 原文作贴合锚点，
   // 跑题的生成句剔除后按话题兜底补齐（2026-12-03 贴合门）。
   const replyArRaw = String(out?.replyAr || builtinReply.replyAr).trim();
@@ -3247,7 +3295,13 @@ Rules:
   const nextReplySuggestions = topUpNextSuggestions(
     fallbackRepairedKept,
     params.targetLang,
-    params.previousSuggestions,
+    // 去重范围扩到最近对话原句：建议句不得复读学员/伙伴刚说过的话（2026-12-08）
+    [
+      ...(params.previousSuggestions || []),
+      ...(params.history || []).map((h) => h.text).slice(-6),
+      userText,
+      replyArRaw,
+    ],
     userText,
     fallbackAnchorTexts
   );
@@ -3392,16 +3446,21 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
   ].filter(Boolean);
 
   let out: any = null;
+  const enrichStartedAt = Date.now();
   try {
-    out = await generateStructuredJson<any>({
-      systemInstruction,
-      prompt: promptParts.join('\n\n'),
-      responseSchema: schema,
-      maxTokens: 1100,
-      timeoutMs: 18_000,
-      hedgeAfterMs: 1500,
-      fastestFirst: true,
-    });
+    // 整轮总时限（2026-12-08）：首 call 硬卡 18 秒，串行候选链不再叠加拖长。
+    out = await withTimeout(
+      generateStructuredJson<any>({
+        systemInstruction,
+        prompt: promptParts.join('\n\n'),
+        responseSchema: schema,
+        maxTokens: 1100,
+        timeoutMs: 18_000,
+        hedgeAfterMs: 1500,
+        fastestFirst: true,
+      }),
+      18_000
+    );
   } catch {
     // 免费端点全忙：原文照常展示 + 内置精选句兜底（2026-12-01 定版）
     out = null;
@@ -3417,17 +3476,25 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
   // 带硬指令重生成一次（enrich 在音频播放期后台跑，多一次调用不挡语音）。
   let enrichNormalized = normalizeNextSuggestions(out?.nextReplySuggestions, params.targetLang);
   let enrichRel = filterRelevantSuggestions(enrichNormalized, enrichAnchorTexts, params.targetLang);
-  if (out && batchNeedsRetry(enrichNormalized, enrichRel, [assistantReplyText, userText], params.targetLang)) {
+  if (
+    out &&
+    Date.now() - enrichStartedAt < 12_000 &&
+    batchNeedsRetry(enrichNormalized, enrichRel, [assistantReplyText, userText], params.targetLang)
+  ) {
     try {
-      const retryOut = await generateStructuredJson<any>({
-        systemInstruction,
-        prompt: `${promptParts.join('\n\n')}\n\nRETRY (CRITICAL): Your previous nextReplySuggestions did NOT answer the friend's reply: "${assistantReplyText}". Every card MUST directly answer or react to THAT exact reply and reuse its key words (${anchorKeywordsForPrompt(assistantReplyText, params.targetLang)}). Generic sentences are FORBIDDEN.`,
-        responseSchema: schema,
-        maxTokens: 1100,
-        timeoutMs: 18_000,
-        hedgeAfterMs: 1500,
-        fastestFirst: true,
-      });
+      const retryOut = await withTimeout(
+        generateStructuredJson<any>({
+          systemInstruction,
+          prompt: `${promptParts.join('\n\n')}\n\nRETRY (CRITICAL): Your previous nextReplySuggestions did NOT answer the friend's reply: "${assistantReplyText}". Every card MUST directly answer or react to THAT exact reply and reuse its key words (${anchorKeywordsForPrompt(assistantReplyText, params.targetLang)}). Generic sentences are FORBIDDEN.`,
+          responseSchema: schema,
+          maxTokens: 1100,
+          timeoutMs: 18_000,
+          hedgeAfterMs: 1500,
+          fastestFirst: true,
+        }),
+        10_000
+      );
+      if (!retryOut) throw new Error('enrich retry timed out');
       const retryNormalized = normalizeNextSuggestions(retryOut?.nextReplySuggestions, params.targetLang);
       const retryRel = filterRelevantSuggestions(retryNormalized, enrichAnchorTexts, params.targetLang);
       if (retryRel.kept.length > enrichRel.kept.length) {
@@ -3443,7 +3510,12 @@ The learner just spoke, and their ${langInfo.nameEn} friend JUST replied aloud. 
   const nextReplySuggestions = topUpNextSuggestions(
     enrichRepairedKept,
     params.targetLang,
-    params.previousSuggestions,
+    [
+      ...(params.previousSuggestions || []),
+      ...(params.history || []).map((h) => h.text).slice(-6),
+      userText,
+      assistantReplyText,
+    ],
     `${userText}|${assistantReplyText}`,
     enrichAnchorTexts
   );
