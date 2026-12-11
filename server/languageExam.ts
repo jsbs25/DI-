@@ -609,16 +609,22 @@ export interface LanguageExamDeps {
 }
 
 export function registerLanguageExamRoutes(app: Express, deps: LanguageExamDeps): void {
+  // 2026-12-11 AI 全开放：考试生成与错题讲解对游客开放（免费、无需登录）。
+  // 游客试卷按 guest:<ip> 暂存内存（不进成绩库、不留档）；登录用户口径不变。
+  const examSubject = (req: any): { user: { id: string } | null | undefined; subject: string } => {
+    const user = deps.getSessionUser(req);
+    return { user, subject: user?.id ? `user:${user.id}` : `guest:${req.ip || 'unknown'}` };
+  };
+
   app.post('/api/language-exam/generate', async (req, res) => {
     if (!deps.verifyMutationOrigin(req, res)) return;
-    const user = deps.getSessionUser(req);
-    if (!user) return res.status(401).json({ success: false, error: '请先登录再参加考试。' });
+    const { subject } = examSubject(req);
     const language = req.body?.language === 'ar' ? 'ar' : null;
     const level: ExamLevel = ['beginner', 'intermediate', 'advanced'].includes(req.body?.level) ? req.body.level : 'beginner';
     if (!language) return res.status(400).json({ success: false, error: '目前只开阿拉伯语考试，其他语言即将推出。' });
     prunePapers();
     const paper = await buildExamPaper(language, level);
-    livePapers.set(paper.id, { paper, userId: user.id });
+    livePapers.set(paper.id, { paper, userId: subject });
     return res.json({
       success: true,
       paper: {
@@ -635,19 +641,18 @@ export function registerLanguageExamRoutes(app: Express, deps: LanguageExamDeps)
 
   app.post('/api/language-exam/submit', async (req, res) => {
     if (!deps.verifyMutationOrigin(req, res)) return;
-    const user = deps.getSessionUser(req);
-    if (!user) return res.status(401).json({ success: false, error: '请先登录再交卷。' });
+    const { user, subject } = examSubject(req);
     const paperId = String(req.body?.paperId || '');
     const entry = livePapers.get(paperId);
-    // 不属于当前账号的卷与过期卷同口径返回，不泄露试卷是否存在
-    if (!entry || entry.userId !== user.id) return res.status(404).json({ success: false, error: '试卷已过期，请重新生成一份。' });
+    // 不属于当前主体（登录账号或同一游客 IP）的卷与过期卷同口径返回，不泄露试卷是否存在
+    if (!entry || entry.userId !== subject) return res.status(404).json({ success: false, error: '试卷已过期，请重新生成一份。' });
     const paper = entry.paper;
     const answers = (req.body?.answers && typeof req.body.answers === 'object') ? req.body.answers : {};
     const durationSec = Math.max(0, Math.min(24 * 3600, Number(req.body?.durationSec || 0)));
     const graded = await gradeExamPaper(paper, answers);
     const record: ExamRecord = {
       id: newId('exam'),
-      userId: user.id,
+      userId: subject,
       language: paper.language,
       level: paper.level,
       score: graded.score,
@@ -657,7 +662,8 @@ export function registerLanguageExamRoutes(app: Express, deps: LanguageExamDeps)
       createdAt: Date.now(),
       wrong: graded.wrong,
     };
-    saveExamRecord(record);
+    // 游客交卷只出分、不保存成绩记录（不留档）；登录用户照常保存。
+    if (user) saveExamRecord(record);
     livePapers.delete(paperId);
     return res.json({ success: true, record });
   });
@@ -680,8 +686,7 @@ export function registerLanguageExamRoutes(app: Express, deps: LanguageExamDeps)
 
   app.post('/api/language-exam/explain', async (req, res) => {
     if (!deps.verifyMutationOrigin(req, res)) return;
-    const user = deps.getSessionUser(req);
-    if (!user) return res.status(401).json({ success: false, error: '请先登录。' });
+    // 2026-12-11 AI 全开放：错题讲解对游客开放（免费、无需登录），纯 AI 生成、不写档。
     const q = req.body?.question;
     const userAnswer = String(req.body?.userAnswer || '').slice(0, 1000);
     if (!q || typeof q.promptZh !== 'string') return res.status(400).json({ success: false, error: '缺少题目。' });
