@@ -262,6 +262,8 @@ export default function App() {
   );
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
+  // 2026-12-11 游客藏通讯：会话是否已确认（/api/auth/me 已回包），用于游客落地通讯页时回庭院
+  const [authChecked, setAuthChecked] = useState(false);
   // 001/002 专属：拥有爱情的主界面（普通会员没有）
   const loveEdition = getCompanionEdition(currentUser?.memberNumber);
   // 底部导航正中间的活 AI 形象（与原主页 OneHome 同一解析逻辑，阶段 3 提升到 App 常驻挂载）
@@ -424,22 +426,24 @@ export default function App() {
 
   const navigateToTab = useCallback((nextTab: string) => {
     const normalized = normalizeModule(nextTab);
-    if (normalized !== 'globe' && uiStateManager.getSnapshot().commDrawerOpen) {
+    // 2026-12-11 游客藏通讯：游客点任何通讯入口都回庭院（AI 聊天不受影响，仍走 aihub）。
+    const target = !currentUser && normalized === 'chat' ? 'globe' : normalized;
+    if (target !== 'globe' && uiStateManager.getSnapshot().commDrawerOpen) {
       uiStateManager.setCommDrawerOpen(false);
     }
     setCurrentTab((prev) => {
-      if (prev === normalized) return prev;
-      tabHistoryRef.current = [...tabHistoryRef.current.slice(-20), normalized];
+      if (prev === target) return prev;
+      tabHistoryRef.current = [...tabHistoryRef.current.slice(-20), target];
       try {
         window.history.pushState(
-          { oneTab: normalized, oneHistoryIdx: tabHistoryRef.current.length - 1 },
+          { oneTab: target, oneHistoryIdx: tabHistoryRef.current.length - 1 },
           '',
           window.location.pathname + window.location.search
         );
       } catch {}
-      return normalized;
+      return target;
     });
-  }, []);
+  }, [currentUser]);
 
   const goBack = useCallback(() => {
     if (currentTabRef.current === 'chat' && mobileChatOpenRef.current) {
@@ -708,7 +712,7 @@ export default function App() {
       } catch {}
       window.history.replaceState({}, '', window.location.pathname + window.location.search);
     }
-    fetch('/api/auth/me').then(async (r) => { const d = await r.json().catch(() => ({})); if (r.ok && d?.success && d?.user) { setCurrentUser(d.user); if (d.user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); } else { setCurrentUser(null); try { localStorage.removeItem('earth_one_token'); } catch {} } }).catch(() => {});
+    fetch('/api/auth/me').then(async (r) => { const d = await r.json().catch(() => ({})); if (r.ok && d?.success && d?.user) { setCurrentUser(d.user); if (d.user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); } else { setCurrentUser(null); try { localStorage.removeItem('earth_one_token'); } catch {} } setAuthChecked(true); }).catch(() => { setAuthChecked(true); });
     fetch('/api/globe/nodes').then(r => r.json()).then(d => { if (d.success) setNodes(d.nodes); }).catch(() => {});
     fetch('/api/globe/countries').then(r => r.json()).then(d => { if (d.success) setCountries(d.countries); }).catch(() => {});
     fetch('/api/posts').then(r => r.json()).then(d => { if (d.success) setPosts(d.posts); }).catch(() => {});
@@ -717,6 +721,14 @@ export default function App() {
     fetch('/api/articles').then(r => r.json()).then(d => { if (d.success) setArticles(d.articles); }).catch(() => {});
     fetch('/api/communities').then(r => r.json()).then(d => { if (d.success) setCommunities(d.communities); }).catch(() => {});
   }, []);
+
+  // 2026-12-11 游客藏通讯：会话确认后仍是游客、却落在通讯页（深链 ?conv=、module=chat 或历史记录）
+  // 或通讯抽屉开着时，回庭院；登录用户不受影响。
+  useEffect(() => {
+    if (!authChecked || currentUser) return;
+    if (currentTab === 'chat') navigateToTab('globe');
+    if (uiStateManager.getSnapshot().commDrawerOpen) uiStateManager.setCommDrawerOpen(false);
+  }, [authChecked, currentUser, currentTab, navigateToTab]);
 
   // Keep Web Push subscription synced across sessions once user logs in, and re-check access-key validity on focus
   useEffect(() => {
@@ -1101,6 +1113,7 @@ export default function App() {
         onOpenPrivateSpace={handleOpenPrivateSpace}
         hidden={!showDesktopSidebar}
         wifeNames={currentUser?.memberNumber === '00002'}
+        hideCommunication={!currentUser}
       />
       </Suspense>
 
@@ -1119,7 +1132,6 @@ export default function App() {
           onToggleTheme={toggleTheme}
           currentUser={currentUser}
           onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
-          onOpenAuth={() => setIsAuthModalOpen(true)}
           onOpenPrivateSpace={handleOpenPrivateSpace}
           onOpenSecurity={() => setIsSecurityModalOpen(true)}
           onLogout={handleLogout}
@@ -1199,7 +1211,7 @@ export default function App() {
 
       {paletteMounted && (
         <Suspense fallback={null}>
-          <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} wifeNames={currentUser?.memberNumber === '00002'} />
+          <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} wifeNames={currentUser?.memberNumber === '00002'} hideCommunication={!currentUser} />
         </Suspense>
       )}
 
@@ -1246,14 +1258,14 @@ export default function App() {
         {false && currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
         {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
-        {currentTab !== 'chat' && agentSnap.commDrawerOpen && (
+        {currentUser && currentTab !== 'chat' && agentSnap.commDrawerOpen && (
           <div
             className="i2-modal-backdrop i2-fade-in fixed inset-0 z-[77] bg-slate-950/45"
             onClick={() => uiStateManager.setCommDrawerOpen(false)}
             aria-hidden="true"
           />
         )}
-        <GlobalMessenger
+        {currentUser && (<GlobalMessenger
           conversations={conversations}
           activeConversationId={activeConversationId}
           onSelectConversation={setActiveConversationId}
@@ -1282,7 +1294,7 @@ export default function App() {
           onMobileChatChange={handleMobileChatChange}
           onIncomingAlert={handleIncomingAlert}
           onUnreadSummaryChange={setUnreadSummary}
-        />
+        />)}
         {hasOpenedAiHub && (
           <div className={currentTab === 'aihub' ? `h-full w-full max-w-full bg-[var(--i2-bg)] text-[var(--i2-text)] ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
             <AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
@@ -1302,7 +1314,7 @@ export default function App() {
               focusBookAutoRead={libraryFocusAutoRead}
               quickAction={libraryQuickAction}
               onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
-              headerCommSlot={
+              headerCommSlot={currentUser ? (
                 <Suspense fallback={null}>
                 <FloatingCommWidget
                   variant="header"
@@ -1346,7 +1358,7 @@ export default function App() {
                   }}
                 />
                 </Suspense>
-              }
+              ) : null}
             />
           </div>
         </div>
@@ -1479,6 +1491,7 @@ export default function App() {
           )}
           pinkTheme={currentUser?.memberNumber === '00002' && currentTab === 'globe'}
           wifeNames={currentUser?.memberNumber === '00002'}
+          hideCommunication={!currentUser}
           companionEdition={navCompanionEdition}
           onOpenAiChat={() => navigateToTab('aihub')}
         />

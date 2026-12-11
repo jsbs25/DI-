@@ -22,6 +22,8 @@ interface HomeBottomNavProps {
   // 导航正中间的活体 AI（悬浮 AI 本人）
   companionEdition?: CompanionEdition | null;
   onOpenAiChat?: () => void;
+  // 2026-12-11 游客藏通讯：游客不显示通话/通讯入口（该格留空占位，中间 AI 保持居中）
+  hideCommunication?: boolean;
 }
 
 interface NavItem {
@@ -51,6 +53,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   wifeNames,
   companionEdition = null,
   onOpenAiChat,
+  hideCommunication = false,
 }) => {
   const useWifeNames = wifeNames ?? pinkTheme;
   const getLabel = (item: NavItem) => {
@@ -191,7 +194,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
         </button>
         </Magnetic>
         {renderSideItem(SIDE_ITEMS[2])}
-        {renderSideItem(SIDE_ITEMS[3])}
+        {hideCommunication ? <span aria-hidden="true" /> : renderSideItem(SIDE_ITEMS[3])}
       </div>
     </nav>
   );

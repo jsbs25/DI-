@@ -49,6 +49,8 @@ import {
 } from './server/oneAi/moduleAiConfig.ts';
 import {
   acquireStreamLock,
+  AI_CHAT_ROUNDS_EXCEEDED_MESSAGE,
+  checkAiChatRoundLimit,
   checkIdempotency,
   checkUserQuota,
   clearIdempotencyInFlight,
@@ -58,6 +60,7 @@ import {
   isSelfDevAllowed,
   markIdempotencyFinished,
   markIdempotencyStarted,
+  recordAiChatRound,
   requireAdminMiddleware,
   resetStreamLocks,
 } from './server/oneAi/quotaAndSecurity.ts';
@@ -5773,6 +5776,15 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   if (!streamLock.ok) {
     return res.status(429).json({ success: false, error: '已有正在进行的回复流，请等待当前回答完成。' });
   }
+
+  // 2026-12-11 AI 聊天每日 200 来回（按用户消息轮次计，UTC 日；001/002 不限）。
+  // 幂等重放不计新轮次（前面已回缓存结果）；流锁没拿到也不计；拿到锁才记一轮。
+  const roundLimit = checkAiChatRoundLimit(sessionUser, quota.subjectKey, quota.userTier);
+  if (!roundLimit.allowed) {
+    streamLock.release();
+    return res.status(429).json({ success: false, error: AI_CHAT_ROUNDS_EXCEEDED_MESSAGE });
+  }
+  recordAiChatRound(quota.subjectKey);
 
   // 流锁释放兜底（2026-11-29 流锁泄漏修复）：try 紧跟获取锁开启，保证 finally 必达；
   // 客户端断开时也释放（release 幂等）并停掉心跳、清掉 inFlight 幂等锁，避免真浏览器慢响应被代理掐断后重试撞 409。

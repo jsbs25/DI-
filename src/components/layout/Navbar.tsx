@@ -45,7 +45,6 @@ interface NavbarProps {
   onToggleTheme?: () => void;
   currentUser: User | null;
   onOpenProfile: () => void;
-  onOpenAuth: () => void;
   // 2026-12-11 全开放定版：点 logo 按身份分流进私人空间（游客只见登录薄层）
   onOpenPrivateSpace?: () => void;
   onOpenSecurity?: () => void;
@@ -92,7 +91,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleTheme,
   currentUser,
   onOpenProfile,
-  onOpenAuth,
   onOpenPrivateSpace,
   onOpenSecurity,
   onOpenBossKeys,
@@ -505,15 +503,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 )}
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={onOpenAuth}
-                className="h-9 whitespace-nowrap rounded-lg bg-[var(--i2-brand)] px-3 sm:px-3.5 text-[11px] sm:text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
-              >
-                {t.signIn || 'Sign in'}
-              </button>
-            )}
+            ) : null /* 2026-12-11 游客藏登录入口：顶栏不再显示 Sign in，登录只走 logo 私人空间入口 */}
           </div>
         </div>
       </header>

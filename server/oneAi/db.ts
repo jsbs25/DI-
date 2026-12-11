@@ -271,6 +271,16 @@ export class OneAiDatabase {
       CREATE INDEX IF NOT EXISTS idx_ledger_user_time ON ai_usage_ledger(user_id, created_at);
       CREATE INDEX IF NOT EXISTS idx_ledger_idem ON ai_usage_ledger(idempotency_key);
 
+      -- 2026-12-11 AI 聊天每日轮次计数（按用户消息轮次计，UTC 日；与模型调用次数分开记）。
+      -- 001/002 不限，其余每天 200 来回；SQLite 持久化，重启不丢。
+      CREATE TABLE IF NOT EXISTS ai_chat_rounds (
+        subject_key TEXT NOT NULL,
+        day TEXT NOT NULL,
+        rounds INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (subject_key, day)
+      );
+
       CREATE TABLE IF NOT EXISTS ai_discovery_runs (
         run_id TEXT PRIMARY KEY,
         source_name TEXT NOT NULL,
@@ -2235,6 +2245,28 @@ export class OneAiDatabase {
       requestsToday: Number(r?.cnt || 0),
       tokensToday: Number(r?.toks || 0),
     };
+  }
+
+  // 2026-12-11 AI 聊天每日轮次（按用户消息轮次计，与模型调用次数分开；UTC 日）。
+  public getChatRoundsToday(subjectKey: string): number {
+    const day = new Date().toISOString().slice(0, 10);
+    const r = this.db
+      .prepare('SELECT rounds FROM ai_chat_rounds WHERE subject_key = ? AND day = ?')
+      .get(subjectKey, day) as any;
+    return Number(r?.rounds || 0);
+  }
+
+  public incrementChatRounds(subjectKey: string): number {
+    const day = new Date().toISOString().slice(0, 10);
+    const now = new Date().toISOString();
+    const r = this.db
+      .prepare(
+        `INSERT INTO ai_chat_rounds (subject_key, day, rounds, updated_at) VALUES (?, ?, 1, ?)
+         ON CONFLICT(subject_key, day) DO UPDATE SET rounds = rounds + 1, updated_at = excluded.updated_at
+         RETURNING rounds`
+      )
+      .get(subjectKey, day, now) as any;
+    return Number(r?.rounds || 1);
   }
 
   public listRecentLedger(limit = 50): UsageLedgerRecord[] {
