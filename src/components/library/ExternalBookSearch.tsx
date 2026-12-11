@@ -149,8 +149,8 @@ export class ExternalSearchError extends Error {
 
 /**
  * Search all external open catalogs via the server fan-out endpoint.
- * Throws ExternalSearchError (status 401 = login required).
- * Pass an AbortSignal to cancel superseded requests.
+ * 2026-12-11 起搜索对游客开放（只读元数据）；401 保留作兜底，不再是常态。
+ * Throws ExternalSearchError. Pass an AbortSignal to cancel superseded requests.
  */
 export async function fetchExternalSearch(
   q: string,
