@@ -10165,10 +10165,13 @@ app.get('/api/library/connectors', (_req, res) => {
 });
 
 // Search enabled sources in parallel; metadata-only records remain externally linked.
-// External-source search fans out to third-party APIs, so it requires a signed-in session.
+// 2026-12-11 外部书源搜索对游客开放：只读元数据搜索，不含私书；按 IP 轻量防刷（30 次/分钟）。
+// 导入（POST /api/library/ingest）仍须登录。
 app.get('/api/library/search', async (req, res) => {
-  const sessionUser = requireSessionUser(req, res);
-  if (!sessionUser) return;
+  const clientIp = req.ip || req.socket?.remoteAddress || 'unknown';
+  if (!checkAuthRateLimit(`lib-search:${clientIp}`, 30, 60 * 1000)) {
+    return res.status(429).json({ success: false, error: '搜索过于频繁，请稍后再试。' });
+  }
   const q = req.query.q;
   if (typeof q !== 'string' || !q.trim()) {
     return res.status(400).json({ success: false, error: 'Search query required' });
