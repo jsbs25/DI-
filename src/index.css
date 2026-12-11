@@ -2655,3 +2655,246 @@ select[class*="border"]:focus-visible {
     --i2-text-quaternary: rgba(245, 243, 238, 0.72);
   }
 }
+
+/* ---------- 入场动画 EntranceSplash（2026-12-11 Boss 定版，原型 one-ru-chang-dong-hua） ----------
+   约 2 秒：浅灰底 + 化隆黄河水墨虚化底 → 银笔写 ONE → 朱砂点最后落下 →
+   淡出「独一 · 燃灯同学」→ 淡入庭院主页。纯 SVG + CSS，无视频。 */
+.one-entrance {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #f1f2f3;
+  color: #24272a;
+  overflow: hidden;
+  transition: opacity 0.38s ease, transform 0.38s ease;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+html.dark .one-entrance {
+  background: #0c0b0f;
+  color: #ececea;
+}
+.one-entrance-gone {
+  opacity: 0;
+  transform: scale(1.015);
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 0.38s ease, transform 0.38s ease, visibility 0s 0.38s;
+}
+.one-entrance-ink {
+  position: absolute;
+  inset: -4%;
+  width: 108%;
+  height: 108%;
+  object-fit: cover;
+  object-position: center 78%;
+  opacity: 0;
+  filter: blur(14px);
+  transform: scale(1.04);
+  pointer-events: none;
+}
+.one-entrance-playing .one-entrance-ink {
+  animation: oneEntranceInkIn 0.7s ease-out forwards;
+}
+.one-entrance-static .one-entrance-ink {
+  opacity: 0.5;
+  filter: blur(7px);
+  transform: none;
+}
+@keyframes oneEntranceInkIn {
+  to {
+    opacity: 0.55;
+    filter: blur(7px);
+    transform: scale(1);
+  }
+}
+.one-entrance-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px;
+}
+.one-entrance-logo {
+  width: min(620px, 84vw);
+  height: auto;
+  overflow: visible;
+}
+.one-entrance-brush {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.one-entrance-brush-core {
+  stroke: url(#oneEntranceSilver);
+}
+.one-entrance-brush-dry {
+  stroke: #d8dbdc;
+  opacity: 0.55;
+}
+.one-entrance-playing .one-entrance-draw {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: oneEntranceDraw var(--dur, 0.34s) cubic-bezier(0.55, 0.06, 0.35, 1) var(--delay, 0s) forwards;
+}
+@keyframes oneEntranceDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.one-entrance-dot {
+  fill: #b8381f;
+  opacity: 0;
+  transform-origin: 132px 122px;
+  transform: scale(0.2);
+}
+.one-entrance-playing .one-entrance-dot {
+  animation: oneEntranceDotIn 0.34s cubic-bezier(0.2, 1.6, 0.4, 1) 1.26s forwards;
+}
+.one-entrance-static .one-entrance-dot {
+  opacity: 1;
+  transform: none;
+}
+@keyframes oneEntranceDotIn {
+  0% {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.one-entrance-dot-ring {
+  fill: none;
+  stroke: #b8381f;
+  stroke-width: 1.6;
+  opacity: 0;
+  transform-origin: 132px 122px;
+}
+.one-entrance-playing .one-entrance-dot-ring {
+  animation: oneEntranceRingOut 0.55s ease-out 1.32s forwards;
+}
+@keyframes oneEntranceRingOut {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+.one-entrance-wordmark {
+  font-family: "Ma Shan Zheng", "KaiTi", "STKaiti", serif;
+  font-size: clamp(26px, 4.6vw, 42px);
+  letter-spacing: 0.34em;
+  text-indent: 0.34em;
+  color: #33373b;
+  opacity: 0;
+  transform: translateY(10px);
+  text-align: center;
+  line-height: 1.3;
+}
+html.dark .one-entrance-wordmark {
+  color: #e8e8e4;
+}
+.one-entrance-playing .one-entrance-wordmark {
+  animation: oneEntranceWordIn 0.45s ease-out 1.42s forwards;
+}
+.one-entrance-static .one-entrance-wordmark {
+  opacity: 1;
+  transform: none;
+}
+@keyframes oneEntranceWordIn {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.one-entrance-wordmark .one-entrance-sep {
+  color: #b8381f;
+  letter-spacing: 0;
+}
+.one-entrance-trilingual {
+  display: flex;
+  gap: 18px;
+  align-items: baseline;
+  opacity: 0;
+  transform: translateY(8px);
+  font-size: 13px;
+  letter-spacing: 0.22em;
+  color: #7a7f83;
+}
+.one-entrance-playing .one-entrance-trilingual {
+  animation: oneEntranceWordIn 0.45s ease-out 1.54s forwards;
+}
+.one-entrance-static .one-entrance-trilingual {
+  opacity: 1;
+  transform: none;
+}
+.one-entrance-trilingual .one-entrance-ar {
+  font-family: "Noto Naskh Arabic", "Geeza Pro", serif;
+  font-size: 17px;
+  letter-spacing: 0;
+}
+.one-entrance-skip {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 3;
+  min-height: 44px;
+  border: 1px solid #b9bbb7;
+  background: rgba(247, 247, 244, 0.82);
+  color: #4a4e52;
+  border-radius: 999px;
+  padding: 0 18px;
+  font-size: 14px;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+html.dark .one-entrance-skip {
+  border-color: #3a3c3d;
+  background: rgba(32, 33, 34, 0.85);
+  color: #c9ccce;
+}
+.one-entrance-skip:focus-visible {
+  outline: 2px solid #b8381f;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .one-entrance-playing .one-entrance-draw {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .one-entrance-playing .one-entrance-ink {
+    animation: none;
+    opacity: 0.5;
+    filter: blur(7px);
+    transform: none;
+  }
+  .one-entrance-playing .one-entrance-dot,
+  .one-entrance-playing .one-entrance-wordmark,
+  .one-entrance-playing .one-entrance-trilingual {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+  .one-entrance-playing .one-entrance-dot-ring {
+    display: none;
+  }
+  .one-entrance {
+    transition: none;
+  }
+}
