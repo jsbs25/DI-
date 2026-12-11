@@ -540,6 +540,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   // 2026-12-12 顶尖版：首字延迟（最近一次出译文的首字耗时，毫秒），显示在直播状态旁。
   const [firstTokenMs, setFirstTokenMs] = useState<number | null>(null);
+  // 2026-12-12 追加：声纹识别到的当前说话人（按声音分，不是按通道）
+  const [voiceSpeakers, setVoiceSpeakers] = useState<Record<string, { label: string; confidence: number }>>({});
 
   // Audio playback controls
   const [showAudioMixer, setShowAudioMixer] = useState<boolean>(false);
@@ -877,6 +879,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             }
           },
           onError: (msg) => showToast(msg),
+          onSpeakerChanged: (info) => {
+            setVoiceSpeakers((prev) => ({ ...prev, [info.channel]: { label: info.speakerLabel, confidence: info.confidence } }));
+          },
           onTranslatedSpeechActive: (active) => {
             if (audioControls.playbackMode === 'ducking') {
               lkSidecarRef.current?.setDuckingActive(active);
@@ -1726,6 +1731,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                         首字 {firstTokenMs}ms
                       </span>
                     )}
+                    {Object.entries(voiceSpeakers).map(([ch, sp]) => (
+                      <span key={ch} className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5" title="声纹识别：按声音分清说话人">
+                        声纹：{sp.label}
+                      </span>
+                    ))}
                   </div>
                 </div>
               )}

@@ -40,6 +40,8 @@ import {
   translateSpeculativePhraseStream,
   translateTextUniversal,
 } from './translationEngine.ts';
+import { sanitizeChineseOutput } from './transcriptClean.ts';
+import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
 
 export interface InterpreterWsUser {
   id: string;
@@ -84,6 +86,10 @@ interface ChannelState {
   closing: boolean;
   finalizeTimer: ReturnType<typeof setTimeout> | null;
   fallbackFlushTimer: ReturnType<typeof setTimeout> | null;
+  /** 累积待声纹识别的 PCM（16kHz 单声道，满 ~0.5 秒提一次特征） */
+  voiceBuf: Buffer;
+  /** 本通道最近一次声纹确认的说话人（声纹未确认前沿用通道标签） */
+  voiceSpeakerId: string | null;
 }
 
 interface IncomingWsPacket {
@@ -235,6 +241,49 @@ export function attachInterpreterWs(
     const channels = new Map<'A' | 'B', ChannelState>();
     const channelEpoch = { A: 0, B: 0 };
 
+    // 声纹注册表：每个会话一个，只放内存，socket 关闭即清（游客不写档案）。
+    const voiceRegistries = new Map<string, VoiceprintRegistry>();
+    const getVoiceRegistry = (sessionId: string): VoiceprintRegistry => {
+      let reg = voiceRegistries.get(sessionId);
+      if (!reg) {
+        reg = new VoiceprintRegistry();
+        voiceRegistries.set(sessionId, reg);
+      }
+      return reg;
+    };
+
+    /**
+     * 声纹识别（2026-12-12 追加定版）：按声音本身分说话人，不是按通道。
+     * 每攒够 ~0.5 秒音频提一次声学特征；连续两窗一致才切换标签。
+     * 声纹确认后，当前通道的 speakerId/speakerLabel 改为声纹标签，
+     * 后续字幕与落库段落都按声纹说话人走，不再把两个人的话并成一个。
+     */
+    const feedVoiceprint = (ch: ChannelState, pcmBuf: Buffer) => {
+      if (!boundSessionId || pcmBuf.length < 2) return;
+      ch.voiceBuf = Buffer.concat([ch.voiceBuf, pcmBuf]);
+      if (ch.voiceBuf.length > 128 * 1024) ch.voiceBuf = ch.voiceBuf.subarray(ch.voiceBuf.length - 128 * 1024);
+      if (ch.voiceBuf.length < 16000) return; // ~0.5 秒 @16kHz
+      const window = ch.voiceBuf;
+      ch.voiceBuf = Buffer.alloc(0);
+      const features = extractVoiceFeatures(window);
+      if (!features) return;
+      const speaker = getVoiceRegistry(boundSessionId).identify(features);
+      if (speaker.changed || ch.voiceSpeakerId !== speaker.id) {
+        ch.voiceSpeakerId = speaker.id;
+        ch.speakerId = speaker.id;
+        ch.speakerLabel = speaker.label;
+        safeSend(ws, {
+          type: 'session.speaker_changed',
+          channel: ch.channel,
+          speakerId: speaker.id,
+          speakerLabel: speaker.label,
+          confidence: speaker.confidence,
+          method: speaker.method,
+          voiceprintWindows: speaker.windows,
+        });
+      }
+    };
+
     ws.on('pong', () => {
       isAlive = true;
     });
@@ -321,7 +370,9 @@ export function attachInterpreterWs(
       }
 
       const src = ch.inputBuffer.trim();
-      const tgt = ch.outputBuffer.trim();
+      // 目标中文时，译文只出中文：直播路 Gemini 偶尔混入别的语言，这里落库前清理。
+      const tgtRaw = ch.outputBuffer.trim();
+      const tgt = ch.targetLanguage === 'zh' ? sanitizeChineseOutput(tgtRaw).text : tgtRaw;
 
       // In auto-bidirectional mode, the opposite (suppressed) channel may accumulate inputTranscription
       // with ZERO outputTranscription. Never persist or pollute the feed with an untranslated opposite-channel echo!
@@ -421,6 +472,12 @@ export function attachInterpreterWs(
       if (ch.closing) return;
       ch.lastAudioAt = Date.now();
       ch.audioBytesReceived += byteLen;
+      // 声纹识别：只认 16kHz 音频（24kHz 上行不参与）
+      if (rate === 16000) {
+        try {
+          feedVoiceprint(ch, Buffer.from(audioB64, 'base64'));
+        } catch {}
+      }
       if (!ch.ready || !ch.liveSession) {
         // Buffer opening speech while live.connect handshakes (~45ms) so zero first syllables are ever lost!
         ch.pendingAudioQueue.push({ data: audioB64, rate });
@@ -547,7 +604,10 @@ export function attachInterpreterWs(
             }
 
             if (sc.outputTranscription?.text) {
-              const rawDelta = String(sc.outputTranscription.text);
+              // 目标中文时字幕只出中文：流式增量里混入的别的语言当场去掉。
+              const rawDelta = ch.targetLanguage === 'zh'
+                ? sanitizeChineseOutput(String(sc.outputTranscription.text)).text
+                : String(sc.outputTranscription.text);
               const { next, changed } = appendTranscriptDelta(ch.outputBuffer, rawDelta);
               if (changed) {
                 ch.lastOutputAt = Date.now();
@@ -753,6 +813,8 @@ export function attachInterpreterWs(
         closing: false,
         finalizeTimer: null,
         fallbackFlushTimer: null,
+        voiceBuf: Buffer.alloc(0),
+        voiceSpeakerId: null,
       };
       channels.set(dir, ch);
 
@@ -1173,6 +1235,8 @@ export function attachInterpreterWs(
       socketClosed = true;
       clearInterval(heartbeatTimer);
       clearInterval(quotaTimer);
+      for (const reg of voiceRegistries.values()) reg.dispose();
+      voiceRegistries.clear();
       void Promise.all([closeChannel('A', 0), closeChannel('B', 0)]);
     });
   });

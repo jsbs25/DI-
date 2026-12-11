@@ -20,6 +20,32 @@ import {
 } from './languages.ts';
 import type { InterpreterTranscriptSegmentRow } from './db.ts';
 import { oneAiRouter } from '../oneAi/router.ts';
+import {
+  cleanTranscriptForTranslation,
+  cleanTranscriptRules,
+  enforceChineseOnly,
+  retranslateChineseOnly,
+  sanitizeChineseOutput,
+} from './transcriptClean.ts';
+
+/**
+ * 目标中文守门：译文混入别的语言时清理；整段翻错语种时用免费 AI 路重翻一次。
+ * 非中文目标原样返回。
+ */
+async function guardChineseTarget(
+  translatedText: string,
+  target: string,
+  originalText: string,
+  sourceLang: string,
+): Promise<{ text: string; retranslated: boolean; ok: boolean }> {
+  if (target !== 'zh') return { text: translatedText, retranslated: false, ok: true };
+  const guard = enforceChineseOnly(translatedText);
+  if (!guard.needsRetranslate) return { text: guard.text, retranslated: false, ok: true };
+  const retry = await retranslateChineseOnly(originalText, sourceLang);
+  if (retry) return { text: retry, retranslated: true, ok: true };
+  if (guard.text) return { text: guard.text, retranslated: false, ok: true };
+  return { text: '', retranslated: false, ok: false };
+}
 
 function isUsableSecret(val: string | undefined): boolean {
   const s = String(val || '').trim();
@@ -259,26 +285,39 @@ export async function translateTextUniversal(opts: {
   const targetName = targetSpec ? `${targetSpec.nameEn} (${targetSpec.nameNative})` : target;
   const sysInstruction = [
     `You are a simultaneous conference interpreter translating speech accurately into ${targetName}.`,
+    `First understand what the speaker really means: fix obvious speech-recognition mistakes, mispronunciations and slips of the tongue from context before translating; never translate a misheard word literally into something else.`,
+    `If the target language is Chinese, output ONLY Simplified Chinese characters — never mix Arabic, Latin or any other script.`,
     `Preserve names, numbers, dates, currency, religious, academic, medical, and legal terms faithfully.`,
     `Do NOT add commentary, quotes, explanations, or extra sentences.`,
     `If the input is already entirely in ${targetName}, return it cleanly with proper punctuation.`,
     `Return ONLY valid JSON: {"detectedSourceLanguage":"<iso-639-1>","translatedText":"<translation>"}`,
   ].join(' ');
 
+  // 0. 翻译前先理清说话人到底想说什么（2026-12-12 追加定版）：
+  //    规则纠错每句都跑；可疑（规则改过或含同音混淆词）时再跑免费 AI 纠错。
+  //    原始 ASR 文本不动，纠正后的文本只用于翻译。
+  const cleaned = await cleanTranscriptForTranslation(cleanText, source, { allowAi: true });
+  const textToTranslate = cleaned.text;
+
   // 0. 免费无钥匙双通道竞速做主路（gtx + dict-chrome-ex 并行，先出者胜；单路实测约 1.3–1.9 秒，
   //    预算给到 2500ms 让两路都有公平胜出机会；超时/失败即落到 Gemini 质量路兜底）。
   const freeWinner = await Promise.race([
-    translateViaFreeGoogleRace(cleanText, source, target),
+    translateViaFreeGoogleRace(textToTranslate, source, target),
     new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
   ]);
   if (freeWinner) {
-    return {
-      ok: true,
-      translatedText: freeWinner.translatedText,
-      detectedSourceLanguage: freeWinner.detectedSourceLanguage,
-      provider: freeWinner.provider,
-      latencyMs: Date.now() - started,
-    };
+    const guarded = await guardChineseTarget(freeWinner.translatedText, target, textToTranslate, source);
+    if (!guarded.ok) {
+      // 整段翻错语种且重翻失败：不返回错语种译文，落到下一路
+    } else {
+      return {
+        ok: true,
+        translatedText: guarded.text,
+        detectedSourceLanguage: freeWinner.detectedSourceLanguage,
+        provider: guarded.retranslated ? `${freeWinner.provider} + 中文重翻` : freeWinner.provider,
+        latencyMs: Date.now() - started,
+      };
+    }
   }
 
   // 1. Google Gemini ultra-low-latency direct translation (gemini-3.5-flash-lite MINIMAL ~350ms -> gemini-4-hydrogen LOW)
@@ -289,8 +328,8 @@ export async function translateTextUniversal(opts: {
         const resp = await ai.models.generateContent({
           model: modelName,
           contents: opts.contextHint
-            ? `Context: ${opts.contextHint.slice(0, 300)}\nUtterance: ${cleanText}`
-            : cleanText,
+            ? `Context: ${opts.contextHint.slice(0, 300)}\nUtterance: ${textToTranslate}`
+            : textToTranslate,
           config: {
             systemInstruction: sysInstruction,
             thinkingConfig: {
@@ -310,9 +349,11 @@ export async function translateTextUniversal(opts: {
         const raw = (resp.text || '').trim();
         const parsed = JSON.parse(raw);
         if (parsed?.translatedText) {
+          const guarded = await guardChineseTarget(String(parsed.translatedText).trim(), target, textToTranslate, source);
+          if (!guarded.ok) continue;
           return {
             ok: true,
-            translatedText: String(parsed.translatedText).trim(),
+            translatedText: guarded.text,
             detectedSourceLanguage: normalizeLangCode(parsed.detectedSourceLanguage || source),
             provider: `Google ${modelName}`,
             latencyMs: Date.now() - started,
@@ -355,13 +396,16 @@ export async function translateTextUniversal(opts: {
         const data: any = await res.json();
         const tr = data?.translations?.[0];
         if (tr?.text) {
-          return {
-            ok: true,
-            translatedText: String(tr.text).trim(),
-            detectedSourceLanguage: String(tr.detected_source_language || source).toLowerCase(),
-            provider: 'DeepL',
-            latencyMs: Date.now() - started,
-          };
+          const guarded = await guardChineseTarget(String(tr.text).trim(), target, textToTranslate, source);
+          if (guarded.ok) {
+            return {
+              ok: true,
+              translatedText: guarded.text,
+              detectedSourceLanguage: String(tr.detected_source_language || source).toLowerCase(),
+              provider: 'DeepL',
+              latencyMs: Date.now() - started,
+            };
+          }
         }
       }
     } catch {
@@ -388,13 +432,16 @@ export async function translateTextUniversal(opts: {
       if (res.ok) {
         const data: any = await res.json();
         if (data?.translatedText) {
-          return {
-            ok: true,
-            translatedText: String(data.translatedText).trim(),
-            detectedSourceLanguage: String(data?.detectedLanguage?.language || source).toLowerCase(),
-            provider: 'LibreTranslate',
-            latencyMs: Date.now() - started,
-          };
+          const guarded = await guardChineseTarget(String(data.translatedText).trim(), target, textToTranslate, source);
+          if (guarded.ok) {
+            return {
+              ok: true,
+              translatedText: guarded.text,
+              detectedSourceLanguage: String(data?.detectedLanguage?.language || source).toLowerCase(),
+              provider: 'LibreTranslate',
+              latencyMs: Date.now() - started,
+            };
+          }
         }
       }
     } catch {
@@ -408,10 +455,10 @@ export async function translateTextUniversal(opts: {
       requestId: `interp_tr_${Date.now().toString(36)}`,
       subjectKey: 'system:interpreter-translate',
       userTier: 'admin',
-      prompt: cleanText,
+      prompt: textToTranslate,
       messages: [
         { role: 'system', content: sysInstruction },
-        { role: 'user', content: cleanText },
+        { role: 'user', content: textToTranslate },
       ],
       mode: 'fast',
       maxTokens: 768,
@@ -426,18 +473,32 @@ export async function translateTextUniversal(opts: {
       if (match) {
         const parsed = JSON.parse(match[0]);
         if (parsed?.translatedText) {
-          return {
-            ok: true,
-            translatedText: String(parsed.translatedText).trim(),
-            detectedSourceLanguage: normalizeLangCode(parsed.detectedSourceLanguage || source),
-            provider: `Fallback Router (${routed.selectedProviderId || 'multi-provider'})`,
-            latencyMs: Date.now() - started,
-          };
+          const guarded = await guardChineseTarget(String(parsed.translatedText).trim(), target, textToTranslate, source);
+          if (guarded.ok) {
+            return {
+              ok: true,
+              translatedText: guarded.text,
+              detectedSourceLanguage: normalizeLangCode(parsed.detectedSourceLanguage || source),
+              provider: `Fallback Router (${routed.selectedProviderId || 'multi-provider'})`,
+              latencyMs: Date.now() - started,
+            };
+          }
         }
+      }
+      const guarded = await guardChineseTarget(raw, target, textToTranslate, source);
+      if (!guarded.ok) {
+        return {
+          ok: false,
+          translatedText: '',
+          detectedSourceLanguage: source,
+          provider: 'error',
+          latencyMs: Date.now() - started,
+          error: 'Translation came back in the wrong language.',
+        };
       }
       return {
         ok: true,
-        translatedText: raw,
+        translatedText: guarded.text,
         detectedSourceLanguage: source,
         provider: `Fallback Router (${routed.selectedProviderId || 'multi-provider'})`,
         latencyMs: Date.now() - started,
@@ -767,17 +828,21 @@ export async function translateSpeculativePhrase(opts: {
   lockedTarget?: string;
 }): Promise<{ ok: boolean; translatedText: string; targetLanguage: string; latencyMs: number }> {
   const started = Date.now();
-  const clean = String(opts.text || '').trim().slice(0, 320);
+  const rawClean = String(opts.text || '').trim().slice(0, 320);
+  if (rawClean.length < 2) return { ok: false, translatedText: '', targetLanguage: opts.lockedTarget || opts.langB, latencyMs: 0 };
+  // 规则纠错（同步、0 延迟）：先理清意思再翻；AI 层不跑，避免拖慢首字。
+  const clean = cleanTranscriptRules(rawClean, opts.langA).text;
   if (clean.length < 2) return { ok: false, translatedText: '', targetLanguage: opts.lockedTarget || opts.langB, latencyMs: 0 };
 
   const specA = getLanguageSpec(opts.langA);
   const specB = getLanguageSpec(opts.langB);
   const nameA = specA ? `${specA.nameEn} (${specA.nameNative})` : opts.langA;
   const nameB = specB ? `${specB.nameEn} (${specB.nameNative})` : opts.langB;
+  const zhOnly = (opts.lockedTarget || opts.langB) === 'zh' ? ' Output ONLY Simplified Chinese characters.' : '';
 
   const prompt = opts.lockedTarget
-    ? `Translate naturally into ${getLanguageSpec(opts.lockedTarget)?.nameEn || opts.lockedTarget}. Output ONLY the translation, nothing else:\n${clean}`
-    : `Simultaneous interpreter between ${nameA} and ${nameB}. If input is ${nameA}, translate to ${nameB}; if input is ${nameB}, translate to ${nameA}. Output ONLY the translation, nothing else:\n${clean}`;
+    ? `Translate naturally into ${getLanguageSpec(opts.lockedTarget)?.nameEn || opts.lockedTarget}.${zhOnly} Output ONLY the translation, nothing else:\n${clean}`
+    : `Simultaneous interpreter between ${nameA} and ${nameB}. If input is ${nameA}, translate to ${nameB}; if input is ${nameB}, translate to ${nameA}.${zhOnly} Output ONLY the translation, nothing else:\n${clean}`;
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
@@ -791,9 +856,11 @@ export async function translateSpeculativePhrase(opts: {
       });
       const out = (resp.text || '').trim().replace(/^["「『]+|["」』]+$/g, '');
       if (out) {
+        const finalOut = (opts.lockedTarget || opts.langB) === 'zh' ? sanitizeChineseOutput(out).text : out;
+        if (!finalOut) return { ok: false, translatedText: '', targetLanguage: opts.lockedTarget || opts.langB, latencyMs: Date.now() - started };
         return {
           ok: true,
-          translatedText: out,
+          translatedText: finalOut,
           targetLanguage: opts.lockedTarget || opts.langB,
           latencyMs: Date.now() - started,
         };
@@ -818,9 +885,11 @@ export async function translateSpeculativePhrase(opts: {
     });
     const out = (routed.content || '').trim().replace(/^["「『]+|["」』]+$/g, '');
     if (routed.success && out) {
+      const finalOut = (opts.lockedTarget || opts.langB) === 'zh' ? sanitizeChineseOutput(out).text : out;
+      if (!finalOut) return { ok: false, translatedText: '', targetLanguage: opts.lockedTarget || opts.langB, latencyMs: Date.now() - started };
       return {
         ok: true,
-        translatedText: out,
+        translatedText: finalOut,
         targetLanguage: opts.lockedTarget || opts.langB,
         latencyMs: Date.now() - started,
       };
@@ -843,18 +912,22 @@ export async function translateSpeculativePhraseStream(opts: {
   onPartial: (translatedSoFar: string, latencyMs: number) => void;
 }): Promise<{ ok: boolean; translatedText: string; targetLanguage: string; latencyMs: number }> {
   const started = Date.now();
-  const clean = String(opts.text || '').trim().slice(0, 320);
+  const rawClean = String(opts.text || '').trim().slice(0, 320);
   const targetLang = opts.lockedTarget || opts.langB;
+  if (rawClean.length < 2) return { ok: false, translatedText: '', targetLanguage: targetLang, latencyMs: 0 };
+  // 规则纠错（同步、0 延迟）；AI 层不跑，避免拖慢首字。
+  const clean = cleanTranscriptRules(rawClean, opts.langA).text;
   if (clean.length < 2) return { ok: false, translatedText: '', targetLanguage: targetLang, latencyMs: 0 };
 
   const specA = getLanguageSpec(opts.langA);
   const specB = getLanguageSpec(opts.langB);
   const nameA = specA ? `${specA.nameEn} (${specA.nameNative})` : opts.langA;
   const nameB = specB ? `${specB.nameEn} (${specB.nameNative})` : opts.langB;
+  const zhOnly = targetLang === 'zh' ? ' Output ONLY Simplified Chinese characters.' : '';
 
   const prompt = opts.lockedTarget
-    ? `Translate naturally into ${getLanguageSpec(opts.lockedTarget)?.nameEn || opts.lockedTarget}. Output ONLY the translation, nothing else:\n${clean}`
-    : `Simultaneous interpreter between ${nameA} and ${nameB}. If input is ${nameA}, translate to ${nameB}; if input is ${nameB}, translate to ${nameA}. Output ONLY the translation, nothing else:\n${clean}`;
+    ? `Translate naturally into ${getLanguageSpec(opts.lockedTarget)?.nameEn || opts.lockedTarget}.${zhOnly} Output ONLY the translation, nothing else:\n${clean}`
+    : `Simultaneous interpreter between ${nameA} and ${nameB}. If input is ${nameA}, translate to ${nameB}; if input is ${nameB}, translate to ${nameA}.${zhOnly} Output ONLY the translation, nothing else:\n${clean}`;
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
@@ -876,13 +949,20 @@ export async function translateSpeculativePhraseStream(opts: {
           acc += piece;
           const cleaned = acc.trim().replace(/^["「『]+|["」』]+$/g, '');
           if (cleaned) {
-            opts.onPartial(cleaned, Date.now() - started);
+            const guarded = targetLang === 'zh' ? sanitizeChineseOutput(cleaned).text : cleaned;
+            if (guarded) {
+              opts.onPartial(guarded, Date.now() - started);
+            }
           }
         }
       }
       const finalOut = acc.trim().replace(/^["「『]+|["」』]+$/g, '');
       if (finalOut) {
-        return { ok: true, translatedText: finalOut, targetLanguage: targetLang, latencyMs: Date.now() - started };
+        const guarded = targetLang === 'zh' ? sanitizeChineseOutput(finalOut).text : finalOut;
+        if (guarded) {
+          return { ok: true, translatedText: guarded, targetLanguage: targetLang, latencyMs: Date.now() - started };
+        }
+        return { ok: false, translatedText: '', targetLanguage: targetLang, latencyMs: Date.now() - started };
       }
     } catch {
       // fall back to non-streaming speculative helper
