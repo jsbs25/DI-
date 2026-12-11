@@ -1831,6 +1831,19 @@ export function registerNoorIslamicLibraryRoutes(
     return { user };
   };
 
+  // 2026-12-11 AI 全开放：游客可用 AI 功能，但别人自传的私书内容仍不可见。
+  // bookId 为空时不拦截（纯文本/图片入参）；bookId 指向私书且查看者非本人/Boss 时 404（不泄露存在性）。
+  const assertAiBookVisible = (req: Request, res: Response, bookId: unknown): boolean => {
+    const id = typeof bookId === 'string' ? bookId.trim() : '';
+    if (!id) return true;
+    const book = (store.books || []).find((b: Book) => b.id === id);
+    if (!book) return true;
+    const viewer = (req as any).librarySessionUser as User | undefined | null;
+    if (isBookVisibleToLibraryViewer(book, viewer ?? null)) return true;
+    res.status(404).json({ success: false, error: '这本书不存在。' });
+    return false;
+  };
+
   // 与 server.ts verifyMutationOrigin 同口径的来源校验（写接口防跨站伪造）。
   const verifyLibraryMutationOrigin = (req: Request, res: Response): boolean => {
     const authHeader = String(req.headers.authorization || '').trim();
@@ -3189,7 +3202,17 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 6. AI Page Tutor ("读到这一页不会讲，让 AI 分析这一页怎么讲") — supports both PDF text & scanned image pages!
   app.post('/api/library/ai/explain-page', async (req: Request, res: Response) => {
-    if (!requireLibrarySessionUser(req, res)) return;
+    // 2026-12-11 AI 全开放：段落精讲对游客开放（免费、无需登录），游客不写任何档案。
+    const aiGuest = requireLibraryAiGuest(req, res);
+    if (!aiGuest) return;
+    if (!assertAiBookVisible(req, res, (req.body || {}).bookId)) return;
+    // pdfUrl 直指服务端 PDF 时同样校验：私书的页图不对游客渲染。
+    if (typeof (req.body || {}).pdfUrl === 'string' && (req.body || {}).pdfUrl) {
+      const m = String((req.body || {}).pdfUrl).match(/\/api\/library\/local-pdfs\/([a-zA-Z0-9_-]+\.pdf)(?:[?#]|$)/);
+      if (m && !localFileVisibleToLibraryViewer(m[1], aiGuest.user)) {
+        return res.status(404).json({ success: false, error: '这本书不存在。' });
+      }
+    }
     const { title, bookTitle, bookId, pdfUrl, pageNumber, pageText, passage, text, pageImageBase64, imageBase64, question, lang } = req.body || {};
     const resolvedTitle = String(title || bookTitle || '原版书籍').slice(0, 140);
     const rawText = typeof pageText === 'string' ? pageText : typeof passage === 'string' ? passage : typeof text === 'string' ? text : '';
@@ -4208,7 +4231,9 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 10. AI Deep Explanation (AI 精讲：支持 PdfDocumentViewer、AppleBookReader 与服务端全书补全)
   app.post('/api/library/ai/deep-explain', async (req: Request, res: Response) => {
-    if (!requireLibraryAiUser(req, res)) return;
+    // 2026-12-11 AI 全开放：AI 深解对游客开放（免费、无需登录），游客不写任何档案。
+    if (!requireLibraryAiGuest(req, res)) return;
+    if (!assertAiBookVisible(req, res, (req.body || {}).bookId)) return;
     const {
       bookId,
       text,
@@ -4291,7 +4316,9 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 11. Whole-Book Context AI Q&A (结合服务端全书章节检索相关上下文回答)
   app.post('/api/library/ai/book-qa', async (req: Request, res: Response) => {
-    if (!requireLibraryAiUser(req, res)) return;
+    // 2026-12-11 AI 全开放：全书问答对游客开放（免费、无需登录），游客不写任何档案。
+    if (!requireLibraryAiGuest(req, res)) return;
+    if (!assertAiBookVisible(req, res, (req.body || {}).bookId)) return;
     const {
       bookId,
       question,
@@ -4379,7 +4406,9 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 12. AI Summary (支持：段落总结 · 章节总结 · 整本书总结，支持服务端 bookId 全书自动补全)
   app.post('/api/library/ai/summarize', async (req: Request, res: Response) => {
-    if (!requireLibraryAiUser(req, res)) return;
+    // 2026-12-11 AI 全开放：总结对游客开放（免费、无需登录），游客不写任何档案。
+    if (!requireLibraryAiGuest(req, res)) return;
+    if (!assertAiBookVisible(req, res, (req.body || {}).bookId)) return;
     const { bookId, scope = 'chapter', bookTitle, title, author, sectionTitle, chapterTitle, content, text, passage, lang } = req.body || {};
     const serverBook = resolveServerBook(bookId);
     const clientContent =
@@ -4424,7 +4453,9 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 12B. Unified Real-Time SSE Streaming Library AI Studio (精讲 / 全书问答 / 总结 / 金句 / 苏格拉底考测 / 翻译 / ONE AI 馆长跨书研读)
   app.post('/api/library/ai/stream', async (req: Request, res: Response) => {
-    if (!requireLibraryAiUser(req, res)) return;
+    // 2026-12-11 AI 全开放：流式阅读 AI 对游客开放（免费、无需登录），游客不写任何档案。
+    if (!requireLibraryAiGuest(req, res)) return;
+    if (!assertAiBookVisible(req, res, (req.body || {}).bookId)) return;
     const {
       action = 'explain',
       bookId,
@@ -4886,9 +4917,12 @@ export function registerNoorIslamicLibraryRoutes(
   });
 
   app.post('/api/library/ai/session-summary', async (req: Request, res: Response) => {
-    const sessionUser = requireLibrarySessionUser(req, res);
-    if (!sessionUser) return;
-    const userId = sessionUser.id;
+    // 2026-12-11 AI 全开放：今日阅读总结对游客开放（免费、无需登录）；游客只生成不保存（不写盘、不留档）。
+    const aiGuest = requireLibraryAiGuest(req, res);
+    if (!aiGuest) return;
+    const sessionUser = aiGuest.user;
+    if (!assertAiBookVisible(req, res, (req.body || {}).bookId)) return;
+    const userId = sessionUser?.id ?? 'guest';
     const {
       bookId,
       bookTitle,
@@ -4967,8 +5001,9 @@ export function registerNoorIslamicLibraryRoutes(
         summary: summaryText,
         createdAt: new Date().toISOString(),
       };
-      const all = readSessionSummaries();
+      const all = sessionUser ? readSessionSummaries() : [];
       // Keep the latest summary for this same book today near the top without cluttering duplicates
+      // 游客不写盘：只生成、不保存、不留档。
       const todayPrefix = saved.createdAt.slice(0, 10);
       const filtered = all.filter(
         (existing) =>
@@ -4978,8 +5013,10 @@ export function registerNoorIslamicLibraryRoutes(
             (saved.bookId ? existing.bookId === saved.bookId : existing.bookTitle === saved.bookTitle)
           )
       );
-      filtered.unshift(saved);
-      writeSessionSummaries(filtered);
+      if (sessionUser) {
+        filtered.unshift(saved);
+        writeSessionSummaries(filtered);
+      }
       return res.json({ success: true, item: saved });
     } catch (err: any) {
       return res.status(503).json({
@@ -4991,7 +5028,8 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 14. Fast Unified Search AI Answer (used by Mercury Search & Built-in Search Bar)
   app.post('/api/search/ai-answer', async (req: Request, res: Response) => {
-    if (!requireLibraryAiUser(req, res)) return;
+    // 2026-12-11 AI 全开放：搜索 AI 回答对游客开放（免费、无需登录），游客不写任何档案。
+    if (!requireLibraryAiGuest(req, res)) return;
     const { query, snippets, lang } = req.body || {};
     const cleanQuery = typeof query === 'string' ? query.trim().slice(0, 500) : '';
     if (!cleanQuery) {
