@@ -18,6 +18,7 @@ import type {
   VideoItem,
 } from '../../types/index.ts';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
+import { DonationBanner } from './DonationBanner.tsx';
 // 每日单词舞台（含 240 词词库）懒加载拆出首屏主包：入口包体积不增，舞台 chunk 到达后无缝替换占位
 const DailyWordsStage = lazy(() =>
   import('./DailyWordsStage.tsx').then((m) => ({ default: m.DailyWordsStage })),
@@ -294,6 +295,8 @@ export const OneHome: React.FC<Props> = ({
           paddingBottom: 'calc(7.5rem + var(--one-safe-bottom, 0px))',
         }}
       >
+        {/* ── 赞赏横幅：顶栏下方，全站唯一一处 ── */}
+        <DonationBanner />
         {/* ── 晨光：瑞士元信息条 + 大号轻字日期（描边月）+ 天气行 + 阿文书法（与定版预览一致） ── */}
         <div className="qh-meta i2-enter">
           <span>ONE 独一</span>
