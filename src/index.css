@@ -1188,6 +1188,18 @@ html.dark .eo-original-vars {
     border-radius: var(--i2-radius-nav);
     box-shadow: 0 20px 44px rgba(90, 100, 118, 0.18), inset 0 1px 0 var(--i2-glass-highlight), inset 0 -1px 0 rgba(255, 255, 255, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.25), inset 1px 0 0 rgba(214, 226, 244, 0.65), inset -1px 0 0 rgba(244, 232, 238, 0.5);
   }
+  /* 2026-12-12 同声传译顶尖版：实色面板（去模板玻璃拟态）——主屏大卡片用实色底 +
+     一根灰描边，不用 backdrop-filter；朱砂只落在印章/选中态/主按钮。深色跟随主题。 */
+  .i2-panel {
+    background: var(--i2-bg);
+    border: 1px solid var(--i2-border);
+    box-shadow: 0 2px 10px rgba(90, 100, 118, 0.06);
+  }
+  html.dark .i2-panel {
+    background: var(--i2-bg);
+    border: 1px solid var(--i2-border);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  }
   html.dark .i2-glass {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.02) 35%, rgba(255, 255, 255, 0.09) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0.06)), var(--i2-glass-bg);
     box-shadow: 0 16px 38px rgba(0, 0, 0, 0.42), inset 0 1px 0 var(--i2-glass-highlight), inset 0 0 0 1px rgba(255, 255, 255, 0.1);

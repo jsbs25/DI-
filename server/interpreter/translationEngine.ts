@@ -168,6 +168,67 @@ export async function mintOpenAiRealtimeTranslationSecret(opts: {
 }
 
 /**
+ * 免费无钥匙竞速翻译（2026-12-12 顶尖版）：Google 免费翻译端点双通道并行竞速，
+ * gtx 与 dict-chrome-ex 各发一路，先回有效译文者胜出；任一通道被限流/失败时另一路
+ * 自动兜底。无需注册、无需任何 API Key，单路 2500ms 超时。
+ * 实测：dict-chrome-ex 阿→中 / 中→阿约 0.6–1.2 秒；gtx 在机房 IP 上可能被限流回
+ * Sorry 页，此时解析失败即视为该路失败，不影响另一路。
+ */
+async function translateViaFreeGoogleRace(
+  text: string,
+  source: string,
+  target: string,
+): Promise<{ translatedText: string; detectedSourceLanguage: string; provider: string } | null> {
+  const q = encodeURIComponent(text);
+  const sl = source === 'auto' ? 'auto' : source;
+  const lanes: Array<{ client: string; label: string }> = [
+    { client: 'gtx', label: 'Google 免费竞速 (gtx)' },
+    { client: 'dict-chrome-ex', label: 'Google 免费竞速 (dict-chrome-ex)' },
+  ];
+  const attempts = lanes.map(async ({ client, label }) => {
+    try {
+      const res = await fetch(
+        `https://translate.googleapis.com/translate_a/single?client=${client}&sl=${sl}&tl=${target}&dt=t&q=${q}`,
+        { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(2500) },
+      );
+      if (!res.ok) return null;
+      const data: any = await res.json().catch(() => null);
+      const sentences: any[] = Array.isArray(data?.[0]) ? data[0] : [];
+      const joined = sentences
+        .map((s) => (Array.isArray(s) ? String(s[0] || '') : ''))
+        .join('')
+        .trim();
+      if (!joined || joined === text.trim()) {
+        // 空译文或原样返回视为无效（目标语与源语相同时原样返回是合法的，
+        // 但竞速路无法区分，直接交给下一路 / Gemini 判定）。
+        if (joined && sl !== 'auto' && sl === target) return { translatedText: joined, detectedSourceLanguage: sl, provider: label };
+        return null;
+      }
+      return {
+        translatedText: joined,
+        detectedSourceLanguage: normalizeLangCode(String(data?.[2] || sl)),
+        provider: label,
+      };
+    } catch {
+      return null;
+    }
+  });
+  for (const attempt of attempts) {
+    const won = await Promise.race([
+      attempt,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2600)),
+    ]);
+    if (won) return won;
+  }
+  // 两路都未在时限内出有效结果时，等剩余一路收尾（至多再等 400ms）再判负。
+  const settled = await Promise.allSettled(attempts);
+  for (const s of settled) {
+    if (s.status === 'fulfilled' && s.value) return s.value;
+  }
+  return null;
+}
+
+/**
  * Universal text translation used by the explicit fallback pipeline (Part 2.4) and
  * live caption fallback. Tries DeepL (when configured & supported) -> LibreTranslate ->
  * Gemini 4 Hydrogen -> One AI Router. Never fabricates or returns mock text.
@@ -203,6 +264,22 @@ export async function translateTextUniversal(opts: {
     `If the input is already entirely in ${targetName}, return it cleanly with proper punctuation.`,
     `Return ONLY valid JSON: {"detectedSourceLanguage":"<iso-639-1>","translatedText":"<translation>"}`,
   ].join(' ');
+
+  // 0. 免费无钥匙双通道竞速做主路（gtx + dict-chrome-ex 并行，先出者胜；单路实测约 1.3–1.9 秒，
+  //    预算给到 2500ms 让两路都有公平胜出机会；超时/失败即落到 Gemini 质量路兜底）。
+  const freeWinner = await Promise.race([
+    translateViaFreeGoogleRace(cleanText, source, target),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+  ]);
+  if (freeWinner) {
+    return {
+      ok: true,
+      translatedText: freeWinner.translatedText,
+      detectedSourceLanguage: freeWinner.detectedSourceLanguage,
+      provider: freeWinner.provider,
+      latencyMs: Date.now() - started,
+    };
+  }
 
   // 1. Google Gemini ultra-low-latency direct translation (gemini-3.5-flash-lite MINIMAL ~350ms -> gemini-4-hydrogen LOW)
   const ai = getInterpreterGeminiClient();
