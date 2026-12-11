@@ -215,6 +215,8 @@ export interface InterpreterEngineCallbacks {
   onLatencyMetric: (metric: string, latencyMs: number) => void;
   onError: (message: string) => void;
   onTranslatedSpeechActive?: (active: boolean) => void;
+  /** 声纹识别切换说话人时触发（2026-12-12 追加） */
+  onSpeakerChanged?: (info: { channel: 'A' | 'B'; speakerId: string; speakerLabel: string; confidence: number }) => void;
 }
 
 export class InterpreterAudioEngine {
@@ -915,6 +917,14 @@ export class InterpreterAudioEngine {
           this.lastAuthoritativeDeltaAt = 0;
           this.lastSpeculativeText = '';
           this.callbacks.onSegmentFinalized(msg.segment);
+        } else if (msg.type === 'session.speaker_changed') {
+          // 声纹识别：同一只麦克风里换人说话，服务端按声音分出新说话人
+          this.callbacks.onSpeakerChanged?.({
+            channel: msg.channel === 'B' ? 'B' : 'A',
+            speakerId: String(msg.speakerId || ''),
+            speakerLabel: String(msg.speakerLabel || ''),
+            confidence: typeof msg.confidence === 'number' ? msg.confidence : 0,
+          });
         } else if (msg.type === 'session.metrics' && typeof msg.latencyMs === 'number') {
           this.callbacks.onLatencyMetric(msg.metric, msg.latencyMs);
         } else if (msg.type === 'session.interrupted') {
