@@ -10610,6 +10610,28 @@ app.delete('/api/library/books/:id', (req, res) => {
 // -------------------------------------------------------------
 // Personal bookshelf (authenticated, per-user ownership)
 // -------------------------------------------------------------
+// 用户自传书隔离：ownerId 有值时仅本人与 Boss 可见；无 ownerId 为公开书目。
+// 所有书库内容接口（书目/详情/段落/进度/批注/阅读 AI/文件直链）共用此门禁。
+function isBookVisibleToViewer(book: { ownerId?: string } | undefined | null, viewer: { id: string } | undefined | null): boolean {
+  if (!book) return false;
+  if (!book.ownerId) return true;
+  if (!viewer) return false;
+  if (book.ownerId === viewer.id) return true;
+  try {
+    return isOneAiAdmin(viewer as any);
+  } catch {
+    return false;
+  }
+}
+function requireVisibleBook(req: express.Request, res: express.Response, bookId: string): import('./src/types/index.ts').Book | null {
+  const book = store.books.find(b => b.id === bookId);
+  if (!book || !isBookVisibleToViewer(book, getSessionUser(req))) {
+    res.status(404).json({ success: false, error: 'Book not found' });
+    return null;
+  }
+  return book;
+}
+
 app.get('/api/library/shelf', (req, res) => {
   // 未登录不读共享 guest 书架桶（与其他访客串话）；登录用户读自己的。
   const userId = getSessionUser(req)?.id;
@@ -10702,7 +10724,9 @@ app.post('/api/library/shelf/:bookId/epub-reading-state', (req, res) => {
 
 app.get('/api/library/books', (req, res) => {
   const { category, search } = req.query;
-  let books = store.books;
+  const viewer = getSessionUser(req);
+  // 用户自传书仅本人与 Boss 可见：先按可见性过滤，再筛分类/关键词。
+  let books = store.books.filter(b => isBookVisibleToViewer(b, viewer));
   if (category && category !== 'all') {
     books = books.filter(b => b.category === category);
   }
@@ -10858,8 +10882,8 @@ function getCachedBookSegments(book: any) {
 }
 
 app.get('/api/library/books/:id/segments', (req, res) => {
-  const book = store.books.find(b => b.id === req.params.id);
-  if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
+  const book = requireVisibleBook(req, res, req.params.id);
+  if (!book) return;
 
   const userId = getSessionUser(req)?.id || 'guest';
   const { outline, segments } = getCachedBookSegments(book);
@@ -10906,18 +10930,23 @@ app.get('/api/library/books/:id/segments', (req, res) => {
 app.get('/api/library/books/:id/reading-progress', (req, res) => {
   const userId = getSessionUser(req)?.id;
   const bookId = req.params.id;
-  const item = userId ? store.getBookShelfItem(userId, bookId) || null : null;
   const book = store.books.find(b => b.id === bookId);
+  if (book && !isBookVisibleToViewer(book, getSessionUser(req))) {
+    return res.status(404).json({ success: false, error: 'Book not found' });
+  }
+  const item = userId ? store.getBookShelfItem(userId, bookId) || null : null;
   res.json({
     success: true,
     item,
-    bookProgress: item?.progress ?? book?.readProgress ?? 0,
+    // 只读本人的书架进度；不再回落共享 book.readProgress（他人读同一本书会串进度）。
+    bookProgress: item?.progress ?? 0,
   });
 });
 
 app.post('/api/library/books/:id/reading-progress', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
+  if (!requireVisibleBook(req, res, req.params.id)) return;
   const userId = user.id;
   const bookId = req.params.id;
   const body = (req.body && typeof req.body === 'object') ? req.body : {};
@@ -10964,8 +10993,8 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
 });
 
 app.get('/api/library/books/:id', (req, res) => {
-  const book = store.books.find(b => b.id === req.params.id);
-  if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
+  const book = requireVisibleBook(req, res, req.params.id);
+  if (!book) return;
   const annotations = store.getAnnotations(book.id, getSessionUser(req)?.id);
   const userId = getSessionUser(req)?.id;
   const readingProgress = userId ? store.getBookShelfItem(userId, book.id) || null : null;
@@ -10985,8 +11014,8 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   if (!quota.allowed) {
     return res.status(429).json({ success: false, error: quota.reason || '今天的免费次数用完了，明天会自动恢复。' });
   }
-  const book = store.books.find(item => item.id === req.params.id);
-  if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
+  const book = requireVisibleBook(req, res, req.params.id);
+  if (!book) return;
   const evidenceResult = resolveReadingEvidence(book, req.body.chapterId, req.body.selectedText, req.body.contextText);
   if (!evidenceResult.ok) {
     return res.status(evidenceResult.status).json({ success: false, code: evidenceResult.code, error: evidenceResult.error });
@@ -11055,8 +11084,8 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
 app.post('/api/library/books/:id/knowledge-notes', (req, res) => {
   const user = getSessionUser(req);
   if (!user) return res.status(401).json({ success: false, error: 'Login is required to save a private reading note.' });
-  const book = store.books.find(item => item.id === req.params.id);
-  if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
+  const book = requireVisibleBook(req, res, req.params.id);
+  if (!book) return;
   const evidenceResult = resolveReadingEvidence(book, req.body.chapterId, req.body.selectedText);
   if (!evidenceResult.ok) {
     return res.status(evidenceResult.status).json({ success: false, code: evidenceResult.code, error: evidenceResult.error });
@@ -11094,8 +11123,12 @@ app.post('/api/library/books/:id/progress', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
   const { progress } = req.body;
-  const book = store.updateReadingProgress(req.params.id, progress);
-  if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
+  const book = requireVisibleBook(req, res, req.params.id);
+  if (!book) return;
+  // 进度只写本人的书架项；不再写共享 book.readProgress（他人读同一本书会串进度）。
+  const item = store.saveBookReadingProgress(user.id, req.params.id, {
+    progress: Number(progress),
+  });
   try {
     recordReadingEvent({
       userId: user.id,
@@ -11106,11 +11139,12 @@ app.post('/api/library/books/:id/progress', (req, res) => {
       eventKind: 'read',
     });
   } catch {}
-  res.json({ success: true, readProgress: book.readProgress });
+  res.json({ success: true, readProgress: item?.progress ?? (Number(progress) || 0) });
 });
 
 app.get('/api/library/books/:id/annotations', (req, res) => {
   const user = getSessionUser(req);
+  if (!requireVisibleBook(req, res, req.params.id)) return;
   const annotations = store.getAnnotations(req.params.id, user?.id);
   res.json({ success: true, annotations });
 });
@@ -11118,6 +11152,7 @@ app.get('/api/library/books/:id/annotations', (req, res) => {
 app.post('/api/library/books/:id/annotations', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
+  if (!requireVisibleBook(req, res, req.params.id)) return;
   const { chapterId, selectedText, note, aiExplanation, color, kind, pageIndex } = req.body || {};
   if (!selectedText || typeof selectedText !== 'string') {
     return res.status(400).json({ success: false, error: 'Selected text required' });
@@ -11156,6 +11191,7 @@ app.post('/api/library/books/:id/annotations', (req, res) => {
 app.delete('/api/library/books/:id/annotations/:annotationId', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
+  if (!requireVisibleBook(req, res, req.params.id)) return;
   const removed = store.deleteAnnotation(req.params.id, req.params.annotationId, user?.id);
   if (!removed) return res.status(404).json({ success: false, error: 'Annotation not found' });
   res.json({ success: true });

@@ -463,6 +463,11 @@ export interface Book {
   pageCount?: number;
   /** Optional ISO timestamp recording when this book was imported. */
   importedAt?: string;
+  /**
+   * 用户自传书的上传者（memberNumber/userId）。有值时仅本人与 Boss 可见，
+   * 其他用户在书目、详情、文件直链与 OCR 接口均不可见；对外响应中剥离。
+   */
+  ownerId?: string;
 }
 
 export type BookshelfStatus = 'reading' | 'finished' | 'want_to_read' | 'favorite';

@@ -1764,6 +1764,34 @@ export function registerNoorIslamicLibraryRoutes(
     return user;
   };
 
+  // 用户自传书隔离（2026-12-11）：ownerId 有值时仅本人与 Boss 可见。
+  // 书目、文件直链、页图渲染与 OCR 接口共用此门禁；无书目挂接的旧文件保持原行为。
+  const isBookVisibleToLibraryViewer = (book: Book | undefined, viewer: User | undefined | null): boolean => {
+    if (!book) return false;
+    if (!book.ownerId) return true;
+    if (!viewer) return false;
+    if (book.ownerId === viewer.id) return true;
+    try {
+      return isBossUser(viewer);
+    } catch {
+      return false;
+    }
+  };
+  const bookByLocalFilename = (filename: string): Book | undefined => {
+    const base = String(filename || '').split('/').pop() || '';
+    if (!base) return undefined;
+    return (store.books || []).find((b: Book) => {
+      const url = String(b.externalReadUrl || '');
+      const cover = String(b.coverImage || '');
+      return url.endsWith(`/${base}`) || cover.endsWith(`/${base}`);
+    });
+  };
+  const localFileVisibleToLibraryViewer = (filename: string, viewer: User | undefined | null): boolean => {
+    const book = bookByLocalFilename(filename);
+    if (!book) return true;
+    return isBookVisibleToLibraryViewer(book, viewer);
+  };
+
   // 每小时检查修复（2026-11-30 图书馆深查）：耗 AI 的接口补登录门 + 日额度，
   // 此前 8 个接口访客可白嫖 AI 并绕过日额度（与 explain-page 同口径）。
   const requireLibraryAiUser = (req: Request, res: Response): User | null => {
@@ -2552,9 +2580,11 @@ export function registerNoorIslamicLibraryRoutes(
 
       const findDuplicateBook = (baseId: string): Book | undefined => {
         const byId = store.books.find((b: Book) => b.id === baseId);
-        if (byId) return byId;
+        // 别人的自传书（ownerId 非本人）不算重复：既不复用也不覆盖，各自独立。
+        if (byId && (!byId.ownerId || byId.ownerId === userId)) return byId;
         if (normalizedTitle.length >= 2) {
           return store.books.find((b: Book) => {
+            if (b.ownerId && b.ownerId !== userId) return false;
             const bt = String(b.title || '').trim().toLowerCase().replace(/\s+/g, ' ');
             const ba = String(b.author || '').trim().toLowerCase().replace(/\s+/g, ' ');
             return bt === normalizedTitle && (!normalizedAuthor || !ba || ba === normalizedAuthor);
@@ -2637,6 +2667,7 @@ export function registerNoorIslamicLibraryRoutes(
           year: safeYear,
           publisher: safePublisher,
           importedAt: nowIso,
+          ownerId: userId, // 用户自传书：仅本人与 Boss 可见
           source: 'Open Access',
           formatType: 'text',
           textAvailability: 'full_text',
@@ -2650,7 +2681,7 @@ export function registerNoorIslamicLibraryRoutes(
         };
 
         const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
-        if (existingIdx !== -1) store.books[existingIdx] = newBook;
+        if (existingIdx !== -1) store.books[existingIdx] = { ...newBook, ownerId: store.books[existingIdx].ownerId ?? newBook.ownerId }; // 复写不改变原书的可见性：公开书不被一次重传变私有，私书不被公开化
         else store.books.unshift(newBook);
         const shelfItem = store.addToBookShelf(userId, newBook.id, 'reading');
         store.saveToDisk();
@@ -2740,6 +2771,7 @@ export function registerNoorIslamicLibraryRoutes(
           year: safeYear,
           publisher: safePublisher,
           importedAt: nowIso,
+          ownerId: userId, // 用户自传书：仅本人与 Boss 可见
           source: 'Open Access',
           formatType: 'text',
           textAvailability: 'full_text',
@@ -2750,7 +2782,7 @@ export function registerNoorIslamicLibraryRoutes(
         };
 
         const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
-        if (existingIdx !== -1) store.books[existingIdx] = newBook;
+        if (existingIdx !== -1) store.books[existingIdx] = { ...newBook, ownerId: store.books[existingIdx].ownerId ?? newBook.ownerId }; // 复写不改变原书的可见性：公开书不被一次重传变私有，私书不被公开化
         else store.books.unshift(newBook);
         const shelfItem = store.addToBookShelf(userId, newBook.id, 'reading');
         store.saveToDisk();
@@ -2813,6 +2845,7 @@ export function registerNoorIslamicLibraryRoutes(
           year: safeYear,
           publisher: safePublisher,
           importedAt: nowIso,
+          ownerId: userId, // 用户自传书：仅本人与 Boss 可见
           source: 'Open Access',
           externalReadUrl: localUrl,
           epubUrl: localUrl,
@@ -2830,7 +2863,7 @@ export function registerNoorIslamicLibraryRoutes(
         };
 
         const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
-        if (existingIdx !== -1) store.books[existingIdx] = newBook;
+        if (existingIdx !== -1) store.books[existingIdx] = { ...newBook, ownerId: store.books[existingIdx].ownerId ?? newBook.ownerId }; // 复写不改变原书的可见性：公开书不被一次重传变私有，私书不被公开化
         else store.books.unshift(newBook);
         const shelfItem = store.addToBookShelf(userId, newBook.id, 'reading');
         store.saveToDisk();
@@ -2908,6 +2941,7 @@ export function registerNoorIslamicLibraryRoutes(
         publisher: safePublisher,
         pageCount: totalPagesNum,
         importedAt: nowIso,
+        ownerId: userId, // 用户自传书：仅本人与 Boss 可见
         source: 'Open Access',
         externalReadUrl: localUrl,
         formatType: 'pdf',
@@ -2924,7 +2958,7 @@ export function registerNoorIslamicLibraryRoutes(
       };
 
       const existingIdx = store.books.findIndex((b: Book) => b.id === newBook.id);
-      if (existingIdx !== -1) store.books[existingIdx] = newBook;
+      if (existingIdx !== -1) store.books[existingIdx] = { ...newBook, ownerId: store.books[existingIdx].ownerId ?? newBook.ownerId }; // 复写不改变原书的可见性：公开书不被一次重传变私有，私书不被公开化
       else store.books.unshift(newBook);
       const shelfItem = store.addToBookShelf(userId, newBook.id, 'reading');
       store.saveToDisk();
@@ -3019,6 +3053,9 @@ export function registerNoorIslamicLibraryRoutes(
     if (!/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/.test(rawName)) {
       return res.status(400).json({ success: false, error: 'Invalid cover filename' });
     }
+    if (!localFileVisibleToLibraryViewer(rawName, getSessionUser?.(req))) {
+      return res.status(404).json({ success: false, error: 'Cover not found' });
+    }
     const filePath = path.join(PDF_VAULT_DIR, rawName);
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ success: false, error: 'Cover not found' });
@@ -3032,6 +3069,9 @@ export function registerNoorIslamicLibraryRoutes(
     const rawName = String(req.params.filename || '');
     if (!/^[a-zA-Z0-9_-]+\.epub$/.test(rawName)) {
       return res.status(400).json({ success: false, error: 'Invalid filename' });
+    }
+    if (!localFileVisibleToLibraryViewer(rawName, getSessionUser?.(req))) {
+      return res.status(404).json({ success: false, error: 'EPUB file not found' });
     }
     const vaultRoot = path.resolve(EPUB_VAULT_DIR);
     const filePath = path.resolve(vaultRoot, rawName);
@@ -3072,6 +3112,9 @@ export function registerNoorIslamicLibraryRoutes(
     if (!/^[a-zA-Z0-9_-]+\.pdf$/.test(rawName)) {
       return res.status(400).json({ success: false, error: 'Invalid filename' });
     }
+    if (!localFileVisibleToLibraryViewer(rawName, getSessionUser?.(req))) {
+      return res.status(404).json({ success: false, error: 'PDF file not found' });
+    }
     const filePath = path.join(PDF_VAULT_DIR, rawName);
     if (!fs.existsSync(filePath)) {
       return res.status(404).json({ success: false, error: 'PDF file not found' });
@@ -3092,6 +3135,16 @@ export function registerNoorIslamicLibraryRoutes(
     const rawName = typeof req.query.filename === 'string' ? req.query.filename.trim() : '';
     const bookId = typeof req.query.bookId === 'string' ? req.query.bookId.trim() : '';
     const pageNumber = Math.max(1, Math.min(20000, Math.floor(Number(req.query.page) || 1)));
+    const pageViewer = getSessionUser?.(req);
+    if (bookId) {
+      const pageBook = (store.books || []).find((b: Book) => b.id === bookId);
+      if (pageBook && !isBookVisibleToLibraryViewer(pageBook, pageViewer)) {
+        return res.status(404).json({ success: false, error: 'PDF file not found' });
+      }
+    }
+    if (rawName && !localFileVisibleToLibraryViewer(rawName, pageViewer)) {
+      return res.status(404).json({ success: false, error: 'PDF file not found' });
+    }
     const filePath =
       rawName && /^[a-zA-Z0-9_-]+\.pdf$/.test(rawName)
         ? path.join(PDF_VAULT_DIR, rawName)
@@ -3488,8 +3541,17 @@ export function registerNoorIslamicLibraryRoutes(
 
   app.post('/api/library/ai/ocr-page', async (req: Request, res: Response) => {
     // 耗 AI 接口：登录 + 日额度（2026-11-30 安全补全，此前只有登录门）。
-    if (!requireLibraryAiUser(req, res)) return;
+    const ocrUser = requireLibraryAiUser(req, res);
+    if (!ocrUser) return;
     const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash, bookId, pdfUrl } = req.body || {};
+    // 自传书隔离：别人的私书连磁盘 OCR 缓存也不许读（缓存按 bookId 分目录）。
+    const ocrBookId = typeof bookId === 'string' && bookId.trim() ? bookId.trim() : typeof fileHash === 'string' ? fileHash.trim() : '';
+    if (ocrBookId) {
+      const ocrBook = (store.books || []).find((b: Book) => b.id === ocrBookId);
+      if (ocrBook && !isBookVisibleToLibraryViewer(ocrBook, ocrUser)) {
+        return res.status(404).json({ success: false, error: 'Book not found' });
+      }
+    }
     const effectiveLanguage = resolveOcrBookLanguage({ language, fileHash, bookId });
     // Persistent per-page cache first (fileHash + pageNumber) — returns instantly even without re-uploading image!
     const diskCached = getOcrDiskCache(fileHash || bookId, pageNumber);
@@ -3505,6 +3567,10 @@ export function registerNoorIslamicLibraryRoutes(
     if (!resolvedImage) {
       const localPath = resolveLocalPdfPath(pdfUrl, bookId || fileHash);
       if (localPath) {
+        const localName = localPath.split(path.sep).pop() || '';
+        if (!localFileVisibleToLibraryViewer(localName, ocrUser)) {
+          return res.status(404).json({ success: false, error: 'Book not found' });
+        }
         const rendered = await renderServerPdfPageImage(localPath, Number(pageNumber) || 1, { maxEdge: 1100 });
         if (rendered?.dataUrl) resolvedImage = rendered.dataUrl;
       }
@@ -3652,8 +3718,17 @@ export function registerNoorIslamicLibraryRoutes(
   // 8b. Streaming Ultra-Fast Vision + Tesseract Parallel OCR (SSE) — renders first paragraph in < 1s while streaming the rest
   app.post('/api/library/ai/ocr-page-stream', async (req: Request, res: Response) => {
     // 耗 AI 接口：登录 + 日额度（2026-11-30 安全补全，此前只有登录门）。
-    if (!requireLibraryAiUser(req, res)) return;
+    const ocrStreamUser = requireLibraryAiUser(req, res);
+    if (!ocrStreamUser) return;
     const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash, bookId, pdfUrl } = req.body || {};
+    // 自传书隔离（与 ocr-page 同口径）：别人的私书连磁盘 OCR 缓存也不许读。
+    const ocrStreamBookId = typeof bookId === 'string' && bookId.trim() ? bookId.trim() : typeof fileHash === 'string' ? fileHash.trim() : '';
+    if (ocrStreamBookId) {
+      const ocrStreamBook = (store.books || []).find((b: Book) => b.id === ocrStreamBookId);
+      if (ocrStreamBook && !isBookVisibleToLibraryViewer(ocrStreamBook, ocrStreamUser)) {
+        return res.status(404).json({ success: false, error: 'Book not found' });
+      }
+    }
     const effectiveLanguage = resolveOcrBookLanguage({ language, fileHash, bookId });
     const diskCachedStream = getOcrDiskCache(fileHash || bookId, pageNumber);
     let resolvedImage = typeof pageImageBase64 === 'string' && pageImageBase64.trim().length >= 200
@@ -3665,6 +3740,10 @@ export function registerNoorIslamicLibraryRoutes(
     if (!diskCachedStream && !resolvedImage) {
       const localPath = resolveLocalPdfPath(pdfUrl, bookId || fileHash);
       if (localPath) {
+        const localName = localPath.split(path.sep).pop() || '';
+        if (!localFileVisibleToLibraryViewer(localName, ocrStreamUser)) {
+          return res.status(404).json({ success: false, error: 'Book not found' });
+        }
         const rendered = await renderServerPdfPageImage(localPath, Number(pageNumber) || 1, { maxEdge: 1100 });
         if (rendered?.dataUrl) resolvedImage = rendered.dataUrl;
       }
