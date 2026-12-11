@@ -12570,7 +12570,14 @@ async function startServer() {
   const interpreterWss = new WebSocketServer({ noServer: true });
   attachInterpreterWs(interpreterWss as any, (wsReq) => {
     const u = getAuthUser(wsReq as any) as any;
-    return u ? { id: u.id, name: u.displayName || u.username, isBoss: isBossUser(u) } : undefined;
+    if (u) return { id: u.id, name: u.displayName || u.username, isBoss: isBossUser(u) };
+    // 2026-12-11 23:51 同声传译对游客开放：无登录时按 guest:<ip> 接入 WS，实时翻译不限次、不写档案。
+    const fwd = (wsReq as any).headers?.['x-forwarded-for'];
+    const ip =
+      (typeof fwd === 'string' ? fwd.split(',')[0].trim() : '') ||
+      (wsReq as any).socket?.remoteAddress ||
+      '';
+    return { id: `guest:${ip}`, name: 'Guest', isBoss: false };
   });
 
   httpServer.on('upgrade', (request, socket, head) => {

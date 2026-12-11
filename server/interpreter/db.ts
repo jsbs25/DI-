@@ -153,6 +153,11 @@ const DOWNLOAD_SIGNING_SECRET =
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
 
+/** 2026-12-11 23:51 同声传译对游客开放：游客科目为 `guest:<ip>`。 */
+export function isGuestInterpreterUser(userId: string | null | undefined): boolean {
+  return typeof userId === 'string' && userId.startsWith('guest:');
+}
+
 function assertSafeId(id: string, label = 'id'): string {
   const clean = String(id || '').trim();
   if (!SAFE_ID_RE.test(clean)) {
@@ -214,6 +219,52 @@ export function verifySignedDownloadToken(
 
 class InterpreterDatabase {
   private db: DatabaseSync;
+
+  /* 2026-12-11 23:51 游客内存档：游客会话/片段/精校/PDF 只放内存，不写库、不写盘。
+   * 进程内有效（4 小时过期、最多 500 会话、游客 PDF 总量 100MB 上限），重启即失——游客无档案。 */
+  private guestSessions = new Map<string, InterpreterSessionRow>();
+  private guestSessionCreatedAt = new Map<string, number>();
+  private guestParticipants = new Map<string, InterpreterParticipantRow[]>();
+  private guestSegments = new Map<string, InterpreterTranscriptSegmentRow[]>();
+  private guestRefinements = new Map<
+    string,
+    { bundle: InterpreterRefinementBundleRow | null; segments: InterpreterRefinedSegmentRow[] }
+  >();
+  private guestDocuments = new Map<string, { row: InterpreterDocumentRow; buffer: Buffer }>();
+
+  private dropGuestSession(sessionId: string): void {
+    this.guestSessions.delete(sessionId);
+    this.guestSessionCreatedAt.delete(sessionId);
+    this.guestParticipants.delete(sessionId);
+    this.guestSegments.delete(sessionId);
+    this.guestRefinements.delete(sessionId);
+    for (const [docId, doc] of this.guestDocuments) {
+      if (doc.row.sessionId === sessionId) this.guestDocuments.delete(docId);
+    }
+  }
+
+  private pruneGuestStore(): void {
+    const cutoff = Date.now() - 4 * 60 * 60 * 1000;
+    for (const [id, ts] of this.guestSessionCreatedAt) {
+      if (ts < cutoff) this.dropGuestSession(id);
+    }
+    if (this.guestSessions.size > 500) {
+      const sorted = [...this.guestSessionCreatedAt.entries()].sort((a, b) => a[1] - b[1]);
+      for (const [id] of sorted.slice(0, this.guestSessions.size - 500)) this.dropGuestSession(id);
+    }
+    let docBytes = 0;
+    for (const d of this.guestDocuments.values()) docBytes += d.buffer.length;
+    if (docBytes > 100 * 1024 * 1024) {
+      const docs = [...this.guestDocuments.entries()].sort(
+        (a, b) => Date.parse(a[1].row.createdAt) - Date.parse(b[1].row.createdAt),
+      );
+      for (const [docId, d] of docs) {
+        if (docBytes <= 100 * 1024 * 1024) break;
+        docBytes -= d.buffer.length;
+        this.guestDocuments.delete(docId);
+      }
+    }
+  }
 
   constructor() {
     fs.mkdirSync(AUDIO_ROOT, { recursive: true });
@@ -435,6 +486,62 @@ class InterpreterDatabase {
     recordingConsentConfirmed?: boolean;
     livekitRoomName?: string | null;
   }): InterpreterSessionRow {
+    // 2026-12-11 23:51：游客会话只放内存，不写库。
+    if (isGuestInterpreterUser(input.ownerUserId)) {
+      this.pruneGuestStore();
+      const id = `int_${Date.now().toString(36)}_${crypto.randomBytes(5).toString('hex')}`;
+      const now = new Date().toISOString();
+      const row: InterpreterSessionRow = {
+        id,
+        ownerUserId: input.ownerUserId,
+        title:
+          (input.title || '').trim().slice(0, 120) ||
+          `Interpreter Session ${now.slice(0, 16).replace('T', ' ')}`,
+        mode: input.mode || 'face_to_face',
+        myLanguage: input.myLanguage,
+        otherLanguage: input.otherLanguage,
+        sourceLanguage: input.sourceLanguage || 'auto',
+        targetLanguage: input.targetLanguage,
+        bidirectional: input.bidirectional !== false,
+        provider: input.provider,
+        modelId: input.modelId,
+        isFallbackProvider: input.isFallbackProvider,
+        status: 'active',
+        recordingConsentConfirmed: Boolean(input.recordingConsentConfirmed),
+        livekitRoomName: input.livekitRoomName || null,
+        startedAt: now,
+        endedAt: null,
+        durationSec: 0,
+        audioMinutes: 0,
+        estimatedCostUsd: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.guestSessions.set(id, row);
+      this.guestSessionCreatedAt.set(id, Date.now());
+      this.guestParticipants.set(id, [
+        {
+          id: `part_${crypto.randomBytes(5).toString('hex')}`,
+          sessionId: id,
+          label: 'Me',
+          role: 'self',
+          language: input.myLanguage,
+          livekitIdentity: null,
+          createdAt: now,
+        },
+        {
+          id: `part_${crypto.randomBytes(5).toString('hex')}`,
+          sessionId: id,
+          label: 'Participant B',
+          role: 'other',
+          language: input.otherLanguage,
+          livekitIdentity: null,
+          createdAt: now,
+        },
+      ]);
+      this.guestSegments.set(id, []);
+      return { ...row };
+    }
     const id = `int_${Date.now().toString(36)}_${crypto.randomBytes(5).toString('hex')}`;
     const now = new Date().toISOString();
     const title = (input.title || '').trim().slice(0, 120) || `Interpreter Session ${now.slice(0, 16).replace('T', ' ')}`;
@@ -482,6 +589,9 @@ class InterpreterDatabase {
   }
 
   public getSessionById(sessionId: string): InterpreterSessionRow | null {
+    // 2026-12-11 23:51：游客会话先查内存。
+    const guest = this.guestSessions.get(String(sessionId || '').trim());
+    if (guest) return { ...guest };
     try {
       const clean = assertSafeId(sessionId, 'sessionId');
       const row = this.db.prepare(`SELECT * FROM interpreter_sessions WHERE id = ?`).get(clean);
@@ -502,6 +612,40 @@ class InterpreterDatabase {
       documentCount: number;
     }
   > {
+    // 2026-12-11 23:51：游客只列自己内存里的会话，不读库。
+    if (isGuestInterpreterUser(userId)) {
+      this.pruneGuestStore();
+      const limit = Math.min(100, Math.max(1, Number(opts?.limit || 40)));
+      const offset = Math.max(0, Number(opts?.offset || 0));
+      const search = String(opts?.search || '').trim().toLowerCase();
+      const mode = String(opts?.mode || '').trim();
+      let list = [...this.guestSessions.values()].filter((s) => s.ownerUserId === userId);
+      if (mode && mode !== 'all') list = list.filter((s) => s.mode === mode);
+      if (search) {
+        list = list.filter((s) => {
+          if (s.title.toLowerCase().includes(search)) return true;
+          const segs = this.guestSegments.get(s.id) || [];
+          return segs.some(
+            (g) =>
+              g.sourceText.toLowerCase().includes(search) ||
+              g.translatedText.toLowerCase().includes(search),
+          );
+        });
+      }
+      list.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+      return list.slice(offset, offset + limit).map((s) => {
+        const segs = this.guestSegments.get(s.id) || [];
+        const docs = [...this.guestDocuments.values()].filter((d) => d.row.sessionId === s.id);
+        const ref = this.guestRefinements.get(s.id);
+        return {
+          ...s,
+          segmentCount: segs.length,
+          hasRecording: false,
+          hasRefined: (ref?.segments.length || 0) > 0,
+          documentCount: docs.length,
+        };
+      });
+    }
     const limit = Math.min(100, Math.max(1, Number(opts?.limit || 40)));
     const offset = Math.max(0, Number(opts?.offset || 0));
     const search = String(opts?.search || '').trim();
@@ -559,6 +703,30 @@ class InterpreterDatabase {
     }>,
   ): InterpreterSessionRow | null {
     const clean = assertSafeId(sessionId, 'sessionId');
+    // 2026-12-11 23:51：游客会话只改内存。
+    if (this.guestSessions.has(clean)) {
+      const cur = this.guestSessions.get(clean)!;
+      const next: InterpreterSessionRow = { ...cur };
+      if (patch.title !== undefined) next.title = String(patch.title).trim().slice(0, 120);
+      if (patch.mode !== undefined) next.mode = patch.mode;
+      if (patch.myLanguage !== undefined) next.myLanguage = patch.myLanguage;
+      if (patch.otherLanguage !== undefined) next.otherLanguage = patch.otherLanguage;
+      if (patch.sourceLanguage !== undefined) next.sourceLanguage = patch.sourceLanguage;
+      if (patch.targetLanguage !== undefined) next.targetLanguage = patch.targetLanguage;
+      if (patch.bidirectional !== undefined) next.bidirectional = patch.bidirectional;
+      if (patch.provider !== undefined) next.provider = patch.provider;
+      if (patch.modelId !== undefined) next.modelId = patch.modelId;
+      if (patch.isFallbackProvider !== undefined) next.isFallbackProvider = patch.isFallbackProvider;
+      if (patch.status !== undefined) next.status = patch.status;
+      if (patch.recordingConsentConfirmed !== undefined)
+        next.recordingConsentConfirmed = patch.recordingConsentConfirmed;
+      if (patch.durationSec !== undefined)
+        next.durationSec = Math.max(0, Number(patch.durationSec) || 0);
+      if (patch.endedAt !== undefined) next.endedAt = patch.endedAt;
+      next.updatedAt = new Date().toISOString();
+      this.guestSessions.set(clean, next);
+      return { ...next };
+    }
     const sets: string[] = [];
     const vals: any[] = [];
     const mapField = (col: string, val: any) => {
@@ -590,6 +758,11 @@ class InterpreterDatabase {
 
   public deleteSession(sessionId: string): boolean {
     const clean = assertSafeId(sessionId, 'sessionId');
+    // 2026-12-11 23:51：游客会话只清内存。
+    if (this.guestSessions.has(clean)) {
+      this.dropGuestSession(clean);
+      return true;
+    }
     // Remove stored audio & documents on disk first
     try {
       const audioDir = resolveSafeStoragePath(AUDIO_ROOT, clean);
@@ -605,6 +778,9 @@ class InterpreterDatabase {
 
   public listParticipants(sessionId: string): InterpreterParticipantRow[] {
     const clean = assertSafeId(sessionId, 'sessionId');
+    // 2026-12-11 23:51：游客参与者查内存。
+    const mem = this.guestParticipants.get(clean);
+    if (mem) return mem.map((p) => ({ ...p }));
     const rows = this.db
       .prepare(`SELECT * FROM interpreter_participants WHERE session_id = ? ORDER BY created_at ASC`)
       .all(clean) as any[];
@@ -672,6 +848,55 @@ class InterpreterDatabase {
       : `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
     const now = new Date().toISOString();
 
+    // 2026-12-11 23:51：游客片段只放内存，不写库（同 id 覆盖语义与库内 ON CONFLICT 一致）。
+    if (this.guestSessions.has(cleanSession)) {
+      const list = this.guestSegments.get(cleanSession) || [];
+      const existing = list.find((s) => s.id === id);
+      const row: InterpreterTranscriptSegmentRow = existing
+        ? {
+            ...existing,
+            sourceText:
+              String(input.sourceText || '').length > 0
+                ? String(input.sourceText).slice(0, 8000)
+                : existing.sourceText,
+            translatedText:
+              String(input.translatedText || '').length > 0
+                ? String(input.translatedText).slice(0, 8000)
+                : existing.translatedText,
+            endMs: Math.max(existing.endMs, Math.max(0, Math.round(Number(input.endMs || 0)))),
+            status: input.status || 'finalized',
+          }
+        : {
+            id,
+            sessionId: cleanSession,
+            seq: list.reduce((m, s) => Math.max(m, s.seq), 0) + 1,
+            direction: input.direction || 'A',
+            speakerId: input.speakerId || (input.direction === 'B' ? 'spk_b' : 'spk_a'),
+            speakerLabel: (input.speakerLabel || (input.direction === 'B' ? 'Participant B' : 'Me')).slice(0, 60),
+            speakerUncertain: Boolean(input.speakerUncertain),
+            sourceLanguage: input.sourceLanguage || 'auto',
+            targetLanguage: input.targetLanguage || 'zh',
+            sourceText: String(input.sourceText || '').slice(0, 8000),
+            translatedText: String(input.translatedText || '').slice(0, 8000),
+            startMs: Math.max(0, Math.round(Number(input.startMs || 0))),
+            endMs: Math.max(0, Math.round(Number(input.endMs || 0))),
+            status: input.status || 'finalized',
+            provider: input.provider || '',
+            confidence: typeof input.confidence === 'number' ? input.confidence : null,
+            recordingId: input.recordingId || null,
+            createdAt: now,
+          };
+      if (existing) {
+        list[list.findIndex((s) => s.id === id)] = row;
+      } else {
+        list.push(row);
+      }
+      this.guestSegments.set(cleanSession, list);
+      const sess = this.guestSessions.get(cleanSession)!;
+      this.guestSessions.set(cleanSession, { ...sess, updatedAt: now });
+      return { ...row };
+    }
+
     const maxRow = this.db
       .prepare(`SELECT COALESCE(MAX(seq), 0) AS max_seq FROM interpreter_transcript_segments WHERE session_id = ?`)
       .get(cleanSession) as any;
@@ -719,6 +944,11 @@ class InterpreterDatabase {
   }
 
   public getSegmentById(segmentId: string): InterpreterTranscriptSegmentRow | null {
+    // 2026-12-11 23:51：游客片段先查内存。
+    for (const list of this.guestSegments.values()) {
+      const found = list.find((s) => s.id === segmentId);
+      if (found) return { ...found };
+    }
     const clean = assertSafeId(segmentId, 'segmentId');
     const r = this.db.prepare(`SELECT * FROM interpreter_transcript_segments WHERE id = ?`).get(clean) as any;
     if (!r) return null;
@@ -746,6 +976,13 @@ class InterpreterDatabase {
 
   public listSegments(sessionId: string): InterpreterTranscriptSegmentRow[] {
     const clean = assertSafeId(sessionId, 'sessionId');
+    // 2026-12-11 23:51：游客片段查内存。
+    const mem = this.guestSegments.get(clean);
+    if (mem) {
+      return [...mem]
+        .sort((a, b) => a.seq - b.seq || a.startMs - b.startMs)
+        .map((s) => ({ ...s }));
+    }
     const rows = this.db
       .prepare(`SELECT * FROM interpreter_transcript_segments WHERE session_id = ? ORDER BY seq ASC, start_ms ASC`)
       .all(clean) as any[];
@@ -780,6 +1017,20 @@ class InterpreterDatabase {
   ): InterpreterTranscriptSegmentRow | null {
     const cleanSession = assertSafeId(sessionId, 'sessionId');
     const cleanSeg = assertSafeId(segmentId, 'segmentId');
+    // 2026-12-11 23:51：游客片段只改内存。
+    if (this.guestSessions.has(cleanSession)) {
+      const list = this.guestSegments.get(cleanSession) || [];
+      const idx = list.findIndex((s) => s.id === cleanSeg);
+      if (idx === -1) return null;
+      list[idx] = {
+        ...list[idx],
+        speakerId: String(speakerId || 'spk_a').slice(0, 64),
+        speakerLabel: String(speakerLabel || 'Speaker').trim().slice(0, 60),
+        speakerUncertain: false,
+      };
+      this.guestSegments.set(cleanSession, list);
+      return { ...list[idx] };
+    }
     this.db
       .prepare(
         `UPDATE interpreter_transcript_segments
@@ -812,6 +1063,35 @@ class InterpreterDatabase {
   }): void {
     const cleanSession = assertSafeId(input.sessionId, 'sessionId');
     const now = new Date().toISOString();
+
+    // 2026-12-11 23:51：游客精校结果只放内存，不写库。
+    if (this.guestSessions.has(cleanSession)) {
+      this.guestRefinements.set(cleanSession, {
+        bundle: {
+          sessionId: cleanSession,
+          executiveSummary: input.executiveSummary.slice(0, 4000),
+          keyVocabularyJson: JSON.stringify(input.keyVocabulary.slice(0, 40)),
+          glossaryJson: JSON.stringify(input.glossary.slice(0, 40)),
+          learningNotes: input.learningNotes.slice(0, 4000),
+          provider: input.provider,
+          createdAt: now,
+        },
+        segments: input.segments
+          .filter((seg) => SAFE_ID_RE.test(seg.rawSegmentId))
+          .map((seg) => ({
+            id: `ref_${crypto.randomBytes(5).toString('hex')}`,
+            sessionId: cleanSession,
+            rawSegmentId: seg.rawSegmentId,
+            refinedSourceText: String(seg.refinedSourceText || '').slice(0, 8000),
+            refinedTranslatedText: String(seg.refinedTranslatedText || '').slice(0, 8000),
+            terminologyNotes: String(seg.terminologyNotes || '').slice(0, 500),
+            uncertainFlagsJson: JSON.stringify((seg.uncertainFlags || []).slice(0, 12)),
+            provider: input.provider,
+            createdAt: now,
+          })),
+      });
+      return;
+    }
 
     this.db
       .prepare(
@@ -872,6 +1152,15 @@ class InterpreterDatabase {
     segments: InterpreterRefinedSegmentRow[];
   } {
     const clean = assertSafeId(sessionId, 'sessionId');
+    // 2026-12-11 23:51：游客精校结果查内存。
+    if (this.guestSessions.has(clean)) {
+      const mem = this.guestRefinements.get(clean);
+      if (!mem) return { bundle: null, segments: [] };
+      return {
+        bundle: mem.bundle ? { ...mem.bundle } : null,
+        segments: mem.segments.map((s) => ({ ...s })),
+      };
+    }
     const b = this.db
       .prepare(`SELECT * FROM interpreter_refinement_bundles WHERE session_id = ?`)
       .get(clean) as any;
@@ -1100,6 +1389,29 @@ class InterpreterDatabase {
     pageCount: number;
   }): InterpreterDocumentRow {
     const cleanSession = assertSafeId(input.sessionId, 'sessionId');
+    // 2026-12-11 23:51：游客 PDF 只放内存（不写盘、不写库），供本次会话内下载。
+    if (isGuestInterpreterUser(input.ownerUserId)) {
+      this.pruneGuestStore();
+      const id = `doc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+      const now = new Date().toISOString();
+      const row: InterpreterDocumentRow = {
+        id,
+        sessionId: cleanSession,
+        ownerUserId: input.ownerUserId,
+        title: input.title.slice(0, 140),
+        layout: input.layout,
+        includeRefined: input.includeRefined,
+        includeAiSummary: input.includeAiSummary,
+        engine: input.engine,
+        byteSize: input.pdfBuffer.length,
+        pageCount: Math.max(1, input.pageCount),
+        storageRelPath: '',
+        createdAt: now,
+      };
+      this.guestDocuments.set(id, { row: { ...row }, buffer: input.pdfBuffer });
+      this.pruneGuestStore();
+      return { ...row };
+    }
     const id = `doc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
     const relPath = `${cleanSession}/${id}.pdf`;
     const absPath = resolveSafeStoragePath(DOCS_ROOT, relPath);
@@ -1133,6 +1445,9 @@ class InterpreterDatabase {
   }
 
   public getDocumentById(docId: string): InterpreterDocumentRow | null {
+    // 2026-12-11 23:51：游客 PDF 先查内存。
+    const guestDoc = this.guestDocuments.get(String(docId || '').trim());
+    if (guestDoc) return { ...guestDoc.row };
     try {
       const clean = assertSafeId(docId, 'docId');
       const r = this.db.prepare(`SELECT * FROM interpreter_documents WHERE id = ?`).get(clean) as any;
@@ -1158,6 +1473,13 @@ class InterpreterDatabase {
 
   public listDocumentsForSession(sessionId: string): InterpreterDocumentRow[] {
     const clean = assertSafeId(sessionId, 'sessionId');
+    // 2026-12-11 23:51：游客 PDF 查内存。
+    if (this.guestSessions.has(clean)) {
+      return [...this.guestDocuments.values()]
+        .filter((d) => d.row.sessionId === clean)
+        .sort((a, b) => (a.row.createdAt < b.row.createdAt ? 1 : -1))
+        .map((d) => ({ ...d.row }));
+    }
     const rows = this.db
       .prepare(`SELECT * FROM interpreter_documents WHERE session_id = ? ORDER BY created_at DESC`)
       .all(clean) as any[];
@@ -1177,6 +1499,11 @@ class InterpreterDatabase {
     }));
   }
 
+  /** 游客内存 PDF 内容（下载端点用；落盘文档不在这里）。 */
+  public getGuestDocumentBuffer(docId: string): Buffer | null {
+    return this.guestDocuments.get(String(docId || '').trim())?.buffer ?? null;
+  }
+
   public getDocumentAbsPath(doc: InterpreterDocumentRow): string {
     return resolveSafeStoragePath(DOCS_ROOT, doc.storageRelPath);
   }
@@ -1191,6 +1518,8 @@ class InterpreterDatabase {
     sourceLanguage: string;
     targetLanguage: string;
   }): void {
+    // 2026-12-11 23:51：游客用量不记账（不限次、也不留用量记录）。
+    if (isGuestInterpreterUser(input.userId)) return;
     const mins = Math.max(0, Number(input.audioMinutes || 0));
     if (mins <= 0) return;
     const cost = Number((mins * input.rateUsdPerMin).toFixed(6));
@@ -1222,6 +1551,8 @@ class InterpreterDatabase {
     latencyMs?: number;
     detail?: Record<string, unknown>;
   }): void {
+    // 2026-12-11 23:51：游客事件不记遥测（游客无档案）。
+    if (isGuestInterpreterUser(input.userId)) return;
     const id = `evt_${crypto.randomBytes(5).toString('hex')}`;
     const now = new Date().toISOString();
     this.db
@@ -1252,8 +1583,23 @@ class InterpreterDatabase {
     storageUsedBytes: number;
     storageQuotaBytes: number;
     allowed: boolean;
+    unlimited?: boolean;
     warning?: string;
   } {
+    // 2026-12-11 23:51：游客不限次（不限每日/每月分钟数），用量始终记 0。
+    if (isGuestInterpreterUser(userId)) {
+      return {
+        todayMinutes: 0,
+        monthMinutes: 0,
+        monthEstimatedCostUsd: 0,
+        dailyLimitMinutes: Number(process.env.INTERPRETER_DAILY_FREE_MINUTES || 120),
+        monthlyLimitMinutes: Number(process.env.INTERPRETER_MONTHLY_FREE_MINUTES || 1200),
+        storageUsedBytes: 0,
+        storageQuotaBytes: 0,
+        allowed: true,
+        unlimited: true,
+      };
+    }
     const now = new Date();
     const dayPrefix = now.toISOString().slice(0, 10);
     const monthPrefix = now.toISOString().slice(0, 7);
@@ -1318,6 +1664,19 @@ class InterpreterDatabase {
     const now = new Date().toISOString();
     const acc = Math.min(5, Math.max(1, Math.round(input.accuracyScore)));
     const flu = Math.min(5, Math.max(1, Math.round(input.fluencyScore)));
+    // 2026-12-11 23:51：游客质量反馈不存库，只返回回执。
+    if (isGuestInterpreterUser(input.reviewerUserId)) {
+      return {
+        id,
+        sessionId: cleanSession,
+        segmentId: input.segmentId || null,
+        reviewerUserId: input.reviewerUserId,
+        accuracyScore: acc,
+        fluencyScore: flu,
+        terminologyNotes: (input.terminologyNotes || '').slice(0, 1000),
+        createdAt: now,
+      };
+    }
     this.db
       .prepare(
         `INSERT INTO interpreter_quality_reports (

@@ -1615,15 +1615,18 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 ))}
               </div>
 
-              <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: mutedText }}>
-                <input
-                  type="checkbox"
-                  checked={recordEnabled}
-                  disabled={isLive}
-                  onChange={(e) => setRecordEnabled(e.target.checked)}
-                />
-                <span>{t.recordToggle}</span>
-              </label>
+              {/* 2026-12-11 23:51：游客不限次使用实时翻译，但不保存录音，故不显示录音开关。 */}
+              {capabilities?.quota?.unlimited !== true && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: mutedText }}>
+                  <input
+                    type="checkbox"
+                    checked={recordEnabled}
+                    disabled={isLive}
+                    onChange={(e) => setRecordEnabled(e.target.checked)}
+                  />
+                  <span>{t.recordToggle}</span>
+                </label>
+              )}
             </div>
           </div>
 

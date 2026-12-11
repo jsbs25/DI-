@@ -53,6 +53,8 @@ export interface InterpreterQuotaSummary {
   storageUsedBytes: number;
   storageQuotaBytes: number;
   allowed: boolean;
+  /** 2026-12-11 23:51：游客不限次（免登录）；为 true 时不显示录音开关（游客不保存录音）。 */
+  unlimited?: boolean;
   warning?: string;
 }
 
