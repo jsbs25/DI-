@@ -1649,6 +1649,134 @@ app.post('/api/boss/fish-voice', async (req, res) => {
   }
 });
 
+// -------------------------------------------------------------
+// REALTIME ONLINE PRESENCE — 实时在线人数（仅 Boss 后台可见）
+// 轻量内存统计：不写库、不写日志、不扫全表。浏览器每 10 秒发一次心跳，
+// 30 秒无心跳算离线；关页面时发一次离线。游客匿名心跳，登录用户用会话
+// 识别会员编号（只返回给 Boss，不向任何普通用户暴露）。
+// -------------------------------------------------------------
+const PRESENCE_TTL_MS = 30_000;
+const PRESENCE_MIN_INTERVAL_MS = 5_000;
+const PRESENCE_MAX_SESSIONS = 5000;
+const PRESENCE_TREND_MINUTES = 15;
+const PRESENCE_TAB_LABELS: Record<string, { zh: string; en: string }> = {
+  globe: { zh: '庭院', en: 'Home' },
+  library: { zh: '书库', en: 'Library' },
+  aihub: { zh: 'AI 中心', en: 'AI Hub' },
+  'arabic-learning': { zh: '语言中心', en: 'Language' },
+  interpreter: { zh: '同声传译', en: 'Interpreter' },
+  chat: { zh: '通讯中心', en: 'Messenger' },
+  call: { zh: '通话', en: 'Calls' },
+  settings: { zh: '设置', en: 'Settings' },
+  profile: { zh: '个人中心', en: 'Profile' },
+};
+interface PresenceEntry {
+  lastSeen: number;
+  tab: string;
+  memberNumber: string | null;
+  lastMinuteKey: number;
+}
+const presenceSessions = new Map<string, PresenceEntry>();
+const presenceMinuteBuckets = new Map<number, { total: number; guests: number; members: number }>();
+
+function presenceNormalizeTab(raw: unknown): string {
+  const t = String(raw || '').trim().toLowerCase();
+  return PRESENCE_TAB_LABELS[t] ? t : 'globe';
+}
+
+function presencePrune(now: number) {
+  for (const [id, e] of presenceSessions) {
+    if (now - e.lastSeen > PRESENCE_TTL_MS) presenceSessions.delete(id);
+  }
+  const oldest = now - PRESENCE_TREND_MINUTES * 60_000;
+  for (const k of presenceMinuteBuckets.keys()) {
+    if (k < oldest) presenceMinuteBuckets.delete(k);
+  }
+}
+
+function presenceSnapshot() {
+  const now = Date.now();
+  presencePrune(now);
+  let guests = 0;
+  let members = 0;
+  const byFeature = new Map<string, number>();
+  const memberNumbers = new Set<string>();
+  for (const e of presenceSessions.values()) {
+    if (e.memberNumber) {
+      members += 1;
+      memberNumbers.add(e.memberNumber);
+    } else {
+      guests += 1;
+    }
+    byFeature.set(e.tab, (byFeature.get(e.tab) || 0) + 1);
+  }
+  const trend: Array<{ minute: string; total: number; guests: number; members: number }> = [];
+  const thisMinute = Math.floor(now / 60_000) * 60_000;
+  for (let i = PRESENCE_TREND_MINUTES - 1; i >= 0; i -= 1) {
+    const key = thisMinute - i * 60_000;
+    const b = presenceMinuteBuckets.get(key) || { total: 0, guests: 0, members: 0 };
+    const d = new Date(key);
+    trend.push({
+      minute: `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`,
+      total: b.total,
+      guests: b.guests,
+      members: b.members,
+    });
+  }
+  return {
+    success: true,
+    generatedAt: new Date(now).toISOString(),
+    total: guests + members,
+    guests,
+    members,
+    memberNumbers: [...memberNumbers].sort(),
+    byFeature: [...byFeature.entries()]
+      .map(([key, count]) => ({ key, labelZh: PRESENCE_TAB_LABELS[key]?.zh || key, labelEn: PRESENCE_TAB_LABELS[key]?.en || key, count }))
+      .sort((a, b) => b.count - a.count),
+    trend,
+  };
+}
+
+// 匿名心跳：任何访客（登录/游客）都可发；只做计数，不记 IP、不记日志。
+app.post('/api/presence/heartbeat', (req, res) => {
+  const body = (req.body || {}) as Record<string, unknown>;
+  const sessionId = String(body.sessionId || '').trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9\-_]{7,63}$/.test(sessionId)) {
+    return res.status(400).json({ success: false, error: 'invalid session' });
+  }
+  const now = Date.now();
+  if (body.offline === true) {
+    presenceSessions.delete(sessionId);
+    return res.json({ success: true, offline: true });
+  }
+  const prev = presenceSessions.get(sessionId);
+  if (prev && now - prev.lastSeen < PRESENCE_MIN_INTERVAL_MS) {
+    return res.json({ success: true, throttled: true });
+  }
+  if (!prev && presenceSessions.size >= PRESENCE_MAX_SESSIONS) {
+    return res.status(429).json({ success: false, error: 'too many sessions' });
+  }
+  const user = getSessionUser(req) as any;
+  const memberNumber = user ? String(user.memberNumber || user.earthId || '') || null : null;
+  const tab = presenceNormalizeTab(body.tab);
+  const minuteKey = Math.floor(now / 60_000) * 60_000;
+  if (!prev || prev.lastMinuteKey !== minuteKey) {
+    const bucket = presenceMinuteBuckets.get(minuteKey) || { total: 0, guests: 0, members: 0 };
+    bucket.total += 1;
+    if (memberNumber) bucket.members += 1;
+    else bucket.guests += 1;
+    presenceMinuteBuckets.set(minuteKey, bucket);
+  }
+  presenceSessions.set(sessionId, { lastSeen: now, tab, memberNumber, lastMinuteKey: minuteKey });
+  return res.json({ success: true });
+});
+
+app.get('/api/boss/realtime-online', (req, res) => {
+  const boss = requireBossUser(req, res);
+  if (!boss) return;
+  return res.json(presenceSnapshot());
+});
+
 app.get('/api/boss/overview', (req, res) => {
   const boss = requireBossUser(req, res);
   if (!boss) return;
