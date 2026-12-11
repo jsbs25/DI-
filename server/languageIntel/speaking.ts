@@ -13,7 +13,7 @@
 import { Type } from '@google/genai';
 import { getLangMeta, normalizeStudyLang, type SupportedStudyLang } from '../languageCoach.ts';
 import { getLanguageDb, newLangId, nowIso } from './db.ts';
-import { logError, logStudyEvent, updateSkillScores } from './profile.ts';
+import { isGuestSubject, logError, logStudyEvent, updateSkillScores } from './profile.ts';
 import { aiUnavailable, callLanguageAiJson, clampScore, invalidInput, type AiFail } from './aiJson.ts';
 
 export interface SpeakingTurn {
@@ -215,13 +215,15 @@ Score each dimension 0-100 based on the text evidence. List real grammar errors 
     encouragementZh: String(result.encouragementZh || '').trim(),
   };
 
-  // 落库：lang_speaking_report（带 user_id 隔离）
+  // 落库：lang_speaking_report（带 user_id 隔离）；2026-12-11 AI 全开放：游客不写库，只返回报告。
   const reportId = newLangId('spk');
-  const db = getLanguageDb();
-  db.prepare(
-    `INSERT INTO lang_speaking_report (id, user_id, target_lang, scenario, transcript_json, report_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(reportId, userId, targetLang, cleanScenario, JSON.stringify(cleanTranscript), JSON.stringify(report), nowIso());
+  if (!isGuestSubject(userId)) {
+    const db = getLanguageDb();
+    db.prepare(
+      `INSERT INTO lang_speaking_report (id, user_id, target_lang, scenario, transcript_json, report_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(reportId, userId, targetLang, cleanScenario, JSON.stringify(cleanTranscript), JSON.stringify(report), nowIso());
+  }
 
   // 语法错误逐条入错误日志（skill=speaking）
   for (const err of report.grammarErrors.slice(0, 10)) {

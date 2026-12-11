@@ -11,7 +11,7 @@
 import { Type } from '@google/genai';
 import { getLangMeta, normalizeStudyLang, type SupportedStudyLang } from '../languageCoach.ts';
 import { getLanguageDb, newLangId, nowIso } from './db.ts';
-import { logError, logStudyEvent, updateSkillScores } from './profile.ts';
+import { isGuestSubject, logError, logStudyEvent, updateSkillScores } from './profile.ts';
 import { aiUnavailable, callLanguageAiJson, clampScore, invalidInput, type AiFail } from './aiJson.ts';
 
 export type WritingKind = 'sentence' | 'paragraph' | 'diary' | 'email' | 'essay' | 'academic' | 'other';
@@ -210,23 +210,25 @@ IRON RULE — GUIDE, DO NOT GHOSTWRITE: You may ONLY correct what the learner al
     nextStepsZh: Array.isArray(result.nextStepsZh) ? result.nextStepsZh.map((s: any) => String(s).trim()).filter(Boolean).slice(0, 3) : [],
   };
 
-  // 原文与修改版双存
+  // 原文与修改版双存（登录用户）；游客不写库，只返回批改结果。
   const recordId = newLangId('wri');
-  const db = getLanguageDb();
-  db.prepare(
-    `INSERT INTO lang_writing_record (id, user_id, target_lang, kind, original_text, revised_text, feedback_json, score_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    recordId,
-    userId,
-    targetLang,
-    cleanKind,
-    originalText,
-    revisedText,
-    JSON.stringify(feedback),
-    JSON.stringify(feedback.scores),
-    nowIso()
-  );
+  if (!isGuestSubject(userId)) {
+    const db = getLanguageDb();
+    db.prepare(
+      `INSERT INTO lang_writing_record (id, user_id, target_lang, kind, original_text, revised_text, feedback_json, score_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      recordId,
+      userId,
+      targetLang,
+      cleanKind,
+      originalText,
+      revisedText,
+      JSON.stringify(feedback),
+      JSON.stringify(feedback.scores),
+      nowIso(),
+    );
+  }
 
   // 拼写与语法错误入错误日志（skill=writing），供档案与复习
   for (const issue of [...feedback.issues.spelling, ...feedback.issues.grammar].slice(0, 10)) {

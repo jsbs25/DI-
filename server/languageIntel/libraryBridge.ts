@@ -18,6 +18,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { loadReadableDocument, type ModelFn } from '../libraryIntel/readingAi.ts';
 import { readSection } from '../libraryIntel/search.ts';
+import { isGuestSubject } from './profile.ts';
 
 /* ------------------------------------------------------------------ */
 /* 结构接口（与 A/B 路的工厂产物对齐；命名若有出入只改 index.ts 接线）   */
@@ -275,25 +276,32 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
     }
 
     // 4) 生词批量收藏进词汇系统（逐个 try，失败的诚实列进 skippedWords）
+    // 2026-12-11 AI 全开放：游客不写库，生词不收藏，全部列进 skippedWords（前端仍可直接学）。
     const savedWords: string[] = [];
     const skippedWords: string[] = [];
-    for (const word of words) {
-      try {
-        await vocabulary.saveWord(uid, targetLang, word, {
-          source: 'library',
-          context: `《${doc.title}》${chapterTitle ? ` · ${chapterTitle}` : ''}`,
-        });
-        savedWords.push(word);
-      } catch {
-        skippedWords.push(word);
+    const guest = isGuestSubject(uid);
+    if (!guest) {
+      for (const word of words) {
+        try {
+          await vocabulary.saveWord(uid, targetLang, word, {
+            source: 'library',
+            context: `《${doc.title}》${chapterTitle ? ` · ${chapterTitle}` : ''}`,
+          });
+          savedWords.push(word);
+        } catch {
+          skippedWords.push(word);
+        }
       }
+    } else {
+      skippedWords.push(...words);
     }
 
     // 5) 听力材料：原文句子落库（listening.saveMaterial 未接线时只回句子并注明）
+    // 2026-12-11 AI 全开放：游客不写库，句子只返回、不落库（persisted=false）。
     const sentences = splitSentences(fullText);
     let materialId: string | null = null;
     let persisted = false;
-    if (listening?.saveMaterial && sentences.length > 0) {
+    if (!guest && listening?.saveMaterial && sentences.length > 0) {
       try {
         const saved = (await listening.saveMaterial({
           userId: uid,
@@ -311,7 +319,8 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
     }
 
     // 6) 事件流水（失败不影响练习包返回）
-    if (profile?.recordEvent) {
+    // 2026-12-11 AI 全开放：游客不写档案，不记事件流水。
+    if (!guest && profile?.recordEvent) {
       try {
         await profile.recordEvent({
           userId: uid,
