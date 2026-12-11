@@ -55,17 +55,17 @@ interface DiscoveryStats {
 }
 
 const PLANET_LABELS: Record<string, { label: string; icon: string; color: string }> = {
-  all: { label: '全部分类', icon: '🌌', color: 'from-blue-600 to-indigo-600' },
-  sun: { label: '太阳 · AI智能', icon: '☀️', color: 'from-amber-500 to-yellow-600' },
-  earth: { label: '地球 · 人类生活', icon: '🌍', color: 'from-blue-600 to-cyan-600' },
-  moon: { label: '教育学习', icon: '🌙', color: 'from-slate-400 to-sky-500' },
-  jupiter: { label: '木星 · 智能浏览', icon: '🪐', color: 'from-cyan-600 to-teal-600' },
-  saturn: { label: '影视影音', icon: '🪐', color: 'from-amber-600 to-orange-600' },
-  mars: { label: '软件游戏', icon: '🔴', color: 'from-orange-600 to-red-600' },
-  neptune: { label: '海王星 · 世界图书馆', icon: '🔵', color: 'from-indigo-600 to-blue-700' },
-  venus: { label: '音乐艺术', icon: '💖', color: 'from-pink-500 to-rose-600' },
-  mercury: { label: '水星 · 即时资讯', icon: '⚪', color: 'from-teal-600 to-emerald-600' },
-  uranus: { label: '天王星 · 开源科研', icon: '🟣', color: 'from-violet-600 to-purple-600' }
+  all: { label: '全部分类', icon: '', color: 'from-stone-500 to-stone-700' },
+  sun: { label: 'AI 智能', icon: '', color: 'from-amber-500 to-yellow-600' },
+  earth: { label: '人类生活', icon: '', color: 'from-stone-500 to-stone-700' },
+  moon: { label: '教育学习', icon: '', color: 'from-slate-400 to-slate-600' },
+  jupiter: { label: '智能浏览', icon: '', color: 'from-teal-600 to-emerald-600' },
+  saturn: { label: '影视影音', icon: '', color: 'from-amber-600 to-orange-600' },
+  mars: { label: '软件游戏', icon: '', color: 'from-orange-600 to-red-600' },
+  neptune: { label: '世界图书馆', icon: '', color: 'from-stone-500 to-stone-700' },
+  venus: { label: '音乐艺术', icon: '', color: 'from-rose-500 to-rose-700' },
+  mercury: { label: '即时资讯', icon: '', color: 'from-teal-600 to-emerald-600' },
+  uranus: { label: '开源科研', icon: '', color: 'from-[#B8381F] to-[#8f2c18]' }
 };
 
 export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
@@ -524,7 +524,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
                   <button
                     onClick={() => handleDeepExtract(page)}
                     disabled={isAiExtracting}
-                    className="px-3 py-1.5 rounded-lg bg-violet-600 text-white text-xs font-semibold"
+                    className="px-3 py-1.5 rounded-lg bg-[#B8381F] text-white text-xs font-semibold"
                   >
                     AI 深度抽取
                   </button>

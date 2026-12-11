@@ -875,7 +875,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* Custom Collections */}
       <div className="mt-5 pt-4 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] flex-1 overflow-y-auto">
         <div className="px-2.5 mb-2 flex items-center justify-between">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--i2-text-tertiary)]">
+          <span className="text-xs font-medium uppercase tracking-wider text-[var(--i2-text-tertiary)]">
             {t.collections}
           </span>
           <button
@@ -1493,7 +1493,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           </div>
                           <span className="text-[11.5px] text-[var(--i2-text-tertiary)] tabular-nums">{pct}%</span>
                           {ts > 0 && (
-                            <span className="text-[11px] text-[var(--i2-text-tertiary)]">
+                            <span className="text-xs text-[var(--i2-text-tertiary)]">
                               {formatRelativeDate(new Date(ts).toISOString(), locale)}
                             </span>
                           )}
@@ -1571,7 +1571,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => setNavSection(item.id)}
-                  className={`flex flex-col items-center justify-center gap-0.5 text-[11px] min-h-[44px] ${
+                  className={`flex flex-col items-center justify-center gap-0.5 text-xs min-h-[44px] ${
                     active ? 'text-[var(--i2-seal)] dark:text-[var(--i2-seal)] font-medium' : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)]'
                   }`}
                 >
