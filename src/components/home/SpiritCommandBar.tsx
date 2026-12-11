@@ -93,12 +93,6 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
     if (action === 'open_library') {
       uiStateManager.hideSpiritBubble();
       window.dispatchEvent(new CustomEvent('one-spirit-quick-action', { detail: { action: 'open_library' } }));
-    } else if (action === 'play_music') {
-      window.dispatchEvent(new CustomEvent('one-music-play-inline', { detail: { query: '轻音乐 钢琴' } }));
-    } else if (action === 'next_music') {
-      window.dispatchEvent(new Event('one-music-next-inline'));
-    } else if (action === 'stop_music') {
-      window.dispatchEvent(new Event('one-music-force-stop'));
       uiStateManager.hideSpiritBubble();
     }
   };
@@ -331,7 +325,7 @@ export const SpiritCommandBar: React.FC<SpiritCommandBarProps> = ({ lang, onOpen
       )}
 
       {/* 2. Sleek Inline Music Strip when playing music right in the Garden */}
-      {snap.musicPlaying && (
+      {false && snap.musicPlaying && (
         <div
           className={`pointer-events-auto flex w-full items-center justify-between gap-2 rounded-full border px-3.5 py-1.5 text-[12px] transition-[background-color,border-color,box-shadow] `}
         >

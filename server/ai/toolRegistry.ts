@@ -182,7 +182,6 @@ const TOOL_QUOTA_COSTS: Record<string, number> = {
 export const DETERMINISTIC_TOOL_NAMES = new Set([
   'control_appearance',
   'navigate_to_space',
-  'control_music_player',
   'watch_cinema_video',
   'open_book_action',
   'browser_and_search',
@@ -232,12 +231,10 @@ export const CLIENT_ACTION_DEFS: ToolDef[] = [
   'open_self_dev',
   'couple_call',
   'open_comm_drawer',
-  'play_music',
   'open_book',
   'open_book_by_id',
   'open_language_studio',
   'browser_search',
-  'show_generated_image',
   'show_rescue_cards',
   'environment_control',
   'watch_documentary',
@@ -391,7 +388,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     sideEffect: 'write',
     timeoutMs: 60000,
     quotaCost: 2,
-    enabled: true,
+    enabled: false, // 2026-12-11 生图与音乐下线：停用，代码保留
     source: 'agent-orchestrator',
   },
   {
@@ -411,7 +408,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     sideEffect: 'write',
     timeoutMs: 60000,
     quotaCost: 2,
-    enabled: true,
+    enabled: false, // 2026-12-11 生图与音乐下线：停用，代码保留
     source: 'agent-orchestrator',
   },
   {
@@ -1398,7 +1395,7 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     sideEffect: 'read',
     timeoutMs: 25000,
     quotaCost: 1,
-    enabled: true,
+    enabled: false, // 2026-12-11 生图与音乐下线：停用，代码保留
     source: 'agent-orchestrator',
   },
   // ---- ONE LEARNING LOOP 跨模块闭环工具（图书馆 ↔ 语言中心 ↔ AI 中心）----
@@ -1695,7 +1692,7 @@ export function isServerVoiceTool(name: string): boolean {
 }
 
 const VOICE_TEACHER_DISTILL_TOOLS = new Set(['github_read', 'workspace_files', 'memory_search']);
-const VOICE_TOOLBOX_TOOLS = new Set(['generate_image_file', 'set_companion_avatar', 'set_reminder', 'download_file']);
+const VOICE_TOOLBOX_TOOLS = new Set(['set_reminder', 'download_file']); // 2026-12-11 生图下线：generate_image_file / set_companion_avatar 已移出
 const VOICE_VPS_TOOLS = new Set(['vps_net_diag', 'vps_browser_act', 'vps_run_command']);
 const VOICE_OSS_TOOLS = new Set(['recent_trends', 'fetch_page_text', 'read_workspace_document']);
 const VOICE_SITE_TOOLS = new Set([
@@ -1764,12 +1761,26 @@ let cachedDedupedTools: ToolDef[] | null = null;
 let cachedTextChannelTools: ToolDef[] | null = null;
 let cachedVoiceChannelTools: ToolDef[] | null = null;
 
+// 2026-12-11 用户定版：生图与音乐功能下线（代码保留、只停用）。
+// 下线工具：generate_image（客户端生图）、generate_image_file（服务端直连生图）、
+// set_companion_avatar（换形象也要生图）、search_music、control_music_player、play_music、show_generated_image。
+export const DISABLED_TOOL_NAMES = new Set([
+  'generate_image',
+  'generate_image_file',
+  'set_companion_avatar',
+  'search_music',
+  'control_music_player',
+  'play_music',
+  'show_generated_image',
+]);
+
 function buildDedupedTools(): ToolDef[] {
   if (cachedDedupedTools) return cachedDedupedTools;
   const seen = new Set<string>();
   const all: ToolDef[] = [];
   for (const d of [...VOICE_TOOL_DEFS, ...TEXT_ONLY_TOOL_DEFS, ...CLIENT_ACTION_DEFS]) {
     if (seen.has(d.name)) continue;
+    if (DISABLED_TOOL_NAMES.has(d.name)) continue; // 2026-12-11 生图与音乐下线
     seen.add(d.name);
     all.push(d);
   }
@@ -1805,7 +1816,7 @@ const RESEARCH_CATEGORY_SET = new Set([
   'map_explorer',
 ]);
 const FILE_CATEGORY_SET = new Set([
-  'workspace_files', 'create_file', 'download_file', 'read_workspace_document', 'generate_image_file',
+  'workspace_files', 'create_file', 'download_file', 'read_workspace_document',
 ]);
 const SYSTEM_CATEGORY_SET = new Set([
   'background_task', 'tool_catalog', 'recall_or_save_memory', 'memory_search',
@@ -1977,6 +1988,7 @@ export function toGeminiDeclarations(channel: ToolChannel = 'voice'): FunctionDe
   const defs: ToolDef[] = [];
   for (const d of [...VOICE_TOOL_DEFS, ...TEXT_ONLY_TOOL_DEFS]) {
     if (seen.has(d.name)) continue;
+    if (DISABLED_TOOL_NAMES.has(d.name)) continue; // 2026-12-11 生图与音乐下线
     if (!d.enabled || !d.channels.includes(channel)) continue;
     if (channel === 'voice' && !voiceToolMap.has(d.name) && !isAlignedToolSwitchOn(d.name)) continue;
     seen.add(d.name);

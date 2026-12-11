@@ -1390,7 +1390,7 @@ async function runAgentTaskInner(
   let lastDecisionEndpointId: string | null = null;
   // 里程碑⑤ 层2：双答裁判结果（深度纯答题任务才有）
   let dualMeta: DualAnswerResult | null = null;
-  // 零工具拦截：明确动作请求（放音乐/画图/查资料/记住/建文件/分步任务/云端运行命令）却没调工具就回答时，
+  // 零工具拦截：明确动作请求（查资料/记住/建文件/分步任务/云端运行命令）却没调工具就回答时，
   // 强制再决策一次并把"先调工具"写进步骤摘要，避免模型只动嘴不执行
   let nudgedNoTool = 0;
   // 云端分支与 resultVerifier CLOUD_ACTION_PROMPT_RE 同口径（含 2026-12-01 ipify 事件后补的
@@ -1507,7 +1507,7 @@ async function runAgentTaskInner(
         stepSummaries: [
           ...steps.map(buildStepSummary),
           ...(nudgedNoTool > 0
-            ? ['系统提醒：你上一轮没有调用任何工具就直接回答了。用户要的是真正执行/真正查证，请先调用对应工具（本地浏览器用 browser_session、工作区命令/脚本用 workspace_exec、工作区文件搜索编辑用 workspace_project、工具目录用 tool_catalog、后台任务用 background_task、放音乐用 control_music_player、画图用 generate_image_file、查资料用 web_research、天气用 get_weather、书库内容用 search_library/ask_book/read_section、用户数据用 library_progress、记住用 recall_or_save_memory、在云端电脑运行命令用 vps_run_command、用云端真浏览器打开网页用 vps_browser_act、读链接内容用 fetch_page_text），拿到真实结果后再回答，绝不能没执行就声称已完成，更不能编造 IP、时间戳、页面标题、天气、价格等数值。工具失败就如实说没查到。']
+            ? ['系统提醒：你上一轮没有调用任何工具就直接回答了。用户要的是真正执行/真正查证，请先调用对应工具（本地浏览器用 browser_session、工作区命令/脚本用 workspace_exec、工作区文件搜索编辑用 workspace_project、工具目录用 tool_catalog、后台任务用 background_task、查资料用 web_research、天气用 get_weather、书库内容用 search_library/ask_book/read_section、用户数据用 library_progress、记住用 recall_or_save_memory、在云端电脑运行命令用 vps_run_command、用云端真浏览器打开网页用 vps_browser_act、读链接内容用 fetch_page_text），拿到真实结果后再回答，绝不能没执行就声称已完成，更不能编造 IP、时间戳、页面标题、天气、价格等数值。工具失败就如实说没查到。']
             : []),
         ],
         planSummary: plan
@@ -2021,19 +2021,11 @@ async function runAgentTaskInner(
     const p = input.prompt;
     const fallbackStepNo = steps.length + 1;
     if (/((放|播放|来一首|听).{0,8}(歌|音乐))/.test(p)) {
-      const query = /(学习|专注|工作|看书)/.test(p) ? '轻音乐 专注学习 纯音乐' : p.replace(/^(帮我|请)?(放|播放|来一首|听)/, '').trim().slice(0, 40) || '轻音乐';
-      clientToolCalls.push({ name: 'control_music_player', args: { action: 'play_query', query } });
-      steps.push({ step: fallbackStepNo, tool: 'control_music_player', argsSummary: `play_query ${query}`, ok: true, resultSummary: '系统兜底：已下发到设备执行播放' });
-      checks.push({ step: fallbackStepNo, tool: 'control_music_player', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
-      verification = summarizeChecks(checks);
-      finalText = `已为你启动播放：正在放「${query}」，音乐马上响起来。`;
+      // 2026-12-11 音乐下线：本站没有音乐、放歌功能，如实告知，不下发任何播放工具。
+      finalText = '本站现在没有音乐、放歌功能了，播不了歌。';
     } else if (/(画.{0,10}(图|画))|(生成.{0,6}(图|图片))/.test(p)) {
-      const imgPrompt = p.replace(/^(帮我|请)?(画一张|画个|画|生成一张|生成)/, '').trim().slice(0, 200) || p.slice(0, 200);
-      clientToolCalls.push({ name: 'generate_image', args: { prompt: imgPrompt, aspectRatio: '1:1' } });
-      steps.push({ step: fallbackStepNo, tool: 'generate_image', argsSummary: imgPrompt.slice(0, 40), ok: true, resultSummary: '系统兜底：已下发到设备生成图片' });
-      checks.push({ step: fallbackStepNo, tool: 'generate_image', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
-      verification = summarizeChecks(checks);
-      finalText = '已为你启动画图，图片生成好会直接显示在下面。';
+      // 2026-12-11 生图下线：本站没有生图功能，如实告知，不下发任何生图工具。
+      finalText = '本站现在没有生图功能了，画不了图。';
     } else if (/(倍速|正常速度|原速)|(\d+(?:\.\d+)?)\s*倍|两倍速/.test(p)) {
       const rateText = /正常速度|原速/.test(p) ? '1' : (p.match(/(\d+(?:\.\d+)?)\s*倍/)?.[1] || (/两倍/.test(p) ? '2' : '1.5'));
       clientToolCalls.push({ name: 'control_youtube', args: { action: 'set_rate', rate: Number(rateText) } });

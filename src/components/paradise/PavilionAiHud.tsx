@@ -241,14 +241,6 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang, pinkTheme = 
           </button>
           <button
             type="button"
-            onClick={() => uiStateManager.openLanguageStudio({ targetLang: 'en', mode: 'image_pool' })}
-            className={`inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors cursor-pointer ${subtleBtnCls}`}
-            title={isZh ? '打开 ONE 画室' : 'Open ONE Art Studio'}
-          >
-            <ImageIcon className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
             onClick={() => window.dispatchEvent(new CustomEvent('one-open-live-companion'))}
             className={`inline-flex h-6 w-6 items-center justify-center rounded-lg transition-colors cursor-pointer ${subtleBtnCls}`}
             title={isZh ? '实时连续语音对话' : 'Real-Time Live Voice'}

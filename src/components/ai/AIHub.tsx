@@ -394,10 +394,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           : `https://www.youtube.com/results?search_query=${encodeURIComponent(kw)}&eo_platform=${plat}`;
       void miniBrowserNavRef.current(url, true);
     },
-    onPlayMusicAction: (opts) => {
-      window.dispatchEvent(
-        new CustomEvent('one-music-play-inline', { detail: { query: opts.query || '轻音乐 钢琴' } })
-      );
+    onPlayMusicAction: (_opts) => {
+      // 2026-12-11 音乐下线：本站没有音乐功能，不播放。
     },
   };
   const [hubCompanionEdition, setHubCompanionId] = useConsistentCompanionEdition(memberNumber, isBoss);
@@ -2182,27 +2180,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           for (const call of calls) {
             try {
               if (call.name === 'generate_image') {
-                const prompt = String((call.args as any)?.prompt || '').trim();
-                if (!prompt) continue;
-                const imgRes = await fetch(apiUrl('/api/ai/generate-image'), {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                    prompt,
-                    mode: 'standalone',
-                    aspectRatio: (call.args as any)?.aspectRatio || '4:3',
-                    style: (call.args as any)?.style,
-                  }),
-                });
-                const imgData: any = await imgRes.json().catch(() => ({}));
-                const imageUrl = imgData?.image?.imageUrl;
-                if (imageUrl) {
-                  setMessages((prev) =>
-                    prev.map((m) =>
-                      m.id === activeStreamId ? { ...m, images: [...(m.images || []), String(imageUrl)] } : m
-                    )
-                  );
-                }
+                // 2026-12-11 生图下线：本站没有生图功能，如实告知，不请求生图接口。
+                setMessages((prev) => [
+                  ...prev,
+                  {
+                    id: `noimg_${Date.now()}`,
+                    role: 'assistant' as const,
+                    content: '本站现在没有生图功能了，画不了图。',
+                    timestamp: new Date().toISOString(),
+                  },
+                ]);
                 continue;
               }
               await executeGeminiToolCall(call.name, call.args as Record<string, unknown>, controlHandlersRef.current);

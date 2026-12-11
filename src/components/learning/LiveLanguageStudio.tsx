@@ -35,7 +35,7 @@ import { triggerImageDownload } from '../paradise/SpiritSpeechBubble.tsx';
 
 type StudyLang = 'en' | 'ar' | 'ja' | 'fr' | 'es' | 'ko';
 type StudyLevel = 'beginner' | 'intermediate' | 'advanced';
-type StudioTab = 'roleplay' | 'quiz' | 'image_pool';
+type StudioTab = 'roleplay' | 'quiz' | 'image_pool'; // 2026-12-11 生图下线：绘图页签已停用（渲染层用 false && 隐藏，类型保留以免存量引用报错）
 
 interface RoleplayMission {
   id: string;
@@ -813,7 +813,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
           <BookOpen className="h-3.5 w-3.5" />
           <span>{isZh ? '智能出题' : 'Quiz Deck'}</span>
         </button>
-        <button
+        {false && (<button
           type="button"
           onClick={() => setActiveTab('image_pool')}
           className={`inline-flex items-center justify-center gap-1.5 rounded-xl py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
@@ -822,7 +822,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
         >
           <ImageIcon className="h-3.5 w-3.5" />
           <span>{isZh ? 'AI 绘图' : 'Art Studio'}</span>
-        </button>
+        </button>)}
       </div>
 
       {/* Language & Difficulty Bar (shown for Roleplay & Quiz) */}
@@ -1402,7 +1402,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
       )}
 
       {/* ==================== TAB 3: FREE-QUOTA RECOMPOSED IMAGE & DIALOGUE ART STUDIO ==================== */}
-      {activeTab === 'image_pool' && (
+      {false && activeTab === 'image_pool' && (
         <div className="flex flex-1 min-h-0 flex-col overflow-y-auto p-3 space-y-3">
           <div className={`rounded-xl border p-3 space-y-2.5 ${cardCls}`}>
             <div className="flex items-center justify-between gap-2">

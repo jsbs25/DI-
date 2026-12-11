@@ -155,7 +155,6 @@ import {
 } from './server/languageCoach.ts';
 import {
   generateAiImage,
-  getFreeImagePoolStatus,
   type ImageAspectRatio,
   type ImageGenMode,
 } from './server/aiImageGenerator.ts';
@@ -12241,13 +12240,13 @@ app.post('/api/learning/basics/unit', async (req, res) => {
 // 8b3. FREE-QUOTA RECOMPOSED AI IMAGE & DIALOGUE ILLUSTRATION POOL
 // -------------------------------------------------------------
 app.get('/api/ai/image-pool/status', (_req, res) => {
-  res.json({
-    success: true,
-    nodes: getFreeImagePoolStatus(),
-  });
+  // 2026-12-11 生图下线：图片池已停用，代码保留。
+  res.status(410).json({ success: false, error: '本站已没有生图功能。' });
 });
 
 app.post('/api/ai/generate-image', async (req, res) => {
+  // 2026-12-11 生图下线：不再生成图片，代码保留。
+  return res.status(410).json({ success: false, error: '本站已没有生图功能。' });
   try {
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 600) : '';
     if (!prompt) {
