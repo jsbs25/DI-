@@ -2351,7 +2351,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
             title="打开 ONE AI 网页研究伴侣"
             className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-[background-color,border-color,color,box-shadow] ${
               isAiPanelOpen
-                ? 'border-violet-300/25 bg-violet-300/10 text-violet-100 shadow-sm shadow-violet-950/30'
+                ? 'border-[#B8381F]/40 bg-[#B8381F]/10 text-[#f5f3ee] shadow-sm shadow-black/30'
                 : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill)]'
             }`}
           >
@@ -2359,7 +2359,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
             </span>
-            <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+            <Sparkles className="w-3.5 h-3.5 text-[#B8381F]" />
             <span className="hidden sm:inline">Ollama AI</span>
           </button>
 
@@ -2533,7 +2533,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               <div className="mb-6">
                 <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-[var(--i2-text-tertiary)]">
                   <span className="rounded-full border border-cyan-300/20 bg-cyan-300/[0.08] px-2.5 py-1 font-semibold tracking-[0.18em] text-[var(--i2-brand)]">JUPITER SEARCH</span>
-                  <span className={`rounded-full border px-2.5 py-1 font-medium ${searchCategory !== 'all' ? 'border-violet-300/20 bg-violet-300/[0.06] text-violet-100' : searchEngine === 'github' ? 'border-slate-600 bg-[var(--i2-surface-sunken)] text-[var(--i2-text)]' : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]'}`}>
+                  <span className={`rounded-full border px-2.5 py-1 font-medium ${searchCategory !== 'all' ? 'border-[#B8381F]/30 bg-[#B8381F]/[0.08] text-[#f5f3ee]' : searchEngine === 'github' ? 'border-slate-600 bg-[var(--i2-surface-sunken)] text-[var(--i2-text)]' : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]'}`}>
                     {searchCategory !== 'all' ? `${JUPITER_SEARCH_CATEGORY_LABELS[searchCategory]}搜索` : searchEngine === 'github' ? 'GitHub 公共仓库' : '真实互联网搜索'}
                   </span>
                   {!isSearching && <span>{searchResults.length} 条结果</span>}
@@ -2915,8 +2915,8 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   {/* Discovered Media */}
                   {activeTab.crawlerData?.images && activeTab.crawlerData.images.length > 0 && (
                     <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4">
-                      <div className="flex items-center gap-2 text-xs font-semibold text-purple-200 mb-3">
-                        <Sparkles className="w-4 h-4 text-purple-400" />
+                      <div className="flex items-center gap-2 text-xs font-semibold text-[var(--i2-text)] mb-3">
+                        <Sparkles className="w-4 h-4 text-[#B8381F]" />
                         <span>捕获页面图像资源 ({activeTab.crawlerData.images.length} 张)</span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2983,14 +2983,14 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       {isTranslating ? (
                         <RotateCw className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-purple-400" />
+                        <Sparkles className="w-3.5 h-3.5 text-[#B8381F]" />
                       )}
                       <span>翻译为{targetLanguageName[browserLang]}</span>
                     </button>
                     {showTranslation && translatedContent && (
                       <button
                         onClick={() => setShowTranslation(false)}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-violet-200/15 bg-violet-200/[0.06] px-4 py-2 text-xs font-semibold text-violet-100 transition hover:bg-violet-200/10"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#B8381F]/25 bg-[#B8381F]/[0.08] px-4 py-2 text-xs font-semibold text-[#f5f3ee] transition hover:bg-[#B8381F]/15"
                       >
                         <span>显示原文</span>
                       </button>
@@ -3005,7 +3005,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       <span>正在加载页面内容...</span>
                     </div>
                   ) : (showTranslation && translatedContent) ? (
-                    <div className="p-4 rounded-xl bg-purple-950/30 border border-purple-800/50">
+                    <div className="p-4 rounded-xl bg-[var(--i2-surface-sunken)] border border-[var(--i2-border)]">
                       {translatedContent.split('\n\n').map((paragraph, idx) => (
                         <p key={idx} className="leading-8">
                           {paragraph}
@@ -3038,7 +3038,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     </button>
                     <button
                       onClick={() => handleRunAiAnalysis('summary')}
-                      className="flex min-h-10 items-center gap-2 rounded-full border border-violet-200/15 bg-violet-300/[0.12] px-4 py-2 text-xs font-semibold text-violet-100 transition hover:bg-violet-300/20"
+                      className="flex min-h-10 items-center gap-2 rounded-full border border-[#B8381F]/25 bg-[#B8381F]/[0.12] px-4 py-2 text-xs font-semibold text-[#f5f3ee] transition hover:bg-[#B8381F]/20"
                     >
                       <Sparkles className="w-4 h-4" />
                       <span>AI 总结当前文章</span>
@@ -3584,7 +3584,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                           setIsSavedDrawerOpen(false);
                           handleNavigate(art.url);
                         }}
-                        className="text-purple-400 hover:underline flex items-center space-x-1"
+                        className="text-[#B8381F] hover:underline flex items-center space-x-1"
                       >
                         <span>阅读</span>
                         <ChevronRight className="w-3 h-3" />
