@@ -12,7 +12,7 @@
 import { Type } from '@google/genai';
 import { getLangMeta, normalizeStudyLang, type SupportedStudyLang } from '../languageCoach.ts';
 import { getLanguageDb, nowIso } from './db.ts';
-import { getOrCreateProfile, logError, logStudyEvent, updateSkillScores } from './profile.ts';
+import { getOrCreateProfile, isGuestSubject, logError, logStudyEvent, updateSkillScores } from './profile.ts';
 import { callLanguageAiJson, invalidInput, newId, type AiFail } from './aiJson.ts';
 import { normalizeDictationText } from './listening.ts';
 
@@ -796,18 +796,21 @@ export async function gradeGrammarExercise(
   const score = Math.round((items.reduce((s, i) => s + i.points, 0) / items.length) * 100);
 
   // 写 lang_grammar_progress：存最高分，>=80 记 completed
-  const db = getLanguageDb();
-  const existing = db
-    .prepare('SELECT score FROM lang_grammar_progress WHERE user_id = ? AND target_lang = ? AND topic_id = ?')
-    .get(userId, targetLang, topic.id) as { score: number } | undefined;
-  const bestScore = Math.max(score, Number(existing?.score) || 0);
-  // 状态枚举与建表 CHECK 一致：not_started / learning / mastered
-  const status = bestScore >= 80 ? 'mastered' : 'learning';
-  db.prepare(
-    `INSERT INTO lang_grammar_progress (user_id, target_lang, topic_id, status, score, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id, target_lang, topic_id) DO UPDATE SET status = excluded.status, score = excluded.score, updated_at = excluded.updated_at`
-  ).run(userId, targetLang, topic.id, status, bestScore, nowIso());
+  // 2026-12-11 AI 全开放：游客不写库，只出分、不存进度。
+  if (!isGuestSubject(userId)) {
+    const db = getLanguageDb();
+    const existing = db
+      .prepare('SELECT score FROM lang_grammar_progress WHERE user_id = ? AND target_lang = ? AND topic_id = ?')
+      .get(userId, targetLang, topic.id) as { score: number } | undefined;
+    const bestScore = Math.max(score, Number(existing?.score) || 0);
+    // 状态枚举与建表 CHECK 一致：not_started / learning / mastered
+    const status = bestScore >= 80 ? 'mastered' : 'learning';
+    db.prepare(
+      `INSERT INTO lang_grammar_progress (user_id, target_lang, topic_id, status, score, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, target_lang, topic_id) DO UPDATE SET status = excluded.status, score = excluded.score, updated_at = excluded.updated_at`
+    ).run(userId, targetLang, topic.id, status, bestScore, nowIso());
+  }
 
   // 错题入错误日志（skill=grammar）
   for (const item of items.filter((i) => i.points < 1).slice(0, 8)) {

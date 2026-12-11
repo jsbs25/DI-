@@ -3,7 +3,9 @@
  *
  * 前缀 /api/language-intel/*，模式与 server/libraryIntel/routes.ts 一致：
  * - 开关 ONE_LANGUAGE_INTEL 关时全部 404 { error: 'disabled' }（零行为变化）；
- * - 未登录 401（中文提示）；写操作走 deps.verifyMutationOrigin（与现有写接口一致）；
+ * - 未登录 401（中文提示）——档案/保存类接口仍如此；AI 生成类接口 2026-12-11 起对游客开放
+ *   （requireGuestOrUser：游客 guest:<ip> 科目 + 每日 1000 次桶，服务层不写档案）；
+ * - 写操作走 deps.verifyMutationOrigin（与现有写接口一致）；
  * - 所有资源经 A/B 路服务层强制 user_id 隔离，越权一律 404（不泄露存在性）；
  * - 参数在路由层先校验（语言代码白名单、长度上限），错误文案一律中文；
  * - AI 生成类接口失败时由服务层降级或如实报错，路由不编造结果。
@@ -15,6 +17,7 @@
  * - 阿拉伯语 MSA 与方言严格区分标注（由 grammar/teacher 服务层保证）。
  */
 import type { Express, Request, Response } from 'express';
+import { checkUserQuota } from '../oneAi/quotaAndSecurity.ts';
 import { isLanguageIntelEnabled } from './db.ts';
 import type { BookPracticePack, LangResult } from './libraryBridge.ts';
 
@@ -207,6 +210,20 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
     return user;
   };
 
+  // 2026-12-11 AI 全开放：AI 生成类接口对游客开放（免费、免登录）。
+  // 登录用户用真实账号；游客用 guest:<ip> 作科目，服务层按 guest: 前缀不写档案；
+  // 游客走 checkUserQuota(null, ip) 每日 1000 次桶防刷，超限 429。
+  const requireGuestOrUser = (req: Request, res: Response): { id: string } | null => {
+    const user = deps.getSessionUser(req);
+    if (user) return user;
+    const ip = req.ip || '';
+    if (!checkUserQuota(null, ip)) {
+      res.status(429).json({ success: false, error: '今天 AI 使用次数已用完，明天再来。' });
+      return null;
+    }
+    return { id: `guest:${ip}` };
+  };
+
   const checkOrigin = (req: Request, res: Response): boolean => {
     if (deps.verifyMutationOrigin) return deps.verifyMutationOrigin(req, res);
     return true;
@@ -258,9 +275,9 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.get('/api/language-intel/status', (req, res) => {
     // 开关关时本路由不会被挂载（index.ts 直接 return），前端收到 404 即视为未开启；
-    // 能走到这里说明开关已开。仍走 requireUser，避免未登录探测。
+    // 能走到这里说明开关已开。2026-12-11 起对游客开放（游客 1000 次/天桶防刷）。
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     res.json({ success: true, enabled: true, langs: SUPPORTED_LANGS });
   });
@@ -304,7 +321,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/placement/start', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const lang = pickLang(body(req).lang, res);
@@ -318,7 +335,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/placement/submit', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -343,7 +360,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/path/generate', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -418,7 +435,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/teacher/explain', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -443,7 +460,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/speaking/report', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -468,7 +485,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/pronunciation/check', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -506,7 +523,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/listening/generate', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -531,7 +548,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/listening/dictation', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -559,7 +576,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/reading/generate', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -583,7 +600,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/reading/analyze', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -610,7 +627,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/writing/check', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -651,7 +668,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.get('/api/language-intel/grammar/topics', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     const lang = pickLang(req.query.lang, res);
     if (!lang) return;
@@ -665,7 +682,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/grammar/explain', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -682,7 +699,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/grammar/exercise', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -871,7 +888,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.get('/api/language-intel/assessment/overview', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     const lang = pickLang(req.query.lang, res);
     if (!lang) return;
@@ -885,7 +902,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/library-bridge/generate', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);

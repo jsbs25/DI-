@@ -22,7 +22,13 @@ import {
   type InternalLevel,
   type SkillScores,
 } from './db.ts';
-import { getOrCreateProfile, updateProfile, updateSkillScores, logStudyEvent } from './profile.ts';
+import {
+  getOrCreateProfile,
+  isGuestSubject,
+  updateProfile,
+  updateSkillScores,
+  logStudyEvent,
+} from './profile.ts';
 import type { DatabaseSync } from 'node:sqlite';
 
 export const LEVEL_DISCLAIMER_ZH =
@@ -461,6 +467,7 @@ export function submitPlacement(
   updateSkillScores(userId, paper.lang, skillScores, db);
 
   // 写评估记录（kind=placement；detail 如实标注未测技能与非官方成绩）
+  // 2026-12-11 AI 全开放：游客不写库，只出分、不存评估记录。
   const assessmentId = newLangId('assess');
   const detail = {
     source: paper.source,
@@ -471,11 +478,13 @@ export function submitPlacement(
     disclaimerZh: LEVEL_DISCLAIMER_ZH,
     wrongCount: wrong.length,
   };
-  db.prepare(
-    `INSERT INTO lang_assessment_record
-     (id, user_id, target_lang, kind, skill_scores_json, detail_json, created_at)
-     VALUES (?, ?, ?, 'placement', ?, ?, ?)`,
-  ).run(assessmentId, userId, paper.lang, JSON.stringify(skillScores), JSON.stringify(detail), nowIso());
+  if (!isGuestSubject(userId)) {
+    db.prepare(
+      `INSERT INTO lang_assessment_record
+       (id, user_id, target_lang, kind, skill_scores_json, detail_json, created_at)
+       VALUES (?, ?, ?, 'placement', ?, ?, ?)`,
+    ).run(assessmentId, userId, paper.lang, JSON.stringify(skillScores), JSON.stringify(detail), nowIso());
+  }
 
   logStudyEvent(
     userId,

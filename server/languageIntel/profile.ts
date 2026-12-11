@@ -88,6 +88,29 @@ export interface CreateProfileOptions {
   internalLevel?: InternalLevel;
 }
 
+/* ---------------- 游客主体 ---------------- */
+
+/** 游客主体 id 前缀（guest:<ip>）：游客可用 AI 功能，但不写任何档案。 */
+export function isGuestSubject(userId: string | null | undefined): boolean {
+  return typeof userId === 'string' && userId.startsWith('guest:');
+}
+
+/** 游客默认档案（内存对象，不落库）：母语 zh、内部分级 A1、技能分全 0。 */
+function defaultGuestProfile(userId: string, targetLang: string): LearnerProfile {
+  return rowToProfile({
+    user_id: userId,
+    target_lang: targetLang,
+    native_lang: 'zh',
+    goal: '',
+    internal_level: 'A1',
+    skill_scores_json: JSON.stringify(emptySkillScores()),
+    mastered_json: '[]',
+    weak_points_json: '[]',
+    created_at: nowIso(),
+    updated_at: nowIso(),
+  });
+}
+
 /** 取档案；不存在则按默认（母语 zh、内部分级 A1、技能分全 0）创建后返回。 */
 export function getOrCreateProfile(
   userId: string,
@@ -95,6 +118,8 @@ export function getOrCreateProfile(
   opts: CreateProfileOptions = {},
   db: DatabaseSync = getLanguageDb(),
 ): LearnerProfile {
+  // 2026-12-11 AI 全开放：游客不写档案，返回内存默认档案，不 INSERT。
+  if (isGuestSubject(userId)) return defaultGuestProfile(userId, targetLang);
   const existing = db
     .prepare('SELECT * FROM lang_learner_profile WHERE user_id = ? AND target_lang = ?')
     .get(userId, targetLang) as LangLearnerProfileRow | undefined;
@@ -161,6 +186,8 @@ export function updateProfile(
     weakPoints: patch.weakPoints !== undefined ? patch.weakPoints.map(String).slice(0, 200) : cur.weakPoints,
     updatedAt: nowIso(),
   };
+  // 2026-12-11 AI 全开放：游客不写档案，只返回合并后的档案，不 UPDATE。
+  if (isGuestSubject(userId)) return next;
   db.prepare(
     `UPDATE lang_learner_profile
      SET native_lang = ?, goal = ?, internal_level = ?, mastered_json = ?, weak_points_json = ?, updated_at = ?
@@ -189,6 +216,8 @@ export function updateSkillScores(
     const v = partial[key];
     if (v !== undefined && Number.isFinite(Number(v))) next[key] = clampScore(Number(v));
   }
+  // 2026-12-11 AI 全开放：游客不写档案，只返回合并后的分数，不 UPDATE。
+  if (isGuestSubject(userId)) return next;
   db.prepare(
     'UPDATE lang_learner_profile SET skill_scores_json = ?, updated_at = ? WHERE user_id = ? AND target_lang = ?',
   ).run(JSON.stringify(next), nowIso(), userId, targetLang);
@@ -252,6 +281,8 @@ export function logError(
     occurred_at: nowIso(),
     resolved: 0,
   };
+  // 2026-12-11 AI 全开放：游客不写档案，只返回行对象，不 INSERT。
+  if (isGuestSubject(userId)) return row;
   db.prepare(
     `INSERT INTO lang_error_log
      (id, user_id, target_lang, skill, original, corrected, explanation, category, occurred_at, resolved)
@@ -383,6 +414,8 @@ export function logStudyEvent(
     summary: String(summary || '').slice(0, 500),
     created_at: nowIso(),
   };
+  // 2026-12-11 AI 全开放：游客不写档案，只返回行对象，不 INSERT。
+  if (isGuestSubject(userId)) return row;
   db.prepare(
     'INSERT INTO lang_study_event (id, user_id, target_lang, kind, ref_id, summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
   ).run(row.id, row.user_id, row.target_lang, row.kind, row.ref_id, row.summary, row.created_at);

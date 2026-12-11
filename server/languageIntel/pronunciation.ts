@@ -12,7 +12,7 @@
  */
 import { normalizeStudyLang, type SupportedStudyLang } from '../languageCoach.ts';
 import { getLanguageDb, newLangId, nowIso } from './db.ts';
-import { logStudyEvent, updateSkillScores } from './profile.ts';
+import { isGuestSubject, logStudyEvent, updateSkillScores } from './profile.ts';
 import { invalidInput, type AiFail } from './aiJson.ts';
 
 /** 诚实标注文案（固定口径，勿改） */
@@ -245,11 +245,14 @@ export async function checkPronunciation(
   };
 
   const recordId = newLangId('pron');
-  const db = getLanguageDb();
-  db.prepare(
-    `INSERT INTO lang_pronunciation_record (id, user_id, target_lang, target_text, recognized_text, match_score, feedback_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(recordId, userId, targetLang, target, recognized, matchScore, JSON.stringify(feedback), nowIso());
+  // 2026-12-11 AI 全开放：游客不写库，只返回检查结果。
+  if (!isGuestSubject(userId)) {
+    const db = getLanguageDb();
+    db.prepare(
+      `INSERT INTO lang_pronunciation_record (id, user_id, target_lang, target_text, recognized_text, match_score, feedback_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(recordId, userId, targetLang, target, recognized, matchScore, JSON.stringify(feedback), nowIso());
+  }
 
   await safeProfileWrite(() =>
     logStudyEvent({

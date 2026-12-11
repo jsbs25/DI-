@@ -17,7 +17,7 @@ import {
   type LangDailyTaskRow,
   type LangLearningPathRow,
 } from './db.ts';
-import { getOrCreateProfile, listFrequentErrors, logStudyEvent } from './profile.ts';
+import { getOrCreateProfile, isGuestSubject, listFrequentErrors, logStudyEvent } from './profile.ts';
 import type { DatabaseSync } from 'node:sqlite';
 
 export type TaskKind =
@@ -231,11 +231,14 @@ function ensureDailyTasks(
   path: LearningPath,
   date: string,
   db: DatabaseSync,
+  persist = true,
 ): DailyTask[] {
-  const existing = db
-    .prepare('SELECT * FROM lang_daily_task WHERE user_id = ? AND path_id = ? AND task_date = ? ORDER BY created_at ASC')
-    .all(userId, path.id, date) as unknown as LangDailyTaskRow[];
-  if (existing.length > 0) return existing.map(rowToTask);
+  if (persist) {
+    const existing = db
+      .prepare('SELECT * FROM lang_daily_task WHERE user_id = ? AND path_id = ? AND task_date = ? ORDER BY created_at ASC')
+      .all(userId, path.id, date) as unknown as LangDailyTaskRow[];
+    if (existing.length > 0) return existing.map(rowToTask);
+  }
 
   const stage = path.stages.find((s) => s.status === 'active') || path.stages[0];
   if (!stage) return [];
@@ -257,6 +260,24 @@ function ensureDailyTasks(
     return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
   });
 
+  // 2026-12-11 AI 全开放：游客不写库，今日任务只返回内存对象，不 INSERT。
+  if (!persist) {
+    return plan.map((item) =>
+      rowToTask({
+        id: newLangId('task'),
+        user_id: userId,
+        path_id: path.id,
+        task_date: date,
+        kind: item.kind,
+        title: item.title,
+        payload_json: JSON.stringify(item.payload),
+        status: 'pending',
+        result_json: '{}',
+        created_at: now,
+        done_at: null,
+      }),
+    );
+  }
   const stmt = db.prepare(
     `INSERT INTO lang_daily_task
      (id, user_id, path_id, task_date, kind, title, payload_json, status, result_json, created_at, done_at)
@@ -316,9 +337,13 @@ export function generatePath(
   });
 
   const now = nowIso();
-  db.prepare(
-    "UPDATE lang_learning_path SET status = 'archived', updated_at = ? WHERE user_id = ? AND target_lang = ? AND status = 'active'",
-  ).run(now, userId, targetLang);
+  // 2026-12-11 AI 全开放：游客不写库，不归档旧路线、不落库新路线，今日任务只返回内存对象。
+  const guest = isGuestSubject(userId);
+  if (!guest) {
+    db.prepare(
+      "UPDATE lang_learning_path SET status = 'archived', updated_at = ? WHERE user_id = ? AND target_lang = ? AND status = 'active'",
+    ).run(now, userId, targetLang);
+  }
 
   const row: LangLearningPathRow = {
     id: newLangId('path'),
@@ -331,14 +356,16 @@ export function generatePath(
     created_at: now,
     updated_at: now,
   };
-  db.prepare(
-    `INSERT INTO lang_learning_path
-     (id, user_id, target_lang, goal, internal_level, stages_json, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(row.id, row.user_id, row.target_lang, row.goal, row.internal_level, row.stages_json, row.status, row.created_at, row.updated_at);
+  if (!guest) {
+    db.prepare(
+      `INSERT INTO lang_learning_path
+       (id, user_id, target_lang, goal, internal_level, stages_json, status, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(row.id, row.user_id, row.target_lang, row.goal, row.internal_level, row.stages_json, row.status, row.created_at, row.updated_at);
+  }
 
   const path = rowToPath(row);
-  const todayTasks = ensureDailyTasks(userId, targetLang, path, todayStr(), db);
+  const todayTasks = ensureDailyTasks(userId, targetLang, path, todayStr(), db, !guest);
   logStudyEvent(userId, targetLang, 'path_generate', path.id, `生成学习路线（${path.internalLevel} 起，共 ${stages.length} 个阶段）`, db);
   return { path, todayTasks };
 }

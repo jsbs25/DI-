@@ -10,8 +10,21 @@
 import { Type } from '@google/genai';
 import { getLangMeta, normalizeStudyLang, type SupportedStudyLang } from '../languageCoach.ts';
 import { getLanguageDb, newLangId, nowIso } from './db.ts';
-import { logStudyEvent, updateSkillScores } from './profile.ts';
+import { isGuestSubject, logStudyEvent, updateSkillScores } from './profile.ts';
 import { callLanguageAiJson, invalidInput, type AiFail } from './aiJson.ts';
+
+/* 游客听力材料暂存（内存 Map，3 小时过期；游客不写库，听写评分从这里取材料）。 */
+const guestMaterials = new Map<string, { material: ListeningMaterial; createdAt: number }>();
+function pruneGuestMaterials(): void {
+  const cutoff = Date.now() - 3 * 60 * 60 * 1000;
+  for (const [id, entry] of guestMaterials) {
+    if (entry.createdAt < cutoff) guestMaterials.delete(id);
+  }
+  if (guestMaterials.size > 500) {
+    const sorted = [...guestMaterials.entries()].sort((a, b) => a[1].createdAt - b[1].createdAt);
+    for (const [id] of sorted.slice(0, guestMaterials.size - 500)) guestMaterials.delete(id);
+  }
+}
 
 export type ListeningKind = 'words' | 'sentences' | 'dialogue' | 'short_passage' | 'news' | 'academic';
 export type ListeningLevel = 'A1' | 'A2' | 'B1' | 'B2' | 'C1';
@@ -161,6 +174,8 @@ function insertMaterial(
     source,
     createdAt: nowIso(),
   };
+  // 2026-12-11 AI 全开放：游客不写库，只返回材料对象，不 INSERT。
+  if (isGuestSubject(userId)) return material;
   const db = getLanguageDb();
   db.prepare(
     `INSERT INTO lang_listening_material (id, user_id, target_lang, level, kind, title, sentences_json, source, created_at)
@@ -184,6 +199,8 @@ export function saveListeningMaterial(input: {
   source?: string;
 }): ListeningMaterial | null {
   const userId = String(input.userId || '').trim();
+  // 2026-12-11 AI 全开放：游客不写库，返回 null（调用方如实标 persisted=false）。
+  if (!userId || isGuestSubject(userId)) return null;
   const clean = (Array.isArray(input.sentences) ? input.sentences : [])
     .map((s) => String(s || '').trim())
     .filter((s) => s.length >= 2)
@@ -248,6 +265,11 @@ export async function generateListeningMaterial(
 
   if (sentences.length >= 3) {
     const material = insertMaterial(userId, targetLang, cleanLevel, cleanKind, String(result.title || '听力材料').trim(), sentences, 'ai');
+    // 2026-12-11 AI 全开放：游客材料放内存（供听写评分取用），不写库。
+    if (isGuestSubject(userId)) {
+      pruneGuestMaterials();
+      guestMaterials.set(material.id, { material, createdAt: Date.now() });
+    }
     await safeProfileWrite(() =>
       logStudyEvent({ userId, targetLang, kind: 'listening_generate', refId: material.id, summary: `生成听力材料：${material.title}（${cleanLevel}，${sentences.length} 句）` })
     );
@@ -258,6 +280,10 @@ export async function generateListeningMaterial(
   const builtin = BUILTIN_MATERIALS[targetLang];
   if (builtin) {
     const material = insertMaterial(userId, targetLang, cleanLevel, cleanKind, builtin.title, builtin.sentences, 'builtin');
+    if (isGuestSubject(userId)) {
+      pruneGuestMaterials();
+      guestMaterials.set(material.id, { material, createdAt: Date.now() });
+    }
     await safeProfileWrite(() =>
       logStudyEvent({ userId, targetLang, kind: 'listening_generate', refId: material.id, summary: `生成听力材料（内置降级）：${material.title}` })
     );
@@ -332,7 +358,9 @@ export async function scoreDictation(
   answers: string[]
 ): Promise<ScoreDictationOk | AiFail> {
   if (!userId) return invalidInput('未登录，不能提交听写。');
-  const material = getMaterial(userId, String(materialId || ''));
+  // 2026-12-11 AI 全开放：游客材料在内存 Map 里，不在库里。
+  const guestEntry = isGuestSubject(userId) ? guestMaterials.get(String(materialId || '')) : undefined;
+  const material = guestEntry?.material ?? getMaterial(userId, String(materialId || ''));
   if (!material) return invalidInput('听力材料不存在或不属于当前账号。');
   if (!Array.isArray(answers)) return invalidInput('听写答案格式不正确。');
 
@@ -361,20 +389,23 @@ export async function scoreDictation(
       : `${wrongCount} 句有出入。漏听的词：${Array.from(new Set(allMissing)).slice(0, 12).join('、') || '无'}。建议把出错的句子逐句重听、跟读后再听写一次。`;
 
   const sessionId = newLangId('dict');
-  const db = getLanguageDb();
-  db.prepare(
-    `INSERT INTO lang_listening_session (id, user_id, target_lang, material_id, dictation_json, score, errors_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    sessionId,
-    userId,
-    material.lang,
-    material.id,
-    JSON.stringify({ answers: answers.map((a) => String(a ?? '')), perSentence }),
-    score,
-    JSON.stringify({ wrongCount, missingWords: Array.from(new Set(allMissing)), summaryZh: errorsSummaryZh }),
-    nowIso()
-  );
+  // 2026-12-11 AI 全开放：游客不写库，只出分、不存听写会话。
+  if (!isGuestSubject(userId)) {
+    const db = getLanguageDb();
+    db.prepare(
+      `INSERT INTO lang_listening_session (id, user_id, target_lang, material_id, dictation_json, score, errors_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      sessionId,
+      userId,
+      material.lang,
+      material.id,
+      JSON.stringify({ answers: answers.map((a) => String(a ?? '')), perSentence }),
+      score,
+      JSON.stringify({ wrongCount, missingWords: Array.from(new Set(allMissing)), summaryZh: errorsSummaryZh }),
+      nowIso()
+    );
+  }
 
   await safeProfileWrite(() =>
     logStudyEvent({
