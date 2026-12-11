@@ -12567,20 +12567,19 @@ async function startServer() {
     const u = getAuthUser(wsReq as any) as any;
     return u ? { id: u.id, name: u.displayName || u.username, memberNumber: String(u.memberNumber || u.earthId || '') } : undefined;
   });
-  const interpreterWss = new WebSocketServer({
-    noServer: true,
-    perMessageDeflate: false,
-    maxPayload: 2 * 1024 * 1024,
-  });
+  const interpreterWss = new WebSocketServer({ noServer: true });
   attachInterpreterWs(interpreterWss as any, (wsReq) => {
     const u = getAuthUser(wsReq as any) as any;
     if (u) return { id: u.id, name: u.displayName || u.username, isBoss: isBossUser(u) };
     // 2026-12-11 23:51 同声传译对游客开放：无登录时按 guest:<ip> 接入 WS，实时翻译不限次、不写档案。
+    // IP 口径须与 Express req.ip 一致（trust proxy 1 取 X-Forwarded-For 最后一项，即连到 Cloudflare 的出口 IP），
+    // 否则 WS 的 guest:<ip> 与 REST 建会话的 guest:<ip> 对不上，会话会报 forbidden。
     const fwd = (wsReq as any).headers?.['x-forwarded-for'];
-    const ip =
-      (typeof fwd === 'string' ? fwd.split(',')[0].trim() : '') ||
-      (wsReq as any).socket?.remoteAddress ||
-      '';
+    const fwdParts =
+      typeof fwd === 'string'
+        ? fwd.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+    const ip = fwdParts[fwdParts.length - 1] || (wsReq as any).socket?.remoteAddress || '';
     return { id: `guest:${ip}`, name: 'Guest', isBoss: false };
   });
 
@@ -12595,38 +12594,6 @@ async function startServer() {
         aiLiveWss.emit('connection', ws, request);
       });
     } else if (reqPath === '/ws/interpreter') {
-      const origin = String(request.headers.origin || '').trim();
-      if (origin) {
-        try {
-          const parsedOrigin = new URL(origin);
-          const hostHeader = String(request.headers['x-forwarded-host'] || request.headers.host || '')
-            .split(',')[0]
-            .trim()
-            .toLowerCase();
-          const originHost = parsedOrigin.host.toLowerCase();
-          const originHostname = parsedOrigin.hostname.toLowerCase();
-          const reqHostname = hostHeader.split(':')[0];
-          const appHost = process.env.APP_URL ? new URL(process.env.APP_URL).host.toLowerCase() : '';
-          const allowed =
-            originHost === hostHeader ||
-            (reqHostname && originHostname === reqHostname) ||
-            originHostname === 'localhost' ||
-            originHostname === '127.0.0.1' ||
-            (appHost && originHost === appHost);
-          if (!allowed) {
-            socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-            socket.destroy();
-            return;
-          }
-        } catch {
-          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
-          socket.destroy();
-          return;
-        }
-      }
-      try {
-        (socket as any).setNoDelay?.(true);
-      } catch {}
       interpreterWss.handleUpgrade(request, socket, head, (ws) => {
         interpreterWss.emit('connection', ws, request);
       });
