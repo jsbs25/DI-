@@ -182,7 +182,9 @@ export function createSignedDownloadToken(opts: {
   ttlSec?: number;
 }): { token: string; expiresAt: number } {
   const expiresAt = Math.floor(Date.now() / 1000) + Math.min(3600, Math.max(60, opts.ttlSec ?? 600));
-  const payload = `${opts.resourceType}:${opts.resourceId}:${opts.userId}:${expiresAt}`;
+  // 2026-12-11 23:51：userId 用 base64url 包一层——游客 userId 为 guest:<ip> 含冒号，
+  // 直接拼进 : 分隔的 payload 会让校验 split 错位（曾导致游客 PDF 下载恒 403）。
+  const payload = `${opts.resourceType}:${opts.resourceId}:${Buffer.from(opts.userId, 'utf8').toString('base64url')}:${expiresAt}`;
   const sig = crypto.createHmac('sha256', DOWNLOAD_SIGNING_SECRET).update(payload).digest('base64url');
   return {
     token: `${Buffer.from(payload, 'utf8').toString('base64url')}.${sig}`,
@@ -207,10 +209,22 @@ export function verifySignedDownloadToken(
     const b = Buffer.from(expectedSig, 'utf8');
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { valid: false };
 
-    const [rType, rId, userId, expStr] = payload.split(':');
+    const [rType, rId, userIdB64, expStr] = payload.split(':');
     const exp = Number(expStr || 0);
     if (rType !== expectedType || rId !== expectedResourceId) return { valid: false };
     if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return { valid: false };
+    // 新格式第三段为 base64url(userId)；旧格式（部署前 15 分钟内签发的）第三段为明文 userId，
+    // 以“解码后再编码能否还原”区分，两种都认。
+    let userId: string;
+    try {
+      const decoded = Buffer.from(String(userIdB64 || ''), 'base64url').toString('utf8');
+      userId =
+        decoded && Buffer.from(decoded, 'utf8').toString('base64url') === userIdB64
+          ? decoded
+          : String(userIdB64 || '');
+    } catch {
+      userId = String(userIdB64 || '');
+    }
     return { valid: true, userId };
   } catch {
     return { valid: false };
