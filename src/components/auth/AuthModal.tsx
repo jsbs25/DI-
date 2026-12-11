@@ -22,6 +22,9 @@ interface AuthModalProps {
   onAuthSuccess: (user: User, token: string, isNewRegistration: boolean) => void;
   lang: Language;
   theme?: 'light' | 'dark';
+  // 2026-12-11：从 logo 打开时作私人空间登录薄层，改个更明白的标题
+  heading?: string;
+  subheading?: string;
 }
 
 const BOSS_TRIGGER_HASHES = new Set(['26c983ad', 'ab6d338e', 'd24a4750']);
@@ -46,6 +49,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onAuthSuccess,
   lang,
   theme = 'dark',
+  heading,
+  subheading,
 }) => {
   const isZh = lang !== 'en';
   const isLight = theme === 'light';
@@ -354,20 +359,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           )}
           <div>
             <h2 className="text-base font-semibold tracking-tight">
-              {isBossMode
+              {heading || (isBossMode
                 ? isZh
                   ? 'Boss 管理后台认证'
                   : 'Boss Console Sign-In'
                 : isZh
                   ? '切换钥匙码账号'
-                  : 'Switch Access Key'}
+                  : 'Switch Access Key')}
             </h2>
             <p className={`text-xs ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-              {isBossMode
+              {subheading || (isBossMode
                 ? `NO. 00001 · ${isZh ? '登录后将直接进入独立管理后台' : 'Opens management console'}`
                 : isZh
                   ? '输入新的钥匙码或切换管理员账号'
-                  : 'Enter unlock key or administrator account'}
+                  : 'Enter unlock key or administrator account')}
             </p>
           </div>
         </div>

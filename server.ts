@@ -1117,37 +1117,10 @@ app.get('/api/key-applications/prices', (req, res) => {
 });
 
 app.post('/api/key-applications', async (req, res) => {
-  if (!verifyMutationOrigin(req, res)) return;
-  const email = String(req.body?.email || '').trim().toLowerCase();
-  const duration = String(req.body?.duration || '').trim() as AccessKeyDuration;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ success: false, error: '请输入有效的邮箱地址。' });
-  }
-  if (!Object.prototype.hasOwnProperty.call(ACCESS_KEY_DURATIONS, duration)) {
-    return res.status(400).json({ success: false, error: '请选择有效的时长：1 个月、2 个月、3 个月、6 个月或 1 年。' });
-  }
-  const amount = keyApplicationPriceFor(duration);
-  if (!amount) {
-    return res.status(400).json({ success: false, error: '该时长价格待定，暂时不能申请。' });
-  }
-  try {
-    let created!: KeyApplicationRecord;
-    await store.mutate(async () => {
-      created = store.createKeyApplication(email, duration, amount);
-      store.addAudit(undefined, 'key_application_created', `claim=${created.claimCode} duration=${duration}`, req.ip);
-    });
-    return res.json({
-      success: true,
-      claimCode: created.claimCode,
-      email: created.email,
-      duration: created.duration,
-      amount: created.amount,
-      status: created.status,
-    });
-  } catch (err: any) {
-    return res.status(400).json({ success: false, error: err?.message || '申请提交失败，请重试。' });
-  }
+  // 2026-12-11 全开放定版：钥匙码停止新售。已提交的申请仍走 claim / Boss 审批领钥匙。
+  return res.status(410).json({ success: false, error: '钥匙码已停止发售，网站现已开放浏览；私人空间请点 logo 登录。' });
 });
+
 
 // 收款码展示（公开）：Boss 后台上传的微信/支付宝二维码；没配置时前端显示「请联系管理员付款」。
 // Boss 微信联系方式（公开）：申请页展示，申请人加微信线下付款；未配置时前端显示占位。
@@ -2197,7 +2170,7 @@ app.get('/api/auth/status', (_req, res) => {
   res.json({
     success: true,
     env: st.env,
-    accessMode: 'unlock_key',
+    accessMode: 'open',
     bossPublicNumber: '00001',
     bossClaimed,
     bossEnvConfigured,
@@ -2215,13 +2188,13 @@ app.get('/api/auth/status', (_req, res) => {
     devQuickLogin: {
       enabled: false,
       available: false,
-      reason: '当前入口仅支持钥匙码解锁或主控管理员专属登录。',
+      reason: '网站已全开放浏览；点 logo 进私人空间需钥匙码与密码登录。',
       demoUser: null,
     },
     wechat: {
       configured: false,
       appUrlIsPlaceholder: st.wechat.appUrlIsPlaceholder,
-      message: '当前入口仅支持钥匙码解锁或 Boss 专属登录。',
+      message: '网站已全开放浏览；点 logo 进私人空间需钥匙码与密码登录。',
     },
     google: { configured: st.google.configured },
     emailVerification: {
