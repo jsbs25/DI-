@@ -307,14 +307,19 @@ export function prepareDialogueContext(params: {
   const intent = analyzeDialogueTurn(params.prompt, session, mergedHistory.length);
   const searchQuery = [params.prompt, session.activeTopic, session.activeGoal].filter(Boolean).join(' ');
   // 语义记忆（第二阶段）：开关开时召回走语义混合路径并带画像；关时与改动前一致
+  // 2026-12-11 游客无档案：未登录不召回记忆（'guest' owner 下的旧记忆属全体游客共有，
+  // 召回会把别人的记忆带进游客对话）；画像也不取。
   const semanticOn = isSemanticMemoryEnabled();
-  const recalledMemories = aiMemoryStore.recallMemories(params.userId, searchQuery, {
-    limit: 6,
-    includeCorePreferences: true,
-    bumpRecallStats: true,
-    semantic: semanticOn,
-  });
-  const userProfile = semanticOn ? aiMemoryStore.getOrRefreshUserProfile(params.userId) : null;
+  const isGuestOwner = !params.userId || params.userId === 'guest' || params.userId.startsWith('anon_');
+  const recalledMemories = isGuestOwner
+    ? []
+    : aiMemoryStore.recallMemories(params.userId, searchQuery, {
+        limit: 6,
+        includeCorePreferences: true,
+        bumpRecallStats: true,
+        semantic: semanticOn,
+      });
+  const userProfile = semanticOn && !isGuestOwner ? aiMemoryStore.getOrRefreshUserProfile(params.userId) : null;
   // 里程碑⑤：知识条目检索注入位（开关 ONE_AI_TEACHER_DISTILL 关时恒为空，不查库、输出不变）
   const knowledgeEntries = searchKnowledgeForContext(searchQuery, 3);
 
@@ -613,6 +618,11 @@ export function persistTurnAndExtractMemories(params: {
 }): Array<{ action: string; summary: string }> {
   const { ctx, rawUserInput, assistantReply, modelLabel } = params;
   const saved: Array<{ action: string; summary: string }> = [];
+
+  // 2026-12-11 游客无档案：未登录用户的对话不写记忆库（不存对话记录/提取记忆）。
+  // 未登录时记忆 owner 为 'guest' 或 anon_ 前缀；登录用户走真实 userId，不受影响。
+  const ownerId = String(ctx?.userId || '');
+  if (!ownerId || ownerId === 'guest' || ownerId.startsWith('anon_')) return saved;
 
   try {
     aiMemoryStore.appendMessage({

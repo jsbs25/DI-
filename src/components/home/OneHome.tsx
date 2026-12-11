@@ -229,7 +229,8 @@ export const OneHome: React.FC<Props> = ({
       sub: isZh ? '实时口译 · 双语 PDF' : lang === 'ar' ? 'ترجمة فورية و PDF' : 'Real-Time · Bilingual PDF',
       action: () => onSelectTab('interpreter'),
     },
-  ];
+  ].filter((f) => !(f.id === 'garden' && !currentUser));
+  // 2026-12-11 游客藏通讯：游客不显示庭院通讯中心卡（登录后恢复）
 
   const recentConversations = useMemo(
     () => [...conversations].slice(0, 3),

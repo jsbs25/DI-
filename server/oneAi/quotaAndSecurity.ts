@@ -123,6 +123,8 @@ function envPositiveInt(name: string, fallback: number): number {
 }
 // 2026-12-01 Boss 定版：不要设上限——用户侧永不出现额度墙。日上限抬到正常
 // 使用碰不到的程度（只留账本记账 + RPM 突发保护防滥用），付费恒关不变。
+// 2026-12-11 新令取代其中 AI 聊天一条：AI 聊天另按用户消息轮次计，每天 200 个
+// 来回（001/002 不限），超了只对 AI 聊天回额度提示；其余面的“不设额度墙”不变。
 const TIER_LIMITS: Record<UserTier, { dailyRequests: number; dailyTokens: number; rpm: number; allowPaid: boolean }> = {
   guest: {
     dailyRequests: envPositiveInt('ONE_AI_GUEST_DAILY_REQUESTS', 1000),
@@ -142,6 +144,40 @@ export function isBossPaidEndpointsEnabled(): boolean {
 export function getTierPolicy(tier: UserTier) {
   const base = TIER_LIMITS[tier];
   return { ...base, allowPaid: base.allowPaid || isBossPaidEndpointsEnabled() };
+}
+
+// ---- AI 聊天每日轮次上限（2026-12-11 Boss 定版） ----
+// 按用户消息轮次计（一次来回 = 用户发一条消息并得到回复），UTC 日；与上面按模型
+// 调用次数的日额度分开算（一次来回常触发多次模型调用，直接改 1000 会远不到 200 回）。
+// 001/002（admin 档，或会员编号 00001/00002）不限；其余每天 200 来回。
+// 计数持久化在 one_ai.db 的 ai_chat_rounds 表，重启不丢。
+export const AI_CHAT_DAILY_ROUNDS_LIMIT = 200;
+export const AI_CHAT_ROUNDS_EXCEEDED_MESSAGE = '今天 AI 聊天次数已用完，明天再来';
+
+export function isAiChatRoundLimitExempt(user: User | undefined | null, userTier: UserTier): boolean {
+  if (userTier === 'admin') return true;
+  const mn = String((user as any)?.memberNumber || (user as any)?.earthId || '').trim();
+  return mn === '00001' || mn === '00002';
+}
+
+export function checkAiChatRoundLimit(
+  user: User | undefined | null,
+  subjectKey: string,
+  userTier: UserTier
+): { allowed: boolean; roundsToday: number; limit: number } {
+  if (isAiChatRoundLimitExempt(user, userTier)) {
+    return { allowed: true, roundsToday: 0, limit: AI_CHAT_DAILY_ROUNDS_LIMIT };
+  }
+  const roundsToday = oneAiDb.getChatRoundsToday(subjectKey);
+  return {
+    allowed: roundsToday < AI_CHAT_DAILY_ROUNDS_LIMIT,
+    roundsToday,
+    limit: AI_CHAT_DAILY_ROUNDS_LIMIT,
+  };
+}
+
+export function recordAiChatRound(subjectKey: string): number {
+  return oneAiDb.incrementChatRounds(subjectKey);
 }
 
 // Sliding 60s RPM window + Active concurrent stream lock per user/IP

@@ -25,6 +25,8 @@ interface Props {
   onOpenPrivateSpace?: () => void;
   // 002 专属模块名（只改她看到的入口文字）
   wifeNames?: boolean;
+  // 2026-12-11 游客藏通讯：游客不显示通讯中心入口
+  hideCommunication?: boolean;
 }
 
 type NavItem = {
@@ -69,9 +71,12 @@ export const DesktopSidebar: React.FC<Props> = ({
   onToggleCollapsed,
   hidden,
   wifeNames = false,
+  hideCommunication = false,
   onOpenPrivateSpace,
 }) => {
   if (hidden) return null;
+
+  const visibleCoreItems = hideCommunication ? CORE_ITEMS.filter((item) => item.tab !== 'chat') : CORE_ITEMS;
 
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
@@ -137,7 +142,7 @@ export const DesktopSidebar: React.FC<Props> = ({
               {lang === 'en' ? 'Spaces' : lang === 'ar' ? 'المساحات' : '空间'}
             </div>
           )}
-          {CORE_ITEMS.map(renderItem)}
+          {visibleCoreItems.map(renderItem)}
         </div>
       </nav>
       <div className="border-t border-[var(--i2-separator)] px-2 py-2">

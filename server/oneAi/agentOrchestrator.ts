@@ -4,7 +4,7 @@ import type { User } from '../../src/types/index.ts';
 import type { AiTaskType, UnifiedContentPart, UnifiedMessage } from './types.ts';
 import { oneAiDb } from './db.ts';
 import { oneAiRouter } from './router.ts';
-import { checkUserQuota, isOneAiAdmin } from './quotaAndSecurity.ts';
+import { AI_CHAT_ROUNDS_EXCEEDED_MESSAGE, checkAiChatRoundLimit, checkUserQuota, isOneAiAdmin, recordAiChatRound } from './quotaAndSecurity.ts';
 import { hasAnyCodingModelReady, scanRepository } from './selfDevEngine.ts';
 import { solvePrecisionQuery } from '../../src/utils/precisionSolver.ts';
 import { parseInstantAgentAction } from '../../src/utils/oneAgentController.ts';
@@ -517,6 +517,13 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
     if (!quota.allowed) {
       return res.status(429).json({ success: false, error: quota.reason || '这会儿有点忙，你再说一遍，我马上接着。' });
     }
+
+    // 2026-12-11 AI 聊天每日 200 来回（按用户消息轮次计，UTC 日；001/002 不限），与 /api/ai/chat 同口径。
+    const roundLimit = checkAiChatRoundLimit(authUser, quota.subjectKey, quota.userTier);
+    if (!roundLimit.allowed) {
+      return res.status(429).json({ success: false, error: AI_CHAT_ROUNDS_EXCEEDED_MESSAGE });
+    }
+    recordAiChatRound(quota.subjectKey);
 
     const cleanPrompt = stripWakePrefix(rawPrompt, customAiName) || rawPrompt;
     const histArray = normalizeConversationHistory(req.body?.history);

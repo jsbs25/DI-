@@ -20,6 +20,8 @@ type Props = {
   lang: Language;
   // 002 专属模块名（只改她看到的入口文字）
   wifeNames?: boolean;
+  // 2026-12-11 游客藏通讯：游客不在命令面板里看到通讯中心入口
+  hideCommunication?: boolean;
 };
 
 const ITEMS = [
@@ -29,9 +31,10 @@ const ITEMS = [
   { tab: 'chat', zh: '通讯中心', en: 'Communications Center', icon: MessageSquare },
 ];
 
-export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTab, onOpenMedia, lang, wifeNames = false }) => {
+export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTab, onOpenMedia, lang, wifeNames = false, hideCommunication = false }) => {
   const [value, setValue] = useState('');
   const { items: quickItems, loading: quickLoading, active: quickActive } = useMediaQuickSuggest(value, lang, false);
+  const visibleItems = hideCommunication ? ITEMS.filter((item) => item.tab !== 'chat') : ITEMS;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -45,7 +48,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTa
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onOpenChange]);
 
-  const filtered = useMemo(() => ITEMS, []);
+  const filtered = useMemo(() => visibleItems, [visibleItems]);
   if (!open) return null;
 
   const handleSelectQuickSuggest = (item: MediaQuickSuggestItem) => {
