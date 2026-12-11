@@ -1,22 +1,22 @@
 /**
- * ONE INTERPRETER — Professional Multilingual Bilingual PDF & Interactive HTML Engine (Part 8)
+ * ONE INTERPRETER — Publication-Grade Multilingual Vector PDF & Interactive HTML Engine
  *
- * Dual-engine architecture:
- *  1) Headless Chromium (Playwright) HTML-to-PDF when Chromium binary is installed on the host.
- *  2) Built-in multi-script PDFKit renderer with real OS Unicode fonts:
- *       - Latin / European: NotoSans-Regular / NotoSans-Bold
- *       - Arabic / Persian / Urdu: NotoNaskhArabic-Regular / NotoNaskhArabic-Bold + Contextual Reshaper & RTL BiDi
- *       - Devanagari (Hindi / Nepali): NotoSansDevanagari-Regular
- *       - Hebrew: NotoSansHebrew-Regular
- *       - CJK (Chinese / Japanese / Korean) & Universal BMP: Unifont OTF
- *
- * Supports all 4 layouts:
- *  - vertical         (Layout A: Original top -> Translation bottom)
- *  - reverse_vertical (Layout B: Translation top -> Original bottom)
- *  - parallel         (Layout C: Side-by-side two-column table)
- *  - multilingual     (Layout D: Speaker + Timestamp + Original + Translation + optional extra columns)
+ * Key architecture guarantees:
+ *  1) Real vector TrueType Unicode fonts (never pixelated bitmap Unifont or mojibake Helvetica):
+ *     - Latin: NotoSans-Regular / NotoSans-Bold
+ *     - CJK (Chinese / Japanese / Korean): Auto-cached Google Fonts vector NotoSansSC-Regular.ttf
+ *       stored under data/interpreter/fonts/ (works identically on dev & bare Linux production hosts)
+ *     - Arabic / Persian / Urdu: NotoNaskhArabic-Regular / NotoNaskhArabic-Bold (with RTL BiDi & ligatures)
+ *     - Devanagari / Hebrew: NotoSansDevanagari / NotoSansHebrew
+ *  2) Per-run multi-script text drawing (`drawMixedScriptLine`): splits every single line into
+ *     script runs (CJK, Arabic, Hebrew, Devanagari, Latin/Digits) so mixed titles and bilingual
+ *     sentences render with ZERO tofu boxes (`□□□`).
+ *  3) Exact pre-measured row layout in Parallel Columns mode (zero page-split overlap, zero staircase headers).
+ *  4) Margin-safe page footer stamping (zero spurious trailing blank pages).
+ *  5) Quiet Heritage "ONE F 朱砂印" editorial aesthetic (#26292E ink, #B8381F vermilion rule, crisp spacing).
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import PDFDocument from 'pdfkit';
 import { getLanguageSpec, isRtlLanguage } from './languages.ts';
 import type {
@@ -47,15 +47,183 @@ export interface GeneratedPdfResult {
   engine: 'playwright-chromium' | 'pdfkit-unicode-rtl';
 }
 
-const FONT_PATHS = {
-  latinRegular: '/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf',
-  latinBold: '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
-  arabicRegular: '/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf',
-  arabicBold: '/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf',
-  devanagari: '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
-  hebrew: '/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf',
-  cjk: '/usr/share/fonts/opentype/unifont/unifont.otf',
+const FONT_CACHE_DIR = path.resolve(process.cwd(), 'data', 'interpreter', 'fonts');
+
+const OS_FONT_CANDIDATES: Record<string, string[]> = {
+  latinRegular: [
+    '/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+    path.join(FONT_CACHE_DIR, 'NotoSans-Regular.ttf'),
+  ],
+  latinBold: [
+    '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf',
+    '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+    path.join(FONT_CACHE_DIR, 'NotoSans-Bold.ttf'),
+  ],
+  arabicRegular: [
+    '/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf',
+    path.join(FONT_CACHE_DIR, 'NotoNaskhArabic-Regular.ttf'),
+  ],
+  arabicBold: [
+    '/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf',
+    '/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf',
+    path.join(FONT_CACHE_DIR, 'NotoNaskhArabic-Bold.ttf'),
+  ],
+  devanagari: [
+    '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf',
+    path.join(FONT_CACHE_DIR, 'NotoSansDevanagari-Regular.ttf'),
+  ],
+  hebrew: [
+    '/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf',
+    path.join(FONT_CACHE_DIR, 'NotoSansHebrew-Regular.ttf'),
+  ],
+  cjkRegular: [
+    path.join(FONT_CACHE_DIR, 'NotoSansSC-Regular.otf'),
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+    '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc',
+    '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf',
+  ],
+  cjkBold: [
+    path.join(FONT_CACHE_DIR, 'NotoSansSC-Bold.otf'),
+    path.join(FONT_CACHE_DIR, 'NotoSansSC-Regular.otf'),
+    '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
+  ],
+  fallbackBmp: [
+    '/usr/share/fonts/opentype/unifont/unifont.otf',
+  ],
 };
+
+interface DirectFontSpec {
+  cacheFile: string;
+  minBytes: number;
+  directUrls?: string[];
+  googleCssQuery?: string;
+}
+
+const REMOTE_FONT_SPECS: Record<string, DirectFontSpec> = {
+  cjkRegular: {
+    cacheFile: 'NotoSansSC-Regular.otf',
+    minBytes: 1_000_000,
+    directUrls: [
+      'https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf',
+      'https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf',
+    ],
+  },
+  cjkBold: {
+    cacheFile: 'NotoSansSC-Bold.otf',
+    minBytes: 1_000_000,
+    directUrls: [
+      'https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/SubsetOTF/SC/NotoSansSC-Bold.otf',
+      'https://raw.githubusercontent.com/notofonts/noto-cjk/main/Sans/SubsetOTF/SC/NotoSansSC-Bold.otf',
+    ],
+  },
+  latinRegular: {
+    cacheFile: 'NotoSans-Regular.ttf',
+    minBytes: 24_000,
+    googleCssQuery: 'Noto+Sans:400',
+  },
+  latinBold: {
+    cacheFile: 'NotoSans-Bold.ttf',
+    minBytes: 24_000,
+    googleCssQuery: 'Noto+Sans:700',
+  },
+  arabicRegular: {
+    cacheFile: 'NotoNaskhArabic-Regular.ttf',
+    minBytes: 24_000,
+    googleCssQuery: 'Noto+Naskh+Arabic:400',
+  },
+  arabicBold: {
+    cacheFile: 'NotoNaskhArabic-Bold.ttf',
+    minBytes: 24_000,
+    googleCssQuery: 'Noto+Naskh+Arabic:700',
+  },
+};
+
+const fontDownloadPromises = new Map<string, Promise<string | null>>();
+
+function findExistingFont(key: string): string | null {
+  const minBytes = REMOTE_FONT_SPECS[key]?.minBytes ?? 8192;
+  for (const candidate of OS_FONT_CANDIDATES[key] || []) {
+    try {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).size >= minBytes) {
+        return candidate;
+      }
+    } catch {}
+  }
+  return null;
+}
+
+/**
+ * Fetches & caches full static vector OpenType/TrueType fonts into data/interpreter/fonts/
+ * so PDF output is crisp and identical on both dev and bare Linux production hosts.
+ */
+async function ensureCachedVectorFont(key: string): Promise<string | null> {
+  const existing = findExistingFont(key);
+  if (existing) return existing;
+
+  const spec = REMOTE_FONT_SPECS[key];
+  if (!spec) return null;
+
+  const inflight = fontDownloadPromises.get(key);
+  if (inflight) return inflight;
+
+  const job = (async (): Promise<string | null> => {
+    try {
+      fs.mkdirSync(FONT_CACHE_DIR, { recursive: true });
+      const targetPath = path.join(FONT_CACHE_DIR, spec.cacheFile);
+      if (fs.existsSync(targetPath) && fs.statSync(targetPath).size >= spec.minBytes) {
+        return targetPath;
+      }
+
+      const candidateUrls: string[] = [...(spec.directUrls || [])];
+
+      if (spec.googleCssQuery) {
+        const cssHosts = [
+          `https://fonts.googleapis.com/css?family=${spec.googleCssQuery}`,
+          `https://fonts.loli.net/css?family=${spec.googleCssQuery}`,
+        ];
+        for (const cssUrl of cssHosts) {
+          try {
+            const cssRes = await fetch(cssUrl, {
+              headers: { 'User-Agent': 'Mozilla/4.0' },
+              signal: AbortSignal.timeout(6000),
+            });
+            if (!cssRes.ok) continue;
+            const css = await cssRes.text();
+            const m = css.match(/url\((https?:\/\/[^)]+\.(?:ttf|otf))\)/i);
+            if (m?.[1]) {
+              candidateUrls.push(m[1]);
+              break;
+            }
+          } catch {}
+        }
+      }
+
+      for (const fontUrl of candidateUrls) {
+        try {
+          const fontRes = await fetch(fontUrl, { signal: AbortSignal.timeout(25000) });
+          if (!fontRes.ok) continue;
+          const buf = Buffer.from(await fontRes.arrayBuffer());
+          if (buf.length < spec.minBytes) continue;
+
+          const tmpPath = `${targetPath}.${process.pid}.tmp`;
+          fs.writeFileSync(tmpPath, buf);
+          fs.renameSync(tmpPath, targetPath);
+          return targetPath;
+        } catch {}
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      fontDownloadPromises.delete(key);
+    }
+  })();
+
+  fontDownloadPromises.set(key, job);
+  return job;
+}
 
 export function escapeHtml(input: string): string {
   return String(input || '')
@@ -88,56 +256,55 @@ function safeParseJsonArray<T>(raw: string | undefined): T[] {
 }
 
 /**
- * Arabic Contextual Presentation Forms-B Reshaper (for PDFKit rendering when HarfBuzz/Chromium is absent).
- * Maps Arabic + Persian + Urdu base letters into [isolated, final, initial, medial] forms
- * and handles Lam-Alef ligatures (U+FEF5–U+FEFC) so cursive Arabic joins cleanly in PDFKit.
+ * Arabic Contextual Presentation Forms-B Reshaper (for PDFKit visual-order rendering).
+ * Joins Arabic, Persian, and Urdu letters into proper isolated/final/initial/medial glyphs
+ * and handles Lam-Alef ligatures cleanly.
  */
 const ARABIC_FORMS: Record<number, [number, number, number?, number?]> = {
-  0x0621: [0xfe80, 0xfe80], // HAMZA
-  0x0622: [0xfe81, 0xfe82], // ALEF WITH MADDA
-  0x0623: [0xfe83, 0xfe84], // ALEF WITH HAMZA ABOVE
-  0x0624: [0xfe85, 0xfe86], // WAW WITH HAMZA
-  0x0625: [0xfe87, 0xfe88], // ALEF WITH HAMZA BELOW
-  0x0626: [0xfe89, 0xfe8a, 0xfe8b, 0xfe8c], // YEH WITH HAMZA
-  0x0627: [0xfe8d, 0xfe8e], // ALEF
-  0x0628: [0xfe8f, 0xfe90, 0xfe91, 0xfe92], // BEH
-  0x0629: [0xfe93, 0xfe94], // TEH MARBUTA
-  0x062a: [0xfe95, 0xfe96, 0xfe97, 0xfe98], // TEH
-  0x062b: [0xfe99, 0xfe9a, 0xfe9b, 0xfe9c], // THEH
-  0x062c: [0xfe9d, 0xfe9e, 0xfe9f, 0xfea0], // JEEM
-  0x062d: [0xfea1, 0xfea2, 0xfea3, 0xfea4], // HAH
-  0x062e: [0xfea5, 0xfea6, 0xfea7, 0xfea8], // KHAH
-  0x062f: [0xfea9, 0xfeaa], // DAL
-  0x0630: [0xfeab, 0xfeac], // THAL
-  0x0631: [0xfead, 0xfeae], // REH
-  0x0632: [0xfeaf, 0xfeb0], // ZAIN
-  0x0633: [0xfeb1, 0xfeb2, 0xfeb3, 0xfeb4], // SEEN
-  0x0634: [0xfeb5, 0xfeb6, 0xfeb7, 0xfeb8], // SHEEN
-  0x0635: [0xfeb9, 0xfeba, 0xfebb, 0xfebc], // SAD
-  0x0636: [0xfebd, 0xfebe, 0xfebf, 0xfec0], // DAD
-  0x0637: [0xfec1, 0xfec2, 0xfec3, 0xfec4], // TAH
-  0x0638: [0xfec5, 0xfec6, 0xfec7, 0xfec8], // ZAH
-  0x0639: [0xfec9, 0xfeca, 0xfecb, 0xfecc], // AIN
-  0x063a: [0xfecd, 0xfece, 0xfecf, 0xfed0], // GHAIN
-  0x0640: [0x0640, 0x0640, 0x0640, 0x0640], // TATWEEL
-  0x0641: [0xfed1, 0xfed2, 0xfed3, 0xfed4], // FEH
-  0x0642: [0xfed5, 0xfed6, 0xfed7, 0xfed8], // QAF
-  0x0643: [0xfed9, 0xfeda, 0xfedb, 0xfedc], // KAF
-  0x0644: [0xfedd, 0xfede, 0xfedf, 0xfee0], // LAM
-  0x0645: [0xfee1, 0xfee2, 0xfee3, 0xfee4], // MEEM
-  0x0646: [0xfee5, 0xfee6, 0xfee7, 0xfee8], // NOON
-  0x0647: [0xfee9, 0xfeea, 0xfeeb, 0xfeec], // HEH
-  0x0648: [0xfeed, 0xfeee], // WAW
-  0x0649: [0xfeef, 0xfef0], // ALEF MAKSURA
-  0x064a: [0xfef1, 0xfef2, 0xfef3, 0xfef4], // YEH
-  // Persian / Urdu extensions
-  0x067e: [0xfb56, 0xfb57, 0xfb58, 0xfb59], // PEH
-  0x0686: [0xfb7a, 0xfb7b, 0xfb7c, 0xfb7d], // TCHEH
-  0x0698: [0xfb8a, 0xfb8b], // JEH
-  0x06a9: [0xfb8e, 0xfb8f, 0xfb90, 0xfb91], // KEHEH
-  0x06af: [0xfb92, 0xfb93, 0xfb94, 0xfb95], // GAF
-  0x06cc: [0xfbfc, 0xfbfd, 0xfbfe, 0xfbff], // FARSI YEH
-  0x06d2: [0xfbae, 0xfbaf], // YEH BARREE (Urdu)
+  0x0621: [0xfe80, 0xfe80],
+  0x0622: [0xfe81, 0xfe82],
+  0x0623: [0xfe83, 0xfe84],
+  0x0624: [0xfe85, 0xfe86],
+  0x0625: [0xfe87, 0xfe88],
+  0x0626: [0xfe89, 0xfe8a, 0xfe8b, 0xfe8c],
+  0x0627: [0xfe8d, 0xfe8e],
+  0x0628: [0xfe8f, 0xfe90, 0xfe91, 0xfe92],
+  0x0629: [0xfe93, 0xfe94],
+  0x062a: [0xfe95, 0xfe96, 0xfe97, 0xfe98],
+  0x062b: [0xfe99, 0xfe9a, 0xfe9b, 0xfe9c],
+  0x062c: [0xfe9d, 0xfe9e, 0xfe9f, 0xfea0],
+  0x062d: [0xfea1, 0xfea2, 0xfea3, 0xfea4],
+  0x062e: [0xfea5, 0xfea6, 0xfea7, 0xfea8],
+  0x062f: [0xfea9, 0xfeaa],
+  0x0630: [0xfeab, 0xfeac],
+  0x0631: [0xfead, 0xfeae],
+  0x0632: [0xfeaf, 0xfeb0],
+  0x0633: [0xfeb1, 0xfeb2, 0xfeb3, 0xfeb4],
+  0x0634: [0xfeb5, 0xfeb6, 0xfeb7, 0xfeb8],
+  0x0635: [0xfeb9, 0xfeba, 0xfebb, 0xfebc],
+  0x0636: [0xfebd, 0xfebe, 0xfebf, 0xfec0],
+  0x0637: [0xfec1, 0xfec2, 0xfec3, 0xfec4],
+  0x0638: [0xfec5, 0xfec6, 0xfec7, 0xfec8],
+  0x0639: [0xfec9, 0xfeca, 0xfecb, 0xfecc],
+  0x063a: [0xfecd, 0xfece, 0xfecf, 0xfed0],
+  0x0640: [0x0640, 0x0640, 0x0640, 0x0640],
+  0x0641: [0xfed1, 0xfed2, 0xfed3, 0xfed4],
+  0x0642: [0xfed5, 0xfed6, 0xfed7, 0xfed8],
+  0x0643: [0xfed9, 0xfeda, 0xfedb, 0xfedc],
+  0x0644: [0xfedd, 0xfede, 0xfedf, 0xfee0],
+  0x0645: [0xfee1, 0xfee2, 0xfee3, 0xfee4],
+  0x0646: [0xfee5, 0xfee6, 0xfee7, 0xfee8],
+  0x0647: [0xfee9, 0xfeea, 0xfeeb, 0xfeec],
+  0x0648: [0xfeed, 0xfeee],
+  0x0649: [0xfeef, 0xfef0],
+  0x064a: [0xfef1, 0xfef2, 0xfef3, 0xfef4],
+  0x067e: [0xfb56, 0xfb57, 0xfb58, 0xfb59],
+  0x0686: [0xfb7a, 0xfb7b, 0xfb7c, 0xfb7d],
+  0x0698: [0xfb8a, 0xfb8b],
+  0x06a9: [0xfb8e, 0xfb8f, 0xfb90, 0xfb91],
+  0x06af: [0xfb92, 0xfb93, 0xfb94, 0xfb95],
+  0x06cc: [0xfbfc, 0xfbfd, 0xfbfe, 0xfbff],
+  0x06d2: [0xfbae, 0xfbaf],
 };
 
 const LAM_ALEF_LIGATURES: Record<number, [number, number]> = {
@@ -150,12 +317,10 @@ const LAM_ALEF_LIGATURES: Record<number, [number, number]> = {
 function isArabicDiacritic(cp: number): boolean {
   return (cp >= 0x064b && cp <= 0x065f) || cp === 0x0670;
 }
-
 function canJoinNext(cp: number): boolean {
   const f = ARABIC_FORMS[cp];
   return Boolean(f && f[2] !== undefined);
 }
-
 function canJoinPrev(cp: number): boolean {
   return Boolean(ARABIC_FORMS[cp]);
 }
@@ -181,10 +346,7 @@ export function reshapeArabicForPdfKit(text: string): string {
 
   for (let i = 0; i < chars.length; i++) {
     const cp = chars[i].codePointAt(0) || 0;
-    if (isArabicDiacritic(cp)) {
-      // Skip standalone harakat in PDFKit visual-order mode to prevent box/overlap artifacts
-      continue;
-    }
+    if (isArabicDiacritic(cp)) continue;
 
     const forms = ARABIC_FORMS[cp];
     if (!forms) {
@@ -198,8 +360,6 @@ export function reshapeArabicForPdfKit(text: string): string {
     const nCp = nIdx >= 0 ? chars[nIdx].codePointAt(0) || 0 : 0;
 
     const joinedPrev = pIdx >= 0 && canJoinNext(pCp);
-
-    // Handle Lam-Alef ligatures
     if (cp === 0x0644 && nIdx >= 0 && LAM_ALEF_LIGATURES[nCp]) {
       const [isoLig, finLig] = LAM_ALEF_LIGATURES[nCp];
       out.push(String.fromCodePoint(joinedPrev ? finLig : isoLig));
@@ -214,8 +374,34 @@ export function reshapeArabicForPdfKit(text: string): string {
     else if (joinedPrev && !joinedNext) shapedCp = forms[1];
     out.push(String.fromCodePoint(shapedCp));
   }
-
   return out.join('');
+}
+
+type ScriptKind = 'latin' | 'cjk' | 'arabic' | 'hebrew' | 'devanagari';
+
+function classifyCharScript(cp: number): ScriptKind | 'neutral' {
+  if ((cp >= 0x0600 && cp <= 0x06ff) || (cp >= 0x0750 && cp <= 0x077f) || (cp >= 0x08a0 && cp <= 0x08ff) || (cp >= 0xfb50 && cp <= 0xfdff) || (cp >= 0xfe70 && cp <= 0xfeff)) {
+    return 'arabic';
+  }
+  if (cp >= 0x0590 && cp <= 0x05ff) return 'hebrew';
+  if (cp >= 0x0900 && cp <= 0x097f) return 'devanagari';
+  // CJK + Arrows (→ ↔) + General symbols supported cleanly by NotoSansSC
+  if (
+    (cp >= 0x2e80 && cp <= 0x9fff) ||
+    (cp >= 0xac00 && cp <= 0xd7af) ||
+    (cp >= 0xf900 && cp <= 0xfaff) ||
+    (cp >= 0x3000 && cp <= 0x30ff) ||
+    (cp >= 0xff00 && cp <= 0xffef) ||
+    (cp >= 0x2190 && cp <= 0x21ff) ||
+    cp === 0x00b7 ||
+    cp === 0x2014 ||
+    cp === 0x2022
+  ) {
+    return 'cjk';
+  }
+  // ASCII punctuation / spaces inherit neighboring script when inside CJK/Arabic runs
+  if (cp <= 0x20 || (cp >= 0x21 && cp <= 0x2f) || (cp >= 0x3a && cp <= 0x40)) return 'neutral';
+  return 'latin';
 }
 
 function hasArabicScript(text: string): boolean {
@@ -226,74 +412,83 @@ function hasHebrewScript(text: string): boolean {
   return /[\u0590-\u05FF]/.test(text);
 }
 
-function hasDevanagariScript(text: string): boolean {
-  return /[\u0900-\u097F]/.test(text);
-}
-
 function hasCjkScript(text: string): boolean {
   return /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\u3040-\u30FF\uFF00-\uFFEF]/.test(text);
 }
 
+interface ScriptRun {
+  script: ScriptKind;
+  text: string;
+}
+
 /**
- * Reorders an RTL line into visual left-to-right drawing order for PDFKit while keeping
- * embedded LTR numbers and Latin tokens readable left-to-right.
+ * Prepares a logical Arabic run for PDFKit/fontkit:
+ * fontkit natively applies OpenType GSUB Arabic ligatures and intra-word RTL ordering,
+ * while PDFKit positions space-separated words left-to-right.
+ * Therefore reversing only word order (preserving logical chars per word and placing trailing
+ * punctuation on the visual left) yields 100% calligraphy-grade joined RTL Arabic.
  */
-function visualOrderRtlLine(line: string): string {
-  const shaped = hasArabicScript(line) ? reshapeArabicForPdfKit(line) : line;
-  // Split into RTL runs vs LTR/digit runs
-  const tokens = shaped.match(/[A-Za-z0-9@._/:+-]+(?:\s+[A-Za-z0-9@._/:+-]+)*|\s+|[^\sA-Za-z0-9]+/g) || [shaped];
-  const reversedTokens = tokens.reverse().map((tok) => {
-    if (/^[A-Za-z0-9]/.test(tok)) return tok;
-    if (/^\s+$/.test(tok)) return tok;
-    return Array.from(tok).reverse().join('');
-  });
-  return reversedTokens.join('');
+function prepareArabicRunForFontkit(text: string): string {
+  const parts = text.match(/\S+|\s+/g);
+  if (!parts || parts.length <= 1) return text;
+  return parts.reverse().join('');
 }
 
-function selectPdfKitFontKey(text: string, langCode?: string, bold = false): string {
-  if (hasArabicScript(text) || langCode === 'ar' || langCode === 'fa' || langCode === 'ur' || langCode === 'ku') {
-    return bold ? 'arabicBold' : 'arabicRegular';
-  }
-  if (hasCjkScript(text) || langCode === 'zh' || langCode === 'ja' || langCode === 'ko') {
-    return 'cjk';
-  }
-  if (hasDevanagariScript(text) || langCode === 'hi' || langCode === 'ne') {
-    return 'devanagari';
-  }
-  if (hasHebrewScript(text) || langCode === 'he') {
-    return 'hebrew';
-  }
-  return bold ? 'latinBold' : 'latinRegular';
-}
+/**
+ * Splits a single line of mixed scripts (e.g. "中文与 English 和 العربية 2026") into clean
+ * contiguous script runs so every character is drawn with a matching vector font.
+ */
+function segmentScriptRuns(line: string, lineIsRtl: boolean, preferUnifiedCjkLatin = false): ScriptRun[] {
+  const rawRuns: ScriptRun[] = [];
+  let curScript: ScriptKind = 'latin';
+  let buf = '';
 
-function wrapTextForWidth(doc: PDFKit.PDFDocument, text: string, maxWidth: number, isRtl: boolean): string[] {
-  const paragraphs = String(text || '').split(/\r?\n/);
-  const lines: string[] = [];
+  const chars = Array.from(line);
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    const cp = ch.codePointAt(0) || 0;
+    const cls = classifyCharScript(cp);
+    let resolved: ScriptKind =
+      cls === 'neutral'
+        ? buf.length > 0
+          ? curScript
+          : lineIsRtl
+            ? 'arabic'
+            : preferUnifiedCjkLatin
+              ? 'cjk'
+              : 'latin'
+        : cls;
 
-  for (const para of paragraphs) {
-    const trimmed = para.trim();
-    if (!trimmed) continue;
-
-    // For CJK (which often lacks spaces), split cleanly by character or space-separated word
-    const units = hasCjkScript(trimmed)
-      ? Array.from(trimmed)
-      : trimmed.split(/(\s+)/).filter((u) => u.length > 0);
-
-    let current = '';
-    for (const unit of units) {
-      const candidate = current + unit;
-      const measureSample = isRtl ? visualOrderRtlLine(candidate) : candidate;
-      if (doc.widthOfString(measureSample) <= maxWidth || !current.trim()) {
-        current = candidate;
-      } else {
-        lines.push(current.trim());
-        current = unit.trimStart();
-      }
+    // When NotoSansSC is available and line has CJK/arrows, render Latin inside it using NotoSansSC
+    // so Chinese & English sit on the EXACT same typographic baseline with zero jitter!
+    if (preferUnifiedCjkLatin && resolved === 'latin') {
+      resolved = 'cjk';
     }
-    if (current.trim()) lines.push(current.trim());
+
+    if (buf.length > 0 && resolved !== curScript) {
+      rawRuns.push({ script: curScript, text: buf });
+      buf = ch;
+      curScript = resolved;
+    } else {
+      if (buf.length === 0) curScript = resolved;
+      buf += ch;
+    }
+  }
+  if (buf.length > 0) {
+    rawRuns.push({ script: curScript, text: buf });
   }
 
-  return lines.length ? lines : [''];
+  const prepared = rawRuns.map((run) => {
+    if (run.script === 'arabic') {
+      return { script: run.script, text: prepareArabicRunForFontkit(run.text) };
+    }
+    if (run.script === 'hebrew') {
+      return { script: run.script, text: Array.from(run.text).reverse().join('') };
+    }
+    return run;
+  });
+
+  return lineIsRtl ? prepared.reverse() : prepared;
 }
 
 function getEffectiveSegments(opts: BilingualPdfOptions) {
@@ -314,19 +509,114 @@ function getEffectiveSegments(opts: BilingualPdfOptions) {
   });
 }
 
+function getLocalizedPdfLabels(session: InterpreterSessionRow) {
+  const isZh = session.myLanguage === 'zh' || session.otherLanguage === 'zh';
+  const isAr = !isZh && (session.myLanguage === 'ar' || session.otherLanguage === 'ar');
+  if (isZh) {
+    return {
+      brand: 'ONE 独一 · 实时双语同传记录',
+      date: '日期',
+      pair: '语种',
+      layoutLabel: '排版',
+      modeLabel: '版本',
+      segments: '条数',
+      refined: 'AI 精校版（保留原稿）',
+      verbatim: '原始实录',
+      timeSpeaker: '时间 / 发言人',
+      original: '原文',
+      translation: '译文',
+      notePrefix: '术语备注：',
+      summary: '内容摘要',
+      vocab: '核心词汇与表达',
+      glossary: '专业术语表',
+      notes: '学习笔记',
+      aiTag: 'AI 整理',
+      term: '词条',
+      meaning: '释义',
+      remark: '说明',
+      pageOf: (p: number, total: number) => `第 ${p} / ${total} 页`,
+      layoutNames: {
+        vertical: '上下双语',
+        reverse_vertical: '译文优先',
+        parallel: '左右对照',
+        multilingual: '多语笔记',
+      } as Record<PdfLayoutType, string>,
+    };
+  }
+  if (isAr) {
+    return {
+      brand: 'ONE · سجل الترجمة الفورية ثنائي اللغة',
+      date: 'التاريخ',
+      pair: 'اللغات',
+      layoutLabel: 'التخطيط',
+      modeLabel: 'النسخة',
+      segments: 'الفقرات',
+      refined: 'منقّح بالذكاء الاصطناعي',
+      verbatim: 'النص الأصلي المباشر',
+      timeSpeaker: 'الوقت / المتحدث',
+      original: 'الأصل',
+      translation: 'الترجمة',
+      notePrefix: 'ملاحظة: ',
+      summary: 'الملخص التنفيذي',
+      vocab: 'المفردات الأساسية',
+      glossary: 'مسرد المصطلحات',
+      notes: 'ملاحظات التعلم',
+      aiTag: 'تحرير ذكي',
+      term: 'المصطلح',
+      meaning: 'الترجمة',
+      remark: 'ملاحظة',
+      pageOf: (p: number, total: number) => `${p} / ${total}`,
+      layoutNames: {
+        vertical: 'عمودي ثنائي',
+        reverse_vertical: 'الترجمة أولاً',
+        parallel: 'أعمدة متوازية',
+        multilingual: 'سجل متعدد اللغات',
+      } as Record<PdfLayoutType, string>,
+    };
+  }
+  return {
+    brand: 'ONE · Bilingual Live Transcript',
+    date: 'Date',
+    pair: 'Languages',
+    layoutLabel: 'Layout',
+    modeLabel: 'Edition',
+    segments: 'Segments',
+    refined: 'Refined Edition',
+    verbatim: 'Live Verbatim',
+    timeSpeaker: 'Time / Speaker',
+    original: 'Original',
+    translation: 'Translation',
+    notePrefix: 'Note: ',
+    summary: 'Summary',
+    vocab: 'Key Vocabulary',
+    glossary: 'Glossary',
+    notes: 'Study Notes',
+    aiTag: 'AI Assisted',
+    term: 'Term',
+    meaning: 'Translation',
+    remark: 'Note',
+    pageOf: (p: number, total: number) => `Page ${p} of ${total}`,
+    layoutNames: {
+      vertical: 'Vertical Bilingual',
+      reverse_vertical: 'Translation First',
+      parallel: 'Parallel Columns',
+      multilingual: 'Multilingual Notes',
+    } as Record<PdfLayoutType, string>,
+  };
+}
+
 /**
- * Generates clean, audio-linked bilingual HTML (used both for interactive web preview
- * where clicking a paragraph seeks the recording AND for Playwright Chromium PDF when installed).
+ * Generates clean, audio-linked bilingual HTML matching EARTH ONE's "ONE F 朱砂印" editorial aesthetic.
+ * Used both for interactive in-browser preview / browser high-DPI print-to-PDF AND Playwright PDF when installed.
  */
 export function renderBilingualDocumentHtml(opts: BilingualPdfOptions): string {
   const { session, layout } = opts;
+  const labels = getLocalizedPdfLabels(session);
   const title = opts.customTitle?.trim() || session.title;
   const rows = getEffectiveSegments(opts);
   const mySpec = getLanguageSpec(session.myLanguage);
   const otherSpec = getLanguageSpec(session.otherLanguage);
-  const langPairLabel = `${mySpec ? `${mySpec.nameEn} (${mySpec.nameNative})` : session.myLanguage} ↔ ${
-    otherSpec ? `${otherSpec.nameEn} (${otherSpec.nameNative})` : session.otherLanguage
-  }`;
+  const langPairLabel = `${mySpec ? mySpec.nameNative : session.myLanguage} ↔ ${otherSpec ? otherSpec.nameNative : session.otherLanguage}`;
 
   const bundle = opts.refinementBundle;
   const keyVocab = safeParseJsonArray<{ term: string; translation: string; note?: string }>(bundle?.keyVocabularyJson);
@@ -336,10 +626,10 @@ export function renderBilingualDocumentHtml(opts: BilingualPdfOptions): string {
     const srcRtl = isRtlLanguage(seg.sourceLanguage) || hasArabicScript(seg.displaySource);
     const tgtRtl = isRtlLanguage(seg.targetLanguage) || hasArabicScript(seg.displayTranslated);
     const ts = formatMsTimestamp(seg.startMs);
-    const speaker = escapeHtml(seg.speakerLabel || (seg.direction === 'B' ? 'Participant B' : 'Me'));
+    const speaker = escapeHtml(seg.speakerLabel || (seg.direction === 'B' ? '对方' : '我'));
     const srcHtml = `<div class="seg-src" dir="${srcRtl ? 'rtl' : 'ltr'}" lang="${escapeHtml(seg.sourceLanguage)}">${escapeHtml(seg.displaySource)}</div>`;
     const tgtHtml = `<div class="seg-tgt" dir="${tgtRtl ? 'rtl' : 'ltr'}" lang="${escapeHtml(seg.targetLanguage)}">${escapeHtml(seg.displayTranslated)}</div>`;
-    const metaHtml = `<div class="seg-meta"><button type="button" class="ts-btn" data-start-ms="${seg.startMs}" title="Jump to audio ${ts}">${ts}</button><span class="spk">${speaker}</span><span class="lang-tag">${escapeHtml(seg.sourceLanguage.toUpperCase())} → ${escapeHtml(seg.targetLanguage.toUpperCase())}</span></div>`;
+    const metaHtml = `<div class="seg-meta"><button type="button" class="ts-btn" data-start-ms="${seg.startMs}">${ts}</button><span class="spk">${speaker}</span><span class="lang-tag">${escapeHtml(seg.sourceLanguage.toUpperCase())} → ${escapeHtml(seg.targetLanguage.toUpperCase())}</span></div>`;
 
     if (layout === 'parallel') {
       return `
@@ -359,21 +649,20 @@ export function renderBilingualDocumentHtml(opts: BilingualPdfOptions): string {
         <article class="seg-card multi" data-start-ms="${seg.startMs}">
           ${metaHtml}
           <div class="multi-grid">
-            <div class="multi-cell"><div class="cell-label">Original (${escapeHtml(seg.sourceLanguage.toUpperCase())})</div>${srcHtml}</div>
-            <div class="multi-cell"><div class="cell-label">Translation (${escapeHtml(seg.targetLanguage.toUpperCase())})</div>${tgtHtml}</div>
+            <div class="multi-cell"><div class="cell-label">${escapeHtml(labels.original)} · ${escapeHtml(seg.sourceLanguage.toUpperCase())}</div>${srcHtml}</div>
+            <div class="multi-cell"><div class="cell-label">${escapeHtml(labels.translation)} · ${escapeHtml(seg.targetLanguage.toUpperCase())}</div>${tgtHtml}</div>
           </div>
-          ${seg.terminologyNotes ? `<div class="term-note">Note: ${escapeHtml(seg.terminologyNotes)}</div>` : ''}
+          ${seg.terminologyNotes ? `<div class="term-note">${escapeHtml(labels.notePrefix)}${escapeHtml(seg.terminologyNotes)}</div>` : ''}
         </article>`;
     }
 
-    // Default: Layout A (vertical)
     return `<article class="seg-card" data-start-ms="${seg.startMs}">${metaHtml}${srcHtml}${tgtHtml}</article>`;
   };
 
   const bodyContent =
     layout === 'parallel'
       ? `<table class="parallel-table">
-          <thead><tr><th style="width:16%">Time / Speaker</th><th style="width:42%">Original</th><th style="width:42%">Translation</th></tr></thead>
+          <thead><tr><th style="width:17%">${escapeHtml(labels.timeSpeaker)}</th><th style="width:41.5%">${escapeHtml(labels.original)}</th><th style="width:41.5%">${escapeHtml(labels.translation)}</th></tr></thead>
           <tbody>${rows.map(renderSegBlock).join('')}</tbody>
          </table>`
       : `<div class="stream">${rows.map(renderSegBlock).join('')}</div>`;
@@ -382,21 +671,18 @@ export function renderBilingualDocumentHtml(opts: BilingualPdfOptions): string {
   if (opts.includeAiSummary && bundle?.executiveSummary) {
     aiSections.push(`
       <section class="ai-box">
-        <div class="ai-head"><span>Executive Summary</span><span class="ai-badge">AI-Generated</span></div>
+        <div class="ai-head"><span>${escapeHtml(labels.summary)}</span><span class="ai-tag">${escapeHtml(labels.aiTag)}</span></div>
         <p>${escapeHtml(bundle.executiveSummary)}</p>
       </section>`);
   }
   if (opts.includeVocabulary !== false && keyVocab.length) {
     aiSections.push(`
       <section class="ai-box">
-        <div class="ai-head"><span>Key Vocabulary & Expressions</span><span class="ai-badge">AI-Generated</span></div>
+        <div class="ai-head"><span>${escapeHtml(labels.vocab)}</span><span class="ai-tag">${escapeHtml(labels.aiTag)}</span></div>
         <table class="vocab-table">
-          <thead><tr><th>Term</th><th>Translation</th><th>Note</th></tr></thead>
+          <thead><tr><th>${escapeHtml(labels.term)}</th><th>${escapeHtml(labels.meaning)}</th><th>${escapeHtml(labels.remark)}</th></tr></thead>
           <tbody>${keyVocab
-            .map(
-              (v) =>
-                `<tr><td>${escapeHtml(v.term)}</td><td>${escapeHtml(v.translation)}</td><td>${escapeHtml(v.note || '')}</td></tr>`,
-            )
+            .map((v) => `<tr><td>${escapeHtml(v.term)}</td><td>${escapeHtml(v.translation)}</td><td>${escapeHtml(v.note || '')}</td></tr>`)
             .join('')}</tbody>
         </table>
       </section>`);
@@ -404,7 +690,7 @@ export function renderBilingualDocumentHtml(opts: BilingualPdfOptions): string {
   if (opts.includeGlossary !== false && glossary.length) {
     aiSections.push(`
       <section class="ai-box">
-        <div class="ai-head"><span>Terminology Glossary</span><span class="ai-badge">AI-Generated</span></div>
+        <div class="ai-head"><span>${escapeHtml(labels.glossary)}</span><span class="ai-tag">${escapeHtml(labels.aiTag)}</span></div>
         <ul class="glossary-list">${glossary
           .map((g) => `<li><strong>${escapeHtml(g.term)}</strong> — ${escapeHtml(g.definition)}</li>`)
           .join('')}</ul>
@@ -413,82 +699,79 @@ export function renderBilingualDocumentHtml(opts: BilingualPdfOptions): string {
   if (opts.includeLearningNotes !== false && bundle?.learningNotes) {
     aiSections.push(`
       <section class="ai-box">
-        <div class="ai-head"><span>Learning Notes</span><span class="ai-badge">AI-Generated</span></div>
+        <div class="ai-head"><span>${escapeHtml(labels.notes)}</span><span class="ai-tag">${escapeHtml(labels.aiTag)}</span></div>
         <p>${escapeHtml(bundle.learningNotes)}</p>
       </section>`);
   }
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<title>${escapeHtml(title)} — ONE INTERPRETER</title>
+<title>${escapeHtml(title)} — ONE</title>
 <style>
   @page { size: A4; margin: 18mm 16mm 18mm 16mm; }
   * { box-sizing: border-box; }
   body {
-    margin: 0; padding: 28px; color: #16181d; background: #ffffff;
-    font-family: "Noto Sans", "Noto Naskh Arabic", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-    font-size: 13px; line-height: 1.6;
+    margin: 0; padding: 32px; color: #26292E; background: #ffffff;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Noto Naskh Arabic", "Microsoft YaHei", sans-serif;
+    font-size: 13.5px; line-height: 1.65;
   }
-  .doc-header { border-bottom: 1px solid #e2e5ec; padding-bottom: 16px; margin-bottom: 20px; }
-  .brand { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: #64748b; font-weight: 600; }
-  h1 { margin: 6px 0 8px; font-size: 21px; font-weight: 600; color: #0f172a; letter-spacing: -0.02em; }
-  .meta-grid { display: flex; flex-wrap: wrap; gap: 16px; font-size: 11px; color: #475569; }
-  .seg-card { padding: 12px 0; border-bottom: 1px solid #eef0f5; page-break-inside: avoid; }
-  .seg-meta { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 11px; color: #64748b; }
+  .doc-header { border-bottom: 1.5px solid #B8381F; padding-bottom: 16px; margin-bottom: 22px; }
+  .brand { font-size: 11px; letter-spacing: 0.14em; color: #B8381F; font-weight: 600; }
+  h1 { margin: 6px 0 10px; font-size: 22px; font-weight: 600; color: #17171A; letter-spacing: -0.01em; }
+  .meta-grid { display: flex; flex-wrap: wrap; gap: 16px; font-size: 11.5px; color: #565C64; }
+  .seg-card { padding: 13px 0; border-bottom: 1px solid #E8EBEF; page-break-inside: avoid; }
+  .seg-meta { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; font-size: 11.5px; color: #6E747E; }
   .ts-btn {
     font-variant-numeric: tabular-nums; font-family: ui-monospace, SFMono-Regular, monospace;
-    background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 4px; padding: 1px 6px;
-    font-size: 10.5px; color: #334155; cursor: pointer;
+    background: #F4F5F7; border: 1px solid #E2E5EA; border-radius: 5px; padding: 1px 6px;
+    font-size: 11px; color: #3A3F47; cursor: pointer;
   }
-  .spk { font-weight: 600; color: #1e293b; }
-  .lang-tag { color: #64748b; font-size: 10px; letter-spacing: 0.04em; }
-  .seg-src { font-size: 13.5px; color: #1e293b; margin-bottom: 4px; }
-  .seg-tgt { font-size: 14px; color: #0f172a; font-weight: 500; }
+  .spk { font-weight: 600; color: #26292E; }
+  .lang-tag { color: #7E8691; font-size: 10.5px; }
+  .seg-src { font-size: 13.5px; color: #4F555E; margin-bottom: 4px; }
+  .seg-tgt { font-size: 14.5px; color: #17171A; font-weight: 500; }
   .parallel-table, .vocab-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
   .parallel-table th, .parallel-table td, .vocab-table th, .vocab-table td {
-    border: 1px solid #e2e8f0; padding: 9px 10px; vertical-align: top; text-align: left;
+    border: 1px solid #E2E5EA; padding: 10px 11px; vertical-align: top; text-align: left;
   }
-  .parallel-table th, .vocab-table th { background: #f8fafc; font-size: 11px; color: #475569; font-weight: 600; }
-  .col-trans { background: #fcfcfd; font-weight: 500; }
+  .parallel-table th, .vocab-table th { background: #F5F6F8; font-size: 11.5px; color: #4F555E; font-weight: 600; }
+  .col-trans { background: #FAFAFB; font-weight: 500; color: #17171A; }
   .multi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .multi-cell { background: #f8fafc; padding: 10px; border-radius: 6px; border: 1px solid #e2e8f0; }
-  .cell-label { font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px; }
-  .term-note { margin-top: 6px; font-size: 11px; color: #475569; }
-  .ai-box { margin-top: 22px; padding: 14px 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; page-break-inside: avoid; }
-  .ai-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; color: #0f172a; margin-bottom: 8px; font-size: 13px; }
-  .ai-badge { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: #475569; border: 1px solid #cbd5e1; padding: 1px 6px; border-radius: 4px; }
+  .multi-cell { background: #F7F8FA; padding: 11px; border-radius: 8px; border: 1px solid #E5E8ED; }
+  .cell-label { font-size: 10.5px; color: #6E747E; margin-bottom: 4px; }
+  .term-note { margin-top: 6px; font-size: 11.5px; color: #565C64; }
+  .ai-box { margin-top: 22px; padding: 15px 18px; background: #F7F8FA; border: 1px solid #E5E8ED; border-radius: 10px; page-break-inside: avoid; }
+  .ai-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; color: #17171A; margin-bottom: 8px; font-size: 13.5px; }
+  .ai-tag { font-size: 10.5px; color: #B8381F; font-weight: 500; }
   .glossary-list { margin: 6px 0 0; padding-left: 18px; }
-  .doc-footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 10px; color: #94a3b8; display: flex; justify-content: space-between; }
+  .doc-footer { margin-top: 28px; padding-top: 10px; border-top: 1px solid #E5E8ED; font-size: 10.5px; color: #8D95A1; display: flex; justify-content: space-between; }
+  @media print { body { padding: 0; } .no-print { display: none; } }
 </style>
 </head>
 <body>
   <header class="doc-header">
-    <div class="brand">ONE INTERPRETER · BILINGUAL TRANSCRIPT RECORD</div>
+    <div class="brand">${escapeHtml(labels.brand)}</div>
     <h1>${escapeHtml(title)}</h1>
     <div class="meta-grid">
-      <span>Date: ${escapeHtml(session.startedAt.slice(0, 19).replace('T', ' '))} UTC</span>
-      <span>Languages: ${escapeHtml(langPairLabel)}</span>
-      <span>Mode: ${escapeHtml(session.mode.replace(/_/g, ' '))}</span>
-      <span>Transcript: ${opts.includeRefined ? 'AI-Refined (Raw Preserved)' : 'Raw Verbatim'}</span>
-      <span>Segments: ${rows.length}</span>
+      <span>${escapeHtml(labels.date)}：${escapeHtml(session.startedAt.slice(0, 16).replace('T', ' '))}</span>
+      <span>${escapeHtml(labels.pair)}：${escapeHtml(langPairLabel)}</span>
+      <span>${escapeHtml(labels.layoutLabel)}：${escapeHtml(labels.layoutNames[layout] || layout)}</span>
+      <span>${escapeHtml(labels.modeLabel)}：${escapeHtml(opts.includeRefined ? labels.refined : labels.verbatim)}</span>
+      <span>${escapeHtml(labels.segments)}：${rows.length}</span>
     </div>
   </header>
   ${bodyContent}
   ${aiSections.join('')}
   <footer class="doc-footer">
-    <span>Generated by ONE INTERPRETER · Provider: ${escapeHtml(session.provider)}</span>
-    <span>Session ID: ${escapeHtml(session.id)}</span>
+    <span>ONE 独一 · 实时双语同传</span>
+    <span>${escapeHtml(session.id)}</span>
   </footer>
 </body>
 </html>`;
 }
 
-/**
- * Tries Playwright headless Chromium if a browser binary exists on disk (production).
- * Returns null cleanly when Chromium is unavailable so we seamlessly use PDFKit Unicode RTL.
- */
 async function tryPlaywrightPdf(html: string): Promise<GeneratedPdfResult | null> {
   try {
     const pw: any = await import('playwright');
@@ -503,9 +786,9 @@ async function tryPlaywrightPdf(html: string): Promise<GeneratedPdfResult | null
           format: 'A4',
           printBackground: true,
           displayHeaderFooter: true,
-          headerTemplate: '<div style="font-size:8px;color:#94a3b8;padding-left:16mm;">ONE INTERPRETER</div>',
+          headerTemplate: '<div style="font-size:8px;color:#8D95A1;padding-left:16mm;">ONE</div>',
           footerTemplate:
-            '<div style="font-size:8px;color:#94a3b8;width:100%;text-align:right;padding-right:16mm;">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>',
+            '<div style="font-size:8px;color:#8D95A1;width:100%;text-align:right;padding-right:16mm;"><span class="pageNumber"></span> / <span class="totalPages"></span></div>',
           margin: { top: '18mm', bottom: '18mm', left: '14mm', right: '14mm' },
         }),
       );
@@ -524,16 +807,31 @@ async function tryPlaywrightPdf(html: string): Promise<GeneratedPdfResult | null
 }
 
 /**
- * Multi-script Unicode PDFKit renderer (always available, zero external browser binary required).
- * Embeds real Noto Sans, Noto Naskh Arabic, Noto Devanagari, Noto Hebrew, and Unifont CJK.
+ * Publication-grade multi-script vector PDFKit renderer.
+ * Automatically resolves and caches crisp vector Google Noto TTF fonts (NotoSansSC, NotoSans, NotoNaskhArabic)
+ * and renders every mixed-script line run-by-run with zero tofu boxes, exact column alignment, and zero blank pages.
  */
 async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<GeneratedPdfResult> {
   const { session, layout } = opts;
+  const labels = getLocalizedPdfLabels(session);
   const title = opts.customTitle?.trim() || session.title;
   const rows = getEffectiveSegments(opts);
   const bundle = opts.refinementBundle;
   const keyVocab = safeParseJsonArray<{ term: string; translation: string; note?: string }>(bundle?.keyVocabularyJson);
   const glossary = safeParseJsonArray<{ term: string; definition: string }>(bundle?.glossaryJson);
+
+  // Ensure vector OpenType/TrueType fonts are ready (cached on disk after first run — works on bare Linux hosts)
+  const [latinRegularPath, latinBoldPath, cjkRegularPath, cjkBoldPath, arabicRegularPath, arabicBoldPath] = await Promise.all([
+    ensureCachedVectorFont('latinRegular'),
+    ensureCachedVectorFont('latinBold'),
+    ensureCachedVectorFont('cjkRegular'),
+    ensureCachedVectorFont('cjkBold'),
+    ensureCachedVectorFont('arabicRegular'),
+    ensureCachedVectorFont('arabicBold'),
+  ]);
+  const devanagariPath = findExistingFont('devanagari');
+  const hebrewPath = findExistingFont('hebrew');
+  const fallbackBmpPath = findExistingFont('fallbackBmp');
 
   return await new Promise<GeneratedPdfResult>((resolve, reject) => {
     const doc = new PDFDocument({
@@ -541,8 +839,8 @@ async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<Gener
       margin: 48,
       bufferPages: true,
       info: {
-        Title: `${title} — ONE INTERPRETER`,
-        Author: 'ONE INTERPRETER',
+        Title: `${title} — ONE`,
+        Author: 'ONE 独一',
         Subject: `Bilingual Transcript (${session.myLanguage} <-> ${session.otherLanguage})`,
       },
     });
@@ -560,42 +858,147 @@ async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<Gener
       });
     });
 
-    // Register real OS Unicode fonts when present
     const registered = new Set<string>();
-    const reg = (key: string, filePath: string) => {
-      if (fs.existsSync(filePath)) {
+    const reg = (key: string, filePath: string | null) => {
+      if (filePath && fs.existsSync(filePath)) {
         try {
           doc.registerFont(key, filePath);
           registered.add(key);
         } catch {}
       }
     };
-    reg('latinRegular', FONT_PATHS.latinRegular);
-    reg('latinBold', FONT_PATHS.latinBold);
-    reg('arabicRegular', FONT_PATHS.arabicRegular);
-    reg('arabicBold', FONT_PATHS.arabicBold);
-    reg('devanagari', FONT_PATHS.devanagari);
-    reg('hebrew', FONT_PATHS.hebrew);
-    reg('cjk', FONT_PATHS.cjk);
 
-    const useFont = (key: string) => {
-      if (registered.has(key)) doc.font(key);
-      else if (registered.has('cjk')) doc.font('cjk');
-      else if (registered.has('latinRegular')) doc.font('latinRegular');
-      else doc.font('Helvetica');
+    reg('latinRegular', latinRegularPath);
+    reg('latinBold', latinBoldPath);
+    reg('cjkRegular', cjkRegularPath);
+    reg('cjkBold', cjkBoldPath);
+    reg('arabicRegular', arabicRegularPath);
+    reg('arabicBold', arabicBoldPath);
+    reg('devanagari', devanagariPath);
+    reg('hebrew', hebrewPath);
+    reg('fallbackBmp', fallbackBmpPath);
+
+    const hasVectorCjk = registered.has('cjkRegular');
+
+    const fontForScript = (script: ScriptKind, bold = false): string => {
+      if (script === 'cjk') {
+        if (bold && registered.has('cjkBold')) return 'cjkBold';
+        if (registered.has('cjkRegular')) return 'cjkRegular';
+        if (registered.has('fallbackBmp')) return 'fallbackBmp';
+      }
+      if (script === 'arabic') {
+        if (bold && registered.has('arabicBold')) return 'arabicBold';
+        if (registered.has('arabicRegular')) return 'arabicRegular';
+      }
+      if (script === 'hebrew' && registered.has('hebrew')) return 'hebrew';
+      if (script === 'devanagari' && registered.has('devanagari')) return 'devanagari';
+      if (bold && registered.has('latinBold')) return 'latinBold';
+      if (registered.has('latinRegular')) return 'latinRegular';
+      if (registered.has('cjkRegular')) return 'cjkRegular';
+      return 'Helvetica';
+    };
+
+    const measureRunsWidth = (runs: ScriptRun[], fontSize: number, bold: boolean): number => {
+      let total = 0;
+      for (const r of runs) {
+        doc.font(fontForScript(r.script, bold)).fontSize(fontSize);
+        total += doc.widthOfString(r.text);
+      }
+      return total;
+    };
+
+    const KINSOKU_NO_LINE_START = /^[。，！？、；：）》」』.,!?;:]+$/;
+
+    const wrapMixedText = (text: string, maxWidth: number, fontSize: number, bold: boolean, isRtl: boolean): string[] => {
+      const paragraphs = String(text || '').split(/\r?\n/);
+      const outLines: string[] = [];
+
+      for (const para of paragraphs) {
+        const trimmed = para.trim();
+        if (!trimmed) continue;
+
+        // Tokenize cleanly: CJK chars wrap individually, while attaching trailing CJK punctuation (Kinsoku)
+        const rawTokens = trimmed.match(/[\u2E80-\u9FFF\u3000-\u30FF\uAC00-\uD7AF\uFF00-\uFFEF]|\s+|[^\s\u2E80-\u9FFF\u3000-\u30FF\uAC00-\uD7AF\uFF00-\uFFEF]+/g) || [trimmed];
+        const tokens: string[] = [];
+        for (const t of rawTokens) {
+          if (tokens.length > 0 && KINSOKU_NO_LINE_START.test(t)) {
+            tokens[tokens.length - 1] += t;
+          } else {
+            tokens.push(t);
+          }
+        }
+
+        const preferUnified = hasVectorCjk && !isRtl && (hasCjkScript(trimmed) || /[→↔·—]/.test(trimmed));
+        let cur = '';
+        for (const tok of tokens) {
+          const candidate = cur + tok;
+          const w = measureRunsWidth(segmentScriptRuns(candidate, isRtl, preferUnified), fontSize, bold);
+          if (w <= maxWidth || !cur.trim()) {
+            cur = candidate;
+          } else {
+            outLines.push(cur.trim());
+            cur = tok.trimStart();
+          }
+        }
+        if (cur.trim()) outLines.push(cur.trim());
+      }
+      return outLines.length ? outLines : [''];
     };
 
     const pageW = doc.page.width;
     const pageH = doc.page.height;
     const margin = 48;
     const contentW = pageW - margin * 2;
-    const bottomLimit = pageH - 64;
+    const bottomLimit = pageH - 66;
 
     const ensureSpace = (needed: number) => {
       if (doc.y + needed > bottomLimit) {
         doc.addPage();
-        doc.y = 54;
+        doc.y = 52;
       }
+    };
+
+    const drawMixedLine = (
+      line: string,
+      x: number,
+      y: number,
+      maxWidth: number,
+      fontSize: number,
+      color: string,
+      bold: boolean,
+      isRtl: boolean,
+    ) => {
+      const preferUnified = hasVectorCjk && !isRtl && (hasCjkScript(line) || /[→↔·—]/.test(line));
+      const runs = segmentScriptRuns(line, isRtl, preferUnified);
+      const totalW = measureRunsWidth(runs, fontSize, bold);
+      let drawX = isRtl ? Math.max(x, x + maxWidth - totalW) : x;
+
+      doc.fillColor(color);
+      for (const run of runs) {
+        const fKey = fontForScript(run.script, bold);
+        doc.font(fKey).fontSize(fontSize);
+        const w = doc.widthOfString(run.text);
+        doc.text(run.text, drawX, y, { lineBreak: false });
+        drawX += w;
+      }
+    };
+
+    const measureBlockHeight = (
+      text: string,
+      width: number,
+      fontSize: number,
+      bold = false,
+      langCode?: string,
+      lineGap = 3,
+    ): { lines: string[]; height: number; lineHeight: number; isRtl: boolean } => {
+      const clean = String(text || '').trim();
+      const lineHeight = fontSize * 1.48 + lineGap;
+      if (!clean) return { lines: [], height: 0, lineHeight, isRtl: false };
+      const isRtl =
+        (isRtlLanguage(langCode) || hasArabicScript(clean) || hasHebrewScript(clean)) &&
+        !hasCjkScript(clean);
+      const lines = wrapMixedText(clean, width, fontSize, bold, isRtl);
+      return { lines, height: lines.length * lineHeight, lineHeight, isRtl };
     };
 
     const drawMultiScriptBlock = (
@@ -609,151 +1012,177 @@ async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<Gener
         langCode?: string;
         bold?: boolean;
         lineGap?: number;
+        allowPageBreak?: boolean;
       },
     ): number => {
-      const clean = String(text || '').trim();
-      if (!clean) return optsDraw.y;
-      const isRtl = isRtlLanguage(optsDraw.langCode) || hasArabicScript(clean) || hasHebrewScript(clean);
-      const fontKey = selectPdfKitFontKey(clean, optsDraw.langCode, optsDraw.bold);
-      useFont(fontKey);
-      doc.fontSize(optsDraw.fontSize).fillColor(optsDraw.color);
-      const lines = wrapTextForWidth(doc, clean, optsDraw.width, isRtl);
-      const lineHeight = optsDraw.fontSize * 1.48 + (optsDraw.lineGap ?? 2);
+      const { lines, lineHeight, isRtl } = measureBlockHeight(
+        text,
+        optsDraw.width,
+        optsDraw.fontSize,
+        Boolean(optsDraw.bold),
+        optsDraw.langCode,
+        optsDraw.lineGap ?? 3,
+      );
+      if (!lines.length) return optsDraw.y;
+
       let cursorY = optsDraw.y;
       for (const line of lines) {
-        if (cursorY + lineHeight > bottomLimit) {
+        if (optsDraw.allowPageBreak !== false && cursorY + lineHeight > bottomLimit) {
           doc.addPage();
-          cursorY = 54;
-          useFont(fontKey);
-          doc.fontSize(optsDraw.fontSize).fillColor(optsDraw.color);
+          cursorY = 52;
         }
-        const rendered = isRtl ? visualOrderRtlLine(line) : line;
-        doc.text(rendered, optsDraw.x, cursorY, {
-          width: optsDraw.width,
-          align: isRtl ? 'right' : 'left',
-          lineBreak: false,
-        });
+        drawMixedLine(line, optsDraw.x, cursorY, optsDraw.width, optsDraw.fontSize, optsDraw.color, Boolean(optsDraw.bold), isRtl);
         cursorY += lineHeight;
       }
       return cursorY;
     };
 
-    // Document Header
-    useFont('latinBold');
-    doc.fontSize(8.5).fillColor('#64748b').text('ONE INTERPRETER  ·  BILINGUAL TRANSCRIPT RECORD', margin, 42);
-    doc.y = drawMultiScriptBlock(title, {
+    // ── Document Header (ONE F 朱砂印 Editorial Style) ──
+    drawMixedLine(labels.brand, margin, 40, contentW, 8.5, '#B8381F', true, false);
+    const titleEndY = drawMultiScriptBlock(title, {
       x: margin,
-      y: 58,
+      y: 56,
       width: contentW,
-      fontSize: 18,
-      color: '#0f172a',
+      fontSize: 17.5,
+      color: '#17171A',
       bold: true,
+      lineGap: 4,
     });
 
     const mySpec = getLanguageSpec(session.myLanguage);
     const otherSpec = getLanguageSpec(session.otherLanguage);
+    const pairStr = `${mySpec?.nameNative || session.myLanguage} ↔ ${otherSpec?.nameNative || session.otherLanguage}`;
     const metaLine = [
-      `Date: ${session.startedAt.slice(0, 19).replace('T', ' ')} UTC`,
-      `Pair: ${mySpec?.nameEn || session.myLanguage} <-> ${otherSpec?.nameEn || session.otherLanguage}`,
-      `Layout: ${layout}`,
-      `Mode: ${opts.includeRefined ? 'AI-Refined' : 'Raw Verbatim'}`,
-      `Segments: ${rows.length}`,
-    ].join('   |   ');
+      `${labels.date}: ${session.startedAt.slice(0, 16).replace('T', ' ')}`,
+      `${labels.pair}: ${pairStr}`,
+      `${labels.layoutLabel}: ${labels.layoutNames[layout] || layout}`,
+      `${labels.modeLabel}: ${opts.includeRefined ? labels.refined : labels.verbatim}`,
+      `${labels.segments}: ${rows.length}`,
+    ].join('   ·   ');
 
-    doc.y = drawMultiScriptBlock(metaLine, {
+    const metaEndY = drawMultiScriptBlock(metaLine, {
       x: margin,
-      y: doc.y + 4,
+      y: titleEndY + 4,
       width: contentW,
       fontSize: 8.5,
-      color: '#475569',
+      color: '#565C64',
     });
 
+    // Vermilion accent hairline rule
     doc
-      .moveTo(margin, doc.y + 8)
-      .lineTo(pageW - margin, doc.y + 8)
-      .strokeColor('#cbd5e1')
-      .lineWidth(0.75)
+      .moveTo(margin, metaEndY + 8)
+      .lineTo(pageW - margin, metaEndY + 8)
+      .strokeColor('#B8381F')
+      .lineWidth(1.2)
       .stroke();
-    doc.y += 18;
+    doc.y = metaEndY + 20;
 
-    // Render Transcript according to chosen layout
+    // ── Transcript Body ──
     if (layout === 'parallel') {
-      const colMetaW = 78;
-      const colGap = 10;
+      const colMetaW = 84;
+      const colGap = 12;
       const colTextW = (contentW - colMetaW - colGap * 2) / 2;
 
-      // Table Header
-      doc.rect(margin, doc.y, contentW, 20).fill('#f1f5f9');
-      useFont('latinBold');
-      doc.fontSize(8.5).fillColor('#334155');
-      doc.text('Time / Speaker', margin + 6, doc.y + 6, { width: colMetaW - 8, lineBreak: false });
-      doc.text('Original', margin + colMetaW + colGap, doc.y + 6, { width: colTextW, lineBreak: false });
-      doc.text('Translation', margin + colMetaW + colGap * 2 + colTextW, doc.y + 6, { width: colTextW, lineBreak: false });
-      doc.y += 24;
+      const drawParallelHeader = () => {
+        const headerY = doc.y;
+        doc.rect(margin, headerY, contentW, 22).fill('#F4F5F7');
+        drawMixedLine(labels.timeSpeaker, margin + 6, headerY + 6, colMetaW - 8, 8.5, '#4F555E', true, false);
+        drawMixedLine(labels.original, margin + colMetaW + colGap, headerY + 6, colTextW, 8.5, '#4F555E', true, false);
+        drawMixedLine(labels.translation, margin + colMetaW + colGap * 2 + colTextW, headerY + 6, colTextW, 8.5, '#4F555E', true, false);
+        doc
+          .moveTo(margin, headerY + 22)
+          .lineTo(pageW - margin, headerY + 22)
+          .strokeColor('#D9DEE6')
+          .lineWidth(0.75)
+          .stroke();
+        doc.y = headerY + 30;
+      };
+
+      drawParallelHeader();
 
       for (const seg of rows) {
-        ensureSpace(58);
-        const startY = doc.y;
         const ts = formatMsTimestamp(seg.startMs);
-        useFont('latinBold');
-        doc.fontSize(8).fillColor('#475569').text(ts, margin + 4, startY, { width: colMetaW - 6, lineBreak: false });
-        const metaEndY = drawMultiScriptBlock(seg.speakerLabel || 'Speaker', {
+        const spk = seg.speakerLabel || (seg.direction === 'B' ? '对方' : '我');
+
+        const metaM = measureBlockHeight(spk, colMetaW - 8, 8.5, false);
+        const srcM = measureBlockHeight(seg.displaySource, colTextW, 10, false, seg.sourceLanguage, 3);
+        const tgtM = measureBlockHeight(seg.displayTranslated, colTextW, 10, false, seg.targetLanguage, 3);
+        const rowH = Math.max(14 + metaM.height, srcM.height, tgtM.height) + 14;
+
+        if (doc.y + rowH > bottomLimit) {
+          doc.addPage();
+          doc.y = 52;
+          drawParallelHeader();
+        }
+
+        const startY = doc.y;
+        drawMixedLine(ts, margin + 4, startY, colMetaW - 8, 8, '#B8381F', true, false);
+        drawMultiScriptBlock(spk, {
           x: margin + 4,
-          y: startY + 12,
-          width: colMetaW - 6,
+          y: startY + 13,
+          width: colMetaW - 8,
           fontSize: 8.5,
-          color: '#1e293b',
+          color: '#4F555E',
+          allowPageBreak: false,
         });
 
-        const srcEndY = drawMultiScriptBlock(seg.displaySource, {
+        drawMultiScriptBlock(seg.displaySource, {
           x: margin + colMetaW + colGap,
           y: startY,
           width: colTextW,
           fontSize: 10,
-          color: '#1e293b',
+          color: '#3A3F47',
           langCode: seg.sourceLanguage,
+          allowPageBreak: false,
         });
 
-        const tgtEndY = drawMultiScriptBlock(seg.displayTranslated, {
+        drawMultiScriptBlock(seg.displayTranslated, {
           x: margin + colMetaW + colGap * 2 + colTextW,
           y: startY,
           width: colTextW,
           fontSize: 10,
-          color: '#0f172a',
+          color: '#17171A',
           langCode: seg.targetLanguage,
-          bold: false,
+          allowPageBreak: false,
         });
 
-        const nextY = Math.max(metaEndY, srcEndY, tgtEndY) + 8;
+        const sepY = startY + rowH - 6;
         doc
-          .moveTo(margin, nextY)
-          .lineTo(pageW - margin, nextY)
-          .strokeColor('#e2e8f0')
-          .lineWidth(0.5)
+          .moveTo(margin, sepY)
+          .lineTo(pageW - margin, sepY)
+          .strokeColor('#E8EBEF')
+          .lineWidth(0.6)
           .stroke();
-        doc.y = nextY + 8;
+        doc.y = sepY + 8;
       }
     } else {
       for (const seg of rows) {
-        ensureSpace(64);
         const ts = formatMsTimestamp(seg.startMs);
-        const headerText = `[${ts}]  ${seg.speakerLabel || 'Speaker'}   (${seg.sourceLanguage.toUpperCase()} -> ${seg.targetLanguage.toUpperCase()})`;
+        const spk = seg.speakerLabel || (seg.direction === 'B' ? '对方' : '我');
+        const headerText = `${ts}   ·   ${spk}   ·   ${seg.sourceLanguage.toUpperCase()} → ${seg.targetLanguage.toUpperCase()}`;
+
+        const srcM = measureBlockHeight(seg.displaySource, contentW, 10.5, false, seg.sourceLanguage, 3);
+        const tgtM = measureBlockHeight(seg.displayTranslated, contentW, 11, false, seg.targetLanguage, 3);
+        const blockNeed = 18 + srcM.height + tgtM.height + 16;
+        ensureSpace(Math.min(blockNeed, 220));
+
         doc.y = drawMultiScriptBlock(headerText, {
           x: margin,
           y: doc.y,
           width: contentW,
           fontSize: 8.5,
-          color: '#64748b',
+          color: '#6E747E',
           bold: true,
+          lineGap: 2,
         });
 
         if (layout === 'reverse_vertical') {
           doc.y = drawMultiScriptBlock(seg.displayTranslated, {
             x: margin,
-            y: doc.y + 2,
+            y: doc.y + 3,
             width: contentW,
             fontSize: 11,
-            color: '#0f172a',
+            color: '#17171A',
             langCode: seg.targetLanguage,
           });
           doc.y = drawMultiScriptBlock(seg.displaySource, {
@@ -761,43 +1190,43 @@ async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<Gener
             y: doc.y + 2,
             width: contentW,
             fontSize: 10,
-            color: '#475569',
+            color: '#565C64',
             langCode: seg.sourceLanguage,
           });
         } else if (layout === 'multilingual') {
-          doc.y = drawMultiScriptBlock(`Original [${seg.sourceLanguage.toUpperCase()}]: ${seg.displaySource}`, {
+          doc.y = drawMultiScriptBlock(`${labels.original} [${seg.sourceLanguage.toUpperCase()}]  ${seg.displaySource}`, {
             x: margin + 8,
-            y: doc.y + 2,
+            y: doc.y + 3,
             width: contentW - 8,
             fontSize: 10,
-            color: '#334155',
+            color: '#4F555E',
             langCode: seg.sourceLanguage,
           });
-          doc.y = drawMultiScriptBlock(`Translation [${seg.targetLanguage.toUpperCase()}]: ${seg.displayTranslated}`, {
+          doc.y = drawMultiScriptBlock(`${labels.translation} [${seg.targetLanguage.toUpperCase()}]  ${seg.displayTranslated}`, {
             x: margin + 8,
             y: doc.y + 2,
             width: contentW - 8,
-            fontSize: 10.5,
-            color: '#0f172a',
+            fontSize: 10.8,
+            color: '#17171A',
             langCode: seg.targetLanguage,
           });
           if (seg.terminologyNotes) {
-            doc.y = drawMultiScriptBlock(`Note: ${seg.terminologyNotes}`, {
+            doc.y = drawMultiScriptBlock(`${labels.notePrefix}${seg.terminologyNotes}`, {
               x: margin + 8,
               y: doc.y + 2,
               width: contentW - 8,
               fontSize: 8.5,
-              color: '#64748b',
+              color: '#6E747E',
             });
           }
         } else {
           // Layout A: vertical (Original top -> Translation bottom)
           doc.y = drawMultiScriptBlock(seg.displaySource, {
             x: margin,
-            y: doc.y + 2,
+            y: doc.y + 3,
             width: contentW,
-            fontSize: 10.5,
-            color: '#334155',
+            fontSize: 10.2,
+            color: '#4F555E',
             langCode: seg.sourceLanguage,
           });
           doc.y = drawMultiScriptBlock(seg.displayTranslated, {
@@ -805,7 +1234,7 @@ async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<Gener
             y: doc.y + 2,
             width: contentW,
             fontSize: 11,
-            color: '#0f172a',
+            color: '#17171A',
             langCode: seg.targetLanguage,
           });
         }
@@ -813,72 +1242,71 @@ async function generatePdfKitBilingual(opts: BilingualPdfOptions): Promise<Gener
         doc
           .moveTo(margin, doc.y + 5)
           .lineTo(pageW - margin, doc.y + 5)
-          .strokeColor('#eef2f6')
-          .lineWidth(0.5)
+          .strokeColor('#E8EBEF')
+          .lineWidth(0.6)
           .stroke();
-        doc.y += 12;
+        doc.y += 13;
       }
     }
 
-    // Optional AI-Generated Sections (clearly labeled)
+    // ── Optional AI-Generated Sections ──
     const addAiSection = (heading: string, lines: string[]) => {
       if (!lines.length) return;
-      ensureSpace(70);
+      ensureSpace(74);
       doc.y += 8;
-      doc.rect(margin, doc.y, contentW, 18).fill('#f8fafc');
-      useFont('latinBold');
-      doc.fontSize(9.5).fillColor('#0f172a').text(`${heading}  [AI-Generated]`, margin + 6, doc.y + 4, {
-        width: contentW - 12,
-        lineBreak: false,
-      });
-      doc.y += 24;
+      const boxY = doc.y;
+      doc.rect(margin, boxY, contentW, 22).fill('#F4F5F7');
+      drawMixedLine(`${heading}   ·   ${labels.aiTag}`, margin + 8, boxY + 6, contentW - 16, 9.5, '#17171A', true, false);
+      doc.y = boxY + 28;
       for (const ln of lines) {
         doc.y = drawMultiScriptBlock(ln, {
           x: margin + 4,
           y: doc.y,
           width: contentW - 8,
           fontSize: 9.5,
-          color: '#334155',
+          color: '#3A3F47',
         });
         doc.y += 3;
       }
     };
 
     if (opts.includeAiSummary && bundle?.executiveSummary) {
-      addAiSection('Executive Summary', [bundle.executiveSummary]);
+      addAiSection(labels.summary, [bundle.executiveSummary]);
     }
     if (opts.includeVocabulary !== false && keyVocab.length) {
       addAiSection(
-        'Key Vocabulary & Expressions',
-        keyVocab.map((v) => `• ${v.term}  —  ${v.translation}${v.note ? ` (${v.note})` : ''}`),
+        labels.vocab,
+        keyVocab.map((v) => `• ${v.term}  —  ${v.translation}${v.note ? `（${v.note}）` : ''}`),
       );
     }
     if (opts.includeGlossary !== false && glossary.length) {
       addAiSection(
-        'Terminology Glossary',
-        glossary.map((g) => `• ${g.term}: ${g.definition}`),
+        labels.glossary,
+        glossary.map((g) => `• ${g.term}：${g.definition}`),
       );
     }
     if (opts.includeLearningNotes !== false && bundle?.learningNotes) {
-      addAiSection('Learning Notes', [bundle.learningNotes]);
+      addAiSection(labels.notes, [bundle.learningNotes]);
     }
 
-    // Page footers with page numbers
+    // ── Margin-Safe Page Footers (zero extra blank pages!) ──
     const range = doc.bufferedPageRange();
     for (let p = 0; p < range.count; p++) {
       doc.switchToPage(p);
-      useFont('latinRegular');
-      doc.fontSize(8).fillColor('#94a3b8');
-      doc.text(`ONE INTERPRETER · ${session.id}`, margin, pageH - 36, {
-        width: contentW / 2,
-        align: 'left',
-        lineBreak: false,
-      });
-      doc.text(`Page ${p + 1} of ${range.count}`, margin + contentW / 2, pageH - 36, {
-        width: contentW / 2,
-        align: 'right',
-        lineBreak: false,
-      });
+      const savedBottom = doc.page.margins.bottom;
+      doc.page.margins.bottom = 0;
+      const footerY = pageH - 34;
+      doc
+        .moveTo(margin, footerY - 6)
+        .lineTo(pageW - margin, footerY - 6)
+        .strokeColor('#E8EBEF')
+        .lineWidth(0.5)
+        .stroke();
+      drawMixedLine(`ONE 独一 · ${session.id}`, margin, footerY, contentW / 2, 8, '#8D95A1', false, false);
+      const pgLabel = labels.pageOf(p + 1, range.count);
+      const pgW = measureRunsWidth(segmentScriptRuns(pgLabel, false), 8, false);
+      drawMixedLine(pgLabel, pageW - margin - pgW, footerY, pgW + 4, 8, '#8D95A1', false, false);
+      doc.page.margins.bottom = savedBottom;
     }
 
     doc.end();

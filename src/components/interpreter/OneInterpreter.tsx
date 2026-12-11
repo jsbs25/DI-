@@ -1,10 +1,10 @@
 /**
- * ONE INTERPRETER — Universal Real-Time AI Interpreter Workspace
- * Quiet Futurism / Apple-level simplicity matching One Interface 2.0 (--i2-* light & dark tokens).
+ * ONE 实时翻译 · Real-Time Simultaneous Interpreter
+ * Unified with EARTH ONE "ONE F 朱砂印 · Bright Clear Glass × Quiet Heritage" design system.
+ * Google-first sub-second hybrid engine (Gemini Live Translate + Gemini Flash-Lite speculative captions + OneAI router).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowLeftRight,
   BookOpen,
   Check,
@@ -20,11 +20,10 @@ import {
   Languages,
   Loader2,
   Mic,
-  MicOff,
   Pause,
   PhoneCall,
   Play,
-  Radio,
+  Printer,
   RefreshCw,
   Search,
   Send,
@@ -38,6 +37,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import type { Language } from '../../types/index.ts';
 import type {
   AudioControlState,
   InterpreterCapabilitiesResponse,
@@ -55,21 +55,73 @@ import type {
 } from '../../services/interpreter/types';
 import { ChunkedRecordingUploader, InterpreterAudioEngine } from '../../services/interpreter/audioEngine';
 import { LiveKitInterpreterSidecar, type LiveKitParticipantTrackState } from '../../services/interpreter/livekitBridge';
+import { SegmentedControl } from '../ui/interactions.tsx';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
 
-const MODES: Array<{ id: InterpreterMode; label: string; labelZh: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'face_to_face', label: 'Face-to-Face', labelZh: '面对面', icon: ArrowLeftRight },
-  { id: 'classroom', label: 'Classroom', labelZh: '课堂', icon: GraduationCap },
-  { id: 'meeting', label: 'Meeting', labelZh: '会议', icon: Users },
-  { id: 'live_call', label: 'Live Call', labelZh: '实时通话', icon: PhoneCall },
-  { id: 'language_learning', label: 'Learning', labelZh: '语言学习', icon: BookOpen },
+export interface OneInterpreterProps {
+  lang?: Language;
+  pinkTheme?: boolean;
+}
+
+const MODES: Array<{
+  id: InterpreterMode;
+  zh: string;
+  en: string;
+  ar: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'face_to_face', zh: '面对面', en: 'Face to Face', ar: 'وجه لوجه', icon: ArrowLeftRight },
+  { id: 'classroom', zh: '课堂听讲', en: 'Classroom', ar: 'محاضرة', icon: GraduationCap },
+  { id: 'meeting', zh: '商务会议', en: 'Meeting', ar: 'اجتماع', icon: Users },
+  { id: 'language_learning', zh: '语言学习', en: 'Learning', ar: 'تعلّم', icon: BookOpen },
+  { id: 'live_call', zh: '远程连线', en: 'Remote Room', ar: 'غرفة عن بُعد', icon: PhoneCall },
 ];
 
-const PDF_LAYOUTS: Array<{ id: PdfLayoutType; title: string; desc: string }> = [
-  { id: 'vertical', title: 'Layout A · Vertical Bilingual', desc: 'Original paragraph on top, translation directly below' },
-  { id: 'reverse_vertical', title: 'Layout B · Reverse Vertical', desc: 'Translation on top, original paragraph below' },
-  { id: 'parallel', title: 'Layout C · Parallel Columns', desc: 'Side-by-side two-column table with timestamps' },
-  { id: 'multilingual', title: 'Layout D · Multilingual Record', desc: 'Speaker + timestamp + original + translation + notes' },
+const PDF_LAYOUTS: Array<{
+  id: PdfLayoutType;
+  zhTitle: string;
+  zhDesc: string;
+  enTitle: string;
+  enDesc: string;
+  arTitle: string;
+  arDesc: string;
+}> = [
+  {
+    id: 'vertical',
+    zhTitle: '上下双语排版',
+    zhDesc: '原文在上、译文紧随其下，适合顺畅阅读与课堂复习',
+    enTitle: 'Vertical Bilingual',
+    enDesc: 'Original paragraph on top with translation directly below',
+    arTitle: 'عمودي ثنائي اللغة',
+    arDesc: 'النص الأصلي في الأعلى وتليه الترجمة مباشرة',
+  },
+  {
+    id: 'parallel',
+    zhTitle: '左右双栏对照',
+    zhDesc: '时间戳 + 原文与译文左右并排，适合会议纪要与合同核对',
+    enTitle: 'Parallel Columns',
+    enDesc: 'Side-by-side two-column table with timestamps',
+    arTitle: 'أعمدة متوازية',
+    arDesc: 'جدول من عمودين متقابلين مع الطوابع الزمنية',
+  },
+  {
+    id: 'reverse_vertical',
+    zhTitle: '译文优先排版',
+    zhDesc: '译文置顶呈现、原文附后对照，适合快速审阅重点',
+    enTitle: 'Translation First',
+    enDesc: 'Translated text highlighted first, original below',
+    arTitle: 'الترجمة أولاً',
+    arDesc: 'تظهر الترجمة أولاً ويليها النص الأصلي',
+  },
+  {
+    id: 'multilingual',
+    zhTitle: '多语笔记归档',
+    zhDesc: '完整收录发言人、语向、双语全文与术语备注',
+    enTitle: 'Multilingual Record',
+    enDesc: 'Complete record with speaker labels, timestamps, and notes',
+    arTitle: 'سجل متعدد اللغات',
+    arDesc: 'سجل شامل للمتحدثين والترجمة والملاحظات',
+  },
 ];
 
 function formatTimer(sec: number): string {
@@ -94,7 +146,360 @@ function safeParseJson<T>(raw: string | undefined, fallback: T): T {
   }
 }
 
-export const OneInterpreter: React.FC = () => {
+export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pinkTheme = false }) => {
+  const isZh = lang === 'zh';
+  const isAr = lang === 'ar';
+
+  const t = useMemo(() => {
+    if (isZh) {
+      return {
+        eyebrow: 'ONE 独一 · 实时翻译',
+        heroTitle: '实时同声传译',
+        heroSub: 'Google 实时语音引擎驱动 · 说完即出字幕与自然语音 · 支持 74 种语言与高清双语 PDF',
+        audioBtn: '语音设置',
+        archiveBtn: '历史记录',
+        secControl: '语种与同传',
+        secControlEn: 'Studio',
+        secStage: '双语工作区',
+        secStageEn: 'Workspace',
+        myLang: '我方语言',
+        otherLang: '对方语言',
+        swapLang: '互换语种',
+        startBtn: '开始实时翻译',
+        connectingBtn: '正在连接语音引擎…',
+        reconnectingBtn: '正在自动重连…',
+        stopBtn: '结束并保存',
+        liveStatus: '正在实时同传',
+        dirAuto: '双向自动识别',
+        dirA: '仅译我方',
+        dirB: '仅译对方',
+        recordToggle: '同步保存录音',
+        recBadge: '录音中',
+        consentTitle: '录音隐私确认',
+        consentBody: '开启同步录音后，本次对话音频将安全保存至您的个人记录库，便于会后点击字幕回听原声。请确保对方知情并同意录音。',
+        consentConfirm: '确认并开启录音',
+        consentCancel: '暂不录音',
+        tabStream: '实时字幕',
+        tabRefined: 'AI 精校笔记',
+        tabPdf: '双语 PDF',
+        tabRemote: '远程连线',
+        quickPlaceholder: '不方便开口？输入文字即可极速翻译并语音播报…',
+        quickSend: '翻译',
+        emptyTitle: '点击上方「开始实时翻译」，开口即译',
+        emptyDesc: '无需手动切换方向，系统自动识别双方语种，毫秒级呈现双语字幕并自然播报。也可在下方直接输入文字测试。',
+        livePreviewTag: '实时速译',
+        replay: '朗读',
+        savePhrase: '存入语言中心',
+        speakerMe: '我方',
+        speakerOther: '对方',
+        speakerUncertain: '待确认',
+        save: '保存',
+        cancel: '取消',
+        audioPanelTitle: '语音播报与音量',
+        autoPlay: '自动朗读译文',
+        mute: '静音',
+        unmute: '取消静音',
+        audioMode: '播报模式',
+        translatedOnly: '仅听译文',
+        duckingMode: '保留原声（播报时自动压低）',
+        translatedVol: '译文音量',
+        originalVol: '原声音量',
+        outputDevice: '输出设备与引擎',
+        sysDefault: '系统默认扬声器',
+        sysDefaultHint: '由系统自动管理音频输出',
+        engineAuto: '极速智能优选（推荐 · Google 实时引擎）',
+        engineGemini: 'Google Gemini 实时语音（65+ 语种）',
+        engineOpenai: '备用实时语音通道',
+        engineFallback: '标准文本语音通道',
+        iosHint: 'iPhone / iPad 提示：同传期间请保持屏幕常亮，佩戴耳机可获得最清晰的双语听感。',
+        refineTitle: 'AI 会后精校与学习笔记',
+        refineDesc: '自动修复口语断句与标点、核对专有名词，生成内容摘要、重点词汇与术语表；您的原始实录将被完整保留。',
+        refineBtn: '一键生成 AI 精校笔记',
+        refiningBtn: '正在智能精校…',
+        summaryTitle: '内容摘要',
+        vocabTitle: '重点词汇与表达',
+        glossaryTitle: '专业术语表',
+        notesTitle: '学习笔记',
+        refinedListTitle: '精校双语对照（原稿已独立保留）',
+        addToLangCenter: '加入词库',
+        pdfTitle: '导出高清双语 PDF',
+        pdfDesc: '内置思源黑体矢量中文字库与阿拉伯语从右向左排版，文字清晰锐利、分页工整，支持直接下载或网页打印。',
+        pdfUseRefined: '采用 AI 精校文本',
+        pdfIncSummary: '附带内容摘要',
+        pdfIncVocab: '附带重点词汇',
+        pdfIncGlossary: '附带术语表',
+        pdfIncNotes: '附带学习笔记',
+        pdfGenBtn: '生成双语 PDF',
+        pdfGenBusy: '正在排版生成…',
+        pdfDownload: '下载最新 PDF',
+        pdfHtmlPrint: '网页预览 / 打印',
+        savedPdfs: '已生成的 PDF 文档',
+        noPdfs: '本次对话尚未生成 PDF，点击左侧即可一键排版导出。',
+        archiveTitle: '翻译历史记录',
+        archiveSearch: '搜索标题或对话内容…',
+        allModes: '全部场景',
+        noArchive: '暂无保存的翻译记录',
+        rename: '重命名',
+        segsUnit: '条',
+        hasAudio: '含录音',
+        hasRefined: '已精校',
+        remoteTitle: '远程会议房间同传',
+        remoteDesc: '接入独立远程语音房间，自动区分每位发言人音轨并实时推送个人目标语字幕与语音。',
+        remoteUrl: '房间服务地址 (wss://...)',
+        remoteToken: '房间访问令牌',
+        remoteListenLang: '我的收听语言',
+        remoteConnect: '连接远程房间',
+        remoteDisconnect: '断开连接',
+        remoteCaptions: '远程实时字幕',
+        remoteEmpty: '连接后，远端发言人的实时双语字幕将在这里同步显示。',
+        selectMyTitle: '选择我方语言',
+        selectOtherTitle: '选择对方语言',
+        selectListenTitle: '选择收听语言',
+        recordingBar: '本次对话录音回放（点击任意字幕即可跳转对应时间点）',
+        toastSignIn: '请先登录账号后再使用实时翻译。',
+        toastNetwork: '网络连接异常，请稍后重试。',
+        toastRecSaved: '录音已安全保存。',
+        toastSpeakerSaved: '已更新发言人名称。',
+        toastRefineDone: 'AI 精校笔记已生成，原始实录完整保留。',
+        toastPdfDone: (p: number) => `高清双语 PDF 已生成（共 ${p} 页）。`,
+        toastVocabSaved: (term: string) => `已将「${term}」存入语言中心词库。`,
+        toastDeleted: '已删除该记录及关联文件。',
+      };
+    }
+    if (isAr) {
+      return {
+        eyebrow: 'ONE · الترجمة الفورية',
+        heroTitle: 'المترجم الفوري المباشر',
+        heroSub: 'محرك Google الصوتي الفوري · ترجمة فورية بالصوت والنص لأكثر من 74 لغة مع تصدير PDF',
+        audioBtn: 'الصوت',
+        archiveBtn: 'السجل',
+        secControl: 'اللغات والترجمة',
+        secControlEn: 'Studio',
+        secStage: 'مساحة الترجمة',
+        secStageEn: 'Workspace',
+        myLang: 'لغتي',
+        otherLang: 'لغة الطرف الآخر',
+        swapLang: 'تبديل اللغات',
+        startBtn: 'بدء الترجمة الفورية',
+        connectingBtn: 'جارٍ الاتصال…',
+        reconnectingBtn: 'إعادة الاتصال…',
+        stopBtn: 'إنهاء وحفظ',
+        liveStatus: 'الترجمة الفورية نشطة',
+        dirAuto: 'ثنائي تلقائي',
+        dirA: 'لغتي فقط',
+        dirB: 'الطرف الآخر',
+        recordToggle: 'حفظ التسجيل الصوتي',
+        recBadge: 'تسجيل',
+        consentTitle: 'تأكيد تسجيل الصوت',
+        consentBody: 'سيتم حفظ التسجيل الصوتي بأمان في أرشيفك الشخصي لإعادة الاستماع. يرجى التأكد من موافقة جميع الأطراف.',
+        consentConfirm: 'موافق وبدء التسجيل',
+        consentCancel: 'إلغاء',
+        tabStream: 'الترجمة المباشرة',
+        tabRefined: 'تنقيح ذكي',
+        tabPdf: 'تصدير PDF',
+        tabRemote: 'غرفة عن بُعد',
+        quickPlaceholder: 'اكتب أي عبارة للترجمة الفورية والنطق الصوتي…',
+        quickSend: 'ترجمة',
+        emptyTitle: 'اضغط «بدء الترجمة الفورية» وتحدث بحرية',
+        emptyDesc: 'يتعرف النظام تلقائياً على اللغة ويترجم بالصوت والنص في لحظتها، أو اكتب بالأسفل للترجمة السريعة.',
+        livePreviewTag: 'معاينة فورية',
+        replay: 'استماع',
+        savePhrase: 'حفظ للمكتبة',
+        speakerMe: 'أنا',
+        speakerOther: 'الطرف الآخر',
+        speakerUncertain: 'غير مؤكد',
+        save: 'حفظ',
+        cancel: 'إلغاء',
+        audioPanelTitle: 'إعدادات الصوت والخلط',
+        autoPlay: 'تشغيل الصوت تلقائياً',
+        mute: 'كتم',
+        unmute: 'إلغاء الكتم',
+        audioMode: 'وضع الصوت',
+        translatedOnly: 'الترجمة فقط',
+        duckingMode: 'الأصل + خفض تلقائي',
+        translatedVol: 'صوت الترجمة',
+        originalVol: 'الصوت الأصلي',
+        outputDevice: 'جهاز الإخراج والمحرك',
+        sysDefault: 'الافتراضي للنظام',
+        sysDefaultHint: 'يدير النظام إخراج الصوت تلقائياً',
+        engineAuto: 'تلقائي فائق السرعة (Google Live)',
+        engineGemini: 'Google Gemini Live (65+ لغة)',
+        engineOpenai: 'محرك احتياطي مباشر',
+        engineFallback: 'المسار القياسي',
+        iosHint: 'نصيحة iOS: أبقِ الشاشة مضاءة واستخدم السماعات لأفضل جودة صوت ثنائية.',
+        refineTitle: 'التنقيح الذكي وملاحظات التعلم',
+        refineDesc: 'تحسين الترقيم والمصطلحات وإنشاء ملخص وقائمة مفردات مع الحفاظ الكامل على النص الأصلي.',
+        refineBtn: 'تشغيل التنقيح الذكي',
+        refiningBtn: 'جارٍ التنقيح…',
+        summaryTitle: 'الملخص',
+        vocabTitle: 'المفردات الأساسية',
+        glossaryTitle: 'مسرد المصطلحات',
+        notesTitle: 'ملاحظات التعلم',
+        refinedListTitle: 'النص المنقّح (الأصل محفوظ بالكامل)',
+        addToLangCenter: 'إضافة لمركز اللغات',
+        pdfTitle: 'إنشاء ملف PDF ثنائي اللغة',
+        pdfDesc: 'يدعم الخطوط العربية من اليمين لليسار والصينية والإنجليزية بوضوح عالٍ وطباعة احترافية.',
+        pdfUseRefined: 'استخدام النص المنقّح',
+        pdfIncSummary: 'تضمين الملخص',
+        pdfIncVocab: 'تضمين المفردات',
+        pdfIncGlossary: 'تضمين المسرد',
+        pdfIncNotes: 'تضمين الملاحظات',
+        pdfGenBtn: 'إنشاء PDF ثنائي اللغة',
+        pdfGenBusy: 'جارٍ التجهيز…',
+        pdfDownload: 'تحميل أحدث PDF',
+        pdfHtmlPrint: 'معاينة / طباعة',
+        savedPdfs: 'ملفات PDF المحفوظة',
+        noPdfs: 'لم يتم إنشاء ملفات PDF لهذه الجلسة بعد.',
+        archiveTitle: 'سجل الترجمة',
+        archiveSearch: 'ابحث في العناوين أو النصوص…',
+        allModes: 'كل الأوضاع',
+        noArchive: 'لا توجد جلسات محفوظة بعد',
+        rename: 'تسمية',
+        segsUnit: 'فقرة',
+        hasAudio: 'صوت',
+        hasRefined: 'منقّح',
+        remoteTitle: 'الترجمة الفورية للغرف عن بُعد',
+        remoteDesc: 'اتصل بغرفة صوتية لترجمة كل متحدث على حدة.',
+        remoteUrl: 'عنوان الخادم (wss://...)',
+        remoteToken: 'رمز الغرفة',
+        remoteListenLang: 'لغة الاستماع',
+        remoteConnect: 'اتصال',
+        remoteDisconnect: 'قطع الاتصال',
+        remoteCaptions: 'الترجمة المباشرة للغرفة',
+        remoteEmpty: 'ستظهر ترجمة المتحدثين هنا فور الاتصال.',
+        selectMyTitle: 'اختر لغتي',
+        selectOtherTitle: 'اختر لغة الطرف الآخر',
+        selectListenTitle: 'اختر لغة الاستماع',
+        recordingBar: 'تسجيل الجلسة (اضغط على أي فقرة للانتقال لوقتها)',
+        toastSignIn: 'يرجى تسجيل الدخول لاستخدام المترجم الفوري.',
+        toastNetwork: 'تعذر الاتصال بالشبكة.',
+        toastRecSaved: 'تم حفظ التسجيل بنجاح.',
+        toastSpeakerSaved: 'تم تحديث اسم المتحدث.',
+        toastRefineDone: 'تم إنشاء النسخة المنقحة مع حفظ الأصل.',
+        toastPdfDone: (p: number) => `تم إنشاء ملف PDF (${p} صفحة).`,
+        toastVocabSaved: (term: string) => `تم حفظ «${term}» في مركز اللغات.`,
+        toastDeleted: 'تم حذف الجلسة والملفات المرتبطة.',
+      };
+    }
+    return {
+      eyebrow: 'ONE · Real-Time Translation',
+      heroTitle: 'Live Simultaneous Interpreter',
+      heroSub: 'Powered by Google Live speech & instant captions · 74 languages · crisp bilingual PDF export',
+      audioBtn: 'Audio',
+      archiveBtn: 'History',
+      secControl: 'Languages & Live Control',
+      secControlEn: 'Studio',
+      secStage: 'Bilingual Workspace',
+      secStageEn: 'Workspace',
+      myLang: 'My Language',
+      otherLang: 'Other Language',
+      swapLang: 'Swap languages',
+      startBtn: 'Start Live Translation',
+      connectingBtn: 'Connecting…',
+      reconnectingBtn: 'Reconnecting…',
+      stopBtn: 'End & Save',
+      liveStatus: 'Live interpreting',
+      dirAuto: 'Auto Bidirectional',
+      dirA: 'My Side Only',
+      dirB: 'Other Side Only',
+      recordToggle: 'Save audio recording',
+      recBadge: 'REC',
+      consentTitle: 'Recording Consent',
+      consentBody: 'Audio will be stored privately in your archive so you can click any line to replay original speech. Please confirm all participants consent.',
+      consentConfirm: 'Confirm & Record',
+      consentCancel: 'Not now',
+      tabStream: 'Live Stream',
+      tabRefined: 'AI Notes',
+      tabPdf: 'Bilingual PDF',
+      tabRemote: 'Remote Room',
+      quickPlaceholder: 'Type a phrase for instant translation and voice playback…',
+      quickSend: 'Translate',
+      emptyTitle: 'Press “Start Live Translation” and speak naturally',
+      emptyDesc: 'Bidirectional speech is detected automatically with instant subtitles and voice, or type below for silent translation.',
+      livePreviewTag: 'Instant preview',
+      replay: 'Speak',
+      savePhrase: 'Save phrase',
+      speakerMe: 'Me',
+      speakerOther: 'Other',
+      speakerUncertain: 'check',
+      save: 'Save',
+      cancel: 'Cancel',
+      audioPanelTitle: 'Voice Playback & Mixer',
+      autoPlay: 'Auto-speak translations',
+      mute: 'Mute',
+      unmute: 'Unmute',
+      audioMode: 'Playback Mode',
+      translatedOnly: 'Translation Only',
+      duckingMode: 'Original + Auto-Duck',
+      translatedVol: 'Translated Voice',
+      originalVol: 'Original Audio',
+      outputDevice: 'Output Device & Engine',
+      sysDefault: 'System Default Speaker',
+      sysDefaultHint: 'Managed automatically by browser',
+      engineAuto: 'Smart Ultra-Fast (Recommended · Google Live)',
+      engineGemini: 'Google Gemini Live Voice (65+ langs)',
+      engineOpenai: 'Secondary Live Voice Route',
+      engineFallback: 'Standard Text-to-Voice Route',
+      iosHint: 'iOS Safari: Keep screen awake during live interpretation and use earbuds for clearest bidirectional sound.',
+      refineTitle: 'AI Post-Session Polish & Study Notes',
+      refineDesc: 'Refines punctuation and terminology, extracts an executive summary, vocabulary, and glossary while preserving your raw transcript.',
+      refineBtn: 'Generate AI Polish & Notes',
+      refiningBtn: 'Refining…',
+      summaryTitle: 'Summary',
+      vocabTitle: 'Key Vocabulary & Phrases',
+      glossaryTitle: 'Terminology Glossary',
+      notesTitle: 'Learning Notes',
+      refinedListTitle: 'Polished Transcript (Raw preserved separately)',
+      addToLangCenter: 'Save to Library',
+      pdfTitle: 'Export Bilingual PDF',
+      pdfDesc: 'Publication-grade vector CJK, Latin, and RTL Arabic typography with clean pagination, download, and browser print view.',
+      pdfUseRefined: 'Use AI-polished text',
+      pdfIncSummary: 'Include summary',
+      pdfIncVocab: 'Include vocabulary',
+      pdfIncGlossary: 'Include glossary',
+      pdfIncNotes: 'Include learning notes',
+      pdfGenBtn: 'Generate Bilingual PDF',
+      pdfGenBusy: 'Rendering PDF…',
+      pdfDownload: 'Download Latest PDF',
+      pdfHtmlPrint: 'Preview / Print',
+      savedPdfs: 'Saved PDF Documents',
+      noPdfs: 'No PDF exported for this session yet.',
+      archiveTitle: 'Translation History',
+      archiveSearch: 'Search titles or transcripts…',
+      allModes: 'All Modes',
+      noArchive: 'No saved sessions yet.',
+      rename: 'Rename',
+      segsUnit: 'lines',
+      hasAudio: 'Audio',
+      hasRefined: 'Polished',
+      remoteTitle: 'Remote Room Sidecar',
+      remoteDesc: 'Join a remote room to translate each participant’s audio track independently.',
+      remoteUrl: 'Room Server URL (wss://...)',
+      remoteToken: 'Room Access Token',
+      remoteListenLang: 'My Listening Language',
+      remoteConnect: 'Connect Room',
+      remoteDisconnect: 'Disconnect',
+      remoteCaptions: 'Remote Live Captions',
+      remoteEmpty: 'Translated captions from remote speakers will appear here.',
+      selectMyTitle: 'Select My Language',
+      selectOtherTitle: 'Select Other Language',
+      selectListenTitle: 'Select Listening Language',
+      recordingBar: 'Session Recording (click any caption to jump to that moment)',
+      toastSignIn: 'Please sign in to use Live Translation.',
+      toastNetwork: 'Network error, please try again.',
+      toastRecSaved: 'Recording saved securely.',
+      toastSpeakerSaved: 'Speaker name updated.',
+      toastRefineDone: 'AI notes ready (raw transcript preserved).',
+      toastPdfDone: (p: number) => `Bilingual PDF ready (${p} page${p > 1 ? 's' : ''}).`,
+      toastVocabSaved: (term: string) => `Saved “${term}” to Language Center.`,
+      toastDeleted: 'Session and files removed.',
+    };
+  }, [isZh, isAr]);
+
+  const accent = pinkTheme ? 'var(--i2-pink-strong)' : 'var(--i2-seal, var(--i2-brand))';
+  const accentSoft = pinkTheme ? 'var(--i2-pink-soft)' : 'var(--i2-brand-soft)';
+  const mutedText = pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)';
+
   // Capabilities & languages
   const [capabilities, setCapabilities] = useState<InterpreterCapabilitiesResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -103,9 +508,8 @@ export const OneInterpreter: React.FC = () => {
   const [mode, setMode] = useState<InterpreterMode>('face_to_face');
   const [myLanguage, setMyLanguage] = useState<string>('zh');
   const [otherLanguage, setOtherLanguage] = useState<string>('en');
-  const [bidirectional, setBidirectional] = useState<boolean>(true);
+  const [bidirectional] = useState<boolean>(true);
   const [activeSpeakerDir, setActiveSpeakerDir] = useState<'AUTO' | 'A' | 'B'>('AUTO');
-  const [singleMicMode, setSingleMicMode] = useState<boolean>(true);
   const [preferProvider, setPreferProvider] = useState<'auto' | 'openai' | 'gemini' | 'fallback'>('auto');
 
   // Language selector modal
@@ -114,11 +518,8 @@ export const OneInterpreter: React.FC = () => {
   // Active session & live state
   const [activeSession, setActiveSession] = useState<InterpreterSession | null>(null);
   const [engineStatus, setEngineStatus] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'error'>('idle');
-  const [statusDetail, setStatusDetail] = useState<string>('');
-  const [routeNotice, setRouteNotice] = useState<{ providerLabel: string; isFallback: boolean; fallbackReason?: string } | null>(null);
   const [audioLevel, setAudioLevel] = useState<number>(0);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
-  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Transcripts & live partial
@@ -132,12 +533,12 @@ export const OneInterpreter: React.FC = () => {
   const [editingSpeakerSegId, setEditingSpeakerSegId] = useState<string | null>(null);
   const [editingSpeakerName, setEditingSpeakerName] = useState<string>('');
 
-  // Quick text utterance input (silent / accessibility / live testing)
+  // Quick text utterance input
   const [quickText, setQuickText] = useState<string>('');
   const [sendingQuickText, setSendingQuickText] = useState<boolean>(false);
   const [replayingSegId, setReplayingSegId] = useState<string | null>(null);
 
-  // Audio playback controls (Part 5)
+  // Audio playback controls
   const [showAudioMixer, setShowAudioMixer] = useState<boolean>(false);
   const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
   const [audioControls, setAudioControls] = useState<AudioControlState>({
@@ -149,7 +550,7 @@ export const OneInterpreter: React.FC = () => {
     outputDeviceId: '',
   });
 
-  // Recording controls (Part 6)
+  // Recording controls
   const [recordEnabled, setRecordEnabled] = useState<boolean>(false);
   const [consentConfirmed, setConsentConfirmed] = useState<boolean>(false);
   const [showConsentPrompt, setShowConsentPrompt] = useState<boolean>(false);
@@ -158,11 +559,11 @@ export const OneInterpreter: React.FC = () => {
   const [activeAudioUrl, setActiveAudioUrl] = useState<string | null>(null);
   const audioPlayerRef = useRef<HTMLAudioElement | null>(null);
 
-  // Post-session workspace tab
+  // Workspace tab
   const [activeTab, setActiveTab] = useState<'stream' | 'refined' | 'pdf' | 'livekit'>('stream');
 
-  // PDF Export controls (Part 8)
-  const [pdfLayout, setPdfLayout] = useState<PdfLayoutType>('vertical');
+  // PDF Export controls
+  const [pdfLayout, setPdfLayout] = useState<PdfLayoutType>('parallel');
   const [pdfUseRefined, setPdfUseRefined] = useState<boolean>(false);
   const [pdfIncludeSummary, setPdfIncludeSummary] = useState<boolean>(true);
   const [pdfIncludeVocab, setPdfIncludeVocab] = useState<boolean>(true);
@@ -172,7 +573,7 @@ export const OneInterpreter: React.FC = () => {
   const [documents, setDocuments] = useState<InterpreterDocument[]>([]);
   const [latestPdfUrl, setLatestPdfUrl] = useState<string | null>(null);
 
-  // Archive drawer (Part 9.5)
+  // Archive drawer
   const [showArchive, setShowArchive] = useState<boolean>(false);
   const [archiveSessions, setArchiveSessions] = useState<InterpreterSession[]>([]);
   const [archiveSearch, setArchiveSearch] = useState<string>('');
@@ -180,7 +581,7 @@ export const OneInterpreter: React.FC = () => {
   const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState<string>('');
 
-  // LiveKit Sidecar (Part 10)
+  // Remote Room Sidecar (LiveKit)
   const [lkUrl, setLkUrl] = useState<string>('');
   const [lkToken, setLkToken] = useState<string>('');
   const [lkTargetLang, setLkTargetLang] = useState<string>('zh');
@@ -199,44 +600,45 @@ export const OneInterpreter: React.FC = () => {
     setToastMsg(msg);
     setTimeout(() => {
       setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 3400);
+    }, 3200);
   }, []);
 
-  // Load capabilities & archive on mount
   const fetchCapabilities = useCallback(async () => {
     try {
       const res = await fetch('/api/interpreter/capabilities', { credentials: 'include' });
       const data = await res.json();
       if (!res.ok) {
-        setLoadError(data?.error || 'Please sign in to use ONE INTERPRETER.');
+        setLoadError(data?.error || t.toastSignIn);
         return;
       }
       setCapabilities(data);
       setLoadError(null);
-    } catch (err: any) {
-      setLoadError(String(err?.message || 'Unable to connect to ONE INTERPRETER service.'));
+    } catch {
+      setLoadError(t.toastNetwork);
     }
-  }, []);
+  }, [t.toastNetwork, t.toastSignIn]);
 
-  const fetchArchive = useCallback(async (search = archiveSearch, modeFilter = archiveModeFilter) => {
-    try {
-      const qs = new URLSearchParams();
-      if (search.trim()) qs.set('search', search.trim());
-      if (modeFilter !== 'all') qs.set('mode', modeFilter);
-      const res = await fetch(`/api/interpreter/sessions?${qs.toString()}`, { credentials: 'include' });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data.sessions)) {
-        setArchiveSessions(data.sessions);
-      }
-    } catch {}
-  }, [archiveSearch, archiveModeFilter]);
+  const fetchArchive = useCallback(
+    async (search = archiveSearch, modeFilter = archiveModeFilter) => {
+      try {
+        const qs = new URLSearchParams();
+        if (search.trim()) qs.set('search', search.trim());
+        if (modeFilter !== 'all') qs.set('mode', modeFilter);
+        const res = await fetch(`/api/interpreter/sessions?${qs.toString()}`, { credentials: 'include' });
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.sessions)) {
+          setArchiveSessions(data.sessions);
+        }
+      } catch {}
+    },
+    [archiveSearch, archiveModeFilter],
+  );
 
   useEffect(() => {
     void fetchCapabilities();
     void fetchArchive('', 'all');
   }, [fetchCapabilities, fetchArchive]);
 
-  // Enumerate audio output devices when mixer opens
   useEffect(() => {
     if (!showAudioMixer || !navigator.mediaDevices?.enumerateDevices) return;
     void navigator.mediaDevices
@@ -245,14 +647,12 @@ export const OneInterpreter: React.FC = () => {
       .catch(() => {});
   }, [showAudioMixer]);
 
-  // Elapsed timer while live
   useEffect(() => {
     if (engineStatus !== 'live' && engineStatus !== 'reconnecting') return;
     const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => clearInterval(id);
   }, [engineStatus]);
 
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       engineRef.current?.stop();
@@ -260,7 +660,6 @@ export const OneInterpreter: React.FC = () => {
     };
   }, []);
 
-  // Propagate audio controls to active engine & LiveKit sidecar
   useEffect(() => {
     engineRef.current?.updateAudioControls(audioControls);
     lkSidecarRef.current?.setOriginalVolume(
@@ -277,17 +676,40 @@ export const OneInterpreter: React.FC = () => {
   const myLangSpec = langByCode.get(myLanguage);
   const otherLangSpec = langByCode.get(otherLanguage);
 
+  const displayLangName = useCallback(
+    (code: string) => {
+      const spec = langByCode.get(code);
+      if (!spec) return code.toUpperCase();
+      if (isZh) return spec.nameZh || spec.nameNative;
+      if (isAr) return spec.nameNative;
+      return spec.nameEn;
+    },
+    [langByCode, isZh, isAr],
+  );
+
+  const displayLangSub = useCallback(
+    (code: string) => {
+      const spec = langByCode.get(code);
+      if (!spec) return code.toUpperCase();
+      if (isZh) return `${spec.nameNative} · ${spec.code.toUpperCase()}`;
+      return `${spec.nameNative} · ${spec.code.toUpperCase()}`;
+    },
+    [langByCode, isZh],
+  );
+
   const isMobileSafari = useMemo(() => {
     if (typeof navigator === 'undefined') return false;
     const ua = navigator.userAgent;
     return /iP(hone|ad|od)/i.test(ua) && /WebKit/i.test(ua) && !/CriOS|FxiOS/i.test(ua);
   }, []);
 
-  // Ensure or create active session
+  const modeLabel = (m: (typeof MODES)[number]) => (isZh ? m.zh : isAr ? m.ar : m.en);
+
   const ensureSession = useCallback(async (): Promise<InterpreterSession | null> => {
     if (activeSession && activeSession.status !== 'ended') return activeSession;
-    const title = `${myLangSpec?.nameEn || myLanguage.toUpperCase()} ↔ ${otherLangSpec?.nameEn || otherLanguage.toUpperCase()} · ${
-      MODES.find((m) => m.id === mode)?.label || 'Session'
+    const curMode = MODES.find((m) => m.id === mode);
+    const title = `${displayLangName(myLanguage)} ↔ ${displayLangName(otherLanguage)} · ${
+      curMode ? modeLabel(curMode) : isZh ? '实时翻译' : 'Session'
     }`;
     const res = await fetch('/api/interpreter/sessions', {
       method: 'POST',
@@ -307,11 +729,10 @@ export const OneInterpreter: React.FC = () => {
     });
     const data = await res.json();
     if (!res.ok || !data.session) {
-      showToast(data?.error || 'Could not start session.');
+      showToast(data?.error || t.toastNetwork);
       return null;
     }
     setActiveSession(data.session);
-    if (data.route) setRouteNotice(data.route);
     setSegments([]);
     setRefinedSegments([]);
     setRefinementBundle(null);
@@ -324,16 +745,17 @@ export const OneInterpreter: React.FC = () => {
     return data.session as InterpreterSession;
   }, [
     activeSession,
-    myLangSpec,
-    otherLangSpec,
+    displayLangName,
     myLanguage,
     otherLanguage,
     mode,
+    isZh,
     activeSpeakerDir,
     bidirectional,
     preferProvider,
     consentConfirmed,
     showToast,
+    t.toastNetwork,
     fetchArchive,
   ]);
 
@@ -343,17 +765,12 @@ export const OneInterpreter: React.FC = () => {
       return;
     }
 
-    // Unlock Web Audio playback synchronously INSIDE click gesture (before any await!)
-    // so translated speech plays aloud immediately on Chrome, Safari & mobile browsers.
     const engine = new InterpreterAudioEngine(
       {
-        onStatusChange: (status, detail) => {
+        onStatusChange: (status) => {
           setEngineStatus(status);
-          setStatusDetail(detail || '');
         },
-        onRouteResolved: (route) => {
-          setRouteNotice(route);
-        },
+        onRouteResolved: () => {},
         onPartial: (partial) => {
           setLivePartials((prev) => {
             const existing = prev[partial.segmentId];
@@ -371,6 +788,7 @@ export const OneInterpreter: React.FC = () => {
           setLivePartials((prev) => {
             const copy = { ...prev };
             delete copy[seg.id];
+            delete copy['speculative_live'];
             return copy;
           });
           setSegments((prev) => {
@@ -382,10 +800,10 @@ export const OneInterpreter: React.FC = () => {
             }
             return [...prev, seg];
           });
-          setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 60);
+          setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
         },
         onAudioLevel: (lvl) => setAudioLevel(lvl),
-        onLatencyMetric: (_metric, ms) => setLastLatencyMs(Math.round(ms)),
+        onLatencyMetric: () => {},
         onError: (msg) => showToast(msg),
         onTranslatedSpeechActive: (active) => {
           if (audioControls.playbackMode === 'ducking') {
@@ -395,6 +813,7 @@ export const OneInterpreter: React.FC = () => {
       },
       audioControls,
     );
+    // Unlock audio synchronously within user tap gesture
     engine.unlockAudio();
 
     const session = await ensureSession();
@@ -409,13 +828,13 @@ export const OneInterpreter: React.FC = () => {
         sourceLanguage: myLanguage,
         targetLanguage: otherLanguage,
         speakerId: 'spk_a',
-        speakerLabel: singleMicMode ? `Me (${myLanguage.toUpperCase()}→${otherLanguage.toUpperCase()})` : 'Me',
+        speakerLabel: t.speakerMe,
       },
       channelB: {
         sourceLanguage: otherLanguage,
         targetLanguage: myLanguage,
         speakerId: 'spk_b',
-        speakerLabel: singleMicMode ? `Other (${otherLanguage.toUpperCase()}→${myLanguage.toUpperCase()})` : 'Participant B',
+        speakerLabel: t.speakerOther,
       },
       bidirectional,
       preferProvider,
@@ -427,10 +846,7 @@ export const OneInterpreter: React.FC = () => {
         const uploader = new ChunkedRecordingUploader(session.id, (info) => {
           setRecState(info.state);
           if (info.recording) {
-            setRecordings((prev) => {
-              const filtered = prev.filter((r) => r.id !== info.recording!.id);
-              return [info.recording!, ...filtered];
-            });
+            setRecordings((prev) => [info.recording!, ...prev.filter((r) => r.id !== info.recording!.id)]);
           }
           if (info.error) showToast(info.error);
         });
@@ -456,7 +872,7 @@ export const OneInterpreter: React.FC = () => {
         });
         const urlData = await urlRes.json().catch(() => null);
         if (urlData?.streamUrl) setActiveAudioUrl(urlData.streamUrl);
-        showToast('Recording saved and verified.');
+        showToast(t.toastRecSaved);
       }
     }
 
@@ -487,63 +903,14 @@ export const OneInterpreter: React.FC = () => {
         sourceLanguage: nextMy,
         targetLanguage: nextOther,
         speakerId: 'spk_a',
-        speakerLabel: 'Me',
+        speakerLabel: t.speakerMe,
       });
       engineRef.current.updateChannelConfig('B', {
         sourceLanguage: nextOther,
         targetLanguage: nextMy,
         speakerId: 'spk_b',
-        speakerLabel: 'Participant B',
+        speakerLabel: t.speakerOther,
       });
-    }
-  };
-
-  const handleSendQuickText = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = quickText.trim();
-    if (!text) return;
-
-    const session = await ensureSession();
-    if (!session) return;
-
-    setQuickText('');
-    setSendingQuickText(true);
-    try {
-      const effectiveDir: 'A' | 'B' = activeSpeakerDir === 'B' ? 'B' : 'A';
-      const targetLang = effectiveDir === 'A' ? otherLanguage : myLanguage;
-      const sourceLang = effectiveDir === 'A' ? myLanguage : otherLanguage;
-      const res = await fetch('/api/interpreter/translate-text', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({
-          sessionId: session.id,
-          direction: effectiveDir,
-          speakerId: effectiveDir === 'A' ? 'spk_a' : 'spk_b',
-          speakerLabel: effectiveDir === 'A' ? 'Me' : 'Participant B',
-          sourceLanguage: sourceLang,
-          targetLanguage: targetLang,
-          text,
-          startMs: elapsedSec * 1000,
-          endMs: elapsedSec * 1000 + 2000,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data?.error || 'Translation failed.');
-        return;
-      }
-      if (data.segment) {
-        setSegments((prev) => [...prev, data.segment]);
-        if (typeof data.latencyMs === 'number') setLastLatencyMs(data.latencyMs);
-        if (audioControls.autoPlay && !audioControls.muted) {
-          void handleReplaySegment(data.segment);
-        }
-      }
-    } catch (err: any) {
-      showToast(String(err?.message || 'Network error'));
-    } finally {
-      setSendingQuickText(false);
     }
   };
 
@@ -579,7 +946,6 @@ export const OneInterpreter: React.FC = () => {
         await audio.play();
         return;
       }
-      // Browser SpeechSynthesis fallback when server TTS is unavailable
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         const u = new SpeechSynthesisUtterance(seg.translatedText);
         u.lang = seg.targetLanguage;
@@ -589,6 +955,55 @@ export const OneInterpreter: React.FC = () => {
       }
     } catch {}
     setReplayingSegId(null);
+  };
+
+  const handleSendQuickText = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = quickText.trim();
+    if (!text) return;
+
+    const session = await ensureSession();
+    if (!session) return;
+
+    setQuickText('');
+    setSendingQuickText(true);
+    try {
+      const effectiveDir: 'A' | 'B' = activeSpeakerDir === 'B' ? 'B' : 'A';
+      const targetLang = effectiveDir === 'A' ? otherLanguage : myLanguage;
+      const sourceLang = effectiveDir === 'A' ? myLanguage : otherLanguage;
+      const res = await fetch('/api/interpreter/translate-text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          sessionId: session.id,
+          direction: effectiveDir,
+          speakerId: effectiveDir === 'A' ? 'spk_a' : 'spk_b',
+          speakerLabel: effectiveDir === 'A' ? t.speakerMe : t.speakerOther,
+          sourceLanguage: sourceLang,
+          targetLanguage: targetLang,
+          text,
+          startMs: elapsedSec * 1000,
+          endMs: elapsedSec * 1000 + 2000,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data?.error || t.toastNetwork);
+        return;
+      }
+      if (data.segment) {
+        setSegments((prev) => [...prev, data.segment]);
+        setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
+        if (audioControls.autoPlay && !audioControls.muted) {
+          void handleReplaySegment(data.segment);
+        }
+      }
+    } catch {
+      showToast(t.toastNetwork);
+    } finally {
+      setSendingQuickText(false);
+    }
   };
 
   const handleCorrectSpeaker = async (segId: string) => {
@@ -609,7 +1024,7 @@ export const OneInterpreter: React.FC = () => {
     if (res.ok && data.segment) {
       setSegments((prev) => prev.map((s) => (s.id === segId ? data.segment : s)));
       setEditingSpeakerSegId(null);
-      showToast('Speaker attribution updated (raw text untouched).');
+      showToast(t.toastSpeakerSaved);
     }
   };
 
@@ -624,16 +1039,16 @@ export const OneInterpreter: React.FC = () => {
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data?.error || 'AI refinement unavailable.');
+        showToast(data?.error || t.toastNetwork);
         return;
       }
       setRefinedSegments(data.refinement?.segments || []);
       setRefinementBundle(data.refinement?.bundle || null);
       setPdfUseRefined(true);
       setActiveTab('refined');
-      showToast('AI-refined transcript, summary & glossary ready (raw transcript preserved).');
-    } catch (err: any) {
-      showToast(String(err?.message || 'Refinement failed'));
+      showToast(t.toastRefineDone);
+    } catch {
+      showToast(t.toastNetwork);
     } finally {
       setRefining(false);
     }
@@ -658,18 +1073,14 @@ export const OneInterpreter: React.FC = () => {
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data?.error || 'PDF generation failed.');
+        showToast(data?.error || t.toastNetwork);
         return;
       }
-      if (data.document) {
-        setDocuments((prev) => [data.document, ...prev]);
-      }
-      if (data.downloadUrl) {
-        setLatestPdfUrl(data.downloadUrl);
-      }
-      showToast(`Bilingual PDF generated (${data.document?.pageCount || 1} page${(data.document?.pageCount || 1) > 1 ? 's' : ''}).`);
-    } catch (err: any) {
-      showToast(String(err?.message || 'PDF generation failed.'));
+      if (data.document) setDocuments((prev) => [data.document, ...prev]);
+      if (data.downloadUrl) setLatestPdfUrl(data.downloadUrl);
+      showToast(t.toastPdfDone(data.document?.pageCount || 1));
+    } catch {
+      showToast(t.toastNetwork);
     } finally {
       setGeneratingPdf(false);
     }
@@ -685,19 +1096,17 @@ export const OneInterpreter: React.FC = () => {
       });
       const data = await res.json();
       if (res.ok && data?.ok) {
-        showToast(`Saved “${term.slice(0, 28)}” to ONE Language Center.`);
+        showToast(t.toastVocabSaved(term.slice(0, 24)));
       } else {
-        showToast(data?.error || 'Could not save to Language Center.');
+        showToast(data?.error || t.toastNetwork);
       }
     } catch {
-      showToast('Could not save vocabulary item.');
+      showToast(t.toastNetwork);
     }
   };
 
   const handleOpenArchiveSession = async (sessionId: string) => {
-    if (engineStatus === 'live') {
-      await handleStopInterpreter();
-    }
+    if (engineStatus === 'live') await handleStopInterpreter();
     const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(sessionId)}`, {
       credentials: 'include',
     });
@@ -707,14 +1116,12 @@ export const OneInterpreter: React.FC = () => {
     setMode(data.session.mode);
     setMyLanguage(data.session.myLanguage);
     setOtherLanguage(data.session.otherLanguage);
-    setBidirectional(data.session.bidirectional);
     setSegments(data.segments || []);
     setRefinedSegments(data.refinement?.segments || []);
     setRefinementBundle(data.refinement?.bundle || null);
     setRecordings(data.recordings || []);
     setDocuments(data.documents || []);
     setElapsedSec(Math.round(data.session.durationSec || 0));
-    setRouteNotice(data.route || null);
     setLatestPdfUrl(null);
     setShowArchive(false);
 
@@ -762,7 +1169,7 @@ export const OneInterpreter: React.FC = () => {
         setDocuments([]);
         setActiveAudioUrl(null);
       }
-      showToast('Session, recordings, and PDFs deleted.');
+      showToast(t.toastDeleted);
     }
   };
 
@@ -774,7 +1181,7 @@ export const OneInterpreter: React.FC = () => {
 
   const handleConnectLiveKit = async () => {
     if (!lkUrl.trim() || !lkToken.trim()) {
-      showToast('Enter a LiveKit room WebSocket URL and access token.');
+      showToast(isZh ? '请输入远程房间地址和访问令牌。' : 'Enter room server URL and token.');
       return;
     }
     const session = await ensureSession();
@@ -812,107 +1219,57 @@ export const OneInterpreter: React.FC = () => {
     return m;
   }, [refinedSegments]);
 
-  const partialList = Object.values(livePartials);
+  const partialList = Object.values(livePartials).filter(
+    (p) => Boolean(p.sourceText?.trim() || p.translatedText?.trim()),
+  );
+
+  const isLive = engineStatus === 'live' || engineStatus === 'reconnecting';
+  const isBusy = engineStatus === 'connecting';
 
   if (loadError) {
     return (
-      <div className="flex h-full min-h-[70vh] items-center justify-center bg-[var(--i2-bg)] p-6 text-[var(--i2-text)]">
-        <div className="max-w-md rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-6 text-center">
-          <Languages className="mx-auto mb-3 h-8 w-8 text-[var(--i2-text-secondary)]" />
-          <h2 className="text-lg font-semibold">ONE INTERPRETER</h2>
-          <p className="mt-2 text-sm text-[var(--i2-text-secondary)]">{loadError}</p>
+      <div className="mx-auto flex min-h-[65vh] w-full max-w-[540px] items-center justify-center px-4 py-12">
+        <div className="i2-glass w-full p-8 text-center" style={{ borderRadius: '24px' }}>
+          <Languages className="mx-auto mb-3 h-7 w-7" style={{ color: accent }} />
+          <h2 className="qh-serif text-lg font-medium">{t.heroTitle}</h2>
+          <p className="mt-2 text-sm" style={{ color: mutedText }}>
+            {loadError}
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="relative flex h-full min-h-screen flex-col bg-[var(--i2-bg)] text-[var(--i2-text)]">
-      {/* Top Bar */}
-      <header className="sticky top-0 z-20 border-b border-[var(--i2-border)] bg-[var(--i2-bg)]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]">
-              <Languages className="h-4 w-4 text-[var(--i2-text)]" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm font-semibold tracking-tight sm:text-base">ONE INTERPRETER</h1>
-                {engineStatus === 'live' && (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                    Live
-                  </span>
-                )}
-                {engineStatus === 'reconnecting' && (
-                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-                    <RefreshCw className="h-3 w-3 animate-spin" />
-                    Reconnecting
-                  </span>
-                )}
-                {recState === 'recording' && (
-                  <span className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-2 py-0.5 text-[11px] font-semibold tracking-wider text-white">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
-                    REC
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-[var(--i2-text-secondary)]">
-                {routeNotice
-                  ? `${routeNotice.providerLabel}${routeNotice.isFallback ? ' · Explicit Fallback' : ''}`
-                  : capabilities?.availability.openaiConfigured
-                    ? 'OpenAI Realtime Translate (WebRTC) + Gemini 4 Live Translate'
-                    : 'Gemini 4 Live Translate (65+ Real-Time Speech Languages)'}
-              </p>
-            </div>
+    <div
+      className="mx-auto flex w-full max-w-[720px] md:max-w-[860px] lg:max-w-[920px] flex-col gap-6 px-4 pt-3 pb-10 sm:px-6"
+      dir={isAr ? 'rtl' : 'ltr'}
+    >
+      {/* ── Quiet Heritage Top Header (matching OneHome.tsx) ── */}
+      <section className="i2-enter flex flex-col gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <p className="qh-meta">{t.eyebrow}</p>
+            <h1 className="qh-serif mt-1 text-2xl sm:text-[26px] font-medium tracking-[0.04em] text-[var(--i2-text)]">
+              {t.heroTitle}
+            </h1>
+            <p className="mt-1 text-xs sm:text-[13px]" style={{ color: mutedText }}>
+              {t.heroSub}
+            </p>
           </div>
 
-          {/* 5 Modes Switcher */}
-          <nav className="flex items-center gap-1 overflow-x-auto" aria-label="Interpreter modes">
-            {MODES.map((m) => {
-              const Icon = m.icon;
-              const active = mode === m.id;
-              return (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    setMode(m.id);
-                    if (m.id === 'live_call') setActiveTab('livekit');
-                    else if (activeTab === 'livekit') setActiveTab('stream');
-                  }}
-                  className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                    active
-                      ? 'bg-[var(--i2-text)] text-[var(--i2-bg)]'
-                      : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)]'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{m.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Right Utility Actions */}
           <div className="flex items-center gap-2">
-            {capabilities?.quota && (
-              <span className="hidden text-[11px] text-[var(--i2-text-secondary)] tabular-nums lg:inline">
-                {capabilities.quota.todayMinutes}/{capabilities.quota.dailyLimitMinutes} min today
-              </span>
-            )}
             <button
               type="button"
               onClick={() => setShowAudioMixer((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                showAudioMixer
-                  ? 'border-[var(--i2-text)] bg-[var(--i2-surface-elevated)]'
-                  : 'border-[var(--i2-border)] bg-[var(--i2-surface)] hover:border-[var(--i2-text-secondary)]'
-              }`}
-              title="Audio playback & ducking controls"
+              className="i2-glass i2-pressable inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[var(--i2-text)] cursor-pointer"
+              style={{
+                borderRadius: '14px',
+                ...(showAudioMixer ? { borderColor: accent, color: accent } : undefined),
+              }}
             >
               {audioControls.muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-              <span className="hidden sm:inline">Audio</span>
+              <span>{t.audioBtn}</span>
             </button>
             <button
               type="button"
@@ -920,101 +1277,127 @@ export const OneInterpreter: React.FC = () => {
                 setShowArchive(true);
                 void fetchArchive();
               }}
-              className="flex items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1.5 text-xs font-medium transition hover:border-[var(--i2-text-secondary)]"
+              className="i2-glass i2-pressable inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[var(--i2-text)] cursor-pointer"
+              style={{ borderRadius: '14px' }}
             >
               <History className="h-3.5 w-3.5" />
-              <span>Archive</span>
+              <span>{t.archiveBtn}</span>
               {archiveSessions.length > 0 && (
-                <span className="text-[var(--i2-text-secondary)] tabular-nums">{archiveSessions.length}</span>
+                <span className="tabular-nums opacity-65">{archiveSessions.length}</span>
               )}
             </button>
           </div>
         </div>
-      </header>
 
-      {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 py-5 sm:px-6">
-        {/* Transparent Fallback Notice (Part 2.4 — never silently hidden) */}
-        {routeNotice?.fallbackReason && (
-          <div className="flex items-start justify-between gap-3 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-2.5 text-xs text-[var(--i2-text-secondary)]">
-            <div className="flex items-start gap-2">
-              <Radio className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--i2-text)]" />
-              <span>{routeNotice.fallbackReason}</span>
+        {/* Scene Modes Row */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {MODES.map((m) => {
+            const Icon = m.icon;
+            const active = mode === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setMode(m.id);
+                  if (m.id === 'live_call') setActiveTab('livekit');
+                  else if (activeTab === 'livekit') setActiveTab('stream');
+                }}
+                className="i2-pressable inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition cursor-pointer"
+                style={
+                  active
+                    ? { borderColor: accent, background: accent, color: '#FFFFFF' }
+                    : {
+                        borderColor: 'var(--i2-border)',
+                        background: 'var(--i2-glass-bg)',
+                        color: 'var(--i2-text-secondary)',
+                      }
+                }
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{modeLabel(m)}</span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* iOS Safari quiet tip */}
+      {isMobileSafari && (
+        <div
+          className="i2-glass flex items-center gap-2.5 px-4 py-2.5 text-xs"
+          style={{ borderRadius: '16px', color: mutedText }}
+        >
+          <Headphones className="h-4 w-4 shrink-0" style={{ color: accent }} />
+          <span>{t.iosHint}</span>
+        </div>
+      )}
+
+      {/* Collapsible Voice & Mixer Drawer */}
+      {showAudioMixer && (
+        <section className="i2-glass i2-enter p-5" style={{ borderRadius: '24px' }}>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm font-medium">
+              <SlidersHorizontal className="h-4 w-4" style={{ color: accent }} />
+              <span>{t.audioPanelTitle}</span>
             </div>
-            {lastLatencyMs !== null && (
-              <span className="shrink-0 font-mono text-[11px] tabular-nums">{lastLatencyMs} ms</span>
-            )}
+            <div className="flex items-center gap-3 text-xs">
+              <label className="flex cursor-pointer items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={audioControls.autoPlay}
+                  onChange={(e) => setAudioControls((c) => ({ ...c, autoPlay: e.target.checked }))}
+                />
+                <span>{t.autoPlay}</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => setAudioControls((c) => ({ ...c, muted: !c.muted }))}
+                className="rounded-xl border border-[var(--i2-border)] px-3 py-1 text-xs font-medium cursor-pointer"
+              >
+                {audioControls.muted ? t.unmute : t.mute}
+              </button>
+            </div>
           </div>
-        )}
 
-        {/* Mobile Safari Guidance (Part 16) */}
-        {isMobileSafari && (
-          <div className="flex items-center gap-2 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-2 text-xs text-[var(--i2-text-secondary)]">
-            <Headphones className="h-3.5 w-3.5 shrink-0" />
-            <span>
-              iOS Safari: Keep screen awake during live interpretation and use earbuds for clearest bidirectional audio. Output device switching is controlled via iOS Control Center.
-            </span>
-          </div>
-        )}
-
-        {/* Collapsible Audio Mixer & Ducking Panel (Part 5) */}
-        {showAudioMixer && (
-          <section className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                Real-Time Audio Controls
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <div className="mb-1.5 text-xs font-medium" style={{ color: mutedText }}>
+                {t.audioMode}
               </div>
-              <div className="flex items-center gap-3 text-xs">
-                <label className="flex cursor-pointer items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    checked={audioControls.autoPlay}
-                    onChange={(e) => setAudioControls((c) => ({ ...c, autoPlay: e.target.checked }))}
-                  />
-                  Auto-play translated speech
-                </label>
+              <div className="flex flex-col gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setAudioControls((c) => ({ ...c, muted: !c.muted }))}
-                  className="rounded-lg border border-[var(--i2-border)] px-2.5 py-1 text-xs font-medium"
+                  onClick={() => setAudioControls((c) => ({ ...c, playbackMode: 'translated_only' }))}
+                  className="rounded-xl border px-3 py-2 text-left text-xs font-medium transition cursor-pointer"
+                  style={
+                    audioControls.playbackMode === 'translated_only'
+                      ? { borderColor: accent, background: accentSoft, color: 'var(--i2-text)' }
+                      : { borderColor: 'var(--i2-border)', color: mutedText }
+                  }
                 >
-                  {audioControls.muted ? 'Unmute' : 'Mute'}
+                  {t.translatedOnly}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAudioControls((c) => ({ ...c, playbackMode: 'ducking' }))}
+                  className="rounded-xl border px-3 py-2 text-left text-xs font-medium transition cursor-pointer"
+                  style={
+                    audioControls.playbackMode === 'ducking'
+                      ? { borderColor: accent, background: accentSoft, color: 'var(--i2-text)' }
+                      : { borderColor: 'var(--i2-border)', color: mutedText }
+                  }
+                >
+                  {t.duckingMode}
                 </button>
               </div>
             </div>
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <div className="mb-1.5 text-xs font-medium">Audio Mode</div>
-                <div className="flex gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setAudioControls((c) => ({ ...c, playbackMode: 'translated_only' }))}
-                    className={`flex-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
-                      audioControls.playbackMode === 'translated_only'
-                        ? 'border-[var(--i2-text)] bg-[var(--i2-text)] text-[var(--i2-bg)]'
-                        : 'border-[var(--i2-border)] bg-[var(--i2-bg)]'
-                    }`}
-                  >
-                    Translated Only
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAudioControls((c) => ({ ...c, playbackMode: 'ducking' }))}
-                    className={`flex-1 rounded-lg border px-2.5 py-1.5 text-xs transition ${
-                      audioControls.playbackMode === 'ducking'
-                        ? 'border-[var(--i2-text)] bg-[var(--i2-text)] text-[var(--i2-bg)]'
-                        : 'border-[var(--i2-border)] bg-[var(--i2-bg)]'
-                    }`}
-                  >
-                    Original + Ducking
-                  </button>
-                </div>
-              </div>
+
+            <div className="space-y-3">
               <div>
                 <div className="mb-1 flex justify-between text-xs">
-                  <span>Translated Volume</span>
-                  <span className="tabular-nums text-[var(--i2-text-secondary)]">
+                  <span>{t.translatedVol}</span>
+                  <span className="tabular-nums" style={{ color: mutedText }}>
                     {Math.round(audioControls.translatedVolume * 100)}%
                   </span>
                 </div>
@@ -1025,11 +1408,13 @@ export const OneInterpreter: React.FC = () => {
                   step={0.05}
                   value={audioControls.translatedVolume}
                   onChange={(e) => setAudioControls((c) => ({ ...c, translatedVolume: Number(e.target.value) }))}
-                  className="w-full"
+                  className="w-full accent-[var(--i2-seal,var(--i2-brand))]"
                 />
-                <div className="mt-2 mb-1 flex justify-between text-xs">
-                  <span>Original Audio Volume</span>
-                  <span className="tabular-nums text-[var(--i2-text-secondary)]">
+              </div>
+              <div>
+                <div className="mb-1 flex justify-between text-xs">
+                  <span>{t.originalVol}</span>
+                  <span className="tabular-nums" style={{ color: mutedText }}>
                     {Math.round(audioControls.originalVolume * 100)}%
                   </span>
                 </div>
@@ -1040,73 +1425,87 @@ export const OneInterpreter: React.FC = () => {
                   step={0.05}
                   value={audioControls.originalVolume}
                   onChange={(e) => setAudioControls((c) => ({ ...c, originalVolume: Number(e.target.value) }))}
-                  className="w-full"
+                  className="w-full accent-[var(--i2-seal,var(--i2-brand))]"
                 />
               </div>
-              <div>
-                <div className="mb-1.5 text-xs font-medium">Audio Output Device & Engine</div>
-                {outputDevices.length > 0 ? (
-                  <select
-                    value={audioControls.outputDeviceId}
-                    onChange={(e) => setAudioControls((c) => ({ ...c, outputDeviceId: e.target.value }))}
-                    className="mb-2 w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-1.5 text-xs"
-                  >
-                    <option value="">System Default Output</option>
-                    {outputDevices.map((d) => (
-                      <option key={d.deviceId} value={d.deviceId}>
-                        {d.label || `Speaker (${d.deviceId.slice(0, 6)})`}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <div className="mb-2 text-[11px] text-[var(--i2-text-secondary)]">
-                    System default output (browser manages audio routing)
-                  </div>
-                )}
-                <select
-                  value={preferProvider}
-                  onChange={(e) => setPreferProvider(e.target.value as any)}
-                  className="w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-1.5 text-xs"
-                >
-                  <option value="auto">Engine: Auto (Best Available)</option>
-                  <option value="openai">Prefer OpenAI Realtime WebRTC (13 langs)</option>
-                  <option value="gemini">Prefer Gemini 4 Live Translate (65+ langs)</option>
-                  <option value="fallback">Force Universal Fallback Pipeline (ASR→MT→TTS)</option>
-                </select>
-              </div>
             </div>
-          </section>
-        )}
 
-        {/* Primary Focal Control Deck */}
-        <section className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
+            <div>
+              <div className="mb-1.5 text-xs font-medium" style={{ color: mutedText }}>
+                {t.outputDevice}
+              </div>
+              {outputDevices.length > 0 ? (
+                <select
+                  value={audioControls.outputDeviceId}
+                  onChange={(e) => setAudioControls((c) => ({ ...c, outputDeviceId: e.target.value }))}
+                  className="mb-2 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-2 text-xs"
+                >
+                  <option value="">{t.sysDefault}</option>
+                  {outputDevices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || `${t.sysDefault} (${d.deviceId.slice(0, 4)})`}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="mb-2 text-[11px]" style={{ color: mutedText }}>
+                  {t.sysDefaultHint}
+                </div>
+              )}
+              <select
+                value={preferProvider}
+                onChange={(e) => setPreferProvider(e.target.value as any)}
+                className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-2 text-xs"
+              >
+                <option value="auto">{t.engineAuto}</option>
+                <option value="gemini">{t.engineGemini}</option>
+                <option value="openai">{t.engineOpenai}</option>
+                <option value="fallback">{t.engineFallback}</option>
+              </select>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ── Section 01: Languages & Live Interpreter Deck ── */}
+      <section className="i2-enter" style={{ animationDelay: '60ms' }}>
+        <div className="mb-2.5 flex items-baseline gap-2.5">
+          <span className="qh-index-no">01</span>
+          <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>
+            {t.secControl}
+          </h2>
+          <span className="qh-en-label ml-auto">{t.secControlEn}</span>
+        </div>
+        <hr className="qh-brush-rule mb-3.5" style={{ color: accent }} aria-hidden="true" />
+
+        <div className="i2-glass p-5 sm:p-6" style={{ borderRadius: '24px' }}>
           {/* Language Pair Row */}
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 sm:gap-3.5">
             <button
               type="button"
               onClick={() => setLangModalTarget('my')}
-              className="flex flex-col items-start rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-4 py-3 text-left transition hover:border-[var(--i2-text-secondary)]"
+              className="i2-pressable flex flex-col items-start rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/65 px-3.5 py-3 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
             >
-              <span className="text-[11px] uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                My Language
+              <span className="text-[11px]" style={{ color: mutedText }}>
+                {t.myLang}
               </span>
-              <div className="mt-0.5 flex w-full items-center justify-between gap-2">
-                <span className="truncate text-base font-semibold">
-                  {myLangSpec?.nameNative || myLanguage.toUpperCase()}
+              <div className="mt-0.5 flex w-full items-center justify-between gap-1.5">
+                <span className="truncate text-base sm:text-[17px] font-semibold text-[var(--i2-text)]">
+                  {displayLangName(myLanguage)}
                 </span>
-                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--i2-text-secondary)]" />
+                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--i2-text-tertiary)]" />
               </div>
-              <span className="text-xs text-[var(--i2-text-secondary)]">
-                {myLangSpec ? `${myLangSpec.nameEn} · ${myLangSpec.code.toUpperCase()}` : myLanguage}
+              <span className="mt-0.5 truncate text-[11px]" style={{ color: mutedText }}>
+                {displayLangSub(myLanguage)}
               </span>
             </button>
 
             <button
               type="button"
               onClick={handleSwapLanguages}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text)] transition hover:bg-[var(--i2-surface-elevated)]"
-              title="Swap languages"
-              aria-label="Swap languages"
+              className="i2-pressable flex h-10 w-10 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-bg)]/80 text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
+              title={t.swapLang}
+              aria-label={t.swapLang}
             >
               <ArrowLeftRight className="h-4 w-4" />
             </button>
@@ -1114,593 +1513,435 @@ export const OneInterpreter: React.FC = () => {
             <button
               type="button"
               onClick={() => setLangModalTarget('other')}
-              className="flex flex-col items-start rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-4 py-3 text-left transition hover:border-[var(--i2-text-secondary)]"
+              className="i2-pressable flex flex-col items-start rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/65 px-3.5 py-3 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
             >
-              <span className="text-[11px] uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                Other Language
+              <span className="text-[11px]" style={{ color: mutedText }}>
+                {t.otherLang}
               </span>
-              <div className="mt-0.5 flex w-full items-center justify-between gap-2">
-                <span className="truncate text-base font-semibold">
-                  {otherLangSpec?.nameNative || otherLanguage.toUpperCase()}
+              <div className="mt-0.5 flex w-full items-center justify-between gap-1.5">
+                <span className="truncate text-base sm:text-[17px] font-semibold text-[var(--i2-text)]">
+                  {displayLangName(otherLanguage)}
                 </span>
-                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--i2-text-secondary)]" />
+                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--i2-text-tertiary)]" />
               </div>
-              <span className="text-xs text-[var(--i2-text-secondary)]">
-                {otherLangSpec ? `${otherLangSpec.nameEn} · ${otherLangSpec.code.toUpperCase()}` : otherLanguage}
+              <span className="mt-0.5 truncate text-[11px]" style={{ color: mutedText }}>
+                {displayLangSub(otherLanguage)}
               </span>
             </button>
           </div>
 
-          {/* Dominant START / STOP Control + Bidirectional Direction Switch + Recording */}
-          <div className="mt-5 flex flex-col items-center justify-between gap-4 border-t border-[var(--i2-border)]/70 pt-5 md:flex-row">
-            {/* Active Direction Switcher (True Hands-Free Auto Bidirectional + Optional Manual Lock) */}
-            <div className="flex flex-wrap items-center gap-2">
-              {bidirectional && (
+          {/* Primary Action Bar + Live Voice Meter */}
+          <div className="mt-5 flex flex-col items-stretch justify-between gap-4 border-t border-[var(--i2-separator)] pt-5 sm:flex-row sm:items-center">
+            <div className="flex flex-wrap items-center gap-3">
+              {!isLive ? (
                 <button
                   type="button"
-                  onClick={() => handleSwitchDirection('AUTO')}
-                  className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                    activeSpeakerDir === 'AUTO'
-                      ? 'border-[var(--i2-text)] bg-[var(--i2-text)] text-[var(--i2-bg)]'
-                      : 'border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text-secondary)]'
-                  }`}
-                >
-                  Auto ↔ 自动互译
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => handleSwitchDirection('A')}
-                className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                  activeSpeakerDir === 'A' || !bidirectional
-                    ? 'border-[var(--i2-text)] bg-[var(--i2-text)] text-[var(--i2-bg)]'
-                    : 'border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text-secondary)]'
-                }`}
-              >
-                {(myLangSpec?.code || myLanguage).toUpperCase()} → {(otherLangSpec?.code || otherLanguage).toUpperCase()}
-              </button>
-              {bidirectional && (
-                <button
-                  type="button"
-                  onClick={() => handleSwitchDirection('B')}
-                  className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                    activeSpeakerDir === 'B'
-                      ? 'border-[var(--i2-text)] bg-[var(--i2-text)] text-[var(--i2-bg)]'
-                      : 'border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text-secondary)]'
-                  }`}
-                >
-                  {(otherLangSpec?.code || otherLanguage).toUpperCase()} → {(myLangSpec?.code || myLanguage).toUpperCase()}
-                </button>
-              )}
-              <label className="ml-1 flex cursor-pointer items-center gap-1.5 text-xs text-[var(--i2-text-secondary)]">
-                <input
-                  type="checkbox"
-                  checked={bidirectional}
-                  onChange={(e) => {
-                    const next = e.target.checked;
-                    setBidirectional(next);
-                    if (next) setActiveSpeakerDir('AUTO');
-                    else setActiveSpeakerDir('A');
-                  }}
-                />
-                Bidirectional
-              </label>
-            </div>
-
-            {/* Single Dominant Primary Action */}
-            <div className="flex items-center gap-3">
-              {engineStatus === 'idle' || engineStatus === 'error' ? (
-                <button
-                  type="button"
+                  disabled={isBusy}
                   onClick={() => void handleStartInterpreter()}
-                  className="inline-flex items-center gap-2.5 rounded-full bg-[var(--i2-text)] px-7 py-3 text-sm font-semibold text-[var(--i2-bg)] shadow-sm transition hover:opacity-90"
+                  className="i2-pressable inline-flex items-center justify-center gap-2.5 rounded-full px-6 py-3 text-sm font-semibold text-white shadow-sm transition disabled:opacity-60 cursor-pointer"
+                  style={{ background: accent }}
                 >
-                  <Mic className="h-4 w-4" />
-                  <span>Start Interpreter</span>
+                  {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
+                  <span>{isBusy ? t.connectingBtn : t.startBtn}</span>
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={() => void handleStopInterpreter()}
-                  className="inline-flex items-center gap-2.5 rounded-full bg-red-600 px-7 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700"
+                  className="i2-pressable inline-flex items-center justify-center gap-2.5 rounded-full bg-[var(--i2-text)] px-6 py-3 text-sm font-semibold text-[var(--i2-bg)] shadow-sm transition cursor-pointer"
                 >
-                  {engineStatus === 'connecting' ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Square className="h-4 w-4 fill-current" />
-                  )}
-                  <span>{engineStatus === 'connecting' ? 'Connecting...' : 'Stop Interpreter'}</span>
-                  <span className="ml-1 font-mono text-xs tabular-nums opacity-90">{formatTimer(elapsedSec)}</span>
+                  <Square className="h-3.5 w-3.5 fill-current" />
+                  <span>{t.stopBtn}</span>
                 </button>
+              )}
+
+              {/* Live Timer & Voice Level Bars (clean, calm — no pulsing green dot) */}
+              {isLive && (
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-5 items-end gap-[3px]" aria-hidden="true">
+                    {[0.3, 0.65, 1, 0.7, 0.4].map((weight, idx) => {
+                      const h = Math.max(4, Math.min(20, Math.round(4 + audioLevel * 18 * weight)));
+                      return (
+                        <span
+                          key={idx}
+                          className="w-[3px] rounded-full transition-all duration-100"
+                          style={{ height: `${h}px`, background: accent }}
+                        />
+                      );
+                    })}
+                  </div>
+                  <div className="text-xs font-medium tabular-nums">
+                    <span style={{ color: accent }}>
+                      {engineStatus === 'reconnecting' ? t.reconnectingBtn : t.liveStatus}
+                    </span>
+                    <span className="ml-2 text-[var(--i2-text-secondary)]">{formatTimer(elapsedSec)}</span>
+                  </div>
+                </div>
+              )}
+
+              {recState === 'recording' && (
+                <span
+                  className="rounded-md px-2 py-0.5 text-[11px] font-medium text-white"
+                  style={{ background: accent }}
+                >
+                  {t.recBadge}
+                </span>
               )}
             </div>
 
-            {/* Recording Toggle & Controls (Part 6) */}
-            <div className="flex items-center gap-2">
-              {recState === 'recording' || recState === 'paused' ? (
-                <>
+            {/* Direction & Recording Controls */}
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="inline-flex rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/70 p-0.5 text-xs">
+                {(
+                  [
+                    { id: 'AUTO', label: t.dirAuto },
+                    { id: 'A', label: t.dirA },
+                    { id: 'B', label: t.dirB },
+                  ] as const
+                ).map((opt) => (
                   <button
+                    key={opt.id}
                     type="button"
-                    onClick={() => {
-                      if (recState === 'recording') recorderRef.current?.pause();
-                      else recorderRef.current?.resume();
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-2 text-xs font-medium"
-                  >
-                    {recState === 'recording' ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-                    <span>{recState === 'recording' ? 'Pause Rec' : 'Resume Rec'}</span>
-                  </button>
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!recordEnabled && !consentConfirmed) {
-                      setShowConsentPrompt(true);
-                    } else {
-                      setRecordEnabled((v) => !v);
+                    onClick={() => handleSwitchDirection(opt.id)}
+                    className="rounded-[10px] px-2.5 py-1 font-medium transition cursor-pointer"
+                    style={
+                      activeSpeakerDir === opt.id
+                        ? { background: accentSoft, color: 'var(--i2-text)' }
+                        : { color: mutedText }
                     }
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                    recordEnabled
-                      ? 'border-red-500/60 bg-red-500/10 text-red-600 dark:text-red-400'
-                      : 'border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-                  }`}
-                >
-                  <span className={`h-2 w-2 rounded-full ${recordEnabled ? 'bg-red-500' : 'bg-[var(--i2-text-secondary)]/50'}`} />
-                  <span>{recordEnabled ? 'Recording Armed' : 'Record Session'}</span>
-                </button>
-              )}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: mutedText }}>
+                <input
+                  type="checkbox"
+                  checked={recordEnabled}
+                  disabled={isLive}
+                  onChange={(e) => setRecordEnabled(e.target.checked)}
+                />
+                <span>{t.recordToggle}</span>
+              </label>
             </div>
           </div>
 
-          {/* Live Simultaneous Subtitle Stage — Real-Time Word-by-Word Output */}
-          {(engineStatus === 'live' || engineStatus === 'reconnecting' || engineStatus === 'connecting') && (
-            <div className="mt-4 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)] p-4">
-              <div className="mb-2.5 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2 text-xs font-medium">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                  <span>
-                    {engineStatus === 'connecting'
-                      ? '正在连接实时同传引擎…'
-                      : activeSpeakerDir === 'AUTO' && bidirectional
-                        ? '实时双向同传中 · 直接开口说话，无需切换按钮'
-                        : '实时同传中 · 正在同步翻译并播报'}
-                  </span>
-                </div>
-                <div className="flex items-center gap-3">
-                  {lastLatencyMs !== null && (
-                    <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400 tabular-nums">
-                      {lastLatencyMs} ms
-                    </span>
-                  )}
-                  <div className="h-1.5 w-24 overflow-hidden rounded-full bg-[var(--i2-surface-elevated)]">
-                    <div
-                      className="h-full rounded-full bg-emerald-500 transition-all duration-75"
-                      style={{ width: `${Math.max(6, Math.round(audioLevel * 100))}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {partialList.length > 0 ? (
-                <div className="space-y-3">
-                  {partialList.map((p) => {
-                    const tgtRtl = langByCode.get(p.targetLanguage)?.rtl || /[\u0600-\u06FF\u0590-\u05FF]/.test(p.translatedText);
-                    const srcRtl = /[\u0600-\u06FF\u0590-\u05FF]/.test(p.sourceText);
-                    return (
-                      <div key={`stage_${p.segmentId}`}>
-                        {p.sourceText && (
-                          <div
-                            dir={srcRtl ? 'rtl' : 'ltr'}
-                            className="text-sm text-[var(--i2-text-secondary)]"
-                          >
-                            {p.sourceText}
-                          </div>
-                        )}
-                        <div
-                          dir={tgtRtl ? 'rtl' : 'ltr'}
-                          className="mt-1 text-xl font-semibold leading-snug tracking-tight text-[var(--i2-text)] sm:text-2xl"
-                        >
-                          {p.translatedText || '…'}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : segments.length > 0 ? (
-                <div>
-                  <div className="text-xs text-[var(--i2-text-secondary)]">
-                    {segments[segments.length - 1].sourceText}
-                  </div>
-                  <div className="mt-1 text-lg font-semibold leading-snug text-[var(--i2-text)] sm:text-xl">
-                    {segments[segments.length - 1].translatedText}
-                  </div>
-                </div>
-              ) : (
-                <div className="py-2 text-sm text-[var(--i2-text-secondary)]">
-                  {statusDetail || '请直接说话，文字和语音将在约 0.5 秒内同步译出…'}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Explicit Recording Consent Banner (Part 6.1) */}
+          {/* Recording Consent Prompt */}
           {showConsentPrompt && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs">
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                <span>
-                  Recording Consent: Please confirm that all participants in this conversation have been informed and consent to audio recording and bilingual transcript storage.
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowConsentPrompt(false)}
-                  className="rounded-lg border border-[var(--i2-border)] px-3 py-1.5 text-xs"
-                >
-                  Cancel
-                </button>
+            <div className="mt-4 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/85 p-4 text-xs">
+              <div className="font-semibold text-[var(--i2-text)]">{t.consentTitle}</div>
+              <p className="mt-1 leading-relaxed" style={{ color: mutedText }}>
+                {t.consentBody}
+              </p>
+              <div className="mt-3 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setConsentConfirmed(true);
-                    setRecordEnabled(true);
                     setShowConsentPrompt(false);
-                    showToast('Recording consent confirmed.');
+                    setTimeout(() => void handleStartInterpreter(), 20);
                   }}
-                  className="rounded-lg bg-[var(--i2-text)] px-3 py-1.5 text-xs font-medium text-[var(--i2-bg)]"
+                  className="rounded-full px-4 py-1.5 text-xs font-medium text-white cursor-pointer"
+                  style={{ background: accent }}
                 >
-                  Confirm & Arm Recording
+                  {t.consentConfirm}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecordEnabled(false);
+                    setShowConsentPrompt(false);
+                  }}
+                  className="rounded-full border border-[var(--i2-border)] px-4 py-1.5 text-xs font-medium cursor-pointer"
+                >
+                  {t.consentCancel}
                 </button>
               </div>
             </div>
           )}
-        </section>
-
-        {/* Audio-Linked Recording Player (when session has a saved recording) */}
-        {activeAudioUrl && (
-          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3">
-            <div className="flex items-center gap-2 text-xs font-medium">
-              <Headphones className="h-4 w-4 text-[var(--i2-text-secondary)]" />
-              <span>Session Audio Recording</span>
-              <span className="text-[var(--i2-text-secondary)]">· Click any timestamp below to jump</span>
-            </div>
-            <div className="flex flex-1 items-center justify-end gap-3">
-              <audio ref={audioPlayerRef} controls src={activeAudioUrl} className="h-8 max-w-md flex-1" />
-              <a
-                href={`${activeAudioUrl}&download=1`}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--i2-border)] px-2.5 py-1.5 text-xs hover:bg-[var(--i2-surface-elevated)]"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Audio
-              </a>
-            </div>
-          </section>
-        )}
-
-        {/* Workspace Section Tabs */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--i2-border)] pb-2">
-          <div className="flex items-center gap-5 text-sm">
-            <button
-              type="button"
-              onClick={() => setActiveTab('stream')}
-              className={`border-b-2 pb-2 font-medium transition ${
-                activeTab === 'stream'
-                  ? 'border-[var(--i2-text)] text-[var(--i2-text)]'
-                  : 'border-transparent text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-              }`}
-            >
-              Raw Transcript ({segments.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('refined')}
-              className={`border-b-2 pb-2 font-medium transition ${
-                activeTab === 'refined'
-                  ? 'border-[var(--i2-text)] text-[var(--i2-text)]'
-                  : 'border-transparent text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-              }`}
-            >
-              AI-Refined & Summary {refinedSegments.length > 0 ? '· Ready' : ''}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('pdf')}
-              className={`border-b-2 pb-2 font-medium transition ${
-                activeTab === 'pdf'
-                  ? 'border-[var(--i2-text)] text-[var(--i2-text)]'
-                  : 'border-transparent text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-              }`}
-            >
-              Bilingual PDF & Export ({documents.length})
-            </button>
-            {mode === 'live_call' && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('livekit')}
-                className={`border-b-2 pb-2 font-medium transition ${
-                  activeTab === 'livekit'
-                    ? 'border-[var(--i2-text)] text-[var(--i2-text)]'
-                    : 'border-transparent text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-                }`}
-              >
-                LiveKit Sidecar ({lkParticipants.length})
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {segments.length > 0 && (
-              <button
-                type="button"
-                disabled={refining}
-                onClick={() => void handleOptimizeTranscript()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-xs font-medium transition hover:border-[var(--i2-text-secondary)] disabled:opacity-50"
-              >
-                {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                <span>{refining ? 'Optimizing...' : 'Optimize Transcript (AI)'}</span>
-              </button>
-            )}
-            {activeSession && segments.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('pdf')}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--i2-text)] px-3 py-1.5 text-xs font-medium text-[var(--i2-bg)] transition hover:opacity-90"
-              >
-                <FileText className="h-3.5 w-3.5" />
-                <span>Generate PDF</span>
-              </button>
-            )}
-          </div>
         </div>
+      </section>
 
-        {/* TAB 1: Live Bilingual Conversation Stream / Immutable Raw Transcript */}
+      {/* Saved Recording Playback Bar */}
+      {activeAudioUrl && (
+        <section className="i2-glass flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between" style={{ borderRadius: '20px' }}>
+          <div className="flex items-center gap-2 text-xs font-medium">
+            <Play className="h-3.5 w-3.5" style={{ color: accent }} />
+            <span>{t.recordingBar}</span>
+          </div>
+          <audio ref={audioPlayerRef} src={activeAudioUrl} controls className="h-8 w-full sm:w-72" />
+        </section>
+      )}
+
+      {/* ── Section 02: Bilingual Workspace (Live Stream / AI Notes / PDF / Remote) ── */}
+      <section className="i2-enter flex flex-col gap-4" style={{ animationDelay: '120ms' }}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-baseline gap-2.5">
+            <span className="qh-index-no">02</span>
+            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>
+              {t.secStage}
+            </h2>
+          </div>
+
+          <SegmentedControl
+            value={activeTab}
+            onChange={(v) => setActiveTab(v as any)}
+            options={[
+              { value: 'stream', label: `${t.tabStream}${segments.length > 0 ? ` (${segments.length})` : ''}` },
+              { value: 'refined', label: t.tabRefined },
+              { value: 'pdf', label: t.tabPdf },
+              ...(mode === 'live_call' ? [{ value: 'livekit', label: t.tabRemote }] : []),
+            ]}
+          />
+        </div>
+        <hr className="qh-brush-rule -mt-1.5" style={{ color: accent }} aria-hidden="true" />
+
+        {/* TAB 1: Live Simultaneous Subtitles & Quick Text Input */}
         {activeTab === 'stream' && (
-          <section className="flex flex-1 flex-col gap-3">
-            {/* Quick Utterance Bar (works even without mic — real live translation + optional TTS) */}
-            <form onSubmit={(e) => void handleSendQuickText(e)} className="flex items-center gap-2">
+          <div className="flex flex-col gap-3.5">
+            <div className="i2-glass flex min-h-[280px] flex-col p-4 sm:p-5" style={{ borderRadius: '24px' }}>
+              {segments.length === 0 && partialList.length === 0 ? (
+                <div className="my-auto flex flex-col items-center justify-center py-10 text-center">
+                  <div
+                    className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl"
+                    style={{ background: accentSoft, color: accent }}
+                  >
+                    <Languages className="h-5 w-5" />
+                  </div>
+                  <h3 className="text-sm font-medium text-[var(--i2-text)]">{t.emptyTitle}</h3>
+                  <p className="mt-1.5 max-w-md text-xs leading-relaxed" style={{ color: mutedText }}>
+                    {t.emptyDesc}
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--i2-separator)]/80">
+                  {segments.map((seg) => {
+                    const srcRtl = langByCode.get(seg.sourceLanguage)?.rtl;
+                    const tgtRtl = langByCode.get(seg.targetLanguage)?.rtl;
+                    return (
+                      <article key={seg.id} className="py-3.5 first:pt-1 last:pb-1">
+                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: mutedText }}>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleSeekRecording(seg.startMs)}
+                              className="font-mono text-[11px] tabular-nums hover:underline cursor-pointer"
+                              style={{ color: accent }}
+                            >
+                              {formatMs(seg.startMs)}
+                            </button>
+
+                            {editingSpeakerSegId === seg.id ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={editingSpeakerName}
+                                  onChange={(e) => setEditingSpeakerName(e.target.value)}
+                                  className="w-28 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-0.5 text-xs text-[var(--i2-text)]"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCorrectSpeaker(seg.id)}
+                                  className="rounded-lg px-2 py-0.5 text-[11px] font-medium text-white cursor-pointer"
+                                  style={{ background: accent }}
+                                >
+                                  {t.save}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingSpeakerSegId(null)}
+                                  className="text-[11px] cursor-pointer"
+                                >
+                                  {t.cancel}
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingSpeakerSegId(seg.id);
+                                  setEditingSpeakerName(seg.speakerLabel);
+                                }}
+                                className="inline-flex items-center gap-1 font-medium text-[var(--i2-text)] hover:underline cursor-pointer"
+                              >
+                                <UserCheck className="h-3 w-3 opacity-60" />
+                                <span>{seg.speakerLabel}</span>
+                                {seg.speakerUncertain && (
+                                  <span className="text-[10px] text-amber-600 dark:text-amber-400">
+                                    ({t.speakerUncertain})
+                                  </span>
+                                )}
+                              </button>
+                            )}
+
+                            <span className="text-[11px] opacity-70">
+                              {displayLangName(seg.sourceLanguage)} → {displayLangName(seg.targetLanguage)}
+                            </span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleReplaySegment(seg)}
+                              disabled={replayingSegId === seg.id}
+                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                            >
+                              {replayingSegId === seg.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Volume2 className="h-3 w-3" />
+                              )}
+                              <span>{t.replay}</span>
+                            </button>
+                            {mode === 'language_learning' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleSaveToLanguageCenter(
+                                    seg.sourceText.slice(0, 80),
+                                    seg.translatedText.slice(0, 140),
+                                    seg.sourceLanguage,
+                                    seg.sourceText,
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                              >
+                                <BookOpen className="h-3 w-3" />
+                                <span>{t.savePhrase}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div
+                          dir={srcRtl ? 'rtl' : 'ltr'}
+                          className="text-[13.5px] leading-relaxed"
+                          style={{ color: mutedText }}
+                        >
+                          {seg.sourceText}
+                        </div>
+                        <div
+                          dir={tgtRtl ? 'rtl' : 'ltr'}
+                          className="mt-1 text-[15.5px] font-medium leading-relaxed text-[var(--i2-text)]"
+                        >
+                          {seg.translatedText}
+                        </div>
+                      </article>
+                    );
+                  })}
+
+                  {/* Live Streaming / Instant Speculative Partials */}
+                  {partialList.map((p) => (
+                    <article key={`partial_${p.segmentId}`} className="py-3.5 last:pb-1">
+                      <div className="mb-1 flex items-center gap-2 text-xs">
+                        <span className="font-medium" style={{ color: accent }}>
+                          {t.livePreviewTag}
+                        </span>
+                        <span style={{ color: mutedText }}>· {p.speakerLabel}</span>
+                      </div>
+                      {p.sourceText && (
+                        <div className="text-[13.5px] italic leading-relaxed" style={{ color: mutedText }}>
+                          {p.sourceText}
+                        </div>
+                      )}
+                      {p.translatedText && (
+                        <div className="mt-1 text-[15.5px] font-medium leading-relaxed text-[var(--i2-text)]">
+                          {p.translatedText}
+                        </div>
+                      )}
+                    </article>
+                  ))}
+                  <div ref={streamEndRef} />
+                </div>
+              )}
+            </div>
+
+            {/* Quick Text Input Bar (always ready for silent instant translation) */}
+            <form
+              onSubmit={(e) => void handleSendQuickText(e)}
+              className="i2-glass flex items-center gap-2 px-3.5 py-2.5"
+              style={{ borderRadius: '20px' }}
+            >
               <input
                 type="text"
                 value={quickText}
                 onChange={(e) => setQuickText(e.target.value)}
-                placeholder={`Type or paste speech in ${
-                  activeSpeakerDir === 'A'
-                    ? myLangSpec?.nameEn || myLanguage
-                    : otherLangSpec?.nameEn || otherLanguage
-                } to interpret instantly into ${
-                  activeSpeakerDir === 'A'
-                    ? otherLangSpec?.nameEn || otherLanguage
-                    : myLangSpec?.nameEn || myLanguage
-                }...`}
-                className="flex-1 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-2.5 text-sm outline-none placeholder:text-[var(--i2-text-secondary)] focus:border-[var(--i2-text-secondary)]"
+                placeholder={t.quickPlaceholder}
+                className="min-w-0 flex-1 bg-transparent px-1.5 text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
               />
               <button
                 type="submit"
                 disabled={sendingQuickText || !quickText.trim()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-2.5 text-xs font-medium transition hover:bg-[var(--i2-surface-elevated)] disabled:opacity-40"
+                className="i2-pressable inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium text-white transition disabled:opacity-40 cursor-pointer"
+                style={{ background: accent }}
               >
-                {sendingQuickText ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                <span>Interpret</span>
+                {sendingQuickText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                <span>{t.quickSend}</span>
               </button>
             </form>
-
-            {/* Conversation Stream */}
-            <div className="space-y-3">
-              {segments.length === 0 && partialList.length === 0 && (
-                <div className="rounded-2xl border border-dashed border-[var(--i2-border)] px-6 py-14 text-center">
-                  <Mic className="mx-auto mb-3 h-7 w-7 text-[var(--i2-text-secondary)]" />
-                  <h3 className="text-sm font-semibold">Ready for Real-Time Interpretation</h3>
-                  <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-[var(--i2-text-secondary)]">
-                    Press Start Interpreter to speak naturally across 74 recognized languages, or type a sentence above to test instant bilingual interpretation and PDF export.
-                  </p>
-                </div>
-              )}
-
-              {segments.map((seg) => {
-                const srcRtl = langByCode.get(seg.sourceLanguage)?.rtl || /[\u0600-\u06FF\u0590-\u05FF]/.test(seg.sourceText);
-                const tgtRtl = langByCode.get(seg.targetLanguage)?.rtl || /[\u0600-\u06FF\u0590-\u05FF]/.test(seg.translatedText);
-                const isEditingSpk = editingSpeakerSegId === seg.id;
-
-                return (
-                  <article
-                    key={seg.id}
-                    className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3.5 transition hover:border-[var(--i2-text-secondary)]/40"
-                  >
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--i2-text-secondary)]">
-                      <div className="flex items-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSeekRecording(seg.startMs)}
-                          disabled={!activeAudioUrl}
-                          className="font-mono text-[11px] tabular-nums hover:text-[var(--i2-text)] disabled:cursor-default"
-                          title={activeAudioUrl ? 'Jump to this timestamp in audio recording' : 'Timestamp'}
-                        >
-                          {formatMs(seg.startMs)}
-                        </button>
-                        {isEditingSpk ? (
-                          <span className="inline-flex items-center gap-1">
-                            <input
-                              type="text"
-                              value={editingSpeakerName}
-                              onChange={(e) => setEditingSpeakerName(e.target.value)}
-                              className="w-32 rounded border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-0.5 text-xs text-[var(--i2-text)]"
-                              autoFocus
-                            />
-                            <button
-                              type="button"
-                              onClick={() => void handleCorrectSpeaker(seg.id)}
-                              className="rounded bg-[var(--i2-text)] px-2 py-0.5 text-[11px] text-[var(--i2-bg)]"
-                            >
-                              Save
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingSpeakerSegId(null)}
-                              className="text-[11px]"
-                            >
-                              Cancel
-                            </button>
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingSpeakerSegId(seg.id);
-                              setEditingSpeakerName(seg.speakerLabel);
-                            }}
-                            className="inline-flex items-center gap-1 font-medium text-[var(--i2-text)] hover:underline"
-                            title="Correct speaker attribution (raw text remains immutable)"
-                          >
-                            <UserCheck className="h-3 w-3 text-[var(--i2-text-secondary)]" />
-                            <span>{seg.speakerLabel}</span>
-                            {seg.speakerUncertain && (
-                              <span className="text-[10px] text-amber-600 dark:text-amber-400">(uncertain)</span>
-                            )}
-                          </button>
-                        )}
-                        <span className="font-mono text-[10px] uppercase">
-                          {seg.sourceLanguage} → {seg.targetLanguage}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleReplaySegment(seg)}
-                          disabled={replayingSegId === seg.id}
-                          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] hover:bg-[var(--i2-surface-elevated)] hover:text-[var(--i2-text)]"
-                          title="Replay translated audio"
-                        >
-                          {replayingSegId === seg.id ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Volume2 className="h-3 w-3" />
-                          )}
-                          <span>Replay</span>
-                        </button>
-                        {mode === 'language_learning' && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleSaveToLanguageCenter(
-                                seg.sourceText.slice(0, 80),
-                                seg.translatedText.slice(0, 140),
-                                seg.sourceLanguage,
-                                seg.sourceText,
-                              )
-                            }
-                            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] hover:bg-[var(--i2-surface-elevated)] hover:text-[var(--i2-text)]"
-                          >
-                            <BookOpen className="h-3 w-3" />
-                            <span>Save Phrase</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div
-                      dir={srcRtl ? 'rtl' : 'ltr'}
-                      className="text-sm leading-relaxed text-[var(--i2-text-secondary)]"
-                    >
-                      {seg.sourceText}
-                    </div>
-                    <div
-                      dir={tgtRtl ? 'rtl' : 'ltr'}
-                      className="mt-1.5 text-[15px] font-medium leading-relaxed text-[var(--i2-text)]"
-                    >
-                      {seg.translatedText}
-                    </div>
-                  </article>
-                );
-              })}
-
-              {/* Live Streaming Partial Utterances (visually distinct from finalized) */}
-              {partialList.map((p) => (
-                <article
-                  key={`partial_${p.segmentId}`}
-                  className="rounded-2xl border border-dashed border-[var(--i2-text-secondary)]/50 bg-[var(--i2-surface)]/70 px-4 py-3.5"
-                >
-                  <div className="mb-1.5 flex items-center gap-2 text-xs text-[var(--i2-text-secondary)]">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
-                    <span className="font-medium text-[var(--i2-text)]">{p.speakerLabel}</span>
-                    <span>Live partial…</span>
-                  </div>
-                  {p.sourceText && (
-                    <div className="text-sm italic text-[var(--i2-text-secondary)]">{p.sourceText}</div>
-                  )}
-                  {p.translatedText && (
-                    <div className="mt-1 text-[15px] font-medium text-[var(--i2-text)]">{p.translatedText}</div>
-                  )}
-                </article>
-              ))}
-              <div ref={streamEndRef} />
-            </div>
-          </section>
+          </div>
         )}
 
-        {/* TAB 2: AI-Refined Transcript & Study Artifacts (Part 7 — strictly separate from Raw) */}
+        {/* TAB 2: AI Polish & Study Notes */}
         {activeTab === 'refined' && (
-          <section className="space-y-4">
+          <div className="space-y-4">
             {!refinementBundle && refinedSegments.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-[var(--i2-border)] px-6 py-12 text-center">
-                <Sparkles className="mx-auto mb-3 h-7 w-7 text-[var(--i2-text-secondary)]" />
-                <h3 className="text-sm font-semibold">Post-Session AI Transcript Optimization</h3>
-                <p className="mx-auto mt-1.5 max-w-md text-xs text-[var(--i2-text-secondary)]">
-                  Restores natural punctuation, checks terminology, flags uncertain proper names, and creates an Executive Summary, Key Vocabulary, and Glossary — while keeping your Raw Transcript 100% immutable.
+              <div className="i2-glass px-6 py-12 text-center" style={{ borderRadius: '24px' }}>
+                <Sparkles className="mx-auto mb-3 h-6 w-6" style={{ color: accent }} />
+                <h3 className="text-sm font-semibold">{t.refineTitle}</h3>
+                <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed" style={{ color: mutedText }}>
+                  {t.refineDesc}
                 </p>
                 <button
                   type="button"
                   disabled={refining || segments.length === 0}
                   onClick={() => void handleOptimizeTranscript()}
-                  className="mt-4 inline-flex items-center gap-2 rounded-full bg-[var(--i2-text)] px-5 py-2.5 text-xs font-semibold text-[var(--i2-bg)] disabled:opacity-40"
+                  className="i2-pressable mt-5 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40 cursor-pointer"
+                  style={{ background: accent }}
                 >
                   {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                  <span>{refining ? 'Refining...' : 'Run AI Transcript Optimization'}</span>
+                  <span>{refining ? t.refiningBtn : t.refineBtn}</span>
                 </button>
               </div>
             ) : (
               <>
                 {refinementBundle?.executiveSummary && (
-                  <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                        Executive Summary
-                      </h3>
-                      <span className="text-[10px] uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                        AI-Generated · {refinementBundle.provider}
-                      </span>
-                    </div>
-                    <p className="text-sm leading-relaxed">{refinementBundle.executiveSummary}</p>
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+                    <h3 className="mb-2 text-xs font-semibold" style={{ color: accent }}>
+                      {t.summaryTitle}
+                    </h3>
+                    <p className="text-sm leading-relaxed text-[var(--i2-text)]">
+                      {refinementBundle.executiveSummary}
+                    </p>
                   </div>
                 )}
 
                 {keyVocabulary.length > 0 && (
-                  <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
-                    <div className="mb-3 flex items-center justify-between">
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                        Key Vocabulary & Expressions
-                      </h3>
-                      <span className="text-[10px] uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                        AI-Generated
-                      </span>
-                    </div>
-                    <div className="divide-y divide-[var(--i2-border)]/60">
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+                    <h3 className="mb-3 text-xs font-semibold" style={{ color: accent }}>
+                      {t.vocabTitle}
+                    </h3>
+                    <div className="divide-y divide-[var(--i2-separator)]/70">
                       {keyVocabulary.map((v, idx) => (
-                        <div key={idx} className="flex items-center justify-between gap-3 py-2 text-sm">
+                        <div key={idx} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                           <div>
                             <span className="font-medium">{v.term}</span>
-                            <span className="mx-2 text-[var(--i2-text-secondary)]">—</span>
+                            <span className="mx-2 opacity-50">—</span>
                             <span>{v.translation}</span>
-                            {v.note && <span className="ml-2 text-xs text-[var(--i2-text-secondary)]">({v.note})</span>}
+                            {v.note && (
+                              <span className="ml-2 text-xs" style={{ color: mutedText }}>
+                                （{v.note}）
+                              </span>
+                            )}
                           </div>
                           <button
                             type="button"
                             onClick={() => void handleSaveToLanguageCenter(v.term, v.translation, otherLanguage, v.note)}
-                            className="shrink-0 rounded-lg border border-[var(--i2-border)] px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--i2-surface-elevated)]"
+                            className="shrink-0 rounded-xl border border-[var(--i2-border)] px-3 py-1 text-[11px] font-medium hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
                           >
-                            + Language Center
+                            {t.addToLangCenter}
                           </button>
                         </div>
                       ))}
@@ -1709,20 +1950,15 @@ export const OneInterpreter: React.FC = () => {
                 )}
 
                 {glossary.length > 0 && (
-                  <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
-                    <div className="mb-2 flex items-center justify-between">
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                        Terminology Glossary
-                      </h3>
-                      <span className="text-[10px] uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                        AI-Generated
-                      </span>
-                    </div>
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+                    <h3 className="mb-2.5 text-xs font-semibold" style={{ color: accent }}>
+                      {t.glossaryTitle}
+                    </h3>
                     <ul className="space-y-1.5 text-sm">
                       {glossary.map((g, i) => (
                         <li key={i}>
-                          <span className="font-medium">{g.term}:</span>{' '}
-                          <span className="text-[var(--i2-text-secondary)]">{g.definition}</span>
+                          <span className="font-medium">{g.term}：</span>
+                          <span style={{ color: mutedText }}>{g.definition}</span>
                         </li>
                       ))}
                     </ul>
@@ -1730,88 +1966,91 @@ export const OneInterpreter: React.FC = () => {
                 )}
 
                 {refinementBundle?.learningNotes && (
-                  <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                        Learning Notes
-                      </h3>
-                      <span className="text-[10px] uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                        AI-Generated
-                      </span>
-                    </div>
-                    <p className="text-sm leading-relaxed text-[var(--i2-text-secondary)]">
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+                    <h3 className="mb-2 text-xs font-semibold" style={{ color: accent }}>
+                      {t.notesTitle}
+                    </h3>
+                    <p className="text-sm leading-relaxed" style={{ color: mutedText }}>
                       {refinementBundle.learningNotes}
                     </p>
                   </div>
                 )}
 
-                <div className="space-y-2.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                    Refined Bilingual Segments (Raw Preserved Separately)
+                <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+                  <h3 className="mb-3 text-xs font-semibold" style={{ color: mutedText }}>
+                    {t.refinedListTitle}
                   </h3>
-                  {segments.map((seg) => {
-                    const ref = refinedByRawId.get(seg.id);
-                    const flags = safeParseJson<string[]>(ref?.uncertainFlagsJson, []);
-                    return (
-                      <div key={seg.id} className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
-                        <div className="mb-1.5 flex items-center justify-between text-xs text-[var(--i2-text-secondary)]">
-                          <span>
-                            {formatMs(seg.startMs)} · {seg.speakerLabel}
-                          </span>
-                          {flags.length > 0 && (
-                            <span className="text-amber-600 dark:text-amber-400">
-                              Uncertain: {flags.join(', ')}
+                  <div className="divide-y divide-[var(--i2-separator)]/70">
+                    {segments.map((seg) => {
+                      const ref = refinedByRawId.get(seg.id);
+                      const flags = safeParseJson<string[]>(ref?.uncertainFlagsJson, []);
+                      return (
+                        <div key={seg.id} className="py-3 first:pt-0 last:pb-0">
+                          <div className="mb-1 flex items-center justify-between text-xs" style={{ color: mutedText }}>
+                            <span>
+                              {formatMs(seg.startMs)} · {seg.speakerLabel}
                             </span>
+                            {flags.length > 0 && (
+                              <span className="text-amber-600 dark:text-amber-400">{flags.join('、')}</span>
+                            )}
+                          </div>
+                          <div className="text-sm" style={{ color: mutedText }}>
+                            {ref?.refinedSourceText || seg.sourceText}
+                          </div>
+                          <div className="mt-1 text-[15px] font-medium">
+                            {ref?.refinedTranslatedText || seg.translatedText}
+                          </div>
+                          {ref?.terminologyNotes && (
+                            <div className="mt-1 text-xs" style={{ color: mutedText }}>
+                              {ref.terminologyNotes}
+                            </div>
                           )}
                         </div>
-                        <div className="text-sm text-[var(--i2-text-secondary)]">
-                          {ref?.refinedSourceText || seg.sourceText}
-                        </div>
-                        <div className="mt-1 text-[15px] font-medium">
-                          {ref?.refinedTranslatedText || seg.translatedText}
-                        </div>
-                        {ref?.terminologyNotes && (
-                          <div className="mt-1.5 text-xs text-[var(--i2-text-secondary)]">
-                            Note: {ref.terminologyNotes}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
+                  </div>
                 </div>
               </>
             )}
-          </section>
+          </div>
         )}
 
-        {/* TAB 3: Bilingual PDF Generator & Audio-Linked Document Preview (Part 8) */}
+        {/* TAB 3: Bilingual Vector PDF Generator */}
         {activeTab === 'pdf' && (
-          <section className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
-            <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
-              <h3 className="text-sm font-semibold">Generate Professional Bilingual PDF</h3>
-              <p className="mt-1 text-xs text-[var(--i2-text-secondary)]">
-                Supports Arabic RTL shaping, Chinese CJK, English, Devanagari, Hebrew, headers, page numbers, and optional AI sections.
+          <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+              <h3 className="text-sm font-semibold">{t.pdfTitle}</h3>
+              <p className="mt-1 text-xs leading-relaxed" style={{ color: mutedText }}>
+                {t.pdfDesc}
               </p>
 
               <div className="mt-4 space-y-2">
-                {PDF_LAYOUTS.map((l) => (
-                  <button
-                    key={l.id}
-                    type="button"
-                    onClick={() => setPdfLayout(l.id)}
-                    className={`flex w-full items-start justify-between rounded-xl border px-3.5 py-2.5 text-left transition ${
-                      pdfLayout === l.id
-                        ? 'border-[var(--i2-text)] bg-[var(--i2-surface-elevated)]'
-                        : 'border-[var(--i2-border)] bg-[var(--i2-bg)] hover:border-[var(--i2-text-secondary)]'
-                    }`}
-                  >
-                    <div>
-                      <div className="text-xs font-semibold">{l.title}</div>
-                      <div className="mt-0.5 text-[11px] text-[var(--i2-text-secondary)]">{l.desc}</div>
-                    </div>
-                    {pdfLayout === l.id && <Check className="mt-0.5 h-4 w-4 shrink-0" />}
-                  </button>
-                ))}
+                {PDF_LAYOUTS.map((l) => {
+                  const selected = pdfLayout === l.id;
+                  const lTitle = isZh ? l.zhTitle : isAr ? l.arTitle : l.enTitle;
+                  const lDesc = isZh ? l.zhDesc : isAr ? l.arDesc : l.enDesc;
+                  return (
+                    <button
+                      key={l.id}
+                      type="button"
+                      onClick={() => setPdfLayout(l.id)}
+                      className="flex w-full items-start justify-between rounded-2xl border px-3.5 py-2.5 text-left transition cursor-pointer"
+                      style={
+                        selected
+                          ? { borderColor: accent, background: accentSoft }
+                          : { borderColor: 'var(--i2-border)', background: 'var(--i2-bg)' }
+                      }
+                    >
+                      <div>
+                        <div className="text-xs font-semibold text-[var(--i2-text)]">{lTitle}</div>
+                        <div className="mt-0.5 text-[11px]" style={{ color: mutedText }}>
+                          {lDesc}
+                        </div>
+                      </div>
+                      {selected && <Check className="mt-0.5 h-4 w-4 shrink-0" style={{ color: accent }} />}
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
@@ -1822,7 +2061,7 @@ export const OneInterpreter: React.FC = () => {
                     disabled={refinedSegments.length === 0}
                     onChange={(e) => setPdfUseRefined(e.target.checked)}
                   />
-                  <span>Use AI-Refined Text</span>
+                  <span>{t.pdfUseRefined}</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -1830,7 +2069,7 @@ export const OneInterpreter: React.FC = () => {
                     checked={pdfIncludeSummary}
                     onChange={(e) => setPdfIncludeSummary(e.target.checked)}
                   />
-                  <span>Executive Summary</span>
+                  <span>{t.pdfIncSummary}</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -1838,7 +2077,7 @@ export const OneInterpreter: React.FC = () => {
                     checked={pdfIncludeVocab}
                     onChange={(e) => setPdfIncludeVocab(e.target.checked)}
                   />
-                  <span>Key Vocabulary</span>
+                  <span>{t.pdfIncVocab}</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -1846,7 +2085,7 @@ export const OneInterpreter: React.FC = () => {
                     checked={pdfIncludeGlossary}
                     onChange={(e) => setPdfIncludeGlossary(e.target.checked)}
                   />
-                  <span>Terminology Glossary</span>
+                  <span>{t.pdfIncGlossary}</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2">
                   <input
@@ -1854,7 +2093,7 @@ export const OneInterpreter: React.FC = () => {
                     checked={pdfIncludeNotes}
                     onChange={(e) => setPdfIncludeNotes(e.target.checked)}
                   />
-                  <span>Learning Notes</span>
+                  <span>{t.pdfIncNotes}</span>
                 </label>
               </div>
 
@@ -1863,19 +2102,20 @@ export const OneInterpreter: React.FC = () => {
                   type="button"
                   disabled={generatingPdf || !activeSession || segments.length === 0}
                   onClick={() => void handleGeneratePdf()}
-                  className="inline-flex items-center gap-2 rounded-full bg-[var(--i2-text)] px-5 py-2.5 text-xs font-semibold text-[var(--i2-bg)] transition hover:opacity-90 disabled:opacity-40"
+                  className="i2-pressable inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold text-white transition disabled:opacity-40 cursor-pointer"
+                  style={{ background: accent }}
                 >
                   {generatingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-                  <span>{generatingPdf ? 'Rendering PDF...' : 'Generate Bilingual PDF'}</span>
+                  <span>{generatingPdf ? t.pdfGenBusy : t.pdfGenBtn}</span>
                 </button>
 
                 {latestPdfUrl && (
                   <a
                     href={latestPdfUrl}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--i2-border)] px-4 py-2.5 text-xs font-medium hover:bg-[var(--i2-surface-elevated)]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--i2-border)] px-4 py-2.5 text-xs font-medium hover:bg-[var(--i2-fill-secondary)]"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    <span>Download Latest PDF</span>
+                    <span>{t.pdfDownload}</span>
                   </a>
                 )}
 
@@ -1884,35 +2124,35 @@ export const OneInterpreter: React.FC = () => {
                     href={`/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/preview-html?layout=${pdfLayout}&refined=${pdfUseRefined ? '1' : '0'}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--i2-border)] px-4 py-2.5 text-xs font-medium hover:bg-[var(--i2-surface-elevated)]"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--i2-border)] px-4 py-2.5 text-xs font-medium hover:bg-[var(--i2-fill-secondary)]"
                   >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Audio-Linked HTML View</span>
+                    <Printer className="h-3.5 w-3.5" />
+                    <span>{t.pdfHtmlPrint}</span>
+                    <ExternalLink className="h-3 w-3 opacity-60" />
                   </a>
                 )}
               </div>
             </div>
 
-            {/* Generated PDFs List */}
-            <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
-              <h3 className="text-sm font-semibold">Saved PDF Documents</h3>
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+              <h3 className="text-sm font-semibold">{t.savedPdfs}</h3>
               {documents.length === 0 ? (
-                <p className="mt-4 text-xs text-[var(--i2-text-secondary)]">
-                  No PDFs generated for this session yet.
+                <p className="mt-4 text-xs leading-relaxed" style={{ color: mutedText }}>
+                  {t.noPdfs}
                 </p>
               ) : (
-                <div className="mt-3 divide-y divide-[var(--i2-border)]/70">
+                <div className="mt-3 divide-y divide-[var(--i2-separator)]/70">
                   {documents.map((d) => (
                     <div key={d.id} className="flex items-center justify-between gap-3 py-3">
                       <div className="min-w-0">
                         <div className="truncate text-xs font-semibold">{d.title}</div>
-                        <div className="mt-0.5 text-[11px] text-[var(--i2-text-secondary)] tabular-nums">
-                          {d.layout} · {d.pageCount}p · {(d.byteSize / 1024).toFixed(1)} KB · {d.engine}
+                        <div className="mt-0.5 text-[11px] tabular-nums" style={{ color: mutedText }}>
+                          {d.pageCount} {isZh ? '页' : 'p'} · {(d.byteSize / 1024).toFixed(0)} KB
                         </div>
                       </div>
                       <a
                         href={`/api/interpreter/documents/${encodeURIComponent(d.id)}/download`}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[var(--i2-border)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--i2-surface-elevated)]"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[var(--i2-border)] px-3 py-1.5 text-xs font-medium hover:bg-[var(--i2-fill-secondary)]"
                       >
                         <Download className="h-3.5 w-3.5" />
                         <span>PDF</span>
@@ -1922,87 +2162,91 @@ export const OneInterpreter: React.FC = () => {
                 </div>
               )}
             </div>
-          </section>
+          </div>
         )}
 
-        {/* TAB 4: LiveKit Translation Sidecar (Part 10) */}
+        {/* TAB 4: Remote Room (only visible in Remote Room mode) */}
         {activeTab === 'livekit' && (
-          <section className="grid gap-5 lg:grid-cols-[1fr_1.3fr]">
-            <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
+          <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold">LiveKit Real-Time Translation Sidecar</h3>
-                <span className="text-xs text-[var(--i2-text-secondary)]">{lkStatus}</span>
+                <h3 className="text-sm font-semibold">{t.remoteTitle}</h3>
+                <span className="text-xs" style={{ color: mutedText }}>
+                  {lkStatus}
+                </span>
               </div>
-              <p className="mt-1 text-xs text-[var(--i2-text-secondary)]">
-                Subscribes independently to each remote speaker&apos;s audio track (never mixes speakers), deduplicates translations per (speaker, target language), and broadcasts captions over LiveKit data channel.
+              <p className="mt-1 text-xs leading-relaxed" style={{ color: mutedText }}>
+                {t.remoteDesc}
               </p>
 
               <div className="mt-4 space-y-3 text-xs">
                 <div>
-                  <label className="mb-1 block text-[var(--i2-text-secondary)]">LiveKit Server URL (wss://...)</label>
+                  <label className="mb-1 block" style={{ color: mutedText }}>
+                    {t.remoteUrl}
+                  </label>
                   <input
                     type="text"
                     value={lkUrl}
                     onChange={(e) => setLkUrl(e.target.value)}
-                    placeholder="wss://livekit.yourdomain.com"
+                    placeholder="wss://..."
                     className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-2 text-xs outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[var(--i2-text-secondary)]">Room Access Token</label>
+                  <label className="mb-1 block" style={{ color: mutedText }}>
+                    {t.remoteToken}
+                  </label>
                   <input
                     type="password"
                     value={lkToken}
                     onChange={(e) => setLkToken(e.target.value)}
-                    placeholder="Short-lived LiveKit JWT room token"
                     className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-2 text-xs outline-none"
                   />
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[var(--i2-text-secondary)]">My Listening Language:</span>
+                  <span style={{ color: mutedText }}>{t.remoteListenLang}</span>
                   <button
                     type="button"
                     onClick={() => setLangModalTarget('livekit')}
-                    className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-1.5 font-medium"
+                    className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-1.5 font-medium cursor-pointer"
                   >
-                    {langByCode.get(lkTargetLang)?.nameNative || lkTargetLang.toUpperCase()} ({lkTargetLang.toUpperCase()})
+                    {displayLangName(lkTargetLang)}
                   </button>
                 </div>
 
-                <div className="flex gap-2 pt-2">
+                <div className="pt-2">
                   {lkStatus !== 'connected' ? (
                     <button
                       type="button"
                       onClick={() => void handleConnectLiveKit()}
-                      className="flex-1 rounded-full bg-[var(--i2-text)] py-2 text-xs font-semibold text-[var(--i2-bg)]"
+                      className="w-full rounded-full py-2.5 text-xs font-semibold text-white cursor-pointer"
+                      style={{ background: accent }}
                     >
-                      Connect Translation Sidecar
+                      {t.remoteConnect}
                     </button>
                   ) : (
                     <button
                       type="button"
                       onClick={() => lkSidecarRef.current?.disconnect()}
-                      className="flex-1 rounded-full bg-red-600 py-2 text-xs font-semibold text-white"
+                      className="w-full rounded-full bg-[var(--i2-text)] py-2.5 text-xs font-semibold text-[var(--i2-bg)] cursor-pointer"
                     >
-                      Disconnect Sidecar
+                      {t.remoteDisconnect}
                     </button>
                   )}
                 </div>
-                {lkDetail && <div className="text-[11px] text-[var(--i2-text-secondary)]">{lkDetail}</div>}
+                {lkDetail && (
+                  <div className="text-[11px]" style={{ color: mutedText }}>
+                    {lkDetail}
+                  </div>
+                )}
               </div>
 
               {lkParticipants.length > 0 && (
-                <div className="mt-4 border-t border-[var(--i2-border)] pt-3">
-                  <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--i2-text-secondary)]">
-                    Subscribed Remote Audio Tracks
-                  </div>
+                <div className="mt-4 border-t border-[var(--i2-separator)] pt-3">
                   <ul className="space-y-1.5 text-xs">
                     {lkParticipants.map((p) => (
                       <li key={p.identity} className="flex items-center justify-between">
                         <span>{p.name}</span>
-                        <span className="text-[11px] text-[var(--i2-text-secondary)]">
-                          {p.deduplicated ? 'Shared stream (deduped)' : 'Dedicated stream'}
-                        </span>
                       </li>
                     ))}
                   </ul>
@@ -2010,57 +2254,59 @@ export const OneInterpreter: React.FC = () => {
               )}
             </div>
 
-            <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
-              <h3 className="text-sm font-semibold">Live Call Data-Channel Captions</h3>
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
+              <h3 className="text-sm font-semibold">{t.remoteCaptions}</h3>
               <div className="mt-3 max-h-80 space-y-2.5 overflow-y-auto">
                 {lkCaptions.length === 0 ? (
-                  <p className="text-xs text-[var(--i2-text-secondary)]">
-                    Translated call captions from subscribed speakers will appear here in real time.
+                  <p className="text-xs" style={{ color: mutedText }}>
+                    {t.remoteEmpty}
                   </p>
                 ) : (
                   lkCaptions.map((c, idx) => (
-                    <div key={idx} className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] p-3">
-                      <div className="text-[11px] text-[var(--i2-text-secondary)]">
-                        {c.participantName} · {c.sourceLanguage.toUpperCase()} → {c.targetLanguage.toUpperCase()}
+                    <div key={idx} className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/70 p-3">
+                      <div className="text-[11px]" style={{ color: mutedText }}>
+                        {c.participantName} · {displayLangName(c.sourceLanguage)} → {displayLangName(c.targetLanguage)}
                       </div>
-                      <div className="mt-1 text-xs text-[var(--i2-text-secondary)]">{c.sourceText}</div>
+                      <div className="mt-1 text-xs" style={{ color: mutedText }}>
+                        {c.sourceText}
+                      </div>
                       <div className="mt-0.5 text-sm font-medium">{c.translatedText}</div>
                     </div>
                   ))
                 )}
               </div>
             </div>
-          </section>
+          </div>
         )}
-      </main>
+      </section>
 
-      {/* Slide-Over Archive Drawer (Part 9.5) */}
+      {/* Slide-Over History Archive Drawer */}
       {showArchive && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-xs"
+          className="fixed inset-0 z-[80] flex justify-end bg-black/40 backdrop-blur-sm"
           onClick={() => setShowArchive(false)}
         >
           <aside
-            className="flex h-full w-full max-w-md flex-col border-l border-[var(--i2-border)] bg-[var(--i2-surface)] shadow-2xl"
+            className="i2-glass-strong flex h-full w-full max-w-md flex-col border-l border-[var(--i2-border)] shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[var(--i2-border)] px-5 py-4">
+            <div className="flex items-center justify-between border-b border-[var(--i2-separator)] px-5 py-4">
               <div className="flex items-center gap-2">
-                <History className="h-4 w-4 text-[var(--i2-text-secondary)]" />
-                <h2 className="text-sm font-semibold">Session Archive</h2>
+                <History className="h-4 w-4" style={{ color: accent }} />
+                <h2 className="qh-serif text-base font-medium">{t.archiveTitle}</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setShowArchive(false)}
-                className="rounded-lg p-1 text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="space-y-2.5 border-b border-[var(--i2-border)] p-4">
+            <div className="space-y-2.5 border-b border-[var(--i2-separator)] p-4">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--i2-text-secondary)]" />
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
                 <input
                   type="text"
                   value={archiveSearch}
@@ -2068,8 +2314,8 @@ export const OneInterpreter: React.FC = () => {
                     setArchiveSearch(e.target.value);
                     void fetchArchive(e.target.value, archiveModeFilter);
                   }}
-                  placeholder="Search session titles or transcripts..."
-                  className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] py-2 pl-9 pr-3 text-xs outline-none"
+                  placeholder={t.archiveSearch}
+                  className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/80 py-2 pl-9 pr-3 text-xs outline-none"
                 />
               </div>
               <select
@@ -2078,21 +2324,21 @@ export const OneInterpreter: React.FC = () => {
                   setArchiveModeFilter(e.target.value);
                   void fetchArchive(archiveSearch, e.target.value);
                 }}
-                className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-1.5 text-xs"
+                className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/80 px-3 py-1.5 text-xs"
               >
-                <option value="all">All Modes</option>
+                <option value="all">{t.allModes}</option>
                 {MODES.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.label} ({m.labelZh})
+                    {modeLabel(m)}
                   </option>
                 ))}
               </select>
             </div>
 
-            <div className="flex-1 divide-y divide-[var(--i2-border)]/70 overflow-y-auto px-4">
+            <div className="flex-1 divide-y divide-[var(--i2-separator)]/70 overflow-y-auto px-4">
               {archiveSessions.length === 0 && (
-                <div className="py-12 text-center text-xs text-[var(--i2-text-secondary)]">
-                  No archived interpreter sessions yet.
+                <div className="py-12 text-center text-xs" style={{ color: mutedText }}>
+                  {t.noArchive}
                 </div>
               )}
               {archiveSessions.map((s) => (
@@ -2109,16 +2355,18 @@ export const OneInterpreter: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => void handleRenameSession(s.id)}
-                        className="rounded-lg bg-[var(--i2-text)] px-2.5 py-1 text-xs text-[var(--i2-bg)]"
+                        className="rounded-lg px-2.5 py-1 text-xs text-white cursor-pointer"
+                        style={{ background: accent }}
                       >
-                        Save
+                        {t.save}
                       </button>
                       <button
                         type="button"
                         onClick={() => setRenamingSessionId(null)}
-                        className="text-xs text-[var(--i2-text-secondary)]"
+                        className="text-xs cursor-pointer"
+                        style={{ color: mutedText }}
                       >
-                        Cancel
+                        {t.cancel}
                       </button>
                     </div>
                   ) : (
@@ -2126,25 +2374,27 @@ export const OneInterpreter: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => void handleOpenArchiveSession(s.id)}
-                        className="min-w-0 flex-1 text-left"
+                        className="min-w-0 flex-1 text-left cursor-pointer"
                       >
-                        <div className="flex items-center gap-1.5 truncate text-xs font-semibold">
+                        <div className="flex items-center gap-1.5 truncate text-xs font-semibold text-[var(--i2-text)]">
                           <span className="truncate">{s.title}</span>
-                          <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-secondary)]" />
+                          <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-50" />
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--i2-text-secondary)] tabular-nums">
+                        <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] tabular-nums" style={{ color: mutedText }}>
                           <span className="inline-flex items-center gap-1">
                             <Clock className="h-3 w-3" />
                             {s.startedAt.slice(0, 16).replace('T', ' ')}
                           </span>
                           <span>·</span>
                           <span>
-                            {s.myLanguage.toUpperCase()} ↔ {s.otherLanguage.toUpperCase()}
+                            {displayLangName(s.myLanguage)} ↔ {displayLangName(s.otherLanguage)}
                           </span>
                           <span>·</span>
-                          <span>{s.segmentCount || 0} segs</span>
-                          {s.hasRecording && <span>· Audio</span>}
-                          {s.hasRefined && <span>· AI-Refined</span>}
+                          <span>
+                            {s.segmentCount || 0} {t.segsUnit}
+                          </span>
+                          {s.hasRecording && <span>· {t.hasAudio}</span>}
+                          {s.hasRefined && <span>· {t.hasRefined}</span>}
                         </div>
                       </button>
                       <div className="flex items-center gap-1">
@@ -2154,15 +2404,16 @@ export const OneInterpreter: React.FC = () => {
                             setRenamingSessionId(s.id);
                             setRenameDraft(s.title);
                           }}
-                          className="rounded px-1.5 py-1 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface-elevated)] hover:text-[var(--i2-text)]"
+                          className="rounded-lg px-2 py-1 text-[11px] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                          style={{ color: mutedText }}
                         >
-                          Rename
+                          {t.rename}
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleDeleteSession(s.id)}
-                          className="rounded p-1 text-[var(--i2-text-secondary)] hover:text-red-500"
-                          title="Delete session"
+                          className="rounded-lg p-1 hover:text-red-500 cursor-pointer"
+                          style={{ color: mutedText }}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -2179,12 +2430,14 @@ export const OneInterpreter: React.FC = () => {
       {/* Searchable 74-Language Selector Modal */}
       <LanguageSelectorModal
         open={langModalTarget !== null}
+        lang={lang}
+        pinkTheme={pinkTheme}
         title={
           langModalTarget === 'my'
-            ? 'Select My Language'
+            ? t.selectMyTitle
             : langModalTarget === 'other'
-              ? 'Select Other Language'
-              : 'Select Listening Language (LiveKit)'
+              ? t.selectOtherTitle
+              : t.selectListenTitle
         }
         languages={capabilities?.languages || []}
         selectedCode={
@@ -2203,9 +2456,11 @@ export const OneInterpreter: React.FC = () => {
         onClose={() => setLangModalTarget(null)}
       />
 
-      {/* Toast Notification */}
+      {/* Subtle Floating Toast */}
       {toastMsg && (
-        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-[var(--i2-border)] bg-[var(--i2-text)] px-4 py-2 text-xs font-medium text-[var(--i2-bg)] shadow-lg">
+        <div
+          className="fixed bottom-24 lg:bottom-6 left-1/2 z-[90] -translate-x-1/2 rounded-full bg-[var(--i2-text)] px-4 py-2 text-xs font-medium text-[var(--i2-bg)] shadow-lg"
+        >
           {toastMsg}
         </div>
       )}

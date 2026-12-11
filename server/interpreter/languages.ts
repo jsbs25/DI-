@@ -205,15 +205,31 @@ export function resolveTranslationRoute(opts: {
   const spec = getLanguageSpec(normTarget);
   const prefer = opts.preferProvider || 'auto';
 
-  // 1. OpenAI gpt-realtime-translate (Primary when OPENAI_API_KEY is configured AND target is in the 13 documented languages)
+  // 1. Google Gemini 4 Live Translate — Primary real-time simultaneous speech-to-speech engine (65+ languages)
   if (
-    (prefer === 'auto' || prefer === 'openai') &&
+    (prefer === 'auto' || prefer === 'gemini') &&
+    opts.availability.geminiConfigured &&
+    (spec?.geminiLiveTranslateOutput ?? true)
+  ) {
+    return {
+      transport: 'gemini_live_translate_ws',
+      providerLabel: 'Google Gemini Live',
+      modelId: 'gemini-4-live-translate',
+      isFallback: false,
+      estimatedUsdPerMin: 0.012,
+      supportsDirectSpeechOutput: true,
+    };
+  }
+
+  // 2. OpenAI gpt-realtime-translate (Optional if explicitly selected and configured)
+  if (
+    (prefer === 'openai' || (prefer === 'auto' && !opts.availability.geminiConfigured)) &&
     opts.availability.openaiConfigured &&
     spec?.openaiRealtimeOutput
   ) {
     return {
       transport: 'openai_realtime_webrtc',
-      providerLabel: 'OpenAI Realtime Translate (WebRTC)',
+      providerLabel: 'OpenAI Realtime Translate',
       modelId: 'gpt-realtime-translate',
       isFallback: false,
       estimatedUsdPerMin: 0.034,
@@ -221,51 +237,22 @@ export function resolveTranslationRoute(opts: {
     };
   }
 
-  // 2. Gemini 4 Live Translate (Real-time Speech-to-Speech across 65+ output languages including Arabic, Persian, Urdu, Turkish)
-  if (
-    (prefer === 'auto' || prefer === 'gemini' || prefer === 'openai') &&
-    opts.availability.geminiConfigured &&
-    (spec?.geminiLiveTranslateOutput ?? true)
-  ) {
-    const isFallbackFromOpenAi =
-      opts.availability.openaiConfigured && Boolean(spec && !spec.openaiRealtimeOutput);
-    return {
-      transport: 'gemini_live_translate_ws',
-      providerLabel: isFallbackFromOpenAi
-        ? 'Gemini Live Translate (Extended Output Fallback)'
-        : 'Gemini 4 Live Translate (Real-Time Audio)',
-      modelId: 'gemini-4-live-translate',
-      isFallback: isFallbackFromOpenAi,
-      fallbackReason: isFallbackFromOpenAi
-        ? `${spec?.nameEn || normTarget} is outside gpt-realtime-translate's 13 output languages; routed to Gemini 4 Live Translate.`
-        : !opts.availability.openaiConfigured
-          ? 'OPENAI_API_KEY is not configured; using Gemini 4 Live Translate streaming speech-to-speech engine.'
-          : undefined,
-      estimatedUsdPerMin: 0.012,
-      supportsDirectSpeechOutput: true,
-    };
-  }
-
-  // 3. Universal Fallback Pipeline (Streaming ASR -> Streaming Text Translation -> TTS)
-  const textProvider = opts.availability.deeplConfigured
-    ? 'DeepL + Gemini TTS'
-    : opts.availability.libreTranslateConfigured
-      ? 'LibreTranslate + TTS'
-      : opts.availability.geminiConfigured
-        ? 'Gemini Live Transcribe + Gemini 4 Hydrogen + TTS'
-        : 'Universal Streaming Translation Pipeline';
+  // 3. Universal Fallback Pipeline (Streaming ASR -> Google Gemini 3.5 Flash Lite -> TTS)
+  const textProvider = opts.availability.geminiConfigured
+    ? 'Google Gemini Flash Lite'
+    : opts.availability.deeplConfigured
+      ? 'DeepL'
+      : opts.availability.libreTranslateConfigured
+        ? 'LibreTranslate'
+        : 'Multi-Provider Router';
 
   return {
     transport: 'universal_fallback_ws',
-    providerLabel: `Fallback Pipeline (${textProvider})`,
-    modelId: opts.availability.geminiConfigured
-      ? 'gemini-3.5-transcribe-live + gemini-4-hydrogen + gemini-3.8-flash-lite-tts'
-      : 'universal-fallback-pipeline',
+    providerLabel: textProvider,
+    modelId: opts.availability.geminiConfigured ? 'gemini-3.5-flash-lite' : 'universal-fallback-pipeline',
     isFallback: true,
-    fallbackReason: spec && !spec.openaiRealtimeOutput
-      ? `${spec.nameEn} uses the universal streaming ASR → Translation → TTS fallback pipeline.`
-      : 'Primary realtime speech-to-speech provider unavailable; using explicit streaming fallback pipeline.',
-    estimatedUsdPerMin: 0.006,
+    fallbackReason: undefined,
+    estimatedUsdPerMin: 0.004,
     supportsDirectSpeechOutput: true,
   };
 }

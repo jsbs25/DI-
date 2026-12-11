@@ -3,7 +3,7 @@ import {
   BookOpen,
   Globe,
   Home,
-  Phone,
+  Languages,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
@@ -42,7 +42,7 @@ const SIDE_ITEMS: NavItem[] = [
   { id: 'home', tab: 'globe', icon: Home, zh: '庭院', en: 'Home', ar: 'الفناء' },
   { id: 'library', tab: 'library', icon: BookOpen, zh: '书库', en: 'Library', ar: 'المكتبة' },
   { id: 'language', tab: 'arabic-learning', icon: Globe, zh: '语言', en: 'Language', ar: 'اللغات' },
-  { id: 'chat', tab: 'chat', icon: Phone, zh: '通话', en: 'Calls', ar: 'المكالمات' },
+  { id: 'interpreter', tab: 'interpreter', icon: Languages, zh: '实时翻译', en: 'Translate', ar: 'ترجمة' },
 ];
 
 export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
@@ -53,7 +53,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   wifeNames,
   companionEdition = null,
   onOpenAiChat,
-  hideCommunication = false,
+  hideCommunication: _hideCommunication = false,
 }) => {
   const useWifeNames = wifeNames ?? pinkTheme;
   const getLabel = (item: NavItem) => {
@@ -61,7 +61,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
     if (lang === 'en') return item.en;
     // 002 入口文字与全站一致（Boss 2026-12-01 定版：专属叫法取消，粉色保留）
     if (useWifeNames) {
-      const wifeZh: Record<string, string> = { library: '书库', language: '语言', chat: '通话' };
+      const wifeZh: Record<string, string> = { library: '书库', language: '语言', interpreter: '实时翻译' };
       if (wifeZh[item.id]) return wifeZh[item.id];
     }
     return item.zh;
@@ -194,7 +194,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
         </button>
         </Magnetic>
         {renderSideItem(SIDE_ITEMS[2])}
-        {hideCommunication ? <span aria-hidden="true" /> : renderSideItem(SIDE_ITEMS[3])}
+        {renderSideItem(SIDE_ITEMS[3])}
       </div>
     </nav>
   );

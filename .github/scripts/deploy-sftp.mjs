@@ -105,6 +105,17 @@ function computeDepsHash() {
   return h.digest('hex').slice(0, 24);
 }
 
+function computeRuntimeDepsHash(pkgJsonText) {
+  try {
+    const pkg = JSON.parse(pkgJsonText);
+    const deps = pkg?.dependencies || {};
+    const sorted = Object.keys(deps).sort().map((k) => `${k}@${deps[k]}`).join('\n');
+    return crypto.createHash('sha256').update(sorted).digest('hex').slice(0, 24);
+  } catch {
+    return '';
+  }
+}
+
 async function main() {
   const sftp = new SftpClient();
   const createdDirs = new Set();
@@ -143,6 +154,23 @@ async function main() {
             console.log(`Remote node_modules matches hash (${depsHash}); skipping unchanged node_modules upload.`);
           }
         }
+        if (!skipNodeModules) {
+          const remoteNodeModulesExists = await sftp.exists(joinRemote(REMOTE_BASE, 'node_modules'));
+          const remotePkgPath = joinRemote(REMOTE_BASE, 'package.json');
+          const localPkgPath = path.join(STAGE_DIR, 'package.json');
+          if (remoteNodeModulesExists && fs.existsSync(localPkgPath) && (await sftp.exists(remotePkgPath))) {
+            const remotePkgBuf = await sftp.get(remotePkgPath);
+            const remotePkgText = Buffer.isBuffer(remotePkgBuf) ? remotePkgBuf.toString('utf8') : String(remotePkgBuf);
+            const localPkgText = fs.readFileSync(localPkgPath, 'utf8');
+            const remoteRuntimeHash = computeRuntimeDepsHash(remotePkgText);
+            const localRuntimeHash = computeRuntimeDepsHash(localPkgText);
+            if (remoteRuntimeHash && remoteRuntimeHash === localRuntimeHash) {
+              skipNodeModules = true;
+              console.log(`Remote package.json dependencies unchanged (${localRuntimeHash}) and node_modules exists; skipping 37k-file node_modules SFTP upload.`);
+              await sftp.put(Buffer.from(`${depsHash}\n`, 'utf8'), remoteDepsHashPath).catch(() => {});
+            }
+          }
+        }
       } catch {
         // Upload node_modules if hash check fails
       }
@@ -172,7 +200,24 @@ async function main() {
         const remoteFile = joinRemote(REMOTE_BASE, item.rel);
         const remoteParent = path.posix.dirname(remoteFile);
         await ensureRemoteDir(sftp, remoteParent, createdDirs);
-        await sftp.fastPut(item.abs, remoteFile);
+        try {
+          await sftp.fastPut(item.abs, remoteFile);
+        } catch (putErr) {
+          // Linux returns ETXTBSY (SFTP code 4) when overwriting an active binary (e.g. esbuild);
+          // try atomic temp upload + rename, or skip if node_modules binary already exists.
+          const tmpRemote = `${remoteFile}.upload.tmp`;
+          try {
+            await sftp.fastPut(item.abs, tmpRemote);
+            await sftp.posixRename(tmpRemote, remoteFile);
+          } catch {
+            await sftp.delete(tmpRemote).catch(() => {});
+            if (item.rel.startsWith('node_modules/') && (await sftp.exists(remoteFile))) {
+              console.warn(`[WARN] Skipping busy node_modules file: ${item.rel}`);
+            } else {
+              throw putErr;
+            }
+          }
+        }
         uploaded += 1;
         if (uploaded % 100 === 0 || uploaded === allFiles.length) {
           console.log(`Progress: ${uploaded}/${allFiles.length} files uploaded`);

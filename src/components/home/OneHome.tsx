@@ -225,7 +225,7 @@ export const OneHome: React.FC<Props> = ({
     {
       id: 'interpreter',
       icon: Languages,
-      title: isZh ? '同声传译' : lang === 'ar' ? 'الترجمة الفورية' : 'Interpreter',
+      title: isZh ? '实时翻译' : lang === 'ar' ? 'الترجمة الفورية' : 'Live Translate',
       sub: isZh ? '实时口译 · 双语 PDF' : lang === 'ar' ? 'ترجمة فورية و PDF' : 'Real-Time · Bilingual PDF',
       action: () => onSelectTab('interpreter'),
     },

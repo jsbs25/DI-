@@ -63,6 +63,7 @@ interface NavbarProps {
 const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
   library: { zh: '图书馆', en: 'Library', ar: 'المكتبة' },
   'arabic-learning': { zh: '语言中心', en: 'Language Center', ar: 'مركز اللغات' },
+  interpreter: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' },
   aihub: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' },
   chat: { zh: '通讯中心', en: 'Messages', ar: 'التواصل' },
   venus: { zh: '音乐中心', en: 'Music', ar: 'الموسيقى' },

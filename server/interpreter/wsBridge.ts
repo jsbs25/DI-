@@ -26,6 +26,7 @@ import {
   getInterpreterProviderAvailability,
   resolveSessionRoute,
   synthesizeInterpreterSpeech,
+  translateSpeculativePhrase,
   translateTextUniversal,
 } from './translationEngine.ts';
 
@@ -66,7 +67,7 @@ interface ChannelState {
 }
 
 interface IncomingWsPacket {
-  type: 'session.init' | 'session.update' | 'audio' | 'text.translate' | 'session.close' | 'ping';
+  type: 'session.init' | 'session.update' | 'audio' | 'interim.preview' | 'text.translate' | 'session.close' | 'ping';
   sessionId?: string;
   channel?: 'A' | 'B' | 'AUTO';
   targetLanguage?: string;
@@ -126,6 +127,7 @@ export function attachInterpreterWs(
 
     let boundSessionId: string | null = null;
     let sessionOriginMs = Date.now();
+    let speculativeSeq = 0;
     const channels = new Map<'A' | 'B', ChannelState>();
 
     const finalizeChannelSegment = (
@@ -759,6 +761,54 @@ export function attachInterpreterWs(
         return;
       }
 
+      if (pkt.type === 'interim.preview' && pkt.text) {
+        const cleanText = String(pkt.text || '').trim();
+        if (cleanText.length < 2) return;
+        const chA = channels.get('A');
+        const chB = channels.get('B');
+        // Skip speculative preview if authoritative Gemini Live Translate is already actively emitting output!
+        const liveRecentlyActive =
+          (chA && chA.outputBuffer.trim().length > 0 && Date.now() - chA.lastOutputAt < 1800) ||
+          (chB && chB.outputBuffer.trim().length > 0 && Date.now() - chB.lastOutputAt < 1800);
+        if (liveRecentlyActive) return;
+
+        const seq = ++speculativeSeq;
+        const lockedDir = pkt.channel === 'A' || pkt.channel === 'B' ? pkt.channel : null;
+        const lockedCh = lockedDir ? channels.get(lockedDir) : null;
+        const langA = normalizeLangCode(chB?.targetLanguage || chA?.sourceLanguage || 'zh');
+        const langB = normalizeLangCode(chA?.targetLanguage || 'en');
+
+        void (async () => {
+          const spec = await translateSpeculativePhrase({
+            text: cleanText,
+            langA,
+            langB,
+            lockedTarget: lockedCh?.targetLanguage,
+          });
+          if (!spec.ok || seq !== speculativeSeq) return;
+          // Re-check right before sending so we NEVER overwrite authoritative Gemini Live text!
+          const liveNowActive =
+            (chA && chA.outputBuffer.trim().length > 0 && Date.now() - chA.lastOutputAt < 1800) ||
+            (chB && chB.outputBuffer.trim().length > 0 && Date.now() - chB.lastOutputAt < 1800);
+          if (liveNowActive) return;
+
+          const outDir: 'A' | 'B' = lockedDir || 'A';
+          const outCh = channels.get(outDir) || chA;
+          safeSend(ws, {
+            type: 'session.speculative.delta',
+            channel: outDir,
+            segmentId: outCh?.activeSegmentId || `spec_${seq}`,
+            sourceText: cleanText,
+            translatedText: spec.translatedText,
+            targetLanguage: spec.targetLanguage,
+            speakerId: outCh?.speakerId || 'spk_a',
+            speakerLabel: outCh?.speakerLabel || 'Me',
+            latencyMs: spec.latencyMs,
+          });
+        })();
+        return;
+      }
+
       if (pkt.type === 'text.translate' && pkt.text && boundSessionId) {
         const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
         const ch = channels.get(dir);
@@ -774,42 +824,44 @@ export function attachInterpreterWs(
             safeSend(ws, { type: 'session.error', channel: dir, message: tr.error || 'Translation failed' });
             return;
           }
-          const saved = interpreterDb.appendTranscriptSegment({
-            sessionId: boundSessionId!,
-            direction: dir,
-            speakerId: pkt.speakerId || ch?.speakerId || (dir === 'B' ? 'spk_b' : 'spk_a'),
-            speakerLabel: pkt.speakerLabel || ch?.speakerLabel || (dir === 'B' ? 'Participant B' : 'Me'),
-            sourceLanguage: tr.detectedSourceLanguage,
-            targetLanguage: targetLang,
-            sourceText: pkt.text!,
-            translatedText: tr.translatedText,
-            startMs: pkt.offsetMs ?? Math.max(0, Date.now() - sessionOriginMs),
-            endMs: (pkt.offsetMs ?? Math.max(0, Date.now() - sessionOriginMs)) + 1500,
-            status: 'finalized',
-            provider: tr.provider,
-          });
-          safeSend(ws, {
-            type: 'session.segment.finalized',
-            channel: dir,
-            segment: saved,
-            latencyMs: tr.latencyMs,
-          });
-          if (pkt.speakAudio) {
-            const tts = await synthesizeInterpreterSpeech({
-              text: tr.translatedText,
+          try {
+            const saved = interpreterDb.appendTranscriptSegment({
+              sessionId: boundSessionId!,
+              direction: dir,
+              speakerId: pkt.speakerId || ch?.speakerId || (dir === 'B' ? 'spk_b' : 'spk_a'),
+              speakerLabel: pkt.speakerLabel || ch?.speakerLabel || (dir === 'B' ? 'Participant B' : 'Me'),
+              sourceLanguage: tr.detectedSourceLanguage,
               targetLanguage: targetLang,
-              voiceName: ch?.voiceName,
+              sourceText: pkt.text!,
+              translatedText: tr.translatedText,
+              startMs: pkt.offsetMs ?? Math.max(0, Date.now() - sessionOriginMs),
+              endMs: (pkt.offsetMs ?? Math.max(0, Date.now() - sessionOriginMs)) + 1500,
+              status: 'finalized',
+              provider: tr.provider,
             });
-            if (tts.ok && tts.base64Audio) {
-              safeSend(ws, {
-                type: 'session.output_audio.wav',
-                channel: dir,
-                segmentId: saved.id,
-                mimeType: tts.mimeType || 'audio/wav',
-                audio: tts.base64Audio,
+            safeSend(ws, {
+              type: 'session.segment.finalized',
+              channel: dir,
+              segment: saved,
+              latencyMs: tr.latencyMs,
+            });
+            if (pkt.speakAudio) {
+              const tts = await synthesizeInterpreterSpeech({
+                text: tr.translatedText,
+                targetLanguage: targetLang,
+                voiceName: ch?.voiceName,
               });
+              if (tts.ok && tts.base64Audio) {
+                safeSend(ws, {
+                  type: 'session.output_audio.wav',
+                  channel: dir,
+                  segmentId: saved.id,
+                  mimeType: tts.mimeType || 'audio/wav',
+                  audio: tts.base64Audio,
+                });
+              }
             }
-          }
+          } catch {}
         })();
         return;
       }

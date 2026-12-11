@@ -10,7 +10,7 @@
  * - Post-Recording AI Transcript Optimization: strictly preserves immutable raw transcript while generating
  *   a separate refined transcript + executive summary + key vocabulary + terminology glossary + learning notes.
  */
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   getLanguageSpec,
   normalizeLangCode,
@@ -195,7 +195,59 @@ export async function translateTextUniversal(opts: {
     return { ok: false, translatedText: '', detectedSourceLanguage: source, provider: 'none', latencyMs: 0, error: 'Empty input text' };
   }
 
-  // 1. DeepL API (if configured)
+  const targetName = targetSpec ? `${targetSpec.nameEn} (${targetSpec.nameNative})` : target;
+  const sysInstruction = [
+    `You are a simultaneous conference interpreter translating speech accurately into ${targetName}.`,
+    `Preserve names, numbers, dates, currency, religious, academic, medical, and legal terms faithfully.`,
+    `Do NOT add commentary, quotes, explanations, or extra sentences.`,
+    `If the input is already entirely in ${targetName}, return it cleanly with proper punctuation.`,
+    `Return ONLY valid JSON: {"detectedSourceLanguage":"<iso-639-1>","translatedText":"<translation>"}`,
+  ].join(' ');
+
+  // 1. Google Gemini ultra-low-latency direct translation (gemini-3.5-flash-lite MINIMAL ~350ms -> gemini-4-hydrogen LOW)
+  const ai = getInterpreterGeminiClient();
+  if (ai) {
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
+      try {
+        const resp = await ai.models.generateContent({
+          model: modelName,
+          contents: opts.contextHint
+            ? `Context: ${opts.contextHint.slice(0, 300)}\nUtterance: ${cleanText}`
+            : cleanText,
+          config: {
+            systemInstruction: sysInstruction,
+            thinkingConfig: {
+              thinkingLevel: modelName === 'gemini-3.5-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+            },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                detectedSourceLanguage: { type: Type.STRING },
+                translatedText: { type: Type.STRING },
+              },
+              required: ['detectedSourceLanguage', 'translatedText'],
+            },
+          },
+        });
+        const raw = (resp.text || '').trim();
+        const parsed = JSON.parse(raw);
+        if (parsed?.translatedText) {
+          return {
+            ok: true,
+            translatedText: String(parsed.translatedText).trim(),
+            detectedSourceLanguage: normalizeLangCode(parsed.detectedSourceLanguage || source),
+            provider: `Google ${modelName}`,
+            latencyMs: Date.now() - started,
+          };
+        }
+      } catch {
+        // try next model or fall through to unified router
+      }
+    }
+  }
+
+  // 2. DeepL API (optional secondary if configured)
   const deeplKey = (process.env.DEEPL_API_KEY || '').trim();
   const DEEPL_TARGETS: Record<string, string> = {
     ar: 'AR', bg: 'BG', cs: 'CS', da: 'DA', de: 'DE', el: 'EL', en: 'EN-US', es: 'ES',
@@ -220,7 +272,7 @@ export async function translateTextUniversal(opts: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(6000),
       });
       if (res.ok) {
         const data: any = await res.json();
@@ -230,17 +282,17 @@ export async function translateTextUniversal(opts: {
             ok: true,
             translatedText: String(tr.text).trim(),
             detectedSourceLanguage: String(tr.detected_source_language || source).toLowerCase(),
-            provider: 'DeepL API',
+            provider: 'DeepL',
             latencyMs: Date.now() - started,
           };
         }
       }
     } catch {
-      // fall through cleanly to next real provider
+      // fall through
     }
   }
 
-  // 2. LibreTranslate (if self-hosted URL configured)
+  // 3. LibreTranslate (optional self-hosted secondary)
   const libreUrl = (process.env.LIBRETRANSLATE_URL || '').trim().replace(/\/+$/, '');
   if (libreUrl) {
     try {
@@ -254,7 +306,7 @@ export async function translateTextUniversal(opts: {
           format: 'text',
           api_key: process.env.LIBRETRANSLATE_API_KEY || undefined,
         }),
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(6000),
       });
       if (res.ok) {
         const data: any = await res.json();
@@ -270,55 +322,6 @@ export async function translateTextUniversal(opts: {
       }
     } catch {
       // fall through
-    }
-  }
-
-  const targetName = targetSpec ? `${targetSpec.nameEn} (${targetSpec.nameNative})` : target;
-  const sysInstruction = [
-    `You are a simultaneous conference interpreter translating speech accurately into ${targetName}.`,
-    `Preserve names, numbers, dates, currency, religious, academic, medical, and legal terms faithfully.`,
-    `Do NOT add commentary, quotes, explanations, or extra sentences.`,
-    `If the input is already entirely in ${targetName}, return it cleanly with proper punctuation.`,
-    `Return ONLY valid JSON: {"detectedSourceLanguage":"<iso-639-1>","translatedText":"<translation>"}`,
-  ].join(' ');
-
-  // 3. Gemini direct low-latency structured translation (gemini-3.5-flash-lite -> gemini-4-hydrogen)
-  const ai = getInterpreterGeminiClient();
-  if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
-      try {
-        const resp = await ai.models.generateContent({
-          model: modelName,
-          contents: opts.contextHint
-            ? `Context: ${opts.contextHint.slice(0, 300)}\nUtterance: ${cleanText}`
-            : cleanText,
-          config: {
-            systemInstruction: sysInstruction,
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                detectedSourceLanguage: { type: Type.STRING },
-                translatedText: { type: Type.STRING },
-              },
-              required: ['detectedSourceLanguage', 'translatedText'],
-            },
-          },
-        });
-        const raw = (resp.text || '').trim();
-        const parsed = JSON.parse(raw);
-        if (parsed?.translatedText) {
-          return {
-            ok: true,
-            translatedText: String(parsed.translatedText).trim(),
-            detectedSourceLanguage: normalizeLangCode(parsed.detectedSourceLanguage || source),
-            provider: `${modelName} (Fallback Pipeline)`,
-            latencyMs: Date.now() - started,
-          };
-        }
-      } catch {
-        // try next model or fall through to unified router
-      }
     }
   }
 
@@ -674,3 +677,79 @@ export function resolveSessionRoute(targetLang: string, preferProvider?: 'auto' 
     preferProvider,
   });
 }
+
+/**
+ * Ultra-low-latency (~300-400ms) speculative phrase translator powered by Google Gemini 3.5 Flash Lite
+ * (ThinkingLevel.MINIMAL) with zero-overhead plain-text output + automatic One AI Router failover.
+ * Used to flash instant live captions on screen while Gemini 4 Live Translate synthesizes voice audio.
+ */
+export async function translateSpeculativePhrase(opts: {
+  text: string;
+  langA: string;
+  langB: string;
+  lockedTarget?: string;
+}): Promise<{ ok: boolean; translatedText: string; targetLanguage: string; latencyMs: number }> {
+  const started = Date.now();
+  const clean = String(opts.text || '').trim().slice(0, 320);
+  if (clean.length < 2) return { ok: false, translatedText: '', targetLanguage: opts.lockedTarget || opts.langB, latencyMs: 0 };
+
+  const specA = getLanguageSpec(opts.langA);
+  const specB = getLanguageSpec(opts.langB);
+  const nameA = specA ? `${specA.nameEn} (${specA.nameNative})` : opts.langA;
+  const nameB = specB ? `${specB.nameEn} (${specB.nameNative})` : opts.langB;
+
+  const prompt = opts.lockedTarget
+    ? `Translate naturally into ${getLanguageSpec(opts.lockedTarget)?.nameEn || opts.lockedTarget}. Output ONLY the translation, nothing else:\n${clean}`
+    : `Simultaneous interpreter between ${nameA} and ${nameB}. If input is ${nameA}, translate to ${nameB}; if input is ${nameB}, translate to ${nameA}. Output ONLY the translation, nothing else:\n${clean}`;
+
+  const ai = getInterpreterGeminiClient();
+  if (ai) {
+    try {
+      const resp = await ai.models.generateContent({
+        model: 'gemini-3.5-flash-lite',
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+        },
+      });
+      const out = (resp.text || '').trim().replace(/^["「『]+|["」』]+$/g, '');
+      if (out) {
+        return {
+          ok: true,
+          translatedText: out,
+          targetLanguage: opts.lockedTarget || opts.langB,
+          latencyMs: Date.now() - started,
+        };
+      }
+    } catch {
+      // fall through cleanly to One AI Router fast pool
+    }
+  }
+
+  try {
+    const routed = await oneAiRouter.executeUnifiedTurn({
+      requestId: `interp_spec_${Date.now().toString(36)}`,
+      subjectKey: 'system:interpreter-speculative',
+      userTier: 'admin',
+      prompt,
+      messages: [{ role: 'user', content: prompt }],
+      mode: 'fast',
+      maxTokens: 160,
+      reasoningEffort: 'none',
+      stream: false,
+      preferFastest: true,
+    });
+    const out = (routed.content || '').trim().replace(/^["「『]+|["」』]+$/g, '');
+    if (routed.success && out) {
+      return {
+        ok: true,
+        translatedText: out,
+        targetLanguage: opts.lockedTarget || opts.langB,
+        latencyMs: Date.now() - started,
+      };
+    }
+  } catch {}
+
+  return { ok: false, translatedText: '', targetLanguage: opts.lockedTarget || opts.langB, latencyMs: Date.now() - started };
+}
+

@@ -997,7 +997,7 @@ export default function App() {
           moon: 'Observatory',
           academy: 'Academy',
           'arabic-learning': 'Learning',
-          interpreter: 'ONE Interpreter',
+          interpreter: 'Live Translate',
           library: 'Library',
           knowledge: 'Knowledge',
           universe: 'Explore',
@@ -1023,7 +1023,7 @@ export default function App() {
           moon: '天文探索',
           academy: '学习学院',
           'arabic-learning': '语言学习',
-          interpreter: '同声传译',
+          interpreter: '实时翻译',
           library: '数字图书馆',
           knowledge: '知识图谱',
           universe: '探索空间',
@@ -1379,7 +1379,7 @@ export default function App() {
         )}
         {currentTab === 'interpreter' && (
           <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
-            <OneInterpreter />
+            <OneInterpreter lang={lang} pinkTheme={currentUser?.memberNumber === '00002'} />
           </div>
         )}
         {false && currentTab === 'knowledge' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><KnowledgeUniverse lang={lang} focusNodeId={knowledgeFocusNodeId} onOpenLibrary={() => navigateToTab('library')} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} /></div>}
