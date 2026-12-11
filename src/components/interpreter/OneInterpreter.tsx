@@ -1146,7 +1146,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     }
   };
 
-  const handleOptimizeTranscript = async () => {
+  // 2026-12-12 LecSync 对标：精校可静默跑（直播小结用），不切页、不弹窗。
+  const handleOptimizeTranscript = async (opts?: { silent?: boolean }) => {
     if (!activeSession || segments.length === 0) return;
     setRefining(true);
     try {
@@ -1157,20 +1158,39 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data?.error || t.toastNetwork);
+        if (!opts?.silent) showToast(data?.error || t.toastNetwork);
         return;
       }
       setRefinedSegments(data.refinement?.segments || []);
       setRefinementBundle(data.refinement?.bundle || null);
       setPdfUseRefined(true);
-      setActiveTab('refined');
-      showToast(t.toastRefineDone);
+      if (!opts?.silent) {
+        setActiveTab('refined');
+        showToast(t.toastRefineDone);
+      }
     } catch {
-      showToast(t.toastNetwork);
+      if (!opts?.silent) showToast(t.toastNetwork);
     } finally {
       setRefining(false);
     }
   };
+
+  // 2026-12-12 LecSync 对标：直播中每满 8 句定稿自动生成一次结构化小结（复用精校接口，
+  // 免费通道），显示在字幕区顶部；会话清空后计数归零。
+  const digestSegCountRef = useRef(0);
+  useEffect(() => {
+    if (segments.length === 0) {
+      digestSegCountRef.current = 0;
+      return;
+    }
+    // 注意：isLive 在文件后面才声明，这里直接用 engineStatus 判断。
+    if ((engineStatus !== 'live' && engineStatus !== 'reconnecting') || refining) return;
+    const n = segments.length;
+    if (n >= 8 && n % 8 === 0 && digestSegCountRef.current !== n) {
+      digestSegCountRef.current = n;
+      void handleOptimizeTranscript({ silent: true });
+    }
+  }, [engineStatus, refining, segments.length, handleOptimizeTranscript]);
 
   const handleGeneratePdf = async () => {
     if (!activeSession || segments.length === 0) return;
@@ -1834,6 +1854,38 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         {/* TAB 1: Live Simultaneous Subtitles & Quick Text Input */}
         {activeTab === 'stream' && (
           <div className="flex flex-col gap-3.5">
+            {/* 2026-12-12 LecSync 对标：直播结构化小结（每 8 句自动更新，也可手动更新） */}
+            {refinementBundle?.executiveSummary && (
+              <div className="i2-panel p-4 sm:p-5" style={{ borderRadius: '20px' }}>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold" style={{ color: accent }}>
+                    实时小结
+                  </span>
+                  <button
+                    type="button"
+                    disabled={refining || segments.length === 0}
+                    onClick={() => void handleOptimizeTranscript()}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--i2-border)] px-2.5 py-1 text-[11px] font-medium cursor-pointer disabled:opacity-40"
+                  >
+                    {refining ? '更新中…' : '更新小结'}
+                  </button>
+                </div>
+                <p className="text-sm leading-relaxed text-[var(--i2-text)]">{refinementBundle.executiveSummary}</p>
+                {keyVocabulary.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {keyVocabulary.slice(0, 4).map((kv) => (
+                      <span
+                        key={kv.term}
+                        className="rounded-full border border-[var(--i2-border)] px-2 py-0.5 text-[11px]"
+                        style={{ color: mutedText }}
+                      >
+                        {kv.term} · {kv.translation}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="i2-panel flex min-h-[280px] flex-col p-4 sm:p-5" style={{ borderRadius: '24px' }}>
               {segments.length === 0 && partialList.length === 0 ? (
                 <div className="my-auto flex flex-col items-center justify-center py-10 text-center">
