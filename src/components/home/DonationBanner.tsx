@@ -1,12 +1,11 @@
 import React, { useEffect, useState } from 'react';
 
 // 赞赏横幅：庭院主页顶部、顶栏下方，全站唯一一处。
-// 文案滚动展示，点横幅弹出赞赏码大图；点“暂停”可停下滚动。
+// 文案滚动展示，点横幅或点“赞赏”弹出赞赏码大图。
 const TEXT = '网站一直免费开放 · 维护需要成本 · 愿行善者可扫码赞赏，支持燃灯同学';
 
 export function DonationBanner() {
   const [open, setOpen] = useState(false);
-  const [paused, setPaused] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -72,7 +71,6 @@ export function DonationBanner() {
             style={{
               display: 'inline-flex',
               animation: 'one-donation-scroll 30s linear infinite',
-              animationPlayState: paused ? 'paused' : 'running',
               fontSize: '0.9375rem',
               lineHeight: 1.5,
               color: '#2b2a28',
@@ -85,21 +83,22 @@ export function DonationBanner() {
         </button>
         <button
           type="button"
-          onClick={() => setPaused((v) => !v)}
-          aria-label={paused ? '继续滚动' : '暂停滚动'}
+          onClick={() => setOpen(true)}
+          aria-label="赞赏：打开赞赏码"
           style={{
             flexShrink: 0,
             background: 'transparent',
-            border: '1px solid #c9c6c0',
+            border: '1px solid #B8381F',
             borderRadius: '999px',
             padding: '0.2rem 0.6rem',
             fontSize: '0.75rem',
             lineHeight: 1.5,
-            color: '#6b6862',
+            fontWeight: 600,
+            color: '#B8381F',
             cursor: 'pointer',
           }}
         >
-          {paused ? '继续' : '暂停'}
+          赞赏
         </button>
       </div>
 
