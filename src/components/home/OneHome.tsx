@@ -2,6 +2,7 @@ import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   GraduationCap,
+  Languages,
   MessageCircle,
   Sparkles,
   ClipboardList,
@@ -220,6 +221,13 @@ export const OneHome: React.FC<Props> = ({
       title: 'One AI',
       sub: isZh ? '陪你学' : lang === 'ar' ? 'رفيق الدراسة' : 'Your companion',
       action: () => onSelectTab('aihub'),
+    },
+    {
+      id: 'interpreter',
+      icon: Languages,
+      title: isZh ? '同声传译' : lang === 'ar' ? 'الترجمة الفورية' : 'Interpreter',
+      sub: isZh ? '实时口译 · 双语 PDF' : lang === 'ar' ? 'ترجمة فورية و PDF' : 'Real-Time · Bilingual PDF',
+      action: () => onSelectTab('interpreter'),
     },
   ];
 

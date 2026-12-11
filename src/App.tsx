@@ -75,6 +75,7 @@ const CrawlerDashboard = lazyWithRetry(() => import('./components/crawler/Crawle
 const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNetworkCenter.tsx').then(m => ({ default: m.OneNetworkCenter })));
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
+const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/OneInterpreter.tsx').then(m => ({ default: m.OneInterpreter })));
 
 // Round2 P1：非首屏/打开才用的重件改懒加载（首屏不拉）。
 // DesktopSidebar 仅桌面 lg 显示、FloatingCommWidget 只在图书馆页头、LuxuryAdBanner 在页尾、
@@ -114,7 +115,7 @@ const WorkspaceFallback: React.FC = () => (
 );
 
 // 页签顺序（转场方向判定：向后走滑入右、往回走滑入左）
-const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'venus', 'chat', 'aihub', 'settings', 'profile', 'call'];
+const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'interpreter', 'venus', 'chat', 'aihub', 'settings', 'profile', 'call'];
 
 class WorkspaceErrorBoundary extends React.Component<
   { resetKey: string; lang: Language; children: React.ReactNode },
@@ -193,7 +194,7 @@ export default function App() {
   const DISABLED_TABS = new Set(['feed', 'saturn', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'browser', 'brand']);
   const normalizeModule = (m: string | null | undefined): string => {
     const raw = (m || '').trim().toLowerCase();
-    const alias: Record<string, string> = { search: 'library', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', music: 'globe', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', vpn: 'globe', proxy: 'globe', browser: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe' };
+    const alias: Record<string, string> = { search: 'library', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', music: 'globe', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', vpn: 'globe', proxy: 'globe', browser: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe' };
     const resolved = alias[raw] || raw || 'globe';
     return DISABLED_TABS.has(resolved) ? 'globe' : resolved;
   };
@@ -204,6 +205,9 @@ export default function App() {
     const pathLower = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
     if (pathLower === '/ai-center' || pathLower === '/ai' || pathLower.startsWith('/ai-center/')) {
       return 'aihub';
+    }
+    if (pathLower === '/interpreter' || pathLower.startsWith('/interpreter/')) {
+      return 'interpreter';
     }
     if (params.get('conv')) return 'chat';
     if (window.location.pathname.startsWith('/jupiter/')) {
@@ -613,7 +617,7 @@ export default function App() {
   }, []);
 
   const isViewportWorkspace = ['chat', 'aihub'].includes(currentTab);
-  const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'venus', 'library', 'arabic-learning', 'settings', 'profile', 'call'].includes(currentTab);
+  const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'venus', 'library', 'arabic-learning', 'interpreter', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
 
   // AI中心/通讯中心工作区：锁文档滚动，防止 iOS 键盘弹起时窗口自动滚动把界面滚出可视区（界面消失只剩背景+键盘）
@@ -627,7 +631,7 @@ export default function App() {
     const mn = (currentUser?.memberNumber || '').trim();
     if (mn !== '00001' && mn !== '00002') return;
     const activityMap: Record<string, string> = {
-      globe: '在庭院主页', library: '在书库看书', 'arabic-learning': '在语言中心学习',
+      globe: '在庭院主页', library: '在书库看书', 'arabic-learning': '在语言中心学习', interpreter: '在使用实时同声传译',
       venus: '在听音乐', aihub: '在AI中心聊天', chat: '在通讯中心看消息', call: '在通话中',
       feed: '在看发现动态', saturn: '在看纪录片', video: '在看视频', game: '在玩游戏',
       knowledge: '在看知识图谱', moon: '在看天文探索', academy: '在学习学院', mercury: '在搜索',
@@ -953,6 +957,7 @@ export default function App() {
         moon: 'المرصد',
         academy: 'الأكاديمية',
         'arabic-learning': 'تعلم العربية',
+        interpreter: 'الترجمة الفورية',
         library: 'المكتبة',
         knowledge: 'المعرفة',
         universe: 'الاستكشاف',
@@ -979,6 +984,7 @@ export default function App() {
           moon: 'Observatory',
           academy: 'Academy',
           'arabic-learning': 'Learning',
+          interpreter: 'ONE Interpreter',
           library: 'Library',
           knowledge: 'Knowledge',
           universe: 'Explore',
@@ -1004,6 +1010,7 @@ export default function App() {
           moon: '天文探索',
           academy: '学习学院',
           'arabic-learning': '语言学习',
+          interpreter: '同声传译',
           library: '数字图书馆',
           knowledge: '知识图谱',
           universe: '探索空间',
@@ -1353,6 +1360,11 @@ export default function App() {
               quickAction={learningQuickAction}
               memberNumber={currentUser?.memberNumber}
             />
+          </div>
+        )}
+        {currentTab === 'interpreter' && (
+          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
+            <OneInterpreter />
           </div>
         )}
         {false && currentTab === 'knowledge' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><KnowledgeUniverse lang={lang} focusNodeId={knowledgeFocusNodeId} onOpenLibrary={() => navigateToTab('library')} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} /></div>}

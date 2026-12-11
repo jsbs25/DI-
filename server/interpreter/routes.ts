@@ -1,0 +1,982 @@
+/**
+ * ONE INTERPRETER — Express REST API Router (Parts 2, 3, 6, 7, 8, 10, 12, 14, 15, 17)
+ *
+ * Strictly enforces:
+ *  - Authenticated session user on every endpoint (except signed HMAC download tokens)
+ *  - Owner-only access (or Boss admin) on sessions, recordings, and documents
+ *  - CSRF origin verification on mutating routes
+ *  - Per-user rate limiting & audio minute quotas
+ *  - Zero private transcript exposure on Boss observability endpoint
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import express, { type Express, type Request, type Response } from 'express';
+import {
+  createSignedDownloadToken,
+  interpreterDb,
+  verifySignedDownloadToken,
+  type InterpreterMode,
+  type PdfLayoutType,
+} from './db.ts';
+import {
+  INTERPRETER_LANGUAGES,
+  OPENAI_REALTIME_OUTPUT_CODES,
+  normalizeLangCode,
+} from './languages.ts';
+import {
+  getInterpreterProviderAvailability,
+  mintOpenAiRealtimeTranslationSecret,
+  optimizeSessionTranscript,
+  resolveSessionRoute,
+  synthesizeInterpreterSpeech,
+  translateTextUniversal,
+} from './translationEngine.ts';
+import { generateBilingualPdf, renderBilingualDocumentHtml } from './pdfEngine.ts';
+import { saveWord } from '../languageIntel/vocabulary.ts';
+
+export interface InterpreterRouteDeps {
+  getSessionUser: (req: Request) => any;
+  verifyMutationOrigin: (req: Request, res: Response) => boolean;
+  isBossUser: (user: any) => boolean;
+}
+
+const VALID_MODES = new Set<InterpreterMode>([
+  'face_to_face',
+  'classroom',
+  'meeting',
+  'live_call',
+  'language_learning',
+]);
+
+const VALID_LAYOUTS = new Set<PdfLayoutType>([
+  'vertical',
+  'reverse_vertical',
+  'parallel',
+  'multilingual',
+]);
+
+// Simple in-memory per-user sliding window rate limiter (Part 14)
+const rateBuckets = new Map<string, number[]>();
+function checkRateLimit(key: string, maxPerMin: number): boolean {
+  const now = Date.now();
+  const windowStart = now - 60_000;
+  const arr = (rateBuckets.get(key) || []).filter((ts) => ts > windowStart);
+  if (arr.length >= maxPerMin) {
+    rateBuckets.set(key, arr);
+    return false;
+  }
+  arr.push(now);
+  rateBuckets.set(key, arr);
+  return true;
+}
+
+/**
+ * LiveKit Translation Sidecar deduplication registry (Part 10.2 & 10.3):
+ * Keyed by `${roomName}:${sourceParticipant}:${targetLanguage}` so 5 listeners
+ * requesting Arabic for Speaker A share ONE live translation pipeline!
+ */
+interface LiveKitSidecarEntry {
+  key: string;
+  roomName: string;
+  sourceParticipant: string;
+  targetLanguage: string;
+  sessionId: string;
+  listeners: Set<string>;
+  createdAt: string;
+  updatedAt: string;
+}
+const livekitSidecars = new Map<string, LiveKitSidecarEntry>();
+
+function cleanupStaleSidecars() {
+  const cutoff = Date.now() - 4 * 60 * 60 * 1000;
+  for (const [k, v] of livekitSidecars.entries()) {
+    if (Date.parse(v.updatedAt) < cutoff || v.listeners.size === 0) {
+      livekitSidecars.delete(k);
+    }
+  }
+}
+
+export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps) {
+  const { getSessionUser, verifyMutationOrigin, isBossUser } = deps;
+
+  const requireUser = (req: Request, res: Response): any | null => {
+    const user = getSessionUser(req);
+    if (!user?.id) {
+      res.status(401).json({ error: 'Authentication required for ONE INTERPRETER.' });
+      return null;
+    }
+    return user;
+  };
+
+  const requireOwnedSession = (req: Request, res: Response, user: any) => {
+    const sess = interpreterDb.getSessionById(String(req.params.id || ''));
+    if (!sess) {
+      res.status(404).json({ error: 'Interpreter session not found.' });
+      return null;
+    }
+    if (sess.ownerUserId !== user.id && !isBossUser(user)) {
+      res.status(403).json({ error: 'Access denied to this interpreter session.' });
+      return null;
+    }
+    return sess;
+  };
+
+  // 1. Capabilities, 74 languages, provider status, and user quota
+  app.get('/api/interpreter/capabilities', (req, res) => {
+    const user = requireUser(req, res);
+    if (!user) return;
+    const availability = getInterpreterProviderAvailability();
+    const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user));
+    res.json({
+      languages: INTERPRETER_LANGUAGES,
+      openaiDirectOutputCodes: Array.from(OPENAI_REALTIME_OUTPUT_CODES),
+      availability,
+      quota,
+      pricingReferenceUsdPerMin: {
+        openaiRealtimeTranslate: 0.034,
+        geminiLiveTranslate: 0.012,
+        universalFallback: 0.006,
+      },
+    });
+  });
+
+  // 2. Create interpreter session
+  app.post('/api/interpreter/sessions', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!checkRateLimit(`create:${user.id}`, 30)) {
+      return res.status(429).json({ error: 'Too many sessions created. Please wait a moment.' });
+    }
+
+    const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user));
+    if (!quota.allowed) {
+      return res.status(402).json({ error: quota.warning || 'Interpreter quota reached.', quota });
+    }
+
+    const body = req.body || {};
+    const mode: InterpreterMode = VALID_MODES.has(body.mode) ? body.mode : 'face_to_face';
+    const myLanguage = normalizeLangCode(body.myLanguage || 'zh');
+    const otherLanguage = normalizeLangCode(body.otherLanguage || 'en');
+    const sourceLanguage = normalizeLangCode(body.sourceLanguage || 'auto');
+    const targetLanguage = normalizeLangCode(body.targetLanguage || myLanguage);
+    const preferProvider =
+      body.preferProvider === 'openai' || body.preferProvider === 'gemini' || body.preferProvider === 'fallback'
+        ? body.preferProvider
+        : 'auto';
+
+    const route = resolveSessionRoute(targetLanguage, preferProvider);
+
+    const session = interpreterDb.createSession({
+      ownerUserId: user.id,
+      title: typeof body.title === 'string' ? body.title : undefined,
+      mode,
+      myLanguage: myLanguage === 'auto' ? 'zh' : myLanguage,
+      otherLanguage: otherLanguage === 'auto' ? 'en' : otherLanguage,
+      sourceLanguage,
+      targetLanguage: targetLanguage === 'auto' ? 'zh' : targetLanguage,
+      bidirectional: body.bidirectional !== false,
+      provider: route.providerLabel,
+      modelId: route.modelId,
+      isFallbackProvider: route.isFallback,
+      recordingConsentConfirmed: Boolean(body.recordingConsentConfirmed),
+      livekitRoomName: typeof body.livekitRoomName === 'string' ? body.livekitRoomName.slice(0, 80) : null,
+    });
+
+    res.status(201).json({
+      session,
+      route,
+      participants: interpreterDb.listParticipants(session.id),
+      quota,
+    });
+  });
+
+  // 3. List user's session archive (search + mode filter)
+  app.get('/api/interpreter/sessions', (req, res) => {
+    const user = requireUser(req, res);
+    if (!user) return;
+    const sessions = interpreterDb.listSessionsForUser(user.id, {
+      search: typeof req.query.search === 'string' ? req.query.search : undefined,
+      mode: typeof req.query.mode === 'string' ? req.query.mode : undefined,
+      limit: Number(req.query.limit || 50),
+      offset: Number(req.query.offset || 0),
+    });
+    res.json({ sessions });
+  });
+
+  // 4. Get full session detail
+  app.get('/api/interpreter/sessions/:id', (req, res) => {
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+
+    const participants = interpreterDb.listParticipants(session.id);
+    const segments = interpreterDb.listSegments(session.id);
+    const refinement = interpreterDb.getRefinement(session.id);
+    const recordings = interpreterDb.listRecordingsForSession(session.id);
+    const documents = interpreterDb.listDocumentsForSession(session.id);
+    const route = resolveSessionRoute(session.targetLanguage);
+
+    res.json({
+      session,
+      route,
+      participants,
+      segments,
+      refinement,
+      recordings,
+      documents,
+    });
+  });
+
+  // 5. Update session metadata / languages / status
+  app.patch('/api/interpreter/sessions/:id', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+
+    const body = req.body || {};
+    const patch: any = {};
+    if (typeof body.title === 'string' && body.title.trim()) patch.title = body.title.trim();
+    if (VALID_MODES.has(body.mode)) patch.mode = body.mode;
+    if (typeof body.myLanguage === 'string') patch.myLanguage = normalizeLangCode(body.myLanguage);
+    if (typeof body.otherLanguage === 'string') patch.otherLanguage = normalizeLangCode(body.otherLanguage);
+    if (typeof body.sourceLanguage === 'string') patch.sourceLanguage = normalizeLangCode(body.sourceLanguage);
+    if (typeof body.targetLanguage === 'string') {
+      const nextTarget = normalizeLangCode(body.targetLanguage);
+      patch.targetLanguage = nextTarget;
+      const route = resolveSessionRoute(nextTarget);
+      patch.provider = route.providerLabel;
+      patch.modelId = route.modelId;
+      patch.isFallbackProvider = route.isFallback;
+    }
+    if (typeof body.bidirectional === 'boolean') patch.bidirectional = body.bidirectional;
+    if (typeof body.recordingConsentConfirmed === 'boolean') {
+      patch.recordingConsentConfirmed = body.recordingConsentConfirmed;
+    }
+    if (['created', 'active', 'paused', 'ended', 'error'].includes(body.status)) {
+      patch.status = body.status;
+      if (body.status === 'ended' && !session.endedAt) {
+        patch.endedAt = new Date().toISOString();
+      }
+    }
+    if (typeof body.durationSec === 'number' && Number.isFinite(body.durationSec)) {
+      patch.durationSec = Math.max(0, body.durationSec);
+    }
+
+    const updated = interpreterDb.updateSession(session.id, patch);
+    res.json({ session: updated });
+  });
+
+  // 6. Delete session + recordings + PDFs
+  app.delete('/api/interpreter/sessions/:id', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+
+    const deleted = interpreterDb.deleteSession(session.id);
+    res.json({ ok: deleted, id: session.id });
+  });
+
+  // 7. Mint short-lived OpenAI gpt-realtime-translate client secret OR return explicit WS routing
+  app.post('/api/interpreter/sessions/:id/client-secret', async (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+    if (!checkRateLimit(`secret:${user.id}`, 40)) {
+      return res.status(429).json({ error: 'Rate limit exceeded for translation session tokens.' });
+    }
+
+    const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user));
+    if (!quota.allowed) {
+      return res.status(402).json({ error: quota.warning || 'Quota exceeded.', quota });
+    }
+
+    const body = req.body || {};
+    const targetLanguage = normalizeLangCode(body.targetLanguage || session.targetLanguage);
+    const preferProvider =
+      body.preferProvider === 'openai' || body.preferProvider === 'gemini' || body.preferProvider === 'fallback'
+        ? body.preferProvider
+        : 'auto';
+    const route = resolveSessionRoute(targetLanguage, preferProvider);
+
+    if (route.transport === 'openai_realtime_webrtc') {
+      const minted = await mintOpenAiRealtimeTranslationSecret({
+        targetLanguage,
+        voice: typeof body.voice === 'string' ? body.voice : undefined,
+      });
+      if (minted.ok && minted.clientSecret) {
+        interpreterDb.recordProviderEvent({
+          sessionId: session.id,
+          userId: user.id,
+          provider: route.providerLabel,
+          eventType: 'client_secret_minted',
+          detail: { targetLanguage, model: minted.model },
+        });
+        return res.json({
+          transport: 'openai_realtime_webrtc',
+          route,
+          clientSecret: minted.clientSecret,
+          expiresAt: minted.expiresAt,
+          realtimeUrl: minted.realtimeUrl,
+          model: minted.model,
+        });
+      }
+      // Explicit fallback if OpenAI secret mint failed transiently
+      const fallbackRoute = resolveSessionRoute(targetLanguage, 'gemini');
+      return res.json({
+        transport: fallbackRoute.transport,
+        route: {
+          ...fallbackRoute,
+          isFallback: true,
+          fallbackReason: `OpenAI Realtime secret error (${minted.error}); routed transparently to ${fallbackRoute.providerLabel}.`,
+        },
+        wsPath: '/ws/interpreter',
+      });
+    }
+
+    res.json({
+      transport: route.transport,
+      route,
+      wsPath: '/ws/interpreter',
+    });
+  });
+
+  // 8. Append/sync finalized transcript segment (for WebRTC client or LiveKit sidecar)
+  app.post('/api/interpreter/sessions/:id/segments', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+
+    const b = req.body || {};
+    if (!String(b.sourceText || '').trim() && !String(b.translatedText || '').trim()) {
+      return res.status(400).json({ error: 'Segment requires sourceText or translatedText.' });
+    }
+
+    const saved = interpreterDb.appendTranscriptSegment({
+      id: typeof b.id === 'string' ? b.id : undefined,
+      sessionId: session.id,
+      direction: b.direction === 'B' ? 'B' : 'A',
+      speakerId: typeof b.speakerId === 'string' ? b.speakerId : undefined,
+      speakerLabel: typeof b.speakerLabel === 'string' ? b.speakerLabel : undefined,
+      speakerUncertain: Boolean(b.speakerUncertain),
+      sourceLanguage: normalizeLangCode(b.sourceLanguage || session.sourceLanguage),
+      targetLanguage: normalizeLangCode(b.targetLanguage || session.targetLanguage),
+      sourceText: String(b.sourceText || ''),
+      translatedText: String(b.translatedText || ''),
+      startMs: Number(b.startMs || 0),
+      endMs: Number(b.endMs || 0),
+      status: b.status === 'partial' || b.status === 'error' ? b.status : 'finalized',
+      provider: String(b.provider || session.provider),
+      confidence: typeof b.confidence === 'number' ? b.confidence : null,
+      recordingId: typeof b.recordingId === 'string' ? b.recordingId : null,
+    });
+
+    if (typeof b.audioMinutes === 'number' && b.audioMinutes > 0 && b.audioMinutes < 30) {
+      interpreterDb.recordUsage({
+        userId: user.id,
+        sessionId: session.id,
+        provider: String(b.provider || session.provider),
+        modelId: session.modelId,
+        audioMinutes: b.audioMinutes,
+        rateUsdPerMin: session.modelId === 'gpt-realtime-translate' ? 0.034 : 0.012,
+        sourceLanguage: saved.sourceLanguage,
+        targetLanguage: saved.targetLanguage,
+      });
+    }
+
+    res.status(201).json({ segment: saved });
+  });
+
+  // 9. Speaker attribution correction (Part 4.2 — never modifies raw text!)
+  app.patch('/api/interpreter/sessions/:id/segments/:segId/speaker', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+
+    const { speakerId, speakerLabel } = req.body || {};
+    if (!String(speakerLabel || '').trim()) {
+      return res.status(400).json({ error: 'speakerLabel is required.' });
+    }
+    const updated = interpreterDb.updateSegmentSpeaker(
+      session.id,
+      String(req.params.segId || ''),
+      String(speakerId || 'spk_custom'),
+      String(speakerLabel),
+    );
+    if (!updated) return res.status(404).json({ error: 'Segment not found.' });
+    res.json({ segment: updated });
+  });
+
+  // 10. Idempotent chunked audio recording upload (Part 6.3)
+  app.post(
+    '/api/interpreter/sessions/:id/recording/chunk',
+    express.json({ limit: '16mb' }),
+    (req, res) => {
+      if (!verifyMutationOrigin(req, res)) return;
+      const user = requireUser(req, res);
+      if (!user) return;
+      const session = requireOwnedSession(req, res, user);
+      if (!session) return;
+
+      const b = req.body || {};
+      const chunkIndex = Number(b.chunkIndex);
+      if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > 100_000) {
+        return res.status(400).json({ error: 'Invalid chunkIndex.' });
+      }
+      const b64 = String(b.audioBase64 || '');
+      if (!b64 || b64.length > 16 * 1024 * 1024) {
+        return res.status(400).json({ error: 'Invalid or oversized audio chunk.' });
+      }
+      const buffer = Buffer.from(b64, 'base64');
+      if (!buffer.length) {
+        return res.status(400).json({ error: 'Empty audio chunk.' });
+      }
+
+      const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user));
+      if (quota.storageUsedBytes + buffer.length > quota.storageQuotaBytes) {
+        return res.status(413).json({ error: 'Recording storage quota exceeded.' });
+      }
+
+      try {
+        const result = interpreterDb.upsertRecordingChunk({
+          sessionId: session.id,
+          ownerUserId: user.id,
+          recordingId: typeof b.recordingId === 'string' ? b.recordingId : undefined,
+          chunkIndex,
+          mimeType: String(b.mimeType || 'audio/webm').slice(0, 64),
+          durationMs: Number(b.durationMs || 0),
+          buffer,
+          clientSha256: typeof b.sha256 === 'string' ? b.sha256 : undefined,
+        });
+        res.status(result.duplicate ? 200 : 201).json(result);
+      } catch (err: any) {
+        interpreterDb.recordProviderEvent({
+          sessionId: session.id,
+          userId: user.id,
+          provider: 'recording-store',
+          eventType: 'recording_error',
+          detail: { error: String(err?.message || err).slice(0, 200) },
+        });
+        res.status(400).json({ error: String(err?.message || 'Chunk upload failed.') });
+      }
+    },
+  );
+
+  // 11. Finalize recording (strictly ordered assembly + SHA-256)
+  app.post('/api/interpreter/sessions/:id/recording/finalize', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+
+    const recordingId = String(req.body?.recordingId || '').trim();
+    if (!recordingId) return res.status(400).json({ error: 'recordingId is required.' });
+    const finalized = interpreterDb.finalizeRecording(session.id, recordingId);
+    if (!finalized) return res.status(404).json({ error: 'Recording not found.' });
+
+    const signed = createSignedDownloadToken({
+      resourceType: 'recording',
+      resourceId: finalized.id,
+      userId: user.id,
+      ttlSec: 900,
+    });
+    res.json({
+      recording: finalized,
+      streamUrl: `/api/interpreter/recordings/${encodeURIComponent(finalized.id)}/stream?token=${encodeURIComponent(signed.token)}`,
+      expiresAt: signed.expiresAt,
+    });
+  });
+
+  // 12. Issue signed URL for recording download/streaming
+  app.post('/api/interpreter/recordings/:recId/signed-url', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const rec = interpreterDb.getRecordingById(String(req.params.recId || ''));
+    if (!rec) return res.status(404).json({ error: 'Recording not found.' });
+    if (rec.ownerUserId !== user.id && !isBossUser(user)) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const signed = createSignedDownloadToken({
+      resourceType: 'recording',
+      resourceId: rec.id,
+      userId: user.id,
+      ttlSec: 900,
+    });
+    res.json({
+      streamUrl: `/api/interpreter/recordings/${encodeURIComponent(rec.id)}/stream?token=${encodeURIComponent(signed.token)}`,
+      downloadUrl: `/api/interpreter/recordings/${encodeURIComponent(rec.id)}/stream?download=1&token=${encodeURIComponent(signed.token)}`,
+      expiresAt: signed.expiresAt,
+    });
+  });
+
+  // 13. Range-capable secure recording stream / download
+  app.get('/api/interpreter/recordings/:recId/stream', (req, res) => {
+    const rec = interpreterDb.getRecordingById(String(req.params.recId || ''));
+    if (!rec) return res.status(404).json({ error: 'Recording not found.' });
+
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const user = getSessionUser(req);
+    const tokenCheck = token ? verifySignedDownloadToken(token, 'recording', rec.id) : { valid: false };
+
+    const authorized =
+      (user?.id && (rec.ownerUserId === user.id || isBossUser(user))) ||
+      (tokenCheck.valid && tokenCheck.userId === rec.ownerUserId);
+
+    if (!authorized) {
+      return res.status(403).json({ error: 'Unauthorized recording access.' });
+    }
+
+    const absPath = interpreterDb.getRecordingAbsPath(rec);
+    if (!fs.existsSync(absPath)) {
+      return res.status(404).json({ error: 'Audio file missing from storage.' });
+    }
+
+    const stat = fs.statSync(absPath);
+    const total = stat.size;
+    res.setHeader('Content-Type', rec.mimeType || 'audio/webm');
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    if (req.query.download === '1') {
+      const ext = rec.storageRelPath.split('.').pop() || 'webm';
+      res.setHeader('Content-Disposition', `attachment; filename="one-interpreter-${rec.id}.${ext}"`);
+    }
+
+    const range = req.headers.range;
+    if (range) {
+      const m = /^bytes=(\d+)-(\d*)$/.exec(range);
+      if (m) {
+        const start = Math.min(total - 1, Number(m[1]));
+        const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+        res.status(206);
+        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+        res.setHeader('Content-Length', String(end - start + 1));
+        return fs.createReadStream(absPath, { start, end }).pipe(res);
+      }
+    }
+
+    res.setHeader('Content-Length', String(total));
+    fs.createReadStream(absPath).pipe(res);
+  });
+
+  // 14. Post-Recording AI Transcript Optimization (Part 7 — raw transcript stays strictly immutable)
+  app.post('/api/interpreter/sessions/:id/refine', async (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+    if (!checkRateLimit(`refine:${user.id}`, 12)) {
+      return res.status(429).json({ error: 'Too many refinement requests. Please wait a minute.' });
+    }
+
+    const segments = interpreterDb.listSegments(session.id);
+    if (!segments.length) {
+      return res.status(400).json({ error: 'No transcript segments found to optimize.' });
+    }
+
+    const started = Date.now();
+    const result = await optimizeSessionTranscript({
+      sessionTitle: session.title,
+      sourceLanguage: session.sourceLanguage,
+      targetLanguage: session.targetLanguage,
+      segments,
+    });
+
+    if (!result.ok) {
+      return res.status(503).json({ error: result.error || 'Refinement unavailable.' });
+    }
+
+    interpreterDb.saveRefinementResults({
+      sessionId: session.id,
+      provider: result.provider,
+      executiveSummary: result.executiveSummary,
+      keyVocabulary: result.keyVocabulary,
+      glossary: result.glossary,
+      learningNotes: result.learningNotes,
+      segments: result.refinedSegments,
+    });
+
+    interpreterDb.recordProviderEvent({
+      sessionId: session.id,
+      userId: user.id,
+      provider: result.provider,
+      eventType: 'transcript_refined',
+      metricName: 'refine_latency_ms',
+      latencyMs: Date.now() - started,
+    });
+
+    res.json({
+      ok: true,
+      refinement: interpreterDb.getRefinement(session.id),
+      latencyMs: Date.now() - started,
+    });
+  });
+
+  // 15. Generate Bilingual PDF (Part 8 — all 4 layouts)
+  app.post('/api/interpreter/sessions/:id/pdf', async (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+    if (!checkRateLimit(`pdf:${user.id}`, 20)) {
+      return res.status(429).json({ error: 'Too many PDF generation requests. Please wait.' });
+    }
+
+    const b = req.body || {};
+    const layout: PdfLayoutType = VALID_LAYOUTS.has(b.layout) ? b.layout : 'vertical';
+    const includeRefined = Boolean(b.includeRefined);
+    const includeAiSummary = b.includeAiSummary !== false;
+    const includeVocabulary = b.includeVocabulary !== false;
+    const includeGlossary = b.includeGlossary !== false;
+    const includeLearningNotes = b.includeLearningNotes !== false;
+    const customTitle = typeof b.title === 'string' ? b.title.trim().slice(0, 120) : undefined;
+
+    const segments = interpreterDb.listSegments(session.id);
+    if (!segments.length) {
+      return res.status(400).json({ error: 'Cannot generate PDF for an empty transcript.' });
+    }
+    const refinement = interpreterDb.getRefinement(session.id);
+
+    const started = Date.now();
+    try {
+      const pdf = await generateBilingualPdf({
+        session,
+        segments,
+        refinedSegments: refinement.segments,
+        refinementBundle: refinement.bundle,
+        layout,
+        includeRefined,
+        includeAiSummary,
+        includeVocabulary,
+        includeGlossary,
+        includeLearningNotes,
+        customTitle,
+      });
+
+      const docRow = interpreterDb.saveDocumentRecord({
+        sessionId: session.id,
+        ownerUserId: user.id,
+        title: customTitle || session.title,
+        layout,
+        includeRefined,
+        includeAiSummary,
+        engine: pdf.engine,
+        pdfBuffer: pdf.buffer,
+        pageCount: pdf.pageCount,
+      });
+
+      const signed = createSignedDownloadToken({
+        resourceType: 'document',
+        resourceId: docRow.id,
+        userId: user.id,
+        ttlSec: 900,
+      });
+
+      interpreterDb.recordProviderEvent({
+        sessionId: session.id,
+        userId: user.id,
+        provider: pdf.engine,
+        eventType: 'pdf_generated',
+        metricName: 'pdf_generate_ms',
+        latencyMs: Date.now() - started,
+        detail: { layout, pageCount: pdf.pageCount, byteSize: pdf.buffer.length },
+      });
+
+      res.status(201).json({
+        document: docRow,
+        downloadUrl: `/api/interpreter/documents/${encodeURIComponent(docRow.id)}/download?token=${encodeURIComponent(signed.token)}`,
+        expiresAt: signed.expiresAt,
+      });
+    } catch (err: any) {
+      interpreterDb.recordProviderEvent({
+        sessionId: session.id,
+        userId: user.id,
+        provider: 'pdf-engine',
+        eventType: 'pdf_error',
+        detail: { error: String(err?.message || err).slice(0, 200) },
+      });
+      res.status(500).json({ error: `PDF generation failed: ${String(err?.message || err)}` });
+    }
+  });
+
+  // 16. Secure PDF Download (session cookie OR valid HMAC signed token)
+  app.get('/api/interpreter/documents/:docId/download', (req, res) => {
+    const doc = interpreterDb.getDocumentById(String(req.params.docId || ''));
+    if (!doc) return res.status(404).json({ error: 'Document not found.' });
+
+    const token = typeof req.query.token === 'string' ? req.query.token : '';
+    const user = getSessionUser(req);
+    const tokenCheck = token ? verifySignedDownloadToken(token, 'document', doc.id) : { valid: false };
+
+    const authorized =
+      (user?.id && (doc.ownerUserId === user.id || isBossUser(user))) ||
+      (tokenCheck.valid && tokenCheck.userId === doc.ownerUserId);
+
+    if (!authorized) {
+      return res.status(403).json({ error: 'Unauthorized document access.' });
+    }
+
+    const absPath = interpreterDb.getDocumentAbsPath(doc);
+    if (!fs.existsSync(absPath)) {
+      return res.status(404).json({ error: 'PDF file missing from storage.' });
+    }
+
+    const safeFileName = (doc.title || 'one-interpreter')
+      .replace(/[^\w\u4e00-\u9fff\u0600-\u06ff-]+/g, '_')
+      .slice(0, 64);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="ONE-Interpreter-${doc.id}.pdf"; filename*=UTF-8''${encodeURIComponent(`${safeFileName}-${doc.layout}.pdf`)}`,
+    );
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    fs.createReadStream(absPath).pipe(res);
+  });
+
+  // 17. Audio-linked bilingual HTML preview (Part 8.5)
+  app.get('/api/interpreter/sessions/:id/preview-html', (req, res) => {
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+
+    const layout: PdfLayoutType = VALID_LAYOUTS.has(req.query.layout as any)
+      ? (req.query.layout as PdfLayoutType)
+      : 'vertical';
+    const includeRefined = req.query.refined === '1';
+    const includeAiSummary = req.query.summary !== '0';
+
+    const segments = interpreterDb.listSegments(session.id);
+    const refinement = interpreterDb.getRefinement(session.id);
+    const html = renderBilingualDocumentHtml({
+      session,
+      segments,
+      refinedSegments: refinement.segments,
+      refinementBundle: refinement.bundle,
+      layout,
+      includeRefined,
+      includeAiSummary,
+    });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(html);
+  });
+
+  // 18. Direct universal text translation (fallback & instant testing)
+  app.post('/api/interpreter/translate-text', async (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!checkRateLimit(`tr:${user.id}`, 60)) {
+      return res.status(429).json({ error: 'Translation rate limit exceeded.' });
+    }
+
+    const b = req.body || {};
+    const result = await translateTextUniversal({
+      text: String(b.text || ''),
+      sourceLanguage: typeof b.sourceLanguage === 'string' ? b.sourceLanguage : 'auto',
+      targetLanguage: String(b.targetLanguage || 'en'),
+      contextHint: typeof b.contextHint === 'string' ? b.contextHint : undefined,
+    });
+
+    if (!result.ok) {
+      return res.status(502).json({ error: result.error || 'Translation failed.' });
+    }
+
+    if (typeof b.sessionId === 'string' && b.saveSegment !== false) {
+      const sess = interpreterDb.getSessionById(b.sessionId);
+      if (sess && (sess.ownerUserId === user.id || isBossUser(user))) {
+        const segment = interpreterDb.appendTranscriptSegment({
+          sessionId: sess.id,
+          direction: b.direction === 'B' ? 'B' : 'A',
+          speakerId: typeof b.speakerId === 'string' ? b.speakerId : undefined,
+          speakerLabel: typeof b.speakerLabel === 'string' ? b.speakerLabel : undefined,
+          sourceLanguage: result.detectedSourceLanguage,
+          targetLanguage: normalizeLangCode(b.targetLanguage || sess.targetLanguage),
+          sourceText: String(b.text || ''),
+          translatedText: result.translatedText,
+          startMs: Number(b.startMs || 0),
+          endMs: Number(b.endMs || 0),
+          status: 'finalized',
+          provider: result.provider,
+        });
+        return res.json({ ...result, segment });
+      }
+    }
+
+    res.json(result);
+  });
+
+  // 19. Synthesize translated speech for individual segment replay (Part 5)
+  app.post('/api/interpreter/tts', async (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!checkRateLimit(`tts:${user.id}`, 40)) {
+      return res.status(429).json({ error: 'Speech synthesis rate limit exceeded.' });
+    }
+
+    const b = req.body || {};
+    const out = await synthesizeInterpreterSpeech({
+      text: String(b.text || ''),
+      targetLanguage: String(b.targetLanguage || 'en'),
+      voiceName: typeof b.voiceName === 'string' ? b.voiceName : undefined,
+    });
+    if (!out.ok) {
+      return res.status(503).json({ error: out.error || 'TTS unavailable.' });
+    }
+    res.json(out);
+  });
+
+  // 20. LiveKit Translation Sidecar deduplication coordinator (Part 10.2 & 10.3)
+  app.post('/api/interpreter/livekit/sidecar', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    cleanupStaleSidecars();
+
+    const b = req.body || {};
+    const roomName = String(b.roomName || '').trim().slice(0, 80);
+    const sourceParticipant = String(b.sourceParticipant || '').trim().slice(0, 80);
+    const targetLanguage = normalizeLangCode(b.targetLanguage || 'en');
+    if (!roomName || !sourceParticipant) {
+      return res.status(400).json({ error: 'roomName and sourceParticipant are required.' });
+    }
+
+    const key = `${roomName}:${sourceParticipant}:${targetLanguage}`;
+    const now = new Date().toISOString();
+    let entry = livekitSidecars.get(key);
+    let deduplicated = false;
+
+    if (entry) {
+      entry.listeners.add(user.id);
+      entry.updatedAt = now;
+      deduplicated = true;
+    } else {
+      const sessionId =
+        typeof b.sessionId === 'string' && interpreterDb.getSessionById(b.sessionId)
+          ? b.sessionId
+          : `lk_${crypto.randomBytes(5).toString('hex')}`;
+      entry = {
+        key,
+        roomName,
+        sourceParticipant,
+        targetLanguage,
+        sessionId,
+        listeners: new Set([user.id]),
+        createdAt: now,
+        updatedAt: now,
+      };
+      livekitSidecars.set(key, entry);
+    }
+
+    res.json({
+      sidecarKey: entry.key,
+      deduplicated,
+      listenerCount: entry.listeners.size,
+      route: resolveSessionRoute(targetLanguage),
+      dataChannelTopic: 'one-interpreter-caption',
+    });
+  });
+
+  app.delete('/api/interpreter/livekit/sidecar', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const key = String(req.body?.sidecarKey || '').trim();
+    const entry = livekitSidecars.get(key);
+    if (entry) {
+      entry.listeners.delete(user.id);
+      if (entry.listeners.size === 0) livekitSidecars.delete(key);
+    }
+    res.json({ ok: true });
+  });
+
+  // 21. Language Center vocabulary integration (Part 9.7)
+  app.post('/api/interpreter/save-vocab', async (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const b = req.body || {};
+    const word = String(b.term || b.word || '').trim();
+    const lang = normalizeLangCode(b.language || 'en');
+    if (!word) return res.status(400).json({ error: 'term is required.' });
+
+    try {
+      const saved = await saveWord(user.id, lang, word, {
+        context: typeof b.context === 'string' ? b.context.slice(0, 400) : undefined,
+        definition: typeof b.translation === 'string' && b.translation.trim() ? b.translation.trim() : undefined,
+      });
+      res.json(saved);
+    } catch (err: any) {
+      res.status(500).json({ error: String(err?.message || 'Could not save vocabulary item.') });
+    }
+  });
+
+  // 22. Client latency & reliability telemetry (Part 13)
+  app.post('/api/interpreter/metrics', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const b = req.body || {};
+    interpreterDb.recordProviderEvent({
+      sessionId: typeof b.sessionId === 'string' ? b.sessionId.slice(0, 80) : 'client',
+      userId: user.id,
+      provider: String(b.provider || 'client').slice(0, 80),
+      eventType: String(b.eventType || 'metric').slice(0, 40),
+      metricName: typeof b.metricName === 'string' ? b.metricName.slice(0, 60) : undefined,
+      latencyMs: typeof b.latencyMs === 'number' && Number.isFinite(b.latencyMs) ? b.latencyMs : undefined,
+      detail: typeof b.detail === 'object' && b.detail ? b.detail : undefined,
+    });
+    res.json({ ok: true });
+  });
+
+  // 23. Translation quality evaluation report (Part 12.4)
+  app.post('/api/interpreter/sessions/:id/quality', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+
+    const b = req.body || {};
+    const report = interpreterDb.saveQualityReport({
+      sessionId: session.id,
+      segmentId: typeof b.segmentId === 'string' ? b.segmentId : null,
+      reviewerUserId: user.id,
+      accuracyScore: Number(b.accuracyScore || 5),
+      fluencyScore: Number(b.fluencyScore || 5),
+      terminologyNotes: typeof b.terminologyNotes === 'string' ? b.terminologyNotes : '',
+    });
+    res.status(201).json({ report });
+  });
+
+  // 24. Boss-only Admin Observability & Cost Control (Part 17 — NEVER exposes private transcript text!)
+  app.get('/api/interpreter/admin/metrics', (req, res) => {
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!isBossUser(user)) {
+      return res.status(403).json({ error: 'Boss admin access required.' });
+    }
+    const summary = interpreterDb.getAdminObservabilitySummary();
+    res.json({
+      ...summary,
+      availability: getInterpreterProviderAvailability(),
+      activeSidecars: livekitSidecars.size,
+      privacyNotice: 'Metrics & technical telemetry only. Private user transcripts and recordings are never exposed here.',
+    });
+  });
+}

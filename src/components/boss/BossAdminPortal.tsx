@@ -9,6 +9,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Languages,
   Loader2,
   Lock,
   LogOut,
@@ -29,6 +30,7 @@ import {
 } from 'lucide-react';
 import { OneAiAdminConsole } from '../ai/OneAiAdminConsole.tsx';
 import { BossAiModulesPanel } from './BossAiModulesPanel.tsx';
+import { BossInterpreterObservabilityPanel } from './BossInterpreterObservabilityPanel.tsx';
 
 interface BossAdminPortalProps {
   currentUser: User;
@@ -39,7 +41,7 @@ interface BossAdminPortalProps {
   onLogout: () => void;
 }
 
-type BossSection = 'overview' | 'keys' | 'users' | 'ai' | 'comms' | 'content' | 'security';
+type BossSection = 'overview' | 'keys' | 'users' | 'ai' | 'interpreter' | 'comms' | 'content' | 'security';
 
 interface SerializedBossKey extends AccessKeyRecord {
   status: 'unused' | 'active' | 'expired' | 'revoked';
@@ -1077,6 +1079,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
     { id: 'keys', labelZh: '钥匙码管理', labelEn: 'Access Keys', icon: KeyRound },
     { id: 'users', labelZh: '成员与会话', labelEn: 'Users & Sessions', icon: Users },
     { id: 'ai', labelZh: 'AI 与自进化', labelEn: 'AI & Self-Dev', icon: Cpu },
+    { id: 'interpreter', labelZh: '同声传译观测', labelEn: 'Interpreter Telemetry', icon: Languages },
     { id: 'comms', labelZh: '通讯与公告', labelEn: 'Comms & Alerts', icon: MessageSquare },
     { id: 'content', labelZh: '内容与书库', labelEn: 'Content & Books', icon: BookOpen },
     { id: 'security', labelZh: '密码与安全审计', labelEn: 'Security & Password', icon: ShieldAlert },
@@ -2350,6 +2353,10 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
                 />
                 <OneAiAdminConsole isZh={isZh} embedded initialTab="overview" />
               </div>
+            )}
+
+            {section === 'interpreter' && (
+              <BossInterpreterObservabilityPanel isZh={isZh} isLight={isLight} />
             )}
 
             {/* ============================================================ */}

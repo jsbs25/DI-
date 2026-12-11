@@ -288,6 +288,9 @@ import { mountLanguageIntel } from './server/languageIntel/index.ts';
 import { mountLearningLoop } from './server/learningLoop/index.ts';
 import { recordReadingEvent } from './server/learningLoop/db.ts';
 import { mountMuseState } from './server/museState/index.ts';
+// ONE INTERPRETER：实时多语言同声传译系统（WebRTC OpenAI Realtime + Gemini 4 Live Translate + 录音归档 + 双语 PDF）
+import { mountInterpreterRoutes } from './server/interpreter/routes.ts';
+import { attachInterpreterWs } from './server/interpreter/wsBridge.ts';
 // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程，开关 ONE_LANGUAGE_BASICS 控制
 import { getBasicsCatalog, getBasicsUnit, findBasicsUnit } from './server/languageBasics.ts';
 import { isOneAiSwitchOn } from './server/ai/oneAiSwitches.ts';
@@ -12539,12 +12542,23 @@ async function startServer() {
   } catch (err) {
     console.warn('[ONE Muse State] 挂载失败（不影响主服务）:', err);
   }
+  // ONE INTERPRETER：实时同声传译与双语档案系统
+  try {
+    mountInterpreterRoutes(app, { getSessionUser, verifyMutationOrigin, isBossUser });
+  } catch (err) {
+    console.warn('[ONE Interpreter] 挂载失败（不影响主服务）:', err);
+  }
   const wss = new WebSocketServer({ noServer: true });
   attachMessengerWs(wss as any);
   const aiLiveWss = new WebSocketServer({ noServer: true });
   attachAiLiveWs(aiLiveWss as any, (wsReq) => {
     const u = getAuthUser(wsReq as any) as any;
     return u ? { id: u.id, name: u.displayName || u.username, memberNumber: String(u.memberNumber || u.earthId || '') } : undefined;
+  });
+  const interpreterWss = new WebSocketServer({ noServer: true });
+  attachInterpreterWs(interpreterWss as any, (wsReq) => {
+    const u = getAuthUser(wsReq as any) as any;
+    return u ? { id: u.id, name: u.displayName || u.username, isBoss: isBossUser(u) } : undefined;
   });
 
   httpServer.on('upgrade', (request, socket, head) => {
@@ -12556,6 +12570,10 @@ async function startServer() {
     } else if (reqPath === '/ws/ai-live') {
       aiLiveWss.handleUpgrade(request, socket, head, (ws) => {
         aiLiveWss.emit('connection', ws, request);
+      });
+    } else if (reqPath === '/ws/interpreter') {
+      interpreterWss.handleUpgrade(request, socket, head, (ws) => {
+        interpreterWss.emit('connection', ws, request);
       });
     }
   });

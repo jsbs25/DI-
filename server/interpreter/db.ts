@@ -1,0 +1,1440 @@
+/**
+ * ONE INTERPRETER — SQLite Persistence, Secure Storage & Cost/Quota Engine (Parts 6, 11, 12, 14, 15, 17)
+ *
+ * Uses Node's built-in node:sqlite (DatabaseSync, WAL mode) matching existing One services
+ * (server/learningLoop/db.ts, server/museState/db.ts, server/oneAi/db.ts).
+ * All queries are strictly parameterized. All file paths are strictly confined to server_data/interpreter_storage.
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+export type InterpreterMode =
+  | 'face_to_face'
+  | 'classroom'
+  | 'meeting'
+  | 'live_call'
+  | 'language_learning';
+
+export type InterpreterSessionStatus = 'created' | 'active' | 'paused' | 'ended' | 'error';
+
+export type PdfLayoutType = 'vertical' | 'reverse_vertical' | 'parallel' | 'multilingual';
+
+export interface InterpreterSessionRow {
+  id: string;
+  ownerUserId: string;
+  title: string;
+  mode: InterpreterMode;
+  myLanguage: string;
+  otherLanguage: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  bidirectional: boolean;
+  provider: string;
+  modelId: string;
+  isFallbackProvider: boolean;
+  status: InterpreterSessionStatus;
+  recordingConsentConfirmed: boolean;
+  livekitRoomName: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  durationSec: number;
+  audioMinutes: number;
+  estimatedCostUsd: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InterpreterParticipantRow {
+  id: string;
+  sessionId: string;
+  label: string;
+  role: 'self' | 'other' | 'remote' | 'speaker';
+  language: string;
+  livekitIdentity: string | null;
+  createdAt: string;
+}
+
+export interface InterpreterTranscriptSegmentRow {
+  id: string;
+  sessionId: string;
+  seq: number;
+  direction: 'A' | 'B';
+  speakerId: string;
+  speakerLabel: string;
+  speakerUncertain: boolean;
+  sourceLanguage: string;
+  targetLanguage: string;
+  sourceText: string;
+  translatedText: string;
+  startMs: number;
+  endMs: number;
+  status: 'partial' | 'finalized' | 'error';
+  provider: string;
+  confidence: number | null;
+  recordingId: string | null;
+  createdAt: string;
+}
+
+export interface InterpreterRefinedSegmentRow {
+  id: string;
+  sessionId: string;
+  rawSegmentId: string;
+  refinedSourceText: string;
+  refinedTranslatedText: string;
+  terminologyNotes: string;
+  uncertainFlagsJson: string;
+  provider: string;
+  createdAt: string;
+}
+
+export interface InterpreterRefinementBundleRow {
+  sessionId: string;
+  executiveSummary: string;
+  keyVocabularyJson: string;
+  glossaryJson: string;
+  learningNotes: string;
+  provider: string;
+  createdAt: string;
+}
+
+export interface InterpreterRecordingRow {
+  id: string;
+  sessionId: string;
+  ownerUserId: string;
+  mimeType: string;
+  totalBytes: number;
+  chunkCount: number;
+  durationSec: number;
+  sha256: string;
+  storageRelPath: string;
+  status: 'recording' | 'ready' | 'failed';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface InterpreterDocumentRow {
+  id: string;
+  sessionId: string;
+  ownerUserId: string;
+  title: string;
+  layout: PdfLayoutType;
+  includeRefined: boolean;
+  includeAiSummary: boolean;
+  engine: string;
+  byteSize: number;
+  pageCount: number;
+  storageRelPath: string;
+  createdAt: string;
+}
+
+export interface InterpreterQualityReportRow {
+  id: string;
+  sessionId: string;
+  segmentId: string | null;
+  reviewerUserId: string;
+  accuracyScore: number;
+  fluencyScore: number;
+  terminologyNotes: string;
+  createdAt: string;
+}
+
+const DATA_DIR = path.resolve(process.cwd(), 'server_data');
+const STORAGE_ROOT = path.join(DATA_DIR, 'interpreter_storage');
+const AUDIO_ROOT = path.join(STORAGE_ROOT, 'audio');
+const DOCS_ROOT = path.join(STORAGE_ROOT, 'docs');
+const DB_PATH = path.join(DATA_DIR, 'one_interpreter.db');
+
+// Signed download token HMAC secret (server-side only; ephemeral random fallback if env unset)
+const DOWNLOAD_SIGNING_SECRET =
+  (process.env.INTERPRETER_SIGNING_SECRET || process.env.SESSION_SECRET || '').trim() ||
+  crypto.randomBytes(32).toString('hex');
+
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
+
+function assertSafeId(id: string, label = 'id'): string {
+  const clean = String(id || '').trim();
+  if (!SAFE_ID_RE.test(clean)) {
+    throw new Error(`Invalid ${label}`);
+  }
+  return clean;
+}
+
+export function resolveSafeStoragePath(rootDir: string, ...parts: string[]): string {
+  const base = path.resolve(rootDir);
+  const resolved = path.resolve(base, ...parts);
+  if (resolved !== base && !resolved.startsWith(base + path.sep)) {
+    throw new Error('Storage path escapes sandbox directory');
+  }
+  return resolved;
+}
+
+export function createSignedDownloadToken(opts: {
+  resourceType: 'recording' | 'document';
+  resourceId: string;
+  userId: string;
+  ttlSec?: number;
+}): { token: string; expiresAt: number } {
+  const expiresAt = Math.floor(Date.now() / 1000) + Math.min(3600, Math.max(60, opts.ttlSec ?? 600));
+  const payload = `${opts.resourceType}:${opts.resourceId}:${opts.userId}:${expiresAt}`;
+  const sig = crypto.createHmac('sha256', DOWNLOAD_SIGNING_SECRET).update(payload).digest('base64url');
+  return {
+    token: `${Buffer.from(payload, 'utf8').toString('base64url')}.${sig}`,
+    expiresAt,
+  };
+}
+
+export function verifySignedDownloadToken(
+  token: string,
+  expectedType: 'recording' | 'document',
+  expectedResourceId: string,
+): { valid: boolean; userId?: string } {
+  try {
+    const [b64, sig] = String(token || '').split('.');
+    if (!b64 || !sig) return { valid: false };
+    const payload = Buffer.from(b64, 'base64url').toString('utf8');
+    const expectedSig = crypto
+      .createHmac('sha256', DOWNLOAD_SIGNING_SECRET)
+      .update(payload)
+      .digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { valid: false };
+
+    const [rType, rId, userId, expStr] = payload.split(':');
+    const exp = Number(expStr || 0);
+    if (rType !== expectedType || rId !== expectedResourceId) return { valid: false };
+    if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return { valid: false };
+    return { valid: true, userId };
+  } catch {
+    return { valid: false };
+  }
+}
+
+class InterpreterDatabase {
+  private db: DatabaseSync;
+
+  constructor() {
+    fs.mkdirSync(AUDIO_ROOT, { recursive: true });
+    fs.mkdirSync(DOCS_ROOT, { recursive: true });
+    this.db = new DatabaseSync(DB_PATH);
+    this.db.exec('PRAGMA journal_mode = WAL;');
+    this.db.exec('PRAGMA foreign_keys = ON;');
+    this.migrate();
+  }
+
+  private migrate() {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS interpreter_sessions (
+        id TEXT PRIMARY KEY,
+        owner_user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        mode TEXT NOT NULL DEFAULT 'face_to_face',
+        my_language TEXT NOT NULL DEFAULT 'zh',
+        other_language TEXT NOT NULL DEFAULT 'en',
+        source_language TEXT NOT NULL DEFAULT 'auto',
+        target_language TEXT NOT NULL DEFAULT 'zh',
+        bidirectional INTEGER NOT NULL DEFAULT 1,
+        provider TEXT NOT NULL DEFAULT 'gemini-4-live-translate',
+        model_id TEXT NOT NULL DEFAULT 'gemini-4-live-translate',
+        is_fallback_provider INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'created',
+        recording_consent_confirmed INTEGER NOT NULL DEFAULT 0,
+        livekit_room_name TEXT,
+        started_at TEXT NOT NULL,
+        ended_at TEXT,
+        duration_sec REAL NOT NULL DEFAULT 0,
+        audio_minutes REAL NOT NULL DEFAULT 0,
+        estimated_cost_usd REAL NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_interp_sessions_owner ON interpreter_sessions(owner_user_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS interpreter_participants (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
+        label TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'speaker',
+        language TEXT NOT NULL DEFAULT 'auto',
+        livekit_identity TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_interp_participants_session ON interpreter_participants(session_id);
+
+      CREATE TABLE IF NOT EXISTS interpreter_recordings (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
+        owner_user_id TEXT NOT NULL,
+        mime_type TEXT NOT NULL DEFAULT 'audio/webm',
+        total_bytes INTEGER NOT NULL DEFAULT 0,
+        chunk_count INTEGER NOT NULL DEFAULT 0,
+        duration_sec REAL NOT NULL DEFAULT 0,
+        sha256 TEXT NOT NULL DEFAULT '',
+        storage_rel_path TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'recording',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_interp_recordings_session ON interpreter_recordings(session_id);
+
+      CREATE TABLE IF NOT EXISTS interpreter_audio_segments (
+        id TEXT PRIMARY KEY,
+        recording_id TEXT NOT NULL REFERENCES interpreter_recordings(id) ON DELETE CASCADE,
+        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
+        chunk_index INTEGER NOT NULL,
+        byte_size INTEGER NOT NULL,
+        duration_ms INTEGER NOT NULL DEFAULT 0,
+        sha256 TEXT NOT NULL,
+        storage_rel_path TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE(recording_id, chunk_index)
+      );
+
+      CREATE TABLE IF NOT EXISTS interpreter_transcript_segments (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        direction TEXT NOT NULL DEFAULT 'A',
+        speaker_id TEXT NOT NULL DEFAULT 'spk_a',
+        speaker_label TEXT NOT NULL DEFAULT 'Speaker A',
+        speaker_uncertain INTEGER NOT NULL DEFAULT 0,
+        source_language TEXT NOT NULL DEFAULT 'auto',
+        target_language TEXT NOT NULL DEFAULT 'zh',
+        source_text TEXT NOT NULL DEFAULT '',
+        translated_text TEXT NOT NULL DEFAULT '',
+        start_ms INTEGER NOT NULL DEFAULT 0,
+        end_ms INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'finalized',
+        provider TEXT NOT NULL DEFAULT '',
+        confidence REAL,
+        recording_id TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_interp_segments_session ON interpreter_transcript_segments(session_id, seq ASC);
+
+      CREATE TABLE IF NOT EXISTS interpreter_refined_segments (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
+        raw_segment_id TEXT NOT NULL REFERENCES interpreter_transcript_segments(id) ON DELETE CASCADE,
+        refined_source_text TEXT NOT NULL,
+        refined_translated_text TEXT NOT NULL,
+        terminology_notes TEXT NOT NULL DEFAULT '',
+        uncertain_flags_json TEXT NOT NULL DEFAULT '[]',
+        provider TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        UNIQUE(session_id, raw_segment_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS interpreter_refinement_bundles (
+        session_id TEXT PRIMARY KEY REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
+        executive_summary TEXT NOT NULL DEFAULT '',
+        key_vocabulary_json TEXT NOT NULL DEFAULT '[]',
+        glossary_json TEXT NOT NULL DEFAULT '[]',
+        learning_notes TEXT NOT NULL DEFAULT '',
+        provider TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS interpreter_documents (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
+        owner_user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        layout TEXT NOT NULL DEFAULT 'vertical',
+        include_refined INTEGER NOT NULL DEFAULT 0,
+        include_ai_summary INTEGER NOT NULL DEFAULT 1,
+        engine TEXT NOT NULL DEFAULT 'pdfkit',
+        byte_size INTEGER NOT NULL DEFAULT 0,
+        page_count INTEGER NOT NULL DEFAULT 1,
+        storage_rel_path TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_interp_docs_session ON interpreter_documents(session_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS interpreter_usage (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        model_id TEXT NOT NULL,
+        audio_minutes REAL NOT NULL DEFAULT 0,
+        estimated_cost_usd REAL NOT NULL DEFAULT 0,
+        target_language TEXT NOT NULL DEFAULT 'zh',
+        source_language TEXT NOT NULL DEFAULT 'auto',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_interp_usage_user_date ON interpreter_usage(user_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS interpreter_provider_events (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        metric_name TEXT,
+        latency_ms REAL,
+        detail_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_interp_events_created ON interpreter_provider_events(created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS interpreter_quality_reports (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
+        segment_id TEXT,
+        reviewer_user_id TEXT NOT NULL,
+        accuracy_score INTEGER NOT NULL,
+        fluency_score INTEGER NOT NULL,
+        terminology_notes TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+    `);
+  }
+
+  private mapSession(r: any): InterpreterSessionRow {
+    return {
+      id: r.id,
+      ownerUserId: r.owner_user_id,
+      title: r.title,
+      mode: r.mode,
+      myLanguage: r.my_language,
+      otherLanguage: r.other_language,
+      sourceLanguage: r.source_language,
+      targetLanguage: r.target_language,
+      bidirectional: Boolean(r.bidirectional),
+      provider: r.provider,
+      modelId: r.model_id,
+      isFallbackProvider: Boolean(r.is_fallback_provider),
+      status: r.status,
+      recordingConsentConfirmed: Boolean(r.recording_consent_confirmed),
+      livekitRoomName: r.livekit_room_name || null,
+      startedAt: r.started_at,
+      endedAt: r.ended_at || null,
+      durationSec: Number(r.duration_sec || 0),
+      audioMinutes: Number(r.audio_minutes || 0),
+      estimatedCostUsd: Number(r.estimated_cost_usd || 0),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    };
+  }
+
+  public createSession(input: {
+    ownerUserId: string;
+    title?: string;
+    mode?: InterpreterMode;
+    myLanguage: string;
+    otherLanguage: string;
+    sourceLanguage?: string;
+    targetLanguage: string;
+    bidirectional?: boolean;
+    provider: string;
+    modelId: string;
+    isFallbackProvider: boolean;
+    recordingConsentConfirmed?: boolean;
+    livekitRoomName?: string | null;
+  }): InterpreterSessionRow {
+    const id = `int_${Date.now().toString(36)}_${crypto.randomBytes(5).toString('hex')}`;
+    const now = new Date().toISOString();
+    const title = (input.title || '').trim().slice(0, 120) || `Interpreter Session ${now.slice(0, 16).replace('T', ' ')}`;
+    const mode: InterpreterMode = input.mode || 'face_to_face';
+
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_sessions (
+          id, owner_user_id, title, mode, my_language, other_language,
+          source_language, target_language, bidirectional, provider, model_id,
+          is_fallback_provider, status, recording_consent_confirmed, livekit_room_name,
+          started_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.ownerUserId,
+        title,
+        mode,
+        input.myLanguage,
+        input.otherLanguage,
+        input.sourceLanguage || 'auto',
+        input.targetLanguage,
+        input.bidirectional === false ? 0 : 1,
+        input.provider,
+        input.modelId,
+        input.isFallbackProvider ? 1 : 0,
+        input.recordingConsentConfirmed ? 1 : 0,
+        input.livekitRoomName || null,
+        now,
+        now,
+        now,
+      );
+
+    // Seed default participants A (self) and B (other)
+    const pA = `part_${crypto.randomBytes(5).toString('hex')}`;
+    const pB = `part_${crypto.randomBytes(5).toString('hex')}`;
+    const insertPart = this.db.prepare(
+      `INSERT INTO interpreter_participants (id, session_id, label, role, language, created_at) VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    insertPart.run(pA, id, 'Me', 'self', input.myLanguage, now);
+    insertPart.run(pB, id, 'Participant B', 'other', input.otherLanguage, now);
+
+    return this.getSessionById(id)!;
+  }
+
+  public getSessionById(sessionId: string): InterpreterSessionRow | null {
+    try {
+      const clean = assertSafeId(sessionId, 'sessionId');
+      const row = this.db.prepare(`SELECT * FROM interpreter_sessions WHERE id = ?`).get(clean);
+      return row ? this.mapSession(row) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  public listSessionsForUser(
+    userId: string,
+    opts?: { search?: string; mode?: string; limit?: number; offset?: number },
+  ): Array<
+    InterpreterSessionRow & {
+      segmentCount: number;
+      hasRecording: boolean;
+      hasRefined: boolean;
+      documentCount: number;
+    }
+  > {
+    const limit = Math.min(100, Math.max(1, Number(opts?.limit || 40)));
+    const offset = Math.max(0, Number(opts?.offset || 0));
+    const search = String(opts?.search || '').trim();
+    const mode = String(opts?.mode || '').trim();
+
+    let sql = `
+      SELECT s.*,
+        (SELECT COUNT(*) FROM interpreter_transcript_segments t WHERE t.session_id = s.id) AS segment_count,
+        (SELECT COUNT(*) FROM interpreter_recordings r WHERE r.session_id = s.id AND r.total_bytes > 0) AS rec_count,
+        (SELECT COUNT(*) FROM interpreter_refined_segments rf WHERE rf.session_id = s.id) AS ref_count,
+        (SELECT COUNT(*) FROM interpreter_documents d WHERE d.session_id = s.id) AS doc_count
+      FROM interpreter_sessions s
+      WHERE s.owner_user_id = ?
+    `;
+    const params: any[] = [userId];
+    if (mode && mode !== 'all') {
+      sql += ` AND s.mode = ?`;
+      params.push(mode);
+    }
+    if (search) {
+      sql += ` AND (s.title LIKE ? OR EXISTS (SELECT 1 FROM interpreter_transcript_segments ts WHERE ts.session_id = s.id AND (ts.source_text LIKE ? OR ts.translated_text LIKE ?)))`;
+      const like = `%${search}%`;
+      params.push(like, like, like);
+    }
+    sql += ` ORDER BY s.updated_at DESC LIMIT ? OFFSET ?`;
+    params.push(limit, offset);
+
+    const rows = this.db.prepare(sql).all(...params) as any[];
+    return rows.map((r) => ({
+      ...this.mapSession(r),
+      segmentCount: Number(r.segment_count || 0),
+      hasRecording: Number(r.rec_count || 0) > 0,
+      hasRefined: Number(r.ref_count || 0) > 0,
+      documentCount: Number(r.doc_count || 0),
+    }));
+  }
+
+  public updateSession(
+    sessionId: string,
+    patch: Partial<{
+      title: string;
+      mode: InterpreterMode;
+      myLanguage: string;
+      otherLanguage: string;
+      sourceLanguage: string;
+      targetLanguage: string;
+      bidirectional: boolean;
+      provider: string;
+      modelId: string;
+      isFallbackProvider: boolean;
+      status: InterpreterSessionStatus;
+      recordingConsentConfirmed: boolean;
+      durationSec: number;
+      endedAt: string | null;
+    }>,
+  ): InterpreterSessionRow | null {
+    const clean = assertSafeId(sessionId, 'sessionId');
+    const sets: string[] = [];
+    const vals: any[] = [];
+    const mapField = (col: string, val: any) => {
+      sets.push(`${col} = ?`);
+      vals.push(val);
+    };
+    if (patch.title !== undefined) mapField('title', String(patch.title).trim().slice(0, 120));
+    if (patch.mode !== undefined) mapField('mode', patch.mode);
+    if (patch.myLanguage !== undefined) mapField('my_language', patch.myLanguage);
+    if (patch.otherLanguage !== undefined) mapField('other_language', patch.otherLanguage);
+    if (patch.sourceLanguage !== undefined) mapField('source_language', patch.sourceLanguage);
+    if (patch.targetLanguage !== undefined) mapField('target_language', patch.targetLanguage);
+    if (patch.bidirectional !== undefined) mapField('bidirectional', patch.bidirectional ? 1 : 0);
+    if (patch.provider !== undefined) mapField('provider', patch.provider);
+    if (patch.modelId !== undefined) mapField('model_id', patch.modelId);
+    if (patch.isFallbackProvider !== undefined) mapField('is_fallback_provider', patch.isFallbackProvider ? 1 : 0);
+    if (patch.status !== undefined) mapField('status', patch.status);
+    if (patch.recordingConsentConfirmed !== undefined)
+      mapField('recording_consent_confirmed', patch.recordingConsentConfirmed ? 1 : 0);
+    if (patch.durationSec !== undefined) mapField('duration_sec', Math.max(0, Number(patch.durationSec) || 0));
+    if (patch.endedAt !== undefined) mapField('ended_at', patch.endedAt);
+
+    if (sets.length === 0) return this.getSessionById(clean);
+    mapField('updated_at', new Date().toISOString());
+    vals.push(clean);
+    this.db.prepare(`UPDATE interpreter_sessions SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
+    return this.getSessionById(clean);
+  }
+
+  public deleteSession(sessionId: string): boolean {
+    const clean = assertSafeId(sessionId, 'sessionId');
+    // Remove stored audio & documents on disk first
+    try {
+      const audioDir = resolveSafeStoragePath(AUDIO_ROOT, clean);
+      if (fs.existsSync(audioDir)) fs.rmSync(audioDir, { recursive: true, force: true });
+    } catch {}
+    try {
+      const docsDir = resolveSafeStoragePath(DOCS_ROOT, clean);
+      if (fs.existsSync(docsDir)) fs.rmSync(docsDir, { recursive: true, force: true });
+    } catch {}
+    const info = this.db.prepare(`DELETE FROM interpreter_sessions WHERE id = ?`).run(clean);
+    return Number(info.changes || 0) > 0;
+  }
+
+  public listParticipants(sessionId: string): InterpreterParticipantRow[] {
+    const clean = assertSafeId(sessionId, 'sessionId');
+    const rows = this.db
+      .prepare(`SELECT * FROM interpreter_participants WHERE session_id = ? ORDER BY created_at ASC`)
+      .all(clean) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      sessionId: r.session_id,
+      label: r.label,
+      role: r.role,
+      language: r.language,
+      livekitIdentity: r.livekit_identity || null,
+      createdAt: r.created_at,
+    }));
+  }
+
+  public upsertParticipant(input: {
+    sessionId: string;
+    id?: string;
+    label: string;
+    role: 'self' | 'other' | 'remote' | 'speaker';
+    language: string;
+    livekitIdentity?: string | null;
+  }): InterpreterParticipantRow {
+    const cleanSession = assertSafeId(input.sessionId, 'sessionId');
+    const id = input.id ? assertSafeId(input.id, 'participantId') : `part_${crypto.randomBytes(5).toString('hex')}`;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_participants (id, session_id, label, role, language, livekit_identity, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET label = excluded.label, language = excluded.language, livekit_identity = excluded.livekit_identity`
+      )
+      .run(id, cleanSession, input.label.trim().slice(0, 60), input.role, input.language, input.livekitIdentity || null, now);
+    return {
+      id,
+      sessionId: cleanSession,
+      label: input.label.trim().slice(0, 60),
+      role: input.role,
+      language: input.language,
+      livekitIdentity: input.livekitIdentity || null,
+      createdAt: now,
+    };
+  }
+
+  public appendTranscriptSegment(input: {
+    id?: string;
+    sessionId: string;
+    direction?: 'A' | 'B';
+    speakerId?: string;
+    speakerLabel?: string;
+    speakerUncertain?: boolean;
+    sourceLanguage: string;
+    targetLanguage: string;
+    sourceText: string;
+    translatedText: string;
+    startMs?: number;
+    endMs?: number;
+    status?: 'partial' | 'finalized' | 'error';
+    provider: string;
+    confidence?: number | null;
+    recordingId?: string | null;
+  }): InterpreterTranscriptSegmentRow {
+    const cleanSession = assertSafeId(input.sessionId, 'sessionId');
+    const id = input.id && SAFE_ID_RE.test(input.id)
+      ? input.id
+      : `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+    const now = new Date().toISOString();
+
+    const maxRow = this.db
+      .prepare(`SELECT COALESCE(MAX(seq), 0) AS max_seq FROM interpreter_transcript_segments WHERE session_id = ?`)
+      .get(cleanSession) as any;
+    const seq = Number(maxRow?.max_seq || 0) + 1;
+
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_transcript_segments (
+          id, session_id, seq, direction, speaker_id, speaker_label, speaker_uncertain,
+          source_language, target_language, source_text, translated_text,
+          start_ms, end_ms, status, provider, confidence, recording_id, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          source_text = CASE WHEN length(excluded.source_text) > 0 THEN excluded.source_text ELSE interpreter_transcript_segments.source_text END,
+          translated_text = CASE WHEN length(excluded.translated_text) > 0 THEN excluded.translated_text ELSE interpreter_transcript_segments.translated_text END,
+          end_ms = MAX(interpreter_transcript_segments.end_ms, excluded.end_ms),
+          status = excluded.status`
+      )
+      .run(
+        id,
+        cleanSession,
+        seq,
+        input.direction || 'A',
+        input.speakerId || (input.direction === 'B' ? 'spk_b' : 'spk_a'),
+        (input.speakerLabel || (input.direction === 'B' ? 'Participant B' : 'Me')).slice(0, 60),
+        input.speakerUncertain ? 1 : 0,
+        input.sourceLanguage || 'auto',
+        input.targetLanguage || 'zh',
+        String(input.sourceText || '').slice(0, 8000),
+        String(input.translatedText || '').slice(0, 8000),
+        Math.max(0, Math.round(Number(input.startMs || 0))),
+        Math.max(0, Math.round(Number(input.endMs || 0))),
+        input.status || 'finalized',
+        input.provider || '',
+        typeof input.confidence === 'number' ? input.confidence : null,
+        input.recordingId || null,
+        now,
+      );
+
+    this.db
+      .prepare(`UPDATE interpreter_sessions SET updated_at = ? WHERE id = ?`)
+      .run(now, cleanSession);
+
+    return this.getSegmentById(id)!;
+  }
+
+  public getSegmentById(segmentId: string): InterpreterTranscriptSegmentRow | null {
+    const clean = assertSafeId(segmentId, 'segmentId');
+    const r = this.db.prepare(`SELECT * FROM interpreter_transcript_segments WHERE id = ?`).get(clean) as any;
+    if (!r) return null;
+    return {
+      id: r.id,
+      sessionId: r.session_id,
+      seq: Number(r.seq),
+      direction: r.direction === 'B' ? 'B' : 'A',
+      speakerId: r.speaker_id,
+      speakerLabel: r.speaker_label,
+      speakerUncertain: Boolean(r.speaker_uncertain),
+      sourceLanguage: r.source_language,
+      targetLanguage: r.target_language,
+      sourceText: r.source_text,
+      translatedText: r.translated_text,
+      startMs: Number(r.start_ms || 0),
+      endMs: Number(r.end_ms || 0),
+      status: r.status,
+      provider: r.provider,
+      confidence: r.confidence !== null && r.confidence !== undefined ? Number(r.confidence) : null,
+      recordingId: r.recording_id || null,
+      createdAt: r.created_at,
+    };
+  }
+
+  public listSegments(sessionId: string): InterpreterTranscriptSegmentRow[] {
+    const clean = assertSafeId(sessionId, 'sessionId');
+    const rows = this.db
+      .prepare(`SELECT * FROM interpreter_transcript_segments WHERE session_id = ? ORDER BY seq ASC, start_ms ASC`)
+      .all(clean) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      sessionId: r.session_id,
+      seq: Number(r.seq),
+      direction: r.direction === 'B' ? 'B' : 'A',
+      speakerId: r.speaker_id,
+      speakerLabel: r.speaker_label,
+      speakerUncertain: Boolean(r.speaker_uncertain),
+      sourceLanguage: r.source_language,
+      targetLanguage: r.target_language,
+      sourceText: r.source_text,
+      translatedText: r.translated_text,
+      startMs: Number(r.start_ms || 0),
+      endMs: Number(r.end_ms || 0),
+      status: r.status,
+      provider: r.provider,
+      confidence: r.confidence !== null && r.confidence !== undefined ? Number(r.confidence) : null,
+      recordingId: r.recording_id || null,
+      createdAt: r.created_at,
+    }));
+  }
+
+  /** Speaker-attribution correction (Part 4.2): updates speaker identity ONLY, leaving immutable raw text untouched! */
+  public updateSegmentSpeaker(
+    sessionId: string,
+    segmentId: string,
+    speakerId: string,
+    speakerLabel: string,
+  ): InterpreterTranscriptSegmentRow | null {
+    const cleanSession = assertSafeId(sessionId, 'sessionId');
+    const cleanSeg = assertSafeId(segmentId, 'segmentId');
+    this.db
+      .prepare(
+        `UPDATE interpreter_transcript_segments
+         SET speaker_id = ?, speaker_label = ?, speaker_uncertain = 0
+         WHERE id = ? AND session_id = ?`
+      )
+      .run(
+        String(speakerId || 'spk_a').slice(0, 64),
+        String(speakerLabel || 'Speaker').trim().slice(0, 60),
+        cleanSeg,
+        cleanSession,
+      );
+    return this.getSegmentById(cleanSeg);
+  }
+
+  public saveRefinementResults(input: {
+    sessionId: string;
+    provider: string;
+    executiveSummary: string;
+    keyVocabulary: Array<{ term: string; translation: string; note?: string }>;
+    glossary: Array<{ term: string; definition: string }>;
+    learningNotes: string;
+    segments: Array<{
+      rawSegmentId: string;
+      refinedSourceText: string;
+      refinedTranslatedText: string;
+      terminologyNotes?: string;
+      uncertainFlags?: string[];
+    }>;
+  }): void {
+    const cleanSession = assertSafeId(input.sessionId, 'sessionId');
+    const now = new Date().toISOString();
+
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_refinement_bundles (
+          session_id, executive_summary, key_vocabulary_json, glossary_json, learning_notes, provider, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(session_id) DO UPDATE SET
+          executive_summary = excluded.executive_summary,
+          key_vocabulary_json = excluded.key_vocabulary_json,
+          glossary_json = excluded.glossary_json,
+          learning_notes = excluded.learning_notes,
+          provider = excluded.provider,
+          created_at = excluded.created_at`
+      )
+      .run(
+        cleanSession,
+        input.executiveSummary.slice(0, 4000),
+        JSON.stringify(input.keyVocabulary.slice(0, 40)),
+        JSON.stringify(input.glossary.slice(0, 40)),
+        input.learningNotes.slice(0, 4000),
+        input.provider,
+        now,
+      );
+
+    const stmt = this.db.prepare(
+      `INSERT INTO interpreter_refined_segments (
+        id, session_id, raw_segment_id, refined_source_text, refined_translated_text,
+        terminology_notes, uncertain_flags_json, provider, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(session_id, raw_segment_id) DO UPDATE SET
+        refined_source_text = excluded.refined_source_text,
+        refined_translated_text = excluded.refined_translated_text,
+        terminology_notes = excluded.terminology_notes,
+        uncertain_flags_json = excluded.uncertain_flags_json,
+        provider = excluded.provider,
+        created_at = excluded.created_at`
+    );
+
+    for (const seg of input.segments) {
+      if (!SAFE_ID_RE.test(seg.rawSegmentId)) continue;
+      const rid = `ref_${crypto.randomBytes(5).toString('hex')}`;
+      stmt.run(
+        rid,
+        cleanSession,
+        seg.rawSegmentId,
+        String(seg.refinedSourceText || '').slice(0, 8000),
+        String(seg.refinedTranslatedText || '').slice(0, 8000),
+        String(seg.terminologyNotes || '').slice(0, 500),
+        JSON.stringify((seg.uncertainFlags || []).slice(0, 12)),
+        input.provider,
+        now,
+      );
+    }
+  }
+
+  public getRefinement(sessionId: string): {
+    bundle: InterpreterRefinementBundleRow | null;
+    segments: InterpreterRefinedSegmentRow[];
+  } {
+    const clean = assertSafeId(sessionId, 'sessionId');
+    const b = this.db
+      .prepare(`SELECT * FROM interpreter_refinement_bundles WHERE session_id = ?`)
+      .get(clean) as any;
+    const rows = this.db
+      .prepare(`SELECT * FROM interpreter_refined_segments WHERE session_id = ?`)
+      .all(clean) as any[];
+
+    return {
+      bundle: b
+        ? {
+            sessionId: b.session_id,
+            executiveSummary: b.executive_summary,
+            keyVocabularyJson: b.key_vocabulary_json,
+            glossaryJson: b.glossary_json,
+            learningNotes: b.learning_notes,
+            provider: b.provider,
+            createdAt: b.created_at,
+          }
+        : null,
+      segments: rows.map((r) => ({
+        id: r.id,
+        sessionId: r.session_id,
+        rawSegmentId: r.raw_segment_id,
+        refinedSourceText: r.refined_source_text,
+        refinedTranslatedText: r.refined_translated_text,
+        terminologyNotes: r.terminology_notes,
+        uncertainFlagsJson: r.uncertain_flags_json,
+        provider: r.provider,
+        createdAt: r.created_at,
+      })),
+    };
+  }
+
+  /** Chunked, idempotent recording upload with SHA-256 verification (Part 6.3) */
+  public upsertRecordingChunk(input: {
+    sessionId: string;
+    ownerUserId: string;
+    recordingId?: string;
+    chunkIndex: number;
+    mimeType: string;
+    durationMs: number;
+    buffer: Buffer;
+    clientSha256?: string;
+  }): { recording: InterpreterRecordingRow; duplicate: boolean } {
+    const cleanSession = assertSafeId(input.sessionId, 'sessionId');
+    const chunkIndex = Math.max(0, Math.floor(Number(input.chunkIndex)));
+    const now = new Date().toISOString();
+
+    let recRow: any = null;
+    if (input.recordingId && SAFE_ID_RE.test(input.recordingId)) {
+      recRow = this.db
+        .prepare(`SELECT * FROM interpreter_recordings WHERE id = ? AND session_id = ?`)
+        .get(input.recordingId, cleanSession);
+    } else {
+      recRow = this.db
+        .prepare(`SELECT * FROM interpreter_recordings WHERE session_id = ? ORDER BY created_at DESC LIMIT 1`)
+        .get(cleanSession);
+    }
+
+    const ext = input.mimeType.includes('mp4')
+      ? 'm4a'
+      : input.mimeType.includes('ogg')
+        ? 'ogg'
+        : input.mimeType.includes('wav')
+          ? 'wav'
+          : 'webm';
+
+    let recId: string;
+    if (!recRow) {
+      recId = input.recordingId && SAFE_ID_RE.test(input.recordingId)
+        ? input.recordingId
+        : `rec_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+      const relPath = `${cleanSession}/${recId}.${ext}`;
+      this.db
+        .prepare(
+          `INSERT INTO interpreter_recordings (
+            id, session_id, owner_user_id, mime_type, total_bytes, chunk_count, duration_sec, sha256, storage_rel_path, status, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, 0, 0, 0, '', ?, 'recording', ?, ?)`
+        )
+        .run(recId, cleanSession, input.ownerUserId, input.mimeType, relPath, now, now);
+      recRow = this.db.prepare(`SELECT * FROM interpreter_recordings WHERE id = ?`).get(recId);
+    } else {
+      recId = recRow.id;
+    }
+
+    // Check duplicate chunkIndex (idempotent retry protection!)
+    const existingChunk = this.db
+      .prepare(`SELECT id FROM interpreter_audio_segments WHERE recording_id = ? AND chunk_index = ?`)
+      .get(recId, chunkIndex);
+    if (existingChunk) {
+      return { recording: this.mapRecording(recRow), duplicate: true };
+    }
+
+    const sha = crypto.createHash('sha256').update(input.buffer).digest('hex');
+    if (input.clientSha256 && input.clientSha256.toLowerCase() !== sha.toLowerCase()) {
+      throw new Error('Chunk SHA-256 integrity mismatch');
+    }
+
+    const sessionAudioDir = resolveSafeStoragePath(AUDIO_ROOT, cleanSession, recId);
+    fs.mkdirSync(sessionAudioDir, { recursive: true });
+    const chunkRelPath = `${cleanSession}/${recId}/chunk_${String(chunkIndex).padStart(6, '0')}.${ext}`;
+    const chunkAbsPath = resolveSafeStoragePath(AUDIO_ROOT, chunkRelPath);
+    fs.writeFileSync(chunkAbsPath, input.buffer);
+
+    const segId = `aud_${crypto.randomBytes(5).toString('hex')}`;
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_audio_segments (
+          id, recording_id, session_id, chunk_index, byte_size, duration_ms, sha256, storage_rel_path, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(segId, recId, cleanSession, chunkIndex, input.buffer.length, Math.max(0, Math.round(input.durationMs || 0)), sha, chunkRelPath, now);
+
+    // Append to assembled playable stream file
+    const assembledAbsPath = resolveSafeStoragePath(AUDIO_ROOT, recRow.storage_rel_path);
+    fs.mkdirSync(path.dirname(assembledAbsPath), { recursive: true });
+    fs.appendFileSync(assembledAbsPath, input.buffer);
+
+    const agg = this.db
+      .prepare(
+        `SELECT COUNT(*) AS cnt, COALESCE(SUM(byte_size), 0) AS bytes, COALESCE(SUM(duration_ms), 0) AS dur
+         FROM interpreter_audio_segments WHERE recording_id = ?`
+      )
+      .get(recId) as any;
+
+    this.db
+      .prepare(
+        `UPDATE interpreter_recordings
+         SET total_bytes = ?, chunk_count = ?, duration_sec = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(Number(agg.bytes || 0), Number(agg.cnt || 0), Number(agg.dur || 0) / 1000, now, recId);
+
+    const updated = this.db.prepare(`SELECT * FROM interpreter_recordings WHERE id = ?`).get(recId);
+    return { recording: this.mapRecording(updated), duplicate: false };
+  }
+
+  public finalizeRecording(sessionId: string, recordingId: string): InterpreterRecordingRow | null {
+    const cleanSession = assertSafeId(sessionId, 'sessionId');
+    const cleanRec = assertSafeId(recordingId, 'recordingId');
+    const row = this.db
+      .prepare(`SELECT * FROM interpreter_recordings WHERE id = ? AND session_id = ?`)
+      .get(cleanRec, cleanSession) as any;
+    if (!row) return null;
+
+    // Re-assemble chunks strictly in chunk_index order to guarantee clean playback after out-of-order retries!
+    const chunks = this.db
+      .prepare(`SELECT storage_rel_path FROM interpreter_audio_segments WHERE recording_id = ? ORDER BY chunk_index ASC`)
+      .all(cleanRec) as Array<{ storage_rel_path: string }>;
+
+    const assembledAbsPath = resolveSafeStoragePath(AUDIO_ROOT, row.storage_rel_path);
+    fs.mkdirSync(path.dirname(assembledAbsPath), { recursive: true });
+    const hash = crypto.createHash('sha256');
+    const buffers: Buffer[] = [];
+    for (const ch of chunks) {
+      const p = resolveSafeStoragePath(AUDIO_ROOT, ch.storage_rel_path);
+      if (fs.existsSync(p)) {
+        const buf = fs.readFileSync(p);
+        hash.update(buf);
+        buffers.push(buf);
+      }
+    }
+    const merged = Buffer.concat(buffers);
+    fs.writeFileSync(assembledAbsPath, merged);
+    const finalSha = hash.digest('hex');
+    const now = new Date().toISOString();
+
+    this.db
+      .prepare(
+        `UPDATE interpreter_recordings SET total_bytes = ?, sha256 = ?, status = 'ready', updated_at = ? WHERE id = ?`
+      )
+      .run(merged.length, finalSha, now, cleanRec);
+
+    const updated = this.db.prepare(`SELECT * FROM interpreter_recordings WHERE id = ?`).get(cleanRec);
+    return this.mapRecording(updated);
+  }
+
+  public getRecordingById(recordingId: string): InterpreterRecordingRow | null {
+    try {
+      const clean = assertSafeId(recordingId, 'recordingId');
+      const r = this.db.prepare(`SELECT * FROM interpreter_recordings WHERE id = ?`).get(clean);
+      return r ? this.mapRecording(r) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  public listRecordingsForSession(sessionId: string): InterpreterRecordingRow[] {
+    const clean = assertSafeId(sessionId, 'sessionId');
+    const rows = this.db
+      .prepare(`SELECT * FROM interpreter_recordings WHERE session_id = ? ORDER BY created_at DESC`)
+      .all(clean) as any[];
+    return rows.map((r) => this.mapRecording(r));
+  }
+
+  public getRecordingAbsPath(rec: InterpreterRecordingRow): string {
+    return resolveSafeStoragePath(AUDIO_ROOT, rec.storageRelPath);
+  }
+
+  private mapRecording(r: any): InterpreterRecordingRow {
+    return {
+      id: r.id,
+      sessionId: r.session_id,
+      ownerUserId: r.owner_user_id,
+      mimeType: r.mime_type,
+      totalBytes: Number(r.total_bytes || 0),
+      chunkCount: Number(r.chunk_count || 0),
+      durationSec: Number(r.duration_sec || 0),
+      sha256: r.sha256 || '',
+      storageRelPath: r.storage_rel_path,
+      status: r.status,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    };
+  }
+
+  public saveDocumentRecord(input: {
+    sessionId: string;
+    ownerUserId: string;
+    title: string;
+    layout: PdfLayoutType;
+    includeRefined: boolean;
+    includeAiSummary: boolean;
+    engine: string;
+    pdfBuffer: Buffer;
+    pageCount: number;
+  }): InterpreterDocumentRow {
+    const cleanSession = assertSafeId(input.sessionId, 'sessionId');
+    const id = `doc_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+    const relPath = `${cleanSession}/${id}.pdf`;
+    const absPath = resolveSafeStoragePath(DOCS_ROOT, relPath);
+    fs.mkdirSync(path.dirname(absPath), { recursive: true });
+    fs.writeFileSync(absPath, input.pdfBuffer);
+
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_documents (
+          id, session_id, owner_user_id, title, layout, include_refined, include_ai_summary,
+          engine, byte_size, page_count, storage_rel_path, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        cleanSession,
+        input.ownerUserId,
+        input.title.slice(0, 140),
+        input.layout,
+        input.includeRefined ? 1 : 0,
+        input.includeAiSummary ? 1 : 0,
+        input.engine,
+        input.pdfBuffer.length,
+        Math.max(1, input.pageCount),
+        relPath,
+        now,
+      );
+
+    return this.getDocumentById(id)!;
+  }
+
+  public getDocumentById(docId: string): InterpreterDocumentRow | null {
+    try {
+      const clean = assertSafeId(docId, 'docId');
+      const r = this.db.prepare(`SELECT * FROM interpreter_documents WHERE id = ?`).get(clean) as any;
+      if (!r) return null;
+      return {
+        id: r.id,
+        sessionId: r.session_id,
+        ownerUserId: r.owner_user_id,
+        title: r.title,
+        layout: r.layout,
+        includeRefined: Boolean(r.include_refined),
+        includeAiSummary: Boolean(r.include_ai_summary),
+        engine: r.engine,
+        byteSize: Number(r.byte_size || 0),
+        pageCount: Number(r.page_count || 1),
+        storageRelPath: r.storage_rel_path,
+        createdAt: r.created_at,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public listDocumentsForSession(sessionId: string): InterpreterDocumentRow[] {
+    const clean = assertSafeId(sessionId, 'sessionId');
+    const rows = this.db
+      .prepare(`SELECT * FROM interpreter_documents WHERE session_id = ? ORDER BY created_at DESC`)
+      .all(clean) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      sessionId: r.session_id,
+      ownerUserId: r.owner_user_id,
+      title: r.title,
+      layout: r.layout,
+      includeRefined: Boolean(r.include_refined),
+      includeAiSummary: Boolean(r.include_ai_summary),
+      engine: r.engine,
+      byteSize: Number(r.byte_size || 0),
+      pageCount: Number(r.page_count || 1),
+      storageRelPath: r.storage_rel_path,
+      createdAt: r.created_at,
+    }));
+  }
+
+  public getDocumentAbsPath(doc: InterpreterDocumentRow): string {
+    return resolveSafeStoragePath(DOCS_ROOT, doc.storageRelPath);
+  }
+
+  public recordUsage(input: {
+    userId: string;
+    sessionId: string;
+    provider: string;
+    modelId: string;
+    audioMinutes: number;
+    rateUsdPerMin: number;
+    sourceLanguage: string;
+    targetLanguage: string;
+  }): void {
+    const mins = Math.max(0, Number(input.audioMinutes || 0));
+    if (mins <= 0) return;
+    const cost = Number((mins * input.rateUsdPerMin).toFixed(6));
+    const id = `usg_${crypto.randomBytes(5).toString('hex')}`;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_usage (
+          id, user_id, session_id, provider, model_id, audio_minutes, estimated_cost_usd, target_language, source_language, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, input.userId, input.sessionId, input.provider, input.modelId, mins, cost, input.targetLanguage, input.sourceLanguage, now);
+
+    this.db
+      .prepare(
+        `UPDATE interpreter_sessions
+         SET audio_minutes = audio_minutes + ?, estimated_cost_usd = estimated_cost_usd + ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(mins, cost, now, input.sessionId);
+  }
+
+  public recordProviderEvent(input: {
+    sessionId: string;
+    userId: string;
+    provider: string;
+    eventType: string;
+    metricName?: string;
+    latencyMs?: number;
+    detail?: Record<string, unknown>;
+  }): void {
+    const id = `evt_${crypto.randomBytes(5).toString('hex')}`;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_provider_events (
+          id, session_id, user_id, provider, event_type, metric_name, latency_ms, detail_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.sessionId || 'global',
+        input.userId || 'system',
+        input.provider || 'unknown',
+        input.eventType,
+        input.metricName || null,
+        typeof input.latencyMs === 'number' && Number.isFinite(input.latencyMs) ? input.latencyMs : null,
+        JSON.stringify(input.detail || {}).slice(0, 1000),
+        now,
+      );
+  }
+
+  public getUserUsageSummary(userId: string, isBoss = false): {
+    todayMinutes: number;
+    monthMinutes: number;
+    monthEstimatedCostUsd: number;
+    dailyLimitMinutes: number;
+    monthlyLimitMinutes: number;
+    storageUsedBytes: number;
+    storageQuotaBytes: number;
+    allowed: boolean;
+    warning?: string;
+  } {
+    const now = new Date();
+    const dayPrefix = now.toISOString().slice(0, 10);
+    const monthPrefix = now.toISOString().slice(0, 7);
+
+    const dayRow = this.db
+      .prepare(`SELECT COALESCE(SUM(audio_minutes), 0) AS mins FROM interpreter_usage WHERE user_id = ? AND created_at LIKE ?`)
+      .get(userId, `${dayPrefix}%`) as any;
+    const monthRow = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(audio_minutes), 0) AS mins, COALESCE(SUM(estimated_cost_usd), 0) AS cost
+         FROM interpreter_usage WHERE user_id = ? AND created_at LIKE ?`
+      )
+      .get(userId, `${monthPrefix}%`) as any;
+    const storageRow = this.db
+      .prepare(
+        `SELECT
+          (SELECT COALESCE(SUM(total_bytes), 0) FROM interpreter_recordings WHERE owner_user_id = ?) +
+          (SELECT COALESCE(SUM(byte_size), 0) FROM interpreter_documents WHERE owner_user_id = ?) AS bytes`
+      )
+      .get(userId, userId) as any;
+
+    const dailyLimitMinutes = isBoss ? 600 : Number(process.env.INTERPRETER_DAILY_FREE_MINUTES || 120);
+    const monthlyLimitMinutes = isBoss ? 6000 : Number(process.env.INTERPRETER_MONTHLY_FREE_MINUTES || 1200);
+    const storageQuotaBytes = isBoss ? 2 * 1024 * 1024 * 1024 : 500 * 1024 * 1024;
+
+    const todayMinutes = Number(Number(dayRow?.mins || 0).toFixed(2));
+    const monthMinutes = Number(Number(monthRow?.mins || 0).toFixed(2));
+    const monthEstimatedCostUsd = Number(Number(monthRow?.cost || 0).toFixed(4));
+    const storageUsedBytes = Number(storageRow?.bytes || 0);
+
+    const allowed = todayMinutes < dailyLimitMinutes && monthMinutes < monthlyLimitMinutes;
+    let warning: string | undefined;
+    if (!allowed) {
+      warning = 'Daily or monthly interpreter audio allowance reached.';
+    } else if (todayMinutes >= dailyLimitMinutes * 0.8) {
+      warning = `You have used ${Math.round((todayMinutes / dailyLimitMinutes) * 100)}% of your daily interpreter allowance.`;
+    }
+
+    return {
+      todayMinutes,
+      monthMinutes,
+      monthEstimatedCostUsd,
+      dailyLimitMinutes,
+      monthlyLimitMinutes,
+      storageUsedBytes,
+      storageQuotaBytes,
+      allowed,
+      warning,
+    };
+  }
+
+  public saveQualityReport(input: {
+    sessionId: string;
+    segmentId?: string | null;
+    reviewerUserId: string;
+    accuracyScore: number;
+    fluencyScore: number;
+    terminologyNotes?: string;
+  }): InterpreterQualityReportRow {
+    const cleanSession = assertSafeId(input.sessionId, 'sessionId');
+    const id = `qr_${crypto.randomBytes(5).toString('hex')}`;
+    const now = new Date().toISOString();
+    const acc = Math.min(5, Math.max(1, Math.round(input.accuracyScore)));
+    const flu = Math.min(5, Math.max(1, Math.round(input.fluencyScore)));
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_quality_reports (
+          id, session_id, segment_id, reviewer_user_id, accuracy_score, fluency_score, terminology_notes, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(id, cleanSession, input.segmentId || null, input.reviewerUserId, acc, flu, (input.terminologyNotes || '').slice(0, 1000), now);
+    return {
+      id,
+      sessionId: cleanSession,
+      segmentId: input.segmentId || null,
+      reviewerUserId: input.reviewerUserId,
+      accuracyScore: acc,
+      fluencyScore: flu,
+      terminologyNotes: (input.terminologyNotes || '').slice(0, 1000),
+      createdAt: now,
+    };
+  }
+
+  /**
+   * Admin observability summary (Part 17):
+   * Strictly returns technical metrics, counts, latency percentiles, and costs — NEVER private transcript text!
+   */
+  public getAdminObservabilitySummary() {
+    const now = new Date();
+    const dayPrefix = now.toISOString().slice(0, 10);
+    const monthPrefix = now.toISOString().slice(0, 7);
+
+    const activeSessions = Number(
+      (this.db.prepare(`SELECT COUNT(*) AS c FROM interpreter_sessions WHERE status = 'active'`).get() as any)?.c || 0,
+    );
+    const totalSessions = Number(
+      (this.db.prepare(`SELECT COUNT(*) AS c FROM interpreter_sessions`).get() as any)?.c || 0,
+    );
+    const activeUsers = Number(
+      (this.db.prepare(`SELECT COUNT(DISTINCT owner_user_id) AS c FROM interpreter_sessions WHERE updated_at LIKE ?`).get(`${monthPrefix}%`) as any)?.c || 0,
+    );
+
+    const dayUsage = this.db
+      .prepare(`SELECT COALESCE(SUM(audio_minutes), 0) AS mins, COALESCE(SUM(estimated_cost_usd), 0) AS cost FROM interpreter_usage WHERE created_at LIKE ?`)
+      .get(`${dayPrefix}%`) as any;
+    const monthUsage = this.db
+      .prepare(`SELECT COALESCE(SUM(audio_minutes), 0) AS mins, COALESCE(SUM(estimated_cost_usd), 0) AS cost FROM interpreter_usage WHERE created_at LIKE ?`)
+      .get(`${monthPrefix}%`) as any;
+
+    const byProvider = this.db
+      .prepare(
+        `SELECT provider, COUNT(*) AS calls, ROUND(COALESCE(SUM(audio_minutes), 0), 2) AS audioMinutes, ROUND(COALESCE(SUM(estimated_cost_usd), 0), 4) AS estimatedCostUsd
+         FROM interpreter_usage GROUP BY provider ORDER BY audioMinutes DESC`
+      )
+      .all() as any[];
+
+    const languagePairs = this.db
+      .prepare(
+        `SELECT source_language || ' → ' || target_language AS pair, COUNT(*) AS sessions
+         FROM interpreter_sessions GROUP BY source_language, target_language ORDER BY sessions DESC LIMIT 12`
+      )
+      .all() as any[];
+
+    const latencyRows = this.db
+      .prepare(
+        `SELECT latency_ms FROM interpreter_provider_events
+         WHERE latency_ms IS NOT NULL AND latency_ms > 0
+         ORDER BY created_at DESC LIMIT 500`
+      )
+      .all() as Array<{ latency_ms: number }>;
+    const sortedLat = latencyRows.map((r) => Number(r.latency_ms)).sort((a, b) => a - b);
+    const avgLatencyMs = sortedLat.length
+      ? Math.round(sortedLat.reduce((s, v) => s + v, 0) / sortedLat.length)
+      : 0;
+    const p95LatencyMs = sortedLat.length
+      ? Math.round(sortedLat[Math.min(sortedLat.length - 1, Math.floor(sortedLat.length * 0.95))])
+      : 0;
+
+    const eventCounts = this.db
+      .prepare(`SELECT event_type, COUNT(*) AS cnt FROM interpreter_provider_events GROUP BY event_type`)
+      .all() as Array<{ event_type: string; cnt: number }>;
+    const countOf = (t: string) => Number(eventCounts.find((e) => e.event_type === t)?.cnt || 0);
+    const totalEvents = eventCounts.reduce((s, e) => s + Number(e.cnt || 0), 0) || 1;
+
+    const byMetric = this.db
+      .prepare(
+        `SELECT metric_name AS metric, COUNT(*) AS samples, ROUND(AVG(latency_ms), 1) AS avgMs, ROUND(MAX(latency_ms), 1) AS maxMs
+         FROM interpreter_provider_events WHERE metric_name IS NOT NULL AND latency_ms IS NOT NULL GROUP BY metric_name`
+      )
+      .all() as any[];
+
+    const dailyTrend = this.db
+      .prepare(
+        `SELECT substr(created_at, 1, 10) AS day, ROUND(SUM(audio_minutes), 2) AS audioMinutes, ROUND(SUM(estimated_cost_usd), 4) AS costUsd
+         FROM interpreter_usage GROUP BY day ORDER BY day DESC LIMIT 14`
+      )
+      .all() as any[];
+
+    return {
+      generatedAt: now.toISOString(),
+      activeSessions,
+      totalSessions,
+      activeUsers,
+      todayAudioMinutes: Number(Number(dayUsage?.mins || 0).toFixed(2)),
+      todayEstimatedCostUsd: Number(Number(dayUsage?.cost || 0).toFixed(4)),
+      monthAudioMinutes: Number(Number(monthUsage?.mins || 0).toFixed(2)),
+      monthEstimatedCostUsd: Number(Number(monthUsage?.cost || 0).toFixed(4)),
+      avgLatencyMs,
+      p95LatencyMs,
+      errorRatePct: Number(((countOf('error') / totalEvents) * 100).toFixed(2)),
+      reconnectRatePct: Number(((countOf('reconnect') / totalEvents) * 100).toFixed(2)),
+      recordingFailures: countOf('recording_error'),
+      pdfFailures: countOf('pdf_error'),
+      pdfGeneratedCount: Number((this.db.prepare(`SELECT COUNT(*) AS c FROM interpreter_documents`).get() as any)?.c || 0),
+      recordingsCount: Number((this.db.prepare(`SELECT COUNT(*) AS c FROM interpreter_recordings`).get() as any)?.c || 0),
+      byProvider,
+      languagePairs,
+      latencyBreakdown: byMetric,
+      dailyTrend,
+    };
+  }
+}
+
+export const interpreterDb = new InterpreterDatabase();
