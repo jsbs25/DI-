@@ -18,6 +18,7 @@ import {
   MessageSquare,
   Moon,
   Plus,
+  Radio,
   RefreshCw,
   Search,
   Send,
@@ -31,6 +32,7 @@ import {
 import { OneAiAdminConsole } from '../ai/OneAiAdminConsole.tsx';
 import { BossAiModulesPanel } from './BossAiModulesPanel.tsx';
 import { BossInterpreterObservabilityPanel } from './BossInterpreterObservabilityPanel.tsx';
+import { BossRealtimeOnlinePanel } from './BossRealtimeOnlinePanel.tsx';
 
 interface BossAdminPortalProps {
   currentUser: User;
@@ -41,7 +43,7 @@ interface BossAdminPortalProps {
   onLogout: () => void;
 }
 
-type BossSection = 'overview' | 'keys' | 'users' | 'ai' | 'interpreter' | 'comms' | 'content' | 'security';
+type BossSection = 'overview' | 'online' | 'keys' | 'users' | 'ai' | 'interpreter' | 'comms' | 'content' | 'security';
 
 interface SerializedBossKey extends AccessKeyRecord {
   status: 'unused' | 'active' | 'expired' | 'revoked';
@@ -1076,6 +1078,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
 
   const navItems: Array<{ id: BossSection; labelZh: string; labelEn: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'overview', labelZh: '系统总览', labelEn: 'Overview', icon: Activity },
+    { id: 'online', labelZh: '实时在线', labelEn: 'Live Online', icon: Radio },
     { id: 'keys', labelZh: '钥匙码管理', labelEn: 'Access Keys', icon: KeyRound },
     { id: 'users', labelZh: '成员与会话', labelEn: 'Users & Sessions', icon: Users },
     { id: 'ai', labelZh: 'AI 与自进化', labelEn: 'AI & Self-Dev', icon: Cpu },
@@ -1307,7 +1310,7 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
               {isZh ? 'EN' : '中文'}
             </button>
 
-            {section !== 'ai' && (
+            {section !== 'ai' && section !== 'online' && (
               <button
                 type="button"
                 onClick={() => void loadSectionData(section)}
@@ -1497,6 +1500,10 @@ export const BossAdminPortal: React.FC<BossAdminPortalProps> = ({
             {/* ============================================================ */}
             {/* 2. ACCESS KEYS LIFECYCLE                                     */}
             {/* ============================================================ */}
+            {section === 'online' && (
+              <BossRealtimeOnlinePanel isZh={isZh} isLight={isLight} />
+            )}
+
             {section === 'keys' && (
               <div className="space-y-6">
                 <div className={t.sectionDivider}>

@@ -374,6 +374,44 @@ export default function App() {
   const currentTabRef = useRef<string>(currentTab);
   useEffect(() => { currentTabRef.current = currentTab; }, [currentTab]);
 
+  // 实时在线心跳（匿名）：每 10 秒向服务端报一次当前页签；关页面时报离线。
+  // 统计结果只在 Boss 后台可见，普通用户、游客在任何地方都看不到在线数据。
+  useEffect(() => {
+    let sessionId = '';
+    try {
+      sessionId = window.sessionStorage.getItem('one-presence-id') || '';
+      if (!sessionId) {
+        sessionId = window.crypto?.randomUUID
+          ? window.crypto.randomUUID()
+          : `p-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        window.sessionStorage.setItem('one-presence-id', sessionId);
+      }
+    } catch {
+      sessionId = `p-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    const send = (offline = false) => {
+      try {
+        void fetch('/api/presence/heartbeat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId, tab: currentTabRef.current, offline }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    };
+    send(false);
+    const timer = window.setInterval(() => send(false), 10_000);
+    const onVisible = () => { if (!document.hidden) send(false); };
+    const onHide = () => send(true);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pagehide', onHide);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pagehide', onHide);
+    };
+  }, [currentTab]);
+
   // ── 阶段 3：转场方向 + 滚动恢复 ──
   // 方向：按 TAB_ORDER 比较新旧页签，向后走从右滑入、往回走从左滑入（只用 transform/opacity，尊重 reduced-motion 由 CSS 兜底）
   const prevTabForFxRef = useRef<string>(currentTab);
