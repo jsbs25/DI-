@@ -104,7 +104,7 @@ export const OneInterpreter: React.FC = () => {
   const [myLanguage, setMyLanguage] = useState<string>('zh');
   const [otherLanguage, setOtherLanguage] = useState<string>('en');
   const [bidirectional, setBidirectional] = useState<boolean>(true);
-  const [activeSpeakerDir, setActiveSpeakerDir] = useState<'A' | 'B'>('A');
+  const [activeSpeakerDir, setActiveSpeakerDir] = useState<'AUTO' | 'A' | 'B'>('AUTO');
   const [singleMicMode, setSingleMicMode] = useState<boolean>(true);
   const [preferProvider, setPreferProvider] = useState<'auto' | 'openai' | 'gemini' | 'fallback'>('auto');
 
@@ -299,7 +299,7 @@ export const OneInterpreter: React.FC = () => {
         myLanguage,
         otherLanguage,
         sourceLanguage: 'auto',
-        targetLanguage: activeSpeakerDir === 'A' ? otherLanguage : myLanguage,
+        targetLanguage: activeSpeakerDir === 'B' ? myLanguage : otherLanguage,
         bidirectional,
         preferProvider,
         recordingConsentConfirmed: consentConfirmed,
@@ -343,9 +343,8 @@ export const OneInterpreter: React.FC = () => {
       return;
     }
 
-    const session = await ensureSession();
-    if (!session) return;
-
+    // Unlock Web Audio playback synchronously INSIDE click gesture (before any await!)
+    // so translated speech plays aloud immediately on Chrome, Safari & mobile browsers.
     const engine = new InterpreterAudioEngine(
       {
         onStatusChange: (status, detail) => {
@@ -396,9 +395,13 @@ export const OneInterpreter: React.FC = () => {
       },
       audioControls,
     );
+    engine.unlockAudio();
+
+    const session = await ensureSession();
+    if (!session) return;
 
     engineRef.current = engine;
-    engine.setActiveChannel(activeSpeakerDir);
+    engine.setActiveChannel(bidirectional ? activeSpeakerDir : 'A');
 
     const started = await engine.start({
       sessionId: session.id,
@@ -406,13 +409,13 @@ export const OneInterpreter: React.FC = () => {
         sourceLanguage: myLanguage,
         targetLanguage: otherLanguage,
         speakerId: 'spk_a',
-        speakerLabel: singleMicMode ? 'Me (Dir A)' : 'Me',
+        speakerLabel: singleMicMode ? `Me (${myLanguage.toUpperCase()}→${otherLanguage.toUpperCase()})` : 'Me',
       },
       channelB: {
         sourceLanguage: otherLanguage,
         targetLanguage: myLanguage,
         speakerId: 'spk_b',
-        speakerLabel: singleMicMode ? 'Other (Dir B)' : 'Participant B',
+        speakerLabel: singleMicMode ? `Other (${otherLanguage.toUpperCase()}→${myLanguage.toUpperCase()})` : 'Participant B',
       },
       bidirectional,
       preferProvider,
@@ -469,7 +472,7 @@ export const OneInterpreter: React.FC = () => {
     }
   };
 
-  const handleSwitchDirection = (dir: 'A' | 'B') => {
+  const handleSwitchDirection = (dir: 'AUTO' | 'A' | 'B') => {
     setActiveSpeakerDir(dir);
     engineRef.current?.setActiveChannel(dir);
   };
@@ -506,17 +509,18 @@ export const OneInterpreter: React.FC = () => {
     setQuickText('');
     setSendingQuickText(true);
     try {
-      const targetLang = activeSpeakerDir === 'A' ? otherLanguage : myLanguage;
-      const sourceLang = activeSpeakerDir === 'A' ? myLanguage : otherLanguage;
+      const effectiveDir: 'A' | 'B' = activeSpeakerDir === 'B' ? 'B' : 'A';
+      const targetLang = effectiveDir === 'A' ? otherLanguage : myLanguage;
+      const sourceLang = effectiveDir === 'A' ? myLanguage : otherLanguage;
       const res = await fetch('/api/interpreter/translate-text', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
           sessionId: session.id,
-          direction: activeSpeakerDir,
-          speakerId: activeSpeakerDir === 'A' ? 'spk_a' : 'spk_b',
-          speakerLabel: activeSpeakerDir === 'A' ? 'Me' : 'Participant B',
+          direction: effectiveDir,
+          speakerId: effectiveDir === 'A' ? 'spk_a' : 'spk_b',
+          speakerLabel: effectiveDir === 'A' ? 'Me' : 'Participant B',
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,
           text,
@@ -1129,18 +1133,31 @@ export const OneInterpreter: React.FC = () => {
 
           {/* Dominant START / STOP Control + Bidirectional Direction Switch + Recording */}
           <div className="mt-5 flex flex-col items-center justify-between gap-4 border-t border-[var(--i2-border)]/70 pt-5 md:flex-row">
-            {/* Active Direction Switcher (Bidirectional Part 4) */}
+            {/* Active Direction Switcher (True Hands-Free Auto Bidirectional + Optional Manual Lock) */}
             <div className="flex flex-wrap items-center gap-2">
+              {bidirectional && (
+                <button
+                  type="button"
+                  onClick={() => handleSwitchDirection('AUTO')}
+                  className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                    activeSpeakerDir === 'AUTO'
+                      ? 'border-[var(--i2-text)] bg-[var(--i2-text)] text-[var(--i2-bg)]'
+                      : 'border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text-secondary)]'
+                  }`}
+                >
+                  Auto ↔ 自动互译
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => handleSwitchDirection('A')}
                 className={`rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                  activeSpeakerDir === 'A'
+                  activeSpeakerDir === 'A' || !bidirectional
                     ? 'border-[var(--i2-text)] bg-[var(--i2-text)] text-[var(--i2-bg)]'
                     : 'border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text-secondary)]'
                 }`}
               >
-                Dir A · {(myLangSpec?.code || myLanguage).toUpperCase()} → {(otherLangSpec?.code || otherLanguage).toUpperCase()}
+                {(myLangSpec?.code || myLanguage).toUpperCase()} → {(otherLangSpec?.code || otherLanguage).toUpperCase()}
               </button>
               {bidirectional && (
                 <button
@@ -1152,14 +1169,19 @@ export const OneInterpreter: React.FC = () => {
                       : 'border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text-secondary)]'
                   }`}
                 >
-                  Dir B · {(otherLangSpec?.code || otherLanguage).toUpperCase()} → {(myLangSpec?.code || myLanguage).toUpperCase()}
+                  {(otherLangSpec?.code || otherLanguage).toUpperCase()} → {(myLangSpec?.code || myLanguage).toUpperCase()}
                 </button>
               )}
               <label className="ml-1 flex cursor-pointer items-center gap-1.5 text-xs text-[var(--i2-text-secondary)]">
                 <input
                   type="checkbox"
                   checked={bidirectional}
-                  onChange={(e) => setBidirectional(e.target.checked)}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setBidirectional(next);
+                    if (next) setActiveSpeakerDir('AUTO');
+                    else setActiveSpeakerDir('A');
+                  }}
                 />
                 Bidirectional
               </label>
@@ -1232,18 +1254,74 @@ export const OneInterpreter: React.FC = () => {
             </div>
           </div>
 
-          {/* Live Acoustic Meter */}
-          {(engineStatus === 'live' || engineStatus === 'reconnecting') && (
-            <div className="mt-4 flex items-center gap-3">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--i2-bg)]">
-                <div
-                  className="h-full rounded-full bg-emerald-500 transition-all duration-75"
-                  style={{ width: `${Math.max(4, Math.round(audioLevel * 100))}%` }}
-                />
+          {/* Live Simultaneous Subtitle Stage — Real-Time Word-by-Word Output */}
+          {(engineStatus === 'live' || engineStatus === 'reconnecting' || engineStatus === 'connecting') && (
+            <div className="mt-4 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)] p-4">
+              <div className="mb-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 text-xs font-medium">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                  <span>
+                    {engineStatus === 'connecting'
+                      ? '正在连接实时同传引擎…'
+                      : activeSpeakerDir === 'AUTO' && bidirectional
+                        ? '实时双向同传中 · 直接开口说话，无需切换按钮'
+                        : '实时同传中 · 正在同步翻译并播报'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3">
+                  {lastLatencyMs !== null && (
+                    <span className="font-mono text-[11px] text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      {lastLatencyMs} ms
+                    </span>
+                  )}
+                  <div className="h-1.5 w-24 overflow-hidden rounded-full bg-[var(--i2-surface-elevated)]">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all duration-75"
+                      style={{ width: `${Math.max(6, Math.round(audioLevel * 100))}%` }}
+                    />
+                  </div>
+                </div>
               </div>
-              <span className="text-[11px] text-[var(--i2-text-secondary)]">
-                {statusDetail || 'Listening...'}
-              </span>
+
+              {partialList.length > 0 ? (
+                <div className="space-y-3">
+                  {partialList.map((p) => {
+                    const tgtRtl = langByCode.get(p.targetLanguage)?.rtl || /[\u0600-\u06FF\u0590-\u05FF]/.test(p.translatedText);
+                    const srcRtl = /[\u0600-\u06FF\u0590-\u05FF]/.test(p.sourceText);
+                    return (
+                      <div key={`stage_${p.segmentId}`}>
+                        {p.sourceText && (
+                          <div
+                            dir={srcRtl ? 'rtl' : 'ltr'}
+                            className="text-sm text-[var(--i2-text-secondary)]"
+                          >
+                            {p.sourceText}
+                          </div>
+                        )}
+                        <div
+                          dir={tgtRtl ? 'rtl' : 'ltr'}
+                          className="mt-1 text-xl font-semibold leading-snug tracking-tight text-[var(--i2-text)] sm:text-2xl"
+                        >
+                          {p.translatedText || '…'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : segments.length > 0 ? (
+                <div>
+                  <div className="text-xs text-[var(--i2-text-secondary)]">
+                    {segments[segments.length - 1].sourceText}
+                  </div>
+                  <div className="mt-1 text-lg font-semibold leading-snug text-[var(--i2-text)] sm:text-xl">
+                    {segments[segments.length - 1].translatedText}
+                  </div>
+                </div>
+              ) : (
+                <div className="py-2 text-sm text-[var(--i2-text-secondary)]">
+                  {statusDetail || '请直接说话，文字和语音将在约 0.5 秒内同步译出…'}
+                </div>
+              )}
             </div>
           )}
 

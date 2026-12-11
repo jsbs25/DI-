@@ -117,15 +117,16 @@ export class InterpreterAudioEngine {
   private remoteAudioEl: HTMLAudioElement | null = null;
   private webrtcPartials = { src: '', tgt: '', segId: '' };
 
-  // Active session routing
+  // Active session routing ('AUTO' broadcasts to both A & B simultaneously for hands-free bidirectional interpretation)
   private sessionId: string | null = null;
-  private activeChannel: 'A' | 'B' = 'A';
+  private activeChannel: 'A' | 'B' | 'AUTO' = 'AUTO';
   private channelTargets: Record<'A' | 'B', { sourceLanguage: string; targetLanguage: string; speakerId: string; speakerLabel: string }> = {
     A: { sourceLanguage: 'auto', targetLanguage: 'en', speakerId: 'spk_a', speakerLabel: 'Me' },
     B: { sourceLanguage: 'auto', targetLanguage: 'zh', speakerId: 'spk_b', speakerLabel: 'Participant B' },
   };
   private preferProvider: 'auto' | 'openai' | 'gemini' | 'fallback' = 'auto';
   private sessionStartMs = 0;
+  private isBidirectional = true;
 
   constructor(callbacks: InterpreterEngineCallbacks, initialControls: AudioControlState) {
     this.callbacks = callbacks;
@@ -150,8 +151,13 @@ export class InterpreterAudioEngine {
     }
   }
 
-  public setActiveChannel(channel: 'A' | 'B') {
+  public setActiveChannel(channel: 'A' | 'B' | 'AUTO') {
     this.activeChannel = channel;
+  }
+
+  /** Call synchronously inside user click handler BEFORE any await so Chrome & iOS Safari unlock playback immediately */
+  public unlockAudio() {
+    this.ensurePlaybackContext();
   }
 
   public updateChannelConfig(
@@ -213,7 +219,11 @@ export class InterpreterAudioEngine {
     src.connect(this.gainNode);
 
     const now = this.playbackCtx.currentTime;
-    const startAt = Math.max(now + 0.01, this.nextStartTime);
+    // Keep playback tightly locked to live speech (snap if buffer fell behind or drifted > 3s ahead)
+    if (this.nextStartTime < now || this.nextStartTime > now + 3.0) {
+      this.nextStartTime = now + 0.008;
+    }
+    const startAt = this.nextStartTime;
     this.nextStartTime = startAt + buffer.duration;
 
     this.activePlaybackSources.add(src);
@@ -282,6 +292,10 @@ export class InterpreterAudioEngine {
     this.channelTargets.A = { ...opts.channelA };
     if (opts.channelB) this.channelTargets.B = { ...opts.channelB };
     this.preferProvider = opts.preferProvider || 'auto';
+    this.isBidirectional = opts.bidirectional;
+    if (opts.bidirectional && opts.channelB && this.activeChannel !== 'A' && this.activeChannel !== 'B') {
+      this.activeChannel = 'AUTO';
+    }
 
     this.callbacks.onStatusChange('connecting', 'Requesting microphone & negotiating realtime stream...');
 
@@ -413,7 +427,8 @@ export class InterpreterAudioEngine {
   }
 
   private handleOpenAiEvent(msg: any, sessionId: string) {
-    const ch = this.channelTargets[this.activeChannel];
+    const dir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
+    const ch = this.channelTargets[dir];
     if (!this.webrtcPartials.segId) {
       this.webrtcPartials.segId = `seg_${Date.now().toString(36)}`;
     }
@@ -422,7 +437,7 @@ export class InterpreterAudioEngine {
       this.webrtcPartials.src += String(msg.delta || '');
       this.callbacks.onPartial({
         segmentId: this.webrtcPartials.segId,
-        channel: this.activeChannel,
+        channel: dir,
         speakerId: ch.speakerId,
         speakerLabel: ch.speakerLabel,
         sourceText: this.webrtcPartials.src,
@@ -433,7 +448,7 @@ export class InterpreterAudioEngine {
       this.webrtcPartials.tgt += String(msg.delta || '');
       this.callbacks.onPartial({
         segmentId: this.webrtcPartials.segId,
-        channel: this.activeChannel,
+        channel: dir,
         speakerId: ch.speakerId,
         speakerLabel: ch.speakerLabel,
         sourceText: this.webrtcPartials.src,
@@ -454,7 +469,7 @@ export class InterpreterAudioEngine {
         credentials: 'include',
         body: JSON.stringify({
           id: segId,
-          direction: this.activeChannel,
+          direction: dir,
           speakerId: ch.speakerId,
           speakerLabel: ch.speakerLabel,
           sourceLanguage: ch.sourceLanguage,
@@ -549,7 +564,7 @@ export class InterpreterAudioEngine {
             channel: msg.channel === 'B' ? 'B' : 'A',
             speakerId: msg.speakerId || 'spk_a',
             speakerLabel: msg.speakerLabel || 'Speaker',
-            sourceText: '',
+            sourceText: msg.sourceText || '',
             translatedText: msg.fullText || msg.delta || '',
             targetLanguage: msg.targetLanguage || this.channelTargets[msg.channel === 'B' ? 'B' : 'A'].targetLanguage,
           });
@@ -565,6 +580,28 @@ export class InterpreterAudioEngine {
           this.stopPlayback();
         } else if (msg.type === 'session.error') {
           this.callbacks.onError(msg.message || 'Interpreter stream error');
+        } else if (msg.type === 'session.channel_closed' && msg.reconnectable && !this.intentionalStop) {
+          // Re-init ONLY the closed channel cleanly without tearing down the sibling channel or WS!
+          const closedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          const cfg = this.channelTargets[closedDir];
+          if (this.ws && this.ws.readyState === WebSocket.OPEN && this.sessionId && cfg) {
+            setTimeout(() => {
+              if (!this.intentionalStop && this.ws && this.ws.readyState === WebSocket.OPEN) {
+                this.ws.send(
+                  JSON.stringify({
+                    type: 'session.init',
+                    sessionId: this.sessionId,
+                    channel: closedDir,
+                    sourceLanguage: cfg.sourceLanguage,
+                    targetLanguage: cfg.targetLanguage,
+                    speakerId: cfg.speakerId,
+                    speakerLabel: cfg.speakerLabel,
+                    preferProvider: this.preferProvider,
+                  }),
+                );
+              }
+            }, 350);
+          }
         } else if (msg.type === 'session.disconnected' && msg.reconnectable && !this.intentionalStop) {
           this.scheduleReconnect(bidirectional);
         }
@@ -621,7 +658,8 @@ export class InterpreterAudioEngine {
     const ctx = new Ctx();
     this.captureCtx = ctx;
     const src = ctx.createMediaStreamSource(this.micStream);
-    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    // 2048 frames (~42ms at 48kHz) cuts capture latency in half for immediate simultaneous translation!
+    const proc = ctx.createScriptProcessor(2048, 1, 1);
     this.captureNode = proc;
 
     proc.onaudioprocess = (ev) => {
@@ -631,19 +669,16 @@ export class InterpreterAudioEngine {
       const rms = Math.min(1, Math.sqrt(sum / input.length) * 3.5);
       this.callbacks.onAudioLevel(rms);
 
-      // Feedback-loop protection: when playing translated speech loudly on speakerphone,
-      // gently gate quiet acoustic bleed (<0.05 RMS) so translated TTS isn't re-translated!
-      if (this.isPlayingTranslated && !this.audioControls.muted && rms < 0.045) {
-        return;
-      }
-
+      // Hardware echoCancellation handles full-duplex AEC cleanly; stream continuously so simultaneous
+      // translation never stalls mid-sentence or drops softer speech!
       if (this.ws && this.ws.readyState === WebSocket.OPEN) {
         const pcm16 = downsampleTo16kPcm16(input, ctx.sampleRate);
         const b64 = arrayBufferToBase64(pcm16.buffer as ArrayBuffer);
+        const targetChan = this.isBidirectional && this.activeChannel === 'AUTO' ? 'AUTO' : this.activeChannel === 'B' ? 'B' : 'A';
         this.ws.send(
           JSON.stringify({
             type: 'audio',
-            channel: this.activeChannel,
+            channel: targetChan,
             audio: b64,
             sampleRate: 16000,
           }),
@@ -657,12 +692,13 @@ export class InterpreterAudioEngine {
 
   public sendTextUtterance(text: string, speakAudio = true) {
     if (!text.trim()) return;
-    const ch = this.channelTargets[this.activeChannel];
+    const dir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
+    const ch = this.channelTargets[dir];
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(
         JSON.stringify({
           type: 'text.translate',
-          channel: this.activeChannel,
+          channel: dir,
           text: text.trim(),
           sourceLanguage: ch.sourceLanguage,
           targetLanguage: ch.targetLanguage,
