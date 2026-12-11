@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
-import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, CreatorArticle, VideoItem, Community, Language } from './types/index.ts';
+import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, CreatorArticle, Community, Language } from './types/index.ts';
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
 import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
@@ -17,7 +17,6 @@ import { GlobalMiniPlayer } from './music/GlobalMiniPlayer.tsx';
 import { OneToastHost } from './components/ui/interactions.tsx';
 import { syncPushSubscriptionToServer, updateAppBadge } from './utils/pushNotifications.ts';
 import type { LibraryAgentAction, SaturnAgentAction, VenusAgentAction } from './utils/oneAgentController.ts';
-import type { MovieQuickAction, MovieQuickActionInput } from './components/search/MediaQuickSuggest.tsx';
 import { uiStateManager, useAgentUiState } from './agent/uiStateManager.ts';
 import { initWebVitalsMonitor } from './utils/webVitalsMonitor.ts';
 import { isNativeApp, setNativeBackButtonHandler } from './utils/nativeRuntime.ts';
@@ -70,7 +69,6 @@ const MoonAcademy = lazyWithRetry(() => import('./universe/MoonAcademy.tsx').the
 const KnowledgeUniverse = lazyWithRetry(() => import('./components/knowledge/KnowledgeUniverse.tsx').then(m => ({ default: m.KnowledgeUniverse })));
 const GlobalFeed = lazyWithRetry(() => import('./components/social/GlobalFeed.tsx').then(m => ({ default: m.GlobalFeed })));
 const CreatorHub = lazyWithRetry(() => import('./components/creator/CreatorHub.tsx').then(m => ({ default: m.CreatorHub })));
-const VideoCenter = lazyWithRetry(() => import('./components/video/VideoCenter.tsx').then(m => ({ default: m.VideoCenter })));
 const GameCenter = lazyWithRetry(() => import('./components/games/GameCenter.tsx').then(m => ({ default: m.GameCenter })));
 const CommunityList = lazyWithRetry(() => import('./components/community/CommunityList.tsx').then(m => ({ default: m.CommunityList })));
 const CrawlerDashboard = lazyWithRetry(() => import('./components/crawler/CrawlerDashboard.tsx').then(m => ({ default: m.CrawlerDashboard })));
@@ -116,7 +114,7 @@ const WorkspaceFallback: React.FC = () => (
 );
 
 // 页签顺序（转场方向判定：向后走滑入右、往回走滑入左）
-const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'venus', 'video', 'chat', 'aihub', 'settings', 'profile', 'call'];
+const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'venus', 'chat', 'aihub', 'settings', 'profile', 'call'];
 
 class WorkspaceErrorBoundary extends React.Component<
   { resetKey: string; lang: Language; children: React.ReactNode },
@@ -190,12 +188,12 @@ export default function App() {
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
 
   const t = translations[lang] || translations.zh;
-  // 网站保留五大核心：AI中心、音乐、语言中心、图书馆、通讯中心，外加视频中心（2026-11-27 站长定版恢复，搜剧看片正规版）。
+  // 网站保留五大核心：AI中心、音乐、语言中心、图书馆、通讯中心（视频中心 2026-12-11 已下线，代码保留）。
   // 其余模块代码保留在仓库里，但不再出现在网站上：导航一律回到主页。
   const DISABLED_TABS = new Set(['feed', 'saturn', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'browser', 'brand']);
   const normalizeModule = (m: string | null | undefined): string => {
     const raw = (m || '').trim().toLowerCase();
-    const alias: Record<string, string> = { search: 'library', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', music: 'globe', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', vpn: 'globe', proxy: 'globe', browser: 'globe', movies: 'video', movie: 'video', drama: 'video', films: 'video', cinema: 'video' };
+    const alias: Record<string, string> = { search: 'library', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', music: 'globe', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', vpn: 'globe', proxy: 'globe', browser: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe' };
     const resolved = alias[raw] || raw || 'globe';
     return DISABLED_TABS.has(resolved) ? 'globe' : resolved;
   };
@@ -297,7 +295,6 @@ export default function App() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [articles, setArticles] = useState<CreatorArticle[]>([]);
-  const [videos, setVideos] = useState<VideoItem[]>([]);
   const [communities, setCommunities] = useState<Community[]>([]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
@@ -352,7 +349,6 @@ export default function App() {
   const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState(false);
   const [venusQuickAction, setVenusQuickAction] = useState<VenusAgentAction | null>(null);
   const [saturnQuickAction, setSaturnQuickAction] = useState<SaturnAgentAction | null>(null);
-  const [movieQuickAction, setMovieQuickAction] = useState<MovieQuickAction | null>(null);
   const [libraryQuickAction, setLibraryQuickAction] = useState<LibraryAgentAction | null>(null);
   const [learningQuickAction, setLearningQuickAction] = useState<LearningAgentAction | null>(null);
   const [aiHubSelfDevGoal, setAiHubSelfDevGoal] = useState<string>('');
@@ -667,22 +663,6 @@ export default function App() {
   }, [currentTab, currentUser?.memberNumber]);
   useEffect(() => { initWebVitalsMonitor(); }, []);
 
-  // AI 搜剧卡片点开：跳到视频中心并打开详情
-  useEffect(() => {
-    const onOpenMovie = (e: Event) => {
-      const d = (e as CustomEvent).detail;
-      if (!d || !Number(d.id)) return;
-      setMovieQuickAction({
-        seq: Date.now(),
-        mediaType: d.mediaType === 'tv' ? 'tv' : 'movie',
-        id: Number(d.id),
-        title: String(d.title || ''),
-      });
-      navigateToTab('video');
-    };
-    window.addEventListener('one-open-movie-detail', onOpenMovie as EventListener);
-    return () => window.removeEventListener('one-open-movie-detail', onOpenMovie as EventListener);
-  }, []);
 
   useEffect(() => {
     if (currentTab === 'settings') setIsSecurityModalOpen(true);
@@ -731,7 +711,6 @@ export default function App() {
     fetch('/api/conversations').then(r => r.json()).then(d => { if (d.success) setConversations(d.conversations || []); }).catch(() => {});
     fetch('/api/integrations').then(r => r.json()).then(d => { if (d.success) setIntegrations(d.integrations || []); }).catch(() => {});
     fetch('/api/articles').then(r => r.json()).then(d => { if (d.success) setArticles(d.articles); }).catch(() => {});
-    fetch('/api/videos').then(r => r.json()).then(d => { if (d.success) setVideos(d.videos); }).catch(() => {});
     fetch('/api/communities').then(r => r.json()).then(d => { if (d.success) setCommunities(d.communities); }).catch(() => {});
   }, []);
 
@@ -1033,7 +1012,6 @@ export default function App() {
           network: '网络中心',
           crawler: '数据爬虫',
           creator: '创作者',
-          video: '视频中心',
           game: '游戏中心',
           community: '全球社区',
           settings: '设置与安全',
@@ -1214,7 +1192,7 @@ export default function App() {
 
       {paletteMounted && (
         <Suspense fallback={null}>
-          <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} onOpenMedia={(action: MovieQuickActionInput) => { setMovieQuickAction({ seq: Date.now(), ...action }); navigateToTab('video'); }} wifeNames={currentUser?.memberNumber === '00002'} />
+          <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} wifeNames={currentUser?.memberNumber === '00002'} />
         </Suspense>
       )}
 
@@ -1231,7 +1209,6 @@ export default function App() {
             nodes={nodes}
             countries={countries}
             posts={posts}
-            videos={videos}
             articles={articles}
             conversations={conversations}
             focusCoordinates={focusCoordinates}
@@ -1260,7 +1237,7 @@ export default function App() {
 
         {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
         {false && currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
-        {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} onOpenMedia={(action: MovieQuickActionInput) => { setMovieQuickAction({ seq: Date.now(), ...action }); navigateToTab('video'); }} /></div>}
+        {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
         {currentTab !== 'chat' && agentSnap.commDrawerOpen && (
           <div
@@ -1390,7 +1367,6 @@ export default function App() {
         )}
         {false && currentTab === 'crawler' && <div className="pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><CrawlerDashboard lang={lang} /></div>}
         {false && currentTab === 'creator' && <div className="pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CreatorHub articles={articles} onCreateArticle={handleCreateArticle} lang={lang} /></div>}
-        {currentTab === 'video' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] ${pageEnterClass}`}><VideoCenter videos={videos} lang={lang} movieQuickAction={movieQuickAction} /></div>}
         {false && currentTab === 'game' && <div className="pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)] min-h-[100dvh]"><GameCenter currentUser={currentUser} lang={lang} /></div>}
         {false && currentTab === 'community' && <div className="pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><CommunityList communities={communities} onToggleJoin={handleToggleJoinCommunity} lang={lang} /></div>}
         {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}

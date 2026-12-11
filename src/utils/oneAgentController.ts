@@ -144,7 +144,6 @@ const SPACE_LABELS: Record<string, { zh: string; en: string }> = {
   'arabic-learning': { zh: '语言学习中心', en: 'Language Center' },
   universe: { zh: '3D 宇宙引擎', en: 'Universe Engine' },
   saturn: { zh: '星环影院', en: 'Saturn Cinema' },
-  video: { zh: '影视视频中心', en: 'Video Center' },
   library: { zh: '书库', en: 'Library' },
   browser: { zh: '空间浏览器', en: 'Web Browser' },
   knowledge: { zh: '全域知识图谱', en: 'Knowledge Universe' },
@@ -478,63 +477,21 @@ async function executeGeminiToolCallInner(
     }
 
     case 'watch_cinema_video': {
-      const query = typeof args.query === 'string' && args.query.trim() ? args.query.trim() : '宇宙 纪录片 4K';
-      const platform =
-        args.platform === 'bilibili' || args.platform === 'youtube' ? args.platform : 'all';
-      const autoPlay = args.autoPlay !== false;
-      if (h.onWatchDocumentaryAction) {
-        h.onWatchDocumentaryAction({ query, platform, randomPick: autoPlay });
-      } else {
-        h.onNavigateTab?.('saturn');
-      }
+      // 2026-12-11 视频下线：本站没有视频功能，如实告知，不执行。
       return {
-        ok: true,
-        summary: isZh ? `星环影院搜索 ${query}` : `Cinema playing "${query}"`,
-        response: { ok: true, query, platform, autoPlay },
+        ok: false,
+        summary: isZh ? '本站已没有视频功能。' : 'This site no longer has video.',
+        response: { ok: false, error: 'video disabled' },
       };
     }
 
     case 'search_movies': {
-      const query = typeof args.query === 'string' ? args.query.trim() : '';
-      if (!query) {
-        return {
-          ok: false,
-          summary: isZh ? '缺少片名或演员名' : 'Missing title or person name',
-          response: { ok: false, error: 'Query required' },
-        };
-      }
-      try {
-        const res = await fetch(`/api/tmdb/ai-search?q=${encodeURIComponent(query)}&lang=${h.lang}`);
-        const data: any = await res.json().catch(() => ({}));
-        const rows: any[] = Array.isArray(data?.results) ? data.results : [];
-        const movies = rows.slice(0, 6).map((r) => ({
-          id: Number(r?.id || 0),
-          mediaType: r?.mediaType === 'tv' ? ('tv' as const) : ('movie' as const),
-          title: String(r?.title || ''),
-          year: String(r?.year || ''),
-          posterUrl: r?.posterUrl ? String(r.posterUrl) : null,
-          rating: Number(r?.rating || 0),
-        }));
-        if (!movies.length) {
-          return {
-            ok: false,
-            summary: isZh ? `视频中心里没搜到「${query}」` : `No catalogue match for "${query}"`,
-            response: { ok: false, query, results: [] },
-          };
-        }
-        return {
-          ok: true,
-          summary: isZh ? `为你找到 ${movies.length} 部作品，点卡片看详情` : `Found ${movies.length} titles, tap a card for details`,
-          response: { ok: true, query, results: movies },
-          movies,
-        };
-      } catch {
-        return {
-          ok: false,
-          summary: isZh ? '搜剧服务暂时不可用' : 'Movie search unavailable',
-          response: { ok: false, query },
-        };
-      }
+      // 2026-12-11 视频下线：本站没有视频功能（搜剧也不行），如实告知，不执行。
+      return {
+        ok: false,
+        summary: isZh ? '本站已没有视频功能。' : 'This site no longer has video.',
+        response: { ok: false, error: 'video disabled' },
+      };
     }
 
     case 'open_book_action': {
@@ -678,47 +635,11 @@ async function executeGeminiToolCallInner(
     }
 
     case 'control_youtube': {
-      const action = String(args.action || '').trim();
-      const detail: Record<string, unknown> = { action };
-      if (action === 'seek' || action === 'seek_by') {
-        const sec = parseTimeToSeconds(args.seconds ?? args.time ?? args.timeText);
-        if (sec === null) {
-          return { ok: false, summary: isZh ? '没听清要跳到哪儿' : 'Seek target unclear', response: { ok: false, error: 'seek target unparseable' } };
-        }
-        detail.seconds = action === 'seek_by' && /退|倒|回/.test(String(args.time ?? args.timeText ?? '')) ? -sec : sec;
-      } else if (action === 'set_rate') {
-        const rate = parsePlaybackRate(args.rate ?? args.rateText);
-        if (rate === null) {
-          return { ok: false, summary: isZh ? '没听清要几倍速' : 'Rate unclear', response: { ok: false, error: 'rate unparseable' } };
-        }
-        detail.rate = rate;
-      } else if (action === 'set_quality') {
-        const q = parsePlaybackQuality(args.quality ?? args.qualityText);
-        if (!q) {
-          return { ok: false, summary: isZh ? '没听清要什么画质' : 'Quality unclear', response: { ok: false, error: 'quality unparseable' } };
-        }
-        detail.quality = q;
-      } else if (action === 'captions_on') {
-        const lang = String(args.language ?? args.languageText ?? '').trim();
-        detail.language = /中|汉|zh|chinese/i.test(lang)
-          ? 'zh'
-          : /英|en|english/i.test(lang)
-            ? 'en'
-            : /阿|ar|arabic/i.test(lang)
-              ? 'ar'
-              : lang.toLowerCase();
-      }
-      // 画质/字幕要等播放器真切换并回报实际状态，给足核验时间，别 1.6 秒就假报完成
-      // 画质锁定三段式（锁范围→seek→重载核验）最长约 30 秒，超时给 45 秒
-      const ack = await dispatchBrowserControl(
-        'eo-yt-control',
-        detail,
-        action === 'set_quality' ? 45000 : action === 'captions_on' ? 15000 : 1600
-      );
+      // 2026-12-11 视频下线：本站没有视频功能，视频播控也不行，如实告知，不执行。
       return {
-        ok: ack.ok,
-        summary: ack.note || (ack.ok ? (isZh ? '已操控播放器' : 'Player controlled') : isZh ? '没操控成功' : 'Control failed'),
-        response: { ok: ack.ok, action, note: ack.note, playerState: ack.state },
+        ok: false,
+        summary: isZh ? '本站已没有视频功能。' : 'This site no longer has video.',
+        response: { ok: false, error: 'video disabled' },
       };
     }
 
@@ -1222,58 +1143,12 @@ async function executeGeminiToolCallInner(
     }
 
     case 'make_video': {
-      // 用免费图片池生成几张画面，在浏览器里合成一段带推拉效果的短视频并下载
-      const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
-      if (!prompt) return { ok: false, summary: isZh ? '缺少视频描述' : 'Missing prompt', response: { ok: false } };
-      try {
-        const scenes = [`${prompt}，开场全景`, `${prompt}，近景细节`, `${prompt}，结尾画面`];
-        const imgs: HTMLImageElement[] = [];
-        for (const s of scenes) {
-          const img = await generateFreePoolImage(s, { aspectRatio: '16:9', mode: 'standalone' });
-          const url = (img as any)?.url || (img as any)?.imageUrl || (img as any)?.dataUrl;
-          if (!url) continue;
-          const el = await new Promise<HTMLImageElement | null>((resolve) => {
-            const i = new Image();
-            i.crossOrigin = 'anonymous';
-            i.onload = () => resolve(i);
-            i.onerror = () => resolve(null);
-            i.src = url;
-          });
-          if (el) imgs.push(el);
-        }
-        if (!imgs.length) return { ok: false, summary: isZh ? '画面没生成出来' : 'No frames', response: { ok: false } };
-        const canvas = document.createElement('canvas');
-        canvas.width = 960; canvas.height = 540;
-        const ctx2d = canvas.getContext('2d')!;
-        const stream = (canvas as any).captureStream(30);
-        const rec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm' });
-        const chunks: Blob[] = [];
-        rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
-        const done = new Promise<Blob>((resolve) => { rec.onstop = () => resolve(new Blob(chunks, { type: 'video/webm' })); });
-        rec.start();
-        const perFrameMs = 2600;
-        for (const el of imgs) {
-          const t0 = performance.now();
-          while (performance.now() - t0 < perFrameMs) {
-            const p = (performance.now() - t0) / perFrameMs;
-            const scale = 1 + p * 0.12;
-            const w = canvas.width * scale, h = canvas.height * scale;
-            ctx2d.fillStyle = '#000'; ctx2d.fillRect(0, 0, canvas.width, canvas.height);
-            ctx2d.drawImage(el, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
-            await new Promise((r) => requestAnimationFrame(r));
-          }
-        }
-        rec.stop();
-        const videoBlob = await done;
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(videoBlob);
-        a.download = 'ONE-AI-video.webm';
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-        return { ok: true, summary: isZh ? '视频做好了，已下载到你的设备' : 'Video done and downloaded', response: { ok: true } };
-      } catch {
-        return { ok: false, summary: isZh ? '视频没做成' : 'Video failed', response: { ok: false } };
-      }
+      // 2026-12-11 视频下线：本站没有视频功能，做不了视频，如实告知，不执行。
+      return {
+        ok: false,
+        summary: isZh ? '本站已没有视频功能。' : 'This site no longer has video.',
+        response: { ok: false, error: 'video disabled' },
+      };
     }
 
     case 'generate_image': {
@@ -1455,28 +1330,11 @@ export function parseInstantAgentAction(
       raw
     )
   ) {
-    const query = extractMovieQuery(raw);
-    if (query) {
-      return {
-        type: 'search_movies',
-        query,
-        reply: isZh ? `好，我去视频中心帮你找「${query}」。` : `Searching the video centre for "${query}".`,
-      };
-    }
+    return null; // 2026-12-11 视频下线：交给模型按提示词如实说没有视频功能。
   }
 
   if (/纪录片|记录片|看电影|看视频|看大片|看片|影院|星环影院|documentary|watch.*(movie|video|film|doc)/i.test(raw)) {
-    const query = extractDocumentaryQuery(raw);
-    const platform = /b站|bilibili/i.test(raw) ? 'bilibili' : /youtube/i.test(raw) ? 'youtube' : 'all';
-    return {
-      type: 'watch_documentary',
-      query,
-      platform,
-      randomPick: true,
-      reply: isZh
-        ? `太棒了，带你去星环影院看 ${query}。`
-        : `Awesome! Opening Saturn Cinema for ${query}.`,
-    };
+    return null; // 2026-12-11 视频下线：交给模型按提示词如实说没有视频功能。
   }
 
   if (
@@ -1539,7 +1397,6 @@ export function parseInstantAgentAction(
     { test: /多邻国|多林国|语言学习|学英语|学语言|英语引擎|阿拉伯语|duolingo|arabic|english learning|language center|language learning/i, tab: 'arabic-learning', zh: '语言学习中心', en: 'Language Center' },
     { test: /信息与通话|打开信息|打开消息|发消息|通话|私信|chat|messenger|messages/i, tab: 'chat', zh: '信息与通话', en: 'Messages' },
     { test: /发现|动态|广场|feed|discover/i, tab: 'feed', zh: '发现动态', en: 'Discover' },
-    { test: /影视中心|视频中心/i, tab: 'video', zh: '影视视频中心', en: 'Video Center' },
     { test: /图书馆|书库|看书|读书|library/i, tab: 'library', zh: '书库', en: 'Library' },
     { test: /宇宙|星空|太阳系|universe/i, tab: 'universe', zh: '3D 宇宙引擎', en: 'Universe Engine' },
     { test: /天文台|月球|observatory|moon/i, tab: 'moon', zh: '天文观测台', en: 'Observatory' },

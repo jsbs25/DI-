@@ -67,7 +67,6 @@ const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
   aihub: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' },
   chat: { zh: '通讯中心', en: 'Messages', ar: 'التواصل' },
   venus: { zh: '音乐中心', en: 'Music', ar: 'الموسيقى' },
-  video: { zh: '视频中心', en: 'Videos', ar: 'الفيديو' },
   knowledge: { zh: '知识星图', en: 'Knowledge', ar: 'المعرفة' },
   browser: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' },
   feed: { zh: '全球动态', en: 'Feed', ar: 'الأخبار' },
@@ -295,7 +294,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : lang === 'en'
                         ? SUBPAGE_TITLES[currentTab].en
                         : isWife002
-                          ? ({ library: '图书馆', 'arabic-learning': '语言中心', chat: '通讯中心', venus: '音乐中心', video: '视频中心' } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
+                          ? ({ library: '图书馆', 'arabic-learning': '语言中心', chat: '通讯中心', venus: '音乐中心', } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
                           : SUBPAGE_TITLES[currentTab].zh}
                   </h1>
                 )}

@@ -2233,9 +2233,12 @@ export async function executeVoiceServerTool(
 ): Promise<Record<string, unknown> | null> {
   const handler = handlers[name];
   if (!handler) return null;
-  // 2026-12-11 生图与音乐下线：相关工具停用，代码保留；调用一律如实拒绝，不执行。
+  // 2026-12-11 生图、音乐与视频下线：相关工具停用，代码保留；调用一律如实拒绝，不执行。
   if (['generate_image', 'generate_image_file', 'set_companion_avatar', 'search_music', 'control_music_player', 'play_music'].includes(name)) {
     return { ok: false, error: /generate_image|set_companion_avatar/.test(name) ? '本站已没有生图功能。' : '本站已没有音乐功能。' };
+  }
+  if (['watch_cinema_video', 'search_movies', 'control_youtube', 'make_video'].includes(name)) {
+    return { ok: false, error: '本站已没有视频功能。' };
   }
   const startedAt = Date.now();
   const validation = validateToolArgs(getToolDef(name), args);

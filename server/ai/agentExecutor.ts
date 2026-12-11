@@ -235,17 +235,14 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   recall_or_save_memory: '查/存记忆',
   check_partner_activity: '看对方动态',
   send_to_partner: '给对方传话',
-  search_movies: '搜影视',
   navigate_to_space: '切换页面',
   control_music_player: '控制音乐',
-  watch_cinema_video: '找视频',
   open_book_action: '打开书',
   browser_and_search: '小浏览器搜索',
   open_browser: '打开小浏览器',
   close_browser: '关闭小浏览器',
   control_appearance: '调整外观',
   generate_image: '生成图片',
-  make_video: '做短视频',
   device_action: '操作设备',
   messaging_and_calls: '通讯操作',
   github_read: '查 GitHub 仓库',
@@ -2026,45 +2023,12 @@ async function runAgentTaskInner(
     } else if (/(画.{0,10}(图|画))|(生成.{0,6}(图|图片))/.test(p)) {
       // 2026-12-11 生图下线：本站没有生图功能，如实告知，不下发任何生图工具。
       finalText = '本站现在没有生图功能了，画不了图。';
-    } else if (/(倍速|正常速度|原速)|(\d+(?:\.\d+)?)\s*倍|两倍速/.test(p)) {
-      const rateText = /正常速度|原速/.test(p) ? '1' : (p.match(/(\d+(?:\.\d+)?)\s*倍/)?.[1] || (/两倍/.test(p) ? '2' : '1.5'));
-      clientToolCalls.push({ name: 'control_youtube', args: { action: 'set_rate', rate: Number(rateText) } });
-      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: `set_rate ${rateText}`, ok: true, resultSummary: '系统兜底：已下发倍速操控到小浏览器' });
-      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
-      verification = summarizeChecks(checks);
-      finalText = `已把倍速操控发给小浏览器：${rateText} 倍速，视频播着的话马上变速。`;
-    } else if (/(跳到|快进|退回|倒退)/.test(p)) {
-      const isBy = /(快进|退回|倒退)/.test(p);
-      clientToolCalls.push({ name: 'control_youtube', args: { action: isBy ? 'seek_by' : 'seek', time: p } });
-      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: `${isBy ? 'seek_by' : 'seek'} ${p.slice(0, 30)}`, ok: true, resultSummary: '系统兜底：已下发跳转操控到小浏览器' });
-      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
-      verification = summarizeChecks(checks);
-      finalText = '已把跳转操控发给小浏览器，视频播着的话马上跳过去。';
-    } else if (/(换一个视频|换个视频|下一个视频|换别的视频|换一集)/.test(p)) {
-      clientToolCalls.push({ name: 'control_youtube', args: { action: 'next' } });
-      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: 'next', ok: true, resultSummary: '系统兜底：已下发换视频操控到小浏览器' });
-      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
-      verification = summarizeChecks(checks);
-      finalText = '已让小浏览器换下一个视频。';
-    } else if (/(2160|1440|1080|720|480|360|240|144)\s*p|画质|清晰度|4k/i.test(p)) {
-      clientToolCalls.push({ name: 'control_youtube', args: { action: 'set_quality', quality: p } });
-      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: `set_quality ${p.slice(0, 30)}`, ok: true, resultSummary: '系统兜底：已下发画质操控到小浏览器' });
-      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
-      verification = summarizeChecks(checks);
-      finalText = '已把画质操控发给小浏览器；视频没有那个清晰度的话，播放器会用它能给的最高画质。';
-    } else if (/全屏/.test(p)) {
-      clientToolCalls.push({ name: 'control_youtube', args: { action: 'fullscreen' } });
-      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: 'fullscreen', ok: true, resultSummary: '系统兜底：已下发全屏操控到小浏览器' });
-      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
-      verification = summarizeChecks(checks);
-      finalText = '已请求全屏；要是系统不让程序直接全屏，点一下播放器右下角的全屏按钮就行。';
-    } else if (/(暂停|继续播|接着播)/.test(p) && !/(音乐|歌)/.test(p)) {
-      const act = /暂停/.test(p) ? 'pause' : 'play';
-      clientToolCalls.push({ name: 'control_youtube', args: { action: act } });
-      steps.push({ step: fallbackStepNo, tool: 'control_youtube', argsSummary: act, ok: true, resultSummary: '系统兜底：已下发播放操控到小浏览器' });
-      checks.push({ step: fallbackStepNo, tool: 'control_youtube', pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' });
-      verification = summarizeChecks(checks);
-      finalText = act === 'pause' ? '已让小浏览器暂停视频。' : '已让小浏览器继续播放。';
+    } else if (/(看|找|搜|放|播|打开|刷).{0,8}(视频|电影|电视剧|剧集|纪录片|短视频|YouTube|油管|B站|哔哩哔哩|bilibili|抖音|快手)|(生成|做).{0,6}(视频|短视频)|搜剧|找片|看片/.test(p)) {
+      // 2026-12-11 视频下线：本站没有视频功能，如实告知，不下发任何视频工具。
+      finalText = '本站现在没有视频功能了，看不了视频，也做不了视频。';
+    } else if (/(倍速|正常速度|原速)|(\d+(?:\.\d+)?)\s*倍|两倍速|(跳到|快进|退回|倒退)|(换一个视频|换个视频|下一个视频|换别的视频|换一集)|(2160|1440|1080|720|480|360|240|144)\s*p|画质|清晰度|4k|全屏|(暂停|继续播|接着播)/.test(p)) {
+      // 2026-12-11 视频下线：视频播控（倍速/跳转/换视频/画质/全屏/暂停）已随视频功能下线，如实告知。
+      finalText = '本站现在没有视频功能了，视频播控也用不了。';
     } else if (/(后退|上一页|前进|下一页|刷新|回主页)/.test(p) && /(浏览器|页面|网页|上一页|下一页|刷新|主页)/.test(p)) {
       const act = /刷新/.test(p) ? 'refresh' : /主页/.test(p) ? 'home' : /(前进|下一页)/.test(p) ? 'forward' : 'back';
       clientToolCalls.push({ name: 'control_browser', args: { action: act } });

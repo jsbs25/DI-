@@ -15,7 +15,6 @@ import type {
   Language,
   Post,
   User,
-  VideoItem,
 } from '../../types/index.ts';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
 import { DonationBanner } from './DonationBanner.tsx';
@@ -31,22 +30,24 @@ import { useConsistentCompanionEdition } from '../ai/companionEditions.ts';
 // 改为二维干净界面五区：问候/欢迎 → 五大功能卡 → 最近活动 → 学习总结 → 底部导航。
 // 入口全部复用现有页签切换（onSelectTab）与既有事件，只换皮不换芯。
 
-// 主页经文轮换库：短经文（阿拉伯语原文 + 中文译文 + 英文译文），每 5 分钟随机换一句
-const HOME_VERSES: { ar: string; zh: string; en: string }[] = [
-  { ar: 'إِنَّ مَعَ الْعُسْرِ يُسْرًا', zh: '困难与容易，确实相伴。', en: 'Indeed, with hardship comes ease.' },
-  { ar: 'أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ', zh: '真的，一切心境因记念真主而安静。', en: 'Verily, in the remembrance of Allah do hearts find rest.' },
-  { ar: 'وَقُل رَّبِّ زِدْنِي عِلْمًا', zh: '你说：我的主啊，求你增加我的知识。', en: 'My Lord, increase me in knowledge.' },
-  { ar: 'إِنَّ اللَّهَ مَعَ الصَّابِرِينَ', zh: '真主确是与坚忍者同在的。', en: 'Indeed, Allah is with the patient.' },
-  { ar: 'فَاذْكُرُونِي أَذْكُرْكُمْ', zh: '故你们当记念我，我就记念你们。', en: 'So remember Me; I will remember you.' },
-  { ar: 'وَهُوَ مَعَكُمْ أَيْنَ مَا كُنتُمْ', zh: '无论你们在哪里，他是与你们同在的。', en: 'And He is with you wherever you are.' },
-  { ar: 'رَّبِّ اشْرَحْ لِي صَدْرِي', zh: '我的主啊！求你使我的心情舒畅。', en: 'My Lord, expand for me my chest.' },
-  { ar: 'حَسْبُنَا اللَّهُ وَنِعْمَ الْوَكِيلُ', zh: '真主使我们满足，他是优美的监护者。', en: 'Sufficient for us is Allah, and He is the best Disposer of affairs.' },
-  { ar: 'وَمَن يَتَّقِ اللَّهَ يَجْعَل لَّهُ مَخْرَجًا', zh: '谁敬畏真主，他将为谁开辟一条出路。', en: 'And whoever fears Allah — He will make for him a way out.' },
-  { ar: 'فَإِنِّي قَرِيبٌ', zh: '我确是临近的。', en: 'Indeed I am near.' },
-  { ar: 'لَا يُكَلِّفُ اللَّهُ نَفْسًا إِلَّا وُسْعَهَا', zh: '真主只依各人的能力而加以责成。', en: 'Allah does not charge a soul except with that within its capacity.' },
-  { ar: 'وَقَالَ رَبُّكُمُ ادْعُونِي أَسْتَجِبْ لَكُمْ', zh: '你们的主说：你们要祈祷我，我就应答你们。', en: 'Your Lord says: Call upon Me; I will respond to you.' },
-  { ar: 'إِنَّ رَحْمَتَ اللَّهِ قَرِيبٌ مِّنَ الْمُحْسِنِينَ', zh: '真主的恩惠确是临近行善者的。', en: 'Indeed, the mercy of Allah is near to the doers of good.' },
-  { ar: 'هُوَ الَّذِي أَنزَلَ السَّكِينَةَ فِي قُلُوبِ الْمُؤْمِنِينَ', zh: '他曾将宁静降在信士们的心中。', en: 'It is He who sent down tranquility into the hearts of the believers.' },
+// 主页谚语轮换库（Boss 2026-12-11 定版：不再用经文，改用阿拉伯谚语/日常句，
+// 阿拉伯语原文标全符号 + 中文译文 + 英文译文，三语译文里都不出现宗教词汇），
+// 每 5 分钟随机换一句
+const HOME_PROVERBS: { ar: string; zh: string; en: string }[] = [
+  { ar: 'مَنْ جَدَّ وَجَدَ، وَمَنْ زَرَعَ حَصَدَ', zh: '谁努力，谁就有收获；谁播种，谁就有收成。', en: 'Whoever strives will find, and whoever sows will reap.' },
+  { ar: 'الْعِلْمُ نُورٌ، وَالْجَهْلُ ظُلْمَةٌ', zh: '知识是光，无知是黑暗。', en: 'Knowledge is light, and ignorance is darkness.' },
+  { ar: 'الصَّبْرُ مِفْتَاحُ الْفَرَجِ', zh: '忍耐是打开困境的钥匙。', en: 'Patience is the key to relief.' },
+  { ar: 'لَا تُؤَجِّلْ عَمَلَ الْيَوْمِ إِلَى الْغَدِ', zh: '今天的事，不要拖到明天。', en: 'Do not postpone today\u2019s work until tomorrow.' },
+  { ar: 'الْوَقْتُ كَالسَّيْفِ، إِنْ لَمْ تَقْطَعْهُ قَطَعَكَ', zh: '时间像一把剑，你不驾驭它，它就会伤到你。', en: 'Time is like a sword: if you do not cut with it, it will cut you.' },
+  { ar: 'خَيْرُ الْكَلَامِ مَا قَلَّ وَدَلَّ', zh: '最好的话，简短而有分量。', en: 'The best speech is brief and meaningful.' },
+  { ar: 'الصَّدِيقُ وَقْتَ الضِّيقِ', zh: '朋友在困难的时候才见真情。', en: 'A friend in need is a friend indeed.' },
+  { ar: 'الْكِتَابُ خَيْرُ جَلِيسٍ', zh: '书是最好的伙伴。', en: 'A book is the best companion.' },
+  { ar: 'مَنْ حَفَرَ حُفْرَةً لِأَخِيهِ وَقَعَ فِيهَا', zh: '谁给别人挖坑，自己会掉进去。', en: 'Whoever digs a pit for his brother will fall into it.' },
+  { ar: 'مَا كُلُّ مَا يَلْمَعُ ذَهَبًا', zh: '会发光的，不一定都是金子。', en: 'Not all that glitters is gold.' },
+  { ar: 'الْعَقْلُ السَّلِيمُ فِي الْجِسْمِ السَّلِيمِ', zh: '健全的头脑，寓于健康的身体。', en: 'A sound mind in a sound body.' },
+  { ar: 'لِكُلِّ مُجْتَهِدٍ نَصِيبٌ', zh: '每个努力的人，都会有自己的收获。', en: 'Every diligent person gets their share.' },
+  { ar: 'الْجَارُ قَبْلَ الدَّارِ', zh: '先看邻居，再选房子。', en: 'Choose the neighbour before the house.' },
+  { ar: 'قَلِيلٌ دَائِمٌ خَيْرٌ مِنْ كَثِيرٍ مُنْقَطِعٍ', zh: '一点一点坚持下去，胜过一下子很多、很快断掉。', en: 'A little that continues is better than a lot that stops.' },
 ];
 
 type Props = {
@@ -55,7 +56,6 @@ type Props = {
   nodes: GlobeUserNode[];
   countries: GlobeCountryStat[];
   posts: Post[];
-  videos: VideoItem[];
   articles: CreatorArticle[];
   conversations: Conversation[];
   focusCoordinates: { lat: number; lng: number; timestamp?: number } | null;
@@ -256,8 +256,8 @@ export const OneHome: React.FC<Props> = ({
       ? `${clock}`
       : `${weekdayEn} · ${clock}`;
 
-  // 主页经文轮换：打开时随机一句，之后每 5 分钟随机换一句（不与上一句重复），淡入淡出
-  const [verseIdx, setVerseIdx] = useState(() => Math.floor(Math.random() * HOME_VERSES.length));
+  // 主页谚语轮换：打开时随机一句，之后每 5 分钟随机换一句（不与上一句重复），淡入淡出
+  const [verseIdx, setVerseIdx] = useState(() => Math.floor(Math.random() * HOME_PROVERBS.length));
   const [verseFading, setVerseFading] = useState(false);
   useEffect(() => {
     let fadeTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -266,7 +266,7 @@ export const OneHome: React.FC<Props> = ({
       fadeTimeout = setTimeout(() => {
         setVerseIdx((prev) => {
           let next = prev;
-          while (next === prev) next = Math.floor(Math.random() * HOME_VERSES.length);
+          while (next === prev) next = Math.floor(Math.random() * HOME_PROVERBS.length);
           return next;
         });
         setVerseFading(false);
@@ -277,7 +277,7 @@ export const OneHome: React.FC<Props> = ({
       if (fadeTimeout) clearTimeout(fadeTimeout);
     };
   }, []);
-  const verse = HOME_VERSES[verseIdx];
+  const verse = HOME_PROVERBS[verseIdx];
   const roomClasses = ['qh-room-lib', 'qh-room-lang', 'qh-room-mus', 'qh-room-com'];
 
   return (
@@ -312,7 +312,7 @@ export const OneHome: React.FC<Props> = ({
           {weatherLine && <div className="qh-weather">{weatherLine}</div>}
           <div style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
             <p className="qh-arabic mt-4" style={{ fontSize: '1.6rem', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
-              {/* Interactions 36 · 12 Text Reveal：经文轮换时逐词揭示（key 随经文变重播） */}
+              {/* Interactions 36 · 12 Text Reveal：谚语轮换时逐词揭示（key 随谚语变重播） */}
               <TextReveal key={verseIdx} text={verse.ar} />
             </p>
             <p className="qh-serif mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>

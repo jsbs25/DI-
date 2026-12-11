@@ -5040,9 +5040,8 @@ app.post('/api/articles/:id/tip', (req, res) => {
 });
 
 app.get('/api/videos', (req, res) => {
-  const regionCtx = resolveRegionFromRequest(req);
-  const videos = getCombinedEnrichedVideos(store.videos, regionCtx.region);
-  res.json({ success: true, region: regionCtx.region, mode: regionCtx.mode, videos });
+  // 2026-12-11 视频下线：视频中心已停用，代码保留。
+  res.status(410).json({ success: false, error: '本站已没有视频功能。' });
 });
 
 // -------------------------------------------------------------

@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   BookOpen,
-  Clapperboard,
   Globe2,
   GraduationCap,
   MessageCircle,
@@ -45,7 +44,6 @@ const CORE_ITEMS: NavItem[] = [
   { id: 'aihub', tab: 'aihub', icon: Sparkles, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' } },
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言中心', en: 'Language', ar: 'مركز اللغات' } },
   { id: 'library', tab: 'library', icon: BookOpen, label: { zh: '图书馆', en: 'Library', ar: 'المكتبة' } },
-  { id: 'video', tab: 'video', icon: Clapperboard, label: { zh: '视频中心', en: 'Videos', ar: 'الفيديو' } },
   { id: 'chat', tab: 'chat', icon: MessageCircle, label: { zh: '通讯中心', en: 'Messages', ar: 'مركز التواصل' } },
 ];
 
@@ -76,7 +74,7 @@ export const DesktopSidebar: React.FC<Props> = ({
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
     const active = currentTab === item.tab;
-    const wifeZh: Record<string, string> = { library: '图书馆', language: '语言中心', music: '音乐', video: '视频中心', chat: '通讯中心' };
+    const wifeZh: Record<string, string> = { library: '图书馆', language: '语言中心', music: '音乐', chat: '通讯中心' };
     const label = wifeNames && lang === 'zh' && wifeZh[item.id] ? wifeZh[item.id] : labelOf(item, lang);
     return (
       <button

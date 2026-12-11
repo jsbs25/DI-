@@ -59,50 +59,6 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
     }
   },
   {
-    "name": "watch_cinema_video",
-    "description": "Open Saturn Cinema (星环影院) and search and play documentaries, films, or videos.",
-    "paramsSchema": {
-      "type": "object",
-      "properties": {
-        "query": {
-          "type": "string",
-          "description": "Search keywords for documentary, film, or video."
-        },
-        "platform": {
-          "type": "string",
-          "description": "Optional platform preference: all, bilibili, or youtube."
-        },
-        "autoPlay": {
-          "type": "boolean",
-          "description": "Whether to auto-pick and start playback immediately (default true)."
-        }
-      },
-      "required": [
-        "query"
-      ]
-    }
-  },
-  {
-    "name": "search_movies",
-    "description": "Search the ONE video centre film/TV catalogue by title, actor, director, or genre (e.g. 周星驰的喜剧). Returns real catalogue titles with posters, year, and rating as tappable cards in chat. Use this whenever the user asks to find, search, or recommend a movie or TV show. Never invent titles that are not in the results.",
-    "paramsSchema": {
-      "type": "object",
-      "properties": {
-        "query": {
-          "type": "string",
-          "description": "Title, person name, or genre keywords to search (keep the person name and genre, e.g. 周星驰 喜剧)."
-        },
-        "mediaType": {
-          "type": "string",
-          "description": "Optional: movie, tv, or all (default all)."
-        }
-      },
-      "required": [
-        "query"
-      ]
-    }
-  },
-  {
     "name": "open_book_action",
     "description": "Open Library (书库) and search/open a specific book or reading topic.",
     "paramsSchema": {
@@ -408,42 +364,6 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
     }
   },
   {
-    "name": "control_youtube",
-    "description": "Control the YouTube video playing inside the built-in mini browser, without the user touching anything: play, pause, seek to a time （跳到二十分钟）, seek forward/back （快进/退回）, change playback speed （倍速）, change quality （画质， e.g. 2160p), turn captions on/off （打开字幕/关掉字幕）, switch to the next video （换一个视频）, or fullscreen. Only say it is done when the tool result ok is true; if ok is false, honestly relay the note. For set_quality the note carries the ACTUAL playback quality verified from the player plus this video real max level — relay those facts as-is: e.g. 「现在是2160p，已经是这个视频的最高档」/「这个视频最高只有1080p，现在就是1080p」/「现在实际是720p，这个视频最高是2160p。最高档的命令已经下过，YouTube 播放器按当前网速和画面大小自己定档，暂时没给到更高档；点开大画面能到的档位更高，网速上来它也会自动升上去」. NEVER say 已请求/已经帮你请求/已帮你请求了最高画质， NEVER brush off with 「由于网络限制只能维持X」 or 播放器会根据网络自动调节/实际效果你留意看看 as the whole answer, never claim 已锁定/已调到最高 unless the note says the actual level reached it, and never claim a quality or a max level that is not in the note. For captions_on, if the result says the video has no caption track, honestly say this video has no captions — never tell the user to operate the player themselves.",
-    "paramsSchema": {
-      "type": "object",
-      "properties": {
-        "action": {
-          "type": "string",
-          "description": "One of: play, pause, seek, seek_by, set_rate, set_quality, captions_on, captions_off, next, fullscreen."
-        },
-        "seconds": {
-          "type": "number",
-          "description": "For seek: absolute seconds from start. For seek_by: seconds to move (positive forward, negative back)."
-        },
-        "time": {
-          "type": "string",
-          "description": "Alternative to seconds, in the user words, e.g. 二十分钟 / 1分30秒 / 快进30秒 / 退回10秒."
-        },
-        "rate": {
-          "type": "number",
-          "description": "For set_rate: playback speed, e.g. 1.5 or 2. 1 = normal."
-        },
-        "quality": {
-          "type": "string",
-          "description": "For set_quality: e.g. 2160p, 1080p, 720p, 最高， 自动."
-        },
-        "language": {
-          "type": "string",
-          "description": "For captions_on: preferred caption language, e.g. 中文 / 英文 / zh / en. Optional."
-        }
-      },
-      "required": [
-        "action"
-      ]
-    }
-  },
-  {
     "name": "control_browser",
     "description": "Fully operate the built-in mini browser for the user. Navigation: back （后退）, forward （前进）, refresh （刷新）, home （回主页）. In-page: scroll_down/scroll_up/scroll_top/scroll_bottom （往下翻/往上翻/回顶部/到底部）, scroll_to （滚到某段文字或元素： text=要滚到的文字）, find （在页面里找文字， text=要找的字）, find_next/find_prev （下一个/上一个）, snapshot （看清当前页面：标题、链接、按钮、输入框、表单、媒体都列出来，编号可用于点击和填表）, get_text （读当前页面正文）, click_link （点链接： text=链接文字或 index=快照编号）, click_button （点按钮： text=按钮文字或 index=快照编号）, fill （填输入框： label=字段名或 index=快照编号， value=要填的内容；填完会回读验证）, select_option （选下拉框： index=快照编号， optionText=选项文字）, toggle_check （勾选/取消勾选框或单选： index=快照编号或 label=选项名）, press_key （按键： key=Enter/Tab/Escape/ArrowDown/ArrowUp/Backspace，回车可提交表单）, wait_for （等某段文字出现： text=等的字， timeoutMs=最长等待毫秒）, hover （悬停展开菜单： text=元素文字或 index=快照编号）, get_media （列出页面里的视频/音频/图片）, save_page （读取整页标题与正文，可存图书馆）, submit （提交表单： index=快照里的表单编号，可省）, zoom_in/zoom_out （放大/缩小网页）, live （原网页）, dark （网页夜间模式， on=false 关闭）. Flow for forms: snapshot first, then fill by index, then submit. Only say it is done when the tool result ok is true; the note carries the real result (e.g. how many matches, which field was filled).",
     "paramsSchema": {
@@ -591,22 +511,6 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
       },
       "required": [
         "userIntentZh"
-      ]
-    }
-  },
-  {
-    "name": "make_video",
-    "description": "Make a short video for the user: generate scene images from the free image pool and compose them into a downloadable video with slow zoom motion. This composes generated still images into a short zoom video on the device; it is not true text-to-video generation — say so honestly if asked. Use when the user asks to make/generate a video.",
-    "paramsSchema": {
-      "type": "object",
-      "properties": {
-        "prompt": {
-          "type": "string",
-          "description": "What the video should show."
-        }
-      },
-      "required": [
-        "prompt"
       ]
     }
   },
