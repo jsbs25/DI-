@@ -2,10 +2,12 @@
  * ONE INTERPRETER — Express REST API Router (Parts 2, 3, 6, 7, 8, 10, 12, 14, 15, 17)
  *
  * Strictly enforces:
- *  - Authenticated session user on every endpoint (except signed HMAC download tokens)
+ *  - 2026-12-11 23:51 起：同声传译对游客开放（免登录、不限次）——实时翻译类端点走
+ *    requireInterpreterGuest（游客 guest:<ip>，会话/片段/精校/PDF 只放内存，不写档案）；
+ *    录音归档（chunk/finalize）、录音签发、生词收藏、Boss 管理仍需登录（档案写操作）。
  *  - Owner-only access (or Boss admin) on sessions, recordings, and documents
  *  - CSRF origin verification on mutating routes
- *  - Per-user rate limiting & audio minute quotas
+ *  - Per-user rate limiting & audio minute quotas（登录用户；游客不限次）
  *  - Zero private transcript exposure on Boss observability endpoint
  */
 import crypto from 'node:crypto';
@@ -14,6 +16,7 @@ import express, { type Express, type Request, type Response } from 'express';
 import {
   createSignedDownloadToken,
   interpreterDb,
+  isGuestInterpreterUser,
   verifySignedDownloadToken,
   type InterpreterMode,
   type PdfLayoutType,
@@ -108,6 +111,15 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     return user;
   };
 
+  // 2026-12-11 23:51 同声传译对游客开放：免登录、不限次。
+  // 登录用户走真实账号；游客用 guest:<ip> 作科目，会话/片段/精校/PDF 只放内存不写档案；
+  // 游客跳过本文件内的 per-user 限流与分钟限额（db 层 getUserUsageSummary 对游客恒返回不限）。
+  const requireInterpreterGuest = (req: Request, res: Response): any | null => {
+    const user = getSessionUser(req);
+    if (user?.id) return user;
+    return { id: `guest:${req.ip || ''}`, name: 'Guest' };
+  };
+
   const requireOwnedSession = (req: Request, res: Response, user: any) => {
     const sess = interpreterDb.getSessionById(String(req.params.id || ''));
     if (!sess) {
@@ -123,7 +135,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
 
   // 1. Capabilities, 74 languages, provider status, and user quota
   app.get('/api/interpreter/capabilities', (req, res) => {
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const availability = getInterpreterProviderAvailability();
     const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user));
@@ -143,14 +155,14 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 2. Create interpreter session
   app.post('/api/interpreter/sessions', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
-    if (!checkRateLimit(`create:${user.id}`, 30)) {
+    if (!isGuestInterpreterUser(user.id) && !checkRateLimit(`create:${user.id}`, 30)) {
       return res.status(429).json({ error: 'Too many sessions created. Please wait a moment.' });
     }
 
     const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user));
-    if (!quota.allowed) {
+    if (!isGuestInterpreterUser(user.id) && !quota.allowed) {
       return res.status(402).json({ error: quota.warning || 'Interpreter quota reached.', quota });
     }
 
@@ -193,7 +205,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
 
   // 3. List user's session archive (search + mode filter)
   app.get('/api/interpreter/sessions', (req, res) => {
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const sessions = interpreterDb.listSessionsForUser(user.id, {
       search: typeof req.query.search === 'string' ? req.query.search : undefined,
@@ -206,7 +218,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
 
   // 4. Get full session detail
   app.get('/api/interpreter/sessions/:id', (req, res) => {
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
@@ -232,7 +244,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 5. Update session metadata / languages / status
   app.patch('/api/interpreter/sessions/:id', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
@@ -273,7 +285,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 6. Delete session + recordings + PDFs
   app.delete('/api/interpreter/sessions/:id', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
@@ -285,16 +297,16 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 7. Mint short-lived OpenAI gpt-realtime-translate client secret OR return explicit WS routing
   app.post('/api/interpreter/sessions/:id/client-secret', async (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
-    if (!checkRateLimit(`secret:${user.id}`, 40)) {
+    if (!isGuestInterpreterUser(user.id) && !checkRateLimit(`secret:${user.id}`, 40)) {
       return res.status(429).json({ error: 'Rate limit exceeded for translation session tokens.' });
     }
 
     const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user));
-    if (!quota.allowed) {
+    if (!isGuestInterpreterUser(user.id) && !quota.allowed) {
       return res.status(402).json({ error: quota.warning || 'Quota exceeded.', quota });
     }
 
@@ -351,7 +363,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 8. Append/sync finalized transcript segment (for WebRTC client or LiveKit sidecar)
   app.post('/api/interpreter/sessions/:id/segments', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
@@ -399,7 +411,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 9. Speaker attribution correction (Part 4.2 — never modifies raw text!)
   app.patch('/api/interpreter/sessions/:id/segments/:segId/speaker', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
@@ -424,10 +436,14 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     express.json({ limit: '16mb' }),
     (req, res) => {
       if (!verifyMutationOrigin(req, res)) return;
-      const user = requireUser(req, res);
+      const user = requireInterpreterGuest(req, res);
       if (!user) return;
       const session = requireOwnedSession(req, res, user);
       if (!session) return;
+      // 2026-12-11 23:51：游客模式不保存录音（录音文件就是档案）；实时翻译本身不受影响。
+      if (isGuestInterpreterUser(user.id)) {
+        return res.status(403).json({ error: '游客模式不保存录音，可正常使用实时翻译；登录后可保存录音档案。' });
+      }
 
       const b = req.body || {};
       const chunkIndex = Number(b.chunkIndex);
@@ -476,10 +492,14 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 11. Finalize recording (strictly ordered assembly + SHA-256)
   app.post('/api/interpreter/sessions/:id/recording/finalize', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
+    // 2026-12-11 23:51：游客模式不保存录音（录音文件就是档案）；实时翻译本身不受影响。
+    if (isGuestInterpreterUser(user.id)) {
+      return res.status(403).json({ error: '游客模式不保存录音，可正常使用实时翻译；登录后可保存录音档案。' });
+    }
 
     const recordingId = String(req.body?.recordingId || '').trim();
     if (!recordingId) return res.status(400).json({ error: 'recordingId is required.' });
@@ -574,11 +594,11 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 14. Post-Recording AI Transcript Optimization (Part 7 — raw transcript stays strictly immutable)
   app.post('/api/interpreter/sessions/:id/refine', async (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
-    if (!checkRateLimit(`refine:${user.id}`, 12)) {
+    if (!isGuestInterpreterUser(user.id) && !checkRateLimit(`refine:${user.id}`, 12)) {
       return res.status(429).json({ error: 'Too many refinement requests. Please wait a minute.' });
     }
 
@@ -628,11 +648,11 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 15. Generate Bilingual PDF (Part 8 — all 4 layouts)
   app.post('/api/interpreter/sessions/:id/pdf', async (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
-    if (!checkRateLimit(`pdf:${user.id}`, 20)) {
+    if (!isGuestInterpreterUser(user.id) && !checkRateLimit(`pdf:${user.id}`, 20)) {
       return res.status(429).json({ error: 'Too many PDF generation requests. Please wait.' });
     }
 
@@ -730,6 +750,22 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       return res.status(403).json({ error: 'Unauthorized document access.' });
     }
 
+    // 2026-12-11 23:51：游客 PDF 只在内存里，直接回字节流（不走磁盘）。
+    const guestBuffer = interpreterDb.getGuestDocumentBuffer(doc.id);
+    if (guestBuffer) {
+      const guestSafeName = (doc.title || 'one-interpreter')
+        .replace(/[^\w\u4e00-\u9fff\u0600-\u06ff-]+/g, '_')
+        .slice(0, 64);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="ONE-Interpreter-${doc.id}.pdf"; filename*=UTF-8''${encodeURIComponent(`${guestSafeName}-${doc.layout}.pdf`)}`,
+      );
+      res.setHeader('Content-Length', String(guestBuffer.length));
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      return res.send(guestBuffer);
+    }
+
     const absPath = interpreterDb.getDocumentAbsPath(doc);
     if (!fs.existsSync(absPath)) {
       return res.status(404).json({ error: 'PDF file missing from storage.' });
@@ -749,7 +785,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
 
   // 17. Audio-linked bilingual HTML preview (Part 8.5)
   app.get('/api/interpreter/sessions/:id/preview-html', (req, res) => {
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
@@ -778,9 +814,9 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 18. Direct universal text translation (fallback & instant testing)
   app.post('/api/interpreter/translate-text', async (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
-    if (!checkRateLimit(`tr:${user.id}`, 60)) {
+    if (!isGuestInterpreterUser(user.id) && !checkRateLimit(`tr:${user.id}`, 60)) {
       return res.status(429).json({ error: 'Translation rate limit exceeded.' });
     }
 
@@ -823,9 +859,9 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 19. Synthesize translated speech for individual segment replay (Part 5)
   app.post('/api/interpreter/tts', async (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
-    if (!checkRateLimit(`tts:${user.id}`, 40)) {
+    if (!isGuestInterpreterUser(user.id) && !checkRateLimit(`tts:${user.id}`, 40)) {
       return res.status(429).json({ error: 'Speech synthesis rate limit exceeded.' });
     }
 
@@ -844,7 +880,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 20. LiveKit Translation Sidecar deduplication coordinator (Part 10.2 & 10.3)
   app.post('/api/interpreter/livekit/sidecar', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     cleanupStaleSidecars();
 
@@ -894,7 +930,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
 
   app.delete('/api/interpreter/livekit/sidecar', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const key = String(req.body?.sidecarKey || '').trim();
     const entry = livekitSidecars.get(key);
@@ -929,7 +965,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 22. Client latency & reliability telemetry (Part 13)
   app.post('/api/interpreter/metrics', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const b = req.body || {};
     interpreterDb.recordProviderEvent({
@@ -947,7 +983,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   // 23. Translation quality evaluation report (Part 12.4)
   app.post('/api/interpreter/sessions/:id/quality', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireInterpreterGuest(req, res);
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
