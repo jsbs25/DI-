@@ -10,7 +10,13 @@ import { getGeminiClient } from './geminiClient.ts';
 import { runLibraryAiRace, runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 import { lookupAuthoritativeDictionary, lookupBatchWordsFast, type AuthoritativeDictionaryEntry } from './dictionaryService.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
-import { checkUserQuota } from './oneAi/quotaAndSecurity.ts';
+import {
+  AI_LOOKUP_EXCEEDED_MESSAGE,
+  checkAiLookupLimit,
+  checkUserQuota,
+  recordAiLookup,
+  resolveUserTier,
+} from './oneAi/quotaAndSecurity.ts';
 import { isBossUser } from './store.ts';
 import {
   enrichBooksWithRealCovers,
@@ -1805,6 +1811,26 @@ export function registerNoorIslamicLibraryRoutes(
     return user;
   };
 
+  // 2026-12-11 Item 7（Boss 定版）：书库查词、翻译与 AI 识字对游客开放，无需登录。
+  // 只读不写：游客不挂个人档案，查词/翻译/OCR 结果不写入任何个人记录；私书仍按
+  // isBookVisibleToLibraryViewer 隔离（游客看不到别人的私书，见下）。
+  // 耗 AI 的接口仍走游客日额度（guest:<ip> 桶：1000 次/天，防刷），与登录用户同口径。
+  const optionalLibrarySessionUser = (req: Request): User | null => {
+    const user = getSessionUser?.(req) || null;
+    if (user) (req as any).librarySessionUser = user;
+    return user;
+  };
+
+  const requireLibraryAiGuest = (req: Request, res: Response): { user: User | null } | null => {
+    const user = optionalLibrarySessionUser(req);
+    const quota = checkUserQuota(user, req.ip || 'unknown');
+    if (!quota.allowed) {
+      res.status(429).json({ success: false, error: quota.reason || '今天的免费次数用完了，明天会自动恢复。' });
+      return null;
+    }
+    return { user };
+  };
+
   // 与 server.ts verifyMutationOrigin 同口径的来源校验（写接口防跨站伪造）。
   const verifyLibraryMutationOrigin = (req: Request, res: Response): boolean => {
     const authHeader = String(req.headers.authorization || '').trim();
@@ -3277,8 +3303,10 @@ export function registerNoorIslamicLibraryRoutes(
   };
 
   // 7. Instant Tap-Any-Word Authoritative Dictionary Lookup (剑桥/牛津双解 · 真人英美音标发音 · CEFR · 语境义 · 例句)
+  // 2026-12-11 Item 7：对游客开放（无需登录）。词典命中不限；只有词典查不到、
+  // 走 AI 兜底生成的那次才记 AI 查词次数（001/002 不限，其余每天 40 次）。
   app.post('/api/library/ai/lookup-word', async (req: Request, res: Response) => {
-    if (!requireLibrarySessionUser(req, res)) return;
+    optionalLibrarySessionUser(req);
     const { word, contextSentence, bookTitle, lang } = req.body || {};
     const cleanWord = typeof word === 'string' ? word.trim().slice(0, 80) : '';
     if (!cleanWord) {
@@ -3316,6 +3344,20 @@ export function registerNoorIslamicLibraryRoutes(
     ]
       .filter(Boolean)
       .join('\n');
+
+    // AI 兜底查词：词典查不到才到这里。按 2026-12-11 定版记 AI 查词次数
+    //（001/002 不限，其余每天 40 次；超限回 429，不烧模型调用）。
+    const lookupSubjectKey = libraryAiSubjectKey(req);
+    const lookupUser = (req as any).librarySessionUser as User | undefined;
+    const lookupLimit = checkAiLookupLimit(
+      lookupUser,
+      lookupSubjectKey,
+      resolveUserTier(lookupUser)
+    );
+    if (!lookupLimit.allowed) {
+      return res.status(429).json({ success: false, error: AI_LOOKUP_EXCEEDED_MESSAGE });
+    }
+    recordAiLookup(lookupSubjectKey);
 
     try {
       const raw = await runFastLibraryAiText(req, systemInstruction, prompt, 800, undefined, 'fast');
@@ -3372,8 +3414,9 @@ export function registerNoorIslamicLibraryRoutes(
   });
 
   // 7b. Ultra-Fast Single-Call Page Vocabulary Batch Prewarm (1 次请求预热本页最多 12 个生词 -> 点词 0ms 瞬开)
+  // 2026-12-11 Item 7：对游客开放（无需登录）。纯词典批量预热，不走 AI，不限。
   app.post('/api/library/ai/lookup-batch', async (req: Request, res: Response) => {
-    if (!requireLibrarySessionUser(req, res)) return;
+    optionalLibrarySessionUser(req);
     const { words, bookTitle } = req.body || {};
     if (!Array.isArray(words) || words.length === 0) {
       return res.json({ success: true, entries: {} });
@@ -3540,9 +3583,11 @@ export function registerNoorIslamicLibraryRoutes(
   };
 
   app.post('/api/library/ai/ocr-page', async (req: Request, res: Response) => {
-    // 耗 AI 接口：登录 + 日额度（2026-11-30 安全补全，此前只有登录门）。
-    const ocrUser = requireLibraryAiUser(req, res);
-    if (!ocrUser) return;
+    // 耗 AI 接口：日额度（2026-11-30 安全补全）。2026-12-11 Item 7：AI 识字对游客
+    // 开放（无需登录，不另设次数上限；仍走游客日额度桶防刷）。
+    const ocrGate = requireLibraryAiGuest(req, res);
+    if (!ocrGate) return;
+    const ocrUser = ocrGate.user;
     const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash, bookId, pdfUrl } = req.body || {};
     // 自传书隔离：别人的私书连磁盘 OCR 缓存也不许读（缓存按 bookId 分目录）。
     const ocrBookId = typeof bookId === 'string' && bookId.trim() ? bookId.trim() : typeof fileHash === 'string' ? fileHash.trim() : '';
@@ -3717,9 +3762,11 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 8b. Streaming Ultra-Fast Vision + Tesseract Parallel OCR (SSE) — renders first paragraph in < 1s while streaming the rest
   app.post('/api/library/ai/ocr-page-stream', async (req: Request, res: Response) => {
-    // 耗 AI 接口：登录 + 日额度（2026-11-30 安全补全，此前只有登录门）。
-    const ocrStreamUser = requireLibraryAiUser(req, res);
-    if (!ocrStreamUser) return;
+    // 耗 AI 接口：日额度（2026-11-30 安全补全）。2026-12-11 Item 7：AI 识字对游客
+    // 开放（无需登录，不另设次数上限；仍走游客日额度桶防刷）。
+    const ocrStreamGate = requireLibraryAiGuest(req, res);
+    if (!ocrStreamGate) return;
+    const ocrStreamUser = ocrStreamGate.user;
     const { pageImageBase64, imageBase64, pageNumber, bookTitle, language, fileHash, bookId, pdfUrl } = req.body || {};
     // 自传书隔离（与 ocr-page 同口径）：别人的私书连磁盘 OCR 缓存也不许读。
     const ocrStreamBookId = typeof bookId === 'string' && bookId.trim() ? bookId.trim() : typeof fileHash === 'string' ? fileHash.trim() : '';
@@ -3905,7 +3952,8 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 9. Precision Book-Grade Page & Selection Translation (1-to-1 paragraph alignment + Vision OCR + persistent cache)
   app.post('/api/library/ai/translate-page', async (req: Request, res: Response) => {
-    if (!requireLibraryAiUser(req, res)) return;
+    // 2026-12-11 Item 7：书库翻译对游客开放（无需登录；仍走游客日额度桶防刷）。
+    if (!requireLibraryAiGuest(req, res)) return;
     const {
       bookId,
       bookTitle,
@@ -3970,7 +4018,8 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 9b. Inline Paragraph / Selection / Scanned-Page Precision Translation (backward-compatible)
   app.post('/api/library/ai/translate', async (req: Request, res: Response) => {
-    if (!requireLibraryAiUser(req, res)) return;
+    // 2026-12-11 Item 7：书库翻译对游客开放（无需登录；仍走游客日额度桶防刷）。
+    if (!requireLibraryAiGuest(req, res)) return;
     const {
       bookId,
       text,

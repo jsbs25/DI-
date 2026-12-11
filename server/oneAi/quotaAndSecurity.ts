@@ -180,6 +180,33 @@ export function recordAiChatRound(subjectKey: string): number {
   return oneAiDb.incrementChatRounds(subjectKey);
 }
 
+// ---- AI 查词每日上限（2026-12-11 Boss 定版） ----
+// 仅词典查不到、走 AI 兜底生成的那次查词才记数（一次请求记 1 次）；词典命中、
+// 批量预热（纯词典）与 AI 识字（OCR）不限。001/002 不限；其余每天 40 次。
+// 计数持久化在 one_ai.db 的 ai_lookup_rounds 表，重启不丢；与 AI 聊天轮次同口径。
+export const AI_LOOKUP_DAILY_LIMIT = 40;
+export const AI_LOOKUP_EXCEEDED_MESSAGE = '今天 AI 查词次数已用完，明天再来';
+
+export function checkAiLookupLimit(
+  user: User | undefined | null,
+  subjectKey: string,
+  userTier: UserTier
+): { allowed: boolean; roundsToday: number; limit: number } {
+  if (isAiChatRoundLimitExempt(user, userTier)) {
+    return { allowed: true, roundsToday: 0, limit: AI_LOOKUP_DAILY_LIMIT };
+  }
+  const roundsToday = oneAiDb.getAiLookupRoundsToday(subjectKey);
+  return {
+    allowed: roundsToday < AI_LOOKUP_DAILY_LIMIT,
+    roundsToday,
+    limit: AI_LOOKUP_DAILY_LIMIT,
+  };
+}
+
+export function recordAiLookup(subjectKey: string): number {
+  return oneAiDb.incrementAiLookupRounds(subjectKey);
+}
+
 // Sliding 60s RPM window + Active concurrent stream lock per user/IP
 const rpmWindow = new Map<string, number[]>();
 // 流锁槽位存获取时间戳数组（2026-11-29 流锁泄漏修复）：
