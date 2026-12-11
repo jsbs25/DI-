@@ -281,6 +281,16 @@ export class OneAiDatabase {
         PRIMARY KEY (subject_key, day)
       );
 
+      -- 2026-12-11 AI 查词每日计数（仅词典查不到、走 AI 兜底的那次才记；词典命中不限）。
+      -- 001/002 不限，其余每天 40 次；SQLite 持久化，重启不丢；与 ai_chat_rounds 同口径。
+      CREATE TABLE IF NOT EXISTS ai_lookup_rounds (
+        subject_key TEXT NOT NULL,
+        day TEXT NOT NULL,
+        rounds INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (subject_key, day)
+      );
+
       CREATE TABLE IF NOT EXISTS ai_discovery_runs (
         run_id TEXT PRIMARY KEY,
         source_name TEXT NOT NULL,
@@ -2262,6 +2272,28 @@ export class OneAiDatabase {
     const r = this.db
       .prepare(
         `INSERT INTO ai_chat_rounds (subject_key, day, rounds, updated_at) VALUES (?, ?, 1, ?)
+         ON CONFLICT(subject_key, day) DO UPDATE SET rounds = rounds + 1, updated_at = excluded.updated_at
+         RETURNING rounds`
+      )
+      .get(subjectKey, day, now) as any;
+    return Number(r?.rounds || 1);
+  }
+
+  // ---- AI 查词每日计数（2026-12-11；仅 AI 兜底查词记数，词典命中不记） ----
+  public getAiLookupRoundsToday(subjectKey: string): number {
+    const day = new Date().toISOString().slice(0, 10);
+    const r = this.db
+      .prepare('SELECT rounds FROM ai_lookup_rounds WHERE subject_key = ? AND day = ?')
+      .get(subjectKey, day) as any;
+    return Number(r?.rounds || 0);
+  }
+
+  public incrementAiLookupRounds(subjectKey: string): number {
+    const day = new Date().toISOString().slice(0, 10);
+    const now = new Date().toISOString();
+    const r = this.db
+      .prepare(
+        `INSERT INTO ai_lookup_rounds (subject_key, day, rounds, updated_at) VALUES (?, ?, 1, ?)
          ON CONFLICT(subject_key, day) DO UPDATE SET rounds = rounds + 1, updated_at = excluded.updated_at
          RETURNING rounds`
       )
