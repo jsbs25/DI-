@@ -595,6 +595,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const recorderRef = useRef<ChunkedRecordingUploader | null>(null);
   const lkSidecarRef = useRef<LiveKitInterpreterSidecar | null>(null);
   const streamEndRef = useRef<HTMLDivElement | null>(null);
+  const startingRef = useRef<boolean>(false);
+  const replayAudioRef = useRef<{ el: HTMLAudioElement; url: string } | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -657,6 +659,18 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     return () => {
       engineRef.current?.stop();
       lkSidecarRef.current?.disconnect();
+      if (replayAudioRef.current) {
+        try {
+          replayAudioRef.current.el.pause();
+          URL.revokeObjectURL(replayAudioRef.current.url);
+        } catch {}
+        replayAudioRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {}
+      }
     };
   }, []);
 
@@ -759,100 +773,179 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     fetchArchive,
   ]);
 
+  const syncLiveLanguages = useCallback(
+    (nextMy: string, nextOther: string) => {
+      if (engineRef.current) {
+        engineRef.current.updateChannelConfig('A', {
+          sourceLanguage: nextMy,
+          targetLanguage: nextOther,
+          speakerId: 'spk_a',
+          speakerLabel: t.speakerMe,
+        });
+        engineRef.current.updateChannelConfig('B', {
+          sourceLanguage: nextOther,
+          targetLanguage: nextMy,
+          speakerId: 'spk_b',
+          speakerLabel: t.speakerOther,
+        });
+      }
+      if (activeSession && activeSession.status !== 'ended') {
+        void fetch(`/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            myLanguage: nextMy,
+            otherLanguage: nextOther,
+            targetLanguage: activeSpeakerDir === 'B' ? nextMy : nextOther,
+          }),
+        }).catch(() => {});
+      }
+    },
+    [activeSession, activeSpeakerDir, t.speakerMe, t.speakerOther],
+  );
+
   const handleStartInterpreter = async () => {
+    if (startingRef.current) return;
     if (recordEnabled && !consentConfirmed) {
       setShowConsentPrompt(true);
       return;
     }
 
-    const engine = new InterpreterAudioEngine(
-      {
-        onStatusChange: (status) => {
-          setEngineStatus(status);
-        },
-        onRouteResolved: () => {},
-        onPartial: (partial) => {
-          setLivePartials((prev) => {
-            const existing = prev[partial.segmentId];
-            return {
-              ...prev,
-              [partial.segmentId]: {
+    startingRef.current = true;
+    try {
+      // Tear down any prior active engine before creating a fresh one
+      if (engineRef.current) {
+        engineRef.current.stop();
+        engineRef.current = null;
+      }
+
+      const engine = new InterpreterAudioEngine(
+        {
+          onStatusChange: (status) => {
+            setEngineStatus(status);
+          },
+          onRouteResolved: () => {},
+          onPartial: (partial) => {
+            setLivePartials((prev) => {
+              const copy = { ...prev };
+              // Clear speculative placeholder the moment authoritative Gemini Live output arrives
+              if (partial.segmentId !== 'spec_live' && partial.segmentId !== 'speculative_live') {
+                delete copy['spec_live'];
+                delete copy['speculative_live'];
+              }
+              const existing = copy[partial.segmentId];
+              copy[partial.segmentId] = {
                 ...partial,
                 sourceText: partial.sourceText || existing?.sourceText || '',
                 translatedText: partial.translatedText || existing?.translatedText || '',
-              },
-            };
-          });
-        },
-        onSegmentFinalized: (seg) => {
-          setLivePartials((prev) => {
-            const copy = { ...prev };
-            delete copy[seg.id];
-            delete copy['speculative_live'];
-            return copy;
-          });
-          setSegments((prev) => {
-            const idx = prev.findIndex((x) => x.id === seg.id);
-            if (idx >= 0) {
-              const copy = [...prev];
-              copy[idx] = seg;
+              };
               return copy;
+            });
+          },
+          onSegmentFinalized: (seg) => {
+            setLivePartials((prev) => {
+              const copy = { ...prev };
+              delete copy[seg.id];
+              delete copy['spec_live'];
+              delete copy['speculative_live'];
+              return copy;
+            });
+            setSegments((prev) => {
+              const idx = prev.findIndex((x) => x.id === seg.id);
+              if (idx >= 0) {
+                const copy = [...prev];
+                copy[idx] = seg;
+                return copy;
+              }
+              return [...prev, seg];
+            });
+            setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
+          },
+          onAudioLevel: (lvl) => setAudioLevel(lvl),
+          onLatencyMetric: () => {},
+          onError: (msg) => showToast(msg),
+          onTranslatedSpeechActive: (active) => {
+            if (audioControls.playbackMode === 'ducking') {
+              lkSidecarRef.current?.setDuckingActive(active);
             }
-            return [...prev, seg];
-          });
-          setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
+          },
         },
-        onAudioLevel: (lvl) => setAudioLevel(lvl),
-        onLatencyMetric: () => {},
-        onError: (msg) => showToast(msg),
-        onTranslatedSpeechActive: (active) => {
-          if (audioControls.playbackMode === 'ducking') {
-            lkSidecarRef.current?.setDuckingActive(active);
-          }
-        },
-      },
-      audioControls,
-    );
-    // Unlock audio synchronously within user tap gesture
-    engine.unlockAudio();
+        audioControls,
+      );
+      // Unlock audio synchronously within user tap gesture
+      engine.unlockAudio();
+      setEngineStatus('connecting');
 
-    const session = await ensureSession();
-    if (!session) return;
+      // Run microphone acquisition and session creation IN PARALLEL (eliminates 200-400ms cold-start waterfall!)
+      const preMicPromise: Promise<MediaStream | null> = navigator.mediaDevices
+        .getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+            sampleRate: { ideal: 16000 },
+            ...({ voiceIsolation: true } as any),
+          },
+          video: false,
+        })
+        .catch(() =>
+          navigator.mediaDevices
+            .getUserMedia({
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+              video: false,
+            })
+            .catch(() => null),
+        );
 
-    engineRef.current = engine;
-    engine.setActiveChannel(bidirectional ? activeSpeakerDir : 'A');
-
-    const started = await engine.start({
-      sessionId: session.id,
-      channelA: {
-        sourceLanguage: myLanguage,
-        targetLanguage: otherLanguage,
-        speakerId: 'spk_a',
-        speakerLabel: t.speakerMe,
-      },
-      channelB: {
-        sourceLanguage: otherLanguage,
-        targetLanguage: myLanguage,
-        speakerId: 'spk_b',
-        speakerLabel: t.speakerOther,
-      },
-      bidirectional,
-      preferProvider,
-    });
-
-    if (started.ok && recordEnabled) {
-      const mic = engine.getMicStream();
-      if (mic) {
-        const uploader = new ChunkedRecordingUploader(session.id, (info) => {
-          setRecState(info.state);
-          if (info.recording) {
-            setRecordings((prev) => [info.recording!, ...prev.filter((r) => r.id !== info.recording!.id)]);
-          }
-          if (info.error) showToast(info.error);
-        });
-        recorderRef.current = uploader;
-        uploader.start(mic);
+      const [session, preMic] = await Promise.all([ensureSession(), preMicPromise]);
+      if (!session) {
+        if (preMic) {
+          for (const tr of preMic.getTracks()) tr.stop();
+        }
+        setEngineStatus('idle');
+        return;
       }
+
+      engineRef.current = engine;
+      engine.setActiveChannel(bidirectional ? activeSpeakerDir : 'A');
+
+      const started = await engine.start({
+        sessionId: session.id,
+        channelA: {
+          sourceLanguage: myLanguage,
+          targetLanguage: otherLanguage,
+          speakerId: 'spk_a',
+          speakerLabel: t.speakerMe,
+        },
+        channelB: {
+          sourceLanguage: otherLanguage,
+          targetLanguage: myLanguage,
+          speakerId: 'spk_b',
+          speakerLabel: t.speakerOther,
+        },
+        bidirectional,
+        preferProvider,
+        preAcquiredStream: preMic,
+      });
+
+      if (started.ok && recordEnabled) {
+        const mic = engine.getMicStream();
+        if (mic) {
+          const uploader = new ChunkedRecordingUploader(session.id, (info) => {
+            setRecState(info.state);
+            if (info.recording) {
+              setRecordings((prev) => [info.recording!, ...prev.filter((r) => r.id !== info.recording!.id)]);
+            }
+            if (info.error) showToast(info.error);
+          });
+          recorderRef.current = uploader;
+          uploader.start(mic);
+        }
+      }
+    } finally {
+      startingRef.current = false;
     }
   };
 
@@ -877,11 +970,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     }
 
     if (activeSession) {
-      await fetch(`/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}`, {
+      const endedId = activeSession.id;
+      const endedDur = elapsedSec;
+      setActiveSession((prev) => (prev && prev.id === endedId ? { ...prev, status: 'ended', durationSec: endedDur } : prev));
+      await fetch(`/api/interpreter/sessions/${encodeURIComponent(endedId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ status: 'ended', durationSec: elapsedSec }),
+        body: JSON.stringify({ status: 'ended', durationSec: endedDur }),
       }).catch(() => {});
       void fetchArchive();
       void fetchCapabilities();
@@ -898,23 +994,27 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     const nextOther = myLanguage;
     setMyLanguage(nextMy);
     setOtherLanguage(nextOther);
-    if (engineRef.current) {
-      engineRef.current.updateChannelConfig('A', {
-        sourceLanguage: nextMy,
-        targetLanguage: nextOther,
-        speakerId: 'spk_a',
-        speakerLabel: t.speakerMe,
-      });
-      engineRef.current.updateChannelConfig('B', {
-        sourceLanguage: nextOther,
-        targetLanguage: nextMy,
-        speakerId: 'spk_b',
-        speakerLabel: t.speakerOther,
-      });
+    syncLiveLanguages(nextMy, nextOther);
+  };
+
+  const stopActiveReplay = () => {
+    if (replayAudioRef.current) {
+      try {
+        replayAudioRef.current.el.pause();
+        replayAudioRef.current.el.src = '';
+        URL.revokeObjectURL(replayAudioRef.current.url);
+      } catch {}
+      replayAudioRef.current = null;
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {}
     }
   };
 
   const handleReplaySegment = async (seg: InterpreterSegment) => {
+    stopActiveReplay();
     setReplayingSegId(seg.id);
     try {
       const res = await fetch('/api/interpreter/tts', {
@@ -935,13 +1035,16 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         audio.volume = audioControls.muted ? 0 : audioControls.translatedVolume;
+        replayAudioRef.current = { el: audio, url };
         audio.onended = () => {
+          if (replayAudioRef.current?.url === url) replayAudioRef.current = null;
           URL.revokeObjectURL(url);
-          setReplayingSegId(null);
+          setReplayingSegId((cur) => (cur === seg.id ? null : cur));
         };
         audio.onerror = () => {
+          if (replayAudioRef.current?.url === url) replayAudioRef.current = null;
           URL.revokeObjectURL(url);
-          setReplayingSegId(null);
+          setReplayingSegId((cur) => (cur === seg.id ? null : cur));
         };
         await audio.play();
         return;
@@ -949,12 +1052,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         const u = new SpeechSynthesisUtterance(seg.translatedText);
         u.lang = seg.targetLanguage;
-        u.onend = () => setReplayingSegId(null);
+        u.onend = () => setReplayingSegId((cur) => (cur === seg.id ? null : cur));
         window.speechSynthesis.speak(u);
         return;
       }
     } catch {}
-    setReplayingSegId(null);
+    setReplayingSegId((cur) => (cur === seg.id ? null : cur));
   };
 
   const handleSendQuickText = async (e: React.FormEvent) => {
@@ -1106,7 +1209,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   };
 
   const handleOpenArchiveSession = async (sessionId: string) => {
-    if (engineStatus === 'live') await handleStopInterpreter();
+    if (
+      engineStatus === 'live' ||
+      engineStatus === 'connecting' ||
+      engineStatus === 'reconnecting' ||
+      recorderRef.current
+    ) {
+      await handleStopInterpreter();
+    }
+    stopActiveReplay();
     const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(sessionId)}`, {
       credentials: 'include',
     });
@@ -2452,9 +2563,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         }
         availability={capabilities?.availability}
         onSelect={(code) => {
-          if (langModalTarget === 'my') setMyLanguage(code);
-          else if (langModalTarget === 'other') setOtherLanguage(code);
-          else if (langModalTarget === 'livekit') setLkTargetLang(code);
+          if (langModalTarget === 'my') {
+            setMyLanguage(code);
+            syncLiveLanguages(code, otherLanguage);
+          } else if (langModalTarget === 'other') {
+            setOtherLanguage(code);
+            syncLiveLanguages(myLanguage, code);
+          } else if (langModalTarget === 'livekit') {
+            setLkTargetLang(code);
+          }
         }}
         onClose={() => setLangModalTarget(null)}
       />

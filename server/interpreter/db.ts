@@ -179,12 +179,18 @@ export function createSignedDownloadToken(opts: {
   resourceType: 'recording' | 'document';
   resourceId: string;
   userId: string;
+  isBoss?: boolean;
   ttlSec?: number;
 }): { token: string; expiresAt: number } {
   const expiresAt = Math.floor(Date.now() / 1000) + Math.min(3600, Math.max(60, opts.ttlSec ?? 600));
-  // 2026-12-11 23:51：userId 用 base64url 包一层——游客 userId 为 guest:<ip> 含冒号，
-  // 直接拼进 : 分隔的 payload 会让校验 split 错位（曾导致游客 PDF 下载恒 403）。
-  const payload = `${opts.resourceType}:${opts.resourceId}:${Buffer.from(opts.userId, 'utf8').toString('base64url')}:${expiresAt}`;
+  const payload = JSON.stringify({
+    t: opts.resourceType,
+    id: opts.resourceId,
+    u: opts.userId,
+    b: opts.isBoss ? 1 : 0,
+    exp: expiresAt,
+  });
+
   const sig = crypto.createHmac('sha256', DOWNLOAD_SIGNING_SECRET).update(payload).digest('base64url');
   return {
     token: `${Buffer.from(payload, 'utf8').toString('base64url')}.${sig}`,
@@ -196,7 +202,7 @@ export function verifySignedDownloadToken(
   token: string,
   expectedType: 'recording' | 'document',
   expectedResourceId: string,
-): { valid: boolean; userId?: string } {
+): { valid: boolean; userId?: string; isBoss?: boolean } {
   try {
     const [b64, sig] = String(token || '').split('.');
     if (!b64 || !sig) return { valid: false };
@@ -209,23 +215,30 @@ export function verifySignedDownloadToken(
     const b = Buffer.from(expectedSig, 'utf8');
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { valid: false };
 
-    const [rType, rId, userIdB64, expStr] = payload.split(':');
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (payload.startsWith('{')) {
+      const parsed = JSON.parse(payload) as { t?: string; id?: string; u?: string; b?: number; exp?: number };
+      if (parsed.t !== expectedType || parsed.id !== expectedResourceId) return { valid: false };
+      if (!Number.isFinite(parsed.exp) || Number(parsed.exp) < nowSec) return { valid: false };
+      return { valid: true, userId: String(parsed.u || ''), isBoss: Boolean(parsed.b) };
+    }
+
+    // Backwards-compatible support for colon-delimited and base64url-encoded userId tokens
+    const [rType, rId, userIdRaw, expStr] = payload.split(':');
     const exp = Number(expStr || 0);
     if (rType !== expectedType || rId !== expectedResourceId) return { valid: false };
-    if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return { valid: false };
-    // 新格式第三段为 base64url(userId)；旧格式（部署前 15 分钟内签发的）第三段为明文 userId，
-    // 以“解码后再编码能否还原”区分，两种都认。
+    if (!Number.isFinite(exp) || exp < nowSec) return { valid: false };
     let userId: string;
     try {
-      const decoded = Buffer.from(String(userIdB64 || ''), 'base64url').toString('utf8');
+      const decoded = Buffer.from(String(userIdRaw || ''), 'base64url').toString('utf8');
       userId =
-        decoded && Buffer.from(decoded, 'utf8').toString('base64url') === userIdB64
+        decoded && Buffer.from(decoded, 'utf8').toString('base64url') === userIdRaw
           ? decoded
-          : String(userIdB64 || '');
+          : String(userIdRaw || '');
     } catch {
-      userId = String(userIdB64 || '');
+      userId = String(userIdRaw || '');
     }
-    return { valid: true, userId };
+    return { valid: true, userId, isBoss: false };
   } catch {
     return { valid: false };
   }
@@ -857,9 +870,16 @@ class InterpreterDatabase {
     recordingId?: string | null;
   }): InterpreterTranscriptSegmentRow {
     const cleanSession = assertSafeId(input.sessionId, 'sessionId');
-    const id = input.id && SAFE_ID_RE.test(input.id)
+    let id = input.id && SAFE_ID_RE.test(input.id)
       ? input.id
       : `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+    // Prevent cross-session segment overwrite if a client supplies an ID owned by another session
+    const existingOwner = this.db
+      .prepare(`SELECT session_id FROM interpreter_transcript_segments WHERE id = ?`)
+      .get(id) as { session_id?: string } | undefined;
+    if (existingOwner && existingOwner.session_id !== cleanSession) {
+      id = `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+    }
     const now = new Date().toISOString();
 
     // 2026-12-11 23:51：游客片段只放内存，不写库（同 id 覆盖语义与库内 ON CONFLICT 一致）。
@@ -1045,7 +1065,7 @@ class InterpreterDatabase {
       this.guestSegments.set(cleanSession, list);
       return { ...list[idx] };
     }
-    this.db
+    const info = this.db
       .prepare(
         `UPDATE interpreter_transcript_segments
          SET speaker_id = ?, speaker_label = ?, speaker_uncertain = 0
@@ -1057,6 +1077,7 @@ class InterpreterDatabase {
         cleanSeg,
         cleanSession,
       );
+    if (!info.changes) return null;
     return this.getSegmentById(cleanSeg);
   }
 
@@ -1244,9 +1265,8 @@ class InterpreterDatabase {
 
     let recId: string;
     if (!recRow) {
-      recId = input.recordingId && SAFE_ID_RE.test(input.recordingId)
-        ? input.recordingId
-        : `rec_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+      // Always mint a fresh server-side recording ID so untrusted client IDs cannot collide across sessions
+      recId = `rec_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
       const relPath = `${cleanSession}/${recId}.${ext}`;
       this.db
         .prepare(
@@ -1327,18 +1347,24 @@ class InterpreterDatabase {
 
     const assembledAbsPath = resolveSafeStoragePath(AUDIO_ROOT, row.storage_rel_path);
     fs.mkdirSync(path.dirname(assembledAbsPath), { recursive: true });
+    const tmpAbsPath = `${assembledAbsPath}.tmp`;
     const hash = crypto.createHash('sha256');
-    const buffers: Buffer[] = [];
-    for (const ch of chunks) {
-      const p = resolveSafeStoragePath(AUDIO_ROOT, ch.storage_rel_path);
-      if (fs.existsSync(p)) {
-        const buf = fs.readFileSync(p);
-        hash.update(buf);
-        buffers.push(buf);
+    let totalBytes = 0;
+    const fd = fs.openSync(tmpAbsPath, 'w');
+    try {
+      for (const ch of chunks) {
+        const p = resolveSafeStoragePath(AUDIO_ROOT, ch.storage_rel_path);
+        if (fs.existsSync(p)) {
+          const buf = fs.readFileSync(p);
+          hash.update(buf);
+          fs.writeSync(fd, buf);
+          totalBytes += buf.length;
+        }
       }
+    } finally {
+      fs.closeSync(fd);
     }
-    const merged = Buffer.concat(buffers);
-    fs.writeFileSync(assembledAbsPath, merged);
+    fs.renameSync(tmpAbsPath, assembledAbsPath);
     const finalSha = hash.digest('hex');
     const now = new Date().toISOString();
 
@@ -1346,7 +1372,7 @@ class InterpreterDatabase {
       .prepare(
         `UPDATE interpreter_recordings SET total_bytes = ?, sha256 = ?, status = 'ready', updated_at = ? WHERE id = ?`
       )
-      .run(merged.length, finalSha, now, cleanRec);
+      .run(totalBytes, finalSha, now, cleanRec);
 
     const updated = this.db.prepare(`SELECT * FROM interpreter_recordings WHERE id = ?`).get(cleanRec);
     return this.mapRecording(updated);

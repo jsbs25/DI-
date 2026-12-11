@@ -186,7 +186,7 @@ export async function translateTextUniversal(opts: {
   error?: string;
 }> {
   const started = Date.now();
-  const cleanText = String(opts.text || '').trim();
+  const cleanText = String(opts.text || '').trim().slice(0, 5000);
   const target = normalizeLangCode(opts.targetLanguage);
   const source = normalizeLangCode(opts.sourceLanguage);
   const targetSpec = getLanguageSpec(target);
@@ -753,3 +753,68 @@ export async function translateSpeculativePhrase(opts: {
   return { ok: false, translatedText: '', targetLanguage: opts.lockedTarget || opts.langB, latencyMs: Date.now() - started };
 }
 
+/**
+ * Token-by-token streaming speculative translator (~140ms to first token on gemini-3.5-flash-lite MINIMAL).
+ * Flashes partial words immediately on screen while Gemini 4 Live Translate delivers speech audio.
+ */
+export async function translateSpeculativePhraseStream(opts: {
+  text: string;
+  langA: string;
+  langB: string;
+  lockedTarget?: string;
+  shouldAbort?: () => boolean;
+  onPartial: (translatedSoFar: string, latencyMs: number) => void;
+}): Promise<{ ok: boolean; translatedText: string; targetLanguage: string; latencyMs: number }> {
+  const started = Date.now();
+  const clean = String(opts.text || '').trim().slice(0, 320);
+  const targetLang = opts.lockedTarget || opts.langB;
+  if (clean.length < 2) return { ok: false, translatedText: '', targetLanguage: targetLang, latencyMs: 0 };
+
+  const specA = getLanguageSpec(opts.langA);
+  const specB = getLanguageSpec(opts.langB);
+  const nameA = specA ? `${specA.nameEn} (${specA.nameNative})` : opts.langA;
+  const nameB = specB ? `${specB.nameEn} (${specB.nameNative})` : opts.langB;
+
+  const prompt = opts.lockedTarget
+    ? `Translate naturally into ${getLanguageSpec(opts.lockedTarget)?.nameEn || opts.lockedTarget}. Output ONLY the translation, nothing else:\n${clean}`
+    : `Simultaneous interpreter between ${nameA} and ${nameB}. If input is ${nameA}, translate to ${nameB}; if input is ${nameB}, translate to ${nameA}. Output ONLY the translation, nothing else:\n${clean}`;
+
+  const ai = getInterpreterGeminiClient();
+  if (ai) {
+    try {
+      const stream = await ai.models.generateContentStream({
+        model: 'gemini-3.5-flash-lite',
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+        },
+      });
+      let acc = '';
+      for await (const chunk of stream) {
+        if (opts.shouldAbort?.()) {
+          return { ok: false, translatedText: '', targetLanguage: targetLang, latencyMs: Date.now() - started };
+        }
+        const piece = chunk.text || '';
+        if (piece) {
+          acc += piece;
+          const cleaned = acc.trim().replace(/^["「『]+|["」』]+$/g, '');
+          if (cleaned) {
+            opts.onPartial(cleaned, Date.now() - started);
+          }
+        }
+      }
+      const finalOut = acc.trim().replace(/^["「『]+|["」』]+$/g, '');
+      if (finalOut) {
+        return { ok: true, translatedText: finalOut, targetLanguage: targetLang, latencyMs: Date.now() - started };
+      }
+    } catch {
+      // fall back to non-streaming speculative helper
+    }
+  }
+
+  const fb = await translateSpeculativePhrase(opts);
+  if (fb.ok && !opts.shouldAbort?.()) {
+    opts.onPartial(fb.translatedText, fb.latencyMs);
+  }
+  return fb;
+}

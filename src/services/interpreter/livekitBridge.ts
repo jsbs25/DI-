@@ -7,11 +7,14 @@
  *  - Registers `(roomName, sourceParticipant, targetLanguage)` with `/api/interpreter/livekit/sidecar`
  *    for shared-room deduplication.
  *  - Publishes translated captions over LiveKit data channel (`one-interpreter-caption`) for all listeners.
- *  - Supports independent original-speaker audio ducking when translated speech is playing.
+ *  - Supports independent original-speaker audio ducking (including deduplicated listeners!) & zero DOM leaks.
+ *  - Streams 16kHz PCM16 over zero-overhead binary WebSocket framing (0x03 Channel B).
  */
 import { Room, RoomEvent, Track, type RemoteAudioTrack, type RemoteParticipant } from 'livekit-client';
 import { buildWsUrl } from './audioEngine';
 import type { LiveKitCaptionEvent } from './types';
+
+const BIN_UP_B = 0x03;
 
 export interface LiveKitParticipantTrackState {
   identity: string;
@@ -33,7 +36,7 @@ interface TrackPipeline {
   ws: WebSocket;
   audioCtx: AudioContext;
   processor: ScriptProcessorNode;
-  audioEl?: HTMLAudioElement;
+  silentSink: GainNode;
 }
 
 export class LiveKitInterpreterSidecar {
@@ -43,6 +46,7 @@ export class LiveKitInterpreterSidecar {
   private targetLanguage = 'en';
   private callbacks: LiveKitSidecarCallbacks;
   private pipelines = new Map<string, TrackPipeline>();
+  private audioElements = new Map<string, { el: HTMLAudioElement; sidecarKey: string }>();
   private participantStates = new Map<string, LiveKitParticipantTrackState>();
   private originalVolume = 0.35;
   private ducked = false;
@@ -63,10 +67,8 @@ export class LiveKitInterpreterSidecar {
 
   private applyRemoteVolumes() {
     const effective = this.ducked ? Math.min(0.18, this.originalVolume * 0.35) : this.originalVolume;
-    for (const p of this.pipelines.values()) {
-      if (p.audioEl) {
-        p.audioEl.volume = effective;
-      }
+    for (const item of this.audioElements.values()) {
+      item.el.volume = effective;
     }
   }
 
@@ -144,7 +146,7 @@ export class LiveKitInterpreterSidecar {
 
   private async attachParticipantAudioTrack(participant: RemoteParticipant, track: RemoteAudioTrack) {
     const identity = participant.identity;
-    if (this.pipelines.has(identity)) return;
+    if (this.pipelines.has(identity) || this.audioElements.has(identity)) return;
 
     const roomName = this.room?.name || 'livekit-room';
     let sidecarKey = `${roomName}:${identity}:${this.targetLanguage}`;
@@ -178,21 +180,28 @@ export class LiveKitInterpreterSidecar {
     });
     this.emitParticipants();
 
-    // Attach audio element so we can independently control & duck original speaker volume
+    // Always track audioEl so original volume ducking & clean teardown work for BOTH primary and deduplicated listeners!
     const audioEl = track.attach();
-    audioEl.volume = this.originalVolume;
+    audioEl.volume = this.ducked ? Math.min(0.18, this.originalVolume * 0.35) : this.originalVolume;
+    this.audioElements.set(identity, { el: audioEl, sidecarKey });
 
-    // If another listener in the room already runs the sidecar for (sourceParticipant, targetLanguage),
-    // receive shared captions over the LiveKit data channel instead of opening a duplicate translation stream!
     if (deduplicated) {
       return;
     }
 
     const mediaStream = new MediaStream([track.mediaStreamTrack]);
     const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-    const audioCtx = new Ctx();
+    let audioCtx: AudioContext;
+    try {
+      audioCtx = new Ctx({ sampleRate: 16000, latencyHint: 'interactive' });
+    } catch {
+      audioCtx = new Ctx({ latencyHint: 'interactive' });
+    }
     const src = audioCtx.createMediaStreamSource(mediaStream);
-    const processor = audioCtx.createScriptProcessor(4096, 1, 1);
+    // Low-latency 512/1024 frame processor (down from 4096 ~85ms to ~21ms!)
+    const processor = audioCtx.createScriptProcessor(audioCtx.sampleRate <= 24000 ? 512 : 1024, 1, 1);
+    const silentSink = audioCtx.createGain();
+    silentSink.gain.value = 0;
 
     const ws = new WebSocket(buildWsUrl('/ws/interpreter'));
     ws.onopen = () => {
@@ -233,31 +242,32 @@ export class LiveKitInterpreterSidecar {
     };
 
     processor.onaudioprocess = (ev) => {
-      if (ws.readyState !== WebSocket.OPEN) return;
+      if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 128 * 1024) return;
       const input = ev.inputBuffer.getChannelData(0);
       const ratio = audioCtx.sampleRate / 16000;
       const len = Math.max(1, Math.floor(input.length / ratio));
       const pcm = new Int16Array(len);
+      const maxIdx = input.length - 1;
       for (let i = 0; i < len; i++) {
-        const s = Math.max(-1, Math.min(1, input[Math.floor(i * ratio)] || 0));
+        const pos = i * ratio;
+        const idx = Math.floor(pos);
+        const nextIdx = idx < maxIdx ? idx + 1 : maxIdx;
+        const frac = pos - idx;
+        const s = Math.max(-1, Math.min(1, input[idx] + (input[nextIdx] - input[idx]) * frac));
         pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff;
       }
-      const bytes = new Uint8Array(pcm.buffer);
-      let bin = '';
-      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-      ws.send(
-        JSON.stringify({
-          type: 'audio',
-          channel: 'B',
-          audio: btoa(bin),
-          sampleRate: 16000,
-        }),
-      );
+      const frame = new Uint8Array(1 + pcm.byteLength);
+      frame[0] = BIN_UP_B;
+      frame.set(new Uint8Array(pcm.buffer), 1);
+      try {
+        ws.send(frame);
+      } catch {}
     };
 
     src.connect(processor);
-    processor.connect(audioCtx.destination);
-    this.pipelines.set(identity, { sidecarKey, ws, audioCtx, processor, audioEl });
+    processor.connect(silentSink);
+    silentSink.connect(audioCtx.destination);
+    this.pipelines.set(identity, { sidecarKey, ws, audioCtx, processor, silentSink });
   }
 
   private publishCaptionToRoom(caption: LiveKitCaptionEvent) {
@@ -272,22 +282,40 @@ export class LiveKitInterpreterSidecar {
   }
 
   private detachParticipant(identity: string) {
+    let sidecarKeyToRelease: string | undefined;
+
     const p = this.pipelines.get(identity);
     if (p) {
+      sidecarKeyToRelease = p.sidecarKey;
       try {
         p.processor.disconnect();
+        p.silentSink.disconnect();
         void p.audioCtx.close();
         p.ws.close();
-        p.audioEl?.remove();
       } catch {}
+      this.pipelines.delete(identity);
+    }
+
+    const audioEntry = this.audioElements.get(identity);
+    if (audioEntry) {
+      if (!sidecarKeyToRelease) sidecarKeyToRelease = audioEntry.sidecarKey;
+      try {
+        audioEntry.el.pause();
+        audioEntry.el.srcObject = null;
+        audioEntry.el.remove();
+      } catch {}
+      this.audioElements.delete(identity);
+    }
+
+    if (sidecarKeyToRelease) {
       void fetch('/api/interpreter/livekit/sidecar', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ sidecarKey: p.sidecarKey }),
+        body: JSON.stringify({ sidecarKey: sidecarKeyToRelease }),
       }).catch(() => {});
-      this.pipelines.delete(identity);
     }
+
     this.participantStates.delete(identity);
     this.emitParticipants();
   }
@@ -297,7 +325,11 @@ export class LiveKitInterpreterSidecar {
   }
 
   public disconnect() {
-    for (const id of Array.from(this.pipelines.keys())) {
+    const allIds = new Set<string>([
+      ...Array.from(this.pipelines.keys()),
+      ...Array.from(this.audioElements.keys()),
+    ]);
+    for (const id of allIds) {
       this.detachParticipant(id);
     }
     if (this.room && this.ownsRoom) {

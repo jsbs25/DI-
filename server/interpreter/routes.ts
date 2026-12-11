@@ -58,11 +58,39 @@ const VALID_LAYOUTS = new Set<PdfLayoutType>([
   'multilingual',
 ]);
 
-// Simple in-memory per-user sliding window rate limiter (Part 14)
+const ALLOWED_AUDIO_MIMES = new Map<string, string>([
+  ['audio/webm', 'audio/webm'],
+  ['audio/webm;codecs=opus', 'audio/webm;codecs=opus'],
+  ['audio/mp4', 'audio/mp4'],
+  ['audio/aac', 'audio/aac'],
+  ['audio/ogg', 'audio/ogg'],
+  ['audio/ogg;codecs=opus', 'audio/ogg;codecs=opus'],
+  ['audio/wav', 'audio/wav'],
+  ['audio/mpeg', 'audio/mpeg'],
+]);
+
+function sanitizeAudioMimeType(raw: unknown): string {
+  const normalized = String(raw || 'audio/webm')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '');
+  return ALLOWED_AUDIO_MIMES.get(normalized) || 'audio/webm';
+}
+
+// Simple in-memory per-user sliding window rate limiter with periodic stale-key pruning (Part 14)
 const rateBuckets = new Map<string, number[]>();
+let lastRatePruneAt = Date.now();
 function checkRateLimit(key: string, maxPerMin: number): boolean {
   const now = Date.now();
   const windowStart = now - 60_000;
+  if (now - lastRatePruneAt > 120_000 || rateBuckets.size > 2000) {
+    lastRatePruneAt = now;
+    for (const [k, stamps] of rateBuckets.entries()) {
+      const kept = stamps.filter((ts) => ts > windowStart);
+      if (kept.length === 0) rateBuckets.delete(k);
+      else rateBuckets.set(k, kept);
+    }
+  }
   const arr = (rateBuckets.get(key) || []).filter((ts) => ts > windowStart);
   if (arr.length >= maxPerMin) {
     rateBuckets.set(key, arr);
@@ -89,6 +117,7 @@ interface LiveKitSidecarEntry {
   updatedAt: string;
 }
 const livekitSidecars = new Map<string, LiveKitSidecarEntry>();
+const MAX_LIVEKIT_SIDECARS = 500;
 
 function cleanupStaleSidecars() {
   const cutoff = Date.now() - 4 * 60 * 60 * 1000;
@@ -368,28 +397,34 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
 
+    if (!checkRateLimit(`seg:${user.id}`, 120)) {
+      return res.status(429).json({ error: 'Segment rate limit exceeded.' });
+    }
+
     const b = req.body || {};
-    if (!String(b.sourceText || '').trim() && !String(b.translatedText || '').trim()) {
+    const srcText = String(b.sourceText || '').slice(0, 8000);
+    const tgtText = String(b.translatedText || '').slice(0, 8000);
+    if (!srcText.trim() && !tgtText.trim()) {
       return res.status(400).json({ error: 'Segment requires sourceText or translatedText.' });
     }
 
     const saved = interpreterDb.appendTranscriptSegment({
-      id: typeof b.id === 'string' ? b.id : undefined,
+      id: typeof b.id === 'string' ? b.id.slice(0, 80) : undefined,
       sessionId: session.id,
       direction: b.direction === 'B' ? 'B' : 'A',
-      speakerId: typeof b.speakerId === 'string' ? b.speakerId : undefined,
-      speakerLabel: typeof b.speakerLabel === 'string' ? b.speakerLabel : undefined,
+      speakerId: typeof b.speakerId === 'string' ? b.speakerId.slice(0, 64) : undefined,
+      speakerLabel: typeof b.speakerLabel === 'string' ? b.speakerLabel.slice(0, 60) : undefined,
       speakerUncertain: Boolean(b.speakerUncertain),
       sourceLanguage: normalizeLangCode(b.sourceLanguage || session.sourceLanguage),
       targetLanguage: normalizeLangCode(b.targetLanguage || session.targetLanguage),
-      sourceText: String(b.sourceText || ''),
-      translatedText: String(b.translatedText || ''),
+      sourceText: srcText,
+      translatedText: tgtText,
       startMs: Number(b.startMs || 0),
       endMs: Number(b.endMs || 0),
       status: b.status === 'partial' || b.status === 'error' ? b.status : 'finalized',
-      provider: String(b.provider || session.provider),
+      provider: String(b.provider || session.provider).slice(0, 80),
       confidence: typeof b.confidence === 'number' ? b.confidence : null,
-      recordingId: typeof b.recordingId === 'string' ? b.recordingId : null,
+      recordingId: typeof b.recordingId === 'string' ? b.recordingId.slice(0, 80) : null,
     });
 
     if (typeof b.audioMinutes === 'number' && b.audioMinutes > 0 && b.audioMinutes < 30) {
@@ -470,7 +505,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
           ownerUserId: user.id,
           recordingId: typeof b.recordingId === 'string' ? b.recordingId : undefined,
           chunkIndex,
-          mimeType: String(b.mimeType || 'audio/webm').slice(0, 64),
+          mimeType: sanitizeAudioMimeType(b.mimeType),
           durationMs: Number(b.durationMs || 0),
           buffer,
           clientSha256: typeof b.sha256 === 'string' ? b.sha256 : undefined,
@@ -510,6 +545,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       resourceType: 'recording',
       resourceId: finalized.id,
       userId: user.id,
+      isBoss: isBossUser(user),
       ttlSec: 900,
     });
     res.json({
@@ -533,6 +569,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       resourceType: 'recording',
       resourceId: rec.id,
       userId: user.id,
+      isBoss: isBossUser(user),
       ttlSec: 900,
     });
     res.json({
@@ -553,7 +590,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
 
     const authorized =
       (user?.id && (rec.ownerUserId === user.id || isBossUser(user))) ||
-      (tokenCheck.valid && tokenCheck.userId === rec.ownerUserId);
+      (tokenCheck.valid && (tokenCheck.userId === rec.ownerUserId || tokenCheck.isBoss));
 
     if (!authorized) {
       return res.status(403).json({ error: 'Unauthorized recording access.' });
@@ -566,25 +603,35 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
 
     const stat = fs.statSync(absPath);
     const total = stat.size;
-    res.setHeader('Content-Type', rec.mimeType || 'audio/webm');
+    res.setHeader('Content-Type', sanitizeAudioMimeType(rec.mimeType));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', 'sandbox');
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'private, max-age=300');
     if (req.query.download === '1') {
-      const ext = rec.storageRelPath.split('.').pop() || 'webm';
+      const ext = (rec.storageRelPath.split('.').pop() || 'webm').replace(/[^a-z0-9]/gi, '') || 'webm';
       res.setHeader('Content-Disposition', `attachment; filename="one-interpreter-${rec.id}.${ext}"`);
     }
 
     const range = req.headers.range;
     if (range) {
       const m = /^bytes=(\d+)-(\d*)$/.exec(range);
-      if (m) {
-        const start = Math.min(total - 1, Number(m[1]));
-        const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
-        res.status(206);
-        res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
-        res.setHeader('Content-Length', String(end - start + 1));
-        return fs.createReadStream(absPath, { start, end }).pipe(res);
+      if (!m || total <= 0) {
+        res.status(416);
+        res.setHeader('Content-Range', `bytes */${total}`);
+        return res.end();
       }
+      const start = Number(m[1]);
+      const end = m[2] ? Math.min(total - 1, Number(m[2])) : total - 1;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start >= total || start > end) {
+        res.status(416);
+        res.setHeader('Content-Range', `bytes */${total}`);
+        return res.end();
+      }
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', String(end - start + 1));
+      return fs.createReadStream(absPath, { start, end }).pipe(res);
     }
 
     res.setHeader('Content-Length', String(total));
@@ -703,6 +750,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
         resourceType: 'document',
         resourceId: docRow.id,
         userId: user.id,
+        isBoss: isBossUser(user),
         ttlSec: 900,
       });
 
@@ -744,7 +792,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
 
     const authorized =
       (user?.id && (doc.ownerUserId === user.id || isBossUser(user))) ||
-      (tokenCheck.valid && tokenCheck.userId === doc.ownerUserId);
+      (tokenCheck.valid && (tokenCheck.userId === doc.ownerUserId || tokenCheck.isBoss));
 
     if (!authorized) {
       return res.status(403).json({ error: 'Unauthorized document access.' });
@@ -757,6 +805,8 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
         .replace(/[^\w\u4e00-\u9fff\u0600-\u06ff-]+/g, '_')
         .slice(0, 64);
       res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', 'sandbox');
       res.setHeader(
         'Content-Disposition',
         `attachment; filename="ONE-Interpreter-${doc.id}.pdf"; filename*=UTF-8''${encodeURIComponent(`${guestSafeName}-${doc.layout}.pdf`)}`,
@@ -775,6 +825,8 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       .replace(/[^\w\u4e00-\u9fff\u0600-\u06ff-]+/g, '_')
       .slice(0, 64);
     res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', 'sandbox');
     res.setHeader(
       'Content-Disposition',
       `attachment; filename="ONE-Interpreter-${doc.id}.pdf"; filename*=UTF-8''${encodeURIComponent(`${safeFileName}-${doc.layout}.pdf`)}`,
@@ -821,11 +873,15 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     }
 
     const b = req.body || {};
+    const inputText = String(b.text || '').trim().slice(0, 5000);
+    if (!inputText) {
+      return res.status(400).json({ error: 'text is required.' });
+    }
     const result = await translateTextUniversal({
-      text: String(b.text || ''),
+      text: inputText,
       sourceLanguage: typeof b.sourceLanguage === 'string' ? b.sourceLanguage : 'auto',
       targetLanguage: String(b.targetLanguage || 'en'),
-      contextHint: typeof b.contextHint === 'string' ? b.contextHint : undefined,
+      contextHint: typeof b.contextHint === 'string' ? b.contextHint.slice(0, 400) : undefined,
     });
 
     if (!result.ok) {
@@ -838,11 +894,11 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
         const segment = interpreterDb.appendTranscriptSegment({
           sessionId: sess.id,
           direction: b.direction === 'B' ? 'B' : 'A',
-          speakerId: typeof b.speakerId === 'string' ? b.speakerId : undefined,
-          speakerLabel: typeof b.speakerLabel === 'string' ? b.speakerLabel : undefined,
+          speakerId: typeof b.speakerId === 'string' ? b.speakerId.slice(0, 64) : undefined,
+          speakerLabel: typeof b.speakerLabel === 'string' ? b.speakerLabel.slice(0, 60) : undefined,
           sourceLanguage: result.detectedSourceLanguage,
           targetLanguage: normalizeLangCode(b.targetLanguage || sess.targetLanguage),
-          sourceText: String(b.text || ''),
+          sourceText: inputText,
           translatedText: result.translatedText,
           startMs: Number(b.startMs || 0),
           endMs: Number(b.endMs || 0),
@@ -867,7 +923,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
 
     const b = req.body || {};
     const out = await synthesizeInterpreterSpeech({
-      text: String(b.text || ''),
+      text: String(b.text || '').slice(0, 2000),
       targetLanguage: String(b.targetLanguage || 'en'),
       voiceName: typeof b.voiceName === 'string' ? b.voiceName : undefined,
     });
@@ -882,6 +938,9 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!verifyMutationOrigin(req, res)) return;
     const user = requireInterpreterGuest(req, res);
     if (!user) return;
+    if (!checkRateLimit(`lk:${user.id}`, 60)) {
+      return res.status(429).json({ error: 'Sidecar registration rate limit exceeded.' });
+    }
     cleanupStaleSidecars();
 
     const b = req.body || {};
@@ -902,16 +961,21 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       entry.updatedAt = now;
       deduplicated = true;
     } else {
-      const sessionId =
-        typeof b.sessionId === 'string' && interpreterDb.getSessionById(b.sessionId)
-          ? b.sessionId
+      if (livekitSidecars.size >= MAX_LIVEKIT_SIDECARS) {
+        const oldestKey = livekitSidecars.keys().next().value;
+        if (oldestKey) livekitSidecars.delete(oldestKey);
+      }
+      const candidateSess = typeof b.sessionId === 'string' ? interpreterDb.getSessionById(b.sessionId) : null;
+      const ownedSessionId =
+        candidateSess && (candidateSess.ownerUserId === user.id || isBossUser(user))
+          ? candidateSess.id
           : `lk_${crypto.randomBytes(5).toString('hex')}`;
       entry = {
         key,
         roomName,
         sourceParticipant,
         targetLanguage,
-        sessionId,
+        sessionId: ownedSessionId,
         listeners: new Set([user.id]),
         createdAt: now,
         updatedAt: now,
@@ -946,15 +1010,18 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!verifyMutationOrigin(req, res)) return;
     const user = requireUser(req, res);
     if (!user) return;
+    if (!checkRateLimit(`vocab:${user.id}`, 60)) {
+      return res.status(429).json({ error: 'Too many vocabulary saves. Please wait.' });
+    }
     const b = req.body || {};
-    const word = String(b.term || b.word || '').trim();
+    const word = String(b.term || b.word || '').trim().slice(0, 120);
     const lang = normalizeLangCode(b.language || 'en');
     if (!word) return res.status(400).json({ error: 'term is required.' });
 
     try {
       const saved = await saveWord(user.id, lang, word, {
         context: typeof b.context === 'string' ? b.context.slice(0, 400) : undefined,
-        definition: typeof b.translation === 'string' && b.translation.trim() ? b.translation.trim() : undefined,
+        definition: typeof b.translation === 'string' && b.translation.trim() ? b.translation.trim().slice(0, 400) : undefined,
       });
       res.json(saved);
     } catch (err: any) {
@@ -967,7 +1034,15 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!verifyMutationOrigin(req, res)) return;
     const user = requireInterpreterGuest(req, res);
     if (!user) return;
+    if (!checkRateLimit(`metrics:${user.id}`, 120)) {
+      return res.status(429).json({ error: 'Metrics rate limit exceeded.' });
+    }
     const b = req.body || {};
+    let safeDetail: Record<string, unknown> | undefined;
+    if (b.detail && typeof b.detail === 'object' && !Array.isArray(b.detail)) {
+      const rawJson = JSON.stringify(b.detail);
+      if (rawJson.length <= 1024) safeDetail = b.detail;
+    }
     interpreterDb.recordProviderEvent({
       sessionId: typeof b.sessionId === 'string' ? b.sessionId.slice(0, 80) : 'client',
       userId: user.id,
@@ -975,7 +1050,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       eventType: String(b.eventType || 'metric').slice(0, 40),
       metricName: typeof b.metricName === 'string' ? b.metricName.slice(0, 60) : undefined,
       latencyMs: typeof b.latencyMs === 'number' && Number.isFinite(b.latencyMs) ? b.latencyMs : undefined,
-      detail: typeof b.detail === 'object' && b.detail ? b.detail : undefined,
+      detail: safeDetail,
     });
     res.json({ ok: true });
   });
@@ -987,15 +1062,18 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!user) return;
     const session = requireOwnedSession(req, res, user);
     if (!session) return;
+    if (!checkRateLimit(`quality:${user.id}`, 40)) {
+      return res.status(429).json({ error: 'Quality report rate limit exceeded.' });
+    }
 
     const b = req.body || {};
     const report = interpreterDb.saveQualityReport({
       sessionId: session.id,
-      segmentId: typeof b.segmentId === 'string' ? b.segmentId : null,
+      segmentId: typeof b.segmentId === 'string' ? b.segmentId.slice(0, 80) : null,
       reviewerUserId: user.id,
       accuracyScore: Number(b.accuracyScore || 5),
       fluencyScore: Number(b.fluencyScore || 5),
-      terminologyNotes: typeof b.terminologyNotes === 'string' ? b.terminologyNotes : '',
+      terminologyNotes: typeof b.terminologyNotes === 'string' ? b.terminologyNotes.slice(0, 1000) : '',
     });
     res.status(201).json({ report });
   });

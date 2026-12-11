@@ -12567,7 +12567,11 @@ async function startServer() {
     const u = getAuthUser(wsReq as any) as any;
     return u ? { id: u.id, name: u.displayName || u.username, memberNumber: String(u.memberNumber || u.earthId || '') } : undefined;
   });
-  const interpreterWss = new WebSocketServer({ noServer: true });
+  const interpreterWss = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: 2 * 1024 * 1024,
+  });
   attachInterpreterWs(interpreterWss as any, (wsReq) => {
     const u = getAuthUser(wsReq as any) as any;
     if (u) return { id: u.id, name: u.displayName || u.username, isBoss: isBossUser(u) };
@@ -12591,6 +12595,38 @@ async function startServer() {
         aiLiveWss.emit('connection', ws, request);
       });
     } else if (reqPath === '/ws/interpreter') {
+      const origin = String(request.headers.origin || '').trim();
+      if (origin) {
+        try {
+          const parsedOrigin = new URL(origin);
+          const hostHeader = String(request.headers['x-forwarded-host'] || request.headers.host || '')
+            .split(',')[0]
+            .trim()
+            .toLowerCase();
+          const originHost = parsedOrigin.host.toLowerCase();
+          const originHostname = parsedOrigin.hostname.toLowerCase();
+          const reqHostname = hostHeader.split(':')[0];
+          const appHost = process.env.APP_URL ? new URL(process.env.APP_URL).host.toLowerCase() : '';
+          const allowed =
+            originHost === hostHeader ||
+            (reqHostname && originHostname === reqHostname) ||
+            originHostname === 'localhost' ||
+            originHostname === '127.0.0.1' ||
+            (appHost && originHost === appHost);
+          if (!allowed) {
+            socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+            socket.destroy();
+            return;
+          }
+        } catch {
+          socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+      }
+      try {
+        (socket as any).setNoDelay?.(true);
+      } catch {}
       interpreterWss.handleUpgrade(request, socket, head, (ws) => {
         interpreterWss.emit('connection', ws, request);
       });
