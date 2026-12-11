@@ -21,6 +21,8 @@ interface Props {
   collapsed: boolean;
   onToggleCollapsed: () => void;
   hidden?: boolean;
+  // 2026-12-11 全开放定版：点 logo 按身份分流进私人空间
+  onOpenPrivateSpace?: () => void;
   // 002 专属模块名（只改她看到的入口文字）
   wifeNames?: boolean;
 }
@@ -67,6 +69,7 @@ export const DesktopSidebar: React.FC<Props> = ({
   onToggleCollapsed,
   hidden,
   wifeNames = false,
+  onOpenPrivateSpace,
 }) => {
   if (hidden) return null;
 
@@ -105,7 +108,7 @@ export const DesktopSidebar: React.FC<Props> = ({
           侧栏头部（logo 行）压在固定顶栏玻璃底下被 backdrop 双重模糊；
           安全区由顶栏统一承担，这里不再用裸 env()。 */}
       <div className={`flex h-[52px] items-center ${collapsed ? 'justify-center px-2' : 'justify-between px-4'} border-b border-[var(--i2-separator)]`}>
-        <button type="button" onClick={() => onSelectTab('globe')} className="flex items-center gap-2 cursor-pointer">
+        <button type="button" onClick={() => { if (onOpenPrivateSpace) onOpenPrivateSpace(); else onSelectTab('globe'); }} title={lang === 'zh' ? '私人空间' : 'Private Space'} className="flex items-center gap-2 cursor-pointer">
           <ParadiseBrandEmblem surface="garden-night" variant="medallion" size={24} />
           {!collapsed && <span className="text-[11px] font-semibold tracking-[0.18em] text-[var(--i2-text)]">ONE</span>}
           {!collapsed && <span className="qh-sealmark" aria-hidden="true">独一</span>}

@@ -86,12 +86,12 @@ const DesktopSidebar = lazyWithRetry(() => import('./components/layout/DesktopSi
 const FloatingCommWidget = lazyWithRetry(() => import('./components/chat/FloatingCommWidget.tsx').then(m => ({ default: m.FloatingCommWidget })));
 const LuxuryAdBanner = lazyWithRetry(() => import('./components/commercial/LuxuryAdBanner.tsx').then(m => ({ default: m.LuxuryAdBanner })));
 const LoveHomeLayer = lazyWithRetry(() => import('./components/love/LoveHomeLayer.tsx').then(m => ({ default: m.LoveHomeLayer })));
+const PrivateSpace = lazyWithRetry(() => import('./components/love/PrivateSpace.tsx').then(m => ({ default: m.PrivateSpace })));
 
 // Interface 2.0 阶段 5 性能：按需弹窗懒加载（首次打开才拉 chunk，之后常驻保状态）。
 // 常驻监听件保持急加载：GlobalMessenger / HolographicAICompanion（常驻悬浮层）、CoupleCallOverlay（通话）。
 // 性能修复（2026-11-30 卡顿）：LoginPage 只在未登录分支渲染、CommandPalette 只在打开时用，
 // 两者改懒加载移出首屏主包（登录后冷启动不再解析这两块）；Cmd+K 由 App 层监听兜底打开。
-const LoginPage = lazyWithRetry(() => import('./components/auth/LoginPage.tsx').then(m => ({ default: m.LoginPage })));
 const CommandPalette = lazyWithRetry(() => import('./components/layout/CommandPalette.tsx').then(m => ({ default: m.CommandPalette })));
 const UserProfileModal = lazyWithRetry(() => import('./components/profile/UserProfileModal.tsx').then(m => ({ default: m.UserProfileModal })));
 const AuthModal = lazyWithRetry(() => import('./components/auth/AuthModal.tsx').then(m => ({ default: m.AuthModal })));
@@ -302,6 +302,8 @@ export default function App() {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isSecurityModalOpen, setIsSecurityModalOpen] = useState(false);
   const [isOnboardingModalOpen, setIsOnboardingModalOpen] = useState(false);
+  // 2026-12-11 全开放定版：点 logo 的私人空间落点（仅 00001/00002 打开）
+  const [isPrivateSpaceOpen, setIsPrivateSpaceOpen] = useState(false);
   // 阶段 5 懒加载门闩：弹窗首次打开后常驻挂载（与原急加载行为一致，仅推迟 chunk 拉取）
   const [authModalMounted, setAuthModalMounted] = useState(false);
   const [securityModalMounted, setSecurityModalMounted] = useState(false);
@@ -812,6 +814,15 @@ export default function App() {
   const handleUpdateProfile = async (userData: Partial<User>) => { try { const res = await fetch('/api/auth/update-profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(userData) }); const data = await res.json(); if (data.success && data.user) { setCurrentUser(data.user); setProfileModalUser(prev => (prev && prev.id === data.user.id ? data.user : prev)); } } catch {} };
   const handleAuthSuccess = (user: User, token: string, isNewRegistration: boolean) => { try { if (token) localStorage.setItem('earth_one_token', token); } catch {} setCurrentUser(user); void refreshConversations(); void refreshIntegrations(); let hasExplicitModule = false; try { const url = new URL(window.location.href); const m = url.searchParams.get('module'); const pLower = url.pathname.toLowerCase().replace(/\/+$/, '') || '/'; if (m === 'brand') { url.searchParams.delete('module'); window.history.replaceState({}, '', url.pathname + url.search); navigateToTab('globe'); } else if (m || url.searchParams.get('conv') || pLower === '/ai-center' || pLower === '/ai' || pLower.startsWith('/ai-center/')) { hasExplicitModule = true; } } catch {} if (isNewRegistration || user.hasCompletedOnboarding === false) setIsOnboardingModalOpen(true); else { setWelcomeToast(`Welcome back, ${user.displayName}!`); setTimeout(() => setWelcomeToast(null), 4000); if (!hasExplicitModule && user.location?.isPublic) { navigateToTab('globe'); setFocusCoordinates({ lat: user.location.lat, lng: user.location.lng, timestamp: Date.now() }); } } };
   const handleOnboardingComplete = async (updatedUser: User) => { setCurrentUser(updatedUser); setIsOnboardingModalOpen(false); const nodesRes = await fetch('/api/globe/nodes'); const nodesData = await nodesRes.json(); if (nodesData.success) setNodes(nodesData.nodes); setWelcomeToast(`Beacon active in ${updatedUser.location?.cityName || ''}`); setTimeout(() => setWelcomeToast(null), 5000); navigateToTab('globe'); setFocusCoordinates({ lat: updatedUser.location.lat, lng: updatedUser.location.lng, timestamp: Date.now() }); };
+  // 2026-12-11 全开放定版：点 logo 按身份分流。游客只见登录薄层（钥匙码+密码，
+  // 复用 AuthModal 的夫妻识别与 NEED_PASSWORD 流程），绝不渲染私人空间内容；
+  // 00001/00002 进私人空间；普通会员进自己的个人中心。
+  const handleOpenPrivateSpace = () => {
+    if (!currentUser) { setIsAuthModalOpen(true); return; }
+    const mn = String((currentUser as any).memberNumber || (currentUser as any).earthId || '').trim();
+    if (mn === '00001' || mn === '00002') { setIsPrivateSpaceOpen(true); return; }
+    setProfileModalUser(currentUser);
+  };
   const handleLogout = async () => { window.dispatchEvent(new Event('one-music-force-stop')); try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {} try { localStorage.removeItem('earth_one_token'); } catch {} setCurrentUser(null); setConversations([]); setIntegrations([]); setActiveConversationId('conv_global'); setWelcomeToast('Logged out.'); setTimeout(() => setWelcomeToast(null), 3000); };
   const handleSelectGlobeUser = (node: GlobeUserNode) => { const fullUser: User = { id: node.userId, username: node.userId, displayName: node.displayName, avatar: node.avatar, bio: node.latestThought || '', location: { countryCode: node.countryCode, countryName: node.countryName, cityName: node.cityName, lat: node.lat, lng: node.lng, isPublic: true }, interests: [], followersCount: 0, followingCount: 0, tipsReceived: 0, isOnline: node.isOnline, verified: true, joinedAt: '' } as any; setProfileModalUser(fullUser); };
   const handleOpenDirectChat = async (targetUser: User) => { const existing = conversations.find(c => c.type === 'direct' && c.participantIds?.includes(targetUser.id)); if (existing) { setActiveConversationId(existing.id); setDirectOpenSeq(s => s + 1); navigateToTab('chat'); return; } try { const res = await fetch('/api/conversations/direct', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ targetUserId: targetUser.id }) }); const data = await res.json().catch(() => ({})); if (data.success) { if (Array.isArray(data.conversations)) setConversations(data.conversations); else await refreshConversations(); if (data.conversation?.id) setActiveConversationId(data.conversation.id); setDirectOpenSeq(s => s + 1); navigateToTab('chat'); return; } } catch {} setDirectOpenSeq(s => s + 1); navigateToTab('chat'); };
@@ -1042,8 +1053,9 @@ export default function App() {
         };
   const mobileSubpageTitle = mobileSubpageTitleMap[currentTab] || currentTab;
 
-  if (!currentUser) {
-    if (currentTab === 'brand') {
+  // 2026-12-11 全开放定版：取消钥匙码门禁，未登录也能浏览全站；登录只在点 logo 后
+  // 的私人空间入口（AuthModal 薄层）发生。brand 页例外保留。
+  if (!currentUser && currentTab === 'brand') {
       return (
         <>
           <OfflineIndicator lang={lang} />
@@ -1066,22 +1078,6 @@ export default function App() {
           </Suspense>
         </>
       );
-    }
-    return (
-      <>
-        <OfflineIndicator lang={lang} />
-        {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+0.75rem)] left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl eo-glass text-[var(--i2-text)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
-        <Suspense fallback={<div className="min-h-[100dvh] w-full bg-[var(--color-one-bg)]" aria-hidden="true" />}>
-          <LoginPage
-            lang={lang}
-            theme={theme}
-            onToggleTheme={toggleTheme}
-            onAuthSuccess={handleAuthSuccess}
-            onOpenBrand={() => { /* 品牌页已下线：网站只保留五大核心 */ }}
-          />
-        </Suspense>
-      </>
-    );
   }
 
   const isBossSession = Boolean(
@@ -1127,6 +1123,7 @@ export default function App() {
         lang={lang}
         collapsed={showGlobeTools ? false : true}
         onToggleCollapsed={() => setShowGlobeTools((v) => !v)}
+        onOpenPrivateSpace={handleOpenPrivateSpace}
         hidden={!showDesktopSidebar}
         wifeNames={currentUser?.memberNumber === '00002'}
       />
@@ -1148,6 +1145,7 @@ export default function App() {
           currentUser={currentUser}
           onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
           onOpenAuth={() => setIsAuthModalOpen(true)}
+          onOpenPrivateSpace={handleOpenPrivateSpace}
           onOpenSecurity={() => setIsSecurityModalOpen(true)}
           onLogout={handleLogout}
           onOpenOnboarding={() => setIsOnboardingModalOpen(true)}
@@ -1450,13 +1448,14 @@ export default function App() {
       {!isSpaceExperience && <div className="pb-[var(--one-safe-bottom)] md:pb-0"><Suspense fallback={null}><LuxuryAdBanner lang={lang} /></Suspense></div>}
 
       {profileModalUser && <Suspense fallback={null}><UserProfileModal user={profileModalUser} currentUser={currentUser} onClose={() => setProfileModalUser(null)} onFollow={id => { fetch(`/api/users/${id}/follow`, { method: 'POST' }).catch(() => {}); }} onDirectMessage={handleOpenDirectChat} onUpdateProfile={handleUpdateProfile} onOpenSettings={() => { setProfileModalUser(null); navigateToTab('settings'); }} lang={lang} /></Suspense>}
-      {authModalMounted && <Suspense fallback={null}><AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} theme={theme} /></Suspense>}
+      {authModalMounted && <Suspense fallback={null}><AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} onAuthSuccess={handleAuthSuccess} lang={lang} theme={theme} heading={lang === 'zh' ? '私人空间登录' : 'Private Space Sign-In'} subheading={lang === 'zh' ? '输入钥匙码与密码进入私人空间' : 'Enter your unlock key and password'} /></Suspense>}
+      {currentUser && isPrivateSpaceOpen && <Suspense fallback={null}><PrivateSpace currentUser={currentUser} lang={lang} onClose={() => setIsPrivateSpaceOpen(false)} onOpenProfile={() => setProfileModalUser(currentUser)} onOpenSecurity={() => setIsSecurityModalOpen(true)} onOpenBossLogin={() => setIsAuthModalOpen(true)} onLogout={handleLogout} onBackToGarden={() => navigateToTab('globe')} /></Suspense>}
       {currentUser && securityModalMounted && <Suspense fallback={null}><AccountSecurityModal isOpen={isSecurityModalOpen} onClose={() => setIsSecurityModalOpen(false)} currentUser={currentUser} onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }} /></Suspense>}
       {currentUser && onboardingModalMounted && <Suspense fallback={null}><OnboardingModal isOpen={isOnboardingModalOpen} user={currentUser} onComplete={handleOnboardingComplete} lang={lang} /></Suspense>}
 
       {/* 夫妻语音通话全局弹框：任何页面原地接听/挂断，不跳 AI 中心（仅 00001/00002 显示）。
           AI 中心内的夫妻聊天卡已于 2026-12-01 下线，通话界面统一由本弹框渲染（含 AI 中心）。 */}
-      <CoupleCallOverlay memberNumber={currentUser.memberNumber || currentUser.earthId} lang={lang} />
+      {currentUser && <CoupleCallOverlay memberNumber={currentUser.memberNumber || currentUser.earthId} lang={lang} />}
 
 
       {!isSpaceExperience && (

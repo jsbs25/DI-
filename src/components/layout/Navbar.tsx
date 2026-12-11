@@ -46,6 +46,8 @@ interface NavbarProps {
   currentUser: User | null;
   onOpenProfile: () => void;
   onOpenAuth: () => void;
+  // 2026-12-11 全开放定版：点 logo 按身份分流进私人空间（游客只见登录薄层）
+  onOpenPrivateSpace?: () => void;
   onOpenSecurity?: () => void;
   onOpenBossKeys?: () => void;
   onLogout: () => void;
@@ -92,6 +94,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentUser,
   onOpenProfile,
   onOpenAuth,
+  onOpenPrivateSpace,
   onOpenSecurity,
   onOpenBossKeys,
   onLogout,
@@ -256,10 +259,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  onSelectTab('globe');
-                  window.dispatchEvent(new Event('one-garden-reset-view'));
+                  // 2026-12-11 全开放定版：点 logo 进私人空间（分流见 App.handleOpenPrivateSpace）；
+                  // 回庭院主页改由底部导航“庭院”与侧栏承担。
+                  if (onOpenPrivateSpace) onOpenPrivateSpace();
+                  else { onSelectTab('globe'); window.dispatchEvent(new Event('one-garden-reset-view')); }
                 }}
-                title={lang === 'zh' ? 'ONE 独一 主页' : 'ONE Home'}
+                title={lang === 'zh' ? '私人空间' : 'Private Space'}
                 className={`flex h-9 items-center gap-2 rounded-lg px-1.5 sm:px-2 transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''} ${navItemHover}`}
               >
                 <ParadiseBrandEmblem
