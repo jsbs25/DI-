@@ -538,6 +538,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [sendingQuickText, setSendingQuickText] = useState<boolean>(false);
   const [replayingSegId, setReplayingSegId] = useState<string | null>(null);
 
+  // 2026-12-12 顶尖版：首字延迟（最近一次出译文的首字耗时，毫秒），显示在直播状态旁。
+  const [firstTokenMs, setFirstTokenMs] = useState<number | null>(null);
+
   // Audio playback controls
   const [showAudioMixer, setShowAudioMixer] = useState<boolean>(false);
   const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
@@ -863,7 +866,16 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
           },
           onAudioLevel: (lvl) => setAudioLevel(lvl),
-          onLatencyMetric: () => {},
+          // 2026-12-12 顶尖版：把引擎已有的首字延迟指标接到界面上显示（原先是空函数）。
+          onLatencyMetric: (metric, ms) => {
+            if (
+              (metric === 'first_translated_transcript_ms' || metric === 'first_translated_audio_ms') &&
+              typeof ms === 'number' &&
+              ms > 0
+            ) {
+              setFirstTokenMs(Math.round(ms));
+            }
+          },
           onError: (msg) => showToast(msg),
           onTranslatedSpeechActive: (active) => {
             if (audioControls.playbackMode === 'ducking') {
@@ -1070,6 +1082,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
     setQuickText('');
     setSendingQuickText(true);
+    // 2026-12-12 顶尖版：打字翻译也计时，首字延迟显示在状态旁。
+    const quickStart = Date.now();
     try {
       const effectiveDir: 'A' | 'B' = activeSpeakerDir === 'B' ? 'B' : 'A';
       const targetLang = effectiveDir === 'A' ? otherLanguage : myLanguage;
@@ -1097,6 +1111,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       }
       if (data.segment) {
         setSegments((prev) => [...prev, data.segment]);
+        setFirstTokenMs(Date.now() - quickStart);
         setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
         if (audioControls.autoPlay && !audioControls.muted) {
           void handleReplaySegment(data.segment);
@@ -1414,7 +1429,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   if (m.id === 'live_call') setActiveTab('livekit');
                   else if (activeTab === 'livekit') setActiveTab('stream');
                 }}
-                className="i2-pressable inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition cursor-pointer"
+                className="i2-pressable inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[13px] font-medium transition cursor-pointer"
                 style={
                   active
                     ? { borderColor: accent, background: accent, color: '#FFFFFF' }
@@ -1589,13 +1604,13 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         </div>
         <hr className="qh-brush-rule mb-3.5" style={{ color: accent }} aria-hidden="true" />
 
-        <div className="i2-glass p-5 sm:p-6" style={{ borderRadius: '24px' }}>
+        <div className="i2-panel p-5 sm:p-6" style={{ borderRadius: '24px' }}>
           {/* Language Pair Row */}
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 sm:gap-3.5">
             <button
               type="button"
               onClick={() => setLangModalTarget('my')}
-              className="i2-pressable flex flex-col items-start rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/65 px-3.5 py-3 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
+              className="i2-pressable flex min-h-[56px] flex-col items-start justify-center rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/65 px-3.5 py-3.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
             >
               <span className="text-[11px]" style={{ color: mutedText }}>
                 {t.myLang}
@@ -1614,7 +1629,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             <button
               type="button"
               onClick={handleSwapLanguages}
-              className="i2-pressable flex h-10 w-10 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-bg)]/80 text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
+              className="i2-pressable flex h-11 w-11 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-bg)]/80 text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
               title={t.swapLang}
               aria-label={t.swapLang}
             >
@@ -1624,7 +1639,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             <button
               type="button"
               onClick={() => setLangModalTarget('other')}
-              className="i2-pressable flex flex-col items-start rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/65 px-3.5 py-3 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
+              className="i2-pressable flex min-h-[56px] flex-col items-start justify-center rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/65 px-3.5 py-3.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
             >
               <span className="text-[11px]" style={{ color: mutedText }}>
                 {t.otherLang}
@@ -1649,7 +1664,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   type="button"
                   disabled={isBusy}
                   onClick={() => void handleStartInterpreter()}
-                  className="i2-pressable inline-flex items-center justify-center gap-2.5 rounded-full px-6 py-3 text-sm font-semibold text-white shadow-sm transition disabled:opacity-60 cursor-pointer"
+                  className="i2-pressable inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-sm transition disabled:opacity-60 cursor-pointer"
                   style={{ background: accent }}
                 >
                   {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
@@ -1659,7 +1674,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <button
                   type="button"
                   onClick={() => void handleStopInterpreter()}
-                  className="i2-pressable inline-flex items-center justify-center gap-2.5 rounded-full bg-[var(--i2-text)] px-6 py-3 text-sm font-semibold text-[var(--i2-bg)] shadow-sm transition cursor-pointer"
+                  className="i2-pressable inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full bg-[var(--i2-text)] px-7 py-3.5 text-base font-semibold text-[var(--i2-bg)] shadow-sm transition cursor-pointer"
                 >
                   <Square className="h-3.5 w-3.5 fill-current" />
                   <span>{t.stopBtn}</span>
@@ -1686,6 +1701,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                       {engineStatus === 'reconnecting' ? t.reconnectingBtn : t.liveStatus}
                     </span>
                     <span className="ml-2 text-[var(--i2-text-secondary)]">{formatTimer(elapsedSec)}</span>
+                    {firstTokenMs !== null && (
+                      <span className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5" style={{ color: accent }}>
+                        首字 {firstTokenMs}ms
+                      </span>
+                    )}
                   </div>
                 </div>
               )}
@@ -1814,7 +1834,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         {/* TAB 1: Live Simultaneous Subtitles & Quick Text Input */}
         {activeTab === 'stream' && (
           <div className="flex flex-col gap-3.5">
-            <div className="i2-glass flex min-h-[280px] flex-col p-4 sm:p-5" style={{ borderRadius: '24px' }}>
+            <div className="i2-panel flex min-h-[280px] flex-col p-4 sm:p-5" style={{ borderRadius: '24px' }}>
               {segments.length === 0 && partialList.length === 0 ? (
                 <div className="my-auto flex flex-col items-center justify-center py-10 text-center">
                   <div
@@ -1931,14 +1951,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
                         <div
                           dir={srcRtl ? 'rtl' : 'ltr'}
-                          className="text-[13.5px] leading-relaxed"
+                          className="text-[15px] leading-relaxed"
                           style={{ color: mutedText }}
                         >
                           {seg.sourceText}
                         </div>
                         <div
                           dir={tgtRtl ? 'rtl' : 'ltr'}
-                          className="mt-1 text-[15.5px] font-medium leading-relaxed text-[var(--i2-text)]"
+                          className="mt-1 text-[18px] font-medium leading-relaxed text-[var(--i2-text)]"
                         >
                           {seg.translatedText}
                         </div>
@@ -1956,12 +1976,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                         <span style={{ color: mutedText }}>· {p.speakerLabel}</span>
                       </div>
                       {p.sourceText && (
-                        <div className="text-[13.5px] italic leading-relaxed" style={{ color: mutedText }}>
+                        <div className="text-[15px] italic leading-relaxed" style={{ color: mutedText }}>
                           {p.sourceText}
                         </div>
                       )}
                       {p.translatedText && (
-                        <div className="mt-1 text-[15.5px] font-medium leading-relaxed text-[var(--i2-text)]">
+                        <div className="mt-1 text-[18px] font-medium leading-relaxed text-[var(--i2-text)]">
                           {p.translatedText}
                         </div>
                       )}
@@ -1975,7 +1995,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             {/* Quick Text Input Bar (always ready for silent instant translation) */}
             <form
               onSubmit={(e) => void handleSendQuickText(e)}
-              className="i2-glass flex items-center gap-2 px-3.5 py-2.5"
+              className="i2-panel flex min-h-[52px] items-center gap-2 px-3.5 py-3"
               style={{ borderRadius: '20px' }}
             >
               <input
@@ -1983,12 +2003,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 value={quickText}
                 onChange={(e) => setQuickText(e.target.value)}
                 placeholder={t.quickPlaceholder}
-                className="min-w-0 flex-1 bg-transparent px-1.5 text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
+                className="min-w-0 flex-1 bg-transparent px-1.5 text-base text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
               />
               <button
                 type="submit"
                 disabled={sendingQuickText || !quickText.trim()}
-                className="i2-pressable inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium text-white transition disabled:opacity-40 cursor-pointer"
+                className="i2-pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-5 py-2.5 text-sm font-medium text-white transition disabled:opacity-40 cursor-pointer"
                 style={{ background: accent }}
               >
                 {sendingQuickText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
@@ -2397,7 +2417,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       {/* Slide-Over History Archive Drawer */}
       {showArchive && (
         <div
-          className="fixed inset-0 z-[80] flex justify-end bg-black/40 backdrop-blur-sm"
+          className="fixed inset-0 z-[80] flex justify-end bg-black/50"
           onClick={() => setShowArchive(false)}
         >
           <aside

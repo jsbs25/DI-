@@ -1412,14 +1412,15 @@ export class ChunkedRecordingUploader {
         this.queue.push({
           chunkIndex: this.chunkIndex++,
           blob: ev.data,
-          durationMs: 4000,
+          // 2026-12-12 顶尖版：录音分块 4 秒 → 2 秒，录音归档片段更细、回放定位更快。
+          durationMs: 2000,
           attempts: 0,
         });
         void this.flushQueue();
       }
     };
 
-    recorder.start(4000);
+    recorder.start(2000);
     this.onUpdate({ state: 'recording', pendingChunks: this.queue.length });
   }
 
