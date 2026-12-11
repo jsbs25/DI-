@@ -18,6 +18,7 @@ import {
 import { bossAccountId, bossEmail, scrubBossSecretText } from './server/bossIdentity.ts';
 import { estimateSegmentTimings, type TtsTimingSegmentInput } from './server/ttsTiming.ts';
 import { getTtsDiskCache, setTtsDiskCache, TTS_DISK_CACHE_MAX_TEXT_LEN } from './server/ttsDiskCache.ts';
+import { extractPublicClientIp, resolvePresenceLocation } from './server/presenceGeo.ts';
 import type { AccessKeyDuration, AccessKeyRecord, KeyApplicationRecord } from './src/types/index.ts';
 import { toPublicUser } from './server/privacy.ts';
 import { canViewProfileByPolicy, canSearchByField } from './server/privacyPolicy.ts';
@@ -1675,6 +1676,9 @@ interface PresenceEntry {
   tab: string;
   memberNumber: string | null;
   lastMinuteKey: number;
+  // 粗位置文案（国家 · 城市），只放内存，随会话清掉；IP 原文不存。
+  location: string | null;
+  locationResolved: boolean;
 }
 const presenceSessions = new Map<string, PresenceEntry>();
 const presenceMinuteBuckets = new Map<number, { total: number; guests: number; members: number }>();
@@ -1701,15 +1705,38 @@ function presenceSnapshot() {
   let members = 0;
   const byFeature = new Map<string, number>();
   const memberNumbers = new Set<string>();
+  const membersOnline: Array<{
+    memberNumber: string;
+    tab: string;
+    tabLabelZh: string;
+    tabLabelEn: string;
+    location: string | null;
+  }> = [];
+  const guestLocationCounts = new Map<string, number>();
+  let guestsUnknownLocation = 0;
   for (const e of presenceSessions.values()) {
     if (e.memberNumber) {
       members += 1;
       memberNumbers.add(e.memberNumber);
+      membersOnline.push({
+        memberNumber: e.memberNumber,
+        tab: e.tab,
+        tabLabelZh: PRESENCE_TAB_LABELS[e.tab]?.zh || e.tab,
+        tabLabelEn: PRESENCE_TAB_LABELS[e.tab]?.en || e.tab,
+        location: e.location,
+      });
     } else {
       guests += 1;
+      if (e.location) guestLocationCounts.set(e.location, (guestLocationCounts.get(e.location) || 0) + 1);
+      else guestsUnknownLocation += 1;
     }
     byFeature.set(e.tab, (byFeature.get(e.tab) || 0) + 1);
   }
+  membersOnline.sort((a, b) => a.memberNumber.localeCompare(b.memberNumber));
+  const guestLocations = [...guestLocationCounts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count);
+  if (guestsUnknownLocation > 0) guestLocations.push({ label: '未知地区', count: guestsUnknownLocation });
   const trend: Array<{ minute: string; total: number; guests: number; members: number }> = [];
   const thisMinute = Math.floor(now / 60_000) * 60_000;
   for (let i = PRESENCE_TREND_MINUTES - 1; i >= 0; i -= 1) {
@@ -1730,6 +1757,9 @@ function presenceSnapshot() {
     guests,
     members,
     memberNumbers: [...memberNumbers].sort(),
+    // 仅 Boss 可见：登录用户逐人位置（粗粒度），游客只按地区汇总人数。
+    membersOnline,
+    guestLocations,
     byFeature: [...byFeature.entries()]
       .map(([key, count]) => ({ key, labelZh: PRESENCE_TAB_LABELS[key]?.zh || key, labelEn: PRESENCE_TAB_LABELS[key]?.en || key, count }))
       .sort((a, b) => b.count - a.count),
@@ -1767,7 +1797,37 @@ app.post('/api/presence/heartbeat', (req, res) => {
     else bucket.guests += 1;
     presenceMinuteBuckets.set(minuteKey, bucket);
   }
-  presenceSessions.set(sessionId, { lastSeen: now, tab, memberNumber, lastMinuteKey: minuteKey });
+  const isNewSession = !prev;
+  presenceSessions.set(sessionId, {
+    lastSeen: now,
+    tab,
+    memberNumber,
+    lastMinuteKey: minuteKey,
+    location: prev?.location ?? null,
+    locationResolved: prev?.locationResolved ?? false,
+  });
+  // 新会话才查一次位置：异步、不阻塞心跳响应；同一 IP 6 小时内只查一次
+  // （presenceGeo 内有缓存 + 去重）。IP 只用于当时定位，不存、不记日志。
+  if (isNewSession) {
+    const clientIp = extractPublicClientIp(req);
+    if (!clientIp) {
+      const e = presenceSessions.get(sessionId);
+      if (e) e.locationResolved = true;
+    } else {
+      void resolvePresenceLocation(clientIp)
+        .then((loc) => {
+          const e = presenceSessions.get(sessionId);
+          if (e && !e.locationResolved) {
+            e.location = loc?.label ?? null;
+            e.locationResolved = true;
+          }
+        })
+        .catch(() => {
+          const e = presenceSessions.get(sessionId);
+          if (e) e.locationResolved = true;
+        });
+    }
+  }
   return res.json({ success: true });
 });
 
