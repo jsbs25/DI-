@@ -31,11 +31,6 @@ export const TOOL_GROUPS: ToolGroup[] = [
     pattern: /(天气|气温|温度|下雨|下雪|刮风|天气预报|冷不冷|热不热|weather|temperature|forecast|rain|snow)/i,
   },
   {
-    name: 'music',
-    tools: ['control_music_player', 'search_music'],
-    pattern: /((放|播放|来一首|听|找|搜).{0,8}(歌|音乐))|(音乐|歌曲|听歌|切歌|下一首|上一首|找歌|搜歌|一首歌|music|song)/i,
-  },
-  {
     name: 'library',
     tools: [
       'search_library',
@@ -122,8 +117,8 @@ export const TOOL_GROUPS: ToolGroup[] = [
   },
   {
     name: 'image_video',
-    tools: ['generate_image', 'generate_image_file', 'make_video', 'set_companion_avatar'],
-    pattern: /(画.{0,10}(图|画))|(生成.{0,6}(图|图片|视频))|(做.{0,6}(短视频|视频))|(换.{0,4}形象|头像|image|picture|avatar)/i,
+    tools: ['make_video'],
+    pattern: /(生成.{0,6}(视频))|(做.{0,6}(短视频|视频))/i,
   },
   {
     name: 'research',

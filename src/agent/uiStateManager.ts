@@ -123,7 +123,7 @@ export interface ActiveRoleplayContext {
 export interface LanguageStudioConfig {
   seq: number;
   targetLang: 'en' | 'ar' | 'ja' | 'fr' | 'es' | 'ko';
-  mode: 'roleplay' | 'quiz' | 'image_pool';
+  mode: 'roleplay' | 'quiz' | 'image_pool'; // 2026-12-11 生图下线：image_pool 入口已停用，类型保留以免存量引用报错
   scenarioId?: string;
   initialRoleplay?: any;
   initialQuiz?: any;

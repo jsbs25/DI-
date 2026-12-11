@@ -903,16 +903,10 @@ export default function App() {
         setSearchQuery(query);
         navigateToTab('mercury');
       },
-      onPlayMusicAction: (opts) => {
-        if (opts.control === 'stop' || opts.control === 'pause') {
-          window.dispatchEvent(new Event('one-music-force-stop'));
-          return;
-        }
-        window.dispatchEvent(
-          new CustomEvent('one-music-play-inline', {
-            detail: { query: opts.query || '轻音乐 钢琴' },
-          })
-        );
+      onPlayMusicAction: (_opts) => {
+        // 2026-12-11 音乐下线：本站没有音乐功能，如实告知，不播放。
+        setWelcomeToast('本站已没有音乐功能。');
+        setTimeout(() => setWelcomeToast(null), 3000);
       },
       onWatchDocumentaryAction: (opts) => {
         setSaturnQuickAction({
@@ -963,10 +957,6 @@ export default function App() {
       const detail = (e as CustomEvent<{ action?: string; query?: string }>).detail || {};
       if (detail.action === 'open_library') {
         navigateToTab('library');
-      } else if (detail.action === 'play_music') {
-        window.dispatchEvent(new CustomEvent('one-music-play-inline', { detail: { query: detail.query || '轻音乐 钢琴' } }));
-      } else if (detail.action === 'next_music') {
-        window.dispatchEvent(new CustomEvent('one-music-next-inline'));
       }
     };
     window.addEventListener('one-spirit-quick-action', onSpiritQuickAction);

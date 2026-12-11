@@ -34,7 +34,6 @@ export const KNOWN_SERVER_HANDLERS: ReadonlySet<string> = new Set([
   'github_write',
   'workspace_files',
   'memory_search',
-  'generate_image_file',
   'set_companion_avatar',
   'set_reminder',
   'download_file',
@@ -104,7 +103,6 @@ export const KNOWN_SERVER_HANDLERS: ReadonlySet<string> = new Set([
   'search_open_catalog',
   'import_book_to_shelf',
   'save_word_to_vocab',
-  'search_music',
   // ONE AI CENTER 2.0 运行时工具
   'browser_session',
   'workspace_exec',

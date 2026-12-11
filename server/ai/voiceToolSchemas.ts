@@ -59,34 +59,6 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
     }
   },
   {
-    "name": "control_music_player",
-    "description": "Control the site music player and Music Space (play song/artist/genre/mood, pause, resume, stop, next, previous, volume, mute, shuffle, repeat).",
-    "paramsSchema": {
-      "type": "object",
-      "properties": {
-        "action": {
-          "type": "string",
-          "description": "One of: play_query, pause, resume, stop, next, previous, set_volume, toggle_mute, toggle_shuffle, set_repeat"
-        },
-        "query": {
-          "type": "string",
-          "description": "Song title, artist, genre, or mood when action is play_query."
-        },
-        "volume": {
-          "type": "number",
-          "description": "Volume level between 0 and 100 when action is set_volume."
-        },
-        "repeatMode": {
-          "type": "string",
-          "description": "One of: off, all, one when action is set_repeat."
-        }
-      },
-      "required": [
-        "action"
-      ]
-    }
-  },
-  {
     "name": "watch_cinema_video",
     "description": "Open Saturn Cinema (星环影院) and search and play documentaries, films, or videos.",
     "paramsSchema": {
@@ -631,30 +603,6 @@ export const VOICE_TOOL_SCHEMAS: VoiceToolSchemaDef[] = [
         "prompt": {
           "type": "string",
           "description": "What the video should show."
-        }
-      },
-      "required": [
-        "prompt"
-      ]
-    }
-  },
-  {
-    "name": "generate_image",
-    "description": "Generate a bespoke image or dialogue scene illustration immediately using EARTH ONE free-quota recomposed AI image pool and display it in the chat. The tool result contains imageDisplayedInChat: only when it is true has the image actually appeared in the chat — never claim the image is ready before that.",
-    "paramsSchema": {
-      "type": "object",
-      "properties": {
-        "prompt": {
-          "type": "string",
-          "description": "Visual description of the image or scene to generate."
-        },
-        "mode": {
-          "type": "string",
-          "description": "Either standalone or dialogue_scene."
-        },
-        "aspectRatio": {
-          "type": "string",
-          "description": "Optional aspect ratio: 4:3, 1:1, 16:9, or 3:4."
         }
       },
       "required": [

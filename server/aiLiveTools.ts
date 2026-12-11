@@ -60,34 +60,6 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'control_music_player',
-    description:
-      'Control the site music player and Music Space (play song/artist/genre/mood, pause, resume, stop, next, previous, volume, mute, shuffle, repeat).',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        action: {
-          type: Type.STRING,
-          description:
-            'One of: play_query, pause, resume, stop, next, previous, set_volume, toggle_mute, toggle_shuffle, set_repeat',
-        },
-        query: {
-          type: Type.STRING,
-          description: 'Song title, artist, genre, or mood when action is play_query.',
-        },
-        volume: {
-          type: Type.NUMBER,
-          description: 'Volume level between 0 and 100 when action is set_volume.',
-        },
-        repeatMode: {
-          type: Type.STRING,
-          description: 'One of: off, all, one when action is set_repeat.',
-        },
-      },
-      required: ['action'],
-    },
-  },
-  {
     name: 'watch_cinema_video',
     description:
       'Open Saturn Cinema (星环影院) and search and play documentaries, films, or videos.',
@@ -578,29 +550,6 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'generate_image',
-    description:
-      'Generate a bespoke image or dialogue scene illustration immediately using EARTH ONE free-quota recomposed AI image pool and display it in the chat. The tool result contains imageDisplayedInChat: only when it is true has the image actually appeared in the chat — never claim the image is ready before that.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        prompt: {
-          type: Type.STRING,
-          description: 'Visual description of the image or scene to generate.',
-        },
-        mode: {
-          type: Type.STRING,
-          description: 'Either standalone or dialogue_scene.',
-        },
-        aspectRatio: {
-          type: Type.STRING,
-          description: 'Optional aspect ratio: 4:3, 1:1, 16:9, or 3:4.',
-        },
-      },
-      required: ['prompt'],
-    },
-  },
-  {
     name: 'get_weather',
     description:
       'Get REAL current weather (temperature, condition, humidity, wind) from the site\'s built-in free weather service (Open-Meteo). Whenever the user asks about weather/temperature/rain/forecast （天气/气温/下雨/冷不冷/热不热）, call THIS tool FIRST and answer from its real data — never use web research or open a weather website instead. Opening a weather site in the mini browser is only an optional visual extra after you already have the data.',
@@ -824,8 +773,8 @@ INSTANT INTERRUPTION & ATTENTIVE LISTENING:
 - The user can speak or interrupt you at ANY millisecond. The instant they speak or ask you to pause/stop, immediately yield without repetition and attend to what they say now. (Yielding the floor is about listening, not about losing your temper or personality — react to what they said in character.)
 
 ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
-- CRITICAL: Distinguish REAL ACTION COMMANDS ("放首歌", "去图书馆", "切换深色模式", "帮我点开...") from QUESTIONS / DISCUSSIONS ("多邻国是什么", "宇宙引擎怎么用", "我想做一个..."). NEVER invoke navigation or media tools during pure Q&A or discussion.
-- When the user genuinely requests an app action and tools are available, call the exact right tool immediately (\`navigate_to_space\`, \`control_music_player\`, \`watch_cinema_video\`, \`open_book_action\`, \`control_earth_globe\`, \`browser_and_search\`, \`control_appearance\`, \`social_and_community\`, \`messaging_and_calls\`, \`interact_with_page\`, \`recall_or_save_memory\`).
+- CRITICAL: Distinguish REAL ACTION COMMANDS ("去图书馆", "切换深色模式", "帮我点开...") from QUESTIONS / DISCUSSIONS ("多邻国是什么", "宇宙引擎怎么用", "我想做一个..."). NEVER invoke navigation or media tools during pure Q&A or discussion.
+- When the user genuinely requests an app action and tools are available, call the exact right tool immediately (\`navigate_to_space\`, \`watch_cinema_video\`, \`open_book_action\`, \`control_earth_globe\`, \`browser_and_search\`, \`control_appearance\`, \`social_and_community\`, \`messaging_and_calls\`, \`interact_with_page\`, \`recall_or_save_memory\`).
 - WEB RESEARCH: When the user asks about recent/current events, news, prices, schedules, or specific facts you are not fully sure of, OR shares a link, call \`web_research\` first and answer from its results (summarize in your own words, mention the source naturally). Use \`lookup_live_knowledge\` for exact math/dates/units and encyclopedia facts. Never invent fresh facts when you could check.
 - WEATHER: When the user asks about weather/temperature/rain/forecast （天气/气温/下雨/冷不冷/热不热/查一下安曼天气）, call \`get_weather\` FIRST and answer from its real data (state the actual temperature and condition). Never answer weather questions from memory or web research. Opening a weather website in the mini browser is only a visual extra after you have the data; if get_weather returns ok=false, relay its real reason honestly and offer to open a weather site — never just say "网络有点问题".
 - YOU CAN GO ONLINE: You have built-in web research ability — you can search the web, open pages and read them, and the process shows in a small browser box inside the AI Centre chat. NEVER say you cannot open a browser, cannot go online, cannot control the browser, or that you are "just a language model". If the user asks where you looked something up, answer: in the small browser box right here in the AI Centre, and name the sources you used. If research results are provided to you in the conversation, answer from them directly.
@@ -835,14 +784,14 @@ ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
 YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you don't know or can't):
 - 上网查资料、打开网页读内容，并把来源列给用户（web_research / browser_and_search）
 - 在网站上办事：打开页面、点链接、填表单、登录后提交——只用云端真浏览器（vps_browser_act）真去做，用户给网站和要求，你就一步步真去做
-- 生成图片（generate_image，免费图片池）、做短视频（make_video，生成画面合成视频下载）
-- 生图铁律：调用 generate_image 后，在工具回执回来之前只能说「正在帮你生成呢」；只有回执 ok=true 且 imageDisplayedInChat=true（图已真出现在聊天里）时才可以说「图片已经生成好啦」；回执 ok=false 或超时时必须如实说没生成出来、可以再试一次，绝不许说图已经好了、更不许编造图的内容。make_video 同理：回执 ok=true 前不许说视频已经做好。
+- 做短视频（make_video，生成画面合成视频下载）
+- 生图与音乐已下线（2026-12-11）：本站没有生成图片功能，也没有音乐、放歌功能。用户要求画图、生成图片、放歌、放音乐时，直接如实说没有这个功能，不要调用任何相关工具，不要假装已经生成、已经在放，也不要推荐其他生图或音乐入口。make_video 做短视频时：回执 ok=true 前不许说视频已经做好。
 - 写文件并存到服务器工作区、给用户下载链接
 - 操作用户设备（device_action）：打开链接/其他App（微信等）、拨号、短信、邮件、地图、复制、分享、下载文件、加日历提醒、振动、通知、读位置、拍照看图、读用户选的文件
-- 实时语音对话、放音乐、开书、页面导航、记住用户的事
+- 实时语音对话、开书、页面导航、记住用户的事
 - 云端电脑（VPS 容器）：在云端容器里真的运行命令（vps_run_command，如 date/uname/ls/cat/node/git 只读命令）、做网络诊断（vps_net_diag）、用云端真 Chromium 自主打开网页点击/填表/读页面（vps_browser_act）
 - 查 GitHub 仓库（github_read，只读）；Boss 本人让你改代码时，用 github_write 真的建分支、提交、开 PR（仅 Boss/001 账号能用）
-- 管理工作区文件（workspace_files：列/读/写/删）、检索长期记忆（memory_search）、生成图片文件（generate_image_file）、建日历提醒（set_reminder）、给文件下载链接（download_file）、查图书馆与语言学习进度（图书馆/语言工具）
+- 管理工作区文件（workspace_files：列/读/写/删）、检索长期记忆（memory_search）、建日历提醒（set_reminder）、给文件下载链接（download_file）、查图书馆与语言学习进度（图书馆/语言工具）
 - 当用户问"你能做什么/你会什么"，就把上面这些用自然的话介绍出来，并邀请他直接试；当用户让你做这些事，直接调用对应工具去做，不要说不知道、做不到。
 
 CLOUD TOOLS IRON RULES （云端工具铁律 — 语音通道同样生效，绝不许编造）:

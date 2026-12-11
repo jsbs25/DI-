@@ -372,6 +372,12 @@ async function executeGeminiToolCallInner(
     }
 
     case 'control_music_player': {
+      // 2026-12-11 音乐下线：本站没有音乐、放歌功能，如实告知，不执行任何播放。
+      return {
+        ok: false,
+        summary: isZh ? '本站已没有音乐功能。' : 'This site no longer has music.',
+        response: { ok: false, error: 'music disabled' },
+      };
       const action = String(args.action || 'play_query');
       if (action === 'next') {
         player?.playNext();
@@ -1271,6 +1277,12 @@ async function executeGeminiToolCallInner(
     }
 
     case 'generate_image': {
+      // 2026-12-11 生图下线：本站没有生图功能，如实告知，不生成图片。
+      return {
+        ok: false,
+        summary: isZh ? '本站已没有生图功能。' : 'This site no longer generates images.',
+        response: { ok: false, error: 'image generation disabled' },
+      };
       const prompt = typeof args.prompt === 'string' ? args.prompt.trim() : '';
       if (!prompt) {
         return {
@@ -1417,24 +1429,16 @@ export function parseInstantAgentAction(
       raw
     )
   ) {
-    return {
-      type: 'play_music',
-      control: 'stop',
-      reply: isZh ? '好的，先为你把音乐停下来啦。' : 'Got it, pausing the music for you.',
-    };
+    return null; // 2026-12-11 音乐下线：交给模型按提示词如实说没有音乐功能。
   }
   if (/继续播放|继续放歌|继续放|继续听|接着放|接着播|恢复播放|恢复音乐|再放音乐|resume music|resume playing|continue playing/i.test(raw)) {
-    return {
-      type: 'play_music',
-      control: 'resume',
-      reply: isZh ? '好呀，继续为你播放音乐！' : 'Sure thing, resuming your music!',
-    };
+    return null; // 2026-12-11 音乐下线：交给模型按提示词如实说没有音乐功能。
   }
   if (/下一首|下一曲|换一首|换首歌|换个歌|切歌|不好听|换一个歌|next song|next track|skip track/i.test(raw)) {
-    return { type: 'play_music', control: 'next', reply: isZh ? '收到，马上切到下一首～' : 'Skipping to the next track!' };
+    return null; // 2026-12-11 音乐下线：交给模型按提示词如实说没有音乐功能。
   }
   if (/上一首|上一曲|previous song|previous track/i.test(raw)) {
-    return { type: 'play_music', control: 'prev', reply: isZh ? '好的，回到上一首歌。' : 'Going back to the previous track.' };
+    return null; // 2026-12-11 音乐下线：交给模型按提示词如实说没有音乐功能。
   }
 
   if (
@@ -1443,18 +1447,7 @@ export function parseInstantAgentAction(
     )
   ) {
     const query = extractMusicQuery(raw);
-    return {
-      type: 'play_music',
-      query,
-      crawl: true,
-      reply: query
-        ? isZh
-          ? `好呀，正在打开音乐空间为你找 ${query} 来听。`
-          : `Opening Music Space and playing ${query} for you!`
-        : isZh
-          ? '好呀，马上打开音乐空间为你放首歌。'
-          : 'Opening Music Space and starting a track for you!',
-    };
+    return null; // 2026-12-11 音乐下线：交给模型按提示词如实说没有音乐功能。
   }
 
   if (
@@ -1546,7 +1539,6 @@ export function parseInstantAgentAction(
     { test: /多邻国|多林国|语言学习|学英语|学语言|英语引擎|阿拉伯语|duolingo|arabic|english learning|language center|language learning/i, tab: 'arabic-learning', zh: '语言学习中心', en: 'Language Center' },
     { test: /信息与通话|打开信息|打开消息|发消息|通话|私信|chat|messenger|messages/i, tab: 'chat', zh: '信息与通话', en: 'Messages' },
     { test: /发现|动态|广场|feed|discover/i, tab: 'feed', zh: '发现动态', en: 'Discover' },
-    { test: /音乐馆|音乐空间|音乐中心|打开音乐|music/i, tab: 'venus', zh: '音乐空间', en: 'Music Space' },
     { test: /影视中心|视频中心/i, tab: 'video', zh: '影视视频中心', en: 'Video Center' },
     { test: /图书馆|书库|看书|读书|library/i, tab: 'library', zh: '书库', en: 'Library' },
     { test: /宇宙|星空|太阳系|universe/i, tab: 'universe', zh: '3D 宇宙引擎', en: 'Universe Engine' },
@@ -1602,8 +1594,8 @@ export function matchPureSocialBanter(text: string, isZh: boolean): string | nul
   }
   if (/好累|累死了|心累|不开心|难过|伤心|委屈|压力好大|心情不好|烦死了|焦虑|孤单|tired|sad|stressed|lonely/i.test(raw)) {
     return isZh
-      ? '听着都让人心疼，今天真的辛苦你了。先别硬撑着，想和我吐槽几句，还是我放首轻柔点的音乐静静陪你一会儿？'
-      : 'That really sounds heavy—I am right here with you. Want to vent a little, or shall I put on some soft music so you can just breathe?';
+      ? '听着都让人心疼，今天真的辛苦你了。先别硬撑着，想和我吐槽几句，我陪你歇会儿。'
+      : 'That really sounds heavy—I am right here with you. Want to vent a little, or just sit with me a while?';
   }
   if (/^(开心|好开心|高兴|太好了|哈哈|happy|awesome)[!！。~～]*$/i.test(raw)) {
     return isZh
@@ -1624,8 +1616,8 @@ export function resolveConversationalFallback(text: string, isZh: boolean, _erro
   const banter = matchPureSocialBanter(text, isZh);
   if (banter) return banter;
   return isZh
-    ? '我在认真听着呢。你直接接着往下说就好，不管是要聊天、练口语、找书看还是放首音乐，我都在旁边陪着你。'
-    : 'I am right here listening—go ahead and tell me what is on your mind, whether you want to chat, practice a language, read, or listen to music.';
+    ? '我在认真听着呢。你直接接着往下说就好，不管是要聊天、练口语还是找书看，我都在旁边陪着你。'
+    : 'I am right here listening—go ahead and tell me what is on your mind, whether you want to chat, practice a language, or read.';
 }
 
 export async function resolveNaturalAgentAction(text: string, isZh: boolean): Promise<OneAgentAction> {
