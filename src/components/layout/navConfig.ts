@@ -43,7 +43,6 @@ export const EXPLORE_NAV: NavItem[] = [
 export const MORE_NAV: NavItem[] = [
   { id: 'feed', tab: 'feed', icon: Compass, label: { zh: '动态', en: 'Feed', ar: 'الأخبار' } },
   { id: 'creator', tab: 'creator', icon: PenTool, label: { zh: '创作', en: 'Creator', ar: 'الإنشاء' } },
-  { id: 'video', tab: 'video', icon: Film, label: { zh: '视频', en: 'Video', ar: 'الفيديو' } },
   { id: 'game', tab: 'game', icon: Gamepad2, label: { zh: '游戏', en: 'Games', ar: 'الألعاب' } },
   { id: 'community', tab: 'community', icon: Users2, label: { zh: '社区', en: 'Community', ar: 'المجتمع' } },
   { id: 'crawler', tab: 'crawler', icon: Radar, label: { zh: '采集', en: 'Crawler', ar: 'الزاحف' } },

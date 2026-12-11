@@ -41,7 +41,6 @@ import {
   Star,
   Terminal,
   Trash2,
-  Video,
   X,
   ZoomIn,
   ZoomOut,
@@ -551,7 +550,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   );
   const [bookmarks, setBookmarks] = useState<BrowserBookmark[]>(() => loadBrowserBookmarks());
   const [copiedBrowserUrl, setCopiedBrowserUrl] = useState(false);
-  const [startSearchMode, setStartSearchMode] = useState<'web' | 'video' | 'url'>('web');
+  const [startSearchMode, setStartSearchMode] = useState<'web' | 'url'>('web'); // 2026-12-11 视频下线：搜视频播放模式已摘
   const [startSearchInput, setStartSearchInput] = useState('');
 
   // Built-in Homework Submitter Drawer
@@ -3108,15 +3107,14 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       </h3>
                       <p className="mt-0.5 text-[11.5px] text-[var(--color-one-text-muted)]">
                         {isZh
-                          ? '支持绝大多数网站原网页直开、手机/桌面切换、站内视频播放与交作业。'
-                          : 'Live web browsing, mobile/desktop UA, inline video, and homework submission.'}
+                          ? '支持绝大多数网站原网页直开、手机/桌面切换与交作业。'
+                          : 'Live web browsing, mobile/desktop UA, and homework submission.'}
                       </p>
                     </div>
                   </div>
                   <div className="mb-2 flex items-center gap-1">
                     {([
                       { id: 'web', zh: '全网搜索', en: 'Web Search', icon: Search },
-                      { id: 'video', zh: '搜视频播放', en: 'Play Video', icon: Video },
                       { id: 'url', zh: '直达网址', en: 'Open URL', icon: Globe },
                     ] as const).map((m) => {
                       const Icon = m.icon;
@@ -3142,9 +3140,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       e.preventDefault();
                       const val = startSearchInput.trim();
                       if (!val) return;
-                      if (startSearchMode === 'video') {
-                        onNavigateBrowser(`https://www.youtube.com/results?search_query=${encodeURIComponent(val)}&eo_platform=auto`);
-                      } else if (startSearchMode === 'url') {
+                      if (startSearchMode === 'url') {
                         onNavigateBrowser(/^https?:\/\//i.test(val) ? val : `https://${val}`);
                       } else {
                         onNavigateBrowser(val);
@@ -3158,9 +3154,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       value={startSearchInput}
                       onChange={(e) => setStartSearchInput(e.target.value)}
                       placeholder={
-                        startSearchMode === 'video'
-                          ? isZh ? '输入想看的视频关键词（如：量子力学科普）…' : 'Search a video to play inline…'
-                          : startSearchMode === 'url'
+                        startSearchMode === 'url'
                             ? isZh ? '输入任意网址（如：github.com 或作业平台网址）…' : 'Enter any URL…'
                             : isZh ? '输入关键词全网搜索，或直接粘贴任意网址…' : 'Search the web or paste any URL…'
                       }
@@ -3170,7 +3164,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       type="submit"
                       className="inline-flex h-9 shrink-0 items-center justify-center rounded-xl bg-[var(--color-one-accent)] px-4 text-xs font-semibold text-white hover:brightness-105 cursor-pointer"
                     >
-                      {startSearchMode === 'video' ? (isZh ? '搜并播放' : 'Play') : (isZh ? '前往' : 'Go')}
+                      {isZh ? '前往' : 'Go'}
                     </button>
                   </form>
                 </div>

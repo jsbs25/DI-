@@ -385,14 +385,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     onBrowserSearchAction: (query) => {
       void miniBrowserNavRef.current(query || '', true);
     },
-    onWatchDocumentaryAction: (opts) => {
-      const kw = (opts.query || '热门科技人文精选').trim();
-      const plat = opts.platform === 'bilibili' ? 'bilibili' : opts.platform === 'youtube' ? 'youtube' : 'auto';
-      const url =
-        plat === 'bilibili'
-          ? `https://search.bilibili.com/all?keyword=${encodeURIComponent(kw)}`
-          : `https://www.youtube.com/results?search_query=${encodeURIComponent(kw)}&eo_platform=${plat}`;
-      void miniBrowserNavRef.current(url, true);
+    onWatchDocumentaryAction: (_opts) => {
+      // 2026-12-11 视频下线：本站没有视频功能，看不了视频/纪录片，如实告知，不打开视频搜索页。
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `novideo_${Date.now()}`,
+          role: 'assistant' as const,
+          content: '本站现在没有视频功能了，看不了视频。',
+          timestamp: new Date().toISOString(),
+        },
+      ]);
     },
     onPlayMusicAction: (_opts) => {
       // 2026-12-11 音乐下线：本站没有音乐功能，不播放。
@@ -1698,51 +1701,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     };
     const promptPrefix = modePrefixMap[activeMode];
 
-    // 看视频意图：「我想看伊斯兰的视频」→ 自己搜、自己选第一个直接播，
-    // 不停在 YouTube 空搜索页让用户自己输入点选。
-    // 多平台（用户定版 2026-11-28）：说 B站走 B站，说刷短视频走短视频
-    // （YouTube Shorts/B站，站内真播）；Instagram/抖音不让站内嵌，如实给站内可播的短视频。
-    const wantsShorts = /(短视频|刷视频|刷一刷|抖音|快手|instagram|reels|shorts)/i.test(textToSend);
-    // 明说平台按说的来（两边都提到时以最后提到的为准）；没说才走多平台自动选。
-    // 此前明说 YouTube 时标记被丢弃、落到 auto 后被服务端按中文占比改去 B站，是「总打开 B站」的根因之一。
-    const explicitVideoPlatform = (() => {
-      const lower = textToSend.toLowerCase();
-      const bi = Math.max(lower.lastIndexOf('bilibili'), lower.lastIndexOf('哔哩哔哩'), lower.lastIndexOf('b站'));
-      const yi = Math.max(lower.lastIndexOf('youtube'), lower.lastIndexOf('油管'), lower.lastIndexOf('youtu.be'));
-      if (bi < 0 && yi < 0) return '';
-      return bi > yi ? 'bilibili' : 'youtube';
-    })();
-    const wantsBilibili = explicitVideoPlatform === 'bilibili';
-    const videoTopic = (() => {
-      if (!/(视频|youtube|油管|电影|电视剧|剧集|短视频|b站|哔哩哔哩|bilibili|抖音|快手|instagram|reels|shorts)/i.test(textToSend)) return '';
-      if (!/(看|播放|放|找|搜|打开|刷)/.test(textToSend)) return '';
-      const topic = textToSend
-        .replace(/^(帮我|请|麻烦|帮忙|我想|我要|想|要)?\s*(在|去)?\s*(youtube|油管|b站|哔哩哔哩|bilibili|抖音|快手|instagram)?\s*(上|里|里面)?\s*(找个|找一个|找|搜个|搜一下|搜|看个|看一个|看|播放|放个|放|打开|刷)?\s*/i, '')
-        .replace(/(的)?(短视频|视频|电影|电视剧|剧集)(看看|看一下|吧|呀|啊)?\s*$/i, '')
-        .replace(/^(一下|一个|个|些)\s*/, '')
-        .trim();
-      if (topic.length >= 2) return topic.slice(0, 80);
-      // 「我想刷短视频」这类没主题的：给个默认主题直接开刷，不让用户再点选
-      return wantsShorts ? (isZh ? '热门短视频' : 'trending shorts') : '';
-    })();
     const isExplicitRealBrowserRequest = /(真浏览器|云端浏览器|云端真浏览器)/.test(textToSend);
     const looksLikeWebTask =
       !isExplicitRealBrowserRequest &&
       (activeMode === 'research' ||
         activeMode === 'browser' ||
-        Boolean(videoTopic) ||
         /(https?:\/\/|查一下|查一查|搜一下|搜索|上网|打开浏览器|小浏览器|打开百度|打开知乎|打开维基|打开github|最新|新闻|帮我找|调研)/i.test(textToSend));
     if (looksLikeWebTask) {
       const autoQuery = extractSearchQueryFromText(textToSend);
-      const firstStep = videoTopic
-        ? isZh
-          ? wantsShorts && /(抖音|快手|instagram)/i.test(textToSend)
-            ? `抖音/Instagram 不让在站内直接播，我给你刷站内能播的短视频（YouTube Shorts/B站），找到就直接播放…`
-            : `正在小浏览器里找「${videoTopic}」的视频，找到就直接播放…`
-          : `Finding a "${videoTopic}" video and playing it…`
-        : isZh
-          ? `正在小浏览器里搜索「${autoQuery.slice(0, 40)}」…`
-          : `Searching "${autoQuery.slice(0, 40)}" in the mini browser…`;
+      const firstStep = isZh
+        ? `正在小浏览器里搜索「${autoQuery.slice(0, 40)}」…`
+        : `Searching "${autoQuery.slice(0, 40)}" in the mini browser…`;
       emitLiveAction(firstStep);
       setWorkPanel({
         query: (options?.displayText || textToSend).slice(0, 80),
@@ -1753,13 +1722,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       // 不用等用户说「打开浏览器」：查资料类任务直接弹出小浏览器，在里面真实搜索、打开页面
       const urlInText = textToSend.match(/https?:\/\/[^\s"'<>，。]+/i)?.[0];
       autoSearchedQueryRef.current = autoQuery;
-      // 按意图选平台：明说 B站→B站搜索入口；明说 YouTube→带 eo_platform=youtube 锁 YouTube；
-      // 刷短视频→带 eo_shorts 的视频搜索入口（小浏览器按短视频排序，YouTube Shorts+B站站内真播）；
-      // 没说平台→多平台自动选（服务端按相关性在两边结果里选最对题的，不再一律 B站）。
-      const videoEntryUrl = wantsBilibili
-        ? `https://search.bilibili.com/all?keyword=${encodeURIComponent(videoTopic)}`
-        : `https://www.youtube.com/results?search_query=${encodeURIComponent(videoTopic)}${explicitVideoPlatform === 'youtube' ? '&eo_platform=youtube' : ''}${wantsShorts ? '&eo_shorts=1' : ''}`;
-      void navigateMiniBrowser(urlInText || (videoTopic ? videoEntryUrl : autoQuery), true);
+      void navigateMiniBrowser(urlInText || autoQuery, true);
     }
 
     const priorMessages = messages.slice(-16);
@@ -3036,48 +2999,27 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           // 搜索类工具把关键词带进状态行（正在搜索「x」…），其余用工具动作名
           const qArg = String(args.query || '').trim();
           emitLiveAction(
-            qArg && ['browser_and_search', 'search_movies', 'web_research'].includes(call.name)
+            qArg && ['browser_and_search', 'web_research'].includes(call.name)
               ? isZh
                 ? `正在搜索「${qArg.slice(0, 24)}」…`
                 : `Searching "${qArg.slice(0, 24)}"…`
               : liveActionLabelForTool(call.name, isZh)
           );
           if (call.name === 'search_movies') {
-            const query = String(args.query || '').trim();
-            let movies: import('../../types/index.ts').MovieCardItem[] = [];
-            if (query) {
-              try {
-                const res = await fetch(`/api/tmdb/ai-search?q=${encodeURIComponent(query)}&lang=${lang}`);
-                const data: any = await res.json().catch(() => ({}));
-                const rows: any[] = Array.isArray(data?.results) ? data.results : [];
-                movies = rows.slice(0, 6).map((r) => ({
-                  id: Number(r?.id || 0),
-                  mediaType: r?.mediaType === 'tv' ? ('tv' as const) : ('movie' as const),
-                  title: String(r?.title || ''),
-                  year: String(r?.year || ''),
-                  posterUrl: r?.posterUrl ? String(r.posterUrl) : null,
-                  rating: Number(r?.rating || 0),
-                }));
-              } catch {
-                movies = [];
-              }
-            }
-            if (movies.length > 0) {
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: `movies_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                  role: 'assistant' as const,
-                  content: lang === 'zh' ? `为你找到 ${movies.length} 部作品，点卡片看详情：` : `Found ${movies.length} titles, tap a card for details:`,
-                  timestamp: new Date().toISOString(),
-                  movies,
-                },
-              ]);
-            }
+            // 2026-12-11 视频下线：本站没有视频功能，搜剧也不行，如实告知，不请求搜剧接口。
+            setMessages((prev) => [
+              ...prev,
+              {
+                id: `novideo_${Date.now()}`,
+                role: 'assistant' as const,
+                content: '本站现在没有视频功能了，搜剧看片也不行。',
+                timestamp: new Date().toISOString(),
+              },
+            ]);
             responses.push({
               id: call.id,
               name: call.name,
-              response: { ok: movies.length > 0, query, results: movies.map((m) => ({ title: m.title, year: m.year, rating: m.rating })) },
+              response: { ok: false, error: '本站已没有视频功能。' },
             });
           } else if (call.name === 'close_browser') {
             // 真关闭：收起工作台并清掉页面（视频随之停）；本来没开着就如实回执，不许假装关了。

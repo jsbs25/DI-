@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Command } from 'cmdk';
-import { Search, Home, MessageSquare, BookOpen, GraduationCap, Clapperboard, Sparkles, Loader2 } from 'lucide-react';
+import { Search, Home, MessageSquare, BookOpen, GraduationCap, Sparkles, Loader2 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import {
@@ -27,12 +27,11 @@ const ITEMS = [
   { tab: 'library', zh: '图书馆', en: 'Library', icon: BookOpen },
   { tab: 'arabic-learning', zh: '语言学习中心', en: 'Language Learning Center', icon: GraduationCap },
   { tab: 'chat', zh: '通讯中心', en: 'Communications Center', icon: MessageSquare },
-  { tab: 'video', zh: '视频中心', en: 'Video Center', icon: Clapperboard },
 ];
 
 export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTab, onOpenMedia, lang, wifeNames = false }) => {
   const [value, setValue] = useState('');
-  const { items: quickItems, loading: quickLoading, active: quickActive } = useMediaQuickSuggest(value, lang, open);
+  const { items: quickItems, loading: quickLoading, active: quickActive } = useMediaQuickSuggest(value, lang, false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -57,7 +56,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTa
       onOpenMedia(action);
       return;
     }
-    onSelectTab('video');
+    onSelectTab('globe'); // 2026-12-11 视频下线：视频中心已摘，搜剧建议不再跳视频页
   };
 
   return (
@@ -107,7 +106,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTa
           <Command.Group heading={lang === 'zh' ? '核心入口' : 'Core Portals'} className="mt-1 [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[var(--i2-text-tertiary)]">
             {filtered.map(item => {
               const Icon = item.icon;
-              const wifeZh: Record<string, string> = { library: '图书馆', 'arabic-learning': '语言学习中心', chat: '通讯中心', venus: '音乐中心', video: '视频中心' };
+              const wifeZh: Record<string, string> = { library: '图书馆', 'arabic-learning': '语言学习中心', chat: '通讯中心', venus: '音乐中心', };
               const label = lang === 'zh' ? (wifeNames && wifeZh[item.tab] ? wifeZh[item.tab] : item.zh) : item.en;
               return (
                 <Command.Item

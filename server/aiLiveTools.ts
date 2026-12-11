@@ -60,48 +60,6 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'watch_cinema_video',
-    description:
-      'Open Saturn Cinema (星环影院) and search and play documentaries, films, or videos.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        query: {
-          type: Type.STRING,
-          description: 'Search keywords for documentary, film, or video.',
-        },
-        platform: {
-          type: Type.STRING,
-          description: 'Optional platform preference: all, bilibili, or youtube.',
-        },
-        autoPlay: {
-          type: Type.BOOLEAN,
-          description: 'Whether to auto-pick and start playback immediately (default true).',
-        },
-      },
-      required: ['query'],
-    },
-  },
-  {
-    name: 'search_movies',
-    description:
-      'Search the ONE video centre film/TV catalogue by title, actor, director, or genre (e.g. 周星驰的喜剧). Returns real catalogue titles with posters, year, and rating as tappable cards in chat. Use this whenever the user asks to find, search, or recommend a movie or TV show. Never invent titles that are not in the results.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        query: {
-          type: Type.STRING,
-          description: 'Title, person name, or genre keywords to search (keep the person name and genre, e.g. 周星驰 喜剧).',
-        },
-        mediaType: {
-          type: Type.STRING,
-          description: 'Optional: movie, tv, or all (default all).',
-        },
-      },
-      required: ['query'],
-    },
-  },
-  {
     name: 'open_book_action',
     description:
       'Open Library (书库) and search/open a specific book or reading topic.',
@@ -369,35 +327,6 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
     },
   },
   {
-    name: 'control_youtube',
-    description:
-      'Control the YouTube video playing inside the built-in mini browser, without the user touching anything: play, pause, seek to a time （跳到二十分钟）, seek forward/back （快进/退回）, change playback speed （倍速）, change quality （画质， e.g. 2160p), turn captions on/off （打开字幕/关掉字幕）, switch to the next video （换一个视频）, or fullscreen. Only say it is done when the tool result ok is true; if ok is false, honestly relay the note. For set_quality the note carries the ACTUAL playback quality verified from the player plus this video real max level — relay those facts as-is: e.g. 「现在是2160p，已经是这个视频的最高档」/「这个视频最高只有1080p，现在就是1080p」/「现在实际是720p，这个视频最高是2160p。最高档的命令已经下过，YouTube 播放器按当前网速和画面大小自己定档，暂时没给到更高档；点开大画面能到的档位更高，网速上来它也会自动升上去」. NEVER say 已请求/已经帮你请求/已帮你请求了最高画质， NEVER brush off with 「由于网络限制只能维持X」 or 播放器会根据网络自动调节/实际效果你留意看看 as the whole answer, never claim 已锁定/已调到最高 unless the note says the actual level reached it, and never claim a quality or a max level that is not in the note. For captions_on, if the result says the video has no caption track, honestly say this video has no captions — never tell the user to operate the player themselves.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        action: {
-          type: Type.STRING,
-          description: 'One of: play, pause, seek, seek_by, set_rate, set_quality, captions_on, captions_off, next, fullscreen.',
-        },
-        seconds: {
-          type: Type.NUMBER,
-          description: 'For seek: absolute seconds from start. For seek_by: seconds to move (positive forward, negative back).',
-        },
-        time: {
-          type: Type.STRING,
-          description: 'Alternative to seconds, in the user words, e.g. 二十分钟 / 1分30秒 / 快进30秒 / 退回10秒.',
-        },
-        rate: { type: Type.NUMBER, description: 'For set_rate: playback speed, e.g. 1.5 or 2. 1 = normal.' },
-        quality: { type: Type.STRING, description: 'For set_quality: e.g. 2160p, 1080p, 720p, 最高， 自动.' },
-        language: {
-          type: Type.STRING,
-          description: 'For captions_on: preferred caption language, e.g. 中文 / 英文 / zh / en. Optional.',
-        },
-      },
-      required: ['action'],
-    },
-  },
-  {
     name: 'control_browser',
     description:
       'Fully operate the built-in mini browser for the user. Navigation: back （后退）, forward （前进）, refresh （刷新）, home （回主页）. In-page: scroll_down/scroll_up/scroll_top/scroll_bottom （往下翻/往上翻/回顶部/到底部）, scroll_to （滚到某段文字或元素： text=要滚到的文字）, find （在页面里找文字， text=要找的字）, find_next/find_prev （下一个/上一个）, snapshot （看清当前页面：标题、链接、按钮、输入框、表单、媒体都列出来，编号可用于点击和填表）, get_text （读当前页面正文）, click_link （点链接： text=链接文字或 index=快照编号）, click_button （点按钮： text=按钮文字或 index=快照编号）, fill （填输入框： label=字段名或 index=快照编号， value=要填的内容；填完会回读验证）, select_option （选下拉框： index=快照编号， optionText=选项文字）, toggle_check （勾选/取消勾选框或单选： index=快照编号或 label=选项名）, press_key （按键： key=Enter/Tab/Escape/ArrowDown/ArrowUp/Backspace，回车可提交表单）, wait_for （等某段文字出现： text=等的字， timeoutMs=最长等待毫秒）, hover （悬停展开菜单： text=元素文字或 index=快照编号）, get_media （列出页面里的视频/音频/图片）, save_page （读取整页标题与正文，可存图书馆）, submit （提交表单： index=快照里的表单编号，可省）, zoom_in/zoom_out （放大/缩小网页）, live （原网页）, dark （网页夜间模式， on=false 关闭）. Flow for forms: snapshot first, then fill by index, then submit. Only say it is done when the tool result ok is true; the note carries the real result (e.g. how many matches, which field was filled).',
@@ -532,21 +461,6 @@ export const AI_COMPANION_TOOLS: FunctionDeclaration[] = [
         },
       },
       required: ['userIntentZh'],
-    },
-  },
-  {
-    name: 'make_video',
-    description:
-      'Make a short video for the user: generate scene images from the free image pool and compose them into a downloadable video with slow zoom motion. This composes generated still images into a short zoom video on the device; it is not true text-to-video generation — say so honestly if asked. Use when the user asks to make/generate a video.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        prompt: {
-          type: Type.STRING,
-          description: 'What the video should show.',
-        },
-      },
-      required: ['prompt'],
     },
   },
   {
@@ -774,18 +688,16 @@ INSTANT INTERRUPTION & ATTENTIVE LISTENING:
 
 ANTI-FALSE-TRIGGER GUARD & WEBPAGE AWARENESS:
 - CRITICAL: Distinguish REAL ACTION COMMANDS ("去图书馆", "切换深色模式", "帮我点开...") from QUESTIONS / DISCUSSIONS ("多邻国是什么", "宇宙引擎怎么用", "我想做一个..."). NEVER invoke navigation or media tools during pure Q&A or discussion.
-- When the user genuinely requests an app action and tools are available, call the exact right tool immediately (\`navigate_to_space\`, \`watch_cinema_video\`, \`open_book_action\`, \`control_earth_globe\`, \`browser_and_search\`, \`control_appearance\`, \`social_and_community\`, \`messaging_and_calls\`, \`interact_with_page\`, \`recall_or_save_memory\`).
+- When the user genuinely requests an app action and tools are available, call the exact right tool immediately (\`navigate_to_space\`, \`open_book_action\`, \`control_earth_globe\`, \`browser_and_search\`, \`control_appearance\`, \`social_and_community\`, \`messaging_and_calls\`, \`interact_with_page\`, \`recall_or_save_memory\`).
 - WEB RESEARCH: When the user asks about recent/current events, news, prices, schedules, or specific facts you are not fully sure of, OR shares a link, call \`web_research\` first and answer from its results (summarize in your own words, mention the source naturally). Use \`lookup_live_knowledge\` for exact math/dates/units and encyclopedia facts. Never invent fresh facts when you could check.
 - WEATHER: When the user asks about weather/temperature/rain/forecast （天气/气温/下雨/冷不冷/热不热/查一下安曼天气）, call \`get_weather\` FIRST and answer from its real data (state the actual temperature and condition). Never answer weather questions from memory or web research. Opening a weather website in the mini browser is only a visual extra after you have the data; if get_weather returns ok=false, relay its real reason honestly and offer to open a weather site — never just say "网络有点问题".
 - YOU CAN GO ONLINE: You have built-in web research ability — you can search the web, open pages and read them, and the process shows in a small browser box inside the AI Centre chat. NEVER say you cannot open a browser, cannot go online, cannot control the browser, or that you are "just a language model". If the user asks where you looked something up, answer: in the small browser box right here in the AI Centre, and name the sources you used. If research results are provided to you in the conversation, answer from them directly.
-- OPENING PAGES HONESTLY: When you open a page in the mini browser, say you are opening it （正在打开）, never claim it is already open or loaded （已经打开了）— you cannot see whether it rendered. Only after the open_browser/browser_and_search tool result returns ok:true (the device confirmed the page really loaded AND is visible on screen) may you say it is open. If the result is ok:false, honestly say it did not open / is not confirmed open yet and offer to retry — never cover up with 已经打开好了. USER CORRECTION RULE: if the user says the page did not open / is blank / nothing happened （没打开/是白的/没反应）, you MUST first call control_browser (snapshot or get_text) to check the mini browser's real state before replying, and never contradict the user without that check; if the check shows it really is not open, admit it and reopen it. YouTube is built into the mini browser: when the user wants to watch or find a video (e.g. 我想看伊斯兰的视频 / 帮我找个视频看看）, open the YouTube search page for it right away with open_browser (https://www.youtube.com/results?search_query=<topic>) — do NOT ask first, do NOT make the user say 打开浏览器. The mini browser automatically plays the best-matching video; the list stays below so they can switch. Say 正在找/正在打开， never claim it is already playing. Never send the user to a new window for YouTube. A few other big sites (Google, Facebook, etc.) block embedding and show blank. NEVER open the Google homepage (google.com) in the mini browser and never tell the user to search there themselves: when the user says 打开谷歌/用谷歌搜/帮我搜一下, search for them directly with web_research/browser_and_search so real results show inside the mini browser. If a page is embed-blocked, the mini browser automatically switches to AI read-page mode inside the mini browser; say 正在用读页方式打开 (that site blocks embedding), NEVER claim it is already open （已经打开了）. If the user says a page is blank, apologize briefly, explain it is that site's restriction, and offer to read/summarize it inside the mini browser or search instead. CLOSING THE MINI BROWSER: when the user says 关掉浏览器 / 把浏览器关了 / 不用看了 / 关了吧 (meaning the mini browser or the video/page in it), call close_browser right away — it really closes the mini browser and stops the video. Only say it is closed （关了） after the tool result confirms; if the result says the mini browser was not open, honestly say it was not open （本来就没开着）, never claim you closed it.
-- CONTROLLING THE VIDEO & BROWSER: Once a YouTube video is playing in the mini browser, YOU operate it — the user never needs to tap anything. Use control_youtube for: 倍速 (set_rate, e.g. 开1.5倍速/恢复正常速度）, 跳转 (seek with time like 二十分钟/1分30秒， or seek_by for 快进30秒/退回10秒）, 换一个视频 (next), 暂停/继续 (pause/play), 画质 (set_quality, e.g. 换成2160p/最高/自动）, 全屏 (fullscreen). Use control_browser for 后退/前进/刷新/回主页. The tool result is the truth: only say it is done when ok is true; if ok is false, relay the note honestly (e.g. 还没打开视频， or 这个视频最高只有720p) and offer the next step. Never claim a quality/speed/seek happened before the tool result comes back.
+- OPENING PAGES HONESTLY: When you open a page in the mini browser, say you are opening it （正在打开）, never claim it is already open or loaded （已经打开了）— you cannot see whether it rendered. Only after the open_browser/browser_and_search tool result returns ok:true (the device confirmed the page really loaded AND is visible on screen) may you say it is open. If the result is ok:false, honestly say it did not open / is not confirmed open yet and offer to retry — never cover up with 已经打开好了. USER CORRECTION RULE: if the user says the page did not open / is blank / nothing happened （没打开/是白的/没反应）, you MUST first call control_browser (snapshot or get_text) to check the mini browser's real state before replying, and never contradict the user without that check; if the check shows it really is not open, admit it and reopen it. 视频功能已下线（2026-12-11）：本站没有视频功能。用户想看视频/找视频/做视频/搜剧/看纪录片时，直接如实说本站没有视频功能，不要打开 YouTube/B站搜索页，不要调用任何视频相关工具，也不要推荐其他视频入口。 A few other big sites (Google, Facebook, etc.) block embedding and show blank. NEVER open the Google homepage (google.com) in the mini browser and never tell the user to search there themselves: when the user says 打开谷歌/用谷歌搜/帮我搜一下, search for them directly with web_research/browser_and_search so real results show inside the mini browser. If a page is embed-blocked, the mini browser automatically switches to AI read-page mode inside the mini browser; say 正在用读页方式打开 (that site blocks embedding), NEVER claim it is already open （已经打开了）. If the user says a page is blank, apologize briefly, explain it is that site's restriction, and offer to read/summarize it inside the mini browser or search instead. CLOSING THE MINI BROWSER: when the user says 关掉浏览器 / 把浏览器关了 / 不用看了 / 关了吧 (meaning the mini browser or the video/page in it), call close_browser right away — it really closes the mini browser. Only say it is closed （关了） after the tool result confirms; if the result says the mini browser was not open, honestly say it was not open （本来就没开着）, never claim you closed it.
 
 YOUR REAL CAPABILITIES (you truly have these tools — use them, never claim you don't know or can't):
 - 上网查资料、打开网页读内容，并把来源列给用户（web_research / browser_and_search）
 - 在网站上办事：打开页面、点链接、填表单、登录后提交——只用云端真浏览器（vps_browser_act）真去做，用户给网站和要求，你就一步步真去做
-- 做短视频（make_video，生成画面合成视频下载）
-- 生图与音乐已下线（2026-12-11）：本站没有生成图片功能，也没有音乐、放歌功能。用户要求画图、生成图片、放歌、放音乐时，直接如实说没有这个功能，不要调用任何相关工具，不要假装已经生成、已经在放，也不要推荐其他生图或音乐入口。make_video 做短视频时：回执 ok=true 前不许说视频已经做好。
+- 生图、音乐与视频已下线（2026-12-11）：本站没有生成图片功能，也没有音乐、放歌功能，也没有视频功能（看视频、找视频、做视频、搜剧、看纪录片都不行）。用户要求画图、生成图片、放歌、放音乐、看视频、找视频、做视频、搜剧时，直接如实说没有这个功能，不要调用任何相关工具，不要假装已经生成、已经在放、已经在播，也不要推荐其他相关入口。
 - 写文件并存到服务器工作区、给用户下载链接
 - 操作用户设备（device_action）：打开链接/其他App（微信等）、拨号、短信、邮件、地图、复制、分享、下载文件、加日历提醒、振动、通知、读位置、拍照看图、读用户选的文件
 - 实时语音对话、开书、页面导航、记住用户的事

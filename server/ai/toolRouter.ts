@@ -111,16 +111,6 @@ export const TOOL_GROUPS: ToolGroup[] = [
     pattern: /(文件|仓库|提交代码|开\s*pr|写.{0,6}(报告|文档)|保存到|下载下来|读.{0,6}(文件|文档|pdf|docx)|github|repo|file|document)/i,
   },
   {
-    name: 'movies',
-    tools: ['search_movies', 'watch_cinema_video'],
-    pattern: /(电影|电视剧|搜剧|找片|影院|看片|纪录片|movie|film|drama|cinema)/i,
-  },
-  {
-    name: 'image_video',
-    tools: ['make_video'],
-    pattern: /(生成.{0,6}(视频))|(做.{0,6}(短视频|视频))/i,
-  },
-  {
     name: 'research',
     tools: ['web_research', 'lookup_live_knowledge', 'recent_trends', 'fetch_page_text', 'browser_session', 'news_live'],
     pattern: /(查一下|查查|搜一下|帮我查|帮我搜|搜索|最新|新闻|价格|多少钱|汇率|金价|油价|最近|动态|趋势|热搜|热点|读一下.{0,6}(网页|文章|链接)|search|news|latest|price|trending|recent|research|cite|sources)/i,

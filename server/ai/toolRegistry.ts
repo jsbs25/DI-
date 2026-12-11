@@ -182,10 +182,8 @@ const TOOL_QUOTA_COSTS: Record<string, number> = {
 export const DETERMINISTIC_TOOL_NAMES = new Set([
   'control_appearance',
   'navigate_to_space',
-  'watch_cinema_video',
   'open_book_action',
   'browser_and_search',
-  'search_movies',
   'control_earth_globe',
 ]);
 
@@ -194,7 +192,7 @@ export const DETERMINISTIC_TOOL_NAMES = new Set([
  *  只走云端真浏览器 vps_browser_act（Boss 2026-11-30 定版：假浏览器已删）。
  *  确认门照旧。 */
 // respond_to_partner_share 也在文字清单里（第2批④补齐文字通道前端执行），通道标记与清单对齐
-const TEXT_ALSO_TOOL_NAMES = new Set(['web_research', 'open_browser', 'control_youtube', 'control_browser', 'close_browser', 'get_weather', 'respond_to_partner_share']);
+const TEXT_ALSO_TOOL_NAMES = new Set(['web_research', 'open_browser', 'control_browser', 'close_browser', 'get_weather', 'respond_to_partner_share']);
 
 function buildVoiceToolDefs(): ToolDef[] {
   return VOICE_TOOL_SCHEMAS.map((s) => {
@@ -239,7 +237,6 @@ export const CLIENT_ACTION_DEFS: ToolDef[] = [
   'environment_control',
   'watch_documentary',
   'navigate_tab',
-  'search_movies',
   'fly_to',
   'set_theme',
   'set_language',
@@ -1761,9 +1758,10 @@ let cachedDedupedTools: ToolDef[] | null = null;
 let cachedTextChannelTools: ToolDef[] | null = null;
 let cachedVoiceChannelTools: ToolDef[] | null = null;
 
-// 2026-12-11 用户定版：生图与音乐功能下线（代码保留、只停用）。
+// 2026-12-11 用户定版：生图、音乐与视频功能下线（代码保留、只停用）。
 // 下线工具：generate_image（客户端生图）、generate_image_file（服务端直连生图）、
-// set_companion_avatar（换形象也要生图）、search_music、control_music_player、play_music、show_generated_image。
+// set_companion_avatar（换形象也要生图）、search_music、control_music_player、play_music、show_generated_image、
+// watch_cinema_video、search_movies、control_youtube、make_video（视频：看视频/搜剧/播控/做视频）。
 export const DISABLED_TOOL_NAMES = new Set([
   'generate_image',
   'generate_image_file',
@@ -1772,6 +1770,10 @@ export const DISABLED_TOOL_NAMES = new Set([
   'control_music_player',
   'play_music',
   'show_generated_image',
+  'watch_cinema_video',
+  'search_movies',
+  'control_youtube',
+  'make_video',
 ]);
 
 function buildDedupedTools(): ToolDef[] {
