@@ -53,6 +53,26 @@ The user-facing browser must not call the current `/browser/act` endpoint for ev
 
 Each session must be owned by an authenticated user and isolated from other users' cookies, storage, downloads, and browser processes. The AI automation worker remains a separate tool and must never take over a user's live tab.
 
+### 5. Evaluate SealSkin as a complete self-hosted remote-browser control plane
+
+A further research pass found **SealSkin**, an open-source browser-isolation and remote-application platform built on Selkies. It already provides:
+- per-session container isolation and a session proxy;
+- launch-by-URL API (`POST /api/launch/url`);
+- one-time session URLs and session-scoped HttpOnly cookies;
+- a browser-based streaming client with keyboard, pointer, audio and file-transfer support;
+- Docker/Kubernetes session placement and per-user resource quotas.
+
+This is substantially closer to One's remote-browser requirement than building the whole streaming control plane from scratch.
+
+Important integration constraints:
+- SealSkin's documented web/mobile clients normally open the streamed session as a separate tab; its mobile apps deliberately open sessions in Safari/system browser rather than inside their own WebView.
+- Its documented session API requires a handshake or application key, and the launch route is authenticated. One must not place an admin/root key in browser JavaScript.
+- The remote session viewer's frame policy, cookies, session origin, and WebSocket/WebRTC behavior must be tested before attempting to embed it inside One.
+- A safe integration would use a server-side One adapter, per-One-user session ownership, short-lived session URLs, a dedicated browser subdomain, and a narrowly scoped frame policy for the trusted *viewer* only. Do not strip frame protections from arbitrary destination websites.
+- The server requires Docker/Podman and resources for both its control plane and each browser session. The current One browser VPS is explicitly a 1 GB host with a 768 MB browser-container cap; it must not be assumed to support a desktop-streaming workload. Benchmark on an isolated test host first.
+
+**Decision:** prototype SealSkin + Selkies before writing a bespoke WebRTC/VNC control plane. If the session viewer cannot be embedded safely or its resource cost is too high, fall back to a custom Selkies integration with the same One session contract. Keep the existing AI Playwright worker separate.
+
 ## Architecture decision
 
 ### Desktop
