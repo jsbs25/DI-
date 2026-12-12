@@ -1,0 +1,83 @@
+# Acceptance standard
+
+This document defines what “translate while speaking” means in observable, testable terms. Numbers below are engineering targets, not measured claims. Establish a baseline first; adjust targets only with recorded evidence.
+
+## Core interaction contract
+
+A live session must not wait for end-of-utterance to begin translation.
+
+1. As soon as meaningful speech is detected, the UI may show a provisional source transcript.
+2. As soon as enough semantic context exists, a provisional target translation begins streaming while the speaker is still talking.
+3. New source context updates the same live segment. It must not create a new bubble for every token or audio packet.
+4. The system may revise provisional wording while preserving meaning.
+5. Once stable, the translation is committed exactly once to the transcript history.
+6. A late or stale provider response must never overwrite a newer preview, a finalized segment, or another channel.
+7. Audio playback may begin before the utterance ends where the provider supports safe streaming, but it must not speak over the source or create unbounded playback lag.
+
+## Required language suites
+
+Highest priority:
+- Simplified Chinese → Arabic
+- Arabic → Simplified Chinese
+
+Next priority:
+- English → Arabic
+- Arabic → English
+- Chinese ↔ English
+
+Arabic evaluation must include Modern Standard Arabic and common Levantine/Jordanian conversational speech. Include fast speech, fillers, connected speech, names, numbers, and mixed English/Arabic terminology. Chinese evaluation must include natural conversational Mandarin, fast speech, proper nouns, numbers, and regional pronunciation variation.
+
+## Metrics
+
+Record timestamps on a monotonic clock and associate every measurement with a session, direction, device, audio configuration, network profile, provider, model version, and test-set version.
+
+| Metric | Definition |
+|---|---|
+| Time to first source text | First audible input frame → first useful source transcript |
+| Time to first translated text | First audible input frame → first useful target-language text |
+| Time to first translated audio | First audible input frame → first playable target audio |
+| Partial update cadence | Time between visible provisional target updates while speech continues |
+| Stable-prefix latency | Time from a spoken word/phrase to the point its translation is no longer revised |
+| End-of-utterance completion | Speaker stops → authoritative final segment committed |
+| ASR accuracy | CER for Chinese; normalized WER/CER for Arabic and other languages |
+| Translation adequacy | Human-rated meaning preservation, omissions, additions, terminology, grammar, and naturalness |
+| Simultaneous lag | Average Lagging / Average Proportion / Differentiable Average Lagging where the benchmark setup supports them |
+| Reliability | Reconnect success, packet loss tolerance, duplicate/missing segment rate, crash rate, and recovery time |
+
+Report p50, p90, and p95. Do not use the most recent 20 ms microphone packet as the start time for latency.
+
+## Initial engineering targets
+
+Use these as goals for experiments, not as public product claims:
+
+- First useful translated text: p50 ≤ 1.0 s and p95 ≤ 2.0 s from first audible speech.
+- After the first translated text, visible revisions should arrive continuously during sustained speech; target a useful update at least every 500 ms without flooding the UI or translation provider.
+- The first translated text must appear before the source utterance has finished in a sustained-speech test.
+- No duplicate final transcript segments; no speculative text written into permanent history.
+- No lost initial syllable during WebSocket connection, reconnect, or provider setup.
+- Maintain accuracy within 2 absolute percentage points of the best full-utterance baseline on the same test set while reducing lag.
+- The live experience must work without browser-native SpeechRecognition.
+
+If these targets are missed, report the actual numbers and the failure mode; do not hide a failure by switching providers silently.
+
+## Benchmark matrix
+
+For every language direction, cover:
+- Quiet room, moderate background conversation, street/café noise, wind, and speaker echo.
+- Slow, normal, and fast speech.
+- Short phrases, sustained 30–90 second speech, long pauses within a sentence, and speaker interruptions.
+- Wi-Fi, mobile network, moderate jitter, and packet loss.
+- iOS Safari/PWA, Android Chrome/PWA, desktop Chrome, and desktop Safari.
+- One speaker, alternating speakers, overlapping speakers, and bidirectional conversation.
+
+Use licensed public speech corpora and explicitly consented recordings. Do not add the user's private recordings to a public dataset or persist raw microphone audio by default.
+
+## Release gates
+
+A change is eligible for production only after:
+- TypeScript checks and production build pass.
+- Unit and integration regression tests pass.
+- The multilingual streaming benchmark passes without an unexplained accuracy regression.
+- Stale-preview, reconnection, session-epoch, and transcript-persistence tests pass.
+- The deployment preserves protected user data and secrets.
+- A health check verifies the app; an interpreter-specific smoke test verifies the new backend path is actually serving.
