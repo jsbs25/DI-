@@ -1417,10 +1417,15 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
       // 滚动预取后续 3 页（即使当前页命中缓存或为数字 PDF，也持续保持前方 3 页 0ms 热缓冲）
       // 后台预取走轻量非流式 `/api/library/ai/ocr-page`（服务端已启用 Tesseract ∥ Vision 竞速 + 磁盘落盘）
-      const prefetchOnePage = async (nextPage: number) => {
-        if (cancelled) return;
+      // Keep OCR prefetch bounded: one page at a time. On a 1GB server,
+      // launching three Vision/Tesseract races together can slow the page the
+      // reader is actively waiting for. Continue the rolling window only after
+      // the previous page has finished.
+      const prefetchOnePage = async (nextPage: number): Promise<void> => {
+        if (cancelled || nextPage > numPages) return;
         try {
           const nextEmb = await extractEmbeddedPageText(nextPage);
+          if (cancelled) return;
           if (nextEmb.length >= 25) {
             pageTextCacheRef.current.set(nextPage, nextEmb);
             setPageTextMap((prev) => (prev[nextPage] === nextEmb ? prev : { ...prev, [nextPage]: nextEmb }));
@@ -1443,28 +1448,45 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             }),
           });
           const data = await res.json().catch(() => null);
+          if (cancelled) return;
           if (res.ok && data?.success && typeof data.text === 'string' && data.text.trim().length >= 4) {
             const nextClean = data.text.trim();
             pageTextCacheRef.current.set(nextPage, nextClean);
             writeCachedPageText(book.id, nextPage, nextClean);
             setPageTextMap((prev) => ({ ...prev, [nextPage]: nextClean }));
           }
-        } catch {}
+        } catch {
+          // A failed background prefetch must never interrupt the active page.
+        } finally {
+          ocrPrefetchedPagesRef.current.delete(nextPage);
+        }
       };
 
       const scheduleRollingPrefetch = () => {
-        [250, 1000, 2100].forEach((delay, i) => {
-          const nextPage = targetPage + 1 + i;
-          if (
-            nextPage <= numPages &&
-            !pageTextCacheRef.current.has(nextPage) &&
-            !readCachedPageText(book.id, nextPage) &&
-            !ocrPrefetchedPagesRef.current.has(nextPage)
-          ) {
-            ocrPrefetchedPagesRef.current.add(nextPage);
-            window.setTimeout(() => void prefetchOnePage(nextPage), delay);
-          }
-        });
+        const nextPage = targetPage + 1;
+        if (
+          nextPage <= numPages &&
+          !pageTextCacheRef.current.has(nextPage) &&
+          !readCachedPageText(book.id, nextPage) &&
+          !ocrPrefetchedPagesRef.current.has(nextPage)
+        ) {
+          ocrPrefetchedPagesRef.current.add(nextPage);
+          window.setTimeout(() => {
+            void prefetchOnePage(nextPage).finally(() => {
+              const followingPage = nextPage + 1;
+              if (
+                !cancelled &&
+                followingPage <= numPages &&
+                !pageTextCacheRef.current.has(followingPage) &&
+                !readCachedPageText(book.id, followingPage) &&
+                !ocrPrefetchedPagesRef.current.has(followingPage)
+              ) {
+                ocrPrefetchedPagesRef.current.add(followingPage);
+                window.setTimeout(() => void prefetchOnePage(followingPage), 180);
+              }
+            });
+          }, 180);
+        }
       };
 
       // 1. Check in-memory cache / localStorage cache first (0ms!)
