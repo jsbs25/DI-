@@ -23,6 +23,7 @@ import type {
   PipelineVersion,
   ResolvedTranslationRoute,
 } from './types';
+import { resolveSpeculativePreviewDelay } from './speculativePreview.ts';
 
 const BIN_UP_AUTO = 0x01;
 const BIN_UP_A = 0x02;
@@ -318,6 +319,8 @@ export class InterpreterAudioEngine {
   private speechRecLang = '';
   private speculativeTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSpeculativeText = '';
+  private lastSpeculativeSentText = '';
+  private lastSpeculativeSentAt = 0;
   private lastAuthoritativeDeltaAt = 0;
 
   // F2：已降级为纯文本模式的通道（服务端无语音 Key）——这些通道不再上行音频。
@@ -676,9 +679,9 @@ export class InterpreterAudioEngine {
 
         await Promise.all([micSetupPromise, this.connectWebSocket(opts.bidirectional)]);
         if (this.intentionalStop) return { ok: false, error: 'Cancelled' };
-        if (this.pipelineVersion !== 'v2') {
-          this.startSpeculativeSpeechHint();
-        }
+        // Audio frame format is a transport detail. It must never disable live
+        // source previews or their streamed provisional translations.
+        this.startSpeculativeSpeechHint();
         return { ok: true };
       }
 
@@ -1018,6 +1021,7 @@ export class InterpreterAudioEngine {
           // 停掉麦克风上行（再发音频也只会被服务端丢弃），界面切到打字翻译。
           const ch: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           this.textOnlyChannels.add(ch);
+          this.stopSpeculativeSpeechHint();
           this.stopMicCapture();
           this.callbacks.onStatusChange('text-only', 'Text-only translation mode');
           this.callbacks.onTextOnlyMode?.({
@@ -1048,8 +1052,8 @@ export class InterpreterAudioEngine {
             provider: msg.provider,
           });
         } else if (msg.type === 'session.speculative.delta') {
-          if (this.pipelineVersion === 'v2') return;
-          // Only show speculative ultra-fast subtitle if authoritative Gemini Live hasn't taken over yet
+          // Speculative captions are independent of the PCM frame protocol. Keep them
+          // visible until the authoritative live translation stream takes over.
           if (Date.now() - this.lastAuthoritativeDeltaAt > 1200) {
             this.callbacks.onPartial({
               segmentId: 'spec_live',
@@ -1095,8 +1099,16 @@ export class InterpreterAudioEngine {
             msg.channel === 'B' ? 'B' : 'A',
           );
         } else if (msg.type === 'session.segment.finalized' && msg.segment) {
-          this.lastAuthoritativeDeltaAt = 0;
-          this.lastSpeculativeText = '';
+          const finalizedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
+          if (finalizedDir === speculativeDir) {
+            this.lastAuthoritativeDeltaAt = 0;
+            this.lastSpeculativeText = '';
+            this.lastSpeculativeSentText = '';
+            this.lastSpeculativeSentAt = 0;
+            if (this.speculativeTimer) clearTimeout(this.speculativeTimer);
+            this.speculativeTimer = null;
+          }
           this.callbacks.onSegmentFinalized(msg.segment, {
             sequenceNumber: typeof msg.sequenceNumber === 'number' ? msg.sequenceNumber : undefined,
             version: typeof msg.version === 'number' ? msg.version : undefined,
@@ -1150,6 +1162,7 @@ export class InterpreterAudioEngine {
           const ch: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           this.textOnlyChannels.add(ch);
           this.intentionalStop = true;
+          this.stopSpeculativeSpeechHint();
           if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = null;
@@ -1504,12 +1517,52 @@ export class InterpreterAudioEngine {
   }
 
   /**
-   * Optional browser-native SpeechRecognition speculative accelerator:
-   * Emits <100ms live source text and triggers ~150-220ms streaming Gemini 3.5 Flash Lite captions
-   * while Gemini 4 Live Translate delivers authoritative voice + transcript.
+   * Schedule one bounded speculative request from the latest interim transcript.
+   * We keep only one timer and sample at most once per second: SpeechRecognition
+   * can emit many interim events per second, while the translation stream is
+   * cumulative and each newer request supersedes the older preview.
+   */
+  private scheduleSpeculativeTranslationPreview() {
+    if (
+      this.speculativeTimer ||
+      this.intentionalStop ||
+      this.textOnlyChannels.size > 0 ||
+      !this.lastSpeculativeText.trim()
+    ) return;
+
+    const delayMs = resolveSpeculativePreviewDelay(this.lastSpeculativeSentAt, Date.now());
+    this.speculativeTimer = setTimeout(() => {
+      this.speculativeTimer = null;
+      const clean = this.lastSpeculativeText.trim();
+      if (
+        this.intentionalStop ||
+        clean.length < 2 ||
+        clean === this.lastSpeculativeSentText ||
+        Date.now() - this.lastAuthoritativeDeltaAt < 1200
+      ) return;
+
+      const ws = this.ws;
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+      // AUTO uses the A-side source locale for this browser recognizer; lock the
+      // preview to that channel so its target language is unambiguous.
+      const dir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
+      try {
+        ws.send(JSON.stringify({ type: 'interim.preview', channel: dir, text: clean }));
+        this.lastSpeculativeSentText = clean;
+        this.lastSpeculativeSentAt = Date.now();
+      } catch {}
+    }, delayMs);
+  }
+
+  /**
+   * Browser-native interim ASR is an accelerator, never the source of truth.
+   * It gives the UI an immediate source preview and asks the existing streaming
+   * translator for provisional target text. Gemini Live deltas supersede it.
    */
   private startSpeculativeSpeechHint() {
     try {
+      if (this.textOnlyChannels.size > 0) return;
       const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
       if (!SR) return;
       const rec = new SR();
@@ -1522,11 +1575,13 @@ export class InterpreterAudioEngine {
 
       rec.onresult = (event: any) => {
         if (this.intentionalStop) return;
-        // Never interfere when authoritative Gemini Live Translate is already streaming this utterance
+        // Never interfere when authoritative Gemini Live Translate is streaming this utterance.
         if (Date.now() - this.lastAuthoritativeDeltaAt < 1200) return;
 
+        // SpeechRecognition.results contains the full current recognition session.
+        // Starting at resultIndex would drop already-finalized words from the preview.
         let interim = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
+        for (let i = 0; i < event.results.length; i++) {
           interim += event.results[i]?.[0]?.transcript || '';
         }
         const clean = interim.trim();
@@ -1535,7 +1590,6 @@ export class InterpreterAudioEngine {
 
         const dir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
         const ch = this.channelTargets[dir];
-        // Immediately echo what the user is saying (<100ms responsiveness!)
         this.callbacks.onPartial({
           segmentId: 'spec_live',
           channel: dir,
@@ -1543,24 +1597,11 @@ export class InterpreterAudioEngine {
           speakerLabel: ch.speakerLabel,
           sourceText: clean,
           translatedText: '',
+          sourceLanguage: ch.sourceLanguage,
           targetLanguage: ch.targetLanguage,
         });
 
-        // 65ms ultra-fast debounce into streaming Gemini 3.5 Flash Lite captions
-        if (this.speculativeTimer) clearTimeout(this.speculativeTimer);
-        this.speculativeTimer = setTimeout(() => {
-          this.speculativeTimer = null;
-          if (this.intentionalStop || Date.now() - this.lastAuthoritativeDeltaAt < 1200) return;
-          if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(
-              JSON.stringify({
-                type: 'interim.preview',
-                channel: this.activeChannel,
-                text: clean,
-              }),
-            );
-          }
-        }, 65);
+        this.scheduleSpeculativeTranslationPreview();
       };
 
       rec.onend = () => {
@@ -1576,7 +1617,7 @@ export class InterpreterAudioEngine {
       };
 
       rec.onerror = () => {
-        // Silently ignore (mobile Safari / permissions / unsupported locale) — Gemini Live audio still runs 100%
+        // Browser ASR is optional; the authoritative continuous audio stream remains active.
       };
 
       this.speechRec = rec;
@@ -1600,6 +1641,8 @@ export class InterpreterAudioEngine {
       } catch {}
     }
     this.lastSpeculativeText = '';
+    this.lastSpeculativeSentText = '';
+    this.lastSpeculativeSentAt = 0;
     this.lastAuthoritativeDeltaAt = 0;
   }
 
