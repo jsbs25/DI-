@@ -20,6 +20,7 @@ import {
   Languages,
   Loader2,
   Mic,
+  MicOff,
   Pause,
   PhoneCall,
   Play,
@@ -170,6 +171,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         reconnectingBtn: '正在自动重连…',
         stopBtn: '结束并保存',
         liveStatus: '正在实时同传',
+        textOnlyTitle: '实时语音暂不可用，已切换为打字翻译',
+        textOnlyDesc: '服务端未配置语音 Key，麦克风同传暂时用不了；在下方输入文字仍可即时翻译并朗读。',
         dirAuto: '双向自动识别',
         dirA: '仅译我方',
         dirB: '仅译对方',
@@ -285,6 +288,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         reconnectingBtn: 'إعادة الاتصال…',
         stopBtn: 'إنهاء وحفظ',
         liveStatus: 'الترجمة الفورية نشطة',
+        textOnlyTitle: 'الصوت المباشر غير متاح حالياً، تم التبديل إلى الترجمة الكتابية',
+        textOnlyDesc: 'لم يتم إعداد مفتاح الصوت في الخادم، لذا لا يعمل التعرّف على الكلام حالياً. ما زال بإمكانك الكتابة بالأسفل للترجمة الفورية والنطق.',
         dirAuto: 'ثنائي تلقائي',
         dirA: 'لغتي فقط',
         dirB: 'الطرف الآخر',
@@ -399,6 +404,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       reconnectingBtn: 'Reconnecting…',
       stopBtn: 'End & Save',
       liveStatus: 'Live interpreting',
+      textOnlyTitle: 'Live voice is unavailable — switched to text translation',
+      textOnlyDesc: 'No voice key is configured on the server, so microphone interpreting is off for now. Type below for instant translation and playback.',
       dirAuto: 'Auto Bidirectional',
       dirA: 'My Side Only',
       dirB: 'Other Side Only',
@@ -517,7 +524,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   // Active session & live state
   const [activeSession, setActiveSession] = useState<InterpreterSession | null>(null);
-  const [engineStatus, setEngineStatus] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'error'>('idle');
+  const [engineStatus, setEngineStatus] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'error' | 'text-only'>('idle');
+  // F2：服务端无语音 Key 时的纯文本降级（不再假装“正在实时同传”）。
+  const [textOnlyMode, setTextOnlyMode] = useState(false);
   const [audioLevel, setAudioLevel] = useState<number>(0);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -879,6 +888,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             }
           },
           onError: (msg) => showToast(msg),
+          onTextOnlyMode: () => setTextOnlyMode(true),
           onSpeakerChanged: (info) => {
             setVoiceSpeakers((prev) => ({ ...prev, [info.channel]: { label: info.speakerLabel, confidence: info.confidence } }));
           },
@@ -892,6 +902,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       );
       // Unlock audio synchronously within user tap gesture
       engine.unlockAudio();
+      setTextOnlyMode(false);
       setEngineStatus('connecting');
 
       // Run microphone acquisition and session creation IN PARALLEL (eliminates 200-400ms cold-start waterfall!)
@@ -970,6 +981,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     engineRef.current?.stop();
     engineRef.current = null;
     setLivePartials({});
+    setTextOnlyMode(false);
+    setEngineStatus('idle');
 
     if (recorderRef.current) {
       const rec = await recorderRef.current.stopAndFinalize();
@@ -1253,6 +1266,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       engineStatus === 'live' ||
       engineStatus === 'connecting' ||
       engineStatus === 'reconnecting' ||
+      engineStatus === 'text-only' ||
       recorderRef.current
     ) {
       await handleStopInterpreter();
@@ -1684,7 +1698,21 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           {/* Primary Action Bar + Live Voice Meter */}
           <div className="mt-5 flex flex-col items-stretch justify-between gap-4 border-t border-[var(--i2-separator)] pt-5 sm:flex-row sm:items-center">
             <div className="flex flex-wrap items-center gap-3">
-              {!isLive ? (
+              {/* F2：纯文本降级——不显示“开始实时翻译”麦克风按钮，改放明确提示，打字翻译仍可用。 */}
+              {textOnlyMode && !isLive ? (
+                <div
+                  className="i2-panel flex min-h-[52px] max-w-lg items-center gap-2.5 px-4 py-3"
+                  style={{ borderRadius: '16px' }}
+                >
+                  <MicOff className="h-4 w-4 shrink-0" style={{ color: accent }} />
+                  <div className="text-left">
+                    <div className="text-sm font-semibold text-[var(--i2-text)]">{t.textOnlyTitle}</div>
+                    <div className="mt-0.5 text-xs leading-relaxed" style={{ color: mutedText }}>
+                      {t.textOnlyDesc}
+                    </div>
+                  </div>
+                </div>
+              ) : !isLive ? (
                 <button
                   type="button"
                   disabled={isBusy}

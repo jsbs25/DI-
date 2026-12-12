@@ -207,7 +207,7 @@ export function buildWsUrl(wsPath = '/ws/interpreter'): string {
 }
 
 export interface InterpreterEngineCallbacks {
-  onStatusChange: (status: 'idle' | 'connecting' | 'live' | 'reconnecting' | 'error', detail?: string) => void;
+  onStatusChange: (status: 'idle' | 'connecting' | 'live' | 'reconnecting' | 'error' | 'text-only', detail?: string) => void;
   onRouteResolved: (route: Partial<ResolvedTranslationRoute> & { providerLabel: string; isFallback: boolean; fallbackReason?: string }) => void;
   onPartial: (partial: LivePartialState) => void;
   onSegmentFinalized: (segment: InterpreterSegment) => void;
@@ -217,6 +217,8 @@ export interface InterpreterEngineCallbacks {
   onTranslatedSpeechActive?: (active: boolean) => void;
   /** 声纹识别切换说话人时触发（2026-12-12 追加） */
   onSpeakerChanged?: (info: { channel: 'A' | 'B'; speakerId: string; speakerLabel: string; confidence: number }) => void;
+  /** F2：服务端无语音 Key、通道降级为纯文本翻译模式时触发（不再假装已连接） */
+  onTextOnlyMode?: (info: { channel: 'A' | 'B'; providerLabel: string; fallbackReason?: string }) => void;
 }
 
 export class InterpreterAudioEngine {
@@ -274,6 +276,9 @@ export class InterpreterAudioEngine {
   private speculativeTimer: ReturnType<typeof setTimeout> | null = null;
   private lastSpeculativeText = '';
   private lastAuthoritativeDeltaAt = 0;
+
+  // F2：已降级为纯文本模式的通道（服务端无语音 Key）——这些通道不再上行音频。
+  private textOnlyChannels = new Set<'A' | 'B'>();
 
   constructor(callbacks: InterpreterEngineCallbacks, initialControls: AudioControlState) {
     this.callbacks = callbacks;
@@ -539,6 +544,7 @@ export class InterpreterAudioEngine {
     this.preferProvider = opts.preferProvider || 'auto';
     this.isBidirectional = opts.bidirectional;
     this.preRollQueue = [];
+    this.textOnlyChannels.clear();
     this.noiseFloorRms = 0.006;
 
     if (opts.bidirectional && opts.channelB && this.activeChannel !== 'A' && this.activeChannel !== 'B') {
@@ -872,6 +878,18 @@ export class InterpreterAudioEngine {
           if (typeof msg.connectLatencyMs === 'number') {
             this.callbacks.onLatencyMetric('ws_connect_ms', msg.connectLatencyMs);
           }
+        } else if (msg.type === 'session.text_only') {
+          // F2：服务端无语音 Key，通道已降级为纯文本翻译模式（不是“已连接”）。
+          // 停掉麦克风上行（再发音频也只会被服务端丢弃），界面切到打字翻译。
+          const ch: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.textOnlyChannels.add(ch);
+          this.stopMicCapture();
+          this.callbacks.onStatusChange('text-only', 'Text-only translation mode');
+          this.callbacks.onTextOnlyMode?.({
+            channel: ch,
+            providerLabel: msg.provider || 'text-fallback-pipeline',
+            fallbackReason: msg.fallbackReason,
+          });
         } else if (msg.type === 'session.speculative.delta') {
           // Only show speculative ultra-fast subtitle if authoritative Gemini Live hasn't taken over yet
           if (Date.now() - this.lastAuthoritativeDeltaAt > 1200) {
@@ -1029,6 +1047,16 @@ export class InterpreterAudioEngine {
     frame[0] = channelByte;
     frame.set(pcmBytes, 1);
 
+    // F2：目标通道全部已降级为纯文本模式时，不再上行音频（服务端会直接丢弃）。
+    const targetCh: 'A' | 'B' | 'AUTO' = channelByte === BIN_UP_B ? 'B' : channelByte === BIN_UP_A ? 'A' : 'AUTO';
+    if (
+      targetCh === 'AUTO'
+        ? this.textOnlyChannels.has('A') && this.textOnlyChannels.has('B')
+        : this.textOnlyChannels.has(targetCh)
+    ) {
+      return;
+    }
+
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       // Backpressure guard: drop frame only if socket send buffer is severely backed up (> 128KB)
       if (this.ws.bufferedAmount < 128 * 1024) {
@@ -1172,6 +1200,45 @@ export class InterpreterAudioEngine {
   }
 
   /**
+   * F2：只停麦克风采集（不断 WS、不动播放），供纯文本降级时调用。
+   * 打字翻译继续走同一条 WS（text.translate），不需要再上行音频。
+   */
+  private stopMicCapture() {
+    if (this.captureNode) {
+      try {
+        if ('port' in this.captureNode) {
+          (this.captureNode as AudioWorkletNode).port.onmessage = null;
+        }
+        this.captureNode.disconnect();
+      } catch {}
+      this.captureNode = null;
+    }
+    for (const node of this.dspNodes) {
+      try {
+        node.disconnect();
+      } catch {}
+    }
+    this.dspNodes = [];
+    if (this.workletBlobUrl) {
+      try {
+        URL.revokeObjectURL(this.workletBlobUrl);
+      } catch {}
+      this.workletBlobUrl = null;
+    }
+    if (this.captureCtx) {
+      try {
+        void this.captureCtx.close().catch(() => {});
+      } catch {}
+      this.captureCtx = null;
+    }
+    if (this.micStream) {
+      for (const t of this.micStream.getTracks()) t.stop();
+      this.micStream = null;
+    }
+    this.preRollQueue = [];
+  }
+
+  /**
    * Optional browser-native SpeechRecognition speculative accelerator:
    * Emits <100ms live source text and triggers ~150-220ms streaming Gemini 3.5 Flash Lite captions
    * while Gemini 4 Live Translate delivers authoritative voice + transcript.
@@ -1297,6 +1364,7 @@ export class InterpreterAudioEngine {
     this.stopSpeculativeSpeechHint();
     this.clearKeepalive();
     this.preRollQueue = [];
+    this.textOnlyChannels.clear();
 
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
