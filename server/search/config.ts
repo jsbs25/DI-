@@ -1,6 +1,9 @@
 // ONE SEARCH 配置：全部限额硬编码上限 + env 可调（只能调小方向由上限钳制）。
-// 默认关：ONE_SEARCH_ENABLED 未设/非 '1' 时路由 503 明示、零副作用（不建库、不起定时器）。
+// 开关：2026-12-12 Boss 批准上线后代码侧默认开（oneAiSwitches 集中默认值，
+// env ONE_SEARCH_ENABLED=0 强关回滚、=1 强开）；关时路由 503 明示、零副作用。
+// 自主持续爬虫 ONE_SEARCH_CRAWLER_AUTONOMOUS 仍纯 env、默认关。
 
+import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import { loadSystems, type OneOriginSystems } from './systems.ts';
 
 export interface OneSearchConfig {
@@ -52,7 +55,7 @@ function envInt(name: string, def: number, min: number, max: number): number {
 
 export function loadConfig(overrides: Partial<OneSearchConfig> = {}): OneSearchConfig {
   const base: OneSearchConfig = {
-    enabled: process.env.ONE_SEARCH_ENABLED === '1',
+    enabled: isOneAiSwitchOn('ONE_SEARCH_ENABLED'),
     systems: loadSystems(),
     retentionDays: envInt('ONE_SEARCH_RETENTION_DAYS', 365, 0, 3650),
     queryRatePerMinute: envInt('ONE_SEARCH_QUERY_RATE_PER_MINUTE', 30, 1, 600),
