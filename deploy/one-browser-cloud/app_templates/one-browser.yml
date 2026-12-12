@@ -2,7 +2,7 @@ name: One Browser
 settings:
   # The session is a full remote Chromium desktop. Keep one session bounded
   # while the host capacity is measured.
-  DOCKER_MEM_LIMIT: "1024m"
+  DOCKER_MEM_LIMIT: "1536m"
   DOCKER_SHM_SIZE: "2g"
   DOCKER_CPU_QUOTA: "200000"
   HARDEN_DESKTOP: "true"
