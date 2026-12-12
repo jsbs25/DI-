@@ -179,7 +179,18 @@ export function createOneSearch(deps: OneSearchDeps, overrides: Partial<OneSearc
         queued: frontier.queued || 0,
         active: orchestrator.crawler.activeCount,
         paused: orchestrator.crawler.paused,
-        autonomous: orchestrator.getAutonomousStatus(),
+        autonomous: (() => {
+          const status = orchestrator.getAutonomousStatus();
+          return {
+            enabled: status.enabled,
+            running: status.running,
+            intervalMs: status.intervalMs,
+            nextRunAt: status.nextRunAt,
+            lastStartedAt: status.lastStartedAt,
+            lastFinishedAt: status.lastFinishedAt,
+            skippedTicks: status.skippedTicks,
+          };
+        })(),
       },
     });
   });
@@ -299,7 +310,14 @@ export function createOneSearch(deps: OneSearchDeps, overrides: Partial<OneSearc
     let sitemapAdded = 0;
     if (typeof sitemap === 'string') {
       try {
-        sitemapAdded = await orchestrator.crawler.discoverSitemap(new URL(sitemap).origin);
+        const sitemapUrl = new URL(sitemap);
+        if (sitemapUrl.protocol === 'http:' || sitemapUrl.protocol === 'https:') {
+          sitemapAdded = await orchestrator.crawler.discoverSitemap(
+            sitemapUrl.origin,
+            undefined,
+            sitemapUrl.toString(),
+          );
+        }
       } catch { /* sitemap 发现失败如实回 0 */ }
     }
     res.json({ success: true, added, sitemapAdded, frontier: orchestrator.crawler.frontier.stats() });
