@@ -332,6 +332,28 @@ export class SealSkinClient {
     };
   }
 
+  async stopAllForUser(oneUserId: string): Promise<void> {
+    return this.withUserLock(oneUserId, async () => {
+      const homeName = sealSkinHomeName(oneUserId);
+      const [appId, sessions] = await Promise.all([
+        this.resolveBrowserAppId(),
+        this.listSessions(),
+      ]);
+      const ownedIds = sessions
+        .filter((session) =>
+          String(session.app_id || '') === appId &&
+          String(session.home || '') === homeName,
+        )
+        .map((session) => String(session.session_id || session.id || ''))
+        .filter((sessionId) => /^[0-9a-f-]{36}$/i.test(sessionId));
+      for (const sessionId of ownedIds) {
+        await this.request<JsonRecord>(`companion/api/sessions/${encodeURIComponent(sessionId)}`, {
+          method: 'DELETE',
+        });
+      }
+    });
+  }
+
   async stopForUser(oneUserId: string, sessionId: string): Promise<void> {
     return this.withUserLock(oneUserId, () => this.stopForUserUnlocked(oneUserId, sessionId));
   }
