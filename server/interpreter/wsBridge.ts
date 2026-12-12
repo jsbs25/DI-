@@ -496,7 +496,7 @@ export function attachInterpreterWs(
         ch.finalizeTimer = null;
       }
 
-invalidateFallbackPreview(ch);
+      invalidateFallbackPreview(ch);
       const src = ch.inputBuffer.trim();
       // 目标中文时，译文只出中文：直播路 Gemini 偶尔混入别的语言，这里落库前清理。
       const tgtRaw = ch.outputBuffer.trim();
