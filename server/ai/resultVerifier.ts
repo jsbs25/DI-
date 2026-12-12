@@ -334,7 +334,10 @@ export function verifyToolResult(
         if (toolName === 'open_browser' || toolName === 'browser_and_search') {
           return { pass: false, evidence: '页面打开动作已下发，但没有回读证据确认页面真打开并可见，不能说已经打开' };
         }
-        return { pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' };
+        return {
+          pass: false,
+          evidence: '客户端动作已下发，但尚未收到设备执行回执或页面状态回读；只能标记为待确认，不能算作已验证完成',
+        };
       }
       return { pass: true, evidence: '工具返回成功' };
   }
