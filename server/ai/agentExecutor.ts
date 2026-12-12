@@ -670,7 +670,7 @@ async function runAgentTaskInner(
     sessionId: input.sessionId,
     taskId,
     // ONE Sentinel：只有通过本执行器统一确认门的调用才会进入服务端执行；
-    // executeToolCall 对 requiresConfirm、参数级确认及 write/external 副作用统一拦截。
+    // executeToolCall 对显式确认、参数级确认及 external 副作用统一拦截；本地研发写入按用户委托执行。
     confirmed: true,
     sendToClient: (payload) => {
       // 工具内部进度（查资料搜/开/读）转发为 agent_step，前端小浏览器可见
