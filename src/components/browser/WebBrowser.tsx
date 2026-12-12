@@ -387,8 +387,6 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   const [jupiterContent, setJupiterContent] = useState<JupiterEarthContent | null>(null);
   const [jupiterContentError, setJupiterContentError] = useState<string | null>(null);
   const [isJupiterContentLoading, setIsJupiterContentLoading] = useState(false);
-  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
-  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
 
   // Navigation history per tab (real back/forward)
   const [history, setHistory] = useState<Record<string, string[]>>({ tab_1: [initialUrl] });
@@ -1488,23 +1486,6 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     setIsSearching(false);
   }, [activeTabId]);
 
-  useEffect(() => {
-    if (browserEngine || !activeTab || activeTab.readerMode || isJupiterContentUrl(activeTab.url) || parseJupiterSearchRoute(activeTab.url)) {
-      setPreviewHtml(null);
-      setIsPreviewLoading(false);
-      return;
-    }
-    if (!isHttpUrl(activeTab.url)) {
-      setPreviewHtml(null);
-      setIsPreviewLoading(false);
-      return;
-    }
-    // Cancel the previous tab's preview request. A slow response must never
-    // replace the page belonging to the currently selected tab.
-    const controller = new AbortController();
-    void loadPreviewHtml(activeTab.url, controller.signal);
-    return () => controller.abort();
-  }, [activeTabId, activeTab?.url, activeTab?.readerMode, browserEngine]);
 
   useEffect(() => {
     const route = activeTab ? parseJupiterSearchRoute(activeTab.url) : null;
@@ -1540,17 +1521,6 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     void handleNavigate(q);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quickSearchRequest?.seq]);
-
-  // PWA/web mode must use the controlled browser proxy as its primary renderer.
-  // Rendering upstream HTML through srcDoc bypasses the proxy's resource rewriting,
-  // per-site cookie jar, navigation interception, and compatibility handling. It also
-  // gives the page an opaque sandbox origin, which breaks many modern applications.
-  // Keep the raw-HTML endpoint for explicit extraction workflows, not live browsing.
-  const loadPreviewHtml = async (_url: string, signal: AbortSignal) => {
-    if (signal.aborted) return;
-    setPreviewHtml(null);
-    setIsPreviewLoading(false);
-  };
 
   const handleCloseTab = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -2933,25 +2903,12 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       正在启动 Chromium 网页视图…
                     </div>
                   ) : (
-                    isPreviewLoading ? (
-                      <div className="flex h-full w-full items-center justify-center bg-[var(--i2-gray-50)] text-sm text-[var(--i2-gray-600)]">
-                        正在加载网页预览…
-                      </div>
-                    ) : previewHtml ? (
-                      <iframe
-                        srcDoc={previewHtml}
-                        title={activeTab.title}
-                        className="w-full flex-1 border-0 bg-white"
-                        sandbox="allow-scripts allow-popups allow-forms"
-                      />
-                    ) : (
-                      <iframe
-                        src={isHttpUrl(activeTab.url) ? `/api/browser/proxy?url=${encodeURIComponent(activeTab.url)}` : toEmbedUrl(activeTab.url)}
-                        title={activeTab.title}
-                        className="w-full flex-1 border-0 bg-white"
-                        sandbox="allow-scripts allow-popups allow-forms"
-                      />
-                    )
+                    <iframe
+                      src={isHttpUrl(activeTab.url) ? `/api/browser/proxy?url=${encodeURIComponent(activeTab.url)}` : toEmbedUrl(activeTab.url)}
+                      title={activeTab.title}
+                      className="w-full flex-1 border-0 bg-white"
+                      sandbox="allow-scripts allow-popups allow-forms"
+                    />
                   )}
                 </div>
               </div>
