@@ -31,7 +31,7 @@ import {
 // @ts-ignore
 import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import { interpreterDb } from './db.ts';
-import { LIVE_ACTIVITY_DETECTION, LIVE_TRANSLATION_FINALIZE_DELAYS } from './liveVadConfig.ts';
+import { LIVE_TRANSLATION_FINALIZE_DELAYS, resolveFallbackTranslationFlushDelay, resolveLiveActivityDetection, resolveLiveInputLanguageHints } from './liveVadConfig.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import {
   getInterpreterLiveAiClient,
@@ -43,6 +43,7 @@ import {
 } from './translationEngine.ts';
 import { sanitizeChineseOutput } from './transcriptClean.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
+import { parseV2AudioFrame } from './v2/types.ts';
 import {
   resolveLivePipelineMode,
   type LivePipelineMode,
@@ -589,9 +590,10 @@ export function attachInterpreterWs(
       const sourceLang = ch.sourceLanguage;
 
       // Bias ASR decoder explicitly toward the conversation's language pair so hearing accuracy is maximal!
-      const langHints = Array.from(
-        new Set([sourceLang, targetLang].filter((c) => c && c !== 'auto' && /^[a-z]{2,3}(-[A-Za-z0-9]+)?$/.test(c))),
-      );
+      // ASR must be biased only toward what the speaker is saying.
+      // Including targetLang here can make the recognizer hear the translation language
+      // instead of the microphone language (especially when sourceLanguage is "auto").
+      const langHints = resolveLiveInputLanguageHints(sourceLang);
 
       const liveConfig: any = {
         responseModalities: [Modality.AUDIO],
@@ -608,7 +610,7 @@ export function attachInterpreterWs(
         // 600ms is within Google's recommended 500–800ms range; 150ms split normal speech too aggressively.
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
-            ...LIVE_ACTIVITY_DETECTION,
+            ...resolveLiveActivityDetection(sourceLang),
             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
             endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
           },
@@ -1197,7 +1199,7 @@ export function attachInterpreterWs(
                       }
                       finalizeChannelSegment(ch, 'flush');
                     })();
-                  }, 260);
+                  }, resolveFallbackTranslationFlushDelay(ch.sourceLanguage, ch.inputBuffer));
                 }
               },
               onerror: (err: any) => {
@@ -1368,12 +1370,34 @@ export function attachInterpreterWs(
     ws.on('message', (raw: RawData, isBinary: boolean) => {
       isAlive = true;
 
-      // Fast-path binary PCM16 16kHz uplink: [1B channel][raw Int16 LE PCM16]
+      // Binary PCM16 16kHz uplink supports both:
+      // - V2 sequenced frames: [channel][flags][seq:u32][rms:u16][PCM16]
+      // - Legacy frames:       [channel][PCM16]
+      // Never pass a V2 sequence/RMS header to the ASR provider as if it were speech.
       if (isBinary) {
         const buf = rawDataToBuffer(raw);
         if (buf.length < 3 || buf.length > 256 * 1024) return;
+
+        const v2Frame = parseV2AudioFrame(buf);
+        if (v2Frame) {
+          const pcmPayload = v2Frame.pcm;
+          if (pcmPayload.length < 2 || pcmPayload.length % 2 !== 0) return;
+          const audioB64 = pcmPayload.toString('base64');
+          const byteLen = pcmPayload.length;
+          if (v2Frame.header.channel === 'AUTO') {
+            for (const ch of channels.values()) {
+              sendAudioToChannel(ch, audioB64, byteLen, 16000);
+            }
+          } else {
+            const ch = channels.get(v2Frame.header.channel);
+            if (ch) sendAudioToChannel(ch, audioB64, byteLen, 16000);
+          }
+          return;
+        }
+
         const chByte = buf[0];
         const pcmPayload = buf.subarray(1);
+        if (pcmPayload.length % 2 !== 0) return;
         const audioB64 = pcmPayload.toString('base64');
         const byteLen = pcmPayload.length;
 
