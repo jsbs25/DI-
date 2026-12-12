@@ -44,14 +44,23 @@ export function resolveLiveInputLanguageHints(
   )];
 }
 
-/** Per-language speech endpoint: preserve Arabic clause pauses without slowing CJK/English. */
-export function resolveLiveActivityDetection(sourceLanguage: string) {
-  const language = String(sourceLanguage || '').trim().toLowerCase().split('-')[0];
-  const silenceDurationMs =
-    language === 'ar' ? 800
-    : language === 'zh' || language === 'yue' ? 600
-    : language === 'en' ? 700
-    : 750;
+/**
+ * A/B channels receive the same AUTO microphone frames. Use one endpoint window
+ * for the entire language pair so the two translated directions cannot split at
+ * different moments. The more pause-tolerant language determines the shared window.
+ */
+export function resolveLiveActivityDetection(sourceLanguage: string, targetLanguage: string) {
+  const silenceForLanguage = (raw: string): number => {
+    const language = String(raw || '').trim().toLowerCase().split('-')[0];
+    if (language === 'ar') return 800;
+    if (language === 'zh' || language === 'yue') return 600;
+    if (language === 'en') return 700;
+    return 750;
+  };
+  const silenceDurationMs = Math.max(
+    silenceForLanguage(sourceLanguage),
+    silenceForLanguage(targetLanguage),
+  );
 
   return {
     ...LIVE_ACTIVITY_DETECTION,
