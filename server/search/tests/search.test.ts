@@ -20,6 +20,7 @@ import { isObviouslyUnsafeUrl } from '../security/ssrf.ts';
 import { loadConfig } from '../config.ts';
 import { openSearchDb } from '../storage/db.ts';
 import { OneCrawler } from '../crawling/crawler.ts';
+import { OneSearchOrchestrator } from '../orchestration/orchestrator.ts';
 import { searchIndex } from '../indexing/indexer.ts';
 import { createOneSearch } from '../api/router.ts';
 
@@ -324,6 +325,52 @@ test('并发批次共享全局 worker 上限，不因并发搜索倍增', async 
     assert.equal(crawler.activeCount, 0);
   } finally {
     clearInterval(sample);
+  }
+});
+
+test('自主调度器单轮锁：运行未完成时跳过后续 tick 并公开真实状态', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'one-search-autonomous-'));
+  const cfg = loadConfig({
+    enabled: true,
+    autonomous: true,
+    autonomousIntervalMs: 30,
+    maxPagesPerRun: 2,
+    globalConcurrency: 1,
+    hostConcurrency: 1,
+    hostDelayMs: 200,
+    fetchTimeoutMs: 2000,
+    dbPath: join(dir, 'autonomous.db'),
+    allowPrivateForTests: true,
+  } as never);
+  const db = openSearchDb(cfg.dbPath);
+  const orchestrator = new OneSearchOrchestrator(db, cfg);
+  const now = Date.now();
+  const insert = db.prepare(
+    `INSERT INTO frontier(url,domain,priority,depth,status,discovery_source,created_at,updated_at)
+     VALUES(?,?,0,0,'queued','test-autonomous',?,?)`,
+  );
+  insert.run(`${base}/delay-auto-a`, 'auto-a.test', now, now);
+  insert.run(`${base}/delay-auto-b`, 'auto-b.test', now, now);
+
+  try {
+    orchestrator.startAutonomous();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const during = orchestrator.getAutonomousStatus();
+    assert.equal(during.enabled, true);
+    assert.equal(during.running, true);
+    assert.ok(during.skippedTicks >= 1, `skippedTicks=${during.skippedTicks}`);
+    assert.equal(during.lastError, null);
+
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const after = orchestrator.getAutonomousStatus();
+    assert.equal(after.running, false);
+    assert.equal(after.lastStats?.fetched, 2);
+    assert.ok(typeof after.lastStartedAt === 'number');
+    assert.ok(typeof after.lastFinishedAt === 'number');
+  } finally {
+    orchestrator.stopAutonomous();
+    assert.equal(orchestrator.getAutonomousStatus().nextRunAt, null);
+    db.close();
   }
 });
 
