@@ -55,9 +55,9 @@ test('opening a URL creates an isolated user home and launches a remote browser 
     calls.push({ url, method, body, authorization: headers.get('authorization') || undefined });
 
     if (url.endsWith('/companion/api/applications')) {
-      return jsonResponse([{ id: 'chromium-app', name: 'Chromium', capabilities: { url: true } }]);
+      return jsonResponse([{ id: 'chromium-app', name: 'Chromium', url_support: true }]);
     }
-    if (url.endsWith('/companion/api/homedirs') && method === 'GET') return jsonResponse([]);
+    if (url.endsWith('/companion/api/homedirs') && method === 'GET') return jsonResponse({ home_dirs: [] });
     if (url.endsWith('/companion/api/homedirs') && method === 'POST') return jsonResponse({ success: true });
     if (url.endsWith('/companion/api/sessions')) return jsonResponse([]);
     if (url.endsWith('/companion/api/launch/url')) {
@@ -97,7 +97,7 @@ test('opening a URL reuses only the current One user browser session', async () 
     if (url.endsWith('/companion/api/applications')) {
       return jsonResponse([{ id: 'chromium-app', name: 'Chromium' }]);
     }
-    if (url.endsWith('/companion/api/homedirs')) return jsonResponse([{ name: homeName }]);
+    if (url.endsWith('/companion/api/homedirs')) return jsonResponse({ home_dirs: [homeName] });
     if (url.endsWith('/companion/api/sessions')) {
       return jsonResponse([{
         session_id: '123e4567-e89b-12d3-a456-426614174000',
