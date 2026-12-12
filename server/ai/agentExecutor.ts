@@ -844,10 +844,13 @@ async function runAgentTaskInner(
 
     // 权限防线：需确认的对外动作绝不自动执行，停住生成确认请求
     // 里程碑⑤：requiresConfirmFor 按参数判定（如 workspace_files 只有 delete 走确认门）
+    // 本地研发写入属于用户明确委托任务的正常执行范围，不应逐步弹确认。
+    // 必须确认的动作由工具显式声明 requiresConfirm / requiresConfirmFor，
+    // 以及所有 external 副作用（对外发送/设备动作等）决定。
+    // 删除等破坏性动作必须在 toolRegistry 中用 requiresConfirmFor 精确标注。
     const needsConfirm = Boolean(
       def.requiresConfirm ||
       def.requiresConfirmFor?.(call.args) ||
-      def.sideEffect === 'write' ||
       def.sideEffect === 'external'
     );
     if (needsConfirm && !opts?.bypassConfirm) {
