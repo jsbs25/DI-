@@ -10,6 +10,8 @@ services:
       SEALSKIN_PUBLIC_URL: https://${ONE_BROWSER_HOST}
       SEALSKIN_HTTP_PORT: "8080"
       SEALSKIN_TRUSTED_PROXIES: "172.30.0.2"
+      # Conservative default for the current small browser VPS; raise only after load tests.
+      SEALSKIN_NODE_MAX_SESSIONS: "1"
       # Companion application-key sessions are launched by One's server.
       # Keep the upstream default session isolation policy enabled.
     volumes:
