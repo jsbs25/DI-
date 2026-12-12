@@ -46,12 +46,14 @@ test('ASR hints use only the spoken source language, never the translation targe
 });
 
 test('speech endpoint is language-aware so Arabic clause pauses are not cut like short CJK pauses', () => {
-  assert.equal(resolveLiveActivityDetection('ar').silenceDurationMs, 1000);
-  assert.equal(resolveLiveActivityDetection('ar-JO').silenceDurationMs, 1000);
+  assert.equal(resolveLiveActivityDetection('ar').silenceDurationMs, 800);
+  assert.equal(resolveLiveActivityDetection('ar-JO').silenceDurationMs, 800);
   assert.equal(resolveLiveActivityDetection('zh').silenceDurationMs, 600);
   assert.equal(resolveLiveActivityDetection('en').silenceDurationMs, 700);
-  assert.equal(resolveLiveActivityDetection('auto').silenceDurationMs, 800);
+  assert.equal(resolveLiveActivityDetection('auto').silenceDurationMs, 750);
   assert.equal(resolveLiveActivityDetection('ar').prefixPaddingMs, 120);
+  assert.equal(resolveLiveActivityDetection('ar').endSpeechSensitivity, 'low');
+  assert.equal(resolveLiveActivityDetection('zh').endSpeechSensitivity, 'low');
 });
 
 test('fallback ASR debounce joins natural pauses but flushes completed sentences sooner', () => {
