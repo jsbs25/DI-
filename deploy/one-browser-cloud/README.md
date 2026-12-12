@@ -24,7 +24,7 @@ SealSkin mounts the Docker socket so it can create isolated browser containers. 
 2. Create a wildcard A/AAAA record for `*.<ONE_BROWSER_HOST>` pointing to the same host. SealSkin's application-key launches are native sessions and use a separate origin per session when session isolation is enabled.
 3. Obtain a trusted wildcard TLS certificate whose SANs cover both `ONE_BROWSER_HOST` and `*.<ONE_BROWSER_HOST>`. Place the certificate and private key at `./certs/fullchain.pem` and `./certs/privkey.pem`; the container paths are set in `.env`.
 4. Allow inbound TCP 80 and 443 to the Caddy container.
-5. Set `ONE_APP_ORIGIN` to the exact One website origin (scheme + hostname + optional port, no trailing slash).
+5. Set `ONE_APP_ORIGIN` to the exact One website origin (scheme + hostname + optional port, no trailing slash). The browser host must be under the same registrable domain as One (for example, `www.example.com` and `browser.example.com`) so the embedded session's same-site cookies and WebSocket policy work reliably.
 6. Keep `SEALSKIN_SESSION_ISOLATION=true`. Each remote session then runs on `<session-id>.<ONE_BROWSER_HOST>`, isolated from One and from every other browser session.
 
 ## Start the stack
