@@ -323,7 +323,7 @@ async function testFreeAcademicConnectors() {
   const openAlexRecord = openAlexResponse.data?.[0];
   assert.equal(openAlexRecord?.title, 'Open Research Fixture');
   assert.equal(openAlexRecord?.author, 'A. Researcher');
-  assert.equal(openAlexRecord?.rights, RightsCategory.OPEN_ACCESS);
+  assert.equal(openAlexRecord?.rights, RightsCategory.OPEN_LICENSE, 'the fixture explicitly reports a CC-BY item-level license');
   assert.equal(openAlexRecord?.canImport, false, 'OpenAlex access signals never authorize local import');
   assert.equal(openAlexRecord?.providerFullTextUrl, 'https://publisher.example.org/open-paper');
   assert.equal(openAlex.getSourceInformation().data?.authentication, 'none');
