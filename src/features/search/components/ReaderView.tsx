@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Copy, ExternalLink, Library, Languages } from 'lucide-react';
+import { Copy, ExternalLink, Library, Languages, Square } from 'lucide-react';
 import { fetchDocument, translateText } from '../services/originApi';
+import { splitTextIntoTranslationChunks } from '../services/translationChunks';
 import type { DocumentDetail, ReaderMode, SaveToLibraryInput, SearchResultItem } from '../types';
 import { SaveToLibraryDialog } from './SaveToLibraryDialog';
 
@@ -71,11 +72,13 @@ export function ReaderView({
   const [targetLang, setTargetLang] = useState<string>(lang === 'ar' ? 'ar' : 'zh');
   const [translation, setTranslation] = useState<string | null>(null);
   const [translateMeta, setTranslateMeta] = useState<string | null>(null);
-  const [translateState, setTranslateState] = useState<'idle' | 'working' | 'error'>('idle');
+  const [translateState, setTranslateState] = useState<'idle' | 'working' | 'error' | 'cancelled'>('idle');
   const [translateError, setTranslateError] = useState<string | null>(null);
+  const [translateProgress, setTranslateProgress] = useState<{ completed: number; total: number } | null>(null);
   const [note, setNote] = useState('');
   const scrollRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const translationAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch { /* 静默 */ }
@@ -127,6 +130,21 @@ export function ReaderView({
     [readerText.text],
   );
 
+  useEffect(() => {
+    // A new page or target language invalidates any in-flight translation.
+    translationAbortRef.current?.abort();
+    translationAbortRef.current = null;
+    setTranslation(null);
+    setTranslateMeta(null);
+    setTranslateError(null);
+    setTranslateProgress(null);
+    setTranslateState('idle');
+    return () => {
+      translationAbortRef.current?.abort();
+      translationAbortRef.current = null;
+    };
+  }, [url, targetLang, readerText.text]);
+
   const byline = useMemo(() => {
     const parts: string[] = [];
     const author = doc?.author;
@@ -157,44 +175,83 @@ export function ReaderView({
     window.setTimeout(() => setCopyNote(null), 2600);
   };
 
+  const cancelTranslation = () => {
+    translationAbortRef.current?.abort();
+  };
+
   const runTranslate = async () => {
     if (!readerText.text || translateState === 'working') return;
+    const controller = new AbortController();
+    translationAbortRef.current?.abort();
+    translationAbortRef.current = controller;
+    const chunks = splitTextIntoTranslationChunks(readerText.text, 4500);
+    const out: string[] = [];
+    let provider: string | undefined;
+    let detected: string | undefined;
+
     setTranslateState('working');
     setTranslateError(null);
+    setTranslateMeta(null);
+    setTranslateProgress({ completed: 0, total: chunks.length });
     setTranslation(null);
+
     try {
-      // 现有翻译路单次上限 5000 字，分块顺序翻译
-      const chunks: string[] = [];
-      let rest = readerText.text;
-      while (rest.length > 0) {
-        chunks.push(rest.slice(0, 4500));
-        rest = rest.slice(4500);
-      }
-      const out: string[] = [];
-      let provider: string | undefined;
-      let detected: string | undefined;
-      for (const chunk of chunks.slice(0, 6)) {
-        const r = await translateText({
-          text: chunk,
+      for (let index = 0; index < chunks.length; index += 1) {
+        if (controller.signal.aborted) break;
+        const response = await translateText({
+          text: chunks[index],
           sourceLanguage: doc?.language ?? result?.language ?? 'auto',
           targetLanguage: targetLang,
+          signal: controller.signal,
         });
-        out.push(r.translatedText);
-        provider = r.provider ?? provider;
-        detected = r.detectedSourceLanguage ?? detected;
+        if (controller.signal.aborted) break;
+
+        out.push(response.translatedText);
+        provider = response.provider ?? provider;
+        detected = response.detectedSourceLanguage ?? detected;
+        setTranslation(out.join('\n\n'));
+        setTranslateProgress({ completed: index + 1, total: chunks.length });
       }
-      setTranslation(out.join('\n\n'));
+
+      if (controller.signal.aborted) {
+        setTranslateState('cancelled');
+        setTranslateMeta(
+          zh
+            ? `已停止，保留已完成的 ${out.length}/${chunks.length} 段译文`
+            : `Stopped — kept ${out.length} of ${chunks.length} completed chunks`,
+        );
+        return;
+      }
+
       setTranslateMeta(
         [
           detected ? (zh ? `原文语言 ${detected}` : `Source ${detected}`) : null,
           provider ? (zh ? `翻译通道 ${provider}` : `Provider ${provider}`) : null,
-          chunks.length > 6 ? (zh ? '正文较长，只译了前 6 段' : 'Long text: first 6 chunks translated') : null,
+          zh ? `完整译文 · ${chunks.length} 段` : `Complete · ${chunks.length} chunks`,
         ].filter(Boolean).join(' · ') || null,
       );
       setTranslateState('idle');
-    } catch (e) {
-      setTranslateState('error');
-      setTranslateError(e instanceof Error ? e.message : zh ? '翻译失败' : 'Translation failed');
+    } catch (error) {
+      if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
+        setTranslateState('cancelled');
+        setTranslateMeta(
+          zh
+            ? `已停止，保留已完成的 ${out.length}/${chunks.length} 段译文`
+            : `Stopped — kept ${out.length} of ${chunks.length} completed chunks`,
+        );
+      } else {
+        setTranslateState('error');
+        setTranslateError(error instanceof Error ? error.message : zh ? '翻译失败' : 'Translation failed');
+        if (out.length > 0) {
+          setTranslateMeta(
+            zh
+              ? `中断于第 ${out.length}/${chunks.length} 段，已保留前面完成的译文`
+              : `Stopped at chunk ${out.length}/${chunks.length}; completed translation is preserved`,
+          );
+        }
+      }
+    } finally {
+      if (translationAbortRef.current === controller) translationAbortRef.current = null;
     }
   };
 
@@ -380,15 +437,22 @@ export function ReaderView({
                           </button>
                         ))}
                       </span>
-                      <button
-                        type="button"
-                        className="os-tool-btn"
-                        disabled={!readerText.text || translateState === 'working'}
-                        onClick={() => void runTranslate()}
-                      >
-                        <Languages size={15} aria-hidden="true" />
-                        {translateState === 'working' ? (zh ? '翻译中…' : 'Translating…') : zh ? '开始翻译' : 'Translate'}
-                      </button>
+                      {translateState === 'working' ? (
+                        <button type="button" className="os-tool-btn" onClick={cancelTranslation}>
+                          <Square size={14} aria-hidden="true" />
+                          {zh ? '停止翻译' : 'Cancel'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className="os-tool-btn"
+                          disabled={!readerText.text}
+                          onClick={() => void runTranslate()}
+                        >
+                          <Languages size={15} aria-hidden="true" />
+                          {zh ? '开始翻译' : 'Translate'}
+                        </button>
+                      )}
                     </div>
                     {!readerText.text && docState !== 'loading' && (
                       <div className="os-notice" role="status">
@@ -397,10 +461,22 @@ export function ReaderView({
                           : 'No extracted text to translate yet. ONE will not pretend to translate the live page.'}
                       </div>
                     )}
+                    {translateProgress && (
+                      <div className="os-notice" role="status" aria-live="polite">
+                        {zh
+                          ? `翻译进度：${translateProgress.completed}/${translateProgress.total} 段`
+                          : `Translation progress: ${translateProgress.completed}/${translateProgress.total} chunks`}
+                      </div>
+                    )}
+                    {translateState === 'cancelled' && translateMeta && (
+                      <div className="os-notice" role="status">{translateMeta}</div>
+                    )}
                     {translateState === 'error' && translateError && (
                       <div className="os-notice" role="alert">{translateError}</div>
                     )}
-                    {translateMeta && <p style={{ fontSize: 13, color: 'var(--os-reader-text-2)' }}>{translateMeta}</p>}
+                    {translateMeta && translateState !== 'cancelled' && (
+                      <p style={{ fontSize: 13, color: 'var(--os-reader-text-2)' }}>{translateMeta}</p>
+                    )}
                     {translation && (
                       <div dir={targetLang === 'ar' ? 'rtl' : undefined}>
                         {translation.split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}
