@@ -960,9 +960,9 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
     const fullText = selectedChapters
       .map((chapter) => String(chapter.content || '').trim())
       .filter(Boolean)
-      .join('\\n')
+      .join('\n')
       .slice(0, 72000);
-    if (fullText.replace(/\\s+/g, '').length < 80) {
+    if (fullText.replace(/\s+/g, '').length < 80) {
       return res.status(422).json({
         success: false,
         code: 'BOOK_TEXT_UNAVAILABLE',
