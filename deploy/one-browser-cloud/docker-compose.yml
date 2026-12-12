@@ -55,6 +55,7 @@ services:
 networks:
   one-browser:
     name: one-browser
+    enable_ipv6: false
     ipam:
       config:
         - subnet: 172.30.0.0/24
