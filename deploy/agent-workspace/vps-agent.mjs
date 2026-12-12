@@ -1096,7 +1096,7 @@ async function runAct(spec) {
     for (const a of spec.actions) {
       const t0 = Date.now();
       try {
-        if (a.type === 'clickAt') { await page.mouse.click(Number(a.x), Number(a.y)); await page.waitForTimeout(700); page = await adoptPopupPage() || page; await page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(500); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        if (a.type === 'clickAt') { await page.mouse.click(Number(a.x), Number(a.y)); await page.waitForTimeout(700); page = await adoptPopupPage() || page; await page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(1600); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'scroll') { await page.mouse.wheel(0, Number(a.dy) || 600); await page.waitForTimeout(400); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'typeText') { await page.keyboard.type(String(a.text || '')); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'back') { await page.goBack({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
