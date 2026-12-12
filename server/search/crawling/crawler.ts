@@ -101,9 +101,21 @@ export class OneCrawler {
   }
 
   /** sitemap 发现：robots 声明 + /sitemap.xml，index 递归一层，条目入队 P2 */
-  async discoverSitemap(origin: string, signal?: AbortSignal): Promise<number> {
+  async discoverSitemap(
+    origin: string,
+    signal?: AbortSignal,
+    requestedSitemapUrl?: string,
+  ): Promise<number> {
     const robots = await this.getRobots(origin, signal);
-    const sitemapUrls = [...new Set([...robots.sitemaps, `${origin}/sitemap.xml`])].slice(0, 5);
+    const explicit = requestedSitemapUrl ? normalizeUrl(requestedSitemapUrl) : null;
+    const explicitSameOrigin = explicit && new URL(explicit).origin === new URL(origin).origin
+      ? explicit
+      : null;
+    const sitemapUrls = [...new Set([
+      ...(explicitSameOrigin ? [explicitSameOrigin] : []),
+      ...robots.sitemaps,
+      `${origin}/sitemap.xml`,
+    ])].slice(0, 5);
     let added = 0;
     const queue = [...sitemapUrls];
     let fetched = 0;
