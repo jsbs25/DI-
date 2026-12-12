@@ -2960,7 +2960,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       src={remoteBrowserUrl}
                       title="One Remote Chromium Browser"
                       className="w-full flex-1 border-0 bg-black"
-                      allow="autoplay; fullscreen; clipboard-read; clipboard-write"
+                      allow="autoplay; fullscreen; clipboard-read; clipboard-write; microphone; camera; display-capture"
                       allowFullScreen
                       referrerPolicy="no-referrer"
                     />
