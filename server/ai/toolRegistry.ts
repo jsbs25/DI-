@@ -19,7 +19,7 @@ import { LANGUAGE_INTEL_TOOL_DEFS, LANGUAGE_INTEL_TOOL_NAMES } from '../language
 import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
 import { getToolMetrics, type ToolMetricsSnapshot } from './toolMetrics.ts';
-import { remoteContainerStatusCached } from '../agentWorkspace/remoteContainerRunner.ts';
+import { remoteContainerConfig, remoteContainerStatusCached } from '../agentWorkspace/remoteContainerRunner.ts';
 import { workspaceBackend } from '../agentWorkspace/containerRunner.ts';
 import { findChromiumBinary } from '../agentBrowser/headless.ts';
 
@@ -1863,10 +1863,13 @@ export function probeToolAvailability(def: ToolDef): ToolAvailability {
     if (vps?.available) {
       return { available: true, status: 'available', reason: 'VPS 远程容器服务在线。', backend: 'remote-vps' };
     }
+    if (!vps && remoteContainerConfig().configured) {
+      return { available: false, status: 'degraded', reason: 'VPS 连接状态正在探测；本轮最多尝试一次，失败后请停止重试。', backend: 'remote-vps' };
+    }
     return {
       available: false,
       status: 'unavailable',
-      reason: vps?.reason || 'VPS 容器服务未配置或不可达。',
+      reason: vps?.reason || 'VPS 容器服务未配置。',
       backend: 'remote-vps',
     };
   }
@@ -1883,7 +1886,10 @@ export function probeToolAvailability(def: ToolDef): ToolAvailability {
     if (vps?.available) {
       return { available: true, status: 'available', reason: 'VPS 远程真浏览器在线。', backend: 'remote-vps' };
     }
-    return { available: false, status: 'unavailable', reason: '未检测到可用 Chromium 浏览器二进制或 VPS 远程浏览器。' };
+    if (!vps && remoteContainerConfig().configured) {
+      return { available: false, status: 'degraded', reason: '本机 Chromium 不可用，VPS 连接状态正在探测；本轮最多尝试一次。', backend: 'remote-vps' };
+    }
+    return { available: false, status: 'unavailable', reason: vps?.reason || '未检测到可用 Chromium 浏览器二进制或 VPS 远程浏览器。' };
   }
   if (def.name === 'workspace_exec') {
     const b = workspaceBackend();
