@@ -13,6 +13,7 @@ import {
   PmcConnector,
   PubmedConnector,
   ShamelaConnector,
+  WaqfeyaConnector,
   isLibraryConnectorEnabled,
   OpenLibraryConnector,
   RightsCategory,
@@ -505,6 +506,14 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input));
   requests.push(url.toString());
 
+  if (url.hostname === 'waqfeya.net' && url.pathname === '/search.php') {
+    assert.equal(url.searchParams.get('field'), 'all');
+    return new Response(
+      '<a href="/book.php?bid=2483">ألفية ابن مالك &amp; شرحها</a><a href="https://waqfeya.net/book.php?bid=1420">كتاب آخر</a><a href="/book.php?bid=2483">Duplicate record</a>',
+      { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+    );
+  }
+
   if (url.hostname === 'mcp.shamela.ws') {
     const body = JSON.parse(String(init?.body || '{}'));
     shamelaCalls.push(body);
@@ -677,6 +686,24 @@ async function main() {
   await testGoogleBooks();
   await testEuropeana();
   await testFreeAcademicConnectors();
+
+  const waqfeya = new WaqfeyaConnector();
+  const waqfeyaResults = await waqfeya.search('مقدمة ابن خلدون', 5);
+  assert.equal(waqfeyaResults.status, 'ok');
+  assert.equal(waqfeyaResults.data?.length, 2, 'duplicate public-catalog links collapse by provider book ID');
+  assert.equal(waqfeyaResults.data?.[0].title, 'ألفية ابن مالك & شرحها');
+  assert.equal(waqfeyaResults.data?.[0].sourceUrl, 'https://waqfeya.net/book.php?bid=2483');
+  assert.equal(waqfeyaResults.data?.[0].rights, RightsCategory.UNKNOWN);
+  assert.equal(waqfeyaResults.data?.[0].canImport, false, 'catalogue discovery never implies download permission');
+  assert.equal(waqfeyaResults.data?.[0].pdfUrl, undefined, 'connector does not extract PDFs');
+  assert.equal(waqfeyaResults.data?.[0].description, '', 'only minimal bibliographic metadata is returned');
+  const waqfeyaAggregate = await searchLibrary('مقدمة ابن خلدون', { sources: ['waqfeya'] });
+  assert.equal(waqfeyaAggregate.sources[0].status, 'ok');
+  assert.equal(waqfeyaAggregate.results.length, 2);
+  assertUnsupported(await waqfeya.getAvailability({ id: '2483' }));
+  assertUnsupported(await waqfeya.getFullText({ id: '2483' }));
+  assertUnsupported(await waqfeya.getDownloadLinks({ id: '2483' }));
+  assert.equal(waqfeya.getSourceInformation().data?.authentication, 'none');
 
   const shamela = new ShamelaConnector();
   const shamelaCallCount = shamelaCalls.length;
