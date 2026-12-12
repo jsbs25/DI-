@@ -91,6 +91,7 @@ export class SealSkinClient {
   private readonly sessionDomain: string;
   private readonly sessionIsolation: boolean;
   private readonly timeoutMs: number;
+  private readonly userQueues = new Map<string, Promise<void>>();
 
   constructor(config: SealSkinConfig, private readonly fetchImpl: typeof fetch = fetch) {
     this.baseUrl = cleanBaseUrl(config.baseUrl);
@@ -105,6 +106,21 @@ export class SealSkinClient {
     }
     this.sessionIsolation = config.sessionIsolation !== false;
     this.timeoutMs = Math.max(5_000, Math.min(120_000, config.timeoutMs ?? 90_000));
+  }
+
+  private async withUserLock<T>(userId: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.userQueues.get(userId) || Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const queued = previous.then(() => gate);
+    this.userQueues.set(userId, queued);
+    await previous;
+    try {
+      return await work();
+    } finally {
+      release();
+      if (this.userQueues.get(userId) === queued) this.userQueues.delete(userId);
+    }
   }
 
   private async request<T = JsonRecord>(
@@ -167,10 +183,18 @@ export class SealSkinClient {
   async ensureHome(homeName: string): Promise<void> {
     const homes = await this.listHomes();
     if (homes.some((home) => String(home.name || home.home_name || '') === homeName)) return;
-    await this.request<JsonRecord>('companion/api/homedirs', {
-      method: 'POST',
-      body: { home_name: homeName },
-    });
+    try {
+      await this.request<JsonRecord>('companion/api/homedirs', {
+        method: 'POST',
+        body: { home_name: homeName },
+      });
+    } catch (error) {
+      // Two One tabs may race to create the same persistent home. Treat the
+      // server's conflict as success only when the home now exists.
+      if (!(error instanceof Error) || !/HTTP 409/.test(error.message)) throw error;
+      const refreshed = await this.listHomes();
+      if (!refreshed.some((home) => String(home.name || home.home_name || '') === homeName)) throw error;
+    }
   }
 
   async listSessions(): Promise<SealSkinSessionRecord[]> {
@@ -236,6 +260,10 @@ export class SealSkinClient {
   }
 
   async openForUser(oneUserId: string, rawUrl: string): Promise<SealSkinSession> {
+    return this.withUserLock(oneUserId, () => this.openForUserUnlocked(oneUserId, rawUrl));
+  }
+
+  private async openForUserUnlocked(oneUserId: string, rawUrl: string): Promise<SealSkinSession> {
     const target = await assertSafePublicUrl(rawUrl, { allowHttp: true, maxLength: 4096 });
     const homeName = sealSkinHomeName(oneUserId);
     const appId = await this.resolveBrowserAppId();
@@ -301,6 +329,10 @@ export class SealSkinClient {
   }
 
   async stopForUser(oneUserId: string, sessionId: string): Promise<void> {
+    return this.withUserLock(oneUserId, () => this.stopForUserUnlocked(oneUserId, sessionId));
+  }
+
+  private async stopForUserUnlocked(oneUserId: string, sessionId: string): Promise<void> {
     if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('Invalid browser session id.');
     const homeName = sealSkinHomeName(oneUserId);
     const [appId, sessions] = await Promise.all([
