@@ -169,3 +169,33 @@ test('revalidates One authorization inside the per-user browser lock', async () 
   );
   assert.equal(calls, 0);
 });
+
+test('logout cleanup stops every remote session owned by the One user', async () => {
+  const homeName = sealSkinHomeName('user-logout');
+  const deleted: string[] = [];
+  const client = new SealSkinClient(config, async (input, init = {}) => {
+    const url = String(input);
+    const method = init.method || 'GET';
+    if (url.endsWith('/companion/api/applications')) {
+      return jsonResponse([{ id: 'chromium-app', name: 'Chromium', url_support: true }]);
+    }
+    if (url.endsWith('/companion/api/sessions') && method === 'GET') {
+      return jsonResponse([
+        {
+          session_id: '123e4567-e89b-12d3-a456-426614174000',
+          app_id: 'chromium-app',
+          home: homeName,
+          session_url: '/123e4567-e89b-12d3-a456-426614174000/?access_token=secret',
+          own_origin: true,
+        },
+      ]);
+    }
+    if (url.endsWith('/companion/api/sessions/123e4567-e89b-12d3-a456-426614174000') && method === 'DELETE') {
+      deleted.push(url);
+      return new Response(null, { status: 204 });
+    }
+    return jsonResponse({ detail: `unexpected route ${url}` }, 404);
+  });
+  await client.stopAllForUser('user-logout');
+  assert.equal(deleted.length, 1);
+});
