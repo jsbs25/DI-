@@ -1,0 +1,41 @@
+name: ONE Agent Security Tests
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-ssrf-policy:
+    name: Browser SSRF destination policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+      - name: TypeScript type check
+        run: npm run lint
+      - name: Build frontend regression check
+        run: npm run build
+      - name: Check VPS agent JavaScript syntax
+        run: |
+          node --check deploy/agent-workspace/vps-agent.mjs
+          node --check deploy/agent-workspace/ssrf-guard.mjs
+      - name: Test SSRF destination policy
+        run: npm run test:security:browser-ssrf
+      - name: Test Browser and Live Interpreter reliability
+        run: node --import tsx --test src/components/browser/previewRequest.test.ts src/components/browser/browserViewPolicy.test.ts server/interpreter/test/liveVadConfig.test.ts src/features/search/services/translationChunks.test.ts src/components/learning/intel/reviewCounts.test.ts src/components/library/one/libraryStorage.test.ts
+      - name: Test Library and Language Center regression suites
+        run: |
+          node --import tsx scripts/test-library-2.0.ts
+          node --import tsx scripts/test-language-intel-core.ts

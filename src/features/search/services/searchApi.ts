@@ -352,14 +352,29 @@ export async function crawlerControl(action: 'pause' | 'resume'): Promise<void> 
   }
 }
 
-export async function crawlerDiscover(urls: string[], priority?: string): Promise<Record<string, unknown>> {
+async function postCrawlerDiscovery(payload: { urls?: string[]; sitemap?: string; priority?: number }): Promise<Record<string, unknown>> {
   const res = await fetch(apiUrl('/api/internal/crawler/discover'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(priority ? { urls, priority } : { urls }),
+    body: JSON.stringify(payload),
   });
   const data = await readJson(res);
   if (!res.ok) throw new SearchApiError(errorMessage(data, `提交发现失败（${res.status}）`), res.status);
+  return data;
+}
+
+export function crawlerDiscover(urls: string[], priority = 1): Promise<Record<string, unknown>> {
+  return postCrawlerDiscovery({ urls, priority });
+}
+
+export function crawlerDiscoverSitemap(sitemap: string, priority = 1): Promise<Record<string, unknown>> {
+  return postCrawlerDiscovery({ sitemap, priority });
+}
+
+export async function fetchCrawlerAdapters(): Promise<Record<string, unknown>> {
+  const res = await fetch(apiUrl('/api/internal/crawler/adapters'));
+  const data = await readJson(res);
+  if (!res.ok) throw new SearchApiError(errorMessage(data, `适配器清单不可用（${res.status}）`), res.status);
   return data;
 }
 

@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
+    "test:security:browser-ssrf": "node --test deploy/agent-workspace/ssrf-guard.test.mjs",
     "build:android": "VITE_API_BASE=https://www.xn--dqry4os3s3gb.com VITE_BASE=/ CAPACITOR_PLATFORM=android vite build",
     "cap:sync:android": "VITE_API_BASE=https://www.xn--dqry4os3s3gb.com VITE_BASE=/ CAPACITOR_PLATFORM=android npx cap sync android",
     "android:debug": "npm run build:android && npx cap sync android && cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home ANDROID_HOME=$HOME/Library/Android/sdk ./gradlew assembleDebug",

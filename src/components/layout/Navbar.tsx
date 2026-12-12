@@ -69,6 +69,8 @@ const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
   venus: { zh: '音乐中心', en: 'Music', ar: 'الموسيقى' },
   knowledge: { zh: '知识星图', en: 'Knowledge', ar: 'المعرفة' },
   browser: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' },
+  'one-search': { zh: '搜索中心', en: 'Search', ar: 'البحث' },
+  'one-web': { zh: '浏览器', en: 'Browser', ar: 'المتصفح' },
   feed: { zh: '全球动态', en: 'Feed', ar: 'الأخبار' },
   saturn: { zh: '影音空间', en: 'Cinema', ar: 'السينما' },
   mercury: { zh: '全网探索', en: 'Explore', ar: 'استكشاف' },

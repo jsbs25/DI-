@@ -98,6 +98,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { assertPublicHttpUrl } from './ssrf-guard.mjs';
 
 const SECRET = String(process.env.ONE_VPS_AGENT_SECRET || '').trim();
 const PORT = Number(process.env.ONE_VPS_AGENT_PORT || 8791) || 8791;
@@ -119,7 +120,7 @@ const WARM_PING_FRESH_MS = 120_000;
 /** 常驻 exec 容器（7.5）：空闲回收与内存 */
 const EXEC_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_EXEC_IDLE_MS || 1_800_000) || 1_800_000);
 const EXEC_STANDING_MEMORY_MB = 512; // 上限非占用（sleep+命令实际约 15MB）；须 ≥ 请求默认 512 否则常驻永不启用
-const AGENT_VERSION = '7.5'; // 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
+const AGENT_VERSION = '7.6'; // 7.6: SSRF public DNS/IP guard on all browser requests + cross-user warm/exec slot serialization; 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
 
 /** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
 let lastBrowserAct = null;
@@ -141,6 +142,7 @@ const TRUNCATION_NOTE = '\n[ONE AI 提示：输出过长，已截断]';
 const MAX_HTML_BYTES = 5_000_000;
 const MAX_EXEC_CONCURRENT = 2;
 const BROWSER_QUEUE_WAIT_MS = 20_000;
+const EXEC_QUEUE_WAIT_MS = 20_000;
 const EXEC_MEMORY_CAP_MB = 768; // VPS 只有 1GB，钳制防 OOM
 const BROWSER_MEMORY_MB = 768; // 容器内存限额统一真值（compose 同步 768m，勿再写 1536m）
 
@@ -212,6 +214,8 @@ function findHeadlessShell() {
  * 注意：此片段会被拼进模板字符串，内部禁止出现反引号与 ${}。
  */
 const RESOURCE_BLOCK_SNIPPET = `
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 const TEXT_BLOCK_TYPES = new Set(['image', 'font', 'media']);
 const VISUAL_BLOCK_TYPES = new Set(['media']);
 const AD_BLOCK_DOMAINS = [
@@ -231,13 +235,46 @@ function isAdDomain(url) {
     return AD_BLOCK_DOMAINS.some((d) => h === d || h.endsWith('.' + d));
   } catch { return false; }
 }
+function isPublicBrowserIp(address) {
+  const ip = String(address || '').replace(/^\\[|\\]$/g, '').toLowerCase();
+  const version = isIP(ip);
+  if (version === 4) {
+    const n = ip.split('.').reduce((v, part) => ((v << 8) | Number(part)) >>> 0, 0);
+    const blocked = [
+      [0x00000000, 8], [0x0a000000, 8], [0x64400000, 10], [0x7f000000, 8],
+      [0xa9fe0000, 16], [0xac100000, 12], [0xc0000000, 24], [0xc0000200, 24],
+      [0xc0586300, 24], [0xc0a80000, 16], [0xc6120000, 15], [0xc6336400, 24],
+      [0xcb007100, 24], [0xe0000000, 4], [0xf0000000, 4],
+    ];
+    return !blocked.some(([net, bits]) => {
+      const mask = (0xffffffff << (32 - bits)) >>> 0;
+      return (n & mask) === (net & mask);
+    });
+  }
+  if (version !== 6 || ip.startsWith('::ffff:') || !/^2[0-9a-f]{3}:/.test(ip)) return false;
+  return !['2001:db8:', '2001:0db8:', '2001:0000:', '2001::', '2001:0002:', '2001:2:', '2001:0010:', '2001:10:', '2001:0020:', '2001:20:', '2002:', '3fff:'].some((p) => ip.startsWith(p));
+}
+async function isPublicBrowserRequest(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) return false;
+    const host = u.hostname.replace(/^\\[|\\]$/g, '').toLowerCase();
+    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+        host.endsWith('.internal') || host.endsWith('.test') || host.endsWith('.invalid') ||
+        host.endsWith('.example')) return false;
+    const records = isIP(host) ? [{ address: host }] : await lookup(host, { all: true, verbatim: true });
+    return Array.isArray(records) && records.length > 0 && records.every((r) => isPublicBrowserIp(r.address));
+  } catch { return false; }
+}
 async function applyResourceBlocking(page, mode) {
-  await page.route('**/*', (route) => {
+  await page.route('**/*', async (route) => {
     const req = route.request();
+    const requestUrl = req.url();
+    if (!(await isPublicBrowserRequest(requestUrl))) return route.abort('blockedbyclient');
     const t = req.resourceType();
     if (mode === 'text') {
-      if (TEXT_BLOCK_TYPES.has(t) || isAdDomain(req.url())) return route.abort();
-    } else if (VISUAL_BLOCK_TYPES.has(t) || isAdDomain(req.url())) {
+      if (TEXT_BLOCK_TYPES.has(t) || isAdDomain(requestUrl)) return route.abort();
+    } else if (VISUAL_BLOCK_TYPES.has(t) || isAdDomain(requestUrl)) {
       return route.abort();
     }
     return route.continue();
@@ -645,7 +682,7 @@ await new Promise((resolve) => {
 if (targetUrl) {
   const t = Date.now();
   try {
-    const r = await fetch(targetUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
+    const r = await fetch(targetUrl, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
     const buf = await r.arrayBuffer().catch(() => null);
     out.http = { status: r.status, ms: Date.now() - t, finalUrl: r.url, bytes: buf ? buf.byteLength : 0 };
   } catch (e) { out.httpError = String(e && e.cause && e.cause.code || e && e.message || e); }
@@ -1419,12 +1456,18 @@ async function ensureWarm(userId) {
 }
 
 /** ensureWarm 并发去重（7.5）：/warm 预热与 act 可能并发，只建一次 */
-let warmEnsureInFlight = null;
+let warmEnsureInFlight = null; // { userId, promise }
 function ensureWarmShared(userId) {
-  if (!warmEnsureInFlight) {
-    warmEnsureInFlight = ensureWarm(userId).finally(() => { warmEnsureInFlight = null; });
+  if (warmEnsureInFlight) {
+    if (warmEnsureInFlight.userId === userId) return warmEnsureInFlight.promise;
+    // 单槽跨用户时必须先等前一用户完成，再为当前用户重建；绝不能把 A 的 profile/volume 借给 B。
+    return warmEnsureInFlight.promise.catch(() => undefined).then(() => ensureWarmShared(userId));
   }
-  return warmEnsureInFlight;
+  const promise = ensureWarm(userId).finally(() => {
+    if (warmEnsureInFlight?.promise === promise) warmEnsureInFlight = null;
+  });
+  warmEnsureInFlight = { userId, promise };
+  return promise;
 }
 
 // 空闲回收 + 主动重启（P2）：空闲超过 WARM_IDLE_MS 自动停省内存；
@@ -1600,6 +1643,27 @@ function ensureExec(userId) {
   return execSlot;
 }
 
+let execChain = Promise.resolve();
+async function withExecSlot(fn) {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const prev = execChain;
+  execChain = prev.then(() => gate);
+  const gotSlot = await Promise.race([
+    prev.then(() => true),
+    sleep(EXEC_QUEUE_WAIT_MS).then(() => false),
+  ]);
+  if (!gotSlot) {
+    release();
+    return { busy: true };
+  }
+  try {
+    return { value: await fn() };
+  } finally {
+    release();
+  }
+}
+
 async function runExecStanding(userId, argv, timeoutMs) {
   const slot = ensureExec(userId);
   const secs = Math.max(1, Math.ceil(timeoutMs / 1000));
@@ -1729,7 +1793,13 @@ const server = http.createServer(async (req, res) => {
         let outcome = null;
         if (memoryMb <= EXEC_STANDING_MEMORY_MB) {
           try {
-            outcome = await runExecStanding(userId, argv, timeoutMs);
+            const standing = await withExecSlot(() => runExecStanding(userId, argv, timeoutMs));
+            if (standing.busy) {
+              sendJson(res, 429, { ok: false, error: '云端工作区执行槽正在处理另一项任务，排队超过 20 秒；请稍后重试。', errorKind: 'busy' });
+              done(429);
+              return;
+            }
+            outcome = standing.value;
           } catch (e) {
             log('standing exec unavailable, fallback to one-shot:', String(e?.message || e).slice(0, 150));
             outcome = null;
@@ -1807,6 +1877,14 @@ const server = http.createServer(async (req, res) => {
       if (diagUrl && !/^https?:\/\//i.test(diagUrl)) {
         sendJson(res, 400, { ok: false, error: '网址不合法，只接受 http/https。' }); done(400); return;
       }
+      try {
+        await assertPublicHttpUrl(`https://${host}`);
+        if (diagUrl) await assertPublicHttpUrl(diagUrl);
+      } catch (err) {
+        sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : '网络诊断目标未通过公网安全校验。', securityCode: 'ssrf_blocked' });
+        done(403);
+        return;
+      }
       const d = detectDocker();
       if (!d.docker || !d.image) {
         sendJson(res, 503, { ok: false, error: d.docker ? '工作空间镜像未构建，诊断不可用。' : 'VPS 上 Docker 不可用。' });
@@ -1836,6 +1914,13 @@ const server = http.createServer(async (req, res) => {
       if (!userId) { sendJson(res, 400, { ok: false, error: '用户编号不合法，已拒绝。' }); done(400); return; }
       if (!/^https?:\/\//i.test(targetUrl)) {
         sendJson(res, 400, { ok: false, error: '网址不合法，只接受 http/https。' }); done(400); return;
+      }
+      try {
+        await assertPublicHttpUrl(targetUrl);
+      } catch (err) {
+        sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : '目标地址未通过公网安全校验。', securityCode: 'ssrf_blocked' });
+        done(403);
+        return;
       }
       const actErr = validateActions(body.actions);
       if (actErr) { sendJson(res, 400, { ok: false, error: actErr }); done(400); return; }

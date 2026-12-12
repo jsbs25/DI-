@@ -289,6 +289,15 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   tool_catalog: '查询可用工具目录',
 };
 
+/** Unified confirmation policy: local delegated work may proceed; destructive or external actions pause. */
+export function requiresAgentToolConfirmation(def: ToolDef, args: Record<string, unknown>): boolean {
+  return Boolean(
+    def.requiresConfirm ||
+    def.requiresConfirmFor?.(args) ||
+    def.sideEffect === 'external'
+  );
+}
+
 function toolLabel(name: string): string {
   return TOOL_LABELS_ZH[name] || name;
 }
@@ -669,8 +678,8 @@ async function runAgentTaskInner(
     urlProfileKey: input.urlProfileKey,
     sessionId: input.sessionId,
     taskId,
-    // ONE Sentinel：本执行器的确认门在 executeToolCall 已把守（needsConfirm 未过不进 runOnce），
-    // 能走到服务端工具执行的调用即视为已确认；守卫另把守 enabled/紧急停止/权限等级。
+    // ONE Sentinel：只有通过本执行器统一确认门的调用才会进入服务端执行；
+    // executeToolCall 对显式确认、参数级确认及 external 副作用统一拦截；本地研发写入按用户委托执行。
     confirmed: true,
     sendToClient: (payload) => {
       // 工具内部进度（查资料搜/开/读）转发为 agent_step，前端小浏览器可见
@@ -844,7 +853,11 @@ async function runAgentTaskInner(
 
     // 权限防线：需确认的对外动作绝不自动执行，停住生成确认请求
     // 里程碑⑤：requiresConfirmFor 按参数判定（如 workspace_files 只有 delete 走确认门）
-    const needsConfirm = Boolean(def.requiresConfirm || def.requiresConfirmFor?.(call.args));
+    // 本地研发写入属于用户明确委托任务的正常执行范围，不应逐步弹确认。
+    // 必须确认的动作由工具显式声明 requiresConfirm / requiresConfirmFor，
+    // 以及所有 external 副作用（对外发送/设备动作等）决定。
+    // 删除等破坏性动作必须在 toolRegistry 中用 requiresConfirmFor 精确标注。
+    const needsConfirm = requiresAgentToolConfirmation(def, call.args);
     if (needsConfirm && !opts?.bypassConfirm) {
       const confirmToken = `cfm_${Date.now().toString(36)}_${randomBytes(6).toString('hex')}`;
       // 摘要上限 300：普通工具的 JSON 摘要本就 ≤120 字不受影响；带文件清单的

@@ -18,6 +18,7 @@ import type { UnifiedMessage, UnifiedToolSpec, UserTier} from '../oneAi/types.ts
 import type { AIConversationMessage} from '../aiConversation.ts';
 import {
 getToolDef,
+probeToolAvailability,
 validateToolArgs,
 type ToolDef,
 } from './toolRegistry.ts';
@@ -238,7 +239,22 @@ return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))
 .filter((d) => osirisOn || !OSIRIS_TOOL_NAMES.includes(d.name))
 .filter((d) => !OSIRIS2_TOOL_SWITCH[d.name] || isOneAiSwitchOn(OSIRIS2_TOOL_SWITCH[d.name]))
 .filter((d) => !OSIRIS3_TOOL_SWITCH[d.name] || isOneAiSwitchOn(OSIRIS3_TOOL_SWITCH[d.name]))
-.filter((d) => !allowSet || allowSet.has(d.name));
+.filter((d) => !allowSet || allowSet.has(d.name))
+.map((d) => {
+  // 把浏览器/VPS/容器的真实运行状态直接交给模型，避免“注册了工具”被误判为“此刻可用”。
+  const runtimeSensitive = new Set([
+    'browser_session', 'workspace_exec', 'workspace_project',
+    'vps_browser_act', 'vps_run_command', 'vps_net_diag',
+  ]);
+  if (!runtimeSensitive.has(d.name)) return d;
+  const availability = probeToolAvailability(d);
+  const stateText = availability.available
+    ? `运行时状态：可用（后端：${availability.backend || 'server'}）。`
+    : availability.status === 'degraded'
+      ? `运行时状态：正在探测/暂时降级；${availability.reason}失败后不要重复调用。`
+      : `运行时状态：当前不可用；${availability.reason}不要调用该工具或反复重试。`;
+  return { ...d, description: `${d.description}\\n\\n[ONE 实时能力状态] ${stateText}` };
+});
 }
 
 export function toUnifiedToolSpecs(defs: ToolDef[]): UnifiedToolSpec[] {

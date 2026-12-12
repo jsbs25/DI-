@@ -4,6 +4,12 @@
 # 密钥文件已存在时保留旧密钥，不覆盖，避免与网站后台已填的密钥不一致。
 set -e
 
+# vps-agent.mjs now imports this policy module; fail safely before touching the service if checkout is incomplete.
+if [ ! -f /root/DI-/deploy/agent-workspace/ssrf-guard.mjs ]; then
+  echo "缺少 ssrf-guard.mjs。请先将修复分支完整更新到 /root/DI-，未重启现有服务。" >&2
+  exit 1
+fi
+
 apt-get update && apt-get install -y nodejs
 
 if [ -f /root/one-vps-agent.env ]; then

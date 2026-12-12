@@ -267,7 +267,13 @@ export function OneSearchPage({ lang, isBoss, onNavigateTab }: OneSearchPageProp
   // /search?q= 直达（ONE WEB 地址栏搜索词、结果页重新搜索）：就绪后自动搜一次
   useEffect(() => {
     if (autoRanRef.current || health.kind !== 'ready') return;
-    const q = new URLSearchParams(window.location.search).get('q')?.trim();
+    const urlQuery = new URLSearchParams(window.location.search).get('q')?.trim() || '';
+    let storedQuery = '';
+    try {
+      storedQuery = sessionStorage.getItem('one-search-prefill')?.trim() || '';
+      if (storedQuery) sessionStorage.removeItem('one-search-prefill');
+    } catch { /* URL query remains the fallback when session storage is unavailable */ }
+    const q = urlQuery || storedQuery;
     if (!q) return;
     autoRanRef.current = true;
     setQuery(q);

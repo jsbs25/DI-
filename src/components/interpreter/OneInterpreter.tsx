@@ -598,8 +598,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [sendingQuickText, setSendingQuickText] = useState<boolean>(false);
   const [replayingSegId, setReplayingSegId] = useState<string | null>(null);
 
-  // 2026-12-12 顶尖版：首字延迟（最近一次出译文的首字耗时，毫秒），显示在直播状态旁。
+  // Per-session V2 diagnostics. These are provider/ASR response timings, not total conversation latency.
+  const [firstSourceMs, setFirstSourceMs] = useState<number | null>(null);
   const [firstTokenMs, setFirstTokenMs] = useState<number | null>(null);
+  const [finalTranslationMs, setFinalTranslationMs] = useState<number | null>(null);
   // 2026-12-12 追加：声纹识别到的当前说话人（按声音分，不是按通道）
   const [voiceSpeakers, setVoiceSpeakers] = useState<Record<string, { label: string; confidence: number }>>({});
   // A4 接线：链路状态（legacy/live-shadow/live-new）、健康快照、学习卡片、上行丢帧。
@@ -982,14 +984,18 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
           },
           onAudioLevel: (lvl) => setAudioLevel(lvl),
-          // 2026-12-12 顶尖版：把引擎已有的首字延迟指标接到界面上显示（原先是空函数）。
+          // V2 emits measured per-segment ASR / translation provider timings.
+          // Keep them separate: recognition latency is not translation latency,
+          // and final provider latency is not end-to-end turn latency.
           onLatencyMetric: (metric, ms) => {
-            if (
-              (metric === 'first_translated_transcript_ms' || metric === 'first_translated_audio_ms') &&
-              typeof ms === 'number' &&
-              ms > 0
-            ) {
-              setFirstTokenMs(Math.round(ms));
+            if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return;
+            const value = Math.round(ms);
+            if (metric === 'first_source_transcript_ms') {
+              setFirstSourceMs(value);
+            } else if (metric === 'first_translated_transcript_ms' || metric === 'first_translated_audio_ms') {
+              setFirstTokenMs(value);
+            } else if (metric === 'final_sentence_latency_ms') {
+              setFinalTranslationMs(value);
             }
           },
           onError: (msg) => showToast(msg),
@@ -1017,6 +1023,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       // Unlock audio synchronously within user tap gesture
       engine.unlockAudio();
       setTextOnlyMode(false);
+      setFirstSourceMs(null);
+      setFirstTokenMs(null);
+      setFinalTranslationMs(null);
       setEngineStatus('connecting');
 
       // Run microphone acquisition and session creation IN PARALLEL (eliminates 200-400ms cold-start waterfall!)
@@ -1930,9 +1939,31 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                       {engineStatus === 'reconnecting' ? t.reconnectingBtn : t.liveStatus}
                     </span>
                     <span className="ml-2 text-[var(--i2-text-secondary)]">{formatTimer(elapsedSec)}</span>
+                    {firstSourceMs !== null && (
+                      <span
+                        className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5"
+                        style={{ color: accent }}
+                        title="最近一次 ASR 首个源语言转写的响应时间；不代表整句翻译完成时间"
+                      >
+                        {lang === 'zh' ? '识别' : lang === 'ar' ? 'التعرّف' : 'ASR'} {firstSourceMs}ms
+                      </span>
+                    )}
                     {firstTokenMs !== null && (
-                      <span className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5" style={{ color: accent }}>
-                        首字 {firstTokenMs}ms
+                      <span
+                        className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5"
+                        style={{ color: accent }}
+                        title="最近一次译文首响应的翻译服务耗时；不代表端到端通话延迟"
+                      >
+                        {lang === 'zh' ? '首译' : lang === 'ar' ? 'أول ترجمة' : 'First translation'} {firstTokenMs}ms
+                      </span>
+                    )}
+                    {finalTranslationMs !== null && (
+                      <span
+                        className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5"
+                        style={{ color: accent }}
+                        title="最近一次定稿翻译请求的服务响应耗时；不包含说话停顿与断句等待"
+                      >
+                        {lang === 'zh' ? '定稿' : lang === 'ar' ? 'نهائي' : 'Final'} {finalTranslationMs}ms
                       </span>
                     )}
                     {Object.entries(voiceSpeakers).map(([ch, sp]) => (

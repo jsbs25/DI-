@@ -44,6 +44,8 @@ import {
 } from 'lucide-react';
 import { Language } from '../../types/index.ts';
 import { BrowserFrame, GoogleGIcon } from './BrowserFrame.tsx';
+import { fetchBrowserPreviewHtml } from './previewRequest.ts';
+import { getExternalPageTitle, shouldUseInternalReader } from './browserViewPolicy.ts';
 import { BrowserPrivacyPanel } from './BrowserPrivacyPanel.tsx';
 import { BrowserProxyModal } from './BrowserProxyModal.tsx';
 import { getJupiterDocumentSource, isRemotePdfUrl, toJupiterDocumentRoute } from './pdfDocumentUrl.ts';
@@ -311,49 +313,6 @@ function isBrowserHistoryItem(value: unknown): value is BrowserHistoryItem {
     typeof item.visitedAt === 'string' && Number.isFinite(Date.parse(item.visitedAt)) && isHttpUrl(item.url);
 }
 
-const PRESET_PAGES: Record<string, { title: string; author: string; content: string; readTime: string }> = {
-  'https://earthobservatory.nasa.gov': {
-    title: 'Earth Observatory: Global Biosphere & Ocean Color Monitoring',
-    author: 'NASA Earth Science Division',
-    readTime: '4 min read',
-    content: `NASA Earth Observatory provides satellite-based observations of planet Earth's changing environment. From MODIS instruments aboard Terra and Aqua satellites to VIIRS aboard Suomi NPP, researchers monitor global chlorophyll concentrations, terrestrial vegetation index (NDVI), atmospheric aerosol optical depth, and sea ice extents.
-
-The modern blue planet is captured through multispectral bands that combine visible red, green, and blue reflectance with thermal infrared channels. Recent data shows seasonal oscillations in Northern Hemisphere boreal forest photosynthesis, modulating atmospheric CO2 levels between 415 ppm and 423 ppm.
-
-Satellite orbital dynamics allow complete sun-synchronous pole-to-pole passes every 99 minutes at 705 km altitude, mapping oceanic thermal currents like the Gulf Stream and Kuroshio Current with millikelvin precision.`
-  },
-  'https://www.gutenberg.org': {
-    title: 'Project Gutenberg: The Free Digital Archive of World Literature',
-    author: 'Michael S. Hart / Gutenberg Community',
-    readTime: '3 min read',
-    content: `Project Gutenberg is the oldest digital library of free public domain cultural works, founded in 1971 by Michael Hart. The archive holds over 70,000 digitized ebooks available in Plain Text, EPUB, and HTML formats.
-
-Among its treasures are original translations of Plato's Republic, Nicolaus Copernicus's De Revolutionibus Orbium Coelestium, Jane Austen's Pride and Prejudice, and Marcus Aurelius's Meditations.
-
-EARTH ONE integrates directly with Project Gutenberg's public domain indexing to enable universal access to humanity's scientific and literary heritage without paywalls or geographic barriers.`
-  },
-  'https://arxiv.org/archive/astro-ph': {
-    title: 'arXiv: Gravitational Lens Characterization & Exoplanet Atmospheres',
-    author: 'Astrophysics Data System Collaboration',
-    readTime: '6 min read',
-    content: `Open-access research in astrophysics has revolutionized our understanding of exoplanetary systems. High-contrast coronagraphy paired with transmission spectroscopy enables direct chemical characterization of exoplanet atmospheres in the TRAPPIST-1 and TOI-700 systems.
-
-Signatures of water vapor (H2O), methane (CH4), carbon dioxide (CO2), and nitrogen oxides are probed in the 0.6–5.0 micron wavelength regime using James Webb Space Telescope NIRSpec and MIRI instruments.
-
-Furthermore, solar system dynamics confirm the presence of over 1.3 million catalogued minor planets and asteroids in the main asteroid belt between Mars and Jupiter, providing clues about primordial solar nebula accretion.`
-  },
-  'https://en.wikipedia.org/wiki/Earth': {
-    title: 'Earth: The Third Planet from the Sun',
-    author: 'Wikipedia Planetary Science Contributors',
-    readTime: '5 min read',
-    content: `Earth is the third planet from the Sun and the only astronomical object known to harbor life. While large amounts of water can be found throughout the Solar System, only Earth sustains liquid surface water. About 71% of Earth's surface is made up of the ocean, dwarfing Earth's polar ice, lakes, and rivers.
-
-The remaining 29% of Earth's surface is land, consisting of continents and islands. Earth's surface layer is formed of several slowly moving tectonic plates, interacting to produce mountain ranges, volcanoes, and earthquakes.
-
-Earth's interior remains active with a solid iron inner core, a liquid outer core that generates Earth's magnetic field, and a convective mantle that drives plate tectonics. Earth's atmosphere consists mostly of nitrogen and oxygen.`
-  }
-};
-
 function getInitialBrowserUrl(): string {
   const fallback = JUPITER_HOME_URL;
   if (typeof window === 'undefined') return fallback;
@@ -373,7 +332,6 @@ function getInitialBrowserUrl(): string {
 
 export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quickSearchRequest, openProxySeq, onBackToUniverse, onBackToGlobe }) => {
   const [initialUrl] = useState(getInitialBrowserUrl);
-  const initialPreset = PRESET_PAGES[initialUrl];
   const browserEngine = typeof window === 'undefined' ? undefined : window.earthOneBrowser;
   const nativeViewportRef = useRef<HTMLDivElement | null>(null);
   const addressBarRef = useRef<HTMLInputElement | null>(null);
@@ -388,12 +346,12 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   const [tabs, setTabs] = useState<BrowserTab[]>([
     {
       id: 'tab_1',
-      title: initialUrl === JUPITER_HOME_URL ? 'JUPITER' : initialPreset?.title || initialUrl,
+      title: initialUrl === JUPITER_HOME_URL ? 'JUPITER' : getExternalPageTitle(initialUrl),
       url: initialUrl,
-      readerMode: !browserEngine || initialUrl === JUPITER_HOME_URL || isJupiterContentUrl(initialUrl),
-      content: initialPreset?.content || '',
-      author: initialPreset?.author || '',
-      readTime: initialPreset?.readTime || ''
+      readerMode: shouldUseInternalReader(initialUrl, isJupiterContentUrl),
+      content: '',
+      author: '',
+      readTime: ''
     }
   ]);
   const [activeTabId, setActiveTabId] = useState('tab_1');
@@ -1399,12 +1357,11 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     setTabs(prev =>
       prev.map(t =>
         t.id === activeTabId
-          ? { ...t, url: cleanUrl, title: 'Loading…', content: '', author: '', readTime: '', readerMode: !browserEngine }
+          ? { ...t, url: cleanUrl, title: 'Loading…', content: '', author: '', readTime: '', readerMode: false }
           : t
       )
     );
 
-    const preset = PRESET_PAGES[cleanUrl];
     if (browserEngine) {
       const result = await browserEngine.navigate(activeTabId, cleanUrl);
       if (!result.success) {
@@ -1414,107 +1371,20 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       }
       setBrowserEngineError(null);
       setTabs(prev => prev.map(tab => tab.id === activeTabId
-        ? preset
-          ? { ...tab, url: cleanUrl, title: preset.title, content: preset.content, author: preset.author, readTime: preset.readTime }
-          : { ...tab, url: cleanUrl, title: tab.title === 'Loading…' ? new URL(cleanUrl).hostname : tab.title, content: '', author: cleanUrl, readTime: '' }
+        ? { ...tab, url: cleanUrl, title: getExternalPageTitle(cleanUrl), content: '', author: cleanUrl, readTime: '', readerMode: false }
         : tab));
       setIsLoading(false);
       return;
     }
 
-    if (!browserEngine) {
-      window.open(cleanUrl, '_blank', 'noopener,noreferrer');
-      setIsLoading(false);
-      return;
-    }
-
-    if (preset) {
-      setTabs(prev =>
-        prev.map(t =>
-          t.id === activeTabId
-            ? {
-                ...t,
-                url: cleanUrl,
-                title: preset.title,
-                content: preset.content,
-                author: preset.author,
-                readTime: preset.readTime
-              }
-            : t
-        )
-      );
-      setIsLoading(false);
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/browser/fetch-preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: cleanUrl })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setTabs(prev =>
-          prev.map(t =>
-            t.id === activeTabId
-              ? {
-                  ...t,
-                  url: cleanUrl,
-                  title: data.title || cleanUrl,
-                  content: data.content,
-                  author: data.author,
-                  readTime: data.readTime,
-                  crawlerData: {
-                    wordCount: data.wordCount,
-                    charCount: data.charCount,
-                    headings: data.headings,
-                    links: data.links,
-                    images: data.images,
-                    crawledAt: data.crawledAt,
-                    latencyMs: data.latencyMs,
-                    httpStatus: data.httpStatus || 200,
-                    description: data.description
-                  }
-                }
-              : t
-          )
-        );
-      } else {
-        setTabs(prev =>
-          prev.map(t =>
-            t.id === activeTabId
-              ? {
-                  ...t,
-                  url: cleanUrl,
-                  title: data.error ? '无法加载该页面' : cleanUrl,
-                  content: `无法在站内提取该页面内容（可能被目标网站拦截）。\n\n你可以点击上方的链接，或使用右侧的「在新窗口打开」按钮直接访问原网站。\n\n${data.error || ''}`,
-                  author: cleanUrl,
-                  readTime: ''
-                }
-              : t
-          )
-        );
-      }
-    } catch (e: any) {
-      console.error(e);
-      setTabs(prev =>
-        prev.map(t =>
-          t.id === activeTabId
-            ? {
-                ...t,
-                url: cleanUrl,
-                title: '网络请求失败',
-                content: `加载失败：${e?.message || '网络错误'}\n\n请点击上方链接直接访问原网站。`,
-                author: cleanUrl,
-                readTime: ''
-              }
-            : t
-        )
-      );
-    } finally {
-      setIsLoading(false);
-    }
+    // Web/PWA mode renders the original page through ONE's controlled browser proxy.
+    // Ordinary public URLs must never be replaced by hard-coded or extracted article content.
+    setTabs(prev => prev.map(tab => tab.id === activeTabId
+      ? { ...tab, url: cleanUrl, title: getExternalPageTitle(cleanUrl), content: '', author: cleanUrl, readTime: '', readerMode: false }
+      : tab));
+    setBrowserEngineError(null);
+    setIsLoading(false);
+    return;
   };
 
   const openJupiterResult = (result: JupiterSearchResult) => {
@@ -1622,10 +1492,19 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   useEffect(() => {
     if (browserEngine || !activeTab || activeTab.readerMode || isJupiterContentUrl(activeTab.url) || parseJupiterSearchRoute(activeTab.url)) {
       setPreviewHtml(null);
+      setIsPreviewLoading(false);
       return;
     }
-    if (isHttpUrl(activeTab.url)) void loadPreviewHtml(activeTab.url);
-    else setPreviewHtml(null);
+    if (!isHttpUrl(activeTab.url)) {
+      setPreviewHtml(null);
+      setIsPreviewLoading(false);
+      return;
+    }
+    // Cancel the previous tab's preview request. A slow response must never
+    // replace the page belonging to the currently selected tab.
+    const controller = new AbortController();
+    void loadPreviewHtml(activeTab.url, controller.signal);
+    return () => controller.abort();
   }, [activeTabId, activeTab?.url, activeTab?.readerMode, browserEngine]);
 
   useEffect(() => {
@@ -1665,21 +1544,23 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
 
   // 网页预览（Web 预览模式）：优先尝试同源 HTML 代理（可嵌入时体验更接近原页），
   // 不可用时回退到 /api/browser/proxy。两者都不是原生 Chromium 浏览器。
-  const loadPreviewHtml = async (url: string) => {
+  const loadPreviewHtml = async (url: string, signal: AbortSignal) => {
     const safe = isHttpUrl(url) ? url : '';
     setIsPreviewLoading(true);
     setPreviewHtml(null);
-    if (!safe) { setIsPreviewLoading(false); return; }
+    if (!safe || signal.aborted) {
+      if (!signal.aborted) setIsPreviewLoading(false);
+      return;
+    }
     try {
-      const res = await fetch(`/api/browser/raw-html?url=${encodeURIComponent(safe)}`);
-      if (res.ok) {
-        const html = await res.text();
-        if (html && html.length > 32) setPreviewHtml(html);
-      }
+      const html = await fetchBrowserPreviewHtml(safe, signal);
+      if (!signal.aborted && html) setPreviewHtml(html);
     } catch {
-      /* proxy iframe fallback */
+      if (!signal.aborted) {
+        /* Fall back to the isolated /api/browser/proxy iframe. */
+      }
     } finally {
-      setIsPreviewLoading(false);
+      if (!signal.aborted) setIsPreviewLoading(false);
     }
   };
 

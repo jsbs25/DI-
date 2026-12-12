@@ -1,0 +1,44 @@
+name: ONE Crawler Reliability
+
+on:
+  pull_request:
+    paths:
+      - "server/search/**"
+      - ".github/workflows/one-crawler-reliability.yml"
+  push:
+    branches:
+      - "fix/one-crawler-*"
+    paths:
+      - "server/search/**"
+      - ".github/workflows/one-crawler-reliability.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-crawler-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  crawler-tests:
+    name: Crawler integration and concurrency regression tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-save --package-lock=false
+
+      - name: Test crawler, search, and browser-origin pipelines
+        run: npx --no-install tsx --test server/search/tests/search.test.ts server/search/tests/origin.test.ts
+
+      - name: Type-check
+        run: npm run lint
