@@ -37,6 +37,13 @@ function clientFromEnvironment(): SealSkinClient | null {
   return cachedClient;
 }
 
+export async function stopRemoteBrowserSessionForUser(oneUserId: string): Promise<void> {
+  const client = clientFromEnvironment();
+  if (!client) return;
+  const session = await client.getUserSession(oneUserId);
+  if (session) await client.stopForUser(oneUserId, session.sessionId);
+}
+
 function noStore(res: Response): void {
   res.setHeader('Cache-Control', 'no-store, private');
   res.setHeader('Pragma', 'no-cache');
