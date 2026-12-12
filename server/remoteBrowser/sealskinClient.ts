@@ -206,16 +206,20 @@ export class SealSkinClient {
   private async resolveBrowserAppId(): Promise<string> {
     if (this.configuredBrowserAppId) return this.configuredBrowserAppId;
     const apps = await this.listApplications();
-    const candidate = apps.find((app) => {
-      const name = String(app.name || '').toLowerCase();
-      const id = String(app.id || '').toLowerCase();
-      const urlCapable = typeof app.url_support === 'boolean'
+    const isUrlCapable = (app: SealSkinApplication): boolean =>
+      typeof app.url_support === 'boolean'
         ? app.url_support
         : app.capabilities && typeof app.capabilities === 'object'
           ? Boolean((app.capabilities as JsonRecord).url)
           : true;
-      return urlCapable && /(chromium|chrome|firefox|browser)/.test(`${name} ${id}`);
-    });
+    const appLabel = (app: SealSkinApplication): string =>
+      `${String(app.name || '').toLowerCase()} ${String(app.id || '').toLowerCase()}`;
+    // Prefer Chromium/Chrome so One's remote browsing behavior matches the
+    // Chrome-like product requirement. Firefox is only a compatibility fallback.
+    const candidate =
+      apps.find((app) => isUrlCapable(app) && /(chromium|chrome)/.test(appLabel(app))) ||
+      apps.find((app) => isUrlCapable(app) && /firefox/.test(appLabel(app))) ||
+      apps.find((app) => isUrlCapable(app) && /browser/.test(appLabel(app)));
     const appId = String(candidate?.id || '').trim();
     if (!appId) throw new Error('SealSkin has no installed URL-capable browser application. Install Chromium or Firefox in its app catalog.');
     return appId;
