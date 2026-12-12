@@ -80,6 +80,10 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // 统一 AI 阅读核心默认开；env ONE_READING_ENGINE=0 强关回滚（关时 /api/reading-engine/* 全 404、
   // 前端保持现行选区菜单，零行为变化）。
   ONE_READING_ENGINE: true,
+  // ONE SEARCH（2026-12-12 Boss 批准上线）：自主爬虫/独立索引/实时发现默认开；
+  // env ONE_SEARCH_ENABLED=0 强关回滚（关时 /api/search/v1/* 全 503 明示）。
+  // 自主持续爬虫 ONE_SEARCH_CRAWLER_AUTONOMOUS 不在此列，仍纯 env 默认关。
+  ONE_SEARCH_ENABLED: true,
   // Round 1B（2026-11-30 后台自主研发）：FSRS 间隔重复调度（ts-fsrs）默认开；
   // env ONE_FSRS_SCHEDULER=0 回滚 SM-2（旧列同步写回，回滚不丢数据）。
   ONE_FSRS_SCHEDULER: true,
