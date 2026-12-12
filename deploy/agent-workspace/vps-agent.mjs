@@ -120,7 +120,7 @@ const WARM_PING_FRESH_MS = 120_000;
 /** 常驻 exec 容器（7.5）：空闲回收与内存 */
 const EXEC_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_EXEC_IDLE_MS || 1_800_000) || 1_800_000);
 const EXEC_STANDING_MEMORY_MB = 512; // 上限非占用（sleep+命令实际约 15MB）；须 ≥ 请求默认 512 否则常驻永不启用
-const AGENT_VERSION = '7.5'; // 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
+const AGENT_VERSION = '7.6'; // 7.6: SSRF public DNS/IP guard on all browser requests + cross-user warm/exec slot serialization; 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
 
 /** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
 let lastBrowserAct = null;
