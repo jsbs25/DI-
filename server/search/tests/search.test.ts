@@ -388,6 +388,27 @@ test('自主调度器单轮锁：运行未完成时跳过后续 tick 并公开�
   }
 });
 
+test('每日请求预算统计失败尝试，不能通过反复失败绕过限额', async () => {
+  const { db, crawler } = testCrawler({
+    globalConcurrency: 2, dailyFetchBudget: 1, maxRetries: 0, fetchTimeoutMs: 2000,
+  });
+  const now = Date.now();
+  const insert = db.prepare(
+    `INSERT INTO frontier(url,domain,priority,depth,status,discovery_source,created_at,updated_at)
+     VALUES(?,?,0,0,'queued','test-failed-budget',?,?)`,
+  );
+  insert.run(`${base}/missing-budget-a`, 'missing-a.test', now, now);
+  insert.run(`${base}/missing-budget-b`, 'missing-b.test', now, now);
+  const run = await crawler.runBatch({ maxPages: 2, followLinks: false, deadlineMs: 5000 });
+  assert.equal(run.attempted, 1);
+  assert.equal(run.dead, 1);
+  const logged = db.prepare(
+    "SELECT COUNT(*) AS count FROM crawl_log WHERE outcome IN ('failed','dead','robots_blocked')",
+  ).get() as { count: number };
+  assert.equal(logged.count, 1);
+  assert.equal(crawler.runBatch ? 1 : 0, 1);
+});
+
 test('并发批次预留每日预算，不能重复消费同一页额度', async () => {
   const { db, crawler } = testCrawler({
     globalConcurrency: 2, hostConcurrency: 1, hostDelayMs: 200,
