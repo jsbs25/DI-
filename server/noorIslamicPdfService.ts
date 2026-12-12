@@ -45,6 +45,7 @@ import { saveWord } from './languageIntel/vocabulary.ts';
 import { recordReadingEvent } from './learningLoop/db.ts';
 import { detectWordStudyLang } from './learningLoop/index.ts';
 import { ocrPageViaTesseract, tesseractGatePasses, tesseractOcrEnabled } from './ai/tesseractOcr.ts';
+import { ownerScopedBookId } from '../src/utils/libraryBookIdentity.ts';
 
 type DataStore = typeof appStore;
 
@@ -2573,10 +2574,15 @@ export function registerNoorIslamicLibraryRoutes(
       publisher: incomingPublisher,
       year: incomingYear,
       duplicatePolicy: rawDuplicatePolicy,
+      expectedOwnerId,
     } = req.body || {};
 
-    const duplicatePolicy: 'detect' | 'keep_both' | 'use_existing' | 'legacy' =
-      rawDuplicatePolicy === 'detect' || rawDuplicatePolicy === 'keep_both' || rawDuplicatePolicy === 'use_existing'
+    if (typeof expectedOwnerId === 'string' && expectedOwnerId.trim() && expectedOwnerId.trim() !== userId) {
+      return res.status(403).json({ success: false, error: '账户已切换，请刷新图书馆后重新导入。' });
+    }
+
+    const duplicatePolicy: 'detect' | 'keep_both' | 'use_existing' | 'preserve_distinct' | 'legacy' =
+      rawDuplicatePolicy === 'detect' || rawDuplicatePolicy === 'keep_both' || rawDuplicatePolicy === 'use_existing' || rawDuplicatePolicy === 'preserve_distinct'
         ? rawDuplicatePolicy
         : 'legacy';
 
@@ -2642,8 +2648,17 @@ export function registerNoorIslamicLibraryRoutes(
       };
 
       const resolveNonDestructiveId = (baseId: string): { id: string; existing?: Book; shortCircuit?: boolean } => {
-        const existing = findDuplicateBook(baseId);
-        if (!existing) return { id: baseId };
+        // Account-scoped IDs prevent identical uploads from different users
+        // colliding in the global book array or local PDF/EPUB vault.
+        const privateBaseId = ownerScopedBookId(baseId, userId);
+        const existing = findDuplicateBook(privateBaseId);
+        if (!existing) return { id: privateBaseId };
+        if (duplicatePolicy === 'preserve_distinct') {
+          // Reuse an exact same-file identity; do not merge different editions
+          // merely because title and author metadata happen to match.
+          if (existing.id === privateBaseId) return { id: privateBaseId, existing, shortCircuit: true };
+          return { id: privateBaseId };
+        }
         if (duplicatePolicy === 'detect') {
           return { id: existing.id, existing, shortCircuit: true };
         }
