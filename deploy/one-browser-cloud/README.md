@@ -35,15 +35,16 @@ SealSkin mounts the Docker socket so it can create isolated browser containers. 
 4. Start only on a disposable test host: `docker compose up -d`.
 5. Confirm the SealSkin health/API endpoint is reachable through Caddy and that its certificate is trusted.
 6. Install a Chromium or Firefox application from SealSkin's app catalog.
-7. Create a dedicated non-admin SealSkin service user/key for One. Enable persistent storage and the companion app-key client. Do not use the root/admin key in One.
-8. Restrict the service account to the browser application, one concurrent session initially, and a measured per-session CPU/memory limit.
-9. Put the application key only in the One server environment:
+7. Assign the supplied `One Browser` application template to that browser app. It caps each session at 768 MB RAM and one CPU, reserves up to 2 GB shared memory for Chromium, locks the stream to 20 fps / 2.5 Mbps, and removes the Selkies sidebar so the browser viewport stays clean. These are starting values; benchmark before raising them.
+8. Create a dedicated non-admin SealSkin service user/key for One. Enable persistent storage and the companion app-key client. Do not use the root/admin key in One.
+9. Restrict the service account to the browser application and one concurrent session initially.
+10. Put the application key only in the One server environment:
    - `ONE_SEALSKIN_URL=https://<ONE_BROWSER_HOST>`
    - `ONE_SEALSKIN_SESSION_DOMAIN=<ONE_BROWSER_HOST>`
    - `ONE_SEALSKIN_SESSION_ISOLATION=true`
    - `ONE_SEALSKIN_APP_KEY=<dedicated application key>`
    - `ONE_SEALSKIN_BROWSER_APP_ID=<installed browser app id>` (optional; the adapter can discover a browser app)
-10. Never put the SealSkin key in Vite variables, browser JavaScript, or client-visible configuration.
+11. Never put the SealSkin key in Vite variables, browser JavaScript, or client-visible configuration.
 
 ## Embedded session security
 
