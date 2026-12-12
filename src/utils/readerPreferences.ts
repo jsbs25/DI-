@@ -523,6 +523,7 @@ export async function flushPendingProgressSync(authHeaders?: Record<string, stri
     try {
       const res = await fetch(item.endpoint, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json', ...(authHeaders || {}) },
         body: JSON.stringify({ ...item.body, clientUpdatedAt: item.clientUpdatedAt }),
       });
