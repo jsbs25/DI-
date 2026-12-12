@@ -1238,6 +1238,10 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     executor: 'server',
     channels: ['text', 'voice'],
     sideEffect: 'write',
+    // 云端浏览器可自主导航和读取；点击/输入/按键/上传/下载可能产生外部副作用，先确认。
+    requiresConfirmFor: (args) => Array.isArray(args?.actions) && args.actions.some((a: any) =>
+      ['click', 'fill', 'type', 'press', 'upload', 'download'].includes(String(a?.type || '').toLowerCase())
+    ),
     timeoutMs: 120000,
     quotaCost: 2,
     enabled: true,
@@ -1524,6 +1528,10 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
     executor: 'server',
     channels: ['text', 'voice'],
     sideEffect: 'write',
+    // 纯导航/阅读可自主执行；可能提交页面动作或传输文件的行为先确认。
+    requiresConfirmFor: (args) => Array.isArray(args?.actions) && args.actions.some((a: any) =>
+      ['click', 'fill', 'type', 'press', 'upload', 'download'].includes(String(a?.type || '').toLowerCase())
+    ),
     requiresAuth: false,
     timeoutMs: 45000,
     retryPolicy: { maxRetries: 1, baseDelayMs: 300, retryable: true },
