@@ -682,7 +682,7 @@ await new Promise((resolve) => {
 if (targetUrl) {
   const t = Date.now();
   try {
-    const r = await fetch(targetUrl, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
+    const r = await fetch(targetUrl, { redirect: 'manual', signal: AbortSignal.timeout(15000) });
     const buf = await r.arrayBuffer().catch(() => null);
     out.http = { status: r.status, ms: Date.now() - t, finalUrl: r.url, bytes: buf ? buf.byteLength : 0 };
   } catch (e) { out.httpError = String(e && e.cause && e.cause.code || e && e.message || e); }
@@ -1876,6 +1876,14 @@ const server = http.createServer(async (req, res) => {
       }
       if (diagUrl && !/^https?:\/\//i.test(diagUrl)) {
         sendJson(res, 400, { ok: false, error: '网址不合法，只接受 http/https。' }); done(400); return;
+      }
+      try {
+        await assertPublicHttpUrl(`https://${host}`);
+        if (diagUrl) await assertPublicHttpUrl(diagUrl);
+      } catch (err) {
+        sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : '网络诊断目标未通过公网安全校验。', securityCode: 'ssrf_blocked' });
+        done(403);
+        return;
       }
       const d = detectDocker();
       if (!d.docker || !d.image) {
