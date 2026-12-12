@@ -289,6 +289,15 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   tool_catalog: '查询可用工具目录',
 };
 
+/** Unified confirmation policy: local delegated work may proceed; destructive or external actions pause. */
+export function requiresAgentToolConfirmation(def: ToolDef, args: Record<string, unknown>): boolean {
+  return Boolean(
+    def.requiresConfirm ||
+    def.requiresConfirmFor?.(args) ||
+    def.sideEffect === 'external'
+  );
+}
+
 function toolLabel(name: string): string {
   return TOOL_LABELS_ZH[name] || name;
 }
@@ -848,11 +857,7 @@ async function runAgentTaskInner(
     // 必须确认的动作由工具显式声明 requiresConfirm / requiresConfirmFor，
     // 以及所有 external 副作用（对外发送/设备动作等）决定。
     // 删除等破坏性动作必须在 toolRegistry 中用 requiresConfirmFor 精确标注。
-    const needsConfirm = Boolean(
-      def.requiresConfirm ||
-      def.requiresConfirmFor?.(call.args) ||
-      def.sideEffect === 'external'
-    );
+    const needsConfirm = requiresAgentToolConfirmation(def, call.args);
     if (needsConfirm && !opts?.bypassConfirm) {
       const confirmToken = `cfm_${Date.now().toString(36)}_${randomBytes(6).toString('hex')}`;
       // 摘要上限 300：普通工具的 JSON 摘要本就 ≤120 字不受影响；带文件清单的
