@@ -33,6 +33,7 @@ import {
   type ReadingAiAction,
 } from '../server/libraryReadingAi.ts';
 import type { Book } from '../src/types/index.ts';
+import { buildOfficialCatalogPortalLinks } from '../src/components/library/catalogPortalLinks.ts';
 
 let passed = 0;
 let failed = 0;
@@ -49,6 +50,19 @@ function test(name: string, fn: () => void) {
 }
 
 console.log('ONE Library 2.0 Test Suite\n');
+
+test('official Arabic catalog search links preserve the user query safely', () => {
+  const portals = buildOfficialCatalogPortalLinks('  مقدمة ابن خلدون & تاريخ  ', 'zh');
+  assert.equal(portals.length, 2);
+  const noor = portals.find((item) => item.id === 'noor');
+  const waqfeya = portals.find((item) => item.id === 'waqfeya');
+  assert.ok(noor?.href.startsWith('https://www.noor-book.com/'));
+  assert.ok(waqfeya?.href.startsWith('https://waqfeya.net/search.php?'));
+  assert.ok(noor?.href.includes(encodeURIComponent('مقدمة ابن خلدون & تاريخ')));
+  assert.ok(waqfeya?.href.includes(encodeURIComponent('مقدمة ابن خلدون & تاريخ')));
+  assert.equal(buildOfficialCatalogPortalLinks('   ', 'ar').length, 0);
+  assert.match(buildOfficialCatalogPortalLinks('فقه', 'ar')[0].label, /مكتبة نور/);
+});
 
 // 1. Real EPUB Fixture Integrity & Pagination
 test('Real EPUB fixture unzips, contains container/OPF, and paginates with zero text loss', () => {
