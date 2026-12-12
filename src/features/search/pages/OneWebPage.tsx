@@ -61,13 +61,13 @@ export function OneWebPage({ lang, onNavigateTab }: OneWebPageProps) {
   const zh = uiLang === 'zh';
   const [tabs, setTabs] = useState<WebTab[]>(() => {
     const params = new URLSearchParams(window.location.search);
-    let url = params.get('url') ?? '';
-    if (!url) {
-      try {
-        url = sessionStorage.getItem('one-web-prefill') || '';
-        if (url) sessionStorage.removeItem('one-web-prefill');
-      } catch { /* direct /web?url= remains the fallback */ }
-    }
+    const urlParam = params.get('url') ?? '';
+    let storedUrl = '';
+    try {
+      storedUrl = sessionStorage.getItem('one-web-prefill') || '';
+      if (storedUrl) sessionStorage.removeItem('one-web-prefill');
+    } catch { /* direct /web?url= remains the fallback */ }
+    const url = urlParam || storedUrl;
     const title = params.get('title') ?? '';
     const doc = params.get('doc') ?? undefined;
     return [newTab(url, title, doc)];
