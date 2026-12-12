@@ -78,7 +78,7 @@ This service is separate from the existing One AI browser worker and HTML compat
 
 SealSkin's session containers run on the server's Docker network. For a public internet browser, do not let arbitrary pages reach the host, Docker API, private LANs, link-local cloud metadata, or other containers.
 
-The supplied host firewall script blocks private/reserved IPv4 destinations for dynamic containers in `172.30.0.0/24`, while allowing only the fixed Caddy (`.2`) and SealSkin (`.3`) control-plane containers to reach the session network. Session containers retain access to public IPv4 internet destinations. IPv6 is intentionally not enabled on the Docker bridge in this stack.
+The supplied host firewall script blocks private/reserved IPv4 destinations for containers in `172.30.0.0/24` and blocks that bridge from reaching host `INPUT` services (including the Docker host gateway and host public IP). It allows only the fixed Caddy (`.2`) and SealSkin (`.3`) control-plane containers to reach private destinations through the forwarding chain. Session containers retain access to public IPv4 internet destinations. IPv6 is intentionally not enabled on the Docker bridge in this stack.
 
 Install it on the dedicated browser host after Docker is installed:
 
