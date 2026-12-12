@@ -1421,6 +1421,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       // launching three Vision/Tesseract races together can slow the page the
       // reader is actively waiting for. Continue the rolling window only after
       // the previous page has finished.
+      // Keep OCR prefetch bounded: one page at a time. On a 1GB server,
+      // launching three Vision/Tesseract races together can slow the page the
+      // reader is actively waiting for. Continue the rolling window only after
+      // the previous page has finished.
       const prefetchOnePage = async (nextPage: number): Promise<void> => {
         if (cancelled || nextPage > numPages) return;
         try {
@@ -1459,33 +1463,24 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           // A failed background prefetch must never interrupt the active page.
         } finally {
           ocrPrefetchedPagesRef.current.delete(nextPage);
-          const followingPage = nextPage + 1;
-          if (
-            !cancelled &&
-            followingPage <= numPages &&
-            followingPage <= targetPage + 3 &&
-            !pageTextCacheRef.current.has(followingPage) &&
-            !readCachedPageText(book.id, followingPage) &&
-            !ocrPrefetchedPagesRef.current.has(followingPage)
-          ) {
-            ocrPrefetchedPagesRef.current.add(followingPage);
-            window.setTimeout(() => void prefetchOnePage(followingPage), 180);
-          }
+          if (!cancelled) scheduleNextPrefetch(nextPage);
         }
       };
 
-      const scheduleRollingPrefetch = () => {
-        const nextPage = targetPage + 1;
-        if (
-          nextPage <= numPages &&
-          !pageTextCacheRef.current.has(nextPage) &&
-          !readCachedPageText(book.id, nextPage) &&
-          !ocrPrefetchedPagesRef.current.has(nextPage)
-        ) {
-          ocrPrefetchedPagesRef.current.add(nextPage);
-          window.setTimeout(() => void prefetchOnePage(nextPage), 180);
+      const scheduleNextPrefetch = (afterPage: number) => {
+        for (let candidate = afterPage + 1; candidate <= Math.min(numPages, targetPage + 3); candidate += 1) {
+          if (
+            pageTextCacheRef.current.has(candidate) ||
+            readCachedPageText(book.id, candidate) ||
+            ocrPrefetchedPagesRef.current.has(candidate)
+          ) continue;
+          ocrPrefetchedPagesRef.current.add(candidate);
+          window.setTimeout(() => void prefetchOnePage(candidate), 180);
+          break;
         }
       };
+
+      const scheduleRollingPrefetch = () => scheduleNextPrefetch(targetPage);
 
       // 1. Check in-memory cache / localStorage cache first (0ms!)
       const existingText =
