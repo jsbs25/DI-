@@ -632,6 +632,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       });
 
       const body = {
+        expectedOwnerId: storageOwnerId,
         progress: pct,
         chapterId,
         pageNumber: detail?.pageNumber,
