@@ -279,6 +279,9 @@ async function assertHttpUrl(raw: string): Promise<URL> {
     throw new Error('ONE AI 拒绝：只允许不含凭据的 HTTP/HTTPS 公网网页。');
   }
   const host = u.hostname.replace(/^\\[|\\]$/g, '').toLowerCase();
+  // The loopback exception exists only for the isolated local fixture in verify-ai-center-2.ts.
+  if (process.env.ONE_AI_ALLOW_LOCAL_BROWSER_TEST === '1' &&
+      (host === 'localhost' || host === '127.0.0.1' || host === '::1')) return u;
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
       host.endsWith('.internal') || host.endsWith('.test') || host.endsWith('.invalid') ||
       host.endsWith('.example')) {
