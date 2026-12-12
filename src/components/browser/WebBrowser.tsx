@@ -387,6 +387,9 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   const [jupiterContent, setJupiterContent] = useState<JupiterEarthContent | null>(null);
   const [jupiterContentError, setJupiterContentError] = useState<string | null>(null);
   const [isJupiterContentLoading, setIsJupiterContentLoading] = useState(false);
+  const [remoteBrowserConfigured, setRemoteBrowserConfigured] = useState<boolean | null>(null);
+  const [remoteBrowserUrl, setRemoteBrowserUrl] = useState<string | null>(null);
+  const [remoteBrowserLoading, setRemoteBrowserLoading] = useState(false);
 
   // Navigation history per tab (real back/forward)
   const [history, setHistory] = useState<Record<string, string[]>>({ tab_1: [initialUrl] });
@@ -402,6 +405,45 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   useEffect(() => {
     setBrowserLang(lang);
   }, [lang]);
+
+  // When the self-hosted SealSkin service is configured, restore this user's
+  // isolated remote Chromium session. The remote viewer is a separate origin;
+  // the destination website itself runs inside Chromium and is never injected
+  // into One's application DOM.
+  useEffect(() => {
+    if (browserEngine) {
+      setRemoteBrowserConfigured(false);
+      return;
+    }
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const capabilityResponse = await fetch('/api/remote-browser/capabilities', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const capability = await capabilityResponse.json();
+        const configured = capabilityResponse.ok && capability?.configured === true;
+        if (controller.signal.aborted) return;
+        setRemoteBrowserConfigured(configured);
+        if (!configured) return;
+
+        const sessionResponse = await fetch('/api/remote-browser/session', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const sessionData = await sessionResponse.json();
+        if (!controller.signal.aborted && sessionResponse.ok && sessionData?.session?.viewerUrl) {
+          setRemoteBrowserUrl(String(sessionData.session.viewerUrl));
+        }
+      } catch {
+        if (!controller.signal.aborted) setRemoteBrowserConfigured(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [browserEngine]);
 
   useEffect(() => {
     if (!browserEngine?.getSessionState || !browserEngine.restoreSession) return;
@@ -1374,8 +1416,52 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       return;
     }
 
-    // Web/PWA mode renders the original page through ONE's controlled browser proxy.
-    // Ordinary public URLs must never be replaced by hard-coded or extracted article content.
+    // Prefer the isolated, streamed Chromium session when the remote browser
+    // service is configured. The compatibility proxy remains a fallback only
+    // when the remote service has not been installed.
+    if (!browserEngine) {
+      let useRemoteBrowser = remoteBrowserConfigured;
+      if (useRemoteBrowser === null) {
+        try {
+          const capabilityResponse = await fetch('/api/remote-browser/capabilities', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+          });
+          const capability = await capabilityResponse.json();
+          useRemoteBrowser = capabilityResponse.ok && capability?.configured === true;
+          setRemoteBrowserConfigured(useRemoteBrowser);
+        } catch {
+          useRemoteBrowser = false;
+          setRemoteBrowserConfigured(false);
+        }
+      }
+      if (useRemoteBrowser) {
+        setRemoteBrowserLoading(true);
+        try {
+          const response = await fetch('/api/remote-browser/open', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: cleanUrl }),
+          });
+          const data = await response.json();
+          if (!response.ok || !data?.ok || !data?.session?.viewerUrl) {
+            throw new Error(data?.error || `云端浏览器启动失败（HTTP ${response.status}）。`);
+          }
+          setRemoteBrowserUrl(String(data.session.viewerUrl));
+          setBrowserEngineError(null);
+        } catch (error) {
+          setBrowserEngineError(error instanceof Error ? error.message : '云端浏览器暂时无法打开网页。');
+        } finally {
+          setRemoteBrowserLoading(false);
+          setIsLoading(false);
+        }
+        return;
+      }
+    }
+
+    // Web/PWA fallback: the controlled proxy is compatibility mode, not a
+    // universal browser engine. It is used only until remote Chromium is configured.
     setTabs(prev => prev.map(tab => tab.id === activeTabId
       ? { ...tab, url: cleanUrl, title: getExternalPageTitle(cleanUrl), content: '', author: cleanUrl, readTime: '', readerMode: false }
       : tab));
@@ -2901,6 +2987,19 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   {browserEngine ? (
                     <div className="flex h-full min-h-[480px] w-full items-center justify-center bg-[var(--i2-bg-secondary)] text-sm text-[var(--i2-text-tertiary)]">
                       正在启动 Chromium 网页视图…
+                    </div>
+                  ) : remoteBrowserUrl ? (
+                    <iframe
+                      src={remoteBrowserUrl}
+                      title="One Remote Chromium Browser"
+                      className="w-full flex-1 border-0 bg-black"
+                      allow="autoplay; fullscreen; clipboard-read; clipboard-write"
+                      allowFullScreen
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : remoteBrowserLoading ? (
+                    <div className="flex h-full w-full items-center justify-center bg-[var(--i2-gray-50)] text-sm text-[var(--i2-gray-600)]">
+                      正在启动 One 云端浏览器…
                     </div>
                   ) : (
                     <iframe
