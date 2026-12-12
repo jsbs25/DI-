@@ -2,7 +2,7 @@
 // 聚合视图：当前语言 / ONE 内部学习分级（非官方成绩）/ 今日目标 / 导师寄语 / 七维进展 / 专项训练目录。
 // 无学习档案时引导先做入学测试；导师寄语后台异步加载不阻塞首屏。
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import type { Language } from '../../../types/index.ts';
 import { PulseDots, Skeleton, StepTrack } from '../../ui/interactions.tsx';
@@ -93,8 +93,10 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [dataWarning, setDataWarning] = useState('');
+  const loadEpochRef = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadEpochRef.current;
     setLoading(true);
     setError('');
     setDataWarning('');
@@ -109,6 +111,8 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
           languageIntelApi.getAssessmentOverview(targetLang),
           languageIntelApi.getReviewCounts(targetLang),
         ]);
+
+      if (requestId !== loadEpochRef.current) return;
 
       // A real empty profile differs from an unavailable API; do not mislabel a failure as a new learner.
       if (profileResult.status === 'rejected') throw profileResult.reason;
@@ -131,14 +135,17 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
           : `${optionalFailures} learning data source(s) are temporarily unavailable. Available content is preserved.`);
       }
     } catch (err) {
-      setError(errorMessage(err));
+      if (requestId === loadEpochRef.current) setError(errorMessage(err));
     } finally {
-      setLoading(false);
+      if (requestId === loadEpochRef.current) setLoading(false);
     }
   }, [targetLang, zh]);
 
   useEffect(() => {
     void load();
+    return () => {
+      loadEpochRef.current += 1;
+    };
   }, [load]);
 
   useEffect(() => {
