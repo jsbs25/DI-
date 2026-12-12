@@ -38,7 +38,7 @@ jobs:
             -e ONE_BROWSER_HOST=browser.example.com \
             -e ONE_APP_ORIGIN=https://www.example.com \
             -v "$PWD/deploy/one-browser-cloud/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            caddy:2.11 caddy validate --config /etc/caddy/Caddyfile
+            caddy:2.11 validate --config /etc/caddy/Caddyfile
       - name: Test SSRF destination policy
         run: npm run test:security:browser-ssrf
       - name: Test Browser and Live Interpreter reliability
