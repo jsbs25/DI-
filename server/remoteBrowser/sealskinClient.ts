@@ -22,6 +22,7 @@ export interface SealSkinSession {
 interface SealSkinApplication extends JsonRecord {
   id?: string;
   name?: string;
+  url_support?: boolean;
   capabilities?: JsonRecord | string[];
   extensions?: string[];
 }
@@ -146,7 +147,7 @@ export class SealSkinClient {
 
   async listHomes(): Promise<SealSkinHome[]> {
     const result = await this.request<JsonRecord>('companion/api/homedirs');
-    const homes = Array.isArray(result) ? result : result.homedirs ?? result.homes;
+    const homes = Array.isArray(result) ? result : result.home_dirs ?? result.homedirs ?? result.homes;
     return Array.isArray(homes) ? homes as SealSkinHome[] : [];
   }
 
@@ -171,9 +172,11 @@ export class SealSkinClient {
     const candidate = apps.find((app) => {
       const name = String(app.name || '').toLowerCase();
       const id = String(app.id || '').toLowerCase();
-      const urlCapable = app.capabilities && typeof app.capabilities === 'object'
-        ? Boolean((app.capabilities as JsonRecord).url)
-        : true;
+      const urlCapable = typeof app.url_support === 'boolean'
+        ? app.url_support
+        : app.capabilities && typeof app.capabilities === 'object'
+          ? Boolean((app.capabilities as JsonRecord).url)
+          : true;
       return urlCapable && /(chromium|chrome|firefox|browser)/.test(`${name} ${id}`);
     });
     const appId = String(candidate?.id || '').trim();
