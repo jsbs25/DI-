@@ -1,0 +1,98 @@
+{
+  "generatedAt": "2026-12-12T00:20:24.665Z",
+  "note": "现有兜底翻译链路探针，非 B 组 M5 新引擎。人工评分由本次执行者单人打分（1-5，语义准确性为主），非独立评审；见 final-acceptance 报告。",
+  "cases": [
+    {
+      "id": "T-zh-ar",
+      "source": "zh",
+      "target": "ar",
+      "text": "同学们好，今天我们讲第一章。",
+      "ok": true,
+      "translatedText": "السلام عليكم طلابنا اليوم سنتحدث عن الفصل الأول.",
+      "provider": "Google 免费竞速 (gtx)",
+      "latencyMs": 1836,
+      "wallMs": 1837,
+      "error": null,
+      "humanScore": 4,
+      "humanScoreNote": "大意正确，但无端加了问候语 السلام عليكم（原文没有）；طلابنا“我们的学生”亦为添加。"
+    },
+    {
+      "id": "T-ar-zh",
+      "source": "ar",
+      "target": "zh",
+      "text": "أريد أن أذهب إلى الجامعة غدًا.",
+      "ok": true,
+      "translatedText": "我明天想去大学。",
+      "provider": "Google 免费竞速 (gtx)",
+      "latencyMs": 3520,
+      "wallMs": 3520,
+      "error": null,
+      "humanScore": 5,
+      "humanScoreNote": "准确。"
+    },
+    {
+      "id": "T-zh-en",
+      "source": "zh",
+      "target": "en",
+      "text": "请把课本翻到第十二页。",
+      "ok": true,
+      "translatedText": "Please turn the textbook to page 12.",
+      "provider": "Google 免费竞速 (gtx)",
+      "latencyMs": 1373,
+      "wallMs": 1373,
+      "error": null,
+      "humanScore": 5,
+      "humanScoreNote": "准确。"
+    },
+    {
+      "id": "T-en-zh",
+      "source": "en",
+      "target": "zh",
+      "text": "Please open your textbook to page twelve.",
+      "ok": true,
+      "translatedText": "请打开课本到第十二页。",
+      "provider": "Google 免费竞速 (gtx)",
+      "latencyMs": 550,
+      "wallMs": 551,
+      "error": null,
+      "humanScore": 5,
+      "humanScoreNote": "准确。"
+    },
+    {
+      "id": "T-en-ar",
+      "source": "en",
+      "target": "ar",
+      "text": "Who can answer this question?",
+      "ok": true,
+      "translatedText": "من يستطيع الإجابة على هذا السؤال؟",
+      "provider": "Google 免费竞速 (gtx)",
+      "latencyMs": 582,
+      "wallMs": 582,
+      "error": null,
+      "humanScore": 5,
+      "humanScoreNote": "准确。"
+    },
+    {
+      "id": "T-ar-en",
+      "source": "ar",
+      "target": "en",
+      "text": "السلام عليكم ورحمة الله.",
+      "ok": true,
+      "translatedText": "May God's peace and mercy be upon you.",
+      "provider": "Google 免费竞速 (gtx)",
+      "latencyMs": 328,
+      "wallMs": 328,
+      "error": null,
+      "humanScore": 5,
+      "humanScoreNote": "标准译法，准确。"
+    }
+  ],
+  "aggregates": {
+    "okCount": 6,
+    "total": 6,
+    "medianLatencyMs": 1373,
+    "maxLatencyMs": 3520,
+    "humanScoreMean": 4.83,
+    "humanScoreNote": "单人打分（本次执行者），6 句短句样本，非独立评审；且测的是现有兜底链路，非 B 组 M5 新引擎。"
+  }
+}

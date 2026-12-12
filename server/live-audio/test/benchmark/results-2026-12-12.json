@@ -1,0 +1,211 @@
+{
+  "generatedAt": "2026-12-12T00:19:37.168Z",
+  "env": {
+    "cpu": "taskset -c 0 (1 core)",
+    "python": "/home/hatch/workspace/one-live-intelligence/test-tmp/venv/bin/python",
+    "modelDir": "/home/hatch/workspace/one-live-intelligence/test-tmp/models/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16"
+  },
+  "method": "音频尽快喂块、不按实时 pacing；首 partial 为下限，真实流式延迟 = 分块长度 + 解码时间。首 partial 含每会话 sidecar 冷启动（进程启动+模型加载约 1.2s），稳态预热后首 partial 见 A 组 bench（0.034-0.077s）。RTF 以最后一个 FINAL 到达计，不含等待 sleep。CER/WER 归一化口径见 dataset.md §3。",
+  "results": [
+    {
+      "id": "B1-zh-synth",
+      "scenario": "中文连续讲话（合成单句）",
+      "language": "zh",
+      "audioSeconds": 3.46,
+      "provider": "sherpa-zipformer-zh-en",
+      "firstPartialMs": 1325,
+      "finalLatencyMs": 175,
+      "wallSeconds": 3.61,
+      "rtf": 0.429,
+      "hypothesis": "你好今天怎么样",
+      "reference": "你好，今天怎么样？我想明天去大学。",
+      "referenceProvenance": "synthesis-input",
+      "cer": {
+        "rate": 0.5,
+        "refChars": 14,
+        "errors": 7
+      },
+      "wer": null,
+      "note": ""
+    },
+    {
+      "id": "B2-en-synth",
+      "scenario": "英语连续讲话（合成单句）",
+      "language": "en",
+      "audioSeconds": 3.75,
+      "provider": "sherpa-zipformer-zh-en",
+      "firstPartialMs": 1181,
+      "finalLatencyMs": 169,
+      "wallSeconds": 3.46,
+      "rtf": 0.354,
+      "hypothesis": "HELLO TODAY I WANT TO GO TO THE UNIVERSITY TOM",
+      "reference": "Hello, how are you today? I want to go to the university tomorrow.",
+      "referenceProvenance": "synthesis-input",
+      "cer": null,
+      "wer": {
+        "rate": 0.3076923076923077,
+        "refWords": 13,
+        "errors": 4
+      },
+      "note": ""
+    },
+    {
+      "id": "B3-ar-synth",
+      "scenario": "标准阿拉伯语（合成单句）",
+      "language": "ar",
+      "audioSeconds": 6.86,
+      "provider": "faster-whisper-tiny",
+      "firstPartialMs": null,
+      "finalLatencyMs": 3515,
+      "wallSeconds": 6.52,
+      "rtf": 0.512,
+      "hypothesis": "الحباً كيف حالك اليومة ان اريد ان اذها بإل الجامعة اغضن",
+      "reference": "مرحبا، كيف حالك اليوم؟ أنا أريد أن أذهب إلى الجامعة غدا.",
+      "referenceProvenance": "synthesis-input",
+      "cer": null,
+      "wer": {
+        "rate": 0.5454545454545454,
+        "refWords": 11,
+        "errors": 6
+      },
+      "note": " 阿语为整句路，无 PARTIAL；延迟为 endSegment→FINAL。"
+    },
+    {
+      "id": "B4-zh-en-classroom-0",
+      "scenario": "中英混杂课堂实录",
+      "language": "zh",
+      "audioSeconds": 10.05,
+      "provider": "sherpa-zipformer-zh-en",
+      "firstPartialMs": 1310,
+      "finalLatencyMs": 508,
+      "wallSeconds": 3.54,
+      "rtf": 0.173,
+      "hypothesis": "昨天是 MONDAYTODAY IS THE AFTER TOMORROW是星",
+      "reference": "昨天是 Monday，today is the day after tomorrow，是星期三",
+      "referenceProvenance": "inferred",
+      "cer": {
+        "rate": 0.1282051282051282,
+        "refChars": 39,
+        "errors": 5
+      },
+      "wer": null,
+      "note": "参考文本为推断文本（无官方转写），CER/WER 仅供参考，不是验收成绩。"
+    },
+    {
+      "id": "B5-classroom-1",
+      "scenario": "中英课堂实录（延迟/RTF 用，无参考文本）",
+      "language": "zh",
+      "audioSeconds": 5.1,
+      "provider": "sherpa-zipformer-zh-en",
+      "firstPartialMs": 1452,
+      "finalLatencyMs": 238,
+      "wallSeconds": 3.69,
+      "rtf": 0.318,
+      "hypothesis": "这是第一种第二种叫呃",
+      "reference": null,
+      "referenceProvenance": "none",
+      "cer": null,
+      "wer": null,
+      "note": "无参考文本，未算 CER/WER。"
+    },
+    {
+      "id": "B6-classroom-2",
+      "scenario": "中英课堂实录（延迟/RTF 用，无参考文本）",
+      "language": "zh",
+      "audioSeconds": 4.69,
+      "provider": "sherpa-zipformer-zh-en",
+      "firstPartialMs": 1186,
+      "finalLatencyMs": 199,
+      "wallSeconds": 3.47,
+      "rtf": 0.292,
+      "hypothesis": "这是频繁",
+      "reference": null,
+      "referenceProvenance": "none",
+      "cer": null,
+      "wer": null,
+      "note": "无参考文本，未算 CER/WER。"
+    },
+    {
+      "id": "B7-classroom-3",
+      "scenario": "中英课堂实录（延迟/RTF 用，无参考文本）",
+      "language": "zh",
+      "audioSeconds": 8.83,
+      "provider": "sherpa-zipformer-zh-en",
+      "firstPartialMs": 1354,
+      "finalLatencyMs": 291,
+      "wallSeconds": 3.61,
+      "rtf": 0.181,
+      "hypothesis": "第一句是加了一般现在时",
+      "reference": null,
+      "referenceProvenance": "none",
+      "cer": null,
+      "wer": null,
+      "note": "无参考文本，未算 CER/WER。"
+    },
+    {
+      "id": "B8-classroom-4",
+      "scenario": "中英课堂实录（延迟/RTF 用，无参考文本）",
+      "language": "zh",
+      "audioSeconds": 17.64,
+      "provider": "sherpa-zipformer-zh-en",
+      "firstPartialMs": 1342,
+      "finalLatencyMs": 796,
+      "wallSeconds": 3.61,
+      "rtf": 0.119,
+      "hypothesis": "嗯 ON TIME比较准食窖",
+      "reference": null,
+      "referenceProvenance": "none",
+      "cer": null,
+      "wer": null,
+      "note": "无参考文本，未算 CER/WER。"
+    },
+    {
+      "id": "B50-classroom-46",
+      "scenario": "中英课堂实录（延迟/RTF 用，无参考文本）",
+      "language": "zh",
+      "audioSeconds": 3.9,
+      "provider": "sherpa-zipformer-zh-en",
+      "firstPartialMs": 1304,
+      "finalLatencyMs": 172,
+      "wallSeconds": 3.53,
+      "rtf": 0.358,
+      "hypothesis": "你好石刀",
+      "reference": null,
+      "referenceProvenance": "none",
+      "cer": null,
+      "wer": null,
+      "note": "无参考文本，未算 CER/WER。"
+    }
+  ],
+  "aggregates": {
+    "casesRun": 9,
+    "casesWithReference": 4,
+    "medianFirstPartialMs": 1325,
+    "routerEventsAccepted": 62,
+    "routerEventsRejected": 0,
+    "providerErrors": []
+  },
+  "notRun": [
+    "约旦口语真人录音、快语速、句中停顿、长句、背景噪声、双人/多人、网络不稳定",
+    "30 分钟真实 soak（只有 C 组加速模拟）",
+    "Gemini Live 真人语音链路",
+    "B 组 M5 新翻译引擎的 T7 首翻延迟与译文质量（M5 未验证）",
+    "端到端语音→翻译首翻 P50/P95（需 ASR+翻译联调，未测）"
+  ],
+  "specTargets": {
+    "zh/en WER ≤ 10%": "合成单句上可算，但样本仅 1 句/语种、合成音、非真人连续讲话——不构成验收",
+    "ar WER ≤ 15%": "合成单句上可算；约旦口语未验证（文献 large-v3 约旦约 35–40%）",
+    "translation human score 4.3/5": "现有兜底链路 6 句短句单人打分 4.83/5（样本极小、非独立评审）；M5 新引擎未测",
+    "first translation P50 ≤ 2.5s / P95 ≤ 5s": "文本翻译 6 例：中位 1373ms、最大 3520ms；n=6 太小不能算 P95；端到端语音→翻译首翻未测",
+    "30 min continuous, no crash, no sustained backlog": "加速模拟通过；真实 soak 未测"
+  },
+  "translationProbe": {
+    "file": "translation-probe-2026-12-12.json",
+    "scope": "现有兜底链路 translateTextUniversal 的文本翻译（非 B 组 M5 新引擎，非端到端语音→翻译）",
+    "casesOk": "6/6",
+    "medianLatencyMs": 1373,
+    "maxLatencyMs": 3520,
+    "humanScoreMean": 4.83,
+    "humanScoreNote": "单人打分，6 句短句；T-zh-ar 因添加问候语扣 1 分。"
+  }
+}
