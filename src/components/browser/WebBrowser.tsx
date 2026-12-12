@@ -357,6 +357,31 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   const [remoteBrowserConfigured, setRemoteBrowserConfigured] = useState<boolean | null>(null);
   const [remoteBrowserUrl, setRemoteBrowserUrl] = useState<string | null>(null);
   const [remoteBrowserLoading, setRemoteBrowserLoading] = useState(false);
+  // 轻量化真浏览器（现有服务器 Chromium）：截图画面 + 点按/滚动/打字一步一图
+  const [lightShot, setLightShot] = useState<string | null>(null);
+  const [lightBusy, setLightBusy] = useState(false);
+  const [lightTypeText, setLightTypeText] = useState('');
+  const lightAct = async (actions: Array<Record<string, unknown>>) => {
+    if (lightBusy) return;
+    setLightBusy(true);
+    try {
+      const response = await fetch('/api/remote-browser/act', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actions }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data?.ok) throw new Error(data?.error || '操作失败。');
+      if (data.session?.screenshot) setLightShot(String(data.session.screenshot));
+      if (data.session?.url) {
+        setInputUrl(String(data.session.url));
+        setTabs(prev => prev.map(tab => tab.id === activeTabId ? { ...tab, url: String(data.session.url), title: data.session.title || tab.title } : tab));
+      }
+      setBrowserEngineError(null);
+    } catch (error) {
+      setBrowserEngineError(error instanceof Error ? error.message : '操作失败。');
+    } finally { setLightBusy(false); }
+  };
 
   // Navigation history per tab (real back/forward)
   const [history, setHistory] = useState<Record<string, string[]>>({ tab_1: [initialUrl] });
@@ -373,10 +398,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     setBrowserLang(lang);
   }, [lang]);
 
-  // When the self-hosted SealSkin service is configured, restore this user's
-  // isolated remote Chromium session. The remote viewer is a separate origin;
-  // the destination website itself runs inside Chromium and is never injected
-  // into One's application DOM.
+  // 通用浏览器（VPS 真 Chromium 轻量版）：查能力，恢复已有会话画面。
   useEffect(() => {
     if (browserEngine) {
       setRemoteBrowserConfigured(false);
@@ -402,8 +424,8 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
           signal: controller.signal,
         });
         const sessionData = await sessionResponse.json();
-        if (!controller.signal.aborted && sessionResponse.ok && sessionData?.session?.viewerUrl) {
-          setRemoteBrowserUrl(String(sessionData.session.viewerUrl));
+        if (!controller.signal.aborted && sessionResponse.ok && sessionData?.session?.screenshot) {
+          setLightShot(String(sessionData.session.screenshot));
         }
       } catch {
         if (!controller.signal.aborted) setRemoteBrowserConfigured(false);
@@ -1412,10 +1434,15 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
             body: JSON.stringify({ url: cleanUrl }),
           });
           const data = await response.json();
-          if (!response.ok || !data?.ok || !data?.session?.viewerUrl) {
+          if (!response.ok || !data?.ok || (!data?.session?.viewerUrl && !data?.session?.screenshot)) {
             throw new Error(data?.error || `云端浏览器启动失败（HTTP ${response.status}）。`);
           }
-          setRemoteBrowserUrl(String(data.session.viewerUrl));
+          if (data.session.screenshot) {
+            setLightShot(String(data.session.screenshot));
+            if (data.session.url) setInputUrl(String(data.session.url));
+          } else {
+            setRemoteBrowserUrl(String(data.session.viewerUrl));
+          }
           setBrowserEngineError(null);
         } catch (error) {
           setBrowserEngineError(error instanceof Error ? error.message : '云端浏览器暂时无法打开网页。');
@@ -2940,7 +2967,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               </div>
             ) : (
               <div className="relative flex h-full min-h-[480px] w-full flex-col overflow-hidden rounded-[24px] border border-[var(--i2-border)] bg-[var(--i2-gray-950)] shadow-[var(--i2-shadow-md)]">
-                {!browserEngine && isHttpUrl(activeTab.url) && (
+                {!browserEngine && !lightShot && isHttpUrl(activeTab.url) && (
                   <div data-browser-preview-notice className="border-b border-amber-300/10 bg-amber-300/[0.04] px-4 py-2 text-[11px] leading-relaxed text-[var(--i2-text-secondary)]">
                     网页预览模式：通过服务端抓取/代理展示页面内容，受目标站点策略、脚本与动态行为限制，不等同于原生 Chromium 浏览器。需要完整交互请使用桌面版或“外部打开”。
                   </div>
@@ -2954,6 +2981,43 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   {browserEngine ? (
                     <div className="flex h-full min-h-[480px] w-full items-center justify-center bg-[var(--i2-bg-secondary)] text-sm text-[var(--i2-text-tertiary)]">
                       正在启动 Chromium 网页视图…
+                    </div>
+                  ) : lightShot ? (
+                    <div className="flex w-full flex-1 flex-col bg-black">
+                      <div className="relative mx-auto w-full max-w-[430px] flex-1 overflow-hidden">
+                        <img
+                          src={lightShot}
+                          alt="One 真浏览器画面"
+                          className="h-full w-full object-contain object-top"
+                          draggable={false}
+                          onClick={(event) => {
+                            const rect = (event.currentTarget as HTMLImageElement).getBoundingClientRect();
+                            const x = ((event.clientX - rect.left) / rect.width) * 390;
+                            const y = ((event.clientY - rect.top) / rect.height) * 844;
+                            void lightAct([{ type: 'clickAt', x, y }]);
+                          }}
+                        />
+                        {lightBusy && (
+                          <div className="absolute inset-x-0 top-0 bg-black/55 px-3 py-1.5 text-center text-[11px] text-white">正在操作真浏览器…</div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 border-t border-white/10 bg-[#14110d] px-2 py-2">
+                        <button type="button" aria-label="后退" onClick={() => void lightAct([{ type: 'back' }])} className="min-h-10 rounded-full px-3 text-xs text-[#f5f3ee] hover:bg-white/10">后退</button>
+                        <button type="button" aria-label="前进" onClick={() => void lightAct([{ type: 'forward' }])} className="min-h-10 rounded-full px-3 text-xs text-[#f5f3ee] hover:bg-white/10">前进</button>
+                        <button type="button" aria-label="刷新" onClick={() => void lightAct([{ type: 'reload' }])} className="min-h-10 rounded-full px-3 text-xs text-[#f5f3ee] hover:bg-white/10">刷新</button>
+                        <button type="button" aria-label="向下滚动" onClick={() => void lightAct([{ type: 'scroll', dy: 650 }])} className="min-h-10 rounded-full px-3 text-xs text-[#f5f3ee] hover:bg-white/10">下滑</button>
+                        <button type="button" aria-label="向上滚动" onClick={() => void lightAct([{ type: 'scroll', dy: -650 }])} className="min-h-10 rounded-full px-3 text-xs text-[#f5f3ee] hover:bg-white/10">上滑</button>
+                      </div>
+                      <div className="flex items-center gap-1.5 border-t border-white/10 bg-[#14110d] px-2 py-2">
+                        <input
+                          value={lightTypeText}
+                          onChange={(event) => setLightTypeText(event.target.value)}
+                          placeholder="先点网页里的输入框，再在这里打字"
+                          className="min-h-10 flex-1 rounded-full border border-white/15 bg-white/5 px-3 text-xs text-[#f5f3ee] outline-none placeholder:text-white/40"
+                        />
+                        <button type="button" onClick={() => { if (lightTypeText) { void lightAct([{ type: 'typeText', text: lightTypeText }]); setLightTypeText(''); } }} className="min-h-10 rounded-full bg-[#B8381F] px-3 text-xs font-semibold text-white">输入</button>
+                        <button type="button" onClick={() => void lightAct([{ type: 'press', key: 'Enter' }])} className="min-h-10 rounded-full px-3 text-xs text-[#f5f3ee] hover:bg-white/10">回车</button>
+                      </div>
                     </div>
                   ) : remoteBrowserUrl ? (
                     <iframe

@@ -386,12 +386,25 @@ export async function remoteNetDiag(host: string, url?: string, timeoutMs = 45_0
 }
 
 export interface RemoteBrowserAction {
-  type: 'click' | 'fill' | 'type' | 'press' | 'waitFor' | 'waitMs' | 'extractText' | 'screenshot' | 'download';
+  type: 'click' | 'fill' | 'type' | 'press' | 'waitFor' | 'waitMs' | 'extractText' | 'screenshot' | 'download'
+    | 'clickAt' | 'scroll' | 'typeText' | 'back' | 'forward' | 'reload';
   selector?: string;
   value?: string;
   text?: string;
   key?: string;
   ms?: number;
+  x?: number;
+  y?: number;
+  dy?: number;
+}
+
+export interface RemoteBrowserActOptions {
+  /** 通用浏览器会话：保留当前页不回 about:blank（agent v7.7+） */
+  keepPage?: boolean;
+  /** 不重新 goto，直接在当前页上执行动作（keepPage 会话续操作） */
+  noGoto?: boolean;
+  viewport?: { width: number; height: number };
+  screenshotType?: 'jpeg' | 'png';
 }
 
 export type RemoteBrowserActResult =
@@ -420,6 +433,7 @@ export async function remoteBrowserAct(
   actions: RemoteBrowserAction[],
   timeoutMs = 35_000,
   signal?: AbortSignal,
+  options?: RemoteBrowserActOptions,
 ): Promise<RemoteBrowserActResult> {
   const cfg = remoteContainerConfig();
   if (!cfg.configured) return { ok: false, reason: 'VPS 容器服务未配置，真浏览器操作不可用。' };
@@ -427,7 +441,7 @@ export async function remoteBrowserAct(
   try {
     const { status, json } = await vpsFetch(
       '/browser/act',
-      { method: 'POST', body: { userId, url, actions, timeoutMs: clampedTimeout }, signal },
+      { method: 'POST', body: { userId, url, actions, timeoutMs: clampedTimeout, keepPage: options?.keepPage === true, noGoto: options?.noGoto === true, viewport: options?.viewport, screenshotType: options?.screenshotType }, signal },
       clampedTimeout + 12_000,
     );
     if (status === 401) return { ok: false, reason: 'VPS 密钥不对（签名校验失败），真浏览器操作不可用。' };

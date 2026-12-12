@@ -120,7 +120,7 @@ const WARM_PING_FRESH_MS = 120_000;
 /** 常驻 exec 容器（7.5）：空闲回收与内存 */
 const EXEC_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_EXEC_IDLE_MS || 1_800_000) || 1_800_000);
 const EXEC_STANDING_MEMORY_MB = 512; // 上限非占用（sleep+命令实际约 15MB）；须 ≥ 请求默认 512 否则常驻永不启用
-const AGENT_VERSION = '7.6'; // 7.6: SSRF public DNS/IP guard on all browser requests + cross-user warm/exec slot serialization; 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
+const AGENT_VERSION = '7.7'; // 7.7: universal-browser lightweight actions (clickAt/scroll/typeText/back/forward/reload + keepPage persistent page + mobile viewport + jpeg screenshot); // 7.6: SSRF public DNS/IP guard on all browser requests + cross-user warm/exec slot serialization; 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
 
 /** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
 let lastBrowserAct = null;
@@ -816,7 +816,13 @@ try {
   for (const a of spec.actions) {
     const t0 = Date.now();
     try {
-      if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      if (a.type === 'clickAt') { await page.mouse.click(Number(a.x), Number(a.y)); await page.waitForTimeout(600); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'scroll') { await page.mouse.wheel(0, Number(a.dy) || 600); await page.waitForTimeout(400); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'typeText') { await page.keyboard.type(String(a.text || '')); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'back') { await page.goBack({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'forward') { await page.goForward({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'reload') { await page.reload({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'fill') { await page.fill(a.selector, a.value, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'type') { await page.type(a.selector, a.text, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'press') { await page.keyboard.press(a.key); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
@@ -851,7 +857,7 @@ try {
 }
 `;
 
-const ACT_TYPES = new Set(['click', 'fill', 'type', 'press', 'waitFor', 'waitMs', 'extractText', 'screenshot', 'download']);
+const ACT_TYPES = new Set(['click', 'fill', 'type', 'press', 'waitFor', 'waitMs', 'extractText', 'screenshot', 'download', 'clickAt', 'scroll', 'typeText', 'back', 'forward', 'reload']);
 
 function validateActions(actions) {
   if (!Array.isArray(actions) || actions.length === 0 || actions.length > 20) return '动作清单不合法（1–20 个动作）。';
@@ -862,6 +868,9 @@ function validateActions(actions) {
     }
     if (['click', 'fill', 'type', 'waitFor', 'download'].includes(a.type) && !String(a.selector || '').trim()) return `${a.type} 动作缺少 selector。`;
     if (a.type === 'press' && !String(a.key || '').trim()) return 'press 动作缺少 key。';
+    if (a.type === 'clickAt' && (!Number.isFinite(a.x) || !Number.isFinite(a.y) || a.x < 0 || a.y < 0 || a.x > 4000 || a.y > 4000)) return 'clickAt 坐标不合法。';
+    if (a.type === 'scroll' && a.dy !== undefined && (!Number.isFinite(a.dy) || Math.abs(a.dy) > 20000)) return 'scroll 距离不合法。';
+    if (a.type === 'typeText' && (typeof a.text !== 'string' || a.text.length > 2000)) return 'typeText 文本不合法。';
   }
   return null;
 }
@@ -1034,19 +1043,33 @@ async function runAct(spec) {
     // 7.5：复用页的 route 只注册一次，模式靠 currentBlockMode 变量切换。
     const blockMode = spec.actions.some((a) => a.type === 'screenshot' || a.type === 'download') ? 'visual' : 'text';
     currentBlockMode = blockMode;
+    if (spec.viewport && Number.isFinite(spec.viewport.width) && Number.isFinite(spec.viewport.height)) {
+      await page.setViewportSize({ width: Math.min(1600, Math.max(320, Math.floor(spec.viewport.width))), height: Math.min(1600, Math.max(480, Math.floor(spec.viewport.height))) }).catch(() => {});
+    }
     const gotoT0 = Date.now();
-    try {
-      await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
-    } catch (navErr) {
-      const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
-      if (!hasBody) throw navErr;
+    const keepPage = spec.keepPage === true;
+    const currentUrl = page.url();
+    const skipGoto = keepPage && spec.noGoto === true && currentUrl && currentUrl !== 'about:blank';
+    if (!skipGoto) {
+      try {
+        await page.goto(spec.url, { waitUntil: 'domcontentloaded', timeout: navTimeout });
+      } catch (navErr) {
+        const hasBody = await page.evaluate(() => Boolean(document.body && document.body.innerText.trim())).catch(() => false);
+        if (!hasBody) throw navErr;
+      }
     }
     gotoMs = Date.now() - gotoT0;
     // domcontentloaded 已到；不再无条件等 networkidle，后续动作靠 Playwright 自动等待元素就绪
     for (const a of spec.actions) {
       const t0 = Date.now();
       try {
-        if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        if (a.type === 'clickAt') { await page.mouse.click(Number(a.x), Number(a.y)); await page.waitForTimeout(600); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'scroll') { await page.mouse.wheel(0, Number(a.dy) || 600); await page.waitForTimeout(400); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'typeText') { await page.keyboard.type(String(a.text || '')); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'back') { await page.goBack({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'forward') { await page.goForward({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'reload') { await page.reload({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+      else if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'fill') { await page.fill(a.selector, a.value, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'type') { await page.type(a.selector, a.text, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'press') { await page.keyboard.press(a.key); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
@@ -1059,7 +1082,9 @@ async function runAct(spec) {
           results.push({ type: a.type, ok: true, ms: Date.now() - t0, text: String(text || '').trim().slice(0, 8000) });
         }
         else if (a.type === 'screenshot') {
-          const buf = await page.screenshot({ timeout: 12000 });
+          const buf = spec.screenshotType === 'jpeg'
+            ? await page.screenshot({ timeout: 12000, type: 'jpeg', quality: 72 })
+            : await page.screenshot({ timeout: 12000 });
           if (buf.length <= 4 * 1024 * 1024) imageBase64 = buf.toString('base64');
           results.push({ type: a.type, ok: true, ms: Date.now() - t0, screenshot: true, ...(imageBase64 ? {} : { screenshotNote: '截图过大，未回传。' }) });
         }
@@ -1080,7 +1105,8 @@ async function runAct(spec) {
     return { title: await page.title().catch(() => ''), finalUrl: page.url(), results, blockMode, gotoMs, ...(browserVariant ? { browserVariant } : {}), ...(imageBase64 ? { imageBase64 } : {}) };
   } finally {
     // 7.5：页复用——回 about:blank 释放页面内存，页对象保留给下一次 act
-    await resetWarmPage();
+    // 7.7：keepPage（通用浏览器会话）保留当前页，下一次 act 可 noGoto 继续操作同一页
+    if (spec.keepPage !== true) await resetWarmPage();
   }
 }
 
@@ -1096,7 +1122,7 @@ const server = http.createServer((req, res) => {
     return;
   }
   if (req.method === 'GET' && req.url === '/health') {
-    send(200, { ok: true, scriptVer: '7.5.1', browserLaunched: Boolean(ctx), browserAlive: Boolean(ctx), browserVariant, lastActAt });
+    send(200, { ok: true, scriptVer: '7.7.0', browserLaunched: Boolean(ctx), browserAlive: Boolean(ctx), browserVariant, lastActAt });
     return;
   }
   if (req.method === 'GET' && req.url === '/ping') {
@@ -1517,14 +1543,14 @@ function warmActResult(parsed, url) {
   };
 }
 
-async function runBrowserActWarm(userId, url, actions, timeoutMs) {
+async function runBrowserActWarm(userId, url, actions, timeoutMs, opts = {}) {
   const slot = await ensureWarmShared(userId);
   // 7.5 直连优先：fetch 宿主回环端口，省 docker exec 起 Node 客户端的整段开销；
   // 只有传输层失败（连不上/令牌不对）才回退旧 exec 客户端，act 本身失败不重复执行。
   try {
     const { status, json } = await warmFetch('/act', {
       method: 'POST',
-      body: { url, actions, timeoutMs },
+      body: { url, actions, timeoutMs, keepPage: opts.keepPage === true, noGoto: opts.noGoto === true, viewport: opts.viewport, screenshotType: opts.screenshotType },
       timeoutMs: timeoutMs + 10_000,
       token: slot.token,
     });
@@ -1548,7 +1574,7 @@ async function runBrowserActWarm(userId, url, actions, timeoutMs) {
   const ioDir = path.join(slot.dir, 'io');
   const resultPath = path.join(ioDir, 'result.json');
   try { fs.rmSync(resultPath, { force: true }); } catch { /* ignore */ }
-  fs.writeFileSync(path.join(ioDir, 'actions.json'), JSON.stringify({ url, actions, timeoutMs }), 'utf8');
+  fs.writeFileSync(path.join(ioDir, 'actions.json'), JSON.stringify({ url, actions, timeoutMs, keepPage: opts.keepPage === true, noGoto: opts.noGoto === true, viewport: opts.viewport, screenshotType: opts.screenshotType }), 'utf8');
   const outcome = await runDockerExec(slot.containerName, ['node', '/browser-server/client.mjs'], timeoutMs + 15_000);
   slot.lastUsed = Date.now();
   slot.opCount += 1; // 按量主动重启计数（P2）：每次真操作都算一次
@@ -1568,9 +1594,9 @@ async function runBrowserActWarm(userId, url, actions, timeoutMs) {
   return warmActResult(parsed, url);
 }
 
-async function runBrowserAct(userId, url, actions, timeoutMs) {
+async function runBrowserAct(userId, url, actions, timeoutMs, opts = {}) {
   try {
-    return await runBrowserActWarm(userId, url, actions, timeoutMs);
+    return await runBrowserActWarm(userId, url, actions, timeoutMs, opts);
   } catch (warmErr) {
     // 暖机起不来：如实回退一次性路径，不假装暖机成功
     const msg = warmErr instanceof Error ? warmErr.message : String(warmErr);
@@ -1931,7 +1957,7 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const timeoutMs = clampInt(body.timeoutMs, 60_000, 10_000, 90_000);
-      const slot = await withBrowserSlot(() => runBrowserAct(userId, targetUrl, body.actions, timeoutMs));
+      const slot = await withBrowserSlot(() => runBrowserAct(userId, targetUrl, body.actions, timeoutMs, { keepPage: body.keepPage === true, noGoto: body.noGoto === true, viewport: body.viewport, screenshotType: body.screenshotType }));
       if (slot.busy) {
         sendJson(res, 429, { ok: false, error: '真浏览器正忙（排队超时），稍后再试。' }); done(429); return;
       }
@@ -1988,7 +2014,7 @@ server.listen(PORT, () => {
       if (hasPort && adoptedToken) {
         try {
           const hj = await warmFetch('/health', { timeoutMs: 2_000, token: adoptedToken });
-          scriptCurrent = hj.status === 200 && hj.json.scriptVer === '7.5.1';
+          scriptCurrent = hj.status === 200 && hj.json.scriptVer === '7.7.0';
         } catch { scriptCurrent = false; }
       }
       if (dir && fs.existsSync(dir) && hasPort && adoptedToken && scriptCurrent && (await warmHealthy(containerName, adoptedToken))) {

@@ -1,10 +1,22 @@
 import type { Express, Request, Response } from 'express';
-import { readSealSkinConfig, SealSkinClient } from './sealskinClient.ts';
+import { remoteBrowserAct, remoteContainerConfig, type RemoteBrowserAction } from '../agentWorkspace/remoteContainerRunner.ts';
+import { assertSafePublicUrl, parseSafePublicUrlSync } from '../urlSafety.ts';
 
+/**
+ * ONE 通用浏览器（轻量化版，Boss 2026-12-12 拍板）。
+ *
+ * 原 #416 SealSkin 远程浏览器需要专用大主机（单会话 1.5GB、至少 4GB），
+ * 现有 1GB VPS 跑不了，已撤掉。改接现有 VPS 常驻真浏览器（暖机单槽
+ * Chromium，容器限 768MB，AI 中心查网页同一套）：
+ * 打开原网页 → JPEG 截图回传 → 前端点按/滚动/打字发动作 → 新截图。
+ * 页面在 Chromium 里真实运行、原样呈现，不切阅读模式；不是实时视频流，
+ * 是一步一图。单会话：同一时刻只服务一个用户，与 AI 真浏览器共用暖槽。
+ * 须登录（游客 401，与原通用浏览器规则一致）；SSRF 公网校验双层
+ * （网站侧 assertSafePublicUrl + VPS agent 侧 assertPublicHttpUrl）。
+ */
 export interface RemoteBrowserRouteDeps {
   getSessionUser: (req: Request) => unknown;
   verifyMutationOrigin?: (req: Request, res: Response) => boolean;
-  clientFactory?: () => SealSkinClient | null;
 }
 
 function currentUserId(deps: RemoteBrowserRouteDeps, req: Request): string | undefined {
@@ -14,33 +26,74 @@ function currentUserId(deps: RemoteBrowserRouteDeps, req: Request): string | und
   return id || undefined;
 }
 
-let cachedClient: SealSkinClient | null = null;
-let cachedClientConfig = '';
+const LIGHT_VIEWPORT = { width: 390, height: 844 };
+const LIGHT_SESSION_TTL_MS = 10 * 60_000;
+interface LightSession { userId: string; url: string; title: string; updatedAt: number }
+let lightSession: LightSession | null = null;
 
-function clientFromEnvironment(): SealSkinClient | null {
-  const config = readSealSkinConfig();
-  if (!config) {
-    cachedClient = null;
-    cachedClientConfig = '';
+function lightAvailable(): boolean {
+  return remoteContainerConfig().configured;
+}
+
+function lightSessionFor(userId: string): LightSession | null {
+  if (!lightSession || Date.now() - lightSession.updatedAt > LIGHT_SESSION_TTL_MS) {
+    lightSession = null;
     return null;
   }
-  const signature = JSON.stringify([
-    config.baseUrl,
-    config.applicationKey,
-    config.browserAppId || '',
-    config.sessionDomain || '',
-    config.sessionIsolation !== false,
-  ]);
-  if (cachedClient && cachedClientConfig === signature) return cachedClient;
-  cachedClient = new SealSkinClient(config);
-  cachedClientConfig = signature;
-  return cachedClient;
+  return lightSession.userId === userId ? lightSession : null;
 }
 
 export async function stopRemoteBrowserSessionForUser(oneUserId: string): Promise<void> {
-  const client = clientFromEnvironment();
-  if (!client) return;
-  await client.stopAllForUser(oneUserId);
+  if (lightSession?.userId === oneUserId) lightSession = null;
+}
+
+async function lightAct(userId: string, url: string, actions: RemoteBrowserAction[], noGoto: boolean) {
+  const result = await remoteBrowserAct(
+    userId, url, [...actions, { type: 'screenshot' }], 45_000, undefined,
+    { keepPage: true, noGoto, viewport: LIGHT_VIEWPORT, screenshotType: 'jpeg' },
+  );
+  if (!result.ok) throw new Error(result.reason);
+  const finalUrl = result.finalUrl || url;
+  if (!parseSafePublicUrlSync(finalUrl)) {
+    lightSession = null;
+    throw new Error('页面跳转到了不安全的地址，已停止。');
+  }
+  lightSession = { userId, url: finalUrl, title: result.title || '', updatedAt: Date.now() };
+  return {
+    mode: 'vps-lightweight' as const,
+    url: finalUrl,
+    title: result.title || '',
+    screenshot: result.imageBase64 ? `data:image/jpeg;base64,${result.imageBase64}` : null,
+    viewport: LIGHT_VIEWPORT,
+  };
+}
+
+const LIGHT_PRESS_KEYS = new Set(['Enter', 'Escape', 'Tab', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp', 'Home', 'End']);
+function sanitizeLightActions(raw: unknown): RemoteBrowserAction[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 5) return null;
+  const out: RemoteBrowserAction[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') return null;
+    const a = item as Record<string, unknown>;
+    if (a.type === 'clickAt' && Number.isFinite(a.x) && Number.isFinite(a.y)) {
+      out.push({
+        type: 'clickAt',
+        x: Math.min(LIGHT_VIEWPORT.width, Math.max(0, Number(a.x))),
+        y: Math.min(LIGHT_VIEWPORT.height, Math.max(0, Number(a.y))),
+      });
+    } else if (a.type === 'scroll' && Number.isFinite(a.dy)) {
+      out.push({ type: 'scroll', dy: Math.min(5000, Math.max(-5000, Number(a.dy))) });
+    } else if (a.type === 'typeText' && typeof a.text === 'string' && a.text.length <= 500) {
+      out.push({ type: 'typeText', text: a.text });
+    } else if (a.type === 'press' && typeof a.key === 'string' && LIGHT_PRESS_KEYS.has(a.key)) {
+      out.push({ type: 'press', key: a.key });
+    } else if (a.type === 'back' || a.type === 'forward' || a.type === 'reload') {
+      out.push({ type: a.type });
+    } else if (a.type === 'waitMs') {
+      out.push({ type: 'waitMs', ms: 800 });
+    } else return null;
+  }
+  return out;
 }
 
 function noStore(res: Response): void {
@@ -49,46 +102,36 @@ function noStore(res: Response): void {
 }
 
 export function registerRemoteBrowserRoutes(app: Express, deps: RemoteBrowserRouteDeps): void {
-  const getClient = deps.clientFactory || clientFromEnvironment;
-
   app.get('/api/remote-browser/capabilities', (req, res) => {
     noStore(res);
     if (!currentUserId(deps, req)) {
       res.status(401).json({ ok: false, error: '请先登录后使用 One 浏览器。' });
       return;
     }
-    const configured = Boolean(getClient());
+    const configured = lightAvailable();
     res.json({
       ok: true,
       configured,
-      mode: configured ? 'remote-chromium' : 'compatibility-proxy',
+      mode: configured ? 'vps-lightweight' : 'compatibility-proxy',
       message: configured
-        ? '云端真实浏览器已配置。'
-        : '云端浏览器服务尚未配置，当前仅能使用兼容代理。',
+        ? '轻量化真浏览器已接通（现有服务器 Chromium，一步一图操作原网页）。'
+        : '真浏览器服务尚未配置，当前仅能使用兼容代理。',
     });
   });
 
-  app.get('/api/remote-browser/session', async (req, res) => {
+  app.get('/api/remote-browser/session', (req, res) => {
     noStore(res);
     const userId = currentUserId(deps, req);
     if (!userId) {
       res.status(401).json({ ok: false, error: '请先登录后使用 One 浏览器。' });
       return;
     }
-    const client = getClient();
-    if (!client) {
-      res.status(503).json({ ok: false, configured: false, error: '云端浏览器服务尚未配置。' });
+    const session = lightSessionFor(userId);
+    if (!session) {
+      res.status(404).json({ ok: false, error: '暂无浏览器会话。' });
       return;
     }
-    try {
-      const session = await client.getUserSession(userId);
-      res.json({ ok: true, session });
-    } catch (error) {
-      res.status(502).json({
-        ok: false,
-        error: error instanceof Error ? error.message : '云端浏览器会话读取失败。',
-      });
-    }
+    res.json({ ok: true, session: { mode: 'vps-lightweight', url: session.url, title: session.title, viewport: LIGHT_VIEWPORT } });
   });
 
   app.post('/api/remote-browser/open', async (req, res) => {
@@ -104,18 +147,49 @@ export function registerRemoteBrowserRoutes(app: Express, deps: RemoteBrowserRou
       res.status(400).json({ ok: false, error: '请提供有效的网址。' });
       return;
     }
-    const client = getClient();
-    if (!client) {
-      res.status(503).json({ ok: false, configured: false, error: '云端浏览器服务尚未配置。' });
+    if (!lightAvailable()) {
+      res.status(503).json({ ok: false, configured: false, error: '真浏览器服务尚未配置。' });
       return;
     }
     try {
-      const session = await client.openForUser(userId, rawUrl, () => currentUserId(deps, req) === userId);
+      const safe = await assertSafePublicUrl(rawUrl);
+      const session = await lightAct(userId, safe.toString(), [{ type: 'waitMs', ms: 800 }], false);
       res.json({ ok: true, session });
     } catch (error) {
       const message = error instanceof Error ? error.message : '无法打开该网页。';
-      const status = /unsafe|public URL|private|internal network|resolve target hostname/i.test(message) ? 400 : 502;
-      res.status(status).json({ ok: false, error: message });
+      res.status(/不安全|private|internal|blocked/i.test(message) ? 400 : 502).json({ ok: false, error: message });
+    }
+  });
+
+  // 会话续操作：点按/滚动/打字/前进后退/刷新，返回新截图
+  app.post('/api/remote-browser/act', async (req, res) => {
+    noStore(res);
+    if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
+    const userId = currentUserId(deps, req);
+    if (!userId) {
+      res.status(401).json({ ok: false, error: '请先登录后使用 One 浏览器。' });
+      return;
+    }
+    if (!lightAvailable()) {
+      res.status(503).json({ ok: false, error: '真浏览器当前不可用。' });
+      return;
+    }
+    const session = lightSessionFor(userId);
+    if (!session) {
+      res.status(409).json({ ok: false, error: '浏览器会话已过期，请重新打开网页。' });
+      return;
+    }
+    const actions = sanitizeLightActions(req.body?.actions);
+    if (!actions) {
+      res.status(400).json({ ok: false, error: '操作不合法。' });
+      return;
+    }
+    try {
+      const next = await lightAct(userId, session.url, actions, true);
+      res.json({ ok: true, session: next });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '操作失败。';
+      res.status(502).json({ ok: false, error: message });
     }
   });
 
@@ -127,23 +201,7 @@ export function registerRemoteBrowserRoutes(app: Express, deps: RemoteBrowserRou
       res.status(401).json({ ok: false, error: '请先登录后使用 One 浏览器。' });
       return;
     }
-    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
-    if (!sessionId) {
-      res.status(400).json({ ok: false, error: '缺少浏览器会话编号。' });
-      return;
-    }
-    const client = getClient();
-    if (!client) {
-      res.status(503).json({ ok: false, configured: false, error: '云端浏览器服务尚未配置。' });
-      return;
-    }
-    try {
-      await client.stopForUser(userId, sessionId);
-      res.json({ ok: true });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '无法关闭浏览器会话。';
-      const status = /not found|invalid browser session/i.test(message) ? 404 : 502;
-      res.status(status).json({ ok: false, error: message });
-    }
+    await stopRemoteBrowserSessionForUser(userId);
+    res.json({ ok: true });
   });
 }
