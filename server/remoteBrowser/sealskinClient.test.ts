@@ -59,7 +59,10 @@ test('opening a URL creates an isolated user home and launches a remote browser 
     calls.push({ url, method, body, authorization: headers.get('authorization') || undefined });
 
     if (url.endsWith('/companion/api/applications')) {
-      return jsonResponse([{ id: 'chromium-app', name: 'Chromium', url_support: true }]);
+      return jsonResponse([
+        { id: 'firefox-app', name: 'Firefox', url_support: true },
+        { id: 'chromium-app', name: 'Chromium', url_support: true },
+      ]);
     }
     if (url.endsWith('/companion/api/homedirs') && method === 'GET') return jsonResponse({ home_dirs: [] });
     if (url.endsWith('/companion/api/homedirs') && method === 'POST') return jsonResponse({ success: true });
