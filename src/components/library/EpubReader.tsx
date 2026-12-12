@@ -24,7 +24,6 @@ import {
   SkipBack,
   SkipForward,
   SlidersHorizontal,
-  Sparkles,
   StickyNote,
   Trash2,
   Volume2,
@@ -2033,9 +2032,9 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
               background: aiDrawerOpen ? 'var(--i2-brand)' : palette.surface,
               color: aiDrawerOpen ? '#FFF8F0' : palette.ink,
             }}
-            title={isZh ? 'ONE AI 伴读与翻译' : 'ONE AI Reading'}
+            title={isZh ? '伴读与译文' : 'Reading Companion'}
           >
-            <Sparkles className="h-3.5 w-3.5 text-[var(--i2-brand)]" style={aiDrawerOpen ? { color: '#FFF8F0' } : undefined} />
+            <BookOpen className="h-3.5 w-3.5 text-[var(--i2-brand)]" style={aiDrawerOpen ? { color: '#FFF8F0' } : undefined} />
             <span>ONE AI</span>
           </button>
 
@@ -2908,8 +2907,8 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                   }}
                   className="inline-flex items-center gap-1 rounded-lg bg-[var(--i2-brand)] px-2 py-1 text-xs font-semibold text-[var(--i2-on-brand)] cursor-pointer"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>{isZh ? 'AI 精讲' : 'AI Explain'}</span>
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>{isZh ? '深度精讲' : 'Explain'}</span>
                 </button>
                 <button
                   type="button"
@@ -3002,7 +3001,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           >
             <div className="flex items-center justify-between gap-2 border-b px-4 py-3" style={{ borderColor: palette.border }}>
               <div className="flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
+                <BookOpen className="h-4 w-4 text-[var(--i2-brand)]" />
                 <span className="text-xs font-semibold">ONE AI 阅读</span>
               </div>
               <button
@@ -3016,7 +3015,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
             <div className="grid grid-cols-3 gap-1 border-b px-3 py-2" style={{ borderColor: palette.border }}>
               {[
-                { id: 'explain' as const, label: isZh ? 'AI 精讲' : 'Explain' },
+                { id: 'explain' as const, label: isZh ? '深度精讲' : 'Explain' },
                 { id: 'qa' as const, label: isZh ? '全书问答' : 'Q&A' },
                 { id: 'summary' as const, label: isZh ? 'AI 总结' : 'Summary' },
               ].map((t) => (
@@ -3148,7 +3147,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                       ) : (
                         <p style={{ color: palette.muted }}>
                           {isZh
-                            ? '点击上方「精讲当前章」，或在正文中划选任意段落点击「AI 精讲」，即可获取结构化背景解析、重点词汇与深层脉络。'
+                            ? '点击上方「精讲当前章」，或在正文中划选任意段落点击「深度精讲」，即可获取结构化背景解析、重点词汇与深层脉络。'
                             : 'Click Explain Section or select any text to ask ONE AI.'}
                         </p>
                       )

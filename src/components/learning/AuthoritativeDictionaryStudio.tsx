@@ -7,7 +7,6 @@ import {
   History,
   Loader2,
   Search,
-  Sparkles,
   Volume2,
   X,
 } from 'lucide-react';
@@ -523,7 +522,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
               {entry.usageNote && (
                 <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4">
                   <h4 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-one-text)]">
-                    <Sparkles className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
+                    <BookOpen className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
                     <span>{isZh ? '用法与语域辨析' : 'Usage Note'}</span>
                   </h4>
                   <p className="mt-2 text-xs leading-relaxed text-[var(--color-one-text-muted)]">

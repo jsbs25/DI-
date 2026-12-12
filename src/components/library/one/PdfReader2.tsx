@@ -6,7 +6,6 @@ import {
   ZoomOut,
   Search,
   Bookmark,
-  Sparkles,
   ListTree,
   Rows3,
   Square,
@@ -2113,10 +2112,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             <button
               type="button"
               onClick={() => void openAiForCurrentPage('explain')}
-              aria-label="ONE AI Reading Assistant"
+              aria-label="Reading Companion"
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-[#8A5A32] dark:text-[#D5A776] hover:bg-black/5 dark:hover:bg-white/10"
             >
-              <Sparkles className="w-4 h-4" />
+              <BookOpen className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -2610,8 +2609,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                       }}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-[12.5px] font-medium bg-[#9B5B2E] text-white"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      {locale === 'en' ? 'AI Explain Page' : locale === 'ar' ? 'شرح الصفحة' : 'AI 精讲本页'}
+                      <BookOpen className="w-3.5 h-3.5" />
+                      {locale === 'en' ? 'Explain Page' : locale === 'ar' ? 'شرح الصفحة' : '精讲本页'}
                     </button>
                   </div>
                 </div>
@@ -2686,8 +2685,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium bg-[#9B5B2E] text-white"
             >
-              <Sparkles className="w-3.5 h-3.5" />
-              {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : 'AI 精讲'}
+              <BookOpen className="w-3.5 h-3.5" />
+              {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : '深度精讲'}
             </button>
             <button
               type="button"

@@ -9,7 +9,6 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   Trash2,
   Volume2,
   X,

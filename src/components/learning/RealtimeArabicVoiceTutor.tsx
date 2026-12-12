@@ -15,7 +15,6 @@ import {
   RotateCcw,
   Send,
   Settings2,
-  Sparkles,
   Volume2,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
@@ -2931,7 +2930,7 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
                             onClick={() => void handleSendTextMessage(sug.targetText)}
                             className="inline-flex items-center gap-1 rounded-md bg-[var(--i2-brand)] px-2 py-0.5 text-[11px] font-medium text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] disabled:opacity-50 cursor-pointer"
                           >
-                            <Sparkles className="h-3 w-3" />
+                            <Mic className="h-3 w-3" />
                             <span>{isZh ? '我就说这句' : 'Say this'}</span>
                           </button>
                         </div>

@@ -3,7 +3,7 @@
 // 朗读走现有 expressiveSpeech（谷歌声音）；保存词汇走 api.ts 的 vocabulary/save（服务端 SRS）。
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, CheckCircle2, Clock3, Loader2, Plus, Sparkles, Volume2, X, XCircle } from 'lucide-react';
+import { BookOpen, CheckCircle2, Clock3, Loader2, Plus, Volume2, X, XCircle } from 'lucide-react';
 import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
 import type { Language } from '../../../types/index.ts';
 import {
@@ -160,7 +160,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
       {/* 生成材料 */}
       <section className="i2-card p-5" aria-label={zh ? '生成阅读材料' : 'Generate'}>
         <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-          <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
+          <BookOpen className="h-4 w-4 text-[var(--i2-brand)]" />
           {zh ? '生成阅读材料' : 'New passage'}
         </h3>
         <div className="mt-3 flex flex-col gap-2 sm:flex-row">

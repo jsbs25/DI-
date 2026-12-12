@@ -9,7 +9,7 @@
 // RTL：选中文本与引用摘录若为阿拉伯语，自动 dir=rtl + Naskh 字体行高 1.9。
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bookmark, BookOpenCheck, HelpCircle, Languages, Layers, Loader2, MessageCircleQuestion, NotebookPen, Pause, Play, Send, Sparkles, Volume2, X } from 'lucide-react';
+import { Bookmark, BookOpenCheck, HelpCircle, Languages, Layers, Loader2, MessageCircleQuestion, NotebookPen, Pause, Play, Send, Volume2, X } from 'lucide-react';
 import {
   ARABIC_TEXT_CLASS,
   errorMessage,
@@ -403,7 +403,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
                 <Languages className="h-3.5 w-3.5" /> 翻译
               </button>
               <button type="button" onClick={() => void runExplain()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
-                <Sparkles className="h-3.5 w-3.5" /> 讲解
+                <BookOpenCheck className="h-3.5 w-3.5" /> 讲解
               </button>
               <button type="button" onClick={() => onSpeak?.(selection.text)} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
                 <Volume2 className="h-3.5 w-3.5" /> 发音
@@ -418,7 +418,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
           ) : (
             <>
               <button type="button" onClick={() => void runExplain()} className="flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[12px] font-medium transition hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] dark:hover:bg-[var(--i2-brand)]/10">
-                <Sparkles className="h-3.5 w-3.5" /> {reEnabled ? '讲解' : '解释'}
+                <BookOpenCheck className="h-3.5 w-3.5" /> {reEnabled ? '讲解' : '解释'}
               </button>
               {reEnabled && (
                 <>

@@ -12,7 +12,6 @@ import {
   ChevronRight,
   List,
   Search,
-  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
@@ -3733,7 +3732,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--i2-brand)] px-3 text-xs font-semibold text-[var(--i2-on-brand)] shadow-sm transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
             title={isZh ? 'AI 分析本页大意与讲解思路' : 'AI explain current page'}
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <BookOpen className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">{isZh ? 'ONE AI 讲解' : 'AI Explain'}</span>
             <span className="sm:hidden">AI</span>
           </button>
@@ -5039,8 +5038,8 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                     onClick={() => void handleExplainCurrentPage(undefined, selectedText)}
                     className="inline-flex items-center gap-1 rounded-xl bg-[var(--i2-brand)] px-2.5 py-1.5 text-xs font-semibold text-[var(--i2-on-brand)] cursor-pointer"
                   >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>{isZh ? 'AI 精讲' : 'Deep Explain'}</span>
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>{isZh ? '深度精讲' : 'Deep Explain'}</span>
                   </button>
                 </div>
               </div>
@@ -5090,7 +5089,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 <div className="mt-2.5 max-h-48 overflow-y-auto rounded-xl p-3 text-xs leading-relaxed" style={{ backgroundColor: theme.bg, border: `1px solid ${theme.border}` }}>
                   <div className="mb-1 flex items-center justify-between">
                     <span className="inline-flex items-center gap-1 font-semibold" style={{ color: theme.accent }}>
-                      <Sparkles className="h-3.5 w-3.5" />
+                      <BookOpen className="h-3.5 w-3.5" />
                       <span>{isZh ? 'AI 伴读解读' : 'AI Reading Companion'}</span>
                     </span>
                     {aiAnswer && (
@@ -5137,7 +5136,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             >
               <div className="mb-1.5 flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: theme.accent }}>
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <BookOpen className="h-3.5 w-3.5" />
                   <span>{isZh ? 'AI 伴读解读' : 'AI Reading Companion'}</span>
                 </span>
                 <div className="flex items-center gap-2">
@@ -5348,8 +5347,8 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                   onClick={() => void handleExplainCurrentPage(`请结合本页讲解词条「${lookupWord}」以及所在段落的含义。`)}
                   className="inline-flex items-center gap-1 font-semibold text-[var(--i2-brand)] hover:underline dark:text-[var(--i2-brand)] cursor-pointer"
                 >
-                  <Sparkles className="h-3 w-3" />
-                  <span>{isZh ? 'AI 精讲本页' : 'Explain page'}</span>
+                  <BookOpen className="h-3 w-3" />
+                  <span>{isZh ? '精讲本页' : 'Explain page'}</span>
                 </button>
               </div>
             </div>
@@ -5413,7 +5412,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                     : quizHistory.filter((m) => m.role === 'assistant').slice(-1)[0]?.text || '';
           const activeSaveLabel =
             pageAiTab === 'explain'
-              ? 'AI 精讲'
+              ? '深度精讲'
               : pageAiTab === 'summary'
                 ? 'AI 提要'
                 : pageAiTab === 'quotes'
@@ -5434,8 +5433,8 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
               <div className="flex items-center justify-between gap-2 px-4 py-3" style={{ borderBottom: `1px solid ${theme.border}` }}>
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 text-xs font-semibold">
-                    <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: theme.accent }} />
-                    <span className="truncate">{isZh ? 'ONE AI 伴读工作室' : 'ONE AI Reading Studio'}</span>
+                    <BookOpen className="h-3.5 w-3.5 shrink-0" style={{ color: theme.accent }} />
+                    <span className="truncate">{isZh ? '伴读笔记室' : 'Reading Studio'}</span>
                   </div>
                   <div className="mt-0.5 truncate text-[11px]" style={{ color: theme.muted }}>
                     {activeChapter.title}

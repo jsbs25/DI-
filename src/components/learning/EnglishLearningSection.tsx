@@ -10,7 +10,6 @@ import {
   MicOff,
   RotateCcw,
   Search,
-  Sparkles,
   Volume2,
   Globe,
   RefreshCw,
@@ -727,7 +726,7 @@ export const EnglishLearningSection: React.FC<{ lang: Language }> = ({ lang }) =
                     {isZh ? '英语语法精析、地道改写与场景对话引擎' : 'Syntax Analyzer, Rewrite & Dialogue Engine'}
                   </h2>
                 </div>
-                <Sparkles className="h-5 w-5" style={{ color: 'var(--color-one-gold)' }} />
+                <BookOpen className="h-5 w-5" style={{ color: 'var(--color-one-gold)' }} />
               </div>
 
               <textarea

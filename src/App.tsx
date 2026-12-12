@@ -9,7 +9,7 @@ import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGen
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 // 悬浮 AI 已下线（2026-12-01 用户定版）：组件代码保留在 components/ai/HolographicAICompanion.tsx，不再渲染入口。
 import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
-import { ShieldCheck, Sparkles, MessageCircle, X } from 'lucide-react';
+import { ShieldCheck, Compass, MessageCircle, X } from 'lucide-react';
 import { OfflineIndicator } from './components/layout/OfflineIndicator.tsx';
 import { SwUpdatePrompt, IosInstallGuide } from './components/pwa/PwaPrompts.tsx';
 import { ParadiseBrandEmblem } from './components/brand/ParadiseBrandEmblem.tsx';
@@ -1142,7 +1142,7 @@ export default function App() {
     <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
       {/* 入场动画（2026-12-11）：首开 / 更新后首开播一遍约 2 秒，点一下跳过 */}
       <EntranceSplash />
-      {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Sparkles className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
+      {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
       <DesktopSidebar

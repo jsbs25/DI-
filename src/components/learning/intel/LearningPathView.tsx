@@ -3,7 +3,7 @@
 // 路线按 ONE 内部学习分级与目标生成；无路线时可一键生成。所有数据走 api.ts。
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Check, CheckCircle2, Circle, GraduationCap, Headphones, Loader2, Mic, PenLine, RefreshCw, Sparkles } from 'lucide-react';
+import { BookOpen, Check, CheckCircle2, Circle, GraduationCap, Headphones, Loader2, Mic, PenLine, RefreshCw, Compass } from 'lucide-react';
 import type { Language } from '../../../types/index.ts';
 import {
   errorMessage,
@@ -228,7 +228,7 @@ export const LearningPathView: React.FC<LearningPathViewProps> = ({ lang, target
       <section className="i2-card p-5" aria-label={zh ? '今日任务' : "Today's tasks"}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-            <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
+            <Compass className="h-4 w-4 text-[var(--i2-brand)]" />
             {zh ? '今日任务' : "Today's tasks"}
           </h3>
           <span className="text-xs tabular-nums text-[color:var(--color-one-text-dim)]">
@@ -293,7 +293,7 @@ export const LearningPathView: React.FC<LearningPathViewProps> = ({ lang, target
             onClick={() => void generate()}
             className="mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
           >
-            {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Compass className="h-4 w-4" />}
             {zh ? '生成我的路线' : 'Generate my path'}
           </button>
         </section>

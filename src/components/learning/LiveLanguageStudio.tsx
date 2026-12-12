@@ -15,7 +15,7 @@ import {
   MicOff,
   RefreshCw,
   Send,
-  Sparkles,
+  MessageCircle,
   Volume2,
   X,
 } from 'lucide-react';
@@ -947,7 +947,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                   onClick={() => void handleStartRoleplay('cafe')}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer ${activePillCls}`}
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <MessageCircle className="h-3.5 w-3.5" />
                   <span>立即进入「伦敦精品咖啡馆」开口练</span>
                 </button>
               </div>
@@ -1066,7 +1066,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                     onClick={() => void handleRequestCustomRescue()}
                     className={`inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium cursor-pointer ${activePillCls}`}
                   >
-                    {rescueLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                    {rescueLoading ? <Loader2 className="h-3 w-3 animate-spin" /> : <MessageCircle className="h-3 w-3" />}
                     <span>帮我翻译成口语</span>
                   </button>
                 </div>
@@ -1230,7 +1230,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                 onClick={() => void handleGenerateQuizPack()}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold cursor-pointer ${activePillCls}`}
               >
-                <Sparkles className="h-3.5 w-3.5" />
+                <MessageCircle className="h-3.5 w-3.5" />
                 <span>开始出题练习</span>
               </button>
             </div>
@@ -1455,7 +1455,7 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
                 onClick={() => void handleGenerateStudioImage('standalone')}
                 className={`inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold cursor-pointer disabled:opacity-40 ${activePillCls}`}
               >
-                {imageLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                {imageLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <MessageCircle className="h-3.5 w-3.5" />}
                 <span>立即生成图片</span>
               </button>
               <button

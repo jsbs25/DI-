@@ -12,7 +12,6 @@ import {
   Link2,
   Loader2,
   Search,
-  Sparkles,
   Upload,
 } from 'lucide-react';
 import type { Book, BookShelfItem, Language } from '../../types/index.ts';

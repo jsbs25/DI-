@@ -3,7 +3,7 @@
 // + 原文与修改版对照 + 历史记录。导师只引导改错，不替用户写完整篇作业。
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, CheckCircle2, History, Loader2, PenLine, Sparkles, XCircle } from 'lucide-react';
+import { ArrowRight, CheckCircle2, History, Loader2, PenLine, XCircle } from 'lucide-react';
 import type { Language } from '../../../types/index.ts';
 import {
   WRITING_KIND_LABEL_ZH,
@@ -214,7 +214,7 @@ export const WritingTutor: React.FC<WritingTutorProps> = ({ lang, targetLang = '
       {result && (
         <section className="i2-card p-5" aria-label={zh ? '检查结果' : 'Feedback'}>
           <h3 className="qh-serif mb-4 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-            <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
+            <PenLine className="h-4 w-4 text-[var(--i2-brand)]" />
             {zh ? '分项反馈' : 'Feedback'}
           </h3>
           {renderFeedback(result, checkedText)}

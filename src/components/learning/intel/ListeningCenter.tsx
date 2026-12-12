@@ -3,7 +3,7 @@
 // 朗读走现有 expressiveSpeech（谷歌声音链路，Charon 低沉男声），语速沿用 tutorPrefs 的慢/正常/快口径。
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Eye, EyeOff, Headphones, Loader2, Pause, Play, Repeat, Sparkles, Volume2, XCircle } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Headphones, Loader2, Pause, Play, Repeat, Volume2, XCircle } from 'lucide-react';
 import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
 import { SPEED_OPTIONS, SPEED_RATES, loadTutorSpeed, saveTutorSpeed, type TutorSpeed } from '../tutorPrefs.ts';
 import type { Language } from '../../../types/index.ts';
@@ -197,7 +197,7 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
       {/* 生成新材料 */}
       <section className="i2-card p-5" aria-label={zh ? '生成新材料' : 'Generate'}>
         <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-          <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
+          <Headphones className="h-4 w-4 text-[var(--i2-brand)]" />
           {zh ? '生成新材料' : 'New material'}
         </h3>
         <div className="mt-3 flex flex-wrap gap-2">
@@ -230,7 +230,7 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
             onClick={() => void generate()}
             className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
           >
-            {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+            {generating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Headphones className="h-4 w-4" />}
             {generating ? (zh ? '生成中…' : 'Generating…') : zh ? '生成材料' : 'Generate'}
           </button>
         </div>

@@ -18,17 +18,31 @@ if (!isNativeApp() && import.meta.env.VITE_PLATFORM !== 'android') {
   const registerPwa = () => import(/* @vite-ignore */ 'virtual:pwa-register');
   void registerPwa()
     .then((mod: any) => {
+      // Auto-reload once when a newly deployed Service Worker takes control so users always see fresh builds
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        let reloaded = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (reloaded) return;
+          const stamp = String(Date.now());
+          try {
+            const last = Number(window.sessionStorage.getItem('one_sw_reloaded_at') || '0');
+            if (Date.now() - last < 15_000) return;
+            window.sessionStorage.setItem('one_sw_reloaded_at', stamp);
+          } catch {}
+          reloaded = true;
+          window.location.reload();
+        });
+      }
       const updateSW = mod?.registerSW?.({
         immediate: true,
-        // Round2 P1：发现新版不再自动刷新——派发事件出「新版本就绪」提示条，
-        // 用户点刷新才 updateSW(true)，不点不打扰（PwaPrompts 监听 one-sw-need-refresh）。
         onNeedRefresh() {
           (window as any).__oneUpdateSW = updateSW;
-          window.dispatchEvent(new Event('one-sw-need-refresh'));
+          void updateSW?.(true);
         },
         onRegisteredSW(_swUrl: string, registration: ServiceWorkerRegistration | undefined) {
           if (!registration) return;
-          window.setInterval(() => { void registration.update().catch(() => {}); }, 60_000);
+          void registration.update().catch(() => {});
+          window.setInterval(() => { void registration.update().catch(() => {}); }, 45_000);
           document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') void registration.update().catch(() => {});
           });

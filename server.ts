@@ -12917,11 +12917,24 @@ async function startServer() {
   const isProd = process.env.NODE_ENV === 'production' || process.env.EARTH_ONE_SERVE_DIST === 'true';
   if (isProd) {
     const distDir = path.resolve(process.cwd(), 'dist');
+    // Force zero-cache on Service Worker, registerSW, manifest & HTML across browsers + Cloudflare CDN
+    app.get(['/sw.js', '/registerSW.js', '/manifest.webmanifest'], (req, res, next) => {
+      const target = path.join(distDir, req.path.replace(/^\//, ''));
+      if (!fs.existsSync(target)) return next();
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+      res.setHeader('CDN-Cache-Control', 'no-store');
+      res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      return res.sendFile(target);
+    });
     // 入口与 SW 永不缓存（保证每次都是新版）；带哈希的静态资源长缓存
     app.use(express.static(distDir, {
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('index.html') || filePath.endsWith('sw.js') || filePath.endsWith('registerSW.js') || filePath.endsWith('manifest.webmanifest')) {
-          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+          res.setHeader('CDN-Cache-Control', 'no-store');
+          res.setHeader('Cloudflare-CDN-Cache-Control', 'no-store');
         } else if (/\.(js|css|woff2?|png|jpg|jpeg|svg|ico)$/i.test(filePath)) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         }

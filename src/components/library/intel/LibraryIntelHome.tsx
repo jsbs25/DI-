@@ -19,7 +19,6 @@ import {
   ScanText,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Tag,
   Upload,
   X,
@@ -358,7 +357,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
         {overview && overview.nextSteps.length > 0 && (
           <section className={`${card} mb-5 px-4 py-3`} aria-label="下一步推荐">
             <div className="flex items-start gap-2.5">
-              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
+              <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-medium">下一步</p>
                 {overview.nextSteps.slice(0, 2).map((step, i) => (

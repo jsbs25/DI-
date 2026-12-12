@@ -15,7 +15,6 @@ import {
   MicOff,
   RotateCcw,
   Send,
-  Sparkles,
   Volume2,
   X,
 } from 'lucide-react';
@@ -1513,7 +1512,7 @@ export const DuolingoImmersionPlatform: React.FC<{
               onClick={onOpenEnglishEngine}
               className="one-btn one-btn-sm one-btn-secondary whitespace-nowrap shrink-0"
             >
-              <Sparkles className="h-3.5 w-3.5 text-[color:var(--color-one-accent)]" />
+              <BookOpen className="h-3.5 w-3.5 text-[color:var(--color-one-accent)]" />
               <span>{isZh ? '英语词典引擎' : 'English Engine'}</span>
             </button>
           )}

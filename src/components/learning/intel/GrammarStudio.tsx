@@ -3,7 +3,7 @@
 // 所有数据走 api.ts；目标语例句一律 RTL + 真字体 + 行高 1.9。
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, CheckCircle2, GraduationCap, Loader2, PenLine, Sparkles, XCircle } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, GraduationCap, Loader2, PenLine, XCircle } from 'lucide-react';
 import type { Language } from '../../../types/index.ts';
 import {
   errorMessage,
@@ -206,7 +206,7 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
               onClick={() => void generateExercise()}
               className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-4 text-xs font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
             >
-              {exerciseLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              {exerciseLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <PenLine className="h-3.5 w-3.5" />}
               {exercise ? (zh ? '再来一组' : 'New set') : zh ? '生成练习' : 'Generate'}
             </button>
           </div>
