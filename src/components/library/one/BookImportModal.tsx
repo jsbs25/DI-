@@ -14,9 +14,11 @@ import {
   saveLocalBookBinary,
   saveLocalImportedBook,
   saveOfflineBookCache,
+  savePendingLocalImportSync,
 } from './libraryStorage.ts';
 import { buildLocalSegments } from './readerCore.ts';
 import { UploadRing, oneToast } from '../../ui/interactions.tsx';
+import { ownerScopedBookId } from '../../../utils/libraryBookIdentity.ts';
 
 interface ImportQueueItem {
   key: string;
@@ -171,6 +173,7 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
             cleanPages: parsed.cleanPages,
             chapters: parsed.chapters.length > 0 ? parsed.chapters : undefined,
             duplicatePolicy: policy,
+            expectedOwnerId: ownerId !== 'guest' ? ownerId : undefined,
           }),
         });
 
@@ -203,12 +206,40 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
         throw new Error(data?.error || `HTTP ${res.status}`);
       } catch {
         // Offline / guest fallback: store completely in IndexedDB so reading works locally
-        const localBook = {
-          ...buildLocalFallbackBook(parsed, copySuffix),
+        const localBaseBook = buildLocalFallbackBook(parsed, copySuffix);
+        const localBook: Book = {
+          ...localBaseBook,
+          id: ownerId !== 'guest' && policy !== 'keep_both'
+            ? ownerScopedBookId(localBaseBook.id, ownerId)
+            : localBaseBook.id,
           ownerId,
         };
+        const mimeType = parsed.file.type || (parsed.format === 'pdf' ? 'application/pdf' : 'application/epub+zip');
         await saveLocalImportedBook(localBook, ownerId);
-        await saveLocalBookBinary(localBook.id, parsed.arrayBuffer, parsed.file.type || (parsed.format === 'pdf' ? 'application/pdf' : 'application/epub+zip'));
+        await saveLocalBookBinary(localBook.id, parsed.arrayBuffer, mimeType);
+        let queuedForCloudSync = false;
+        if (ownerId !== 'guest' && policy !== 'keep_both') {
+          queuedForCloudSync = await savePendingLocalImportSync({
+            bookId: localBook.id,
+            ownerId,
+            filename: parsed.file.name,
+            mimeType,
+            title: parsed.title,
+            author: parsed.author,
+            language: parsed.language,
+            publisher: parsed.publisher,
+            year: parsed.year,
+            description: parsed.description,
+            coverImageBase64: parsed.coverImageBase64,
+            pageCount: parsed.pageCount,
+            cleanPages: parsed.cleanPages,
+            chapters: parsed.chapters,
+            createdAt: new Date().toISOString(),
+          });
+          if (queuedForCloudSync && typeof window !== 'undefined') {
+            window.dispatchEvent(new Event('one-library:pending-import-sync'));
+          }
+        }
         if (parsed.chapters.length > 0) {
           const { segments, outline } = buildLocalSegments(localBook);
           await saveOfflineBookCache(buildOfflineCachePayload(localBook, outline, segments));
@@ -217,7 +248,9 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
           status: 'done',
           progress: 100,
           importedBook: localBook,
-          stage: locale === 'en' ? 'Saved locally (offline)' : locale === 'ar' ? 'حُفظ محلياً' : '已本地保存',
+          stage: queuedForCloudSync
+            ? (locale === 'en' ? 'Saved on this device · will sync to your library when online' : locale === 'ar' ? 'حُفظ على هذا الجهاز · ستتم المزامنة عند الاتصال' : '已保存在本机，联网后自动同步到私人书库')
+            : (locale === 'en' ? 'Saved on this device only' : locale === 'ar' ? 'حُفظ على هذا الجهاز فقط' : '已保存在本机（尚未同步到云端）'),
         });
         onBookImported(localBook, selectedCollection || undefined);
       }
