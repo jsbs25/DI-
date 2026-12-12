@@ -239,17 +239,34 @@ async function translateViaFreeGoogleRace(
       return null;
     }
   });
-  for (const attempt of attempts) {
-    const won = await Promise.race([
-      attempt,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2600)),
-    ]);
-    if (won) return won;
-  }
-  // 两路都未在时限内出有效结果时，等剩余一路收尾（至多再等 400ms）再判负。
-  const settled = await Promise.allSettled(attempts);
-  for (const s of settled) {
-    if (s.status === 'fulfilled' && s.value) return s.value;
+  // 真竞速：两路并行，先出“有效结果”者胜；某路快速失败（null）不拖垮另一路。
+  // （F1 修复 2026-12-12：旧代码 for...await Promise.race 顺序等待，gtx 慢则
+  // dict 早回的结果也要等 gtx 先超时/返回，实际延迟恒等于 gtx 路延迟。）
+  const firstValid = Promise.race(
+    attempts.map((p) => p.then((v) => (v ? v : new Promise<never>(() => {})))),
+  );
+  // 两路都已尘埃落定且无有效结果时立即判负，不必等满 2600ms 超时。
+  const allDone = Promise.allSettled(attempts).then((settled) => {
+    for (const s of settled) {
+      if (s.status === 'fulfilled' && s.value) return s.value;
+    }
+    return null;
+  });
+  const winner = await Promise.race([
+    firstValid,
+    allDone,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 2600)),
+  ]);
+  if (winner) return winner;
+  // 超时仍未出有效结果：等剩余一路收尾（至多再等 400ms）再判负。
+  const settled = await Promise.race([
+    Promise.allSettled(attempts),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 400)),
+  ]);
+  if (settled) {
+    for (const s of settled) {
+      if (s.status === 'fulfilled' && s.value) return s.value;
+    }
   }
   return null;
 }

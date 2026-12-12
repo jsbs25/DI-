@@ -70,6 +70,8 @@ interface ChannelState {
   rateUsdPerMin: number;
   liveSession: Session | null;
   ready: boolean;
+  /** F2：无语音 Key 时的纯文本模式——本通道无实时语音会话，音频直接丢弃不排队。 */
+  textOnly: boolean;
   pendingAudioQueue: Array<{ data: string; rate: number }>;
   connectedAt: number;
   lastAudioAt: number;
@@ -470,6 +472,10 @@ export function attachInterpreterWs(
 
     const sendAudioToChannel = (ch: ChannelState, audioB64: string, byteLen: number, rate: number) => {
       if (ch.closing) return;
+      if (ch.textOnly) {
+        // F2：纯文本模式无实时语音会话，音频直接丢弃，不进等待队列、不计用量。
+        return;
+      }
       ch.lastAudioAt = Date.now();
       ch.audioBytesReceived += byteLen;
       // 声纹识别：只认 16kHz 音频（24kHz 上行不参与）
@@ -797,6 +803,7 @@ export function attachInterpreterWs(
         rateUsdPerMin: useDirectLiveTranslate ? 0.012 : 0.006,
         liveSession: null,
         ready: false,
+        textOnly: false,
         pendingAudioQueue: [],
         connectedAt: Date.now(),
         lastAudioAt: Date.now(),
@@ -821,16 +828,26 @@ export function attachInterpreterWs(
       const connectStart = Date.now();
 
       if (!liveAi) {
+        // F2 修复 2026-12-12：无 Gemini Key 时不再发假 session.created 冒充已连接。
+        // 明确报错（客户端弹提示）+ 降级纯文本翻译模式（打字翻译走免费路，不需要 Key；
+        // 本通道标记 textOnly，后续音频直接丢弃，不进等待队列）。
+        ch.textOnly = true;
         safeSend(ws, {
-          type: 'session.created',
+          type: 'session.error',
+          channel: dir,
+          code: 'live_unavailable',
+          message: '实时语音同传暂不可用：服务端未配置语音 Key。已切换为打字翻译模式，在下方输入文字仍可即时翻译。',
+        });
+        safeSend(ws, {
+          type: 'session.text_only',
           channel: dir,
           sessionId: session.id,
-          provider: ch.providerLabel,
+          provider: 'text-fallback-pipeline',
           model: 'text-fallback-pipeline',
           isFallback: true,
           targetLanguage: targetLang,
           sourceLanguage: sourceLang,
-          fallbackReason: 'Live audio streaming key unavailable; using streaming text fallback pipeline.',
+          fallbackReason: 'Live audio streaming key unavailable; using text-only translation mode.',
         });
         return;
       }
