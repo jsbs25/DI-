@@ -36,7 +36,7 @@ SealSkin mounts the Docker socket so it can create isolated browser containers. 
 5. Confirm the SealSkin health/API endpoint is reachable through Caddy and that its certificate is trusted.
 6. Install a Chromium or Firefox application from SealSkin's app catalog.
 7. Assign the supplied `One Browser` application template to that browser app. It caps each session at 768 MB RAM and one CPU, reserves up to 2 GB shared memory for Chromium, locks the stream to 20 fps / 2.5 Mbps, and removes the Selkies sidebar so the browser viewport stays clean. These are starting values; benchmark before raising them.
-8. Create a dedicated non-admin SealSkin service user/key for One. Enable persistent storage and the companion app-key client. Do not use the root/admin key in One.
+8. Create a dedicated non-admin SealSkin service user for One. Enable persistent storage and application keys; allow the `other` companion client (the One server identifies itself with `X-SealSkin-App: other`). Set the service account's key dormancy to disabled (`application_key_dormant_hours=-1`, `application_key_follow_sign_in=false`) so background browser sessions do not unexpectedly stop authenticating. Grant access only to the browser application and create a dedicated application key named `One Browser Server`. Do not use the root/admin key in One.
 9. Restrict the service account to the browser application and one concurrent session initially.
 10. Put the application key only in the One server environment:
    - `ONE_SEALSKIN_URL=https://<ONE_BROWSER_HOST>`
