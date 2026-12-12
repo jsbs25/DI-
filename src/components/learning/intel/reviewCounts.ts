@@ -5,7 +5,7 @@ export interface ReviewCountsSnapshot {
 }
 
 /**
- * Parse the server-authoritative FSRS count payload.
+ * Parse the server-authoritative review-count payload.
  * Missing or malformed fields are errors, not implicit zeroes.
  */
 export function parseReviewCounts(value: unknown): ReviewCountsSnapshot {
