@@ -4,7 +4,7 @@ settings:
   # while the host capacity is measured.
   DOCKER_MEM_LIMIT: "1536m"
   DOCKER_SHM_SIZE: "2g"
-  DOCKER_NANO_CPUS: "2000000000"
+  DOCKER_NANO_CPUS: 2000000000
   HARDEN_DESKTOP: "true"
   SELKIES_UI_TITLE: "One Browser"
   SELKIES_UI_SHOW_LOGO: "false"
