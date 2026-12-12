@@ -5,6 +5,8 @@ on:
     paths:
       - "src/components/home/OneHome.tsx"
       - "src/components/layout/Navbar.tsx"
+      - "src/features/search/pages/OneSearchPage.tsx"
+      - "src/features/search/pages/OneWebPage.tsx"
       - ".github/workflows/one-home-search-navigation.yml"
 
 permissions:
