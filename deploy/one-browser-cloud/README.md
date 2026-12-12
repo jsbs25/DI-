@@ -1,0 +1,70 @@
+# One Universal Browser — remote Chromium service
+
+This stack is the remote-browser data plane for One's ordinary web/PWA client.
+
+It uses:
+- SealSkin for authenticated per-session container lifecycle and session routing.
+- Selkies for interactive browser streaming, keyboard/pointer input, audio, and touch.
+- Chromium/Firefox application containers for the actual websites.
+- Caddy for HTTPS and a narrowly scoped frame policy that allows only the One viewer to embed the trusted SealSkin session page.
+
+The destination website itself is **not** proxied into One's origin. It runs inside the remote browser container and is streamed to One as an interactive browser surface. Its own CSP, X-Frame-Options, cookies, JavaScript origin, and browser storage remain inside Chromium.
+
+## Important: not a production deployment yet
+
+Do not run this stack on the production VPS until the resource benchmark and security review pass.
+
+The existing One browser VPS is a small 1 GB host with an existing browser-agent workload. A streamed desktop browser is heavier than the current headless AI worker. The compose stack caps the node at one active session as a conservative starting point; this does not prove that one session will fit. Benchmark RAM, CPU, video/audio latency, and crash recovery first. If it does not fit, use a dedicated host with more memory rather than weakening isolation or killing the existing agent.
+
+SealSkin mounts the Docker socket so it can create isolated browser containers. Docker socket access is effectively host-root access. Run it on a dedicated browser host, not beside unrelated sensitive workloads.
+
+## DNS and TLS
+
+1. Create a DNS A/AAAA record for `ONE_BROWSER_HOST` pointing to the dedicated browser host.
+2. Allow inbound TCP 80 and 443 to the Caddy container.
+3. Set `ONE_APP_ORIGIN` to the exact One website origin (scheme + hostname + optional port, no trailing slash).
+4. This design uses SealSkin's companion application-key lane. Companion sessions are served on the shared SealSkin origin; do not change this into web-sign-in sessions with per-session subdomains unless wildcard DNS and a wildcard certificate are configured and tested.
+
+## Start the stack
+
+1. Copy `.env.example` to `.env` and fill in the real host and One origin.
+2. Review the Caddyfile and the Docker socket security implications.
+3. Run `docker compose config` and inspect the rendered configuration.
+4. Start only on a disposable test host: `docker compose up -d`.
+5. Confirm the SealSkin health/API endpoint is reachable through Caddy and that its certificate is trusted.
+6. Install a Chromium or Firefox application from SealSkin's app catalog.
+7. Create a dedicated non-admin SealSkin service user/key for One. Enable persistent storage and the companion app-key client. Do not use the root/admin key in One.
+8. Restrict the service account to the browser application, one concurrent session initially, and a measured per-session CPU/memory limit.
+9. Put the application key only in the One server environment:
+   - `ONE_SEALSKIN_URL=https://<ONE_BROWSER_HOST>`
+   - `ONE_SEALSKIN_APP_KEY=<dedicated application key>`
+   - `ONE_SEALSKIN_BROWSER_APP_ID=<installed browser app id>` (optional; the adapter can discover a browser app)
+10. Never put the SealSkin key in Vite variables, browser JavaScript, or client-visible configuration.
+
+## Embedded session security
+
+The One adapter calls SealSkin's authenticated `/companion/api/launch/url` endpoint and receives a one-time session URL. It appends `embedded=true`, which makes the session cookie suitable for an embedded viewer.
+
+The Caddyfile changes the frame policy **only** for the UUID session viewer and its static assets. The session API path keeps SealSkin's original restrictive CSP. The viewer may be framed only by itself and the exact `ONE_APP_ORIGIN`. The arbitrary websites displayed inside remote Chromium are pixels and do not receive any frame-policy override.
+
+The One server maps each One account to a deterministic, opaque SealSkin home name. The service key stays server-side; every One API route checks the authenticated One account before returning a session URL or stopping a session. The frontend receives only that user's one-time session URL and must not log or persist it.
+
+## Validation checklist before connecting production One
+
+- [ ] `docker compose config` passes.
+- [ ] Caddy obtains a trusted certificate.
+- [ ] SealSkin app-key companion API works from the One server.
+- [ ] Chromium app launches with an initial URL.
+- [ ] `?embedded=true` sets the session cookie and the session reconnects after reload.
+- [ ] Caddy frame policy permits the One origin and rejects an unrelated origin.
+- [ ] Session API responses retain their restrictive CSP.
+- [ ] WebSocket/WebRTC stream works through Caddy on mobile Safari and desktop browsers.
+- [ ] Pointer, touch, keyboard, scroll, clipboard, audio and video are verified.
+- [ ] One user cannot obtain or stop another user's session.
+- [ ] One active session stays within the host memory/CPU budget under real multi-site browsing.
+- [ ] Session shutdown, reconnect, browser crash, and host restart recover cleanly.
+- [ ] The existing AI Playwright worker remains separate and is not taken over by the user browser.
+
+## Rollback
+
+This service is separate from the existing One AI browser worker and HTML compatibility proxy. To roll it back, disable the SealSkin environment variables in the One server and leave the existing compatibility path in place. Do not delete user homes or browser session storage as part of a code rollback.
