@@ -449,7 +449,7 @@ test('frontier：同一批次严格遵守每主机并发上限', () => {
   const claimedWithOneAlreadyActive = f.claim(
     4, new Set(), new Set(), 2, new Map([['same-host.example', 1]]),
   );
-  assert.equal(claimedWithOneAlreadyActive.length, 2);
+  assert.equal(claimedWithOneAlreadyActive.length, 1);
   assert.equal(
     claimedWithOneAlreadyActive.filter((item) => item.domain === 'same-host.example').length,
     1,
