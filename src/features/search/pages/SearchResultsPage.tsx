@@ -32,7 +32,6 @@ function browserUrl(url: string, title: string): string {
 /** A shareable search session, rendered with the same quiet input-and-results layout. */
 export function SearchResultsPage({ searchId, lang }: SearchResultsPageProps) {
   const uiLang = toUiLang(lang);
-  const [query, setQuery] = useState('');
   const [address, setAddress] = useState('');
   const [results, setResults] = useState<SearchResultItem[]>([]);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -50,7 +49,6 @@ export function SearchResultsPage({ searchId, lang }: SearchResultsPageProps) {
     try {
       const session = await fetchResultsSession(searchId);
       if (controller.signal.aborted) return;
-      setQuery(session.query);
       setAddress(session.query);
       setStatus(session.status);
       setResults(session.results);
@@ -58,27 +56,33 @@ export function SearchResultsPage({ searchId, lang }: SearchResultsPageProps) {
 
       if (session.status === 'running') {
         setStreaming(true);
-        await streamSearch(searchId, (event) => {
-          if (controller.signal.aborted) return;
-          if (event.type === 'results.partial' || event.type === 'results.final') {
-            const incoming = extractResults(event.payload);
-            if (incoming.length > 0) {
-              setResults((prev) => {
-                if (event.type === 'results.final') return incoming;
-                const merged = [...prev];
-                for (const item of incoming) {
-                  const key = item.documentId || item.url;
-                  const index = merged.findIndex((current) => (current.documentId || current.url) === key);
-                  if (index >= 0) merged[index] = item;
-                  else merged.push(item);
-                }
-                return merged;
-              });
+        try {
+          await streamSearch(searchId, (event) => {
+            if (controller.signal.aborted) return;
+            if (event.type === 'results.partial' || event.type === 'results.final') {
+              const incoming = extractResults(event.payload);
+              if (incoming.length > 0) {
+                setResults((prev) => {
+                  if (event.type === 'results.final') return incoming;
+                  const merged = [...prev];
+                  for (const item of incoming) {
+                    const key = item.documentId || item.url;
+                    const index = merged.findIndex((current) => (current.documentId || current.url) === key);
+                    if (index >= 0) merged[index] = item;
+                    else merged.push(item);
+                  }
+                  return merged;
+                });
+              }
             }
-          }
-          if (event.type === 'search.completed') setStatus('completed');
-          if (event.type === 'search.failed') setStatus('failed');
-        }, controller.signal);
+            if (event.type === 'search.completed') setStatus('completed');
+            if (event.type === 'search.failed') setStatus('failed');
+          }, controller.signal);
+        } catch {
+          // An SSE disconnect must not hide results already restored from the backend.
+        } finally {
+          if (abortRef.current === controller) setStreaming(false);
+        }
 
         if (!controller.signal.aborted) {
           const latest = await fetchResultsSession(searchId).catch(() => null);
