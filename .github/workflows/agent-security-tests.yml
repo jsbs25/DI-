@@ -33,3 +33,9 @@ jobs:
           node --check deploy/agent-workspace/ssrf-guard.mjs
       - name: Test SSRF destination policy
         run: npm run test:security:browser-ssrf
+      - name: Test Browser and Live Interpreter reliability
+        run: node --import tsx --test src/components/browser/previewRequest.test.ts server/interpreter/test/liveVadConfig.test.ts
+      - name: Test Library and Language Center regression suites
+        run: |
+          node --import tsx scripts/test-library-2.0.ts
+          node --import tsx scripts/test-language-intel-core.ts
