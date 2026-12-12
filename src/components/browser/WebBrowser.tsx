@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import { Language } from '../../types/index.ts';
 import { BrowserFrame, GoogleGIcon } from './BrowserFrame.tsx';
+import { fetchBrowserPreviewHtml } from './previewRequest.ts';
 import { BrowserPrivacyPanel } from './BrowserPrivacyPanel.tsx';
 import { BrowserProxyModal } from './BrowserProxyModal.tsx';
 import { getJupiterDocumentSource, isRemotePdfUrl, toJupiterDocumentRoute } from './pdfDocumentUrl.ts';
@@ -1622,10 +1623,19 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   useEffect(() => {
     if (browserEngine || !activeTab || activeTab.readerMode || isJupiterContentUrl(activeTab.url) || parseJupiterSearchRoute(activeTab.url)) {
       setPreviewHtml(null);
+      setIsPreviewLoading(false);
       return;
     }
-    if (isHttpUrl(activeTab.url)) void loadPreviewHtml(activeTab.url);
-    else setPreviewHtml(null);
+    if (!isHttpUrl(activeTab.url)) {
+      setPreviewHtml(null);
+      setIsPreviewLoading(false);
+      return;
+    }
+    // Cancel the previous tab's preview request. A slow response must never
+    // replace the page belonging to the currently selected tab.
+    const controller = new AbortController();
+    void loadPreviewHtml(activeTab.url, controller.signal);
+    return () => controller.abort();
   }, [activeTabId, activeTab?.url, activeTab?.readerMode, browserEngine]);
 
   useEffect(() => {
@@ -1665,21 +1675,23 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
 
   // 网页预览（Web 预览模式）：优先尝试同源 HTML 代理（可嵌入时体验更接近原页），
   // 不可用时回退到 /api/browser/proxy。两者都不是原生 Chromium 浏览器。
-  const loadPreviewHtml = async (url: string) => {
+  const loadPreviewHtml = async (url: string, signal: AbortSignal) => {
     const safe = isHttpUrl(url) ? url : '';
     setIsPreviewLoading(true);
     setPreviewHtml(null);
-    if (!safe) { setIsPreviewLoading(false); return; }
+    if (!safe || signal.aborted) {
+      if (!signal.aborted) setIsPreviewLoading(false);
+      return;
+    }
     try {
-      const res = await fetch(`/api/browser/raw-html?url=${encodeURIComponent(safe)}`);
-      if (res.ok) {
-        const html = await res.text();
-        if (html && html.length > 32) setPreviewHtml(html);
-      }
+      const html = await fetchBrowserPreviewHtml(safe, signal);
+      if (!signal.aborted && html) setPreviewHtml(html);
     } catch {
-      /* proxy iframe fallback */
+      if (!signal.aborted) {
+        /* Fall back to the isolated /api/browser/proxy iframe. */
+      }
     } finally {
-      setIsPreviewLoading(false);
+      if (!signal.aborted) setIsPreviewLoading(false);
     }
   };
 
