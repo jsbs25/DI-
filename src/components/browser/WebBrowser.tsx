@@ -50,7 +50,7 @@ import { BrowserProxyModal } from './BrowserProxyModal.tsx';
 import { getJupiterDocumentSource, isRemotePdfUrl, toJupiterDocumentRoute } from './pdfDocumentUrl.ts';
 import { getJupiterImageSource, isRemoteImageUrl, toJupiterImageRoute } from './imageDocumentUrl.ts';
 import { getJupiterAudioSource, isRemoteAudioUrl, toJupiterAudioRoute } from './audioDocumentUrl.ts';
-import { getJupiterVideoSource, isPlayableVideoUrl, isRemoteVideoUrl, isYouTubeOrVimeoUrl, toJupiterVideoRoute } from './videoDocumentUrl.ts';
+import { getJupiterVideoSource, isRemoteVideoUrl, toJupiterVideoRoute } from './videoDocumentUrl.ts';
 import { buildJupiterSearchRoute, parseJupiterSearchRoute, type JupiterSearchCategory, type JupiterSearchEngine } from './jupiterSearchRoute.ts';
 
 const LazyPdfDocumentViewer = lazy(() => import('./PdfDocumentViewer.tsx').then(module => ({ default: module.PdfDocumentViewer })));
@@ -58,39 +58,6 @@ const LazyImageDocumentViewer = lazy(() => import('./ImageDocumentViewer.tsx').t
 const LazyAudioDocumentViewer = lazy(() => import('./AudioDocumentViewer.tsx').then(module => ({ default: module.AudioDocumentViewer })));
 const LazyVideoDocumentViewer = lazy(() => import('./VideoDocumentViewer.tsx').then(module => ({ default: module.VideoDocumentViewer })));
 
-/**
- * Convert a YouTube / Vimeo watch URL into its embeddable endpoint so videos
- * play inside the browser viewport (the full sites block iframe embedding).
- * Non-video URLs are returned unchanged.
- */
-function toEmbedUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    const host = u.hostname.replace(/^www\./, '');
-
-    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be') {
-      let videoId = '';
-      if (host === 'youtu.be') {
-        videoId = u.pathname.split('/').filter(Boolean)[0] || '';
-      } else if (u.pathname === '/watch') {
-        videoId = u.searchParams.get('v') || '';
-      } else if (u.pathname.startsWith('/shorts/')) {
-        videoId = u.pathname.slice('/shorts/'.length);
-      } else if (u.pathname.startsWith('/embed/')) {
-        return url;
-      }
-      if (videoId) return `https://www.youtube.com/embed/${videoId}`;
-    }
-
-    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
-      const m = u.pathname.match(/\/(\d+)/);
-      if (m) return `https://player.vimeo.com/video/${m[1]}`;
-    }
-  } catch {
-    // invalid URL — leave as-is
-  }
-  return url;
-}
 
 interface BrowserTab {
   id: string;
@@ -1378,7 +1345,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     if (isRemotePdfUrl(cleanUrl)) { openPdfDocument(cleanUrl, fromHistory); return; }
     if (isRemoteImageUrl(cleanUrl)) { openImageDocument(cleanUrl, fromHistory, true); return; }
     if (isRemoteAudioUrl(cleanUrl)) { openAudioDocument(cleanUrl, fromHistory); return; }
-    if (isPlayableVideoUrl(cleanUrl)) { openVideoDocument(cleanUrl, fromHistory); return; }
+    if (isRemoteVideoUrl(cleanUrl)) { openVideoDocument(cleanUrl, fromHistory); return; }
 
     setIsLoading(true);
     setInputUrl(cleanUrl);
@@ -1474,7 +1441,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     if (isRemotePdfUrl(result.url)) { openPdfDocument(result.url); return; }
     if (isRemoteImageUrl(result.url)) { openImageDocument(result.url, false, true); return; }
     if (isRemoteAudioUrl(result.url)) { openAudioDocument(result.url); return; }
-    if (isPlayableVideoUrl(result.url)) { openVideoDocument(result.url); return; }
+    if (isRemoteVideoUrl(result.url)) { openVideoDocument(result.url); return; }
     void handleNavigate(result.url);
   };
 
@@ -2548,8 +2515,8 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       <span className="mt-3 inline-flex items-center gap-1 text-[11px] text-amber-200/70">
                         {result.category === 'images'
                           ? '在 JUPITER 内查看图片'
-                          : result.category === 'videos' || result.kind === 'video' || isPlayableVideoUrl(result.url)
-                            ? (isPlayableVideoUrl(result.url) ? '在 JUPITER 内播放' : '打开视频来源')
+                          : result.category === 'videos' || result.kind === 'video'
+                            ? '打开视频来源'
                             : result.category === 'news'
                               ? '在 JUPITER 内阅读新闻来源'
                               : result.category === 'pdf'
@@ -3003,7 +2970,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     </div>
                   ) : (
                     <iframe
-                      src={isHttpUrl(activeTab.url) ? `/api/browser/proxy?url=${encodeURIComponent(activeTab.url)}` : toEmbedUrl(activeTab.url)}
+                      src={isHttpUrl(activeTab.url) ? `/api/browser/proxy?url=${encodeURIComponent(activeTab.url)}`  : activeTab.url}
                       title={activeTab.title}
                       className="w-full flex-1 border-0 bg-white"
                       sandbox="allow-scripts allow-popups allow-forms"
