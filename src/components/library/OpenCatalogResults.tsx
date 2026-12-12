@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Globe, Loader2 } from 'lucide-react';
+import { ExternalLink, Globe, Loader2 } from 'lucide-react';
+import { buildOfficialCatalogPortalLinks } from './catalogPortalLinks.ts';
 import type { LibraryLocale } from './one/libraryTypes.ts';
 import {
   EXTERNAL_COPY,
@@ -39,6 +40,7 @@ export function OpenCatalogResults({
   onImported?: () => void;
 }) {
   const t = EXTERNAL_COPY[locale];
+  const officialPortals = buildOfficialCatalogPortalLinks(query, locale);
   const [results, setResults] = useState<ExternalRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -110,6 +112,24 @@ export function OpenCatalogResults({
         )}
       </div>
       <p className="text-[12.5px] text-[#4F555E] dark:text-[#9A958C] -mt-1">{SUBTITLE[locale]}</p>
+
+      {officialPortals.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" aria-label={locale === 'ar' ? 'مصادر بحث رسمية إضافية' : locale === 'en' ? 'More official catalog searches' : '更多官方书库搜索'}>
+          {officialPortals.map((portal) => (
+            <a
+              key={portal.id}
+              href={portal.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={portal.description}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-1.5 text-[12px] text-[var(--i2-text-secondary)] transition-colors hover:border-[var(--i2-seal)] hover:text-[var(--i2-text)]"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>{portal.label}</span>
+            </a>
+          ))}
+        </div>
+      )}
 
       {loading && (
         <p className="flex items-center gap-2 text-[13px] text-[#4F555E] dark:text-[#9A958C]">
