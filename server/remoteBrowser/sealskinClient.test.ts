@@ -159,7 +159,7 @@ test('stopping a session refuses a session owned by another One user', async () 
 
 test('revalidates One authorization inside the per-user browser lock', async () => {
   let calls = 0;
-  const client = new SealSkinClient(config(), async () => {
+  const client = new SealSkinClient(config, async () => {
     calls += 1;
     return jsonResponse({});
   });
