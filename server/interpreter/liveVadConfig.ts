@@ -23,9 +23,14 @@ export function resolveLiveInputLanguageHints(
   sourceLanguage: string,
   targetLanguage: string,
 ): string[] {
+  const pair = [sourceLanguage, targetLanguage].map((raw) => String(raw || '').trim());
+  // If either side is automatic/unknown, leave detection open for code-switching or
+  // an unselected source language instead of forcing the only known side.
+  if (pair.some((value) => !value || /^(?:auto|detect|und)$/i.test(value))) return [];
+
   const toBcp47 = (raw: string): string | null => {
-    const value = String(raw || '').trim().replace(/_/g, '-');
-    if (!value || /^(?:auto|detect|und)$/i.test(value) || !LANGUAGE_HINT_RE.test(value)) return null;
+    const value = raw.replace(/_/g, '-');
+    if (!value || !LANGUAGE_HINT_RE.test(value)) return null;
     const parts = value.split('-');
     const language = parts[0].toLowerCase();
     const region = parts.slice(1).map((part) => part.length === 2 ? part.toUpperCase() : part).join('-');
@@ -38,7 +43,7 @@ export function resolveLiveInputLanguageHints(
   };
 
   return [...new Set(
-    [sourceLanguage, targetLanguage]
+    pair
       .map(toBcp47)
       .filter((value): value is string => Boolean(value)),
   )];
