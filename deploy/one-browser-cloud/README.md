@@ -72,3 +72,22 @@ The One server maps each One account to a deterministic, opaque SealSkin home na
 ## Rollback
 
 This service is separate from the existing One AI browser worker and HTML compatibility proxy. To roll it back, disable the SealSkin environment variables in the One server and leave the existing compatibility path in place. Do not delete user homes or browser session storage as part of a code rollback.
+
+## Session network egress protection
+
+SealSkin's session containers run on the server's Docker network. For a public internet browser, do not let arbitrary pages reach the host, Docker API, private LANs, link-local cloud metadata, or other containers.
+
+The supplied host firewall script blocks private/reserved IPv4 destinations for dynamic containers in `172.30.0.0/24`, while allowing only the fixed Caddy (`.2`) and SealSkin (`.3`) control-plane containers to reach the session network. Session containers retain access to public IPv4 internet destinations. IPv6 is intentionally not enabled on the Docker bridge in this stack.
+
+Install it on the dedicated browser host after Docker is installed:
+
+```bash
+sudo install -m 0755 host-egress-firewall.sh /usr/local/sbin/one-browser-egress
+sudo install -m 0644 one-browser-egress.service /etc/systemd/system/one-browser-egress.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now one-browser-egress
+sudo iptables -nL DOCKER-USER
+sudo iptables -nL ONE_BROWSER_EGRESS
+```
+
+The script is idempotent and fails closed if Docker's `DOCKER-USER` chain is unavailable. Keep the network subnet and the static Caddy/SealSkin IPs aligned with `docker-compose.yml`. Verify that browser sessions can reach public websites but cannot reach the host gateway, RFC1918 networks, other containers, or `169.254.169.254` before production use. This is host-level firewall configuration and must be tested on a disposable host first.
