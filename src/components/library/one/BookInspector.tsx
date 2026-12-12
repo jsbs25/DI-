@@ -315,7 +315,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
             <BookOpen className="w-4 h-4 text-[var(--i2-seal)]" />
             <div className="min-w-0">
               <h3 className="text-[13px] font-semibold">{locale === 'zh' ? '从本书生成语言练习' : locale === 'ar' ? 'أنشئ تدريبات من هذا الكتاب' : 'Create language practice from this book'}</h3>
-              <p className="text-[11px] text-[var(--i2-text-tertiary)]">{locale === 'zh' ? '生词、语法、听力与口语素材会连接到语言中心。' : locale === 'ar' ? 'تُربط المفردات والقواعد والاستماع والتحدث بمركز اللغات.' : 'Save vocabulary and listening material to Language Center.'}</p>
+              <p className="text-[11px] text-[var(--i2-text-tertiary)]">{locale === 'zh' ? '生词和听力会保存到语言中心；语法、阅读、口语、写作练习在此查看。' : locale === 'ar' ? 'تُحفظ المفردات والاستماع في مركز اللغات؛ وتظهر تدريبات القواعد والقراءة والمحادثة والكتابة هنا.' : 'Vocabulary and listening are saved to Language Center; grammar, reading, speaking and writing exercises are shown here.'}</p>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -359,10 +359,29 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
                   {studyPack.grammarPoints.slice(0, 3).map((item, index) => <div key={index} className="rounded-lg bg-[var(--i2-fill-secondary)] p-2 text-[11px]"><p className="font-medium">{item.title}</p><p className="mt-1 leading-relaxed text-[var(--i2-text-secondary)]">{item.explanation}</p></div>)}
                 </div>
               )}
-              <div className="text-[11px] text-[var(--i2-text-secondary)]">
-                {studyPack.listening.sentences.length > 0 && <p>{locale === 'zh' ? '听力素材：' + studyPack.listening.sentences.length + ' 句' + (studyPack.listening.persisted ? '（已存入语言中心）' : '（未保存）') : 'Listening: ' + studyPack.listening.sentences.length + ' sentences' + (studyPack.listening.persisted ? ' · saved' : '')}</p>}
-                {studyPack.speakingPrompts.length > 0 && <p>{locale === 'zh' ? '口语练习：' + studyPack.speakingPrompts.length + ' 项' : 'Speaking prompts: ' + studyPack.speakingPrompts.length}</p>}
-                {studyPack.readingQuestions.length > 0 && <p>{locale === 'zh' ? '阅读理解：' + studyPack.readingQuestions.length + ' 题' : 'Reading questions: ' + studyPack.readingQuestions.length}</p>}
+              <div className="space-y-2 text-[11px] text-[var(--i2-text-secondary)]">
+                {studyPack.savedWords.length === 0 && <p>{locale === 'zh' ? '本次没有新增词汇卡。' : 'No new vocabulary cards were added.'}</p>}
+                {studyPack.listening.sentences.length > 0 && (
+                  <p>{locale === 'zh' ? '听力素材：' + studyPack.listening.sentences.length + ' 句' + (studyPack.listening.persisted ? '（已存入语言中心）' : '（未保存）') : 'Listening: ' + studyPack.listening.sentences.length + ' sentences' + (studyPack.listening.persisted ? ' · saved to Language Center' : ' · not saved')}</p>
+                )}
+                {studyPack.speakingPrompts.length > 0 && (
+                  <div>
+                    <p className="mb-1 font-semibold">{locale === 'zh' ? '口语练习' : locale === 'ar' ? 'تدريبات المحادثة' : 'Speaking practice'}</p>
+                    {studyPack.speakingPrompts.slice(0, 2).map((prompt, index) => <p key={index} className="rounded-lg bg-[var(--i2-fill-secondary)] p-2">• {prompt}</p>)}
+                  </div>
+                )}
+                {studyPack.readingQuestions.length > 0 && (
+                  <div>
+                    <p className="mb-1 font-semibold">{locale === 'zh' ? '阅读理解' : locale === 'ar' ? 'الفهم القرائي' : 'Reading comprehension'}</p>
+                    {studyPack.readingQuestions.slice(0, 2).map((item, index) => <div key={index} className="rounded-lg bg-[var(--i2-fill-secondary)] p-2"><p>{item.question}</p>{item.answer && <p className="mt-1 text-[var(--i2-text-tertiary)]">{locale === 'zh' ? '参考答案：' : 'Suggested answer: '}{item.answer}</p>}</div>)}
+                  </div>
+                )}
+                {studyPack.writingTask.instruction && (
+                  <div className="rounded-lg bg-[var(--i2-fill-secondary)] p-2">
+                    <p className="font-semibold">{studyPack.writingTask.title}</p>
+                    <p className="mt-1">{studyPack.writingTask.instruction}</p>
+                  </div>
+                )}
               </div>
             </div>
           )}
