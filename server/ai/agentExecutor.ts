@@ -669,8 +669,8 @@ async function runAgentTaskInner(
     urlProfileKey: input.urlProfileKey,
     sessionId: input.sessionId,
     taskId,
-    // ONE Sentinel：本执行器的确认门在 executeToolCall 已把守（needsConfirm 未过不进 runOnce），
-    // 能走到服务端工具执行的调用即视为已确认；守卫另把守 enabled/紧急停止/权限等级。
+    // ONE Sentinel：只有通过本执行器统一确认门的调用才会进入服务端执行；
+    // executeToolCall 对 requiresConfirm、参数级确认及 write/external 副作用统一拦截。
     confirmed: true,
     sendToClient: (payload) => {
       // 工具内部进度（查资料搜/开/读）转发为 agent_step，前端小浏览器可见
@@ -844,7 +844,12 @@ async function runAgentTaskInner(
 
     // 权限防线：需确认的对外动作绝不自动执行，停住生成确认请求
     // 里程碑⑤：requiresConfirmFor 按参数判定（如 workspace_files 只有 delete 走确认门）
-    const needsConfirm = Boolean(def.requiresConfirm || def.requiresConfirmFor?.(call.args));
+    const needsConfirm = Boolean(
+      def.requiresConfirm ||
+      def.requiresConfirmFor?.(call.args) ||
+      def.sideEffect === 'write' ||
+      def.sideEffect === 'external'
+    );
     if (needsConfirm && !opts?.bypassConfirm) {
       const confirmToken = `cfm_${Date.now().toString(36)}_${randomBytes(6).toString('hex')}`;
       // 摘要上限 300：普通工具的 JSON 摘要本就 ≤120 字不受影响；带文件清单的
