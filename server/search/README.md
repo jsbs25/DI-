@@ -13,6 +13,8 @@
   JS 重页面抽取质量受限，如实标注）。
 - 并发/预算：同一进程内所有搜索触发、手动调度与自主调度共享全局 worker 上限；
   每批次先预留每日预算，避免并发批次重复消费。多进程部署仍需数据库级租约/预算预留，不能仅靠进程内锁保证全局上限。
+- 自主调度：单轮 in-flight 锁，运行中重叠 tick 会跳过并计数；health/Boss status 返回启用、
+  运行中、计划时间、上次运行时间/统计/错误与跳过 tick 数。调度器依旧默认关闭，必须显式配置环境变量才会启动。
 - 外部发现只用免费免钥匙源：Wikipedia / OpenAlex / Crossref / arXiv / Open Library /
   Common Crawl index；每条标注 `external:<name>`，绝不冒充自有索引。
 - 分类：ALL/IMAGES(自有索引图片引用)/ACADEMIC/BOOKS/KNOWLEDGE/ONE_INDEX 真支持；
