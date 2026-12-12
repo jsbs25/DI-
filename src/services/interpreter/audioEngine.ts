@@ -219,6 +219,29 @@ export interface InterpreterEngineCallbacks {
   onSpeakerChanged?: (info: { channel: 'A' | 'B'; speakerId: string; speakerLabel: string; confidence: number }) => void;
   /** F2：服务端无语音 Key、通道降级为纯文本翻译模式时触发（不再假装已连接） */
   onTextOnlyMode?: (info: { channel: 'A' | 'B'; providerLabel: string; fallbackReason?: string }) => void;
+  /** A4：链路/模型状态明示（legacy/live-shadow/live-new + ASR/TTS 提供方） */
+  onPipelineStatus?: (info: {
+    channel: 'A' | 'B';
+    pipeline: string;
+    asrProvider?: string;
+    asrLocality?: string;
+    ttsProvider?: string;
+    ttsAvailability?: string;
+    modelStatus?: string;
+  }) => void;
+  /** A4：服务端健康快照（session.health，含丢帧数） */
+  onHealth?: (health: {
+    channel: 'A' | 'B';
+    status: string;
+    message: string;
+    droppedFrames: number;
+    echoGatedFrames?: number;
+    playingSegmentId?: string | null;
+  }) => void;
+  /** A4：定稿后学习卡片（session.learning_card） */
+  onLearningCard?: (card: any) => void;
+  /** A4/C7：上行背压丢帧计数（不再静默丢） */
+  onUplinkDropped?: (totalDropped: number) => void;
 }
 
 export class InterpreterAudioEngine {
@@ -279,6 +302,12 @@ export class InterpreterAudioEngine {
 
   // F2：已降级为纯文本模式的通道（服务端无语音 Key）——这些通道不再上行音频。
   private textOnlyChannels = new Set<'A' | 'B'>();
+
+  // A4/C7：上行有界缓冲（50 帧 = 1 秒）。bufferedAmount 超限时先入队，
+  // 恢复后按序补发；队列满才丢最旧并计数上报，不再静默丢帧。
+  private uplinkQueue: Uint8Array<ArrayBuffer>[] = [];
+  private uplinkDroppedTotal = 0;
+  private lastUplinkDropNotifyAt = 0;
 
   constructor(callbacks: InterpreterEngineCallbacks, initialControls: AudioControlState) {
     this.callbacks = callbacks;
@@ -436,7 +465,60 @@ export class InterpreterAudioEngine {
     this.playPcm16Int16(int16, sampleRate, channel);
   }
 
-  public async playEncodedAudioBase64(b64: string, mimeType = 'audio/wav') {
+  /** A4/C4：播放状态回传服务端（驱动 TTS 队列与回声门）。 */
+  private sendPlaybackEvent(
+    type: 'playback.started' | 'playback.ended' | 'playback.error',
+    segmentId?: string,
+    channel?: 'A' | 'B',
+    error?: string,
+  ) {
+    if (!segmentId || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    try {
+      this.ws.send(JSON.stringify({ type, segmentId, channel, error }));
+    } catch {}
+  }
+
+  /** A4：system-tts 指令播放（浏览器 speechSynthesis），播完/出错回传。 */
+  public playSystemTts(msg: {
+    segmentId?: string;
+    channel?: 'A' | 'B';
+    text?: string;
+    language?: string;
+    rate?: number;
+    volume?: number;
+  }) {
+    const segmentId = msg.segmentId;
+    const channel = msg.channel === 'B' ? 'B' : 'A';
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !msg.text) {
+      this.sendPlaybackEvent('playback.error', segmentId, channel, 'speechSynthesis unsupported');
+      this.callbacks.onError('当前浏览器不支持系统朗读');
+      return;
+    }
+    const utterance = new SpeechSynthesisUtterance(msg.text);
+    utterance.lang = BCP47_MAP[String(msg.language || 'zh').toLowerCase()] || msg.language || 'zh-CN';
+    utterance.rate = Math.min(2, Math.max(0.5, msg.rate || 1));
+    utterance.volume = Math.min(1, Math.max(0, msg.volume ?? 1));
+    utterance.onstart = () => {
+      this.callbacks.onTranslatedSpeechActive?.(true);
+      this.sendPlaybackEvent('playback.started', segmentId, channel);
+    };
+    utterance.onend = () => {
+      this.callbacks.onTranslatedSpeechActive?.(false);
+      this.sendPlaybackEvent('playback.ended', segmentId, channel);
+    };
+    utterance.onerror = (event) => {
+      this.callbacks.onTranslatedSpeechActive?.(false);
+      this.sendPlaybackEvent('playback.error', segmentId, channel, String(event.error || 'tts error'));
+    };
+    window.speechSynthesis.speak(utterance);
+  }
+
+  public async playEncodedAudioBase64(
+    b64: string,
+    mimeType = 'audio/wav',
+    segmentId?: string,
+    channel?: 'A' | 'B',
+  ) {
     if (this.audioControls.muted || !this.audioControls.autoPlay) return;
     this.stopEncodedAudio();
     const bin = atob(b64);
@@ -452,12 +534,14 @@ export class InterpreterAudioEngine {
         await (audio as any).setSinkId(this.audioControls.outputDeviceId).catch(() => {});
       }
       this.callbacks.onTranslatedSpeechActive?.(true);
+      this.sendPlaybackEvent('playback.started', segmentId, channel);
       audio.onended = () => {
         if (this.activeEncodedAudio?.url === url) {
           this.activeEncodedAudio = null;
         }
         URL.revokeObjectURL(url);
         this.callbacks.onTranslatedSpeechActive?.(false);
+        this.sendPlaybackEvent('playback.ended', segmentId, channel);
       };
       audio.onerror = () => {
         if (this.activeEncodedAudio?.url === url) {
@@ -465,6 +549,7 @@ export class InterpreterAudioEngine {
         }
         URL.revokeObjectURL(url);
         this.callbacks.onTranslatedSpeechActive?.(false);
+        this.sendPlaybackEvent('playback.error', segmentId, channel, 'audio playback error');
       };
       await audio.play();
     } catch {
@@ -878,6 +963,17 @@ export class InterpreterAudioEngine {
           if (typeof msg.connectLatencyMs === 'number') {
             this.callbacks.onLatencyMetric('ws_connect_ms', msg.connectLatencyMs);
           }
+          if (msg.pipeline) {
+            this.callbacks.onPipelineStatus?.({
+              channel: msg.channel === 'B' ? 'B' : 'A',
+              pipeline: String(msg.pipeline),
+              asrProvider: msg.asrProvider,
+              asrLocality: msg.asrLocality,
+              ttsProvider: msg.ttsProvider,
+              ttsAvailability: msg.ttsAvailability,
+              modelStatus: msg.modelStatus,
+            });
+          }
         } else if (msg.type === 'session.text_only') {
           // F2：服务端无语音 Key，通道已降级为纯文本翻译模式（不是“已连接”）。
           // 停掉麦克风上行（再发音频也只会被服务端丢弃），界面切到打字翻译。
@@ -930,7 +1026,12 @@ export class InterpreterAudioEngine {
         } else if (msg.type === 'session.output_audio.delta' && msg.audio) {
           this.playPcm16Base64(msg.audio, msg.sampleRate || 24000, msg.channel === 'B' ? 'B' : 'A');
         } else if (msg.type === 'session.output_audio.wav' && msg.audio) {
-          void this.playEncodedAudioBase64(msg.audio, msg.mimeType || 'audio/wav');
+          void this.playEncodedAudioBase64(
+            msg.audio,
+            msg.mimeType || 'audio/wav',
+            msg.segmentId,
+            msg.channel === 'B' ? 'B' : 'A',
+          );
         } else if (msg.type === 'session.segment.finalized' && msg.segment) {
           this.lastAuthoritativeDeltaAt = 0;
           this.lastSpeculativeText = '';
@@ -947,6 +1048,31 @@ export class InterpreterAudioEngine {
           this.callbacks.onLatencyMetric(msg.metric, msg.latencyMs);
         } else if (msg.type === 'session.interrupted') {
           this.stopPlayback();
+        } else if (msg.type === 'session.pipeline') {
+          this.callbacks.onPipelineStatus?.({
+            channel: msg.channel === 'B' ? 'B' : 'A',
+            pipeline: String(msg.pipeline || 'legacy'),
+            asrProvider: msg.asrProvider,
+            asrLocality: msg.asrLocality,
+            ttsProvider: msg.ttsProvider,
+            ttsAvailability: msg.ttsAvailability,
+            modelStatus: msg.modelStatus,
+          });
+        } else if (msg.type === 'session.health') {
+          this.callbacks.onHealth?.({
+            channel: msg.channel === 'B' ? 'B' : 'A',
+            status: String(msg.status || 'healthy'),
+            message: String(msg.message || ''),
+            droppedFrames: typeof msg.droppedFrames === 'number' ? msg.droppedFrames : 0,
+            echoGatedFrames: msg.echoGatedFrames,
+            playingSegmentId: msg.playingSegmentId ?? null,
+          });
+        } else if (msg.type === 'session.learning_card' && msg.card) {
+          this.callbacks.onLearningCard?.(msg.card);
+        } else if (msg.type === 'session.output_audio.system_tts') {
+          this.playSystemTts(msg);
+        } else if (msg.type === 'session.playback') {
+          this.callbacks.onTranslatedSpeechActive?.(msg.status === 'playing');
         } else if (msg.type === 'session.error') {
           this.callbacks.onError(msg.message || 'Interpreter stream error');
         } else if (msg.type === 'session.channel_closed' && msg.reconnectable && !this.intentionalStop) {
@@ -1058,11 +1184,28 @@ export class InterpreterAudioEngine {
     }
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      // Backpressure guard: drop frame only if socket send buffer is severely backed up (> 128KB)
-      if (this.ws.bufferedAmount < 128 * 1024) {
+      // A4/C7：背压时进有界队列（50 帧），恢复后按序补发；
+      // 队列满才丢最旧并计数上报，界面显示“网络跟不上”。
+      while (this.uplinkQueue.length > 0 && this.ws.bufferedAmount < 128 * 1024) {
+        const queued = this.uplinkQueue.shift()!;
+        try {
+          this.ws.send(queued);
+        } catch {}
+      }
+      if (this.ws.bufferedAmount < 128 * 1024 && this.uplinkQueue.length === 0) {
         try {
           this.ws.send(frame);
         } catch {}
+      } else {
+        this.uplinkQueue.push(frame);
+        if (this.uplinkQueue.length > 50) {
+          this.uplinkQueue.shift();
+          this.uplinkDroppedTotal += 1;
+          if (now - this.lastUplinkDropNotifyAt > 1000) {
+            this.lastUplinkDropNotifyAt = now;
+            this.callbacks.onUplinkDropped?.(this.uplinkDroppedTotal);
+          }
+        }
       }
     } else {
       // Buffer up to 400ms (20 x 20ms frames) during WS handshake/reconnect so opening words are never dropped

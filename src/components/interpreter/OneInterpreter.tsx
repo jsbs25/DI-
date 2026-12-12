@@ -58,6 +58,7 @@ import { ChunkedRecordingUploader, InterpreterAudioEngine } from '../../services
 import { LiveKitInterpreterSidecar, type LiveKitParticipantTrackState } from '../../services/interpreter/livekitBridge';
 import { SegmentedControl } from '../ui/interactions.tsx';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
+import LiveIntelligence, { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
 
 export interface OneInterpreterProps {
   lang?: Language;
@@ -551,6 +552,55 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [firstTokenMs, setFirstTokenMs] = useState<number | null>(null);
   // 2026-12-12 追加：声纹识别到的当前说话人（按声音分，不是按通道）
   const [voiceSpeakers, setVoiceSpeakers] = useState<Record<string, { label: string; confidence: number }>>({});
+  // A4 接线：链路状态（legacy/live-shadow/live-new）、健康快照、学习卡片、上行丢帧。
+  // 默认 legacy 时只有链路标签，健康/卡片仅新链路事件到达后出现。
+  const [pipelineStatus, setPipelineStatus] = useState<{
+    pipeline: string;
+    asrProvider?: string;
+    asrLocality?: string;
+    ttsProvider?: string;
+  } | null>(null);
+  const [liveHealth, setLiveHealth] = useState<{ status: string; message: string; droppedFrames: number } | null>(null);
+  const [learningCard, setLearningCard] = useState<any | null>(null);
+  const [uplinkDropped, setUplinkDropped] = useState<number>(0);
+  // A4：新界面挂载（仅 live-new 时显示，与旧界面并存，旧字幕逻辑不动）。
+  const liveIntelligenceRef = useRef<LiveIntelligenceHandle | null>(null);
+  const liveSeqRef = useRef<{ next: number; bySegment: Map<string, { seq: number; version: number }> }>({
+    next: 1,
+    bySegment: new Map(),
+  });
+  const feedLiveIntelligence = useCallback(
+    (input: {
+      segmentId: string;
+      sourceText: string;
+      targetText: string;
+      status: 'PARTIAL' | 'FINAL';
+      speakerId?: string;
+      speakerLabel?: string;
+      targetLanguage?: string;
+    }) => {
+      if (!input.segmentId || input.segmentId === 'spec_live') return;
+      const state = liveSeqRef.current;
+      let entry = state.bySegment.get(input.segmentId);
+      if (!entry) {
+        entry = { seq: state.next++, version: 0 };
+        state.bySegment.set(input.segmentId, entry);
+      }
+      entry.version += 1;
+      liveIntelligenceRef.current?.ingest({
+        segmentId: input.segmentId,
+        sequenceNumber: entry.seq,
+        sourceText: input.sourceText,
+        targetText: input.targetText,
+        version: entry.version,
+        status: input.status,
+        speakerId: input.speakerId,
+        speakerLabel: input.speakerLabel,
+        targetLanguage: input.targetLanguage,
+      });
+    },
+    [],
+  );
 
   // Audio playback controls
   const [showAudioMixer, setShowAudioMixer] = useState<boolean>(false);
@@ -841,6 +891,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           },
           onRouteResolved: () => {},
           onPartial: (partial) => {
+            feedLiveIntelligence({
+              segmentId: partial.segmentId,
+              sourceText: partial.sourceText || '',
+              targetText: partial.translatedText || '',
+              status: 'PARTIAL',
+              speakerId: partial.speakerId,
+              speakerLabel: partial.speakerLabel,
+              targetLanguage: partial.targetLanguage,
+            });
             setLivePartials((prev) => {
               const copy = { ...prev };
               // Clear speculative placeholder the moment authoritative Gemini Live output arrives
@@ -858,6 +917,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             });
           },
           onSegmentFinalized: (seg) => {
+            feedLiveIntelligence({
+              segmentId: seg.id,
+              sourceText: seg.sourceText || '',
+              targetText: seg.translatedText || '',
+              status: 'FINAL',
+              speakerId: seg.speakerId,
+              speakerLabel: seg.speakerLabel,
+              targetLanguage: seg.targetLanguage,
+            });
             setLivePartials((prev) => {
               const copy = { ...prev };
               delete copy[seg.id];
@@ -889,6 +957,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           },
           onError: (msg) => showToast(msg),
           onTextOnlyMode: () => setTextOnlyMode(true),
+          onPipelineStatus: (info) => setPipelineStatus(info),
+          onHealth: (health) => setLiveHealth(health),
+          onLearningCard: (card) => setLearningCard(card),
+          onUplinkDropped: (total) => setUplinkDropped(total),
           onSpeakerChanged: (info) => {
             setVoiceSpeakers((prev) => ({ ...prev, [info.channel]: { label: info.speakerLabel, confidence: info.confidence } }));
           },
@@ -1764,7 +1836,48 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                         声纹：{sp.label}
                       </span>
                     ))}
+                    {pipelineStatus && pipelineStatus.pipeline !== 'legacy' && (
+                      <span className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5" title="当前同传链路与识别提供方">
+                        {pipelineStatus.pipeline === 'live-new' ? '新链路' : '影子链路'}
+                        {pipelineStatus.asrProvider ? ` · ${pipelineStatus.asrProvider}` : ''}
+                        {pipelineStatus.asrLocality ? `（${pipelineStatus.asrLocality === 'local' ? '本地' : pipelineStatus.asrLocality}）` : ''}
+                      </span>
+                    )}
                   </div>
+                </div>
+              )}
+
+              {/* A4：健康状态条（丢帧/积压/链路不稳定必须可见，不静默） */}
+              {isLive && liveHealth && liveHealth.status !== 'healthy' && (
+                <div className="w-full text-xs" style={{ color: accent }} role="status">
+                  {liveHealth.message}
+                  {liveHealth.droppedFrames > 0 ? `（已丢 ${liveHealth.droppedFrames} 帧）` : ''}
+                </div>
+              )}
+              {isLive && uplinkDropped > 0 && (
+                <div className="w-full text-xs" style={{ color: accent }} role="status">
+                  网络跟不上，正在缓冲（上行已丢 {uplinkDropped} 帧）
+                </div>
+              )}
+              {/* A4：学习卡片（定稿后异步到达，与实时字幕分离） */}
+              {learningCard && Array.isArray(learningCard.words) && learningCard.words.length > 0 && (
+                <div className="w-full rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/70 px-4 py-3 text-xs">
+                  <div className="font-semibold text-[var(--i2-text)]">学习卡片</div>
+                  <div className="mt-1 flex flex-wrap gap-1.5" style={{ color: mutedText }}>
+                    {learningCard.words.slice(0, 8).map((w: any, i: number) => (
+                      <span key={i} className="rounded-full border border-[var(--i2-border)] px-2 py-0.5">
+                        {w.word}
+                        {w.meaning ? ` · ${w.meaning}` : ''}
+                        {w.root ? ` · 词根 ${w.root}` : ''}
+                      </span>
+                    ))}
+                  </div>
+                  {learningCard.register?.daily && (
+                    <div className="mt-1.5" style={{ color: mutedText }}>
+                      日常说法：{learningCard.register.daily}
+                      {learningCard.register.formal ? `　正式说法：${learningCard.register.formal}` : ''}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1818,6 +1931,20 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               )}
             </div>
           </div>
+
+          {/* A4：新链路字幕界面（live-new 时挂载；legacy/shadow 不出现） */}
+          {pipelineStatus?.pipeline === 'live-new' && activeSession && (
+            <div className="mt-4">
+              <LiveIntelligence
+                ref={liveIntelligenceRef}
+                sessionId={activeSession.id}
+                kind="interpretation"
+                mode="AUTO"
+                myLanguage={myLanguage}
+                otherLanguage={otherLanguage}
+              />
+            </div>
+          )}
 
           {/* Recording Consent Prompt */}
           {showConsentPrompt && (

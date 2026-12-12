@@ -42,6 +42,11 @@ import {
 } from './translationEngine.ts';
 import { sanitizeChineseOutput } from './transcriptClean.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
+import {
+  resolveLivePipelineMode,
+  type LivePipelineMode,
+} from '../live-audio/livePipelineConfig.ts';
+import type { LiveChannelPipeline } from '../live-audio/livePipeline.ts';
 
 export interface InterpreterWsUser {
   id: string;
@@ -92,10 +97,31 @@ interface ChannelState {
   voiceBuf: Buffer;
   /** 本通道最近一次声纹确认的说话人（声纹未确认前沿用通道标签） */
   voiceSpeakerId: string | null;
+  /**
+   * A4 接线：本通道实际走的链路。默认 legacy（旧路零变化）；
+   * shadow = 旧路出结果 + 新链路并行只记 metrics；
+   * new = 新链路出结果，异常当场切回 legacy（旧路不删）。
+   */
+  pipelineMode: LivePipelineMode;
+  pipeline: LiveChannelPipeline | null;
+  /** 最近一次 session.init 包（new 异常切回旧路时重连用） */
+  lastInitPkt: IncomingWsPacket | null;
+  /** pendingAudioQueue 溢出丢弃计数（不再静默丢，健康/日志可见） */
+  pendingDropped: number;
 }
 
 interface IncomingWsPacket {
-  type: 'session.init' | 'session.update' | 'audio' | 'interim.preview' | 'text.translate' | 'session.close' | 'ping';
+  type:
+    | 'session.init'
+    | 'session.update'
+    | 'audio'
+    | 'interim.preview'
+    | 'text.translate'
+    | 'session.close'
+    | 'ping'
+    | 'playback.started'
+    | 'playback.ended'
+    | 'playback.error';
   sessionId?: string;
   channel?: 'A' | 'B' | 'AUTO';
   targetLanguage?: string;
@@ -111,6 +137,12 @@ interface IncomingWsPacket {
   text?: string;
   offsetMs?: number;
   speakAudio?: boolean;
+  /** A4：单会话灰度覆盖 ONE_LIVE_PIPELINE（legacy|shadow|new） */
+  preferPipeline?: string;
+  /** playback.* 回传的段 ID 与估算时长 */
+  segmentId?: string;
+  estimatedDurationMs?: number;
+  error?: string;
 }
 
 const TERMINAL_PUNCT_RE = /[.!?。！？؟]\s*$/;
@@ -352,6 +384,27 @@ export function attachInterpreterWs(
       }
     }, 60_000);
 
+    // A4/C8：链路与模型状态明示（增量字段，旧字段 provider/model/isFallback 不动）。
+    const pipelineFields = (ch: ChannelState): Record<string, unknown> => {
+      if (ch.pipeline && ch.pipelineMode !== 'legacy') {
+        return {
+          pipeline: ch.pipelineMode === 'new' ? 'live-new' : 'live-shadow',
+          asrProvider: ch.pipeline.asrProviderName(),
+          asrLocality: 'local',
+          ttsProvider: ch.pipeline.ttsProviderKind(),
+          ttsAvailability: ch.pipeline.ttsAvailability(),
+          modelStatus: 'ready',
+        };
+      }
+      return {
+        pipeline: 'legacy',
+        asrProvider: 'gemini-live',
+        asrLocality: 'cloud',
+        ttsProvider: 'existing',
+        modelStatus: ch.textOnly ? 'unavailable' : 'ready',
+      };
+    };
+
     const isLiveRecentlyActive = () => {
       const now = Date.now();
       const chA = channels.get('A');
@@ -464,6 +517,13 @@ export function attachInterpreterWs(
         ch.liveSession?.close();
       } catch {}
       ch.liveSession = null;
+      if (ch.pipeline) {
+        const pipeline = ch.pipeline;
+        ch.pipeline = null;
+        try {
+          await pipeline.close(drainMs);
+        } catch {}
+      }
       if (channels.get(dir) === ch) {
         channels.delete(dir);
       }
@@ -478,16 +538,29 @@ export function attachInterpreterWs(
       }
       ch.lastAudioAt = Date.now();
       ch.audioBytesReceived += byteLen;
+      const pcmBuf = Buffer.from(audioB64, 'base64');
       // 声纹识别：只认 16kHz 音频（24kHz 上行不参与）
       if (rate === 16000) {
         try {
-          feedVoiceprint(ch, Buffer.from(audioB64, 'base64'));
+          feedVoiceprint(ch, pcmBuf);
         } catch {}
+      }
+      // A4：new 只喂新链路；shadow 喂一份副本给新链路、旧路照常；
+      // legacy 不建 pipeline，此处恒不触发，旧行为零变化。
+      if (ch.pipeline && ch.pipelineMode !== 'legacy') {
+        const samples = new Int16Array(
+          pcmBuf.buffer.slice(pcmBuf.byteOffset, pcmBuf.byteOffset + (pcmBuf.length - (pcmBuf.length % 2))),
+        );
+        ch.pipeline.pushPcm16(samples, rate);
+        if (ch.pipelineMode === 'new') return;
       }
       if (!ch.ready || !ch.liveSession) {
         // Buffer opening speech while live.connect handshakes (~45ms) so zero first syllables are ever lost!
         ch.pendingAudioQueue.push({ data: audioB64, rate });
-        if (ch.pendingAudioQueue.length > 50) ch.pendingAudioQueue.shift();
+        if (ch.pendingAudioQueue.length > 50) {
+          ch.pendingAudioQueue.shift();
+          ch.pendingDropped += 1;
+        }
         return;
       }
       try {
@@ -575,6 +648,7 @@ export function attachInterpreterWs(
               sourceLanguage: sourceLang,
               connectLatencyMs: connectMs,
               binaryAudio: preferBinaryAudio,
+              ...pipelineFields(ch),
             });
           },
           onmessage: (message: LiveServerMessage) => {
@@ -733,98 +807,225 @@ export function attachInterpreterWs(
       });
     };
 
-    const openChannel = async (pkt: IncomingWsPacket) => {
-      if (socketClosed) return;
-      const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
-      const sessionId = String(pkt.sessionId || boundSessionId || '').trim();
-      if (!sessionId) {
-        safeSend(ws, { type: 'session.error', channel: dir, message: 'sessionId is required.' });
-        return;
+    /**
+     * A4：new 模式异常当场切回旧路。已产生的字幕行保留（不清空），
+     * 旧路按原 session.init 参数重连；只切一次（pipelineMode 已改 legacy）。
+     */
+    const fallbackChannelToLegacy = async (
+      ch: ChannelState,
+      session: NonNullable<ReturnType<typeof interpreterDb.getSessionById>>,
+      pkt: IncomingWsPacket,
+      reason: string,
+    ) => {
+      if (ch.closing || socketClosed || channels.get(ch.channel) !== ch) return;
+      if (ch.pipelineMode !== 'new') return;
+      ch.pipelineMode = 'legacy';
+      ch.ready = false;
+      const pipeline = ch.pipeline;
+      ch.pipeline = null;
+      safeSend(ws, {
+        type: 'session.error',
+        channel: ch.channel,
+        code: 'pipeline_fallback',
+        message: '新链路异常，已切回原有链路',
+        detail: reason.slice(0, 240),
+      });
+      if (pipeline) {
+        try {
+          await pipeline.close(0);
+        } catch {}
       }
+      if (ch.closing || socketClosed || channels.get(ch.channel) !== ch) return;
+      const route = resolveSessionRoute(ch.targetLanguage, pkt.preferProvider);
+      await connectLegacyChannel(ch, session, route, pkt);
+    };
 
-      const session = interpreterDb.getSessionById(sessionId);
-      if (!session || (session.ownerUserId !== user.id && !user.isBoss)) {
-        safeSend(ws, { type: 'session.error', channel: dir, code: 'forbidden', message: 'Session access denied.' });
-        return;
-      }
-
-      const quota = interpreterDb.getUserUsageSummary(user.id, Boolean(user.isBoss));
-      if (!quota.allowed) {
-        safeSend(ws, {
-          type: 'session.error',
+    /**
+     * A4：启动新链路（shadow / new）。动态 import 使 legacy 模式
+     * 完全不加载新模块；启动失败返回 false，由调用方切回/继续旧路。
+     */
+    const startLivePipeline = async (
+      ch: ChannelState,
+      session: NonNullable<ReturnType<typeof interpreterDb.getSessionById>>,
+      pkt: IncomingWsPacket,
+    ): Promise<boolean> => {
+      const dir = ch.channel;
+      const mode = ch.pipelineMode === 'new' ? 'new' : 'shadow';
+      try {
+        const { LiveChannelPipeline } = await import('../live-audio/livePipeline.ts');
+        const effectiveSource =
+          ch.sourceLanguage !== 'auto'
+            ? ch.sourceLanguage
+            : normalizeLangCode(dir === 'B' ? session.targetLanguage : session.myLanguage);
+        const pipeline = new LiveChannelPipeline({
+          mode,
+          sessionId: session.id,
           channel: dir,
-          code: 'quota_exceeded',
-          message: quota.warning || 'Interpreter audio quota exceeded.',
+          sourceLanguage: effectiveSource,
+          targetLanguage: ch.targetLanguage,
+          voiceName: ch.voiceName,
+          sessionOriginMs,
+          emit: (payload) => safeSend(ws, payload),
+          onFinalize: (input) => {
+            const saved = interpreterDb.appendTranscriptSegment({
+              id: input.segmentId,
+              sessionId: session.id,
+              direction: input.channel,
+              speakerId: input.speakerId,
+              speakerLabel: input.speakerLabel,
+              sourceLanguage: input.sourceLanguage,
+              targetLanguage: input.targetLanguage,
+              sourceText: input.sourceText,
+              translatedText: input.translatedText,
+              startMs: input.startMs,
+              endMs: input.endMs,
+              status: 'finalized',
+              provider: input.provider,
+            });
+            safeSend(ws, {
+              type: 'session.segment.finalized',
+              channel: input.channel,
+              segment: saved,
+              reason: input.reason,
+            });
+            return saved;
+          },
+          onFallback: (reason) => {
+            void fallbackChannelToLegacy(ch, session, pkt, reason);
+          },
+          getSpeaker: () => ({ speakerId: ch.speakerId, speakerLabel: ch.speakerLabel }),
+          onMetrics: (metrics) => {
+            // shadow 只记 metrics（日志 + 观测事件），不下发、不落库。
+            console.info('[live-shadow]', JSON.stringify(metrics));
+            try {
+              interpreterDb.recordProviderEvent({
+                sessionId: session.id,
+                userId: user.id,
+                provider: `live-${mode}`,
+                eventType: 'metric',
+                metricName: `live_${mode}_final`,
+                latencyMs: metrics.lastTranslationLatencyMs ?? undefined,
+                detail: { ...metrics } as unknown as Record<string, unknown>,
+              });
+            } catch {}
+          },
         });
-        return;
+        const result = await pipeline.start();
+        if (!result.ok) {
+          try {
+            await pipeline.close(0);
+          } catch {}
+          if (mode === 'new') {
+            safeSend(ws, {
+              type: 'session.error',
+              channel: dir,
+              code: getInterpreterLiveAiClient() ? 'pipeline_fallback' : 'pipeline_unavailable',
+              message: getInterpreterLiveAiClient()
+                ? '新链路当前不可用，已切回原有链路'
+                : '实时语音识别当前不可用，请改用打字翻译',
+              detail: (result.reason || '').slice(0, 240),
+              availability: {
+                pipeline: 'live-new',
+                asrProvider: result.asrProvider,
+                asrLocality: result.asrLocality,
+                modelStatus: result.modelStatus,
+              },
+            });
+          } else {
+            console.warn('[live-shadow] start failed, legacy unaffected:', result.reason);
+          }
+          return false;
+        }
+        if (ch.closing || socketClosed || channels.get(dir) !== ch) {
+          try {
+            await pipeline.close(0);
+          } catch {}
+          return false;
+        }
+        ch.pipeline = pipeline;
+        if (mode === 'new') {
+          ch.ready = true;
+          ch.providerLabel = `ONE Live Pipeline (${result.asrProvider})`;
+          ch.modelId = result.asrProvider;
+          ch.rateUsdPerMin = 0;
+          // 握手期间缓冲的开场音频喂给新链路，不丢首字。
+          if (ch.pendingAudioQueue.length > 0) {
+            const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
+            for (const q of queued) {
+              const buf = Buffer.from(q.data, 'base64');
+              const samples = new Int16Array(
+                buf.buffer.slice(buf.byteOffset, buf.byteOffset + (buf.length - (buf.length % 2))),
+              );
+              pipeline.pushPcm16(samples, q.rate);
+            }
+          }
+          safeSend(ws, {
+            type: 'session.created',
+            channel: dir,
+            sessionId: session.id,
+            provider: ch.providerLabel,
+            model: result.asrProvider,
+            isFallback: false,
+            targetLanguage: ch.targetLanguage,
+            sourceLanguage: effectiveSource,
+            binaryAudio: preferBinaryAudio,
+            ...pipelineFields(ch),
+          });
+        } else {
+          safeSend(ws, {
+            type: 'session.pipeline',
+            channel: dir,
+            sessionId: session.id,
+            ...pipelineFields(ch),
+          });
+        }
+        return true;
+      } catch (err: any) {
+        const msg = String(err?.message || err);
+        if (mode === 'new') {
+          safeSend(ws, {
+            type: 'session.error',
+            channel: dir,
+            code: 'pipeline_fallback',
+            message: '新链路异常，已切回原有链路',
+            detail: msg.slice(0, 240),
+          });
+        } else {
+          console.warn('[live-shadow] start error, legacy unaffected:', msg);
+        }
+        return false;
       }
+    };
 
-      if (pkt.binaryAudio === true) {
-        preferBinaryAudio = true;
-      }
-
-      boundSessionId = session.id;
-      if (channels.has(dir)) {
-        await closeChannel(dir, 80);
-      }
-
-      if (socketClosed) return;
-
-      const myEpoch = ++channelEpoch[dir];
-      const targetLang = normalizeLangCode(pkt.targetLanguage || (dir === 'B' ? session.myLanguage : session.targetLanguage));
-      const sourceLang = normalizeLangCode(pkt.sourceLanguage || 'auto');
-      const speakerId = String(pkt.speakerId || (dir === 'B' ? 'spk_b' : 'spk_a')).slice(0, 64);
-      const speakerLabel = String(pkt.speakerLabel || (dir === 'B' ? 'Participant B' : 'Me')).slice(0, 60);
-
-      const route = resolveSessionRoute(targetLang, pkt.preferProvider);
+    /**
+     * 旧链路连接（Gemini Live 主路 / universal 兜底 / 无 Key 纯文本）。
+     * A4 接线只做加法与开关分流：此函数即原 openChannel 的连接段，
+     * 逻辑未删未改；new 模式异常时也切回这里。
+     */
+    const connectLegacyChannel = async (
+      ch: ChannelState,
+      session: NonNullable<ReturnType<typeof interpreterDb.getSessionById>>,
+      route: ReturnType<typeof resolveSessionRoute>,
+      pkt: IncomingWsPacket,
+    ) => {
+      const dir = ch.channel;
+      const myEpoch = ch.epoch;
+      const targetLang = ch.targetLanguage;
+      const sourceLang = ch.sourceLanguage;
       const liveAi = getInterpreterLiveAiClient();
       const targetSpec = getLanguageSpec(targetLang);
-
       const useDirectLiveTranslate =
         Boolean(liveAi) &&
         pkt.preferProvider !== 'fallback' &&
         (targetSpec?.geminiLiveTranslateOutput ?? true);
-
-      const ch: ChannelState = {
-        channel: dir,
-        epoch: myEpoch,
-        targetLanguage: targetLang,
-        sourceLanguage: sourceLang,
-        speakerId,
-        speakerLabel,
-        voiceName: pkt.voiceName,
-        mode: useDirectLiveTranslate ? 'gemini_live_translate' : 'universal_fallback',
-        providerLabel: useDirectLiveTranslate
-          ? route.isFallback
-            ? route.providerLabel
-            : 'Gemini 4 Live Translate (Real-Time Audio)'
-          : route.providerLabel,
-        modelId: useDirectLiveTranslate ? 'gemini-4-live-translate' : 'gemini-3.5-transcribe-live',
-        rateUsdPerMin: useDirectLiveTranslate ? 0.012 : 0.006,
-        liveSession: null,
-        ready: false,
-        textOnly: false,
-        pendingAudioQueue: [],
-        connectedAt: Date.now(),
-        lastAudioAt: Date.now(),
-        lastOutputAt: 0,
-        lastAudibleAudioAt: 0,
-        audioBytesReceived: 0,
-        activeSegmentId: `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
-        turnStartMs: Math.max(0, Date.now() - sessionOriginMs),
-        firstInputTranscriptEmitted: false,
-        firstOutputTranscriptEmitted: false,
-        firstOutputAudioEmitted: false,
-        inputBuffer: '',
-        outputBuffer: '',
-        closing: false,
-        finalizeTimer: null,
-        fallbackFlushTimer: null,
-        voiceBuf: Buffer.alloc(0),
-        voiceSpeakerId: null,
-      };
-      channels.set(dir, ch);
-
+      ch.mode = useDirectLiveTranslate ? 'gemini_live_translate' : 'universal_fallback';
+      ch.providerLabel = useDirectLiveTranslate
+        ? route.isFallback
+          ? route.providerLabel
+          : 'Gemini 4 Live Translate (Real-Time Audio)'
+        : route.providerLabel;
+      ch.modelId = useDirectLiveTranslate ? 'gemini-4-live-translate' : 'gemini-3.5-transcribe-live';
+      ch.rateUsdPerMin = useDirectLiveTranslate ? 0.012 : 0.006;
       const connectStart = Date.now();
 
       if (!liveAi) {
@@ -848,6 +1049,7 @@ export function attachInterpreterWs(
           targetLanguage: targetLang,
           sourceLanguage: sourceLang,
           fallbackReason: 'Live audio streaming key unavailable; using text-only translation mode.',
+          ...pipelineFields(ch),
         });
         return;
       }
@@ -916,6 +1118,7 @@ export function attachInterpreterWs(
                   targetLanguage: targetLang,
                   sourceLanguage: sourceLang,
                   connectLatencyMs: connectMs,
+                  ...pipelineFields(ch),
                 });
               },
               onmessage: (message: LiveServerMessage) => {
@@ -1050,6 +1253,116 @@ export function attachInterpreterWs(
         });
       }
     };
+
+    const openChannel = async (pkt: IncomingWsPacket) => {
+      if (socketClosed) return;
+      const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
+      const sessionId = String(pkt.sessionId || boundSessionId || '').trim();
+      if (!sessionId) {
+        safeSend(ws, { type: 'session.error', channel: dir, message: 'sessionId is required.' });
+        return;
+      }
+
+      const session = interpreterDb.getSessionById(sessionId);
+      if (!session || (session.ownerUserId !== user.id && !user.isBoss)) {
+        safeSend(ws, { type: 'session.error', channel: dir, code: 'forbidden', message: 'Session access denied.' });
+        return;
+      }
+
+      const quota = interpreterDb.getUserUsageSummary(user.id, Boolean(user.isBoss));
+      if (!quota.allowed) {
+        safeSend(ws, {
+          type: 'session.error',
+          channel: dir,
+          code: 'quota_exceeded',
+          message: quota.warning || 'Interpreter audio quota exceeded.',
+        });
+        return;
+      }
+
+      if (pkt.binaryAudio === true) {
+        preferBinaryAudio = true;
+      }
+
+      boundSessionId = session.id;
+      if (channels.has(dir)) {
+        await closeChannel(dir, 80);
+      }
+
+      if (socketClosed) return;
+
+      const myEpoch = ++channelEpoch[dir];
+      const targetLang = normalizeLangCode(pkt.targetLanguage || (dir === 'B' ? session.myLanguage : session.targetLanguage));
+      const sourceLang = normalizeLangCode(pkt.sourceLanguage || 'auto');
+      const speakerId = String(pkt.speakerId || (dir === 'B' ? 'spk_b' : 'spk_a')).slice(0, 64);
+      const speakerLabel = String(pkt.speakerLabel || (dir === 'B' ? 'Participant B' : 'Me')).slice(0, 60);
+
+      const route = resolveSessionRoute(targetLang, pkt.preferProvider);
+      const liveAi = getInterpreterLiveAiClient();
+      const targetSpec = getLanguageSpec(targetLang);
+
+      const useDirectLiveTranslate =
+        Boolean(liveAi) &&
+        pkt.preferProvider !== 'fallback' &&
+        (targetSpec?.geminiLiveTranslateOutput ?? true);
+
+      const ch: ChannelState = {
+        channel: dir,
+        epoch: myEpoch,
+        targetLanguage: targetLang,
+        sourceLanguage: sourceLang,
+        speakerId,
+        speakerLabel,
+        voiceName: pkt.voiceName,
+        mode: useDirectLiveTranslate ? 'gemini_live_translate' : 'universal_fallback',
+        providerLabel: useDirectLiveTranslate
+          ? route.isFallback
+            ? route.providerLabel
+            : 'Gemini 4 Live Translate (Real-Time Audio)'
+          : route.providerLabel,
+        modelId: useDirectLiveTranslate ? 'gemini-4-live-translate' : 'gemini-3.5-transcribe-live',
+        rateUsdPerMin: useDirectLiveTranslate ? 0.012 : 0.006,
+        liveSession: null,
+        ready: false,
+        textOnly: false,
+        pendingAudioQueue: [],
+        connectedAt: Date.now(),
+        lastAudioAt: Date.now(),
+        lastOutputAt: 0,
+        lastAudibleAudioAt: 0,
+        audioBytesReceived: 0,
+        activeSegmentId: `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
+        turnStartMs: Math.max(0, Date.now() - sessionOriginMs),
+        firstInputTranscriptEmitted: false,
+        firstOutputTranscriptEmitted: false,
+        firstOutputAudioEmitted: false,
+        inputBuffer: '',
+        outputBuffer: '',
+        closing: false,
+        finalizeTimer: null,
+        fallbackFlushTimer: null,
+        voiceBuf: Buffer.alloc(0),
+        voiceSpeakerId: null,
+        pipelineMode: resolveLivePipelineMode(pkt.preferPipeline),
+        pipeline: null,
+        lastInitPkt: pkt,
+        pendingDropped: 0,
+      };
+      channels.set(dir, ch);
+
+      // A4 切流：legacy 原样走旧路；new 先起新链路（失败当场切回旧路）；
+      // shadow 后台并行起新链路只记 metrics，旧路不等它、不受影响。
+      if (ch.pipelineMode === 'new') {
+        const started = await startLivePipeline(ch, session, pkt);
+        if (ch.closing || socketClosed || channelEpoch[dir] !== myEpoch) return;
+        if (started) return;
+        ch.pipelineMode = 'legacy';
+      } else if (ch.pipelineMode === 'shadow') {
+        void startLivePipeline(ch, session, pkt);
+      }
+      await connectLegacyChannel(ch, session, route, pkt);
+    };
+
 
     ws.on('message', (raw: RawData, isBinary: boolean) => {
       isAlive = true;
@@ -1218,7 +1531,15 @@ export function attachInterpreterWs(
               segment: saved,
               latencyMs: tr.latencyMs,
             });
-            if (pkt.speakAudio) {
+            if (pkt.speakAudio && ch?.pipeline && ch.pipelineMode === 'new') {
+              // A4/C4：new 模式打字朗读走 TTS 队列（与定稿朗读同一条队，
+              // 防重复/回声门/失败明示）；legacy/shadow 保持原直合成不变。
+              ch.pipeline.enqueueTextTts({
+                segmentId: saved.id,
+                text: tr.translatedText,
+                language: targetLang,
+              });
+            } else if (pkt.speakAudio) {
               const tts = await synthesizeInterpreterSpeech({
                 text: tr.translatedText,
                 targetLanguage: targetLang,
@@ -1236,6 +1557,33 @@ export function attachInterpreterWs(
             }
           } catch {}
         })();
+        return;
+      }
+
+      // A4/C4：客户端播放回传 → TTS 队列 + 回声门（旧客户端不发也不坏，
+      // 队列按估算时长兜底放行）。
+      if (
+        pkt.type === 'playback.started' ||
+        pkt.type === 'playback.ended' ||
+        pkt.type === 'playback.error'
+      ) {
+        const segmentId = String(pkt.segmentId || '').slice(0, 120);
+        if (segmentId) {
+          const targets =
+            pkt.channel === 'A' || pkt.channel === 'B'
+              ? [channels.get(pkt.channel)].filter(Boolean)
+              : [...channels.values()];
+          for (const ch of targets as ChannelState[]) {
+            if (!ch.pipeline) continue;
+            if (pkt.type === 'playback.started') {
+              ch.pipeline.notifyPlaybackStarted(segmentId, pkt.estimatedDurationMs);
+            } else if (pkt.type === 'playback.ended') {
+              ch.pipeline.notifyPlaybackEnded(segmentId);
+            } else {
+              ch.pipeline.notifyPlaybackError(segmentId, String(pkt.error || 'playback error'));
+            }
+          }
+        }
         return;
       }
 
