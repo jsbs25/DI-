@@ -1459,6 +1459,17 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           // A failed background prefetch must never interrupt the active page.
         } finally {
           ocrPrefetchedPagesRef.current.delete(nextPage);
+          const followingPage = nextPage + 1;
+          if (
+            !cancelled &&
+            followingPage <= numPages &&
+            !pageTextCacheRef.current.has(followingPage) &&
+            !readCachedPageText(book.id, followingPage) &&
+            !ocrPrefetchedPagesRef.current.has(followingPage)
+          ) {
+            ocrPrefetchedPagesRef.current.add(followingPage);
+            window.setTimeout(() => void prefetchOnePage(followingPage), 180);
+          }
         }
       };
 
@@ -1471,21 +1482,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           !ocrPrefetchedPagesRef.current.has(nextPage)
         ) {
           ocrPrefetchedPagesRef.current.add(nextPage);
-          window.setTimeout(() => {
-            void prefetchOnePage(nextPage).finally(() => {
-              const followingPage = nextPage + 1;
-              if (
-                !cancelled &&
-                followingPage <= numPages &&
-                !pageTextCacheRef.current.has(followingPage) &&
-                !readCachedPageText(book.id, followingPage) &&
-                !ocrPrefetchedPagesRef.current.has(followingPage)
-              ) {
-                ocrPrefetchedPagesRef.current.add(followingPage);
-                window.setTimeout(() => void prefetchOnePage(followingPage), 180);
-              }
-            });
-          }, 180);
+          window.setTimeout(() => void prefetchOnePage(nextPage), 180);
         }
       };
 
