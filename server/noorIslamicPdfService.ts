@@ -2666,10 +2666,11 @@ export function registerNoorIslamicLibraryRoutes(
           return { id: existing.id, existing, shortCircuit: true };
         }
         if (duplicatePolicy === 'keep_both') {
-          return { id: `${baseId}_${Date.now().toString(36)}` };
+          return { id: `${privateBaseId}_${Date.now().toString(36)}` };
         }
-        // Legacy callers: preserve existing book if already present instead of silently clobbering
-        return { id: baseId, existing };
+        // Legacy callers still receive an owner-scoped ID; never fall back to a
+        // global hash that another account can overwrite.
+        return { id: privateBaseId, existing };
       };
 
       // Save optional Page-1 cover thumbnail to disk so store.json stays lean
