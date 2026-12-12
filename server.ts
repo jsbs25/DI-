@@ -284,6 +284,7 @@ import {
   setRemoteContainerConfigOverride,
 } from './server/agentWorkspace/remoteContainerRunner.ts';
 import { registerAgentBrowserRoutes } from './server/agentBrowser/index.ts';
+import { registerRemoteBrowserRoutes, stopRemoteBrowserSessionForUser } from './server/remoteBrowser/routes.ts';
 import { registerAgentSecurityRoutes } from './server/agentSecurity/index.ts';
 import { registerAgentMemoryRoutes } from './server/agentMemory/routes.ts';
 import { registerAgentDeveloperRoutes } from './server/agentDeveloper/routes.ts';
@@ -2972,6 +2973,7 @@ app.get('/api/dev/status', async (req, res) => {
 
 app.post('/api/auth/logout', async (req, res) => {
   const token = getSessionToken(req);
+  const logoutUser = getSessionUser(req);
   if (token) {
     try {
       await store.mutate(async () => {
@@ -2980,6 +2982,18 @@ app.post('/api/auth/logout', async (req, res) => {
       });
     } catch {
       // best-effort: token removal should not block client logout
+    }
+  }
+  // Revoke the One session before stopping its cloud browser. Any in-flight
+  // open request is serialized by the remote-browser client and then cleaned up.
+  if (logoutUser) {
+    const oneUserId = String(logoutUser.id || logoutUser.memberNumber || logoutUser.earthId || '').trim();
+    if (oneUserId) {
+      try {
+        await stopRemoteBrowserSessionForUser(oneUserId);
+      } catch {
+        // best-effort: a remote browser cleanup failure must not block logout
+      }
     }
   }
   clearSessionCookie(req, res);
@@ -11552,6 +11566,7 @@ registerAgentWorkspaceRoutes(app, {
   isBoss: (user: any) => !!user && isBossUser(user),
 });
 registerAgentBrowserRoutes(app, { getSessionUser, isBoss: agentIsBoss });
+registerRemoteBrowserRoutes(app, { getSessionUser, verifyMutationOrigin });
 registerAgentSecurityRoutes(app, { getSessionUser });
 registerAgentMemoryRoutes(app, {
   getSessionUser,

@@ -31,10 +31,24 @@ jobs:
         run: |
           node --check deploy/agent-workspace/vps-agent.mjs
           node --check deploy/agent-workspace/ssrf-guard.mjs
+          bash -n deploy/one-browser-cloud/host-egress-firewall.sh
+      - name: Validate remote browser deployment configuration
+        run: |
+          docker compose --env-file deploy/one-browser-cloud/.env.example -f deploy/one-browser-cloud/docker-compose.yml config --quiet
+          mkdir -p "$RUNNER_TEMP/one-browser-certs"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/one-browser-certs/key.pem" -out "$RUNNER_TEMP/one-browser-certs/cert.pem" -days 1 -subj "/CN=browser.example.com" -addext "subjectAltName=DNS:browser.example.com,DNS:*.browser.example.com"
+          docker run --rm --entrypoint caddy \
+            -e ONE_BROWSER_HOST=browser.example.com \
+            -e ONE_APP_ORIGIN=https://www.example.com \
+            -e ONE_BROWSER_CERT_FILE=/certs/cert.pem \
+            -e ONE_BROWSER_KEY_FILE=/certs/key.pem \
+            -v "$PWD/deploy/one-browser-cloud/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -v "$RUNNER_TEMP/one-browser-certs:/certs:ro" \
+            caddy:2.11 validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Test SSRF destination policy
         run: npm run test:security:browser-ssrf
       - name: Test Browser and Live Interpreter reliability
-        run: node --import tsx --test src/components/browser/previewRequest.test.ts src/components/browser/browserViewPolicy.test.ts server/interpreter/test/liveVadConfig.test.ts src/features/search/services/translationChunks.test.ts src/components/learning/intel/reviewCounts.test.ts src/components/library/one/libraryStorage.test.ts server/interpreter/fallbackLivePreview.test.ts src/services/interpreter/speculativePreview.test.ts server/interpreter/liveLatency.test.ts
+        run: node --import tsx --test src/components/browser/previewRequest.test.ts src/components/browser/browserViewPolicy.test.ts server/remoteBrowser/sealskinClient.test.ts server/interpreter/test/liveVadConfig.test.ts src/features/search/services/translationChunks.test.ts src/components/learning/intel/reviewCounts.test.ts src/components/library/one/libraryStorage.test.ts src/services/interpreter/speculativePreview.test.ts server/interpreter/fallbackLivePreview.test.ts server/interpreter/liveLatency.test.ts
       - name: Test Library and Language Center regression suites
         run: |
           node --import tsx scripts/test-library-2.0.ts
