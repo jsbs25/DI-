@@ -17,8 +17,10 @@
  * - 阿拉伯语 MSA 与方言严格区分标注（由 grammar/teacher 服务层保证）。
  */
 import type { Express, Request, Response } from 'express';
+import { store, isBossUser } from '../store.ts';
+import type { User } from '../../src/types/index.ts';
 import { checkUserQuota } from '../oneAi/quotaAndSecurity.ts';
-import { isLanguageIntelEnabled } from './db.ts';
+import { getLanguageDb, isLanguageIntelEnabled, listLibraryPracticePacks } from './db.ts';
 import type { BookPracticePack, LangResult } from './libraryBridge.ts';
 
 /* ------------------------------------------------------------------ */
@@ -176,6 +178,15 @@ export interface LanguageIntelServices {
       documentId: string,
       lang: string,
       opts?: { chapterId?: string },
+    ) => Promise<LangResult<BookPracticePack>>;
+    generateFromText: (
+      userId: string,
+      documentId: string,
+      title: string,
+      lang: string,
+      content: string,
+      chapterId?: string | null,
+      chapterTitle?: string,
     ) => Promise<LangResult<BookPracticePack>>;
   };
 }
@@ -884,6 +895,23 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
     }
   });
 
+  // Saved Library-derived study packs: always scoped to the authenticated learner.
+  app.get('/api/language-intel/library-bridge/packs', async (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const langRaw = req.query.lang;
+    const lang = langRaw ? pickLang(langRaw, res) : undefined;
+    if (langRaw && !lang) return;
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30));
+    try {
+      const packs = listLibraryPracticePacks(getLanguageDb(), user.id, lang ?? undefined, limit);
+      res.json({ success: true, packs });
+    } catch (err) {
+      serverError(res, err, '读取图书馆学习包档案');
+    }
+  });
+
   /* ---------------- 评估与图书馆转化 ---------------- */
 
   app.get('/api/language-intel/assessment/overview', async (req, res) => {
@@ -899,6 +927,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
       serverError(res, err, '读取能力总览');
     }
   });
+
 
   app.post('/api/language-intel/library-bridge/generate', async (req, res) => {
     if (!guardEnabled(req, res)) return;
@@ -919,4 +948,66 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
       serverError(res, err, '图书馆转语言练习');
     }
   });
+
+  // Existing Library store → Language Center. Source-book access is checked on
+  // the server; the browser never submits arbitrary book text or ownership claims.
+  app.post('/api/language-intel/library-bridge/generate-from-library-book', async (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!checkOrigin(req, res)) return;
+    const b = body(req);
+    const lang = pickLang(b.lang, res);
+    if (!lang) return;
+    const bookId = str(b.bookId, 160);
+    if (!bookId) return badRequest(res, '缺少书籍 id。');
+    const requestedChapterId = str(b.chapterId, 160) || undefined;
+
+    const book = store.books.find((item) => item.id === bookId);
+    if (!book || (book.ownerId && book.ownerId !== user.id && !isBossUser(user as User))) {
+      return res.status(404).json({ success: false, error: '这本书不存在或你无权查看。' });
+    }
+
+    const chapters = Array.isArray(book.chapters) ? book.chapters : [];
+    const selectedChapters = requestedChapterId
+      ? chapters.filter((chapter) => chapter.id === requestedChapterId)
+      : chapters;
+    if (requestedChapterId && selectedChapters.length === 0) {
+      return res.status(404).json({ success: false, error: '找不到指定章节。' });
+    }
+    const fullText = selectedChapters
+      .map((chapter) => String(chapter.content || '').trim())
+      .filter(Boolean)
+      .join('\n')
+      .slice(0, 72000);
+    if (fullText.replace(/\s+/g, '').length < 80) {
+      return res.status(422).json({
+        success: false,
+        code: 'BOOK_TEXT_UNAVAILABLE',
+        error: '这本书目前没有足够的可提取正文；请先完成文字识别或导入可检索文本。',
+      });
+    }
+
+    try {
+      const chapterTitle = requestedChapterId
+        ? selectedChapters[0]?.title || ''
+        : chapters.length > 1 ? '全书精选内容' : chapters[0]?.title || '';
+      const result = await services.libraryBridge.generateFromText(
+        user.id,
+        book.id,
+        book.title,
+        lang,
+        fullText,
+        requestedChapterId || null,
+        chapterTitle,
+      );
+      if (!result.ok) {
+        return res.status(result.status).json({ success: false, code: result.code, error: result.error });
+      }
+      return res.status(201).json({ success: true, pack: result.value });
+    } catch (err) {
+      serverError(res, err, '从图书馆生成语言练习');
+    }
+  });
+;
 }

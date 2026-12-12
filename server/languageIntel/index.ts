@@ -27,7 +27,7 @@
  */
 import type { Express, Request, Response } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
-import { getLanguageDb, isLanguageIntelEnabled } from './db.ts';
+import { getLanguageDb, isLanguageIntelEnabled, upsertLibraryPracticePack } from './db.ts';
 import type { ModelFn } from '../libraryIntel/readingAi.ts';
 import { getProfile, updateProfile, logStudyEvent, listStudyEvents } from './profile.ts';
 import { startPlacement, submitPlacement } from './placement.ts';
@@ -495,6 +495,16 @@ export async function createLanguageIntelServices(
       recordEvent: (input) => {
         logStudyEvent(input.userId, input.lang, input.kind, input.refId || '', input.summary);
       },
+      savePracticePack: (input) =>
+        upsertLibraryPracticePack(getLanguageDb(), {
+          userId: input.userId,
+          targetLang: input.targetLang,
+          sourceBookId: input.sourceBookId,
+          bookTitle: input.bookTitle,
+          chapterId: input.chapterId,
+          chapterTitle: input.chapterTitle,
+          pack: input.pack as unknown as Record<string, unknown>,
+        }),
     },
   });
 

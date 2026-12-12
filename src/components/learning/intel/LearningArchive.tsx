@@ -16,6 +16,7 @@ import {
   type AssessmentOverview,
   type LearnerProfile,
   type SkillKey,
+  type SavedLibraryPracticePack,
 } from './api.ts';
 
 export interface LearningArchiveProps {
@@ -89,6 +90,7 @@ export const LearningArchive: React.FC<LearningArchiveProps> = ({ lang, targetLa
   const zh = lang === 'zh';
   const [profile, setProfile] = useState<LearnerProfile | null>(null);
   const [overview, setOverview] = useState<AssessmentOverview | null>(null);
+  const [libraryPacks, setLibraryPacks] = useState<SavedLibraryPracticePack[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -96,12 +98,14 @@ export const LearningArchive: React.FC<LearningArchiveProps> = ({ lang, targetLa
     setLoading(true);
     setError('');
     try {
-      const [p, ov] = await Promise.all([
+      const [p, ov, packs] = await Promise.all([
         languageIntelApi.getProfile(targetLang).catch(() => null),
         languageIntelApi.getAssessmentOverview(targetLang).catch(() => null),
+        languageIntelApi.listLibraryPracticePacks(targetLang, 30).catch(() => []),
       ]);
       setProfile(p);
       setOverview(ov);
+      setLibraryPacks(packs);
       if (!p && !ov) setError(zh ? '学习档案还没建立，先去做入学测试。' : 'No profile yet. Take the placement test first.');
     } catch (err) {
       setError(errorMessage(err));
@@ -235,6 +239,93 @@ export const LearningArchive: React.FC<LearningArchiveProps> = ({ lang, targetLa
               );
             })}
           </ul>
+        )}
+      </section>
+
+      {/* 从图书馆生成并保存的语言学习包 */}
+      <section aria-label={zh ? '图书馆学习包' : 'Library study packs'}>
+        <h3 className="qh-serif mb-3 flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+          <History className="h-4 w-4 text-[var(--i2-brand)]" />
+          {zh ? '来自图书馆的学习材料' : 'Study packs from Library'}
+          <span className="text-xs font-normal tabular-nums text-[color:var(--color-one-text-dim)]">{libraryPacks.length}</span>
+        </h3>
+        {libraryPacks.length === 0 ? (
+          <p className="i2-card p-5 text-sm text-[color:var(--color-one-text-muted)]">
+            {zh ? '还没有保存的图书学习包。打开图书馆中的一本书，选择“生成学习材料”，之后会自动出现在这里。' : 'No saved book study packs yet. Generate study material from a book in Library and it will appear here.'}
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {libraryPacks.map((entry) => {
+              const pack = entry.pack;
+              const savedWords = Array.isArray(pack.savedWords) ? pack.savedWords : [];
+              const grammarPoints = Array.isArray(pack.grammarPoints) ? pack.grammarPoints : [];
+              const speakingPrompts = Array.isArray(pack.speakingPrompts) ? pack.speakingPrompts : [];
+              const readingQuestions = Array.isArray(pack.readingQuestions) ? pack.readingQuestions : [];
+              const listening = pack.listening && typeof pack.listening === 'object'
+                ? pack.listening as { sentences?: string[]; persisted?: boolean }
+                : {};
+              const writingTask = pack.writingTask && typeof pack.writingTask === 'object'
+                ? pack.writingTask as { title?: string; instruction?: string }
+                : {};
+              return (
+                <details key={entry.id} className="i2-card group p-4">
+                  <summary className="flex cursor-pointer list-none items-start justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-[color:var(--color-one-text)]">{entry.bookTitle}</span>
+                      <span className="mt-1 block text-xs text-[color:var(--color-one-text-dim)]">
+                        {entry.chapterTitle || (zh ? '全书精选' : 'Selected book content')} · {formatDateTime(entry.updatedAt)}
+                      </span>
+                      <span className="mt-2 flex flex-wrap gap-1.5 text-[10px] text-[color:var(--color-one-text-muted)]">
+                        <span className="rounded-full bg-[var(--i2-brand-soft)] px-2 py-0.5">{savedWords.length} {zh ? '词汇卡' : 'words'}</span>
+                        <span className="rounded-full bg-[var(--i2-brand-soft)] px-2 py-0.5">{grammarPoints.length} {zh ? '语法点' : 'grammar'}</span>
+                        <span className="rounded-full bg-[var(--i2-brand-soft)] px-2 py-0.5">{speakingPrompts.length} {zh ? '口语题' : 'speaking'}</span>
+                      </span>
+                    </span>
+                    <span className="shrink-0 pt-1 text-xs text-[var(--i2-brand)]">{zh ? '展开' : 'Open'} ⌄</span>
+                  </summary>
+                  <div className="mt-4 space-y-3 border-t border-[var(--i2-separator)] pt-3">
+                    {typeof pack.notice === 'string' && <p className="text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">{pack.notice}</p>}
+                    {savedWords.length > 0 && (
+                      <div>
+                        <p className="mb-1.5 text-xs font-semibold">{zh ? '已保存的词汇卡' : 'Saved vocabulary'}</p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {savedWords.slice(0, 20).map((word, i) => <span key={i} className="rounded-lg border border-[var(--i2-border)] px-2 py-1 text-xs">{word}</span>)}
+                        </div>
+                      </div>
+                    )}
+                    {grammarPoints.length > 0 && (
+                      <div>
+                        <p className="mb-1.5 text-xs font-semibold">{zh ? '语法要点' : 'Grammar points'}</p>
+                        <div className="space-y-1.5">
+                          {grammarPoints.slice(0, 6).map((item, i) => <div key={i} className="rounded-xl bg-[var(--i2-fill-secondary)] p-3 text-xs"><p className="font-semibold">{String(item.title || '')}</p><p className="mt-1 leading-relaxed text-[color:var(--color-one-text-muted)]">{String(item.explanation || '')}</p>{item.example && <p className="mt-1">{String(item.example)}</p>}</div>)}
+                        </div>
+                      </div>
+                    )}
+                    {Array.isArray(listening.sentences) && listening.sentences.length > 0 && (
+                      <div>
+                        <p className="mb-1.5 text-xs font-semibold">{zh ? '听力素材' : 'Listening material'}{listening.persisted ? (zh ? ' · 已保存' : ' · Saved') : ''}</p>
+                        {listening.sentences.slice(0, 5).map((sentence, i) => <p key={i} className="mb-1 rounded-lg bg-[var(--i2-fill-secondary)] p-2 text-xs leading-relaxed">{sentence}</p>)}
+                      </div>
+                    )}
+                    {speakingPrompts.length > 0 && (
+                      <div>
+                        <p className="mb-1.5 text-xs font-semibold">{zh ? '口语练习' : 'Speaking practice'}</p>
+                        {speakingPrompts.slice(0, 5).map((prompt, i) => <p key={i} className="mb-1 rounded-lg bg-[var(--i2-fill-secondary)] p-2 text-xs">{prompt}</p>)}
+                      </div>
+                    )}
+                    {readingQuestions.length > 0 && (
+                      <div>
+                        <p className="mb-1.5 text-xs font-semibold">{zh ? '阅读理解' : 'Reading comprehension'}</p>
+                        {readingQuestions.slice(0, 5).map((item, i) => <div key={i} className="mb-1 rounded-lg bg-[var(--i2-fill-secondary)] p-2 text-xs"><p>{String(item.question || '')}</p>{item.answer && <p className="mt-1 text-[color:var(--color-one-text-muted)]">{zh ? '参考答案：' : 'Suggested answer: '}{String(item.answer)}</p>}</div>)}
+                      </div>
+                    )}
+                    {writingTask.instruction && <div className="rounded-xl bg-[var(--i2-fill-secondary)] p-3 text-xs"><p className="font-semibold">{String(writingTask.title || (zh ? '写作任务' : 'Writing task'))}</p><p className="mt-1 leading-relaxed">{String(writingTask.instruction)}</p></div>}
+                    {pack.source === 'fallback' && <p className="text-[11px] text-[color:var(--color-one-text-dim)]">{zh ? '此学习包使用规则降级素材生成，并非模型提取。' : 'This pack uses rule-based fallback material, not model extraction.'}</p>}
+                  </div>
+                </details>
+              );
+            })}
+          </div>
         )}
       </section>
 

@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import { Language } from '../../types/index.ts';
 import { BrowserFrame, GoogleGIcon } from './BrowserFrame.tsx';
+import { fetchBrowserPreviewHtml } from './previewRequest.ts';
 import { BrowserPrivacyPanel } from './BrowserPrivacyPanel.tsx';
 import { BrowserProxyModal } from './BrowserProxyModal.tsx';
 import { getJupiterDocumentSource, isRemotePdfUrl, toJupiterDocumentRoute } from './pdfDocumentUrl.ts';
@@ -390,7 +391,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       id: 'tab_1',
       title: initialUrl === JUPITER_HOME_URL ? 'JUPITER' : initialPreset?.title || initialUrl,
       url: initialUrl,
-      readerMode: !browserEngine || initialUrl === JUPITER_HOME_URL || isJupiterContentUrl(initialUrl),
+      readerMode: Boolean(initialPreset) || initialUrl === JUPITER_HOME_URL || isJupiterContentUrl(initialUrl),
       content: initialPreset?.content || '',
       author: initialPreset?.author || '',
       readTime: initialPreset?.readTime || ''
@@ -1399,7 +1400,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     setTabs(prev =>
       prev.map(t =>
         t.id === activeTabId
-          ? { ...t, url: cleanUrl, title: 'Loading…', content: '', author: '', readTime: '', readerMode: !browserEngine }
+          ? { ...t, url: cleanUrl, title: 'Loading…', content: '', author: '', readTime: '', readerMode: false }
           : t
       )
     );
@@ -1415,106 +1416,27 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       setBrowserEngineError(null);
       setTabs(prev => prev.map(tab => tab.id === activeTabId
         ? preset
-          ? { ...tab, url: cleanUrl, title: preset.title, content: preset.content, author: preset.author, readTime: preset.readTime }
-          : { ...tab, url: cleanUrl, title: tab.title === 'Loading…' ? new URL(cleanUrl).hostname : tab.title, content: '', author: cleanUrl, readTime: '' }
+          ? { ...tab, url: cleanUrl, title: preset.title, content: preset.content, author: preset.author, readTime: preset.readTime, readerMode: true }
+          : { ...tab, url: cleanUrl, title: tab.title === 'Loading…' ? new URL(cleanUrl).hostname : tab.title, content: '', author: cleanUrl, readTime: '', readerMode: false }
         : tab));
       setIsLoading(false);
       return;
     }
 
-    if (!browserEngine) {
-      window.open(cleanUrl, '_blank', 'noopener,noreferrer');
-      setIsLoading(false);
-      return;
-    }
-
+    // Web/PWA mode renders the original page through ONE's controlled browser proxy.
+    // It must never silently substitute an extracted-article reader for the website.
     if (preset) {
-      setTabs(prev =>
-        prev.map(t =>
-          t.id === activeTabId
-            ? {
-                ...t,
-                url: cleanUrl,
-                title: preset.title,
-                content: preset.content,
-                author: preset.author,
-                readTime: preset.readTime
-              }
-            : t
-        )
-      );
-      setIsLoading(false);
-      return;
+      setTabs(prev => prev.map(tab => tab.id === activeTabId
+        ? { ...tab, url: cleanUrl, title: preset.title, content: preset.content, author: preset.author, readTime: preset.readTime, readerMode: true }
+        : tab));
+    } else {
+      setTabs(prev => prev.map(tab => tab.id === activeTabId
+        ? { ...tab, url: cleanUrl, title: new URL(cleanUrl).hostname, content: '', author: cleanUrl, readTime: '', readerMode: false }
+        : tab));
     }
-
-    try {
-      const res = await fetch('/api/browser/fetch-preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: cleanUrl })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setTabs(prev =>
-          prev.map(t =>
-            t.id === activeTabId
-              ? {
-                  ...t,
-                  url: cleanUrl,
-                  title: data.title || cleanUrl,
-                  content: data.content,
-                  author: data.author,
-                  readTime: data.readTime,
-                  crawlerData: {
-                    wordCount: data.wordCount,
-                    charCount: data.charCount,
-                    headings: data.headings,
-                    links: data.links,
-                    images: data.images,
-                    crawledAt: data.crawledAt,
-                    latencyMs: data.latencyMs,
-                    httpStatus: data.httpStatus || 200,
-                    description: data.description
-                  }
-                }
-              : t
-          )
-        );
-      } else {
-        setTabs(prev =>
-          prev.map(t =>
-            t.id === activeTabId
-              ? {
-                  ...t,
-                  url: cleanUrl,
-                  title: data.error ? '无法加载该页面' : cleanUrl,
-                  content: `无法在站内提取该页面内容（可能被目标网站拦截）。\n\n你可以点击上方的链接，或使用右侧的「在新窗口打开」按钮直接访问原网站。\n\n${data.error || ''}`,
-                  author: cleanUrl,
-                  readTime: ''
-                }
-              : t
-          )
-        );
-      }
-    } catch (e: any) {
-      console.error(e);
-      setTabs(prev =>
-        prev.map(t =>
-          t.id === activeTabId
-            ? {
-                ...t,
-                url: cleanUrl,
-                title: '网络请求失败',
-                content: `加载失败：${e?.message || '网络错误'}\n\n请点击上方链接直接访问原网站。`,
-                author: cleanUrl,
-                readTime: ''
-              }
-            : t
-        )
-      );
-    } finally {
-      setIsLoading(false);
-    }
+    setBrowserEngineError(null);
+    setIsLoading(false);
+    return;
   };
 
   const openJupiterResult = (result: JupiterSearchResult) => {
@@ -1622,10 +1544,19 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   useEffect(() => {
     if (browserEngine || !activeTab || activeTab.readerMode || isJupiterContentUrl(activeTab.url) || parseJupiterSearchRoute(activeTab.url)) {
       setPreviewHtml(null);
+      setIsPreviewLoading(false);
       return;
     }
-    if (isHttpUrl(activeTab.url)) void loadPreviewHtml(activeTab.url);
-    else setPreviewHtml(null);
+    if (!isHttpUrl(activeTab.url)) {
+      setPreviewHtml(null);
+      setIsPreviewLoading(false);
+      return;
+    }
+    // Cancel the previous tab's preview request. A slow response must never
+    // replace the page belonging to the currently selected tab.
+    const controller = new AbortController();
+    void loadPreviewHtml(activeTab.url, controller.signal);
+    return () => controller.abort();
   }, [activeTabId, activeTab?.url, activeTab?.readerMode, browserEngine]);
 
   useEffect(() => {
@@ -1665,21 +1596,23 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
 
   // 网页预览（Web 预览模式）：优先尝试同源 HTML 代理（可嵌入时体验更接近原页），
   // 不可用时回退到 /api/browser/proxy。两者都不是原生 Chromium 浏览器。
-  const loadPreviewHtml = async (url: string) => {
+  const loadPreviewHtml = async (url: string, signal: AbortSignal) => {
     const safe = isHttpUrl(url) ? url : '';
     setIsPreviewLoading(true);
     setPreviewHtml(null);
-    if (!safe) { setIsPreviewLoading(false); return; }
+    if (!safe || signal.aborted) {
+      if (!signal.aborted) setIsPreviewLoading(false);
+      return;
+    }
     try {
-      const res = await fetch(`/api/browser/raw-html?url=${encodeURIComponent(safe)}`);
-      if (res.ok) {
-        const html = await res.text();
-        if (html && html.length > 32) setPreviewHtml(html);
-      }
+      const html = await fetchBrowserPreviewHtml(safe, signal);
+      if (!signal.aborted && html) setPreviewHtml(html);
     } catch {
-      /* proxy iframe fallback */
+      if (!signal.aborted) {
+        /* Fall back to the isolated /api/browser/proxy iframe. */
+      }
     } finally {
-      setIsPreviewLoading(false);
+      if (!signal.aborted) setIsPreviewLoading(false);
     }
   };
 

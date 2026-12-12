@@ -54,6 +54,15 @@ export interface BridgeProfile {
     refId?: string | null;
     summary: string;
   }) => Promise<unknown> | unknown;
+  savePracticePack?: (input: {
+    userId: string;
+    targetLang: string;
+    sourceBookId: string;
+    bookTitle: string;
+    chapterId?: string | null;
+    chapterTitle?: string;
+    pack: BookPracticePack;
+  }) => Promise<{ id: string } | unknown> | { id: string } | unknown;
 }
 
 export interface LibraryBridgeDeps {
@@ -94,6 +103,9 @@ export interface BookPracticePack {
   writingTask: { title: string; instruction: string };
   /** 练习包生成方式：ai=模型提取；fallback=词频+模板降级 */
   source: 'ai' | 'fallback';
+  /** 是否已写入当前用户的语言学习档案。 */
+  savedToArchive?: boolean;
+  archiveId?: string | null;
   notice: string;
 }
 
@@ -146,45 +158,31 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
   const { libDb, runModel, vocabulary, listening, profile } = deps;
 
   /**
-   * 把一本书（或指定一章）转成语言练习包。
-   * @param userId 登录用户 id（所有取书与写库都带 user_id 隔离）
-   * @param documentId 图书馆文档 id
-   * @param lang 目标语言代码（如 ar / en）
-   * @param opts.chapterId 可选：只针对这一章
+   * Shared personal-study pipeline. The caller must resolve the source book and
+   * enforce read permissions before passing content here. Only bounded text is
+   * processed; source text itself is never persisted by this helper.
    */
-  async function generateFromBook(
+  async function generateFromText(
     userId: string,
     documentId: string,
+    title: string,
     lang: string,
-    opts?: { chapterId?: string },
+    content: string,
+    chapterId?: string | null,
+    chapterTitleOverride?: string,
   ): Promise<LangResult<BookPracticePack>> {
     const uid = String(userId || '').trim();
     const docId = String(documentId || '').trim();
+    const docTitle = String(title || '').trim().slice(0, 240);
     const targetLang = String(lang || '').trim().toLowerCase();
+    const chapterTitle = String(chapterTitleOverride || '').trim();
+    const fullText = String(content || '').trim().slice(0, MAX_SAMPLE_CHARS * 8);
     if (!uid) return fail(401, 'UNAUTHORIZED', '请先登录。');
-    if (!docId) return fail(400, 'DOC_REQUIRED', '缺少文档 id。');
+    if (!docId || !docTitle) return fail(400, 'BOOK_REQUIRED', '缺少书籍信息。');
     if (!targetLang) return fail(400, 'LANG_REQUIRED', '缺少目标语言。');
-
-    // 1) 取书：不存在/无权限一律 404（不泄露存在性，与图书馆口径一致）
-    const docRes = loadReadableDocument(libDb, uid, docId);
-    if (!docRes.ok) return fail(404, 'DOC_NOT_FOUND', '这本书不存在或你无权查看。');
-    const doc = docRes.value;
-    if (doc.status !== 'ready') {
-      return fail(
-        409,
-        'DOC_NOT_READY',
-        `《${doc.title}》还没入库完成（当前状态：${doc.status}），正文还取不到，等它变成「可检索」后再转练习。`,
-      );
+    if (fullText.replace(/\s+/g, '').length < 80) {
+      return fail(422, 'BOOK_TEXT_UNAVAILABLE', '这本书目前没有足够的可提取正文；请先完成文字识别或导入可检索文本。');
     }
-
-    // 2) 取原文段落（指定章节则只取该章；仍走图书馆可见性过滤）
-    const chapterId = String(opts?.chapterId || '').trim() || undefined;
-    const sections = readSection(libDb, uid, doc.id, chapterId, 60);
-    if (sections.length === 0) {
-      return fail(422, 'DOC_EMPTY', '这本书还没有可读的正文段落，暂时转不了练习。');
-    }
-    const chapterTitle = sections[0]?.citation.chapterTitle || '';
-    const fullText = sections.map((s) => s.chunk.text).join('\n');
     const sample = fullText.slice(0, MAX_SAMPLE_CHARS);
 
     // 3) 模型提取生词/语法点/练习题（免费模型；失败降级词频+模板并注明）
@@ -270,7 +268,7 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
       if (!writingTask) {
         writingTask = {
           title: '读后写作',
-          instruction: `读完《${doc.title}》这段内容后，用${targetLang}写 5-8 句你的感想或复述。`,
+          instruction: `读完《${docTitle}》这段内容后，用${targetLang}写 5-8 句你的感想或复述。`,
         };
       }
     }
@@ -285,7 +283,7 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
         try {
           await vocabulary.saveWord(uid, targetLang, word, {
             source: 'library',
-            context: `《${doc.title}》${chapterTitle ? ` · ${chapterTitle}` : ''}`,
+            context: `《${docTitle}》${chapterTitle ? ` · ${chapterTitle}` : ''}`,
           });
           savedWords.push(word);
         } catch {
@@ -307,9 +305,9 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
           userId: uid,
           lang: targetLang,
           kind: 'book',
-          title: `《${doc.title}》${chapterTitle ? ` · ${chapterTitle}` : ''}（听力）`,
+          title: `《${docTitle}》${chapterTitle ? ` · ${chapterTitle}` : ''}（听力）`,
           sentences,
-          source: `library:${doc.id}`,
+          source: `library:${docId}`,
         })) as { id?: string } | undefined;
         materialId = saved && typeof saved.id === 'string' ? saved.id : null;
         persisted = materialId !== null;
@@ -326,44 +324,117 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
           userId: uid,
           lang: targetLang,
           kind: 'library_bridge',
-          refId: doc.id,
-          summary: `把《${doc.title}》转成语言练习：生词 ${savedWords.length} 个、语法点 ${grammarPoints.length} 个、听力句 ${sentences.length} 句。`,
+          refId: docId,
+          summary: `把《${docTitle}》转成语言练习：生词 ${savedWords.length} 个、语法点 ${grammarPoints.length} 个、听力句 ${sentences.length} 句。`,
         });
       } catch {
         /* 流水写失败不阻塞主流程 */
       }
     }
 
-    return {
-      ok: true,
-      value: {
-        docId: doc.id,
-        docTitle: doc.title,
-        chapterId: chapterId ?? null,
-        chapterTitle,
-        lang: targetLang,
-        savedWords,
-        skippedWords,
-        grammarPoints,
-        listening: {
-          materialId,
-          title: `《${doc.title}》${chapterTitle ? ` · ${chapterTitle}` : ''}（听力）`,
-          sentences,
-          persisted,
-        },
-        speakingPrompts,
-        readingQuestions,
-        writingTask: writingTask ?? { title: '读后写作', instruction: '' },
-        source,
-        notice:
-          source === 'ai'
-            ? `已依据《${doc.title}》原文生成练习包；生词已收藏 ${savedWords.length} 个${persisted ? '，听力材料已存入听力中心' : ''}。`
-            : `AI 提取这会儿不可用，已用词频+模板降级生成练习包；生词已收藏 ${savedWords.length} 个。`,
+    const pack: BookPracticePack = {
+      docId,
+      docTitle,
+      chapterId: chapterId ?? null,
+      chapterTitle,
+      lang: targetLang,
+      savedWords,
+      skippedWords,
+      grammarPoints,
+      listening: {
+        materialId,
+        title: `《${docTitle}》${chapterTitle ? ` · ${chapterTitle}` : ''}（听力）`,
+        sentences,
+        persisted,
       },
+      speakingPrompts,
+      readingQuestions,
+      writingTask: writingTask ?? { title: '读后写作', instruction: '' },
+      source,
+      savedToArchive: false,
+      archiveId: null,
+      notice:
+        source === 'ai'
+          ? `已依据《${docTitle}》原文生成练习包；生词已收藏 ${savedWords.length} 个${persisted ? '，听力材料已存入听力中心' : ''}。`
+          : `AI 提取这会儿不可用，已用词频+模板降级生成练习包；生词已收藏 ${savedWords.length} 个。`,
     };
+
+    // Save only the generated learning material, never the full source-book text.
+    if (!guest && profile?.savePracticePack) {
+      const originalNotice = pack.notice;
+      pack.savedToArchive = true;
+      pack.notice += ' 已加入你的语言学习档案。';
+      try {
+        const saved = await profile.savePracticePack({
+          userId: uid,
+          targetLang,
+          sourceBookId: docId,
+          bookTitle: docTitle,
+          chapterId: chapterId ?? null,
+          chapterTitle,
+          pack,
+        });
+        if (saved && typeof saved === 'object' && 'id' in saved && typeof saved.id === 'string') {
+          pack.archiveId = saved.id;
+        } else {
+          pack.savedToArchive = false;
+          pack.notice = originalNotice;
+        }
+      } catch {
+        pack.savedToArchive = false;
+        pack.notice = originalNotice;
+        // Archive failure must not discard the generated material.
+      }
+    }
+
+    return { ok: true, value: pack };
   }
 
-  return { generateFromBook };
+  /**
+   * 把一本书（或指定一章）转成语言练习包。
+   * @param userId 登录用户 id（所有取书与写库都带 user_id 隔离）
+   * @param documentId 图书馆文档 id
+   * @param lang 目标语言代码（如 ar / en）
+   * @param opts.chapterId 可选：只针对这一章
+   */
+  async function generateFromBook(
+    userId: string,
+    documentId: string,
+    lang: string,
+    opts?: { chapterId?: string },
+  ): Promise<LangResult<BookPracticePack>> {
+    const uid = String(userId || '').trim();
+    const docId = String(documentId || '').trim();
+    const targetLang = String(lang || '').trim().toLowerCase();
+    if (!uid) return fail(401, 'UNAUTHORIZED', '请先登录。');
+    if (!docId) return fail(400, 'DOC_REQUIRED', '缺少文档 id。');
+    if (!targetLang) return fail(400, 'LANG_REQUIRED', '缺少目标语言。');
+
+    // 1) 取书：不存在/无权限一律 404（不泄露存在性，与图书馆口径一致）
+    const docRes = loadReadableDocument(libDb, uid, docId);
+    if (!docRes.ok) return fail(404, 'DOC_NOT_FOUND', '这本书不存在或你无权查看。');
+    const doc = docRes.value;
+    if (doc.status !== 'ready') {
+      return fail(
+        409,
+        'DOC_NOT_READY',
+        `《${doc.title}》还没入库完成（当前状态：${doc.status}），正文还取不到，等它变成「可检索」后再转练习。`,
+      );
+    }
+
+    // 2) 取原文段落（指定章节则只取该章；仍走图书馆可见性过滤）
+    const chapterId = String(opts?.chapterId || '').trim() || undefined;
+    const sections = readSection(libDb, uid, doc.id, chapterId, 60);
+    if (sections.length === 0) {
+      return fail(422, 'DOC_EMPTY', '这本书还没有可读的正文段落，暂时转不了练习。');
+    }
+
+    const chapterTitle = sections[0]?.citation.chapterTitle || '';
+    const fullText = sections.map((s) => s.chunk.text).join('\\n');
+    return generateFromText(uid, doc.id, doc.title, targetLang, fullText, chapterId ?? null, chapterTitle);
+  }
+
+  return { generateFromBook, generateFromText };
 }
 
 export type LibraryBridge = ReturnType<typeof createLibraryBridge>;

@@ -476,6 +476,23 @@ CREATE TABLE IF NOT EXISTS lang_study_event (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_lang_event_user ON lang_study_event(user_id, target_lang, created_at);
+
+CREATE TABLE IF NOT EXISTS lang_library_practice_pack (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  target_lang TEXT NOT NULL,
+  source_book_id TEXT NOT NULL,
+  book_title TEXT NOT NULL DEFAULT '',
+  chapter_id TEXT NOT NULL DEFAULT '',
+  chapter_title TEXT NOT NULL DEFAULT '',
+  pack_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(user_id, target_lang, source_book_id, chapter_id)
+);
+CREATE INDEX IF NOT EXISTS idx_lang_library_pack_user
+  ON lang_library_practice_pack(user_id, target_lang, updated_at);
+
 `);
 }
 
@@ -514,4 +531,109 @@ function migrate(db: DatabaseSync): void {
       "INSERT INTO lang_schema_meta(key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     ).run(String(SCHEMA_VERSION));
   }
+}
+
+
+export interface LangLibraryPracticePackRecord {
+  id: string;
+  sourceBookId: string;
+  bookTitle: string;
+  chapterId: string | null;
+  chapterTitle: string;
+  targetLang: string;
+  createdAt: string;
+  updatedAt: string;
+  pack: Record<string, unknown>;
+}
+
+/** Upsert the latest derived study pack for one learner/book/chapter/language. */
+export function upsertLibraryPracticePack(
+  db: DatabaseSync,
+  input: {
+    userId: string;
+    targetLang: string;
+    sourceBookId: string;
+    bookTitle: string;
+    chapterId?: string | null;
+    chapterTitle?: string;
+    pack: Record<string, unknown>;
+  },
+): { id: string; createdAt: string; updatedAt: string } {
+  const userId = String(input.userId || '').trim();
+  const targetLang = String(input.targetLang || '').trim().toLowerCase();
+  const sourceBookId = String(input.sourceBookId || '').trim().slice(0, 160);
+  const chapterId = String(input.chapterId || '').trim();
+  const bookTitle = String(input.bookTitle || '').trim().slice(0, 240);
+  if (!userId || !targetLang || !sourceBookId || !bookTitle) {
+    throw new TypeError('userId, targetLang, sourceBookId and bookTitle are required');
+  }
+  const now = new Date().toISOString();
+  const id = `lpack_${crypto.randomUUID()}`;
+  const saved = db.prepare(`
+    INSERT INTO lang_library_practice_pack
+      (id, user_id, target_lang, source_book_id, book_title, chapter_id, chapter_title, pack_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, target_lang, source_book_id, chapter_id) DO UPDATE SET
+      book_title = excluded.book_title,
+      chapter_title = excluded.chapter_title,
+      pack_json = excluded.pack_json,
+      updated_at = excluded.updated_at
+    RETURNING id, created_at, updated_at
+  `).get(
+    id,
+    userId,
+    targetLang,
+    sourceBookId,
+    bookTitle,
+    chapterId,
+    String(input.chapterTitle || '').trim().slice(0, 240),
+    JSON.stringify(input.pack),
+    now,
+    now,
+  ) as { id: string; created_at: string; updated_at: string } | undefined;
+  if (!saved) throw new Error('Could not save Library practice pack');
+  return { id: saved.id, createdAt: saved.created_at, updatedAt: saved.updated_at };
+}
+
+/** User-scoped archive query; no cross-account fallback is allowed. */
+export function listLibraryPracticePacks(
+  db: DatabaseSync,
+  userId: string,
+  targetLang?: string,
+  limit = 30,
+): LangLibraryPracticePackRecord[] {
+  const uid = String(userId || '').trim();
+  if (!uid) return [];
+  const lang = String(targetLang || '').trim().toLowerCase();
+  const safeLimit = Math.max(1, Math.min(100, Math.floor(Number(limit) || 30)));
+  const rows = lang
+    ? db.prepare(
+        'SELECT * FROM lang_library_practice_pack WHERE user_id = ? AND target_lang = ? ORDER BY updated_at DESC LIMIT ?',
+      ).all(uid, lang, safeLimit)
+    : db.prepare(
+        'SELECT * FROM lang_library_practice_pack WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?',
+      ).all(uid, safeLimit);
+  const result: LangLibraryPracticePackRecord[] = [];
+  for (const raw of rows as Array<Record<string, unknown>>) {
+    let pack: Record<string, unknown>;
+    try {
+      const parsed = JSON.parse(String(raw.pack_json || '{}'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+      pack = parsed as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    result.push({
+      id: String(raw.id),
+      sourceBookId: String(raw.source_book_id),
+      bookTitle: String(raw.book_title),
+      chapterId: String(raw.chapter_id || '') || null,
+      chapterTitle: String(raw.chapter_title || ''),
+      targetLang: String(raw.target_lang),
+      createdAt: String(raw.created_at),
+      updatedAt: String(raw.updated_at),
+      pack,
+    });
+  }
+  return result;
 }

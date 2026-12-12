@@ -151,13 +151,21 @@ export async function listOfflineCachedBookIds(): Promise<string[]> {
   }
 }
 
-export async function saveLocalImportedBook(book: Book): Promise<boolean> {
-  if (!canUseIndexedDb()) return false;
+export function filterLocalImportedBooksByOwner(books: Book[], ownerId: string): Book[] {
+  const normalizedOwnerId = String(ownerId || '').trim();
+  if (!normalizedOwnerId) return [];
+  // Legacy records without ownerId remain stored but are never exposed to an account.
+  return books.filter((book) => book.ownerId === normalizedOwnerId);
+}
+
+export async function saveLocalImportedBook(book: Book, ownerId: string): Promise<boolean> {
+  const normalizedOwnerId = String(ownerId || '').trim();
+  if (!canUseIndexedDb() || !normalizedOwnerId) return false;
   try {
     const db = await openLibraryDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_LOCAL_IMPORTS, 'readwrite');
-      tx.objectStore(STORE_LOCAL_IMPORTS).put(book);
+      tx.objectStore(STORE_LOCAL_IMPORTS).put({ ...book, ownerId: normalizedOwnerId });
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -167,8 +175,8 @@ export async function saveLocalImportedBook(book: Book): Promise<boolean> {
   }
 }
 
-export async function loadLocalImportedBooks(): Promise<Book[]> {
-  if (!canUseIndexedDb()) return [];
+export async function loadLocalImportedBooks(ownerId: string): Promise<Book[]> {
+  if (!canUseIndexedDb() || !String(ownerId || '').trim()) return [];
   try {
     const db = await openLibraryDb();
     const items = await new Promise<Book[]>((resolve, reject) => {
@@ -177,7 +185,7 @@ export async function loadLocalImportedBooks(): Promise<Book[]> {
       req.onsuccess = () => resolve(Array.isArray(req.result) ? (req.result as Book[]) : []);
       req.onerror = () => reject(req.error);
     });
-    return items;
+    return filterLocalImportedBooksByOwner(items, ownerId);
   } catch {
     return [];
   }

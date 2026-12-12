@@ -6,6 +6,7 @@
 // 学习数据一律走本文件调服务端，不直连 localStorage 存学习数据（陪练偏好 tutorPrefs 除外，那是既有偏好存储）。
 
 import type { CSSProperties } from 'react';
+import { parseReviewCounts } from './reviewCounts.ts';
 
 export const LANGUAGE_INTEL_BASE = '/api/language-intel';
 
@@ -453,6 +454,37 @@ export interface LibraryBridgeResult {
   summary?: string;
 }
 
+export interface LibraryPracticePack {
+  docId: string;
+  docTitle: string;
+  chapterId: string | null;
+  chapterTitle: string;
+  lang: string;
+  savedWords: string[];
+  skippedWords: string[];
+  grammarPoints: Array<{ title: string; explanation: string; example?: string }>;
+  listening: { materialId: string | null; title: string; sentences: string[]; persisted: boolean };
+  speakingPrompts: string[];
+  readingQuestions: Array<{ question: string; answer?: string }>;
+  writingTask: { title: string; instruction: string };
+  source: 'ai' | 'fallback';
+  savedToArchive?: boolean;
+  archiveId?: string | null;
+  notice: string;
+}
+
+export interface SavedLibraryPracticePack {
+  id: string;
+  sourceBookId: string;
+  bookTitle: string;
+  chapterId: string | null;
+  chapterTitle: string;
+  targetLang: string;
+  createdAt: string;
+  updatedAt: string;
+  pack: LibraryPracticePack;
+}
+
 // ---------------------------------------------------------------------------
 // 接口（与 architecture.md REST 清单一一对应，全部需登录）
 // ---------------------------------------------------------------------------
@@ -635,12 +667,7 @@ export const languageIntelApi = {
   getReviewCounts: async (lang?: string): Promise<ReviewCounts> => {
     const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
     const r = await get<Record<string, unknown>>(`/review/counts${qs}`);
-    const c = (pick(r, 'counts') ?? {}) as Record<string, unknown>;
-    return {
-      vocabDue: Number(c.vocabDue) || 0,
-      errorDue: Number(c.errorDue) || 0,
-      total: Number(c.total) || 0,
-    };
+    return parseReviewCounts(pick(r, 'counts'));
   },
   reviewErrorItem: async (input: { errorId: string; quality: number }): Promise<ErrorReviewItem> => {
     const r = await post<Record<string, unknown>>('/review/error', input);
@@ -660,9 +687,33 @@ export const languageIntelApi = {
     };
   },
 
-  // 图书馆书籍 → 语言练习包
-  generateFromBook: (input: { docId: string; targetLang: string; chapterId?: string }) =>
-    post<LibraryBridgeResult>('/library-bridge/generate', input),
+  // Library Intelligence 文档 → 语言练习包（字段名与后端 REST 契约一致）
+  generateFromBook: async (input: { docId: string; targetLang: string; chapterId?: string }): Promise<LibraryPracticePack> => {
+    const result = await post<{ pack: LibraryPracticePack }>('/library-bridge/generate', {
+      documentId: input.docId,
+      lang: input.targetLang,
+      chapterId: input.chapterId,
+    });
+    if (!result?.pack) throw new LanguageIntelApiError('语言中心没有返回练习包。', 502);
+    return result.pack;
+  },
+  // Existing Library bookshelf → Language Center. Server verifies owner/visibility and reads stored chapter text.
+  generateFromLibraryBook: async (input: { bookId: string; targetLang: string; chapterId?: string }): Promise<LibraryPracticePack> => {
+    const result = await post<{ pack: LibraryPracticePack }>('/library-bridge/generate-from-library-book', {
+      bookId: input.bookId,
+      lang: input.targetLang,
+      chapterId: input.chapterId,
+    });
+    if (!result?.pack) throw new LanguageIntelApiError('语言中心没有返回练习包。', 502);
+    return result.pack;
+  },
+  listLibraryPracticePacks: async (lang?: string, limit = 30): Promise<SavedLibraryPracticePack[]> => {
+    const qs = new URLSearchParams();
+    if (lang) qs.set('lang', lang);
+    qs.set('limit', String(limit));
+    const result = await get<{ packs?: SavedLibraryPracticePack[] }>(`/library-bridge/packs?${qs.toString()}`);
+    return Array.isArray(result?.packs) ? result.packs : [];
+  },
 };
 
 // ---------------------------------------------------------------------------
