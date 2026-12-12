@@ -151,6 +151,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const t = LIBRARY_COPY[locale];
   const uiRtl = locale === 'ar';
 
+  // Namespaces browser-local reading history and retry queues by the signed-in account.
+  const storageOwnerId = currentUser?.id || 'guest';
+
   // Core data state (existing server books + user shelf + local offline imports)
   const [books, setBooks] = useState<Book[]>([]);
   const [shelfItems, setShelfItems] = useState<BookShelfItem[]>([]);
