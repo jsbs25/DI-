@@ -164,12 +164,14 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
     let alive = true;
     setSuggestionLoading(true);
     const weak = (profile.weakPoints ?? []).slice(0, 3).join('、');
-    const vocabDue = dueCount ?? 0;
+    const vocabDue = dueCount === null
+      ? (zh ? '暂时无法读取' : 'unavailable')
+      : String(dueCount);
     languageIntelApi
       .teacherExplain({
         targetLang,
         question: zh
-          ? `请根据我的学习档案，用一两句话给我今天的学习建议。当前内部分级：${profile.internalLevel || '未定'}；薄弱项：${weak || '暂无记录'}；今日待复习词汇：${vocabDue} 个。`
+          ? `请根据我的学习档案，用一两句话给我今天的学习建议。当前内部分级：${profile.internalLevel || '未定'}；薄弱项：${weak || '暂无记录'}；今日待复习词汇：${vocabDue}。`
           : `Give me a one-to-two sentence study suggestion for today. Level: ${profile.internalLevel || 'unknown'}; weak points: ${weak || 'none'}; due words: ${vocabDue}.`,
       })
       .then((res) => {
