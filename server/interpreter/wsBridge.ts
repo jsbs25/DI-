@@ -603,13 +603,13 @@ export function attachInterpreterWs(
       };
 
       if (useEnhancedConfig) {
-        // Keep speech onset sensitive, but allow natural clause pauses before closing a turn.
-        // 600ms is within Google's recommended 500–800ms range; 150ms split normal speech too aggressively.
+        // Keep onset detection sensitive, but use LOW end sensitivity so ordinary hesitations
+        // do not prematurely close a speech turn. Silence duration remains source-language aware.
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
             ...resolveLiveActivityDetection(sourceLang),
             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
           },
         };
       }
