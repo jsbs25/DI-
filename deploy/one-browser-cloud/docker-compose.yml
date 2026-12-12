@@ -14,11 +14,13 @@ services:
       SEALSKIN_TRUSTED_PROXIES: "172.30.0.2"
       # Conservative default for the current small browser VPS; raise only after load tests.
       SEALSKIN_NODE_MAX_SESSIONS: "1"
+      SEALSKIN_DEFAULT_APP_TEMPLATES_PATH: /one-browser-default-templates
       # Companion application-key sessions are launched by One's server.
       # Keep the upstream default session isolation policy enabled.
     volumes:
       - ./config:/config
       - ./storage:/storage
+      - ./app_templates:/one-browser-default-templates:ro
       - /var/run/docker.sock:/var/run/docker.sock
     expose:
       - "8080"
