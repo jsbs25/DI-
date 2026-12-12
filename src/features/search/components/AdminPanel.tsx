@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   crawlerControl,
   crawlerDiscover,
+  crawlerDiscoverSitemap,
   crawlerSchedule,
+  fetchCrawlerAdapters,
   fetchCrawlerMetrics,
   fetchCrawlerStatus,
   SearchApiError,
@@ -32,34 +34,64 @@ function flattenScalars(
 function extractFailedUrls(...sources: Array<Record<string, unknown> | null>): string[] {
   for (const src of sources) {
     if (!src) continue;
-    for (const key of ['failedUrls', 'failed', 'failures', 'deadLetter']) {
-      const v = src[key];
-      if (Array.isArray(v) && v.length > 0) {
-        return v.map((item) =>
-          typeof item === 'string' ? item : JSON.stringify(item),
-        ).slice(0, 50);
+    const nestedCrawler = src.crawler && typeof src.crawler === 'object'
+      ? src.crawler as Record<string, unknown>
+      : null;
+    for (const candidate of [src, nestedCrawler]) {
+      if (!candidate) continue;
+      for (const key of ['deadLetters', 'failedUrls', 'failed', 'failures', 'deadLetter']) {
+        const value = candidate[key];
+        if (!Array.isArray(value) || value.length === 0) continue;
+        return value.map((item) => {
+          if (typeof item === 'string') return item;
+          if (item && typeof item === 'object') {
+            const row = item as Record<string, unknown>;
+            const url = typeof row.url === 'string' ? row.url : '';
+            const detail = typeof row.last_error === 'string'
+              ? row.last_error
+              : typeof row.error === 'string' ? row.error : '';
+            return url ? (detail ? `${url} — ${detail}` : url) : JSON.stringify(item);
+          }
+          return String(item);
+        }).slice(0, 50);
       }
     }
   }
   return [];
 }
 
+function failedUrlOnly(entry: string): string {
+  return entry.split(' — ', 1)[0].trim();
+}
+
+type AdapterSummary = {
+  id?: string;
+  kind?: string;
+  version?: string;
+  implemented?: boolean;
+  limits?: string;
+};
+
 export function AdminPanel({ lang }: { lang: 'zh' | 'en' | 'ar' }) {
   const zh = lang === 'zh';
   const [status, setStatus] = useState<Record<string, unknown> | null>(null);
   const [metrics, setMetrics] = useState<Record<string, unknown> | null>(null);
+  const [adapters, setAdapters] = useState<AdapterSummary[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [urlsText, setUrlsText] = useState('');
+  const [sitemapUrl, setSitemapUrl] = useState('');
 
   const refresh = useCallback(async () => {
     setError(null);
-    try {
-      const [s, m] = await Promise.all([fetchCrawlerStatus(), fetchCrawlerMetrics()]);
-      setStatus(s);
-      setMetrics(m);
-    } catch (e) {
+    const [statusResult, metricsResult, adaptersResult] = await Promise.allSettled([
+      fetchCrawlerStatus(),
+      fetchCrawlerMetrics(),
+      fetchCrawlerAdapters(),
+    ]);
+    if (statusResult.status === 'rejected') {
+      const e = statusResult.reason;
       const statusCode = e instanceof SearchApiError ? e.status : 0;
       setError(
         statusCode === 401 || statusCode === 403
@@ -68,6 +100,13 @@ export function AdminPanel({ lang }: { lang: 'zh' | 'en' | 'ar' }) {
             ? e.message
             : zh ? '管理接口不可用' : 'Admin API unavailable',
       );
+      return;
+    }
+    setStatus(statusResult.value);
+    if (metricsResult.status === 'fulfilled') setMetrics(metricsResult.value);
+    if (adaptersResult.status === 'fulfilled') {
+      const rows = adaptersResult.value.adapters;
+      setAdapters(Array.isArray(rows) ? rows as AdapterSummary[] : []);
     }
   }, [zh]);
 
@@ -98,7 +137,8 @@ export function AdminPanel({ lang }: { lang: 'zh' | 'en' | 'ar' }) {
     || (status?.crawler as Record<string, unknown> | undefined)?.paused === true;
   const statusScalars = status ? flattenScalars(status) : [];
   const metricScalars = metrics ? flattenScalars(metrics) : [];
-  const failedUrls = extractFailedUrls(status, metrics);
+  const failedUrls = extractFailedUrls(status, metrics).filter(Boolean);
+  const failedUrlTargets = [...new Set(failedUrls.map(failedUrlOnly).filter(Boolean))];
 
   return (
     <section className="os-admin" aria-label={zh ? 'ONE SEARCH 管理监控' : 'ONE SEARCH admin'}>
@@ -204,9 +244,79 @@ export function AdminPanel({ lang }: { lang: 'zh' | 'en' | 'ar' }) {
       ) : (
         <div className="os-notice">
           {zh
-            ? '后端状态/指标里暂未提供失败 URL 列表，前端不编造。'
-            : 'The backend status/metrics do not expose a failed-URL list yet.'}
+            ? '当前没有死信 URL。可重试的临时失败仍会按退避策略自动回队列。'
+            : 'No dead-letter URLs at the moment. Retryable failures remain queued with backoff.'}
         </div>
+      )}
+
+      {failedUrlTargets.length > 0 && (
+        <div className="os-admin-actions">
+          <button
+            type="button"
+            className="os-action"
+            disabled={busy !== null}
+            onClick={() => void act(
+              'retry-dead-letters',
+              () => crawlerDiscover(failedUrlTargets, 0),
+              zh ? `已将 ${failedUrlTargets.length} 个死信 URL 重新排队` : `Re-queued ${failedUrlTargets.length} dead-letter URLs`,
+            )}
+          >
+            {zh ? '重新排队全部死信 URL' : 'Re-queue all dead-letter URLs'}
+          </button>
+        </div>
+      )}
+
+      <div className="os-section-title" style={{ marginTop: 22 }}>
+        <span>{zh ? 'Sitemap 发现' : 'Sitemap discovery'}</span>
+      </div>
+      <textarea
+        rows={1}
+        value={sitemapUrl}
+        onChange={(e) => setSitemapUrl(e.target.value)}
+        placeholder="https://example.com/sitemap.xml"
+        aria-label={zh ? 'Sitemap 地址' : 'Sitemap URL'}
+      />
+      <div className="os-admin-actions">
+        <button
+          type="button"
+          className="os-action"
+          disabled={busy !== null || !/^https?:\\/\\//i.test(sitemapUrl.trim())}
+          onClick={() => void act(
+            'sitemap',
+            () => crawlerDiscoverSitemap(sitemapUrl.trim(), 1),
+            zh ? 'Sitemap 已提交发现' : 'Sitemap discovery submitted',
+          )}
+        >
+          {zh ? '从 Sitemap 发现网页' : 'Discover from sitemap'}
+        </button>
+      </div>
+
+      {adapters.length > 0 && (
+        <>
+          <div className="os-section-title" style={{ marginTop: 22 }}>
+            <span>{zh ? '网页适配器能力' : 'Web adapter capabilities'}</span>
+          </div>
+          <div className="os-admin-grid">
+            {adapters.map((adapter) => (
+              <div className="os-metric" key={adapter.id || adapter.kind}>
+                <div className="os-metric-label">
+                  {adapter.id || adapter.kind || (zh ? '未知适配器' : 'Unknown adapter')}
+                </div>
+                <div className="os-metric-value">
+                  {adapter.implemented === true
+                    ? (zh ? '已实现' : 'Implemented')
+                    : (zh ? '未实现' : 'Not implemented')}
+                  {adapter.version ? ` · v${adapter.version}` : ''}
+                </div>
+                {adapter.limits && (
+                  <div className="os-metric-label" style={{ marginTop: 6, whiteSpace: 'normal' }}>
+                    {adapter.limits}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </>
       )}
 
       <div className="os-notice">
