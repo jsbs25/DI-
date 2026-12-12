@@ -34,11 +34,16 @@ jobs:
       - name: Validate remote browser deployment configuration
         run: |
           docker compose --env-file deploy/one-browser-cloud/.env.example -f deploy/one-browser-cloud/docker-compose.yml config --quiet
-          docker run --rm \
+          mkdir -p "$RUNNER_TEMP/one-browser-certs"
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/one-browser-certs/key.pem" -out "$RUNNER_TEMP/one-browser-certs/cert.pem" -days 1 -subj "/CN=browser.example.com" -addext "subjectAltName=DNS:browser.example.com,DNS:*.browser.example.com"
+          docker run --rm --entrypoint caddy \
             -e ONE_BROWSER_HOST=browser.example.com \
             -e ONE_APP_ORIGIN=https://www.example.com \
+            -e ONE_BROWSER_CERT_FILE=/certs/cert.pem \
+            -e ONE_BROWSER_KEY_FILE=/certs/key.pem \
             -v "$PWD/deploy/one-browser-cloud/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            caddy:2.11 validate --config /etc/caddy/Caddyfile
+            -v "$RUNNER_TEMP/one-browser-certs:/certs:ro" \
+            caddy:2.11 validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Test SSRF destination policy
         run: npm run test:security:browser-ssrf
       - name: Test Browser and Live Interpreter reliability
