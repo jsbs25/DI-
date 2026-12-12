@@ -40,7 +40,7 @@ jobs:
             src/features/search/services/translationChunks.test.ts \
             src/components/learning/intel/reviewCounts.test.ts \
             src/components/library/one/libraryStorage.test.ts \
-            server/languageIntel/libraryBridge.test.ts \\
+            server/languageIntel/libraryBridge.test.ts \
             server/languageIntel/libraryPracticePacks.test.ts
       - name: Test Library and Language Center regression suites
         run: |
