@@ -13,3 +13,5 @@ settings:
   SELKIES_FRAMERATE: "30-30"
   SELKIES_VIDEO_BITRATE: "4000"
   SELKIES_CPU_ENCODE_THREADING: "true"
+session_hours: 12
+session_idle_minutes: 120
