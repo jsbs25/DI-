@@ -2,7 +2,7 @@
  * Tesseract OCR 闸门 + URL 推导测试（2026-12-01 接入）。
  * 闸门定版（实测报告）：平均词置信 ≥85 且低置信(<60)词占比 ≤10% 才采用。
  */
-import { tesseractGatePasses, tesseractOcrUrl, type TesseractOcrResult } from '../server/ai/tesseractOcr.ts';
+import { resolveTesseractLanguage, tesseractGatePasses, tesseractOcrUrl, type TesseractOcrResult } from '../server/ai/tesseractOcr.ts';
 
 let pass = 0;
 let fail = 0;
@@ -40,6 +40,12 @@ check(
 );
 check('URL 推导空输入回空', tesseractOcrUrl('') === '');
 check('URL 推导非法输入回空', tesseractOcrUrl('not a url') === '');
+check('阿拉伯语映射 ara', resolveTesseractLanguage('ar') === 'ara');
+check('英语映射 eng', resolveTesseractLanguage('en') === 'eng');
+check('简体中文映射 chi_sim', resolveTesseractLanguage('zh') === 'chi_sim');
+check('中文地区标签映射 chi_sim', resolveTesseractLanguage('zh-CN') === 'chi_sim');
+check('自动语言保持双语回退', resolveTesseractLanguage('auto') === 'ara+eng');
+check('未知语言不猜测', resolveTesseractLanguage('fr') === null);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
