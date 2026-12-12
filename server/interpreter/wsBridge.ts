@@ -30,7 +30,11 @@ import {
 // @ts-ignore
 import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import { interpreterDb } from './db.ts';
-import { resolveFallbackTranslationFlushDelay, resolveLiveActivityDetection, resolveLiveInputLanguageHints } from './liveVadConfig.ts';
+import {
+  resolveFallbackTranslationFlushDelay,
+  resolveLiveActivityDetection,
+  resolveLiveInputLanguageHints,
+} from './liveVadConfig.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import {
   getInterpreterLiveAiClient,
@@ -486,7 +490,7 @@ export function attachInterpreterWs(
       const trimmedOut = ch.outputBuffer.trim();
       // Match the live speech turn's language: Arabic keeps longer breath/clause pauses,
       // while punctuation and short CJK pauses still flush quickly.
-      // A provider turnComplete event can still finalize earlier when authoritative. 
+      // A provider turnComplete event can still finalize earlier when authoritative.
       const delayMs = resolveFallbackTranslationFlushDelay(ch.sourceLanguage, trimmedOut);
       ch.finalizeTimer = setTimeout(() => {
         ch.finalizeTimer = null;
@@ -586,8 +590,7 @@ export function attachInterpreterWs(
       const targetLang = ch.targetLanguage;
       const sourceLang = ch.sourceLanguage;
 
-      // Bias ASR decoder explicitly toward the conversation's language pair so hearing accuracy is maximal!
-      // ASR must be biased only toward what the speaker is saying.
+       // ASR must be biased only toward what the speaker is saying.
       // Including targetLang here can make the recognizer hear the translation language
       // instead of the microphone language (especially when sourceLanguage is "auto").
       const langHints = resolveLiveInputLanguageHints(sourceLang);
