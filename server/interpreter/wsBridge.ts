@@ -442,7 +442,8 @@ export function attachInterpreterWs(
           lockedTarget: ch.targetLanguage,
           shouldAbort: () =>
             socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
-            channelEpoch[ch.channel] !== epoch || seq !== ch.fallbackPreviewSeq,
+            channelEpoch[ch.channel] !== epoch || seq !== ch.fallbackPreviewSeq ||
+            latest !== ch.fallbackPreviewText.trim(),
           onPartial: (translatedSoFar, latencyMs) => {
             if (
               socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
