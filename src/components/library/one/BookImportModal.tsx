@@ -18,7 +18,7 @@ import {
 } from './libraryStorage.ts';
 import { buildLocalSegments } from './readerCore.ts';
 import { UploadRing, oneToast } from '../../ui/interactions.tsx';
-import { ownerScopedBookId } from '../../../utils/libraryBookIdentity.ts';
+import { ownerScopedBookId, serverUploadBookBaseId } from '../../../utils/libraryBookIdentity.ts';
 
 interface ImportQueueItem {
   key: string;
@@ -207,18 +207,23 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
       } catch {
         // Offline / guest fallback: store completely in IndexedDB so reading works locally
         const localBaseBook = buildLocalFallbackBook(parsed, copySuffix);
+        const mimeType = parsed.file.type || (parsed.format === 'pdf' ? 'application/pdf' : parsed.format === 'epub' ? 'application/epub+zip' : 'text/plain');
+        // Match the server's SHA-1-derived ID before queuing a cloud retry.
+        // If WebCrypto is unavailable, keep the local copy but never pretend it can sync.
+        const serverBaseId = ownerId !== 'guest' && policy !== 'keep_both'
+          ? await serverUploadBookBaseId(parsed.format, parsed.arrayBuffer)
+          : null;
         const localBook: Book = {
           ...localBaseBook,
           id: ownerId !== 'guest' && policy !== 'keep_both'
-            ? ownerScopedBookId(localBaseBook.id, ownerId)
+            ? ownerScopedBookId(serverBaseId || localBaseBook.id, ownerId)
             : localBaseBook.id,
           ownerId,
         };
-        const mimeType = parsed.file.type || (parsed.format === 'pdf' ? 'application/pdf' : 'application/epub+zip');
         await saveLocalImportedBook(localBook, ownerId);
         await saveLocalBookBinary(localBook.id, parsed.arrayBuffer, mimeType);
         let queuedForCloudSync = false;
-        if (ownerId !== 'guest' && policy !== 'keep_both') {
+        if (ownerId !== 'guest' && policy !== 'keep_both' && serverBaseId) {
           queuedForCloudSync = await savePendingLocalImportSync({
             bookId: localBook.id,
             ownerId,
