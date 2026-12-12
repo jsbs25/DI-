@@ -33,6 +33,7 @@ import {
 import { Modality, ThinkingLevel } from '@google/genai';
 import { aiGateway } from './server/aiGateway.ts';
 import { createOneAiAdminRouter } from './server/oneAi/adminRoutes.ts';
+import { createOneSearchRouter } from './server/search/index.ts';
 import { createOneAiAgentRouter } from './server/oneAi/agentOrchestrator.ts';
 import { handleEnvironmentWeatherRoute } from './server/environmentWeather.ts';
 import { handleReaderFontAssetRoute, handleReaderFontsCssRoute } from './server/chinaFontProxy.ts';
@@ -5265,6 +5266,7 @@ app.get('/api/games/rooms', (req, res) => {
 // 7. EARTH ONE UNIFIED AI GATEWAY & MULTI-MODEL DISPATCH
 // -------------------------------------------------------------
 app.use('/api/admin/ai', createOneAiAdminRouter(getSessionUser));
+app.use(createOneSearchRouter({ getSessionUser, isBossUser }));
 app.get('/api/environment/weather', handleEnvironmentWeatherRoute);
 app.get('/api/fonts/reader.css', handleReaderFontsCssRoute);
 app.get('/api/fonts/asset', handleReaderFontAssetRoute);

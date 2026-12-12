@@ -1,0 +1,139 @@
+/* ONE ORIGIN 设计令牌（Design Tokens）— 2026-12-12
+   Quiet futurism：安静、克制、纸面感。F 朱砂印方向。
+   朱砂红 #B8381F 只落在印章点 / 选中态 / 关键笔画 / 焦点环，绝不大面积铺色。
+   银为辅：边框、次级文字、分隔线。无星球、无辉光、无过度渐变、无 3D、无装饰动画。
+   浅色为默认；深色经全站 --i2-* 变量自动跟随，阅读器另有独立主题令牌。
+   全部使用 CSS 逻辑属性（margin-inline / padding-inline / inset-inline），阿语 RTL 自动镜像。 */
+
+.one-search {
+  /* ---- 色板 ---- */
+  --os-seal: var(--i2-seal, #b8381f);                 /* 朱砂：印章/选中/关键笔画 */
+  --os-seal-soft: var(--i2-seal-soft, rgba(184, 56, 31, 0.1));
+  --os-silver-100: #eef0f2;
+  --os-silver-200: #dde1e5;
+  --os-silver-300: #c3c9d0;
+  --os-silver-400: #9aa3ad;
+  --os-silver-500: #6e7782;
+  --os-silver-600: #4f555e;
+  --os-ink: #26292e;                                   /* 墨：正文 */
+  --os-paper: #f4f4f1;                                 /* 浅灰纸面底 */
+  --os-text: var(--i2-text, var(--os-ink));
+  --os-text-2: var(--i2-text-secondary, var(--os-silver-600));
+  --os-text-3: var(--i2-text-tertiary, #565c64);
+  --os-border: var(--i2-border, rgba(70, 76, 84, 0.18));
+  --os-border-strong: var(--i2-border-strong, rgba(70, 76, 84, 0.3));
+  --os-surface: var(--i2-surface-elevated, rgba(255, 255, 255, 0.72));
+  --os-surface-solid: var(--i2-surface, #ffffff);
+  --os-fill: var(--i2-fill-secondary, rgba(70, 76, 84, 0.06));
+  --os-focus-ring: var(--os-seal);
+
+  /* ---- 字体（三语同风格；正文阅读另配衬线选项） ---- */
+  --os-font-ui: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans Arabic", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --os-font-arabic: "Noto Naskh Arabic", "Geeza Pro", "Traditional Arabic", serif;
+  --os-font-reader-serif: "Songti SC", "STSong", "Noto Serif SC",
+    "Noto Naskh Arabic", Georgia, serif;
+  --os-font-reader-sans: var(--os-font-ui);
+  --os-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* ---- 字号阶梯（正文 ≥12px，阅读正文默认 17px） ---- */
+  --os-text-xs: 12px;
+  --os-text-sm: 13px;
+  --os-text-md: 15px;
+  --os-text-lg: 17px;
+  --os-text-xl: 21px;
+  --os-text-display: clamp(34px, 9vw, 54px);
+  --os-leading-tight: 1.35;
+  --os-leading-body: 1.65;
+  --os-leading-reader: 1.85;
+
+  /* ---- 间距（4px 基准） ---- */
+  --os-space-1: 4px;
+  --os-space-2: 8px;
+  --os-space-3: 12px;
+  --os-space-4: 16px;
+  --os-space-5: 20px;
+  --os-space-6: 24px;
+  --os-space-8: 32px;
+  --os-space-10: 40px;
+
+  /* ---- 圆角（克制：小圆角为主，不做大浮卡） ---- */
+  --os-radius-sm: 8px;
+  --os-radius-md: 12px;
+  --os-radius-lg: 18px;
+  --os-radius-pill: 999px;
+
+  /* ---- 触控与布局 ---- */
+  --os-touch: 44px;                                    /* 最小触控目标 */
+  --os-content-max: 880px;
+  --os-reader-max: 680px;
+  --os-reader-max-wide: 860px;
+
+  /* ---- 动效（克制：只做状态过渡，不做装饰动画） ---- */
+  --os-motion-fast: 120ms;
+  --os-motion: 180ms;
+  --os-ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ---- 阴影（纸面轻影，无辉光） ---- */
+  --os-shadow-sm: 0 1px 2px rgba(23, 25, 28, 0.05);
+  --os-shadow-md: 0 1px 2px rgba(23, 25, 28, 0.05), 0 10px 28px rgba(23, 25, 28, 0.06);
+
+  font-family: var(--os-font-ui);
+}
+
+/* 深色：全站 --i2-* 已切换时上面的映射自动生效；
+   独立深色令牌供阅读器主题与无 --i2 环境兜底。 */
+.one-search[data-os-theme='dark'] {
+  --os-text: #e8eaed;
+  --os-text-2: #b6bcc4;
+  --os-text-3: #9aa3ad;
+  --os-border: rgba(220, 225, 232, 0.16);
+  --os-border-strong: rgba(220, 225, 232, 0.3);
+  --os-surface: rgba(32, 35, 40, 0.86);
+  --os-surface-solid: #202328;
+  --os-fill: rgba(220, 225, 232, 0.08);
+  --os-seal-soft: rgba(184, 56, 31, 0.22);
+}
+
+/* 阅读器三主题（纸 / 浅 / 深），与全站主题解耦，用户在阅读设置里选 */
+.os-reader[data-reader-theme='paper'] {
+  --os-reader-bg: #f7f3ea;
+  --os-reader-text: #2b2620;
+  --os-reader-text-2: #6b6257;
+  --os-reader-border: rgba(90, 78, 60, 0.22);
+}
+.os-reader[data-reader-theme='light'] {
+  --os-reader-bg: #ffffff;
+  --os-reader-text: #26292e;
+  --os-reader-text-2: #4f555e;
+  --os-reader-border: rgba(70, 76, 84, 0.18);
+}
+.os-reader[data-reader-theme='dark'] {
+  --os-reader-bg: #17191d;
+  --os-reader-text: #e4e6e9;
+  --os-reader-text-2: #a7aeb8;
+  --os-reader-border: rgba(220, 225, 232, 0.16);
+}
+
+/* RTL：阿语正文字体与行高微调；方向由 dir 属性 + 逻辑属性处理，不写死 left/right */
+[dir='rtl'] .one-search,
+.one-search[dir='rtl'] {
+  font-family: var(--os-font-arabic), var(--os-font-ui);
+}
+[dir='rtl'] .os-reader-body,
+.os-reader[dir='rtl'] .os-reader-body {
+  font-family: var(--os-font-arabic), var(--os-font-reader-serif);
+  line-height: 2;
+}
+
+/* 动效克制：尊重系统 reduced-motion，全部过渡/动画关闭 */
+@media (prefers-reduced-motion: reduce) {
+  .one-search *,
+  .one-search *::before,
+  .one-search *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
