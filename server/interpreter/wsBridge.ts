@@ -2,9 +2,9 @@
  * ONE INTERPRETER — Ultra-Low-Latency, High-Accuracy Bidirectional Simultaneous Streaming Bridge (/ws/interpreter)
  *
  * Production optimizations verified live against `gemini-4-live-translate`:
- *  1) Hair-Trigger VAD + Full First-Syllable Preservation:
- *     - START_SENSITIVITY_HIGH + END_SENSITIVITY_HIGH + prefixPaddingMs=120 + silenceDurationMs=150
- *     - Triggers instantaneously the moment speech begins while retroactively preserving the first 120ms plosive onset.
+ *  1) Sensitive speech onset + Full First-Syllable Preservation:
+ *     - START_SENSITIVITY_HIGH + END_SENSITIVITY_HIGH + prefixPaddingMs=120 + silenceDurationMs=600
+ *     - Keeps the 120ms onset look-back while allowing natural clause pauses before closing the turn.
  *  2) Language-Biased Acoustic Recognition (`inputAudioTranscription.languageCodes`):
  *     - Biases the ASR decoder to the active conversation language pair so homophones/accents are heard accurately
  *       with automatic fallback if a rare language code is rejected upstream.
@@ -31,7 +31,7 @@ import {
 // @ts-ignore
 import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import { interpreterDb } from './db.ts';
-import { LIVE_ACTIVITY_DETECTION } from './liveVadConfig.ts';
+import { LIVE_ACTIVITY_DETECTION, LIVE_TRANSLATION_FINALIZE_DELAYS } from './liveVadConfig.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import {
   getInterpreterLiveAiClient,
@@ -486,8 +486,10 @@ export function attachInterpreterWs(
       if (ch.finalizeTimer) clearTimeout(ch.finalizeTimer);
       const trimmedOut = ch.outputBuffer.trim();
       const endsWithSentence = trimmedOut.length >= 8 && TERMINAL_PUNCT_RE.test(trimmedOut);
-      // Ultra-snappy 280ms finalization on terminal punctuation; 900ms on natural speech pause
-      const delayMs = endsWithSentence ? 280 : 900;
+      // Keep a natural short-pause window after sentence punctuation; the VAD turn-complete event may still finalize sooner.
+      const delayMs = endsWithSentence
+        ? LIVE_TRANSLATION_FINALIZE_DELAYS.terminalPunctuationMs
+        : LIVE_TRANSLATION_FINALIZE_DELAYS.naturalPauseMs;
       ch.finalizeTimer = setTimeout(() => {
         ch.finalizeTimer = null;
         if (!ch.closing && ch.outputBuffer.trim()) {
