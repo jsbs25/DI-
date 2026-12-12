@@ -433,6 +433,30 @@ test('并发批次预留每日预算，不能重复消费同一页额度', async
   assert.equal(logged.count, 1);
 });
 
+test('frontier：同一批次严格遵守每主机并发上限', () => {
+  const { crawler } = testCrawler({ maxQueue: 10, hostConcurrency: 1 });
+  const f = crawler.frontier;
+  for (const suffix of ['a', 'b', 'c']) {
+    assert.equal(f.enqueue(`https://same-host.example/${suffix}`, { priority: 0 }), true);
+  }
+  assert.equal(f.enqueue('https://other-host.example/a', { priority: 0 }), true);
+
+  const claimed = f.claim(4, new Set(), new Set(), 1, new Map());
+  assert.equal(claimed.length, 2);
+  assert.equal(claimed.filter((item) => item.domain === 'same-host.example').length, 1);
+  assert.equal(claimed.filter((item) => item.domain === 'other-host.example').length, 1);
+
+  const claimedWithOneAlreadyActive = f.claim(
+    4, new Set(), new Set(), 2, new Map([['same-host.example', 1]]),
+  );
+  assert.equal(claimedWithOneAlreadyActive.length, 2);
+  assert.equal(
+    claimedWithOneAlreadyActive.filter((item) => item.domain === 'same-host.example').length,
+    1,
+    'existing active work plus newly selected work must not exceed hostConcurrency=2',
+  );
+});
+
 test('frontier：优先级、背压、重试退避', () => {
   const { crawler } = testCrawler({ maxQueue: 2 });
   const f = crawler.frontier;
