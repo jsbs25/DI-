@@ -3,11 +3,10 @@
  *
  * Production optimizations verified live against `gemini-4-live-translate`:
  *  1) Sensitive speech onset + Full First-Syllable Preservation:
- *     - START_SENSITIVITY_HIGH + END_SENSITIVITY_HIGH + prefixPaddingMs=120 + silenceDurationMs=600
- *     - Keeps the 120ms onset look-back while allowing natural clause pauses before closing the turn.
- *  2) Language-Biased Acoustic Recognition (`inputAudioTranscription.languageCodes`):
- *     - Biases the ASR decoder to the active conversation language pair so homophones/accents are heard accurately
- *       with automatic fallback if a rare language code is rejected upstream.
+ *     - START_SENSITIVITY_HIGH + 120ms prefix padding + source-language-specific silence windows
+ *     - Keeps the onset look-back while protecting longer Arabic clause pauses.
+ *  2) Source-Language Acoustic Recognition (`inputAudioTranscription.languageCodes`):
+ *     - Hints ASR only with the spoken/source language; target language is never used as an input-audio hint.
  *  3) Zero-Overhead Binary WebSocket Framing (Both Directions) + TCP_NODELAY:
  *     - Uplink binary:  [1B channel: 0x01=AUTO, 0x02=A, 0x03=B][raw Int16 PCM16 LE @ 16kHz]
  *     - Downlink binary (when binaryAudio=true): [1B: 0x10=ChA PCM24k, 0x11=ChB PCM24k][raw Int16 PCM24k LE]
@@ -31,7 +30,7 @@ import {
 // @ts-ignore
 import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import { interpreterDb } from './db.ts';
-import { LIVE_TRANSLATION_FINALIZE_DELAYS, resolveFallbackTranslationFlushDelay, resolveLiveActivityDetection, resolveLiveInputLanguageHints } from './liveVadConfig.ts';
+import { resolveFallbackTranslationFlushDelay, resolveLiveActivityDetection, resolveLiveInputLanguageHints } from './liveVadConfig.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import {
   getInterpreterLiveAiClient,
@@ -147,7 +146,6 @@ interface IncomingWsPacket {
   error?: string;
 }
 
-const TERMINAL_PUNCT_RE = /[.!?。！？؟]\s*$/;
 const NOISE_TOKEN_RE = /(<noise>|\[noise\]|\[inaudible\]|\[silence\]|\[blank_audio\]|\(music\)|\(applause\))/gi;
 const WARMUP_SILENCE_20MS_B64 = Buffer.alloc(640).toString('base64'); // 320 samples * 2B @ 16kHz
 
@@ -486,11 +484,10 @@ export function attachInterpreterWs(
     const scheduleAutoFinalize = (ch: ChannelState) => {
       if (ch.finalizeTimer) clearTimeout(ch.finalizeTimer);
       const trimmedOut = ch.outputBuffer.trim();
-      const endsWithSentence = trimmedOut.length >= 8 && TERMINAL_PUNCT_RE.test(trimmedOut);
-      // Keep a natural short-pause window after sentence punctuation; the VAD turn-complete event may still finalize sooner.
-      const delayMs = endsWithSentence
-        ? LIVE_TRANSLATION_FINALIZE_DELAYS.terminalPunctuationMs
-        : LIVE_TRANSLATION_FINALIZE_DELAYS.naturalPauseMs;
+      // Match the live speech turn's language: Arabic keeps longer breath/clause pauses,
+      // while punctuation and short CJK pauses still flush quickly.
+      // A provider turnComplete event can still finalize earlier when authoritative. 
+      const delayMs = resolveFallbackTranslationFlushDelay(ch.sourceLanguage, trimmedOut);
       ch.finalizeTimer = setTimeout(() => {
         ch.finalizeTimer = null;
         if (!ch.closing && ch.outputBuffer.trim()) {
