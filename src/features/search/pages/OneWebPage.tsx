@@ -66,7 +66,7 @@ function normalizeAddress(input: string): { kind: 'url'; url: string } | { kind:
 export function OneWebPage({ lang, onNavigateTab }: OneWebPageProps) {
   const uiLang = lang === 'ar' ? 'ar' : lang === 'en' ? 'en' : 'zh';
   const [page, setPage] = useState<BrowserLocation>(initialLocation);
-  const [address, setAddress] = useState(() => initialLocation().url);
+  const [address, setAddress] = useState(page.url);
 
   const navigate = (raw: string) => {
     const destination = normalizeAddress(raw);
