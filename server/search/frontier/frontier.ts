@@ -168,6 +168,14 @@ export class Frontier {
     return Number(r.changes);
   }
 
+  /** Count only retry-ready rows; future backoff items must not keep a batch sleeping. */
+  readyQueueSize(now = Date.now()): number {
+    const row = this.db.prepare(
+      "SELECT COUNT(*) AS count FROM frontier WHERE status='queued' AND next_attempt_at<=?",
+    ).get(now) as { count: number };
+    return row.count;
+  }
+
   stats(): Record<string, number> {
     const rows = this.db.prepare(
       'SELECT status, priority, COUNT(*) AS c FROM frontier GROUP BY status, priority',
