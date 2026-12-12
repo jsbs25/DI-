@@ -1021,6 +1021,7 @@ export class InterpreterAudioEngine {
           // 停掉麦克风上行（再发音频也只会被服务端丢弃），界面切到打字翻译。
           const ch: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           this.textOnlyChannels.add(ch);
+          this.stopSpeculativeSpeechHint();
           this.stopMicCapture();
           this.callbacks.onStatusChange('text-only', 'Text-only translation mode');
           this.callbacks.onTextOnlyMode?.({
@@ -1161,6 +1162,7 @@ export class InterpreterAudioEngine {
           const ch: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           this.textOnlyChannels.add(ch);
           this.intentionalStop = true;
+          this.stopSpeculativeSpeechHint();
           if (this.reconnectTimer) {
             clearTimeout(this.reconnectTimer);
             this.reconnectTimer = null;
@@ -1595,6 +1597,7 @@ export class InterpreterAudioEngine {
           speakerLabel: ch.speakerLabel,
           sourceText: clean,
           translatedText: '',
+          sourceLanguage: ch.sourceLanguage,
           targetLanguage: ch.targetLanguage,
         });
 
