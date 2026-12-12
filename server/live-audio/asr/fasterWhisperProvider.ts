@@ -197,6 +197,12 @@ export class FasterWhisperProvider implements AsrProvider {
       sequenceNumber: 0,
       closed: false,
     });
+    // 后台预热 sidecar（进程+模型加载）：此前等第一句 endSegment 才
+    // 冷启动，2026-12-12 shadow 核验实测阿语首定稿 48.7 秒。
+    // 预热失败经 onError 上报（接线层 new 模式据此切回旧路），不静默。
+    void this.ensureSidecar().catch((error: unknown) => {
+      this.reportError(error instanceof Error ? error : new Error(String(error)));
+    });
   }
 
   async pushAudio(sessionId: string, pcm: Int16Array): Promise<void> {

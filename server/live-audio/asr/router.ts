@@ -59,6 +59,16 @@ export class AsrRouter {
     return this.streaming;
   }
 
+  /**
+   * 某源语言实际会走的 Provider 是否可用（模型/运行时齐全）。
+   * 2026-12-12 shadow 核验：阿语整句路 startSession 不验可用性、
+   * 不预热，模型缺失时要等第一句说完冲刷才报错，用户白等一句；
+   * 接线层 start 时先查这里，不可用当场回退旧路。
+   */
+  async availableFor(language: string | undefined): Promise<boolean> {
+    return this.pickProvider(language).available();
+  }
+
   private accept(event: RecognitionEvent): void {
     const result: LedgerResult = this.ledger.apply(event);
     if (!result.accepted) {

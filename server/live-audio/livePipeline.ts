@@ -113,6 +113,8 @@ export interface AsrRouterLike {
   close(): Promise<void>;
   /** 注入桩可选：真实路由没有此方法，可用性由 Provider 检查。 */
   available?: () => Promise<boolean>;
+  /** 按源语言查实际 Provider 可用性（真实 AsrRouter 提供）。 */
+  availableFor?: (language: string) => Promise<boolean>;
 }
 
 export interface TranslationEngineLike {
@@ -207,6 +209,17 @@ export class LiveChannelPipeline {
   private lastHealthStatus = '';
   private seqAllocator = 0;
   private segmentCounter = 0;
+  /**
+   * 阿语整句路（faster-whisper）只缓冲音频，endSegment 才识别出 FINAL。
+   * 2026-12-12 shadow 核验实测：本层此前从不调 endSegment，阿语新链路
+   * 全程零识别事件（预热 10 秒也一样），切 new 等于阿语同传全灭。
+   * 现在按静音触发：有语音后静音 ≥700ms（或连续语音 ≥15s）调一次
+   * router.endSegment()，sidecar 内 VAD 切句后回 FINAL。
+   */
+  private lastSpeechAtMs = 0;
+  private speechSinceFlush = false;
+  private segmentStartedAtMs = 0;
+  private segmentFlushInFlight = false;
   private readonly segmentIdMap = new Map<string, string>();
   /**
    * 时间线版本号：L2 stable 与 L3 final 文本不变时 segment version 相同，
@@ -259,12 +272,23 @@ export class LiveChannelPipeline {
     });
     this.engine.on((event) => {
       if (event.type === 'frame') {
+        // 帧已由事件交付给本层；引擎内部队列必须同步排空，否则队列
+        // （250 帧=5 秒）满后每帧都记一次 queue-overflow 丢帧，
+        // health/metrics 会误报持续丢帧（2026-12-12 shadow 核验实测：
+        // 18.9 秒音频误报 droppedFrames=1386，实际帧都送到了）。
+        this.engine.drain();
         this.audioBuffer.push(event.frame);
         void this.pump();
       } else if (event.type === 'dropped') {
         this.metrics.droppedFrames += event.count;
         this.pushHealth(true);
       } else if (event.type === 'input' && event.activity === 'speech') {
+        const now = Date.now();
+        if (!this.speechSinceFlush) {
+          this.speechSinceFlush = true;
+          this.segmentStartedAtMs = now;
+        }
+        this.lastSpeechAtMs = now;
         this.segmentManager.notifyVad(true, 0);
       }
     });
@@ -294,7 +318,10 @@ export class LiveChannelPipeline {
     this.segmentManager = new SemanticSegmentManager(this.pipelineSessionId, {
       onSegmentEvent: (ev) => this.handleSegmentEvent(ev),
     });
-    this.translation = deps.translationEngine ?? new OneTranslationEngine({ userTier: 'guest' });
+    // 主路 Router 超时压到 3 秒：默认 15 秒在 shadow 核验里把首定稿
+    // 拖到 20.7 秒（旧路免费竞速实测 0.3–1.2 秒）；超时后走免费兜底。
+    this.translation =
+      deps.translationEngine ?? new OneTranslationEngine({ userTier: 'guest', routerTimeoutMs: 3000 });
     this.ttsQueue =
       deps.ttsQueue ??
       new TtsPlaybackQueue({
@@ -375,6 +402,20 @@ export class LiveChannelPipeline {
           reason: `${asrProvider} unavailable`,
         };
       }
+      // 真实路由内部 Provider 不外露：按源语言查可用性，阿语模型
+      // 缺失时 start 当场失败回退旧路，不等第一句说完才发现。
+      if (
+        this.router.availableFor &&
+        !(await this.router.availableFor(this.opts.sourceLanguage))
+      ) {
+        return {
+          ok: false,
+          asrProvider,
+          asrLocality: 'unavailable',
+          modelStatus: 'unavailable',
+          reason: `${asrProvider} unavailable (model files or runtime missing)`,
+        };
+      }
       await this.router.startSession({
         sessionId: this.pipelineSessionId,
         sourceLanguage: this.opts.sourceLanguage,
@@ -395,6 +436,7 @@ export class LiveChannelPipeline {
     this.tickTimer = setInterval(() => {
       try {
         this.segmentManager.tick();
+        this.maybeFlushSegment();
       } catch (err) {
         this.handleError(err as Error);
       }
@@ -415,6 +457,25 @@ export class LiveChannelPipeline {
     } catch (err) {
       this.handleError(err as Error);
     }
+  }
+
+  /** 阿语整句路静音冲刷（见 speechSinceFlush 注释）；流式路不触发。 */
+  private maybeFlushSegment(): void {
+    if (!this.started || this.closed || this.segmentFlushInFlight) return;
+    if (!this.opts.sourceLanguage.toLowerCase().startsWith('ar')) return;
+    if (!this.speechSinceFlush || !this.router.endSegment) return;
+    const now = Date.now();
+    const silenceMs = now - this.lastSpeechAtMs;
+    const segmentMs = now - this.segmentStartedAtMs;
+    if (silenceMs < 700 && segmentMs < 15_000) return;
+    this.speechSinceFlush = false;
+    this.segmentFlushInFlight = true;
+    void this.router
+      .endSegment(this.pipelineSessionId)
+      .catch((err) => this.handleError(err as Error))
+      .finally(() => {
+        this.segmentFlushInFlight = false;
+      });
   }
 
   private async pump(): Promise<void> {
@@ -767,8 +828,9 @@ export class LiveChannelPipeline {
     return {
       ...this.metrics,
       segmentEvents: { ...this.metrics.segmentEvents },
-      droppedFrames:
-        this.metrics.droppedFrames + this.engine.getStats().droppedFrames,
+      // metrics.droppedFrames 已含引擎 dropped 事件 + 有界缓冲丢帧；
+      // 此前再加一遍引擎计数，丢帧数翻倍误报（shadow 核验实测）。
+      droppedFrames: this.metrics.droppedFrames,
       echoGatedFrames: this.engine.getStats().echoGatedFrames,
     };
   }
@@ -790,11 +852,37 @@ export class LiveChannelPipeline {
 
   async close(drainMs = 350): Promise<void> {
     if (this.closed) return;
+    // 阿语整句路：先把缓冲音频冲刷识别（FINAL 在 endSegment 内回），
+    // 否则关会话时最后一句永远识别不出来（closed 后事件被丢）。
+    let flushedSegment = false;
+    if (
+      this.opts.sourceLanguage.toLowerCase().startsWith('ar') &&
+      this.speechSinceFlush &&
+      this.router.endSegment
+    ) {
+      this.speechSinceFlush = false;
+      flushedSegment = true;
+      try {
+        await Promise.race([
+          this.router.endSegment(this.pipelineSessionId),
+          new Promise((r) => setTimeout(r, 10_000)),
+        ]);
+      } catch {}
+    }
     // 先定稿残留片段（触发 LEVEL 3 → 翻译 → 落库回调），再拆链路。
     try {
       this.segmentManager.endSession();
     } catch {}
-    if (drainMs > 0) await new Promise((r) => setTimeout(r, Math.min(drainMs, 650)));
+    if (flushedSegment) {
+      // 等最后一句翻译定稿（最多 2.5 秒），不让它随拆链路丢失。
+      const finalsBefore = this.metrics.finals + this.metrics.corrections;
+      for (let i = 0; i < 25; i++) {
+        if (this.metrics.finals + this.metrics.corrections > finalsBefore) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    } else if (drainMs > 0) {
+      await new Promise((r) => setTimeout(r, Math.min(drainMs, 650)));
+    }
     this.closed = true;
     if (this.tickTimer) clearInterval(this.tickTimer);
     if (this.healthTimer) clearInterval(this.healthTimer);

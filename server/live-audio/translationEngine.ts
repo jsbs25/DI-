@@ -39,7 +39,6 @@ import type { UserTier } from '../oneAi/types.ts';
 import { normalizeLangCode } from '../interpreter/languages.ts';
 import { translateTextUniversal } from '../interpreter/translationEngine.ts';
 import type { SegmentEvent } from './segmentManager.ts';
-import { markTranslationActivity } from './warmup.ts';
 
 // ---------------------------------------------------------------------------
 // 语言方向
@@ -236,8 +235,8 @@ interface ConversationSession {
   lastActivityAt: number;
   queue: Promise<void>;
   inFlight: Map<string, AbortController>;
-  /** 每段已见的最高版本号：排队中的旧版 stable 被新版取代时直接跳过（合并）。 */
-  latestVersion: Map<string, number>;
+  /** 每段已入队最高版本：串行队列里排到的旧版本直接跳过，不堵定稿。 */
+  latestVersions: Map<string, number>;
   stats: {
     translatedSegments: number;
     corrections: number;
@@ -257,13 +256,9 @@ export interface TranslationEngineOptions {
   userTier?: UserTier;
   /** 单次 Router 翻译超时（毫秒）。默认 15000。 */
   routerTimeoutMs?: number;
-  /**
-   * Router 限时竞速（2026-12-12 冷启动修复）：LEVEL 2 stable 等 Router
-   * 超过此限（默认 2500ms）即中止 Router、改走免费竞速路，不再等满
-   * 15 秒超时——冷启动首翻 17.5 秒的主要来源就是这段干等。
-   */
+  /** LEVEL2 stable 的 Router 等待上限（默认 2500ms），超时中止主路走免费兜底。 */
   routerDeadlineStableMs?: number;
-  /** LEVEL 3 final 的 Router 等待上限（默认 4500ms），质量优先但不干等。 */
+  /** LEVEL3 final 的 Router 等待上限（默认 4500ms）。 */
   routerDeadlineFinalMs?: number;
   /**
    * 方言处理模式。默认 false：方言按原意直接翻译，
@@ -345,7 +340,7 @@ export class OneTranslationEngine {
       lastActivityAt: Date.now(),
       queue: Promise.resolve(),
       inFlight: new Map(),
-      latestVersion: new Map(),
+      latestVersions: new Map(),
       stats: {
         translatedSegments: 0,
         corrections: 0,
@@ -414,8 +409,8 @@ export class OneTranslationEngine {
       console.warn(`[live-translation] no session for ${ev.sessionId}; createSession first`);
       return Promise.resolve(null);
     }
-    const seen = session.latestVersion.get(ev.segmentId) ?? 0;
-    if (ev.version > seen) session.latestVersion.set(ev.segmentId, ev.version);
+    const prevLatest = session.latestVersions.get(ev.segmentId) ?? 0;
+    if (ev.version > prevLatest) session.latestVersions.set(ev.segmentId, ev.version);
     const task = session.queue.then(() => this.translateNow(session, ev));
     // 队列不断链：任务抛错也只记日志，不让后续翻译卡住。
     session.queue = task.then(
@@ -436,22 +431,14 @@ export class OneTranslationEngine {
     const started = Date.now();
     // 会话已结束（endSession 删了会话）但队列任务仍在跑：直接丢弃，不出结果。
     if (!this.sessions.has(session.conversationId)) return null;
+    // 排队期间同段已有更高版本入队：旧版本跳过，不堵后面的定稿
+    // （2026-12-12 shadow 核验：LEVEL2 旧版串行翻译把首定稿拖慢数秒）。
+    if (!ev.corrected && ev.version < (session.latestVersions.get(ev.segmentId) ?? 0)) {
+      return null;
+    }
     session.lastActivityAt = started;
     session.currentSegmentId = ev.segmentId;
-    markTranslationActivity(started);
     const status: TranslationStatus = ev.corrected ? 'corrected' : ev.level === 3 ? 'final' : 'stable';
-
-    // 合并跳过：排队期间同段已有更新版本（提前 LEVEL 2 的修订/FINAL），
-    // 旧版 stable 不再调模型——字幕只出最新译文，不重复、不闪烁、不浪费额度。
-    // final/corrected 永不跳过（定稿必须出）。
-    if (status === 'stable' && ev.version < (session.latestVersion.get(ev.segmentId) ?? ev.version)) {
-      return null;
-    }
-    // 已定稿的段，迟到的 stable 不许覆盖 final。
-    const priorRecord = session.contextWindow.find((r) => r.segmentId === ev.segmentId);
-    if (status === 'stable' && priorRecord && priorRecord.status === 'final') {
-      return null;
-    }
 
     // 晋升：原文与已译版本完全一致（LEVEL 2 重复事件或 LEVEL 3 到达）时
     // 不再调模型，直接改状态。
@@ -475,11 +462,23 @@ export class OneTranslationEngine {
     }
 
     // 同 segmentId 的旧版本在途翻译直接取消（受控修正，审计问题 8/9 防护）。
+    // 两个控制器分开：controller 只管「被新版本取代/会话结束」；
+    // routerController 只管主路超时。2026-12-12 shadow 核验实测：此前共用
+    // 一个控制器，主路挂满 routerTimeoutMs 被 abort 后，下面的免费兜底
+    // 也被 `!controller.signal.aborted` 一并挡掉，整句翻译直接变 null
+    // （首定稿拖到 20.7 秒）。主路超时必须还能走兜底。
     const prev = session.inFlight.get(ev.segmentId);
     if (prev) prev.abort();
     const controller = new AbortController();
     session.inFlight.set(ev.segmentId, controller);
-    const timeout = setTimeout(() => controller.abort(), this.options.routerTimeoutMs);
+    const routerController = new AbortController();
+    controller.signal.addEventListener('abort', () => routerController.abort(), { once: true });
+    const routerDeadlineMs =
+      status === 'stable' ? this.options.routerDeadlineStableMs : this.options.routerDeadlineFinalMs;
+    const timeout = setTimeout(
+      () => routerController.abort(),
+      Math.min(routerDeadlineMs, this.options.routerTimeoutMs),
+    );
 
     try {
       const variant =
@@ -490,19 +489,14 @@ export class OneTranslationEngine {
         (contextHint ? `Conversation so far:\n${contextHint}\n\n` : '') +
         `Translate this utterance:\n${ev.text}`;
 
-      // 主路：One AI Router 免费池（审计确认可复用；本模块不新建 Gemini 客户端）。
-      // 限时竞速：stable 等 2.5 秒、final 等 4.5 秒，超时中止 Router 落免费路，
-      // 冷启动/慢 failover 不再拖满 15 秒。会话级取消（controller）仍优先。
+      // 主路 One AI Router 免费池抢跑 700ms，之后免费竞速兜底并行
+      // 竞速、先出有效译文者胜（2026-12-12 shadow 核验：主路串行等满
+      // 才走兜底，首定稿 20.7 秒；旧路免费竞速实测 0.3–1.2 秒。
+      // 主路快时仍用主路的上下文质量，慢时不拖字幕）。
+      // 兜底输出过同一目标语种校验（联调 F3：半翻混合文本不得漏出）。
       session.stats.routerCalls += 1;
-      let targetText = '';
-      let provider = '';
-      const routerDeadlineMs =
-        status === 'stable' ? this.options.routerDeadlineStableMs : this.options.routerDeadlineFinalMs;
-      const routerSignal = AbortSignal.any([
-        controller.signal,
-        AbortSignal.timeout(Math.min(routerDeadlineMs, this.options.routerTimeoutMs)),
-      ]);
-      const routerResult = await oneAiRouter
+      type Candidate = { targetText: string; provider: string };
+      const routerPromise: Promise<Candidate | null> = oneAiRouter
         .executeUnifiedTurn({
           requestId: `live-tr-${session.conversationId}-${ev.segmentId}-v${ev.version}`,
           subjectKey: `live:${session.conversationId}`,
@@ -516,46 +510,70 @@ export class OneTranslationEngine {
           preferFastest: true,
           temperature: 0.2,
           maxTokens: 600,
-          signal: routerSignal,
+          signal: routerController.signal,
+        })
+        .then((routerResult) => {
+          if (!routerResult?.success) return null;
+          const parsed = this.parseModelOutput(routerResult.content, session.targetLanguage);
+          return parsed
+            ? { targetText: parsed, provider: `one-ai-router:${routerResult.selectedProviderId ?? 'unknown'}` }
+            : null;
         })
         .catch((err: unknown) => {
-          if ((err as Error)?.name === 'AbortError') return null;
-          console.warn('[live-translation] router call failed:', err);
+          if ((err as Error)?.name !== 'AbortError') {
+            console.warn('[live-translation] router call failed:', err);
+          }
           return null;
-        });
+        })
+        .finally(() => clearTimeout(timeout));
 
-      if (routerResult?.success) {
-        const parsed = this.parseModelOutput(routerResult.content, session.targetLanguage);
-        if (parsed) {
-          targetText = parsed;
-          provider = `one-ai-router:${routerResult.selectedProviderId ?? 'unknown'}`;
-        }
-      }
-
-      // 兜底：Router 不可用/返回无效时走现有免费链，并把上下文当 contextHint 传入。
-      // 已取消（旧版本被新版本取代 / 会话已结束）时不再走兜底，直接返回 null。
-      // 联调 F3：兜底输出也要过同一目标语种校验——此前只校验主路输出，
-      // 兜底一句半翻半不翻的混合文本（如 "你好، اليوم怎么样؟"）会直接漏出。
-      if (!targetText && !controller.signal.aborted) {
-        session.stats.fallbackCalls += 1;
-        const fallback = await translateTextUniversal({
-          text: ev.text,
-          sourceLanguage: session.sourceLanguage,
-          targetLanguage: session.targetLanguage,
-          contextHint: contextHint || undefined,
-          skipAiClean: true,
-        }).catch(() => null);
-        if (!controller.signal.aborted && fallback?.ok && fallback.translatedText.trim()) {
+      let fallbackStarted = false;
+      const fallbackPromise = new Promise<Candidate | null>((resolve) => {
+        const startFallback = async () => {
+          if (fallbackStarted) return;
+          fallbackStarted = true;
+          if (controller.signal.aborted) return resolve(null);
+          session.stats.fallbackCalls += 1;
+          const fallback = await translateTextUniversal({
+            text: ev.text,
+            sourceLanguage: session.sourceLanguage,
+            targetLanguage: session.targetLanguage,
+            contextHint: contextHint || undefined,
+            skipAiClean: true,
+          }).catch(() => null);
+          if (!fallback?.ok || !fallback.translatedText.trim()) return resolve(null);
           const candidate = fallback.translatedText.trim();
           const check = TARGET_SCRIPT_CHECKS[session.targetLanguage];
-          if (!check || check(candidate)) {
-            targetText = candidate;
-            provider = fallback.provider;
-          } else {
+          if (check && !check(candidate)) {
             console.warn('[live-translation] fallback output failed target-script check, dropping:', candidate);
+            return resolve(null);
           }
-        }
-      }
+          resolve({ targetText: candidate, provider: fallback.provider });
+        };
+        const headStart = setTimeout(() => void startFallback(), 700);
+        void routerPromise.then((r) => {
+          clearTimeout(headStart);
+          if (r) resolve(null);
+          else void startFallback();
+        });
+      });
+
+      const winner = await new Promise<Candidate | null>((resolve) => {
+        let pending = 2;
+        const onResult = (r: Candidate | null) => {
+          if (r) {
+            // 兜底先胜时取消还在跑的主路，不白占免费池额度。
+            routerController.abort();
+            resolve(r);
+          } else if (--pending === 0) {
+            resolve(null);
+          }
+        };
+        void routerPromise.then(onResult);
+        void fallbackPromise.then(onResult);
+      });
+      let targetText = winner?.targetText ?? '';
+      let provider = winner?.provider ?? '';
 
       if (controller.signal.aborted) return null;
 
