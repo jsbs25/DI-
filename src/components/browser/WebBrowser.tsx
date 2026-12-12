@@ -44,14 +44,13 @@ import {
 } from 'lucide-react';
 import { Language } from '../../types/index.ts';
 import { BrowserFrame, GoogleGIcon } from './BrowserFrame.tsx';
-import { fetchBrowserPreviewHtml } from './previewRequest.ts';
 import { getExternalPageTitle, shouldUseInternalReader } from './browserViewPolicy.ts';
 import { BrowserPrivacyPanel } from './BrowserPrivacyPanel.tsx';
 import { BrowserProxyModal } from './BrowserProxyModal.tsx';
 import { getJupiterDocumentSource, isRemotePdfUrl, toJupiterDocumentRoute } from './pdfDocumentUrl.ts';
 import { getJupiterImageSource, isRemoteImageUrl, toJupiterImageRoute } from './imageDocumentUrl.ts';
 import { getJupiterAudioSource, isRemoteAudioUrl, toJupiterAudioRoute } from './audioDocumentUrl.ts';
-import { getJupiterVideoSource, isPlayableVideoUrl, isRemoteVideoUrl, isYouTubeOrVimeoUrl, toJupiterVideoRoute } from './videoDocumentUrl.ts';
+import { getJupiterVideoSource, isRemoteVideoUrl, toJupiterVideoRoute } from './videoDocumentUrl.ts';
 import { buildJupiterSearchRoute, parseJupiterSearchRoute, type JupiterSearchCategory, type JupiterSearchEngine } from './jupiterSearchRoute.ts';
 
 const LazyPdfDocumentViewer = lazy(() => import('./PdfDocumentViewer.tsx').then(module => ({ default: module.PdfDocumentViewer })));
@@ -59,39 +58,6 @@ const LazyImageDocumentViewer = lazy(() => import('./ImageDocumentViewer.tsx').t
 const LazyAudioDocumentViewer = lazy(() => import('./AudioDocumentViewer.tsx').then(module => ({ default: module.AudioDocumentViewer })));
 const LazyVideoDocumentViewer = lazy(() => import('./VideoDocumentViewer.tsx').then(module => ({ default: module.VideoDocumentViewer })));
 
-/**
- * Convert a YouTube / Vimeo watch URL into its embeddable endpoint so videos
- * play inside the browser viewport (the full sites block iframe embedding).
- * Non-video URLs are returned unchanged.
- */
-function toEmbedUrl(url: string): string {
-  try {
-    const u = new URL(url);
-    const host = u.hostname.replace(/^www\./, '');
-
-    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be') {
-      let videoId = '';
-      if (host === 'youtu.be') {
-        videoId = u.pathname.split('/').filter(Boolean)[0] || '';
-      } else if (u.pathname === '/watch') {
-        videoId = u.searchParams.get('v') || '';
-      } else if (u.pathname.startsWith('/shorts/')) {
-        videoId = u.pathname.slice('/shorts/'.length);
-      } else if (u.pathname.startsWith('/embed/')) {
-        return url;
-      }
-      if (videoId) return `https://www.youtube.com/embed/${videoId}`;
-    }
-
-    if (host === 'vimeo.com' || host === 'player.vimeo.com') {
-      const m = u.pathname.match(/\/(\d+)/);
-      if (m) return `https://player.vimeo.com/video/${m[1]}`;
-    }
-  } catch {
-    // invalid URL — leave as-is
-  }
-  return url;
-}
 
 interface BrowserTab {
   id: string;
@@ -388,8 +354,9 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   const [jupiterContent, setJupiterContent] = useState<JupiterEarthContent | null>(null);
   const [jupiterContentError, setJupiterContentError] = useState<string | null>(null);
   const [isJupiterContentLoading, setIsJupiterContentLoading] = useState(false);
-  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
-  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const [remoteBrowserConfigured, setRemoteBrowserConfigured] = useState<boolean | null>(null);
+  const [remoteBrowserUrl, setRemoteBrowserUrl] = useState<string | null>(null);
+  const [remoteBrowserLoading, setRemoteBrowserLoading] = useState(false);
 
   // Navigation history per tab (real back/forward)
   const [history, setHistory] = useState<Record<string, string[]>>({ tab_1: [initialUrl] });
@@ -405,6 +372,45 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   useEffect(() => {
     setBrowserLang(lang);
   }, [lang]);
+
+  // When the self-hosted SealSkin service is configured, restore this user's
+  // isolated remote Chromium session. The remote viewer is a separate origin;
+  // the destination website itself runs inside Chromium and is never injected
+  // into One's application DOM.
+  useEffect(() => {
+    if (browserEngine) {
+      setRemoteBrowserConfigured(false);
+      return;
+    }
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const capabilityResponse = await fetch('/api/remote-browser/capabilities', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const capability = await capabilityResponse.json();
+        const configured = capabilityResponse.ok && capability?.configured === true;
+        if (controller.signal.aborted) return;
+        setRemoteBrowserConfigured(configured);
+        if (!configured) return;
+
+        const sessionResponse = await fetch('/api/remote-browser/session', {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const sessionData = await sessionResponse.json();
+        if (!controller.signal.aborted && sessionResponse.ok && sessionData?.session?.viewerUrl) {
+          setRemoteBrowserUrl(String(sessionData.session.viewerUrl));
+        }
+      } catch {
+        if (!controller.signal.aborted) setRemoteBrowserConfigured(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [browserEngine]);
 
   useEffect(() => {
     if (!browserEngine?.getSessionState || !browserEngine.restoreSession) return;
@@ -1335,11 +1341,11 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       return;
     }
 
-    // 2) Direct playable media URLs: open in JUPITER viewers (Saturn-style in-app playback for YouTube/Vimeo).
+    // 2) Direct media-file URLs may use native viewers. Website URLs (including video platforms) continue through the universal browser engine.
     if (isRemotePdfUrl(cleanUrl)) { openPdfDocument(cleanUrl, fromHistory); return; }
     if (isRemoteImageUrl(cleanUrl)) { openImageDocument(cleanUrl, fromHistory, true); return; }
     if (isRemoteAudioUrl(cleanUrl)) { openAudioDocument(cleanUrl, fromHistory); return; }
-    if (isPlayableVideoUrl(cleanUrl)) { openVideoDocument(cleanUrl, fromHistory); return; }
+    if (isRemoteVideoUrl(cleanUrl)) { openVideoDocument(cleanUrl, fromHistory); return; }
 
     setIsLoading(true);
     setInputUrl(cleanUrl);
@@ -1377,8 +1383,52 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       return;
     }
 
-    // Web/PWA mode renders the original page through ONE's controlled browser proxy.
-    // Ordinary public URLs must never be replaced by hard-coded or extracted article content.
+    // Prefer the isolated, streamed Chromium session when the remote browser
+    // service is configured. The compatibility proxy remains a fallback only
+    // when the remote service has not been installed.
+    if (!browserEngine) {
+      let useRemoteBrowser = remoteBrowserConfigured;
+      if (useRemoteBrowser === null) {
+        try {
+          const capabilityResponse = await fetch('/api/remote-browser/capabilities', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+          });
+          const capability = await capabilityResponse.json();
+          useRemoteBrowser = capabilityResponse.ok && capability?.configured === true;
+          setRemoteBrowserConfigured(useRemoteBrowser);
+        } catch {
+          useRemoteBrowser = false;
+          setRemoteBrowserConfigured(false);
+        }
+      }
+      if (useRemoteBrowser) {
+        setRemoteBrowserLoading(true);
+        try {
+          const response = await fetch('/api/remote-browser/open', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: cleanUrl }),
+          });
+          const data = await response.json();
+          if (!response.ok || !data?.ok || !data?.session?.viewerUrl) {
+            throw new Error(data?.error || `云端浏览器启动失败（HTTP ${response.status}）。`);
+          }
+          setRemoteBrowserUrl(String(data.session.viewerUrl));
+          setBrowserEngineError(null);
+        } catch (error) {
+          setBrowserEngineError(error instanceof Error ? error.message : '云端浏览器暂时无法打开网页。');
+        } finally {
+          setRemoteBrowserLoading(false);
+          setIsLoading(false);
+        }
+        return;
+      }
+    }
+
+    // Web/PWA fallback: the controlled proxy is compatibility mode, not a
+    // universal browser engine. It is used only until remote Chromium is configured.
     setTabs(prev => prev.map(tab => tab.id === activeTabId
       ? { ...tab, url: cleanUrl, title: getExternalPageTitle(cleanUrl), content: '', author: cleanUrl, readTime: '', readerMode: false }
       : tab));
@@ -1391,7 +1441,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     if (isRemotePdfUrl(result.url)) { openPdfDocument(result.url); return; }
     if (isRemoteImageUrl(result.url)) { openImageDocument(result.url, false, true); return; }
     if (isRemoteAudioUrl(result.url)) { openAudioDocument(result.url); return; }
-    if (isPlayableVideoUrl(result.url)) { openVideoDocument(result.url); return; }
+    if (isRemoteVideoUrl(result.url)) { openVideoDocument(result.url); return; }
     void handleNavigate(result.url);
   };
 
@@ -1489,23 +1539,6 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     setIsSearching(false);
   }, [activeTabId]);
 
-  useEffect(() => {
-    if (browserEngine || !activeTab || activeTab.readerMode || isJupiterContentUrl(activeTab.url) || parseJupiterSearchRoute(activeTab.url)) {
-      setPreviewHtml(null);
-      setIsPreviewLoading(false);
-      return;
-    }
-    if (!isHttpUrl(activeTab.url)) {
-      setPreviewHtml(null);
-      setIsPreviewLoading(false);
-      return;
-    }
-    // Cancel the previous tab's preview request. A slow response must never
-    // replace the page belonging to the currently selected tab.
-    const controller = new AbortController();
-    void loadPreviewHtml(activeTab.url, controller.signal);
-    return () => controller.abort();
-  }, [activeTabId, activeTab?.url, activeTab?.readerMode, browserEngine]);
 
   useEffect(() => {
     const route = activeTab ? parseJupiterSearchRoute(activeTab.url) : null;
@@ -1541,28 +1574,6 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     void handleNavigate(q);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quickSearchRequest?.seq]);
-
-  // 网页预览（Web 预览模式）：优先尝试同源 HTML 代理（可嵌入时体验更接近原页），
-  // 不可用时回退到 /api/browser/proxy。两者都不是原生 Chromium 浏览器。
-  const loadPreviewHtml = async (url: string, signal: AbortSignal) => {
-    const safe = isHttpUrl(url) ? url : '';
-    setIsPreviewLoading(true);
-    setPreviewHtml(null);
-    if (!safe || signal.aborted) {
-      if (!signal.aborted) setIsPreviewLoading(false);
-      return;
-    }
-    try {
-      const html = await fetchBrowserPreviewHtml(safe, signal);
-      if (!signal.aborted && html) setPreviewHtml(html);
-    } catch {
-      if (!signal.aborted) {
-        /* Fall back to the isolated /api/browser/proxy iframe. */
-      }
-    } finally {
-      if (!signal.aborted) setIsPreviewLoading(false);
-    }
-  };
 
   const handleCloseTab = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -2504,8 +2515,8 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       <span className="mt-3 inline-flex items-center gap-1 text-[11px] text-amber-200/70">
                         {result.category === 'images'
                           ? '在 JUPITER 内查看图片'
-                          : result.category === 'videos' || result.kind === 'video' || isPlayableVideoUrl(result.url)
-                            ? (isPlayableVideoUrl(result.url) ? '在 JUPITER 内播放' : '打开视频来源')
+                          : result.category === 'videos' || result.kind === 'video'
+                            ? '打开视频来源'
                             : result.category === 'news'
                               ? '在 JUPITER 内阅读新闻来源'
                               : result.category === 'pdf'
@@ -2944,26 +2955,26 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     <div className="flex h-full min-h-[480px] w-full items-center justify-center bg-[var(--i2-bg-secondary)] text-sm text-[var(--i2-text-tertiary)]">
                       正在启动 Chromium 网页视图…
                     </div>
+                  ) : remoteBrowserUrl ? (
+                    <iframe
+                      src={remoteBrowserUrl}
+                      title="One Remote Chromium Browser"
+                      className="w-full flex-1 border-0 bg-black"
+                      allow="autoplay; fullscreen; clipboard-read; clipboard-write; microphone; camera; display-capture"
+                      allowFullScreen
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : remoteBrowserLoading ? (
+                    <div className="flex h-full w-full items-center justify-center bg-[var(--i2-gray-50)] text-sm text-[var(--i2-gray-600)]">
+                      正在启动 One 云端浏览器…
+                    </div>
                   ) : (
-                    isPreviewLoading ? (
-                      <div className="flex h-full w-full items-center justify-center bg-[var(--i2-gray-50)] text-sm text-[var(--i2-gray-600)]">
-                        正在加载网页预览…
-                      </div>
-                    ) : previewHtml ? (
-                      <iframe
-                        srcDoc={previewHtml}
-                        title={activeTab.title}
-                        className="w-full flex-1 border-0 bg-white"
-                        sandbox="allow-scripts allow-popups allow-forms"
-                      />
-                    ) : (
-                      <iframe
-                        src={isHttpUrl(activeTab.url) ? `/api/browser/proxy?url=${encodeURIComponent(activeTab.url)}` : toEmbedUrl(activeTab.url)}
-                        title={activeTab.title}
-                        className="w-full flex-1 border-0 bg-white"
-                        sandbox="allow-scripts allow-popups allow-forms"
-                      />
-                    )
+                    <iframe
+                      src={isHttpUrl(activeTab.url) ? `/api/browser/proxy?url=${encodeURIComponent(activeTab.url)}`  : activeTab.url}
+                      title={activeTab.title}
+                      className="w-full flex-1 border-0 bg-white"
+                      sandbox="allow-scripts allow-popups allow-forms"
+                    />
                   )}
                 </div>
               </div>
