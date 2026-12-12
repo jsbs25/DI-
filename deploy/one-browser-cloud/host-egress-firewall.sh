@@ -60,4 +60,12 @@ iptables -I DOCKER-USER 1 -s "$TRUSTED_CADDY_IP" -j RETURN
 iptables -I DOCKER-USER 2 -s "$TRUSTED_SEALSKIN_IP" -j RETURN
 iptables -I DOCKER-USER 3 -s "$SESSION_SUBNET" -j "$CHAIN"
 
+# DOCKER-USER handles forwarded traffic, not packets addressed to the Docker
+# host itself. Block the whole browser bridge from reaching host INPUT services
+# (including services bound to the bridge gateway or the host's public address).
+while iptables -C INPUT -s "$SESSION_SUBNET" -j DROP 2>/dev/null; do
+  iptables -D INPUT -s "$SESSION_SUBNET" -j DROP
+done
+iptables -I INPUT 1 -s "$SESSION_SUBNET" -j DROP
+
 echo "One browser egress policy installed for session subnet $SESSION_SUBNET."
