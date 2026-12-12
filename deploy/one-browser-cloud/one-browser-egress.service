@@ -2,6 +2,7 @@
 Description=One Universal Browser session egress firewall
 After=docker.service
 Requires=docker.service
+PartOf=docker.service
 
 [Service]
 Type=oneshot
