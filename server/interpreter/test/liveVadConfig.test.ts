@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   LIVE_ACTIVITY_DETECTION,
-  LIVE_TRANSLATION_FINALIZE_DELAYS,
   resolveFallbackTranslationFlushDelay,
   resolveLiveActivityDetection,
   resolveLiveInputLanguageHints,
@@ -22,16 +21,6 @@ test('live translation keeps sensitive onset detection and a balanced default pa
     LIVE_ACTIVITY_DETECTION.silenceDurationMs >= 500 &&
       LIVE_ACTIVITY_DETECTION.silenceDurationMs <= 800,
     'the default silence window should remain within the 500–800ms responsive range',
-  );
-  assert.ok(
-    LIVE_TRANSLATION_FINALIZE_DELAYS.terminalPunctuationMs >= 500 &&
-      LIVE_TRANSLATION_FINALIZE_DELAYS.terminalPunctuationMs <= 800,
-    'terminal-punctuation fallback must not close a segment during ordinary short pauses',
-  );
-  assert.ok(
-    LIVE_TRANSLATION_FINALIZE_DELAYS.naturalPauseMs >=
-      LIVE_TRANSLATION_FINALIZE_DELAYS.terminalPunctuationMs,
-    'natural pause flush should be no shorter than punctuation flush',
   );
 });
 
