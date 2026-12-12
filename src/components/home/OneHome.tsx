@@ -470,9 +470,59 @@ export const OneHome: React.FC<Props> = ({
           </div>
         </section>
 
-        {/* ── 庭院房间：大地色渐变房间卡 + 玻璃标签（借鉴参考图）+ 圆形玻璃快捷入口 ── */}
-        {/* 2026-12-03 Boss 定版：四张房间卡 + 圆圈快捷排与底部五格导航重复，摘渲染（代码保留不删，底部导航不动），原位换一周天气预报卡 */}
-        <section className="i2-enter" style={{ animationDelay: '300ms' }} aria-label={isZh ? '天气预报' : 'Weather forecast'}>
+        {/* ONE Browser：主入口，不再藏在搜索栏下方的小字链接里 */}
+        <button
+          type="button"
+          onClick={openOneWeb}
+          className="i2-card i2-pressable mt-3 flex w-full items-center gap-3.5 rounded-[22px] p-4 text-left cursor-pointer"
+          aria-label={isZh ? '打开 ONE 浏览器' : 'Open ONE Browser'}
+        >
+          <span className="i2-glass flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={{ color: accent }}>
+            <Globe className="h-6 w-6" aria-hidden="true" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="i2-text-headline block font-semibold">{isZh ? 'ONE 浏览器' : lang === 'ar' ? 'متصفح ONE' : 'ONE Browser'}</span>
+            <span className="i2-text-footnote mt-0.5 block" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
+              {isZh ? '直接打开网址 · 多标签浏览 · 原网页优先' : lang === 'ar' ? 'افتح المواقع وتصفح بعلامات متعددة' : 'Open websites · Tabs · Original pages'}
+            </span>
+          </span>
+          <ChevronRight className="h-5 w-5 shrink-0" style={{ color: 'var(--i2-text-tertiary)' }} />
+        </button>
+
+        {/* 首页常用空间：核心功能必须真实可见，不依赖隐藏的旧卡片区 */}
+        <section className="i2-enter mt-6" style={{ animationDelay: '300ms' }} aria-label={isZh ? '常用空间' : 'Core spaces'}>
+          <div className="mb-3 flex items-baseline gap-2.5">
+            <span className="qh-index-no">01</span>
+            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.1em' }}>{isZh ? '常用空间' : lang === 'ar' ? 'المساحات' : 'Your Spaces'}</h2>
+            <span className="qh-en-label ml-auto">{isZh ? 'SPACES' : 'ONE'}</span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            {features.map((feature) => {
+              const Icon = feature.icon;
+              return (
+                <button
+                  key={feature.id}
+                  type="button"
+                  onClick={feature.action}
+                  className="i2-card i2-pressable group flex min-h-[124px] flex-col items-start justify-between gap-3 rounded-[22px] p-3.5 text-left cursor-pointer transition-colors hover:bg-[var(--i2-fill-secondary)] sm:min-h-[136px] sm:p-4"
+                  style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}
+                >
+                  <span className="i2-glass flex h-9 w-9 items-center justify-center rounded-xl" style={{ color: accent }}>
+                    <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                  </span>
+                  <span className="block min-w-0 w-full">
+                    <span className="i2-text-body block truncate font-semibold">{feature.title}</span>
+                    <span className="i2-text-caption1 mt-1 block truncate" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>{feature.sub}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 天气仅在真实数据可用时显示，不留下空版块 */}
+        {weatherDaily.length > 0 && (
+        <section className="i2-enter mt-7" style={{ animationDelay: '350ms' }} aria-label={isZh ? '天气预报' : 'Weather forecast'}>
           <div className="flex items-baseline gap-2.5 mb-3">
             <span className="qh-index-no">01</span>
             <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>{isZh ? '天气预报' : lang === 'ar' ? 'الطقس' : 'Weather'}</h2>
@@ -564,6 +614,7 @@ export const OneHome: React.FC<Props> = ({
           </>
           )}
         </section>
+        )}
 
         {/* ── 学习总结（现行定版玻璃牌入口，文字不变） ── */}
         <section className="i2-enter mt-5" style={{ animationDelay: '400ms' }}>
