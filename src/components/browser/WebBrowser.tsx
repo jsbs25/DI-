@@ -1339,8 +1339,10 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       (!bareHostPort && cleanUrl.includes('.') && !cleanUrl.includes(' '));
 
     if (!looksLikeUrl) {
-      await runJupiterSearch(cleanUrl, { fromHistory, engine: searchEngine, lang: browserLang });
-      return;
+      // Boss 2026-12-13 定版：地址栏输入关键词像 Chrome 一样，在通用浏览器里
+      // 打开搜索引擎结果页（Bing，VPS 出口实测稳定；Google 弹验证、DuckDuckGo 拦截），
+      // 点结果在同一浏览器里打开目标页。不再走站内小索引搜索。
+      cleanUrl = `https://www.bing.com/search?q=${encodeURIComponent(cleanUrl)}&setlang=zh-Hans`;
     }
 
     if (hasScheme && !/^https?:\/\//i.test(cleanUrl)) {

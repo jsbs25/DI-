@@ -127,31 +127,25 @@ export const OneHome: React.FC<Props> = ({
     }
   };
 
-  // 首页搜索入口：关键词进入 ONE SEARCH，网址直接进入 ONE WEB。
-  // 先替换当前历史项的 URL，再交给 App 导航压入 tab 状态，浏览器返回仍回到首页。
+  // 首页搜索入口（Boss 2026-12-13 定版）：像 Chrome 一样——网址直接打开原网页，
+  // 关键词在通用浏览器里打开搜索引擎结果页，点结果在同一浏览器里打开目标页。
+  // 搜索引擎选 Bing：VPS 出口实测 Google 弹机器人验证、DuckDuckGo 拦截，Bing 稳定出结果。
+  // ONE SEARCH 自有搜索保留在 /search，不删；首页框默认走浏览器搜索。
   const openWebSearch = (raw: string) => {
     const value = raw.trim();
     if (!value) return;
     const isUrl = /^https?:\/\//i.test(value)
       || (/^[^\s]+\.[^\s]{2,}(\/\S*)?$/.test(value) && !value.includes(' '));
-    if (isUrl) {
-      const targetUrl = /^https?:\/\//i.test(value) ? value : `https://${value}`;
-      try {
-        sessionStorage.setItem('one-web-prefill', targetUrl);
-      } catch {
-        window.location.assign(`/web?url=${encodeURIComponent(targetUrl)}`);
-        return;
-      }
-      onSelectTab('one-web');
-      return;
-    }
+    const targetUrl = isUrl
+      ? (/^https?:\/\//i.test(value) ? value : `https://${value}`)
+      : `https://www.bing.com/search?q=${encodeURIComponent(value)}&setlang=zh-Hans`;
     try {
-      sessionStorage.setItem('one-search-prefill', value);
+      sessionStorage.setItem('one-web-prefill', targetUrl);
     } catch {
-      window.location.assign(`/search?q=${encodeURIComponent(value)}`);
+      window.location.assign(`/web?url=${encodeURIComponent(targetUrl)}`);
       return;
     }
-    onSelectTab('one-search');
+    onSelectTab('one-web');
   };
 
   const openOneWeb = () => onSelectTab('one-web');
