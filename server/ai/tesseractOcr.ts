@@ -69,7 +69,7 @@ export function tesseractOcrUrl(vpsAgentUrl: string): string {
  */
 export async function ocrPageViaTesseract(opts: {
   imageBase64: string;
-  lang: 'ara' | 'eng' | 'ara+eng';
+  lang: 'ara' | 'eng' | 'ara+eng' | 'chi_sim';
   vpsAgentUrl: string;
   secret: string;
   timeoutMs?: number;
