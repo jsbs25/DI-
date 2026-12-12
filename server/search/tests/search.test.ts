@@ -188,6 +188,10 @@ before(async () => {
       res.writeHead(200, { 'content-type': 'application/xml' });
       return res.end(`<urlset><url><loc>${base}/arabic</loc><lastmod>2026-12-10</lastmod></url></urlset>`);
     }
+    if (url === '/custom-map.xml') {
+      res.writeHead(200, { 'content-type': 'application/xml' });
+      return res.end(`<urlset><url><loc>${base}/books</loc></url></urlset>`);
+    }
     if (url === '/redirect-me') {
       res.writeHead(302, { location: '/books' });
       return res.end();
@@ -255,6 +259,15 @@ test('集成爬取：robots 拦截、内链跟随、索引后自有检索命中�
   // 跨语言：英文 book 扩展应能召回中文/阿语文档（词典扩展）
   const cross = searchIndex(db, 'library');
   assert.ok(cross.length >= 1);
+});
+
+test('显式 Sitemap URL：使用用户提供的路径，而不只退回站点根目录', async () => {
+  const { db, crawler } = testCrawler({ hostDelayMs: 200 });
+  const added = await crawler.discoverSitemap(base, undefined, `${base}/custom-map.xml`);
+  assert.equal(added, 1);
+  assert.equal(crawler.frontier.queueSize(), 1);
+  const queued = db.prepare("SELECT url FROM frontier WHERE status='queued'").all() as Array<{ url: string }>;
+  assert.equal(queued[0]?.url, `${base}/books`);
 });
 
 test('条件请求：ETag 304 不重复索引', async () => {
