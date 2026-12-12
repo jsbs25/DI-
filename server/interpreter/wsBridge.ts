@@ -31,6 +31,16 @@ import {
 // @ts-ignore
 import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import { interpreterDb } from './db.ts';
+import { LiveTranslationPipelineV2 } from './v2/livePipelineV2.ts';
+import { detectScriptLanguage } from './v2/segmentLedger.ts';
+import {
+  BIN_V2_UP_A,
+  BIN_V2_UP_AUTO,
+  BIN_V2_UP_B,
+  parseV2AudioFrame,
+  type PipelineVersion,
+  type V2SegmentationConfig,
+} from './v2/types.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import {
   getInterpreterLiveAiClient,
@@ -117,6 +127,7 @@ interface IncomingWsPacket {
     | 'audio'
     | 'interim.preview'
     | 'text.translate'
+    | 'glossary.add'
     | 'session.close'
     | 'ping'
     | 'playback.started'
@@ -130,6 +141,11 @@ interface IncomingWsPacket {
   speakerLabel?: string;
   voiceName?: string;
   preferProvider?: 'auto' | 'openai' | 'gemini' | 'fallback';
+  pipelineVersion?: PipelineVersion;
+  segmentationConfig?: V2SegmentationConfig;
+  glossary?: Record<string, string>;
+  sourceTerm?: string;
+  targetTerm?: string;
   binaryAudio?: boolean;
   /** Base64 16kHz PCM16 mono little-endian audio (legacy JSON uplink) */
   audio?: string;
@@ -274,6 +290,116 @@ export function attachInterpreterWs(
 
     const channels = new Map<'A' | 'B', ChannelState>();
     const channelEpoch = { A: 0, B: 0 };
+    const envDefaultPipeline: PipelineVersion = process.env.ONE_CORE_ENGINE_VERSION === 'legacy' ? 'legacy' : 'v2';
+    let activePipelineVersion: PipelineVersion = envDefaultPipeline;
+    let v2Pipeline: LiveTranslationPipelineV2 | null = null;
+    let v2FallbackSeqCounter = 0;
+
+    // Suppress opposite-channel ASR echo in dual-channel AUTO mode when v2 is active
+    const isOppositeChannelEchoInV2 = (ch: ChannelState, rawText: string): boolean => {
+      if (channels.size <= 1) return false;
+      const siblingDir: 'A' | 'B' = ch.channel === 'A' ? 'B' : 'A';
+      const sibling = channels.get(siblingDir);
+      if (!sibling) return false;
+      const myTargetBase = ch.targetLanguage.split('-')[0].toLowerCase();
+      const sibTargetBase = sibling.targetLanguage.split('-')[0].toLowerCase();
+      if (myTargetBase === sibTargetBase) return false;
+      const detected = detectScriptLanguage(rawText, 'auto').split('-')[0].toLowerCase();
+      if (detected !== 'auto') {
+        if (detected === myTargetBase && detected !== sibTargetBase) return true;
+        const now = Date.now();
+        if (now - sibling.lastOutputAt < 1800 && now - ch.lastOutputAt > 1800) return true;
+      }
+      return false;
+    };
+
+    const ensureV2Pipeline = (
+      sessionId: string,
+      targetA: string,
+      targetB: string,
+      segmentationConfig?: V2SegmentationConfig,
+      glossary?: Record<string, string>,
+    ): LiveTranslationPipelineV2 => {
+      if (v2Pipeline && v2Pipeline.sessionId === sessionId) {
+        v2Pipeline.setTargetLanguage('A', targetA);
+        v2Pipeline.setTargetLanguage('B', targetB);
+        if (glossary) {
+          for (const [k, v] of Object.entries(glossary)) v2Pipeline.addGlossaryTerm(k, v);
+        }
+        return v2Pipeline;
+      }
+      if (v2Pipeline) {
+        v2Pipeline.close();
+      }
+      v2Pipeline = new LiveTranslationPipelineV2({
+        sessionId,
+        sessionOriginMs,
+        targetLanguageA: targetA,
+        targetLanguageB: targetB,
+        segmentationConfig,
+        glossary,
+        onWireUpdate: (wire) => {
+          safeSend(ws, wire as unknown as Record<string, unknown>);
+        },
+        onLatencyMetric: (metric, latencyMs) => {
+          safeSend(ws, { type: 'session.metrics', channel: 'A', metric, latencyMs, pipelineVersion: 'v2' });
+        },
+        onFinalizedSegment: (ev) => {
+          if (!boundSessionId) return;
+          try {
+            const finalTranslated =
+              ev.targetLanguage === 'zh'
+                ? sanitizeChineseOutput(ev.translatedText).text || ev.translatedText
+                : ev.translatedText;
+            const saved = interpreterDb.appendTranscriptSegment({
+              id: ev.segmentId,
+              sessionId: boundSessionId,
+              direction: ev.channel,
+              speakerId: ev.speakerId,
+              speakerLabel: ev.speakerLabel,
+              sourceLanguage: ev.sourceLanguage,
+              targetLanguage: ev.targetLanguage,
+              sourceText: ev.sourceText,
+              translatedText: finalTranslated,
+              startMs: ev.startMs,
+              endMs: ev.endMs,
+              status: 'finalized',
+              provider: ev.provider,
+              confidence: ev.confidence,
+            });
+            safeSend(ws, {
+              type: 'session.segment.finalized',
+              pipelineVersion: 'v2',
+              channel: ev.channel,
+              segment: saved,
+              sequenceNumber: ev.sequenceNumber,
+              version: ev.version,
+              isRevision: ev.isRevision,
+              reason: ev.reason,
+            });
+            const ch = channels.get(ev.channel);
+            if (ch && finalTranslated && !ch.closing && !ev.isRevision) {
+              void synthesizeInterpreterSpeech({
+                text: finalTranslated,
+                targetLanguage: ev.targetLanguage,
+                voiceName: ch.voiceName,
+              }).then((tts) => {
+                if (tts.ok && tts.base64Audio && !ch.closing) {
+                  safeSend(ws, {
+                    type: 'session.output_audio.wav',
+                    channel: ev.channel,
+                    segmentId: ev.segmentId,
+                    mimeType: tts.mimeType || 'audio/wav',
+                    audio: tts.base64Audio,
+                  });
+                }
+              }).catch(() => {});
+            }
+          } catch {}
+        },
+      });
+      return v2Pipeline;
+    };
 
     // 声纹注册表：每个会话一个，只放内存，socket 关闭即清（游客不写档案）。
     const voiceRegistries = new Map<string, VoiceprintRegistry>();
@@ -601,15 +727,15 @@ export function attachInterpreterWs(
       };
 
       if (useEnhancedConfig) {
-        // Hair-trigger speech onset + 120ms retroactive prefix padding (never clips the first syllable!)
-        // + 150ms fast pause detection for instantaneous simultaneous translation reaction
+        const isV2 = activePipelineVersion === 'v2';
+        const isArabic = sourceLang.toLowerCase().startsWith('ar');
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
             disabled: false,
             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
-            prefixPaddingMs: 120,
-            silenceDurationMs: 150,
+            endOfSpeechSensitivity: isV2 ? EndSensitivity.END_SENSITIVITY_LOW : EndSensitivity.END_SENSITIVITY_HIGH,
+            prefixPaddingMs: isV2 ? 180 : 120,
+            silenceDurationMs: isV2 ? (isArabic ? 850 : 650) : 150,
           },
         };
       }
@@ -658,32 +784,51 @@ export function attachInterpreterWs(
 
             if (sc.inputTranscription?.text) {
               const rawDelta = String(sc.inputTranscription.text);
-              const { next, changed } = appendTranscriptDelta(ch.inputBuffer, rawDelta);
-              if (changed) {
-                if (!ch.firstInputTranscriptEmitted) {
-                  ch.firstInputTranscriptEmitted = true;
-                  ch.turnStartMs = Math.max(0, Date.now() - sessionOriginMs);
-                  const lat = Math.max(0, Date.now() - ch.lastAudioAt);
-                  safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_source_transcript_ms', latencyMs: lat });
-                }
-                ch.inputBuffer = next;
-                // In dual-channel AUTO mode, only push input partial immediately if single-channel
-                // OR once this channel has active translation output (prevents duplicate ghost bubbles!)
-                if (channels.size === 1 || ch.outputBuffer.length > 0) {
-                  safeSend(ws, {
-                    type: 'session.input_transcript.delta',
+              if (activePipelineVersion === 'v2' && v2Pipeline) {
+                if (!isOppositeChannelEchoInV2(ch, rawDelta)) {
+                  v2Pipeline.ingestAsrEvent({
                     channel: dir,
-                    segmentId: ch.activeSegmentId,
-                    delta: rawDelta,
-                    fullText: ch.inputBuffer,
+                    text: rawDelta,
+                    isDelta: true,
+                    isFinal: false,
+                    sourceLanguage: ch.sourceLanguage,
                     speakerId: ch.speakerId,
                     speakerLabel: ch.speakerLabel,
+                    timestampMs: Date.now(),
                   });
+                }
+              } else {
+                const { next, changed } = appendTranscriptDelta(ch.inputBuffer, rawDelta);
+                if (changed) {
+                  if (!ch.firstInputTranscriptEmitted) {
+                    ch.firstInputTranscriptEmitted = true;
+                    ch.turnStartMs = Math.max(0, Date.now() - sessionOriginMs);
+                    const lat = Math.max(0, Date.now() - ch.lastAudioAt);
+                    safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_source_transcript_ms', latencyMs: lat });
+                  }
+                  ch.inputBuffer = next;
+                  // In dual-channel AUTO mode, only push input partial immediately if single-channel
+                  // OR once this channel has active translation output (prevents duplicate ghost bubbles!)
+                  if (channels.size === 1 || ch.outputBuffer.length > 0) {
+                    safeSend(ws, {
+                      type: 'session.input_transcript.delta',
+                      channel: dir,
+                      segmentId: ch.activeSegmentId,
+                      delta: rawDelta,
+                      fullText: ch.inputBuffer,
+                      speakerId: ch.speakerId,
+                      speakerLabel: ch.speakerLabel,
+                    });
+                  }
                 }
               }
             }
 
-            if (sc.outputTranscription?.text) {
+            if (sc.outputTranscription?.text && activePipelineVersion === 'v2') {
+              ch.lastOutputAt = Date.now();
+            }
+
+            if (sc.outputTranscription?.text && activePipelineVersion !== 'v2') {
               // 目标中文时字幕只出中文：流式增量里混入的别的语言当场去掉。
               const rawDelta = ch.targetLanguage === 'zh'
                 ? sanitizeChineseOutput(String(sc.outputTranscription.text)).text
@@ -734,6 +879,10 @@ export function attachInterpreterWs(
 
             for (const part of sc.modelTurn?.parts ?? []) {
               if (part?.inlineData?.data) {
+                if (activePipelineVersion === 'v2') {
+                  ch.lastOutputAt = Date.now();
+                  continue;
+                }
                 const b64 = String(part.inlineData.data);
                 const pcmBuf = Buffer.from(b64, 'base64');
                 const now = Date.now();
@@ -779,7 +928,11 @@ export function attachInterpreterWs(
             }
 
             if (sc.turnComplete) {
-              finalizeChannelSegment(ch, 'turn_complete');
+              if (activePipelineVersion === 'v2' && v2Pipeline) {
+                v2Pipeline.tick(Date.now());
+              } else {
+                finalizeChannelSegment(ch, 'turn_complete');
+              }
             }
           },
           onerror: (err: any) => {
@@ -1129,21 +1282,51 @@ export function attachInterpreterWs(
                 if (sc.interimInputTranscription?.text) {
                   const interim = cleanLiveTranscriptDelta(String(sc.interimInputTranscription.text));
                   if (interim) {
-                    safeSend(ws, {
-                      type: 'session.input_transcript.delta',
-                      channel: dir,
-                      segmentId: ch.activeSegmentId,
-                      delta: interim,
-                      fullText: (ch.inputBuffer + ' ' + interim).trim(),
-                      speakerId: ch.speakerId,
-                      speakerLabel: ch.speakerLabel,
-                    });
+                    if (activePipelineVersion === 'v2' && v2Pipeline) {
+                      if (!isOppositeChannelEchoInV2(ch, interim)) {
+                        v2Pipeline.ingestAsrEvent({
+                          channel: dir,
+                          text: interim,
+                          isDelta: false,
+                          isFinal: false,
+                          sourceLanguage: ch.sourceLanguage,
+                          speakerId: ch.speakerId,
+                          speakerLabel: ch.speakerLabel,
+                          timestampMs: Date.now(),
+                        });
+                      }
+                    } else {
+                      safeSend(ws, {
+                        type: 'session.input_transcript.delta',
+                        channel: dir,
+                        segmentId: ch.activeSegmentId,
+                        delta: interim,
+                        fullText: (ch.inputBuffer + ' ' + interim).trim(),
+                        speakerId: ch.speakerId,
+                        speakerLabel: ch.speakerLabel,
+                      });
+                    }
                   }
                 }
 
                 if (sc.inputTranscription?.text) {
                   const finalizedChunk = cleanLiveTranscriptDelta(String(sc.inputTranscription.text)).trim();
                   if (!finalizedChunk) return;
+                  if (activePipelineVersion === 'v2' && v2Pipeline) {
+                    if (!isOppositeChannelEchoInV2(ch, finalizedChunk)) {
+                      v2Pipeline.ingestAsrEvent({
+                        channel: dir,
+                        text: finalizedChunk,
+                        isDelta: true,
+                        isFinal: false,
+                        sourceLanguage: ch.sourceLanguage,
+                        speakerId: ch.speakerId,
+                        speakerLabel: ch.speakerLabel,
+                        timestampMs: Date.now(),
+                      });
+                    }
+                    return;
+                  }
                   ch.inputBuffer = (ch.inputBuffer + ' ' + finalizedChunk).trim();
                   safeSend(ws, {
                     type: 'session.input_transcript.delta',
@@ -1291,11 +1474,19 @@ export function attachInterpreterWs(
 
       if (socketClosed) return;
 
+      if (pkt.pipelineVersion === 'v2' || pkt.pipelineVersion === 'legacy') {
+        activePipelineVersion = pkt.pipelineVersion;
+      }
       const myEpoch = ++channelEpoch[dir];
       const targetLang = normalizeLangCode(pkt.targetLanguage || (dir === 'B' ? session.myLanguage : session.targetLanguage));
       const sourceLang = normalizeLangCode(pkt.sourceLanguage || 'auto');
       const speakerId = String(pkt.speakerId || (dir === 'B' ? 'spk_b' : 'spk_a')).slice(0, 64);
       const speakerLabel = String(pkt.speakerLabel || (dir === 'B' ? 'Participant B' : 'Me')).slice(0, 60);
+      if (activePipelineVersion === 'v2') {
+        const tgtA = dir === 'A' ? targetLang : channels.get('A')?.targetLanguage || session.targetLanguage;
+        const tgtB = dir === 'B' ? targetLang : channels.get('B')?.targetLanguage || session.myLanguage;
+        ensureV2Pipeline(session.id, tgtA, tgtB, pkt.segmentationConfig, pkt.glossary);
+      }
 
       const route = resolveSessionRoute(targetLang, pkt.preferProvider);
       const liveAi = getInterpreterLiveAiClient();
@@ -1367,25 +1558,53 @@ export function attachInterpreterWs(
     ws.on('message', (raw: RawData, isBinary: boolean) => {
       isAlive = true;
 
-      // Fast-path binary PCM16 16kHz uplink: [1B channel][raw Int16 LE PCM16]
+      // Fast-path binary PCM16 16kHz uplink (legacy 1B header or v2 8B sequenced header)
       if (isBinary) {
         const buf = rawDataToBuffer(raw);
         if (buf.length < 3 || buf.length > 256 * 1024) return;
         const chByte = buf[0];
-        const pcmPayload = buf.subarray(1);
+        let routeMode: 'AUTO' | 'A' | 'B' | null = null;
+        let pcmPayload: Buffer;
+        let frameSeq = ++v2FallbackSeqCounter;
+        let frameRms: number | null = null;
+
+        if (chByte === BIN_V2_UP_AUTO || chByte === BIN_V2_UP_A || chByte === BIN_V2_UP_B) {
+          const parsed = parseV2AudioFrame(buf);
+          if (!parsed) return;
+          routeMode = parsed.header.channel;
+          pcmPayload = parsed.pcm;
+          frameSeq = parsed.header.seq;
+          frameRms = parsed.header.rms;
+        } else {
+          if (chByte === BIN_UP_AUTO) routeMode = 'AUTO';
+          else if (chByte === BIN_UP_A) routeMode = 'A';
+          else if (chByte === BIN_UP_B) routeMode = 'B';
+          pcmPayload = buf.subarray(1);
+        }
+        if (!routeMode) return;
+
         const audioB64 = pcmPayload.toString('base64');
         const byteLen = pcmPayload.length;
+        const rmsVal =
+          activePipelineVersion === 'v2' && v2Pipeline
+            ? (frameRms ?? LiveTranslationPipelineV2.computePcm16Rms(pcmPayload))
+            : 0;
 
-        if (chByte === BIN_UP_AUTO) {
+        if (routeMode === 'AUTO') {
           for (const ch of channels.values()) {
+            if (activePipelineVersion === 'v2' && v2Pipeline && ch.pipelineMode !== 'new') {
+              v2Pipeline.ingestAudioFrame({ channel: ch.channel, seq: frameSeq, rms: rmsVal });
+            }
             sendAudioToChannel(ch, audioB64, byteLen, 16000);
           }
-        } else if (chByte === BIN_UP_A) {
-          const ch = channels.get('A');
-          if (ch) sendAudioToChannel(ch, audioB64, byteLen, 16000);
-        } else if (chByte === BIN_UP_B) {
-          const ch = channels.get('B');
-          if (ch) sendAudioToChannel(ch, audioB64, byteLen, 16000);
+        } else {
+          const ch = channels.get(routeMode);
+          if (ch) {
+            if (activePipelineVersion === 'v2' && v2Pipeline && ch.pipelineMode !== 'new') {
+              v2Pipeline.ingestAudioFrame({ channel: ch.channel, seq: frameSeq, rms: rmsVal });
+            }
+            sendAudioToChannel(ch, audioB64, byteLen, 16000);
+          }
         }
         return;
       }
@@ -1447,7 +1666,13 @@ export function attachInterpreterWs(
         return;
       }
 
+      if (pkt.type === 'glossary.add' && typeof pkt.sourceTerm === 'string' && typeof pkt.targetTerm === 'string') {
+        v2Pipeline?.addGlossaryTerm(pkt.sourceTerm, pkt.targetTerm);
+        return;
+      }
+
       if (pkt.type === 'interim.preview' && typeof pkt.text === 'string') {
+        if (activePipelineVersion === 'v2') return;
         // Cap speculative calls at 120/min per socket
         if (now - specWindowStart > 60_000) {
           specWindowStart = now;
@@ -1588,6 +1813,14 @@ export function attachInterpreterWs(
       }
 
       if (pkt.type === 'session.close') {
+        if (v2Pipeline) {
+          if (pkt.channel && pkt.channel !== 'AUTO') {
+            v2Pipeline.flushChannel(pkt.channel, Date.now(), 'session-close');
+          } else {
+            v2Pipeline.close();
+            v2Pipeline = null;
+          }
+        }
         if (pkt.channel && pkt.channel !== 'AUTO') {
           void closeChannel(pkt.channel, 350);
         } else {
@@ -1600,6 +1833,10 @@ export function attachInterpreterWs(
       socketClosed = true;
       clearInterval(heartbeatTimer);
       clearInterval(quotaTimer);
+      if (v2Pipeline) {
+        v2Pipeline.close();
+        v2Pipeline = null;
+      }
       for (const reg of voiceRegistries.values()) reg.dispose();
       voiceRegistries.clear();
       void Promise.all([closeChannel('A', 0), closeChannel('B', 0)]);
