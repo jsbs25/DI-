@@ -35,7 +35,7 @@ SECRET = os.environ.get("ONE_VPS_AGENT_SECRET", "").strip()
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 RECOGNIZE_TIMEOUT_SEC = 30
 QUEUE_WAIT_SEC = 25
-ALLOWED_LANGS = {"ara", "eng", "ara+eng"}
+ALLOWED_LANGS = {"ara", "eng", "ara+eng", "chi_sim"}
 
 _lock = threading.Lock()
 _state = {"requests": 0, "errors": 0, "busy": 0, "last_ms": 0}
