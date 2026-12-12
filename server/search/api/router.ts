@@ -1,5 +1,5 @@
 // ONE SEARCH API（plan 契约严格实现）+ 内部 crawler 端点（Boss 认证）。
-// 开关 ONE_SEARCH_ENABLED 默认关：关时全部 503 明示，不建库、不起定时器、零影响。
+// 开关 ONE_SEARCH_ENABLED 由 oneAiSwitches 集中默认值控制（目前代码默认开）；设为 0 时全部 503 明示，不建库、不起定时器、零影响。
 import express from 'express';
 import { loadConfig, ONE_SEARCH_VERSION, type OneSearchConfig } from '../config.ts';
 import { openSearchDb, type SearchDb } from '../storage/db.ts';
