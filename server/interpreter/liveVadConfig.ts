@@ -30,7 +30,10 @@ export function resolveLiveInputLanguageHints(
     const language = parts[0].toLowerCase();
     const region = parts.slice(1).map((part) => part.length === 2 ? part.toUpperCase() : part).join('-');
     // ONE's Chinese option means Simplified Mandarin; Gemini 4 documents zh-Hans.
-    if (language === 'zh') return region ? `zh-${region}` : 'zh-Hans';
+    if (language === 'zh') {
+      const territory = parts[1]?.toUpperCase();
+      return ['TW', 'HK', 'MO'].includes(territory || '') ? 'zh-Hant' : 'zh-Hans';
+    }
     return region ? `${language}-${region}` : language;
   };
 
