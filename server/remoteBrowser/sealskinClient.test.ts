@@ -30,10 +30,14 @@ test('SealSkin configuration is disabled unless URL and a valid application key 
     ONE_SEALSKIN_URL: 'https://browser.example.test:8443/',
     ONE_SEALSKIN_APP_KEY: 'ssk_123456_secret-value@browser.example.test:8443',
     ONE_SEALSKIN_BROWSER_APP_ID: 'chromium',
+    ONE_SEALSKIN_SESSION_DOMAIN: 'browser.example.test',
+    ONE_SEALSKIN_SESSION_ISOLATION: 'true',
   });
   assert.equal(parsed?.baseUrl, 'https://browser.example.test:8443');
   assert.equal(parsed?.applicationKey, 'ssk_123456_secret-value');
   assert.equal(parsed?.browserAppId, 'chromium');
+  assert.equal(parsed?.sessionDomain, 'browser.example.test');
+  assert.equal(parsed?.sessionIsolation, true);
 });
 
 test('One user home names are deterministic, opaque and constrained to SealSkin-safe characters', () => {
@@ -75,7 +79,7 @@ test('opening a URL creates an isolated user home and launches a remote browser 
   assert.equal(result.reused, false);
   assert.equal(result.appId, 'chromium-app');
   assert.equal(result.targetUrl, 'https://8.8.8.8/');
-  assert.equal(result.viewerUrl, 'https://browser.example.test:8443/123e4567-e89b-12d3-a456-426614174000/?access_token=one-time&embedded=true');
+  assert.equal(result.viewerUrl, 'https://123e4567-e89b-12d3-a456-426614174000.browser.example.test:8443/123e4567-e89b-12d3-a456-426614174000/?access_token=one-time&embedded=true');
 
   const launch = calls.find((call) => call.url.endsWith('/companion/api/launch/url'));
   assert.ok(launch);
@@ -104,6 +108,7 @@ test('opening a URL reuses only the current One user browser session', async () 
         app_id: 'chromium-app',
         home: homeName,
         session_url: '/123e4567-e89b-12d3-a456-426614174000/?access_token=existing',
+        own_origin: true,
         created_at: 100,
       }]);
     }
@@ -118,6 +123,7 @@ test('opening a URL reuses only the current One user browser session', async () 
 
   assert.equal(result.reused, true);
   assert.equal(result.viewerUrl.includes('access_token=existing'), true);
+  assert.equal(new URL(result.viewerUrl).hostname, '123e4567-e89b-12d3-a456-426614174000.browser.example.test');
   assert.equal(result.targetUrl, 'https://8.8.8.8/path');
   const navigation = calls.find((call) => call.url.endsWith('/open_url'));
   assert.equal(navigation?.method, 'POST');
