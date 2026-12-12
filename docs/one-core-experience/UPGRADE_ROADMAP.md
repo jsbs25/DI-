@@ -20,28 +20,36 @@ ONE should feel like one calm, dependable product rather than four unrelated too
 
 ### Browser
 - Cancel stale page-preview requests when the active tab changes.
-- Keep the original page, isolated proxy preview, and extracted reader clearly distinguished.
-- Add per-navigation timeout, cancellation, and a useful retry/open-original state.
+- Keep public websites in the in-app original-page view through the controlled proxy; do not substitute extracted article text when the original page is expected.
+- Use extracted reader mode only for explicit/internal reading content, and label proxy failures honestly with an external-open path.
+- Browser navigation must cancel stale previews and preserve per-tab isolation.
 - Keep browser permissions, cookie/session isolation, download handling, and SSRF protection independent from the AI agent's browser.
 
 ### Live Interpreter
 - Preserve sensitive speech onset and first-syllable look-back.
-- Tune end-of-speech detection so normal clause pauses do not split a single utterance into many fragments.
+- Use a 600ms VAD silence window and a matching punctuation-flush floor so short natural pauses do not split a continuous phrase too aggressively.
 - Record first-source-text, first-translation-text, first-audio, reconnect, dropped-frame, and finalization metrics.
 - Keep partial text visibly provisional; finalize and persist only once per segment.
 - Benchmark Arabic↔Chinese, Chinese↔Arabic, English↔Arabic, and English↔Chinese with accents, code-switching, names, and noisy-room samples.
 
 ### Library
 - Prevent account-switch races from publishing a previous user's late catalogue response.
+- Clear the previous account's shelf while the new account's catalogue and local cache state are loading.
 - Keep server catalogue, personal shelf, and local offline imports as separate sources with transparent sync status.
 - Preserve EPUB reflow, genuine PDF layout, selection, search, annotations, bookmarks, TTS, offline caching, and AI answers grounded only in text actually loaded.
 - Maintain non-destructive imports and duplicate detection.
 
 ### Language Center
 - Distinguish a genuine first-time learner (successful empty profile) from an unavailable API.
-- Never convert a failed due-review request into a false zero count.
+- Never convert a failed or malformed due-review response into a false zero count or pass that false zero into tutor suggestions.
+- Keep the home screen on one server-authoritative FSRS count source rather than mixing counts from the legacy SM-2 vocabulary endpoint.
 - Keep review scheduling server-authoritative and identify the scheduler in the interface/API; do not mix legacy SM-2 cards with the newer FSRS review queue.
 - Tie placement, skill diagnosis, lesson difficulty, spaced review, writing feedback, listening practice, and speaking practice to one learner profile.
+
+### Search Reader translation
+- Translate the full extracted document in ordered 4,500-character requests; do not silently stop after the first six chunks.
+- Prefer paragraph and sentence boundaries, report progress, support cancellation, and retain completed chunks if a later request fails.
+- Pass AbortSignal through the translation client and ignore stale results after a page or target-language change.
 
 ## Phase 1 — Browser and search as a usable research surface
 
@@ -98,4 +106,4 @@ Every release candidate must pass:
 
 ## Current implementation notes
 
-This roadmap is a delivery contract, not a claim that all phases are complete. The first change set implements four concrete reliability corrections: browser preview cancellation, VAD pause-window correction, Library account-load isolation, and truthful Language Center error/empty-state handling. Subsequent phases require separate measured work and regression review.
+This roadmap is a delivery contract, not a claim that all phases are complete. The current first milestone implements browser proxy navigation instead of the old extracted-reader fallthrough, stale browser preview cancellation, cancellable full-document search-reader translation, balanced interpreter VAD/finalization windows, Library account-load isolation, and truthful Language Center FSRS/error-state handling. Subsequent phases still require real-device, real-audio, responsive, source-site, and regression validation. Subsequent phases require separate measured work and regression review.
