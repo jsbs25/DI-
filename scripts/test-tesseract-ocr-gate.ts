@@ -44,6 +44,8 @@ check('阿拉伯语映射 ara', resolveTesseractLanguage('ar') === 'ara');
 check('英语映射 eng', resolveTesseractLanguage('en') === 'eng');
 check('简体中文映射 chi_sim', resolveTesseractLanguage('zh') === 'chi_sim');
 check('中文地区标签映射 chi_sim', resolveTesseractLanguage('zh-CN') === 'chi_sim');
+check('English Chinese label maps to chi_sim', resolveTesseractLanguage('Chinese') === 'chi_sim');
+check('中文名称映射 chi_sim', resolveTesseractLanguage('中文') === 'chi_sim');
 check('自动语言保持双语回退', resolveTesseractLanguage('auto') === 'ara+eng');
 check('未知语言不猜测', resolveTesseractLanguage('fr') === null);
 
