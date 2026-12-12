@@ -101,7 +101,7 @@ export function OneWebPage({ lang }: OneWebPageProps) {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actions }),
+        body: JSON.stringify({ actions, url: session?.url || '' }),
       });
       const data = await response.json().catch(() => ({}));
       if (response.status === 409 && session?.url) {
