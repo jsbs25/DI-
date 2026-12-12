@@ -454,6 +454,23 @@ export interface LibraryBridgeResult {
   summary?: string;
 }
 
+export interface LibraryPracticePack {
+  docId: string;
+  docTitle: string;
+  chapterId: string | null;
+  chapterTitle: string;
+  lang: string;
+  savedWords: string[];
+  skippedWords: string[];
+  grammarPoints: Array<{ title: string; explanation: string; example?: string }>;
+  listening: { materialId: string | null; title: string; sentences: string[]; persisted: boolean };
+  speakingPrompts: string[];
+  readingQuestions: Array<{ question: string; answer?: string }>;
+  writingTask: { title: string; instruction: string };
+  source: 'ai' | 'fallback';
+  notice: string;
+}
+
 // ---------------------------------------------------------------------------
 // 接口（与 architecture.md REST 清单一一对应，全部需登录）
 // ---------------------------------------------------------------------------
@@ -656,9 +673,26 @@ export const languageIntelApi = {
     };
   },
 
-  // 图书馆书籍 → 语言练习包
-  generateFromBook: (input: { docId: string; targetLang: string; chapterId?: string }) =>
-    post<LibraryBridgeResult>('/library-bridge/generate', input),
+  // Library Intelligence 文档 → 语言练习包（字段名与后端 REST 契约一致）
+  generateFromBook: async (input: { docId: string; targetLang: string; chapterId?: string }): Promise<LibraryPracticePack> => {
+    const result = await post<{ pack: LibraryPracticePack }>('/library-bridge/generate', {
+      documentId: input.docId,
+      lang: input.targetLang,
+      chapterId: input.chapterId,
+    });
+    if (!result?.pack) throw new LanguageIntelApiError('语言中心没有返回练习包。', 502);
+    return result.pack;
+  },
+  // Existing Library bookshelf → Language Center. Server verifies owner/visibility and reads stored chapter text.
+  generateFromLibraryBook: async (input: { bookId: string; targetLang: string; chapterId?: string }): Promise<LibraryPracticePack> => {
+    const result = await post<{ pack: LibraryPracticePack }>('/library-bridge/generate-from-library-book', {
+      bookId: input.bookId,
+      lang: input.targetLang,
+      chapterId: input.chapterId,
+    });
+    if (!result?.pack) throw new LanguageIntelApiError('语言中心没有返回练习包。', 502);
+    return result.pack;
+  },
 };
 
 // ---------------------------------------------------------------------------
