@@ -49,6 +49,7 @@ class FakeRouter implements AsrRouterLike {
   eventHandler: ((ev: RecognitionEvent) => void) | null = null;
   errorHandler: ((err: Error) => void) | null = null;
   pushed = 0;
+  endSegmentCalls = 0;
   constructor(private readonly isAvailable = true) {}
   async available(): Promise<boolean> {
     return this.isAvailable;
@@ -58,6 +59,9 @@ class FakeRouter implements AsrRouterLike {
   }
   async pushAudio(): Promise<void> {
     this.pushed += 1;
+  }
+  async endSegment(): Promise<void> {
+    this.endSegmentCalls += 1;
   }
   async endSession(): Promise<void> {}
   onEvent(handler: (ev: RecognitionEvent) => void): () => void {
@@ -347,6 +351,43 @@ async function driveOneSentence(router: FakeRouter): Promise<void> {
   check('backpressured 且丢帧可见', bp.status === 'backpressured' && bp.droppedFrames === 1);
   link.close();
   check('offline', summarizeHealth({ monitor, link, audioBuffer: buf, requests }).status === 'offline');
+}
+
+// --- 阿语整句路：静音后必须调 endSegment 冲刷识别（2026-12-12 shadow
+// 核验实测：此前从不调，阿语新链路全程零识别）；流式路不调 ---
+{
+  const loud = new Int16Array(1600).fill(8000); // 100ms @16k，rms 远超静音阈值
+  const ctx = makePipeline('shadow', { sourceLanguage: 'ar', targetLanguage: 'zh' });
+  await ctx.pipeline.start();
+  for (let i = 0; i < 5; i++) ctx.pipeline.pushPcm16(loud, 16000);
+  check('阿语说话中不冲刷', ctx.router.endSegmentCalls === 0);
+  await sleep(1100); // 静音 ≥700ms + tick 150ms
+  check('阿语静音后冲刷 endSegment', ctx.router.endSegmentCalls === 1, `calls=${ctx.router.endSegmentCalls}`);
+  await ctx.pipeline.close(0);
+
+  const ctxZh = makePipeline('shadow', { sourceLanguage: 'zh', targetLanguage: 'ar' });
+  await ctxZh.pipeline.start();
+  for (let i = 0; i < 5; i++) ctxZh.pipeline.pushPcm16(loud, 16000);
+  await sleep(1100);
+  check('流式路不调 endSegment', ctxZh.router.endSegmentCalls === 0);
+  await ctxZh.pipeline.close(0);
+}
+
+// --- 丢帧不误报：喂 >5 秒音频（引擎队列 250 帧）droppedFrames 应为 0
+// （2026-12-12 shadow 核验实测：队列不排空+计数翻倍，18.9 秒误报 1386）---
+{
+  const loud = new Int16Array(1600).fill(8000);
+  const ctx = makePipeline('shadow', { sourceLanguage: 'zh', targetLanguage: 'ar' });
+  await ctx.pipeline.start();
+  for (let i = 0; i < 80; i++) {
+    ctx.pipeline.pushPcm16(loud, 16000); // 共 8 秒 = 400 帧
+    await sleep(5);
+  }
+  await sleep(100);
+  const metrics = ctx.pipeline.getMetrics();
+  check('长音频丢帧不误报', metrics.droppedFrames === 0, `dropped=${metrics.droppedFrames}`);
+  check('帧都送到 ASR 路由', ctx.router.pushed >= 390, `pushed=${ctx.router.pushed}`);
+  await ctx.pipeline.close(0);
 }
 
 console.log(`\nlivePipeline.test: ${passed} passed, ${failed} failed`);
