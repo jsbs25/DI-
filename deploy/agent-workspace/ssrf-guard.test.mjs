@@ -18,7 +18,7 @@ test('private, loopback, link-local and reserved IPv4 destinations are rejected'
 test('IPv6 only accepts ordinary global-unicast destinations', () => {
   assert.equal(isPublicIpAddress('2606:4700:4700::1111'), true);
   for (const ip of ['::1', '::', 'fc00::1', 'fd00::1', 'fe80::1', 'ff02::1',
-    '::ffff:127.0.0.1', '2001:db8::1', '2002::1']) {
+    '::ffff:127.0.0.1', '2001:db8::1', '2001::1', '2001:2::1', '2001:10::1', '2001:20::1', '2002::1']) {
     assert.equal(isPublicIpAddress(ip), false, ip);
   }
 });
