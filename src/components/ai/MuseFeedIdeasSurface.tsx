@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   Bell,
-  Bot,
+  Cpu,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -12,7 +12,7 @@ import {
   LayoutGrid,
   Loader2,
   RefreshCw,
-  Sparkles,
+  Terminal,
   Target,
 } from 'lucide-react';
 import {
@@ -310,9 +310,9 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
                     ) : idea.kind === 'browser' ? (
                       <Globe className="h-3.5 w-3.5 text-[var(--i2-text-tertiary)]" />
                     ) : idea.kind === 'goal' ? (
-                      <Bot className="h-3.5 w-3.5 text-[var(--i2-text-tertiary)]" />
+                      <Cpu className="h-3.5 w-3.5 text-[var(--i2-text-tertiary)]" />
                     ) : (
-                      <Sparkles className="h-3.5 w-3.5 text-[var(--i2-text-tertiary)]" />
+                      <Terminal className="h-3.5 w-3.5 text-[var(--i2-text-tertiary)]" />
                     )}
                   </div>
                   <h3 className="mt-1.5 text-[14.5px] font-semibold leading-snug text-[var(--i2-text)]">
@@ -484,7 +484,7 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
                   className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3.5"
                 >
                   <div className="flex min-w-0 items-start gap-3">
-                    <Bot className="mt-0.5 h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
+                    <Cpu className="mt-0.5 h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
                     <div className="min-w-0">
                       <div className="truncate text-[13.5px] font-medium text-[var(--i2-text)]">
                         {r.goal || (isZh ? '多智能体协作任务' : 'Multi-Agent Run')}

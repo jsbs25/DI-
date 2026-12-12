@@ -8,7 +8,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
-  Brain,
+  Cpu,
   Disc3,
   ExternalLink,
   Flame,
@@ -23,7 +23,7 @@ import {
   SkipBack,
   SkipForward,
   SlidersHorizontal,
-  Sparkles,
+  Terminal,
   Square,
   Volume2,
   VolumeX,
@@ -320,7 +320,7 @@ function EmotionIcon({ emotion }: { emotion: CompanionEmotion }) {
     case 'excited':
       return <Flame className={`${cls} text-orange-400`} />;
     case 'happy':
-      return <Sparkles className={`${cls} text-amber-400`} />;
+      return <Terminal className={`${cls} text-amber-400`} />;
     case 'curious':
       return <HelpCircle className={`${cls} text-emerald-400`} />;
     case 'concerned':
@@ -331,9 +331,9 @@ function EmotionIcon({ emotion }: { emotion: CompanionEmotion }) {
     case 'playful':
       return <Zap className={`${cls} text-teal-400`} />;
     case 'focused':
-      return <Brain className={`${cls} text-blue-400`} />;
+      return <Cpu className={`${cls} text-blue-400`} />;
     case 'thinking':
-      return <Brain className={`${cls} text-slate-400`} />;
+      return <Cpu className={`${cls} text-slate-400`} />;
     default:
       return <Wind className={`${cls} text-slate-400`} />;
   }

@@ -14,7 +14,7 @@ import {
   Search,
   Shield,
   SlidersHorizontal,
-  Sparkles,
+  Terminal,
   Target,
   Trash2,
   X,
@@ -365,7 +365,7 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
                     }}
                     className="flex min-w-0 flex-1 items-center gap-2 text-left cursor-pointer"
                   >
-                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-[var(--i2-brand)] opacity-85" />
+                    <Terminal className="h-3.5 w-3.5 shrink-0 text-[var(--i2-brand)] opacity-85" />
                     <span className="truncate text-[12.5px] font-medium">{sp.title}</span>
                   </button>
                   {!sp.builtIn && (
@@ -535,7 +535,7 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
               className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
             >
               <span className="inline-flex items-center gap-2">
-                <Sparkles className="h-3.5 w-3.5 opacity-80" />
+                <Terminal className="h-3.5 w-3.5 opacity-80" />
                 <span>{isZh ? '主动记忆库' : 'Active Memory'}</span>
               </span>
               <span className="font-mono text-[10.5px] tabular-nums text-[var(--i2-text-tertiary)]">

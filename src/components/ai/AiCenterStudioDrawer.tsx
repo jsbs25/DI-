@@ -2,12 +2,11 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   ArrowUpRight,
-  Bot,
+  Cpu,
   Check,
   ChevronDown,
   ChevronRight,
   Clock,
-  Cpu,
   Globe,
   Layers,
   RefreshCw,
@@ -510,7 +509,7 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
                 }}
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--i2-border)] px-2.5 text-[12px] font-medium text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Bot className="h-3.5 w-3.5" />
+                <Cpu className="h-3.5 w-3.5" />
                 <span>{isZh ? '后台任务与定时' : 'Background Tasks'}</span>
               </button>
             )}

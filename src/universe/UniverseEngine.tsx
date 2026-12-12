@@ -33,7 +33,7 @@ import {
   Layers,
   Compass,
   Orbit,
-  Sparkles
+  Terminal,
 } from 'lucide-react';
 
 interface UniverseEngineProps {
@@ -725,7 +725,7 @@ export const UniverseEngine: React.FC<UniverseEngineProps> = ({
               className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border"
               style={{ borderColor: 'rgba(244,243,238,0.18)', background: 'rgba(244,243,238,0.04)', color: 'var(--color-one-text)' }}
             >
-              <Sparkles className="h-4 w-4" />
+              <Terminal className="h-4 w-4" />
             </span>
             <div className="min-w-0">
               <p className="text-xs text-[color:var(--color-one-text-dim)]">{selectedPlanet.chineseName} · {selectedPlanet.name}</p>

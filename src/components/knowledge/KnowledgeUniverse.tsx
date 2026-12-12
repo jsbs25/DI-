@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, BookOpen, Brain, Landmark, Languages, Library, MapPin, Network, Search, Sparkles, User, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Cpu, Landmark, Languages, Library, MapPin, Network, Search, Terminal, User, X } from 'lucide-react';
 import { Language, KnowledgeNode, Book } from '../../types/index.ts';
 import { translations } from '../../i18n/translations.ts';
 
@@ -22,8 +22,8 @@ const CATEGORIES: { id: string; label: Record<'zh' | 'en', string>; icon: React.
   { id: 'person', label: { zh: '人物', en: 'People' }, icon: <User className="h-3.5 w-3.5" /> },
   { id: 'place', label: { zh: '地点', en: 'Places' }, icon: <MapPin className="h-3.5 w-3.5" /> },
   { id: 'language', label: { zh: '语言', en: 'Languages' }, icon: <Languages className="h-3.5 w-3.5" /> },
-  { id: 'scientific_concept', label: { zh: '科学概念', en: 'Science' }, icon: <Brain className="h-3.5 w-3.5" /> },
-  { id: 'thought', label: { zh: '思想', en: 'Ideas' }, icon: <Sparkles className="h-3.5 w-3.5" /> },
+  { id: 'scientific_concept', label: { zh: '科学概念', en: 'Science' }, icon: <Cpu className="h-3.5 w-3.5" /> },
+  { id: 'thought', label: { zh: '思想', en: 'Ideas' }, icon: <Terminal className="h-3.5 w-3.5" /> },
   { id: 'book', label: { zh: '文献', en: 'Works' }, icon: <BookOpen className="h-3.5 w-3.5" /> }
 ];
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, PenTool, Sparkles, FileText, Heart } from 'lucide-react';
+import { ArrowLeft, PenTool, Terminal, FileText, Heart } from 'lucide-react';
 import { CreatorArticle, Language } from '../types/index.ts';
 import { CreatorHub } from '../components/creator/CreatorHub.tsx';
 
@@ -29,7 +29,7 @@ export const VenusCreativeStudio: React.FC<VenusCreativeStudioProps> = ({
       tagline: 'Imagine. Create. Express.',
       desc: '从想法到作品的安静创作空间。连接 EARTH 现有的创作者文章发布与阅读服务：撰写、发布、阅读与支持均基于真实能力。当前没有独立音乐库或授权播放源，不展示虚构内容或未接入的生成工具。',
       pillars: [
-        { icon: Sparkles, label: '想法与草稿', hint: '在清晰的写作区组织标题、摘要与正文' },
+        { icon: Terminal, label: '想法与草稿', hint: '在清晰的写作区组织标题、摘要与正文' },
         { icon: FileText, label: '作品发布与阅读', hint: '使用现有文章服务发布并浏览真实内容' },
         { icon: Heart, label: '表达与支持', hint: '读者可阅读并为真实作品提供支持' }
       ]
@@ -41,7 +41,7 @@ export const VenusCreativeStudio: React.FC<VenusCreativeStudioProps> = ({
       tagline: 'Imagine. Create. Express.',
       desc: 'A calm space from idea to work. Connected to EARTH’s existing creator publishing and reading service—writing, publishing, reading, and support reflect real capabilities. No standalone music catalog or licensed playback source is available, and no fabricated content or unconnected generation tools are shown.',
       pillars: [
-        { icon: Sparkles, label: 'Ideas & drafts', hint: 'Shape title, summary, and body in a clear workspace' },
+        { icon: Terminal, label: 'Ideas & drafts', hint: 'Shape title, summary, and body in a clear workspace' },
         { icon: FileText, label: 'Publish & read', hint: 'Use the existing article service for real works' },
         { icon: Heart, label: 'Express & support', hint: 'Readers can read and support real creations' }
       ]
@@ -53,7 +53,7 @@ export const VenusCreativeStudio: React.FC<VenusCreativeStudioProps> = ({
       tagline: 'Imagine. Create. Express.',
       desc: 'مساحة هادئة من الفكرة إلى العمل. متصلة بخدمة نشر وقراءة مقالات المبدعين الحالية في EARTH—الكتابة والنشر والقراءة والدعم تعكس قدرات حقيقية. لا تتوفر مكتبة موسيقى مستقلة أو مصدر تشغيل مرخّص، ولا تُعرض محتويات وهمية أو أدوات توليد غير متصلة.',
       pillars: [
-        { icon: Sparkles, label: 'الأفكار والمسودات', hint: 'نظّم العنوان والملخص والنص في مساحة واضحة' },
+        { icon: Terminal, label: 'الأفكار والمسودات', hint: 'نظّم العنوان والملخص والنص في مساحة واضحة' },
         { icon: FileText, label: 'النشر والقراءة', hint: 'استخدم خدمة المقالات الحالية للأعمال الحقيقية' },
         { icon: Heart, label: 'التعبير والدعم', hint: 'يمكن للقراء قراءة الأعمال الحقيقية ودعمها' }
       ]

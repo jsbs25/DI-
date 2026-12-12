@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pause, Play, RefreshCw, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { Pause, Play, RefreshCw, Terminal, Volume2, VolumeX } from 'lucide-react';
 import { WaveBars, MorphPlayIcon, BulgeVolume } from '../components/ui/interactions.tsx';
 import { Language } from '../types/index.ts';
 import {
@@ -145,7 +145,7 @@ export const GenerativeMusicPlayer: React.FC<GenerativeMusicPlayerProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]">
-            <Sparkles className="h-4 w-4" />
+            <Terminal className="h-4 w-4" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2">

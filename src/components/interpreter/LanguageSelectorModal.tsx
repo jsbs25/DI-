@@ -243,7 +243,7 @@ export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({
 
           {!query.trim() && filterMode === 'all' && recentSpecs.length > 0 && (
             <div className="mb-3 px-2 pt-1">
-              <div className="qh-meta mb-2">
+              <div className="mb-2 font-mono text-[11px] uppercase tracking-wider text-[var(--i2-text-tertiary)]">
                 {isZh ? '最近使用' : isAr ? 'المستخدمة مؤخراً' : 'Recent'}
               </div>
               <div className="flex flex-wrap gap-1.5">

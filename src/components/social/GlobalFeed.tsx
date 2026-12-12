@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Post, User, Language, GlobeCountryStat } from '../../types/index.ts';
 import { translations } from '../../i18n/translations.ts';
 import { TrendingTopicsWidget, TrendingTopic } from './TrendingTopicsWidget.tsx';
-import { Clock, Compass, DollarSign, Heart, Image, MapPin, MessageCircle, Send, Share2, Sparkles, Tag, TrendingUp, X } from 'lucide-react';
+import { Clock, Compass, DollarSign, Heart, Image, MapPin, MessageCircle, Send, Share2, Terminal, Tag, TrendingUp, X } from 'lucide-react';
 
 interface GlobalFeedProps {
   posts: Post[];
@@ -206,7 +206,7 @@ export const GlobalFeed: React.FC<GlobalFeedProps> = ({ posts, countries, active
                 <Compass className="mx-auto mb-1 h-10 w-10 text-[var(--color-one-text-dim)]" />
                 <p className="text-sm font-medium text-slate-900 dark:text-white">{activeTopic ? (isZh ? `暂无包含话题 ${activeTopic.tag} 的动态` : `No posts match topic ${activeTopic.tag}`) : (isZh ? '当前筛选下暂无动态。' : 'No posts match this filter.')}</p>
                 <p className="text-xs">{activeTopic ? (isZh ? '成为首个参与该话题的用户。' : 'Be the first to post on this topic.') : (isZh ? '发布第一条内容，分享你的故事。' : 'Be the first to share a story here.')}</p>
-                {activeTopic && <button type="button" onClick={() => { setComposerContent(`${activeTopic.tag} `); window.scrollTo({ top: 120, behavior: 'smooth' }); }} className="mt-1 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"><Sparkles className="h-3.5 w-3.5" /><span>{isZh ? `发布到 ${activeTopic.tag}` : `Post to ${activeTopic.tag}`}</span></button>}
+                {activeTopic && <button type="button" onClick={() => { setComposerContent(`${activeTopic.tag} `); window.scrollTo({ top: 120, behavior: 'smooth' }); }} className="mt-1 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"><Terminal className="h-3.5 w-3.5" /><span>{isZh ? `发布到 ${activeTopic.tag}` : `Post to ${activeTopic.tag}`}</span></button>}
               </div>
             ) : (
               filteredPosts.map(post => (
@@ -217,7 +217,7 @@ export const GlobalFeed: React.FC<GlobalFeedProps> = ({ posts, countries, active
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm font-semibold text-slate-900 dark:text-white transition group-hover:text-sky-600 dark:group-hover:text-sky-300">{post.author.displayName}</span>
-                          {post.author.verified && <Sparkles className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />}
+                          {post.author.verified && <Terminal className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />}
                           <span className="rounded bg-[var(--color-one-surface-soft)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--color-one-text-muted)]">{post.countryCode}</span>
                         </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--color-one-text-muted)]">
@@ -233,11 +233,11 @@ export const GlobalFeed: React.FC<GlobalFeedProps> = ({ posts, countries, active
 
                   <p className="whitespace-pre-line text-sm leading-relaxed text-[var(--color-one-text)]">{post.content}</p>
 
-                  {translatedPosts[post.id]?.loading && <div className="flex items-center gap-2 rounded-xl border border-sky-200 dark:border-sky-400/30 bg-sky-50 dark:bg-sky-500/12 p-3 text-xs text-sky-700 dark:text-sky-300"><Sparkles className="h-3.5 w-3.5 animate-spin" /><span>{isZh ? '正在翻译…' : 'Translating…'}</span></div>}
+                  {translatedPosts[post.id]?.loading && <div className="flex items-center gap-2 rounded-xl border border-sky-200 dark:border-sky-400/30 bg-sky-50 dark:bg-sky-500/12 p-3 text-xs text-sky-700 dark:text-sky-300"><Terminal className="h-3.5 w-3.5 animate-spin" /><span>{isZh ? '正在翻译…' : 'Translating…'}</span></div>}
                   {translatedPosts[post.id]?.text && !translatedPosts[post.id]?.loading && (
                     <div className="space-y-1 rounded-xl border border-sky-200 dark:border-sky-400/30 bg-sky-50 dark:bg-sky-500/12 p-3.5 text-xs text-[var(--color-one-text)]">
                       <div className="mb-1 flex items-center justify-between font-mono text-[10px] text-sky-700 dark:text-sky-300">
-                        <span className="inline-flex items-center gap-1"><Sparkles className="h-3 w-3" />{isZh ? 'AI 翻译' : 'AI Translation'}</span>
+                        <span className="inline-flex items-center gap-1"><Terminal className="h-3 w-3" />{isZh ? 'AI 翻译' : 'AI Translation'}</span>
                         <button type="button" onClick={() => handleTranslatePost(post.id, post.content)} className="text-[var(--color-one-text-muted)] hover:text-slate-900 dark:hover:text-white">{isZh ? '收起' : 'Hide'}</button>
                       </div>
                       <p className="whitespace-pre-line leading-relaxed">{translatedPosts[post.id].text}</p>
@@ -251,7 +251,7 @@ export const GlobalFeed: React.FC<GlobalFeedProps> = ({ posts, countries, active
                       <button onClick={() => onLikePost(post.id)} className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 transition ${post.liked ? 'font-medium text-rose-600 dark:text-rose-300' : 'hover:text-rose-500 dark:hover:text-rose-200'}`}><Heart className={`h-4 w-4 ${post.liked ? 'fill-current' : ''}`} /><span>{post.likesCount}</span></button>
                       <button onClick={() => setCommentInputPostId(commentInputPostId === post.id ? null : post.id)} className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 transition hover:text-slate-900 dark:hover:text-white"><MessageCircle className="h-4 w-4" /><span>{post.commentsCount}</span></button>
                       <button className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 transition hover:text-slate-900 dark:hover:text-white"><Share2 className="h-4 w-4" /><span>{post.sharesCount}</span></button>
-                      <button type="button" onClick={() => handleTranslatePost(post.id, post.content)} className={`inline-flex min-h-9 cursor-pointer items-center gap-1 transition ${translatedPosts[post.id]?.text ? 'text-sky-600 dark:text-sky-300' : 'hover:text-sky-600 dark:hover:text-sky-300'}`} title={isZh ? 'AI 翻译' : 'AI translate'}><Sparkles className="h-3.5 w-3.5" /><span>{translatedPosts[post.id]?.text ? (isZh ? '原文' : 'Original') : (isZh ? 'AI 翻译' : 'Translate')}</span></button>
+                      <button type="button" onClick={() => handleTranslatePost(post.id, post.content)} className={`inline-flex min-h-9 cursor-pointer items-center gap-1 transition ${translatedPosts[post.id]?.text ? 'text-sky-600 dark:text-sky-300' : 'hover:text-sky-600 dark:hover:text-sky-300'}`} title={isZh ? 'AI 翻译' : 'AI translate'}><Terminal className="h-3.5 w-3.5" /><span>{translatedPosts[post.id]?.text ? (isZh ? '原文' : 'Original') : (isZh ? 'AI 翻译' : 'Translate')}</span></button>
                     </div>
                     <button type="button" onClick={() => handleTip(post.author.displayName)} className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-1.5 font-medium text-emerald-700 dark:text-emerald-200 transition hover:bg-emerald-100 dark:hover:bg-emerald-500/20"><DollarSign className="h-3.5 w-3.5" /><span>{t.tip}</span></button>
                   </div>

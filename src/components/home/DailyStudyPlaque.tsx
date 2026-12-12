@@ -4,7 +4,7 @@ import {
   BookOpen,
   Loader2,
   RefreshCw,
-  Sparkles,
+  Terminal,
   Volume2,
   VolumeX,
   X,
@@ -728,7 +728,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                         onClick={() => void handleQuickSummarizeHistory(rec)}
                         className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--color-one-gold)] px-3.5 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:opacity-90 disabled:opacity-50"
                       >
-                        {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                        {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Terminal className="h-3.5 w-3.5" />}
                         <span>{isBusy ? (isZh ? '总结中' : 'Saving') : (isZh ? '生成总结' : 'Summarize')}</span>
                       </button>
                     </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Command } from 'cmdk';
-import { Search, Home, MessageSquare, BookOpen, GraduationCap, Sparkles, Loader2 } from 'lucide-react';
+import { Search, Home, MessageSquare, BookOpen, GraduationCap, Terminal, Loader2 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import {
@@ -65,7 +65,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTa
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center pt-[10vh] px-4 sm:px-6">
       <div className="i2-modal-backdrop i2-fade-in absolute inset-0 bg-[rgba(33,29,23,0.38)]" onClick={() => onOpenChange(false)} />
-      <Command className="i2-glass-strong i2-scale-in relative w-full max-w-[540px] overflow-hidden rounded-[26px] border text-[var(--i2-text)]" shouldFilter>
+      <Command className="i2-scale-in relative w-full max-w-[540px] overflow-hidden rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] shadow-[var(--i2-shadow-lg)] border text-[var(--i2-text)]" shouldFilter>
         <div className="flex items-center gap-3 border-b border-[var(--i2-separator)] px-4 py-3.5">
           <span className="dark:hidden shrink-0">
             <ParadiseBrandEmblem variant="medallion" size={26} surface="light" />
@@ -87,7 +87,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTa
           <div className="border-b border-[var(--i2-separator)] bg-[var(--i2-surface)]">
             <div className="flex items-center justify-between border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3.5 py-2 text-[11px] font-medium text-[var(--i2-text-secondary)]">
               <span className="inline-flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
+                <Terminal className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
                 <span>{lang === 'zh' ? 'TMDB 实时匹配（前 3 条）' : 'TMDB Live Matches (Top 3)'}</span>
               </span>
               {quickLoading && <Loader2 className="h-3 w-3 animate-spin text-[var(--i2-brand)]" />}

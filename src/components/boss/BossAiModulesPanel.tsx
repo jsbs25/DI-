@@ -7,7 +7,7 @@ import {
   Play,
   RefreshCw,
   Save,
-  Sparkles,
+  Terminal,
   Volume2,
   Waves,
   AlertCircle,
@@ -277,7 +277,7 @@ export const BossAiModulesPanel: React.FC<BossAiModulesPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <Sparkles className={`h-4 w-4 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
+              <Terminal className={`h-4 w-4 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
               <h2 className={`text-base font-semibold ${headingClass}`}>
                 {L('全域核心 AI 引擎总览与实时调度', 'Core AI Modules & Expressive Voice Control')}
               </h2>

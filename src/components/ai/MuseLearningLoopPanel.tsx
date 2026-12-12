@@ -9,7 +9,7 @@ import {
   Loader2,
   MessageSquare,
   RefreshCw,
-  Sparkles,
+  Terminal,
   X,
   XCircle,
 } from 'lucide-react';
@@ -267,7 +267,7 @@ export const MuseLearningLoopPanel: React.FC<MuseLearningLoopPanelProps> = ({
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--i2-border)] pb-4">
         <div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--i2-brand)]">
-            <Sparkles className="h-3.5 w-3.5" />
+            <Terminal className="h-3.5 w-3.5" />
             <span>{isZh ? '三方学习闭环 · 图书馆 ↔ 语言中心 ↔ AI 中心' : 'Unified Learning Loop · Library ↔ Language ↔ AI'}</span>
           </div>
           <h2 className="mt-1 text-[16px] font-semibold tracking-tight text-[var(--i2-text)]">

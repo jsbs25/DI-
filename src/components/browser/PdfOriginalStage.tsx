@@ -12,7 +12,7 @@ import {
   Minus,
   Plus,
   RotateCw,
-  Sparkles,
+  Terminal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -1606,7 +1606,7 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
           }}
           title={isZh ? '扫描版字体对比度锐化增强' : 'Enhance Faint Scan Clarity'}
         >
-          <Sparkles className="h-3 w-3" />
+          <Terminal className="h-3 w-3" />
           <span className="hidden md:inline">{isZh ? '锐化' : 'Crisp'}</span>
         </button>
 

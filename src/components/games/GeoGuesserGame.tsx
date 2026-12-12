@@ -8,9 +8,9 @@ import {
   XCircle,
   HelpCircle,
   RotateCcw,
-  Sparkles,
+  Terminal,
   ArrowRight,
-  Globe2
+  Globe2,
 } from 'lucide-react';
 
 interface Landmark {
@@ -350,7 +350,7 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
           {selectedOption !== null && (
             <div className="p-4 rounded-2xl bg-cyan-950/40 border border-cyan-600/40 space-y-2 animate-in fade-in">
               <div className="flex items-center space-x-2 text-cyan-300 font-bold text-xs">
-                <Sparkles className="w-4 h-4 text-cyan-400" />
+                <Terminal className="w-4 h-4 text-cyan-400" />
                 <span>Geographic & Historical Intelligence:</span>
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">{currentLandmark.fact}</p>

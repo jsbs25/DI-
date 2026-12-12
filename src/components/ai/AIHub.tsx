@@ -84,14 +84,12 @@ import { collectLivePageContext } from '../../utils/pageContextEngine.ts';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
   ArrowUp,
-  Bot,
-  Brain,
+  Cpu,
   Check,
   ChevronDown,
   ChevronRight,
   Code2,
   Copy,
-  Cpu,
   Download,
   Edit3,
   FileCode2,
@@ -111,10 +109,9 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
-  Sparkles,
+  Terminal,
   Square,
   Star,
-  Terminal,
   Trash2,
   Volume2,
   VolumeX,
@@ -3419,8 +3416,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   };
 
   const modes: Array<{ id: AiCapabilityMode; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'general', label: isZh ? '日常' : 'General', icon: Bot },
-    { id: 'deep', label: isZh ? '深度思考' : 'Deep', icon: Brain },
+    { id: 'general', label: isZh ? '日常' : 'General', icon: Cpu },
+    { id: 'deep', label: isZh ? '深度思考' : 'Deep', icon: Cpu },
     { id: 'research', label: isZh ? '联网调研' : 'Research', icon: Search },
     { id: 'code', label: isZh ? '代码工程' : 'Code', icon: Code2 },
     { id: 'translate', label: isZh ? '翻译写作' : 'Write', icon: Languages },
@@ -4238,7 +4235,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       if (msg.id === streamingMessageId || (isLoading && msg.id === messages[messages.length - 1]?.id)) {
                         return (
                           <div key={msg.id} className="flex flex-col items-start">
-                            <div className="i2-glass inline-flex items-center gap-2 rounded-[26px] px-5 py-4 text-[15px] text-[var(--i2-text-secondary)]">
+                            <div className="i2-glass inline-flex items-center gap-2 rounded-xl px-5 py-4 text-[15px] text-[var(--i2-text-secondary)]">
                               <WorkingDots className="text-[var(--i2-text)]" />
                               <span>{liveActionText || (isZh ? '正在思考…' : 'Thinking…')}</span>
                             </div>
@@ -4268,7 +4265,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           </div>
                         )}
 
-                        <div className="i2-glass w-fit max-w-[92%] rounded-[26px] px-5 py-4 text-[15px] text-[var(--i2-text)]">
+                        <div className="i2-glass w-fit max-w-[92%] rounded-xl px-5 py-4 text-[15px] text-[var(--i2-text)]">
                           {Array.isArray(msg.orchestratorSubtasks) && msg.orchestratorSubtasks.length > 0 && (() => {
                             const isOpen = expandedOrchCards[msg.id] ?? true;
                             const doneCount = msg.orchestratorSubtasks.filter(
@@ -4704,11 +4701,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
 
             {/* 方案 C 银环朱砂点：外层银环（29.5px）+ 内层玻璃（28px，同心） */}
-            <div className="one-composer-ring rounded-[29.5px] p-[1.5px]">
-            <div className="i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2">
-              <span aria-hidden="true" className="flex h-9 w-5 shrink-0 items-center justify-center">
-                <span className="one-composer-dot" />
-              </span>
+            <div className="one-composer-ring rounded-xl p-[1.5px]">
+            <div className="i2-glass-strong flex items-end gap-1.5 rounded-xl px-2.5 py-2">
+              
               <input
                 ref={fileInputRef}
                 type="file"

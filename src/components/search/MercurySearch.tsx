@@ -9,7 +9,7 @@ import {
   Network,
   PenTool,
   Search,
-  Sparkles,
+  Terminal,
   Trash2,
   User as UserIcon,
   Users2,
@@ -334,7 +334,7 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
           <section className="i2-card p-5 sm:p-6">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-one-accent)]">
-                <Sparkles className="h-4 w-4" />
+                <Terminal className="h-4 w-4" />
                 <span>{isZh ? 'ONE AI 检索综述' : 'ONE AI Synthesis'}</span>
               </div>
               <span className="text-[11px] text-[var(--color-one-text-dim)]">{submittedQuery}</span>

@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Sparkles,
+  Terminal,
   MessageCircle,
   GraduationCap,
   BookOpen,
@@ -28,7 +28,7 @@ export type NavItem = {
 
 export const PRIMARY_NAV: NavItem[] = [
   { id: 'home', tab: 'globe', icon: Globe2, label: { zh: '主页', en: 'Home', ar: 'الرئيسية' }, mobilePrimary: true, desktopPrimary: true },
-  { id: 'aihub', tab: 'aihub', icon: Sparkles, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' }, mobilePrimary: true, desktopPrimary: true },
+  { id: 'aihub', tab: 'aihub', icon: Terminal, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' }, mobilePrimary: true, desktopPrimary: true },
   { id: 'chat', tab: 'chat', icon: MessageCircle, label: { zh: '通讯', en: 'Messages', ar: 'التواصل' }, mobilePrimary: true, desktopPrimary: true },
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言', en: 'Language', ar: 'اللغات' }, mobilePrimary: true, desktopPrimary: true },
   { id: 'library', tab: 'library', icon: BookOpen, label: { zh: '图书馆', en: 'Library', ar: 'المكتبة' }, mobilePrimary: true, desktopPrimary: true },

@@ -9,7 +9,7 @@ import {
   Star,
   Bookmark,
   BookOpen,
-  Sparkles,
+  Terminal,
   ExternalLink,
   X,
   Shield,
@@ -40,7 +40,7 @@ import {
   Activity,
   FileText,
   Share2,
-  Server
+  Server,
 } from 'lucide-react';
 import { Language } from '../../types/index.ts';
 import { BrowserFrame, GoogleGIcon } from './BrowserFrame.tsx';
@@ -2280,7 +2280,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
             </span>
-            <Sparkles className="w-3.5 h-3.5 text-[#B8381F]" />
+            <Terminal className="w-3.5 h-3.5 text-[#B8381F]" />
             <span className="hidden sm:inline">Ollama AI</span>
           </button>
 
@@ -2758,7 +2758,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       {isCrawlerExtracting ? (
                         <RotateCw className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-slate-950" />
+                        <Terminal className="w-3.5 h-3.5 text-slate-950" />
                       )}
                       <span>用本地模型整理这个页面</span>
                     </button>
@@ -2837,7 +2837,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   {activeTab.crawlerData?.images && activeTab.crawlerData.images.length > 0 && (
                     <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4">
                       <div className="flex items-center gap-2 text-xs font-semibold text-[var(--i2-text)] mb-3">
-                        <Sparkles className="w-4 h-4 text-[#B8381F]" />
+                        <Terminal className="w-4 h-4 text-[#B8381F]" />
                         <span>捕获页面图像资源 ({activeTab.crawlerData.images.length} 张)</span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2904,7 +2904,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       {isTranslating ? (
                         <RotateCw className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-[#B8381F]" />
+                        <Terminal className="w-3.5 h-3.5 text-[#B8381F]" />
                       )}
                       <span>翻译为{targetLanguageName[browserLang]}</span>
                     </button>
@@ -2961,7 +2961,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       onClick={() => handleRunAiAnalysis('summary')}
                       className="flex min-h-10 items-center gap-2 rounded-full border border-[#B8381F]/25 bg-[#B8381F]/[0.12] px-4 py-2 text-xs font-semibold text-[#f5f3ee] transition hover:bg-[#B8381F]/20"
                     >
-                      <Sparkles className="w-4 h-4" />
+                      <Terminal className="w-4 h-4" />
                       <span>AI 总结当前文章</span>
                     </button>
                   </div>
@@ -3060,7 +3060,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
             <div className="border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center space-x-2">
-                  <Sparkles className="w-4 h-4 text-[var(--i2-brand)]" />
+                  <Terminal className="w-4 h-4 text-[var(--i2-brand)]" />
                   <div>
                     <span className="block font-semibold text-sm text-[var(--i2-text)]">ONE AI 网页研究伴侣</span>
                     <span className="block text-[10px] text-[var(--i2-text-tertiary)]">基于当前页面内容的分析、翻译与抽取</span>
@@ -3164,7 +3164,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                 </div>
               ) : (
                 <div className="h-full flex flex-col items-center justify-center text-center text-[var(--i2-text-tertiary)] space-y-3 p-6">
-                  <Sparkles className="w-8 h-8 text-[var(--i2-text-tertiary)]" />
+                  <Terminal className="w-8 h-8 text-[var(--i2-text-tertiary)]" />
                   <p>选择操作后，将基于当前页面已获取的内容生成总结、实体或问答；深度抽取与任务派发依赖对应后端/本地服务可用性。</p>
                 </div>
               )}

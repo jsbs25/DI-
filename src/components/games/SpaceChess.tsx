@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Language } from '../../types/index.ts';
-import { Trophy, RotateCcw, Swords, Sparkles, Shield, Cpu } from 'lucide-react';
+import { Trophy, RotateCcw, Swords, Terminal, Shield, Cpu } from 'lucide-react';
 
 type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
 type PieceColor = 'w' | 'b';

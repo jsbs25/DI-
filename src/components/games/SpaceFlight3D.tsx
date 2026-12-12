@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Language } from '../../types/index.ts';
-import { Play, RotateCcw, Volume2, VolumeX, Shield, Award, Sparkles, Zap, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from 'lucide-react';
+import { Play, RotateCcw, Volume2, VolumeX, Shield, Award, Terminal, Zap, ArrowLeft, ArrowRight, ArrowUp, ArrowDown } from 'lucide-react';
 
 interface SpaceFlight3DProps {
   lang: Language;

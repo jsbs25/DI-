@@ -4,7 +4,7 @@ import {
   GraduationCap,
   Languages,
   MessageCircle,
-  Sparkles,
+  Terminal,
   ClipboardList,
   ChevronRight,
   Search,
@@ -245,7 +245,7 @@ export const OneHome: React.FC<Props> = ({
     },
     {
       id: 'ai',
-      icon: Sparkles,
+      icon: Terminal,
       title: 'One AI',
       sub: isZh ? '陪你学' : lang === 'ar' ? 'رفيق الدراسة' : 'Your companion',
       action: () => onSelectTab('aihub'),
@@ -335,7 +335,7 @@ export const OneHome: React.FC<Props> = ({
         {/* ── 赞赏横幅：顶栏下方，全站唯一一处 ── */}
         <DonationBanner />
         {/* ── 晨光：瑞士元信息条 + 大号轻字日期（描边月）+ 天气行 + 阿文书法（与定版预览一致） ── */}
-        <div className="qh-meta i2-enter">
+        <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[var(--i2-text-tertiary)]">
           <span>ONE 独一</span>
           <span>EST. 2026</span>
           <span>安曼 AMMAN</span>
@@ -343,16 +343,16 @@ export const OneHome: React.FC<Props> = ({
         <section className="i2-enter pt-5 pb-2" style={{ animationDelay: '100ms' }}>
           <div className="qh-bignum" style={{ color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
             {now.getDate()}
-            <span className="qh-outline-num">.{now.getMonth() + 1}</span>
+            <span className="font-mono text-[var(--i2-text-tertiary)]">.{now.getMonth() + 1}</span>
             <small style={{ fontSize: '1rem', letterSpacing: '0.08em', marginLeft: '0.5rem', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-tertiary)' }}>{dateSmall}</small>
           </div>
           {weatherLine && <div className="qh-weather">{weatherLine}</div>}
           <div style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
             <p className="qh-arabic mt-4" style={{ fontSize: '1.6rem', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
               {/* Interactions 36 · 12 Text Reveal：谚语轮换时逐词揭示（key 随谚语变重播） */}
-              <TextReveal key={verseIdx} text={verse.ar} />
+              {verse.ar}
             </p>
-            <p className="qh-serif mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
+            <p className="mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
               {isZh ? verse.zh : lang === 'ar' ? '' : verse.en}
             </p>
           </div>
@@ -360,7 +360,7 @@ export const OneHome: React.FC<Props> = ({
 
         {/* ── 主人卡：活体伙伴旁是每日单词舞台（Boss 2026-11-30 定版，去问候废话换 20 词轮播） ── */}
         <section className="i2-enter pt-4 pb-6" style={{ animationDelay: '200ms' }}>
-          <div className="i2-glass flex items-center gap-4 p-4" style={{ borderRadius: '24px' }}>
+          <div className="i2-glass flex items-center gap-4 p-4" style={{ borderRadius: '12px' }}>
             <button
               type="button"
               onClick={() => openAiChat('', true)}
@@ -370,14 +370,14 @@ export const OneHome: React.FC<Props> = ({
             >
               <CompanionAvatar edition={companionEdition} size={88} phase="idle" livePortrait />
               {/* Interactions 36 · 04 Breath Orb：伙伴在线呼吸核心点 */}
-              <span style={{ position: 'absolute', right: 2, bottom: 2 }}><BreathOrb size={11} /></span>
+              <span className="absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--i2-surface)] bg-emerald-500" aria-hidden="true" />
             </button>
             <Suspense fallback={<div className="min-w-0 flex-1" style={{ minHeight: 118 }} aria-hidden="true" />}>
               <DailyWordsStage pinkTheme={pinkTheme} lang={lang} />
             </Suspense>
           </div>
           {/* 笔锋分隔线 + 语言切换三颗药丸（切语言整套字体随之切换） */}
-          <div className="qh-brushline" aria-hidden="true" />
+          <div className="my-3 h-px bg-[var(--i2-border)]" aria-hidden="true" />
           {onSelectLang && (
             /* Interactions 36 · 09 Segmented：语言切换滑移胶囊（切语言整套字体随之切换） */
             <div role="group" aria-label={isZh ? '语言切换' : 'Language'} style={{ display: 'flex', justifyContent: 'center' }}>
@@ -393,10 +393,10 @@ export const OneHome: React.FC<Props> = ({
           {false && (
           <div
             className="i2-glass mt-3 px-4 py-3.5"
-            style={{ borderRadius: '22px' }}
+            style={{ borderRadius: '12px' }}
           >
             <div className="flex items-center gap-2.5">
-              <Sparkles className="h-4 w-4 shrink-0" style={{ color: 'var(--i2-text-secondary)' }} />
+              <Terminal className="h-4 w-4 shrink-0" style={{ color: 'var(--i2-text-secondary)' }} />
               <input
                 type="text"
                 value={homeChatText}
@@ -430,7 +430,7 @@ export const OneHome: React.FC<Props> = ({
               openWebSearch(webSearchQuery);
             }}
             className="i2-glass flex items-center gap-3 p-2.5"
-            style={{ borderRadius: '20px' }}
+            style={{ borderRadius: '10px' }}
           >
             <Search className="h-5 w-5 shrink-0" style={{ color: 'var(--i2-text-secondary)' }} aria-hidden="true" />
             <input
@@ -473,7 +473,7 @@ export const OneHome: React.FC<Props> = ({
         <button
           type="button"
           onClick={openOneWeb}
-          className="i2-card i2-pressable mt-3 flex w-full items-center gap-3.5 rounded-[22px] p-4 text-left cursor-pointer"
+          className="i2-card i2-pressable mt-3 flex w-full items-center gap-3.5 rounded-xl p-4 text-left cursor-pointer"
           aria-label={isZh ? '打开 ONE 浏览器' : 'Open ONE Browser'}
         >
           <span className="i2-glass flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={{ color: accent }}>
@@ -492,9 +492,8 @@ export const OneHome: React.FC<Props> = ({
         {/* 首页常用空间：核心功能必须真实可见，不依赖隐藏的旧卡片区 */}
         <section className="i2-enter mt-6" style={{ animationDelay: '300ms' }} aria-label={isZh ? '常用空间' : 'Core spaces'}>
           <div className="mb-3 flex items-baseline gap-2.5">
-            <span className="qh-index-no">01</span>
-            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.1em' }}>{isZh ? '常用空间' : lang === 'ar' ? 'المساحات' : 'Your Spaces'}</h2>
-            <span className="qh-en-label ml-auto">{isZh ? 'SPACES' : 'ONE'}</span>
+            <h2 className="font-semibold text-[var(--i2-text)]" style={{ fontSize: '1.05rem', letterSpacing: '0.1em' }}>{isZh ? '常用空间' : lang === 'ar' ? 'المساحات' : 'Your Spaces'}</h2>
+            <span className="ml-auto font-mono text-[11px] uppercase tracking-wider text-[var(--i2-text-tertiary)]">{isZh ? 'SPACES' : 'ONE'}</span>
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             {features.map((feature) => {
@@ -504,7 +503,7 @@ export const OneHome: React.FC<Props> = ({
                   key={feature.id}
                   type="button"
                   onClick={feature.action}
-                  className="i2-card i2-pressable group flex min-h-[124px] flex-col items-start justify-between gap-3 rounded-[22px] p-3.5 text-left cursor-pointer transition-colors hover:bg-[var(--i2-fill-secondary)] sm:min-h-[136px] sm:p-4"
+                  className="i2-card i2-pressable group flex min-h-[124px] flex-col items-start justify-between gap-3 rounded-xl p-3.5 text-left cursor-pointer transition-colors hover:bg-[var(--i2-fill-secondary)] sm:min-h-[136px] sm:p-4"
                   style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}
                 >
                   <span className="i2-glass flex h-9 w-9 items-center justify-center rounded-xl" style={{ color: accent }}>
@@ -524,14 +523,13 @@ export const OneHome: React.FC<Props> = ({
         {weatherDaily.length > 0 && (
         <section className="i2-enter mt-7" style={{ animationDelay: '350ms' }} aria-label={isZh ? '天气预报' : 'Weather forecast'}>
           <div className="flex items-baseline gap-2.5 mb-3">
-            <span className="qh-index-no">01</span>
-            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>{isZh ? '天气预报' : lang === 'ar' ? 'الطقس' : 'Weather'}</h2>
-            <span className="qh-en-label ml-auto">Forecast</span>
+            <h2 className="font-semibold text-[var(--i2-text)]" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>{isZh ? '天气预报' : lang === 'ar' ? 'الطقس' : 'Weather'}</h2>
+            <span className="ml-auto font-mono text-[11px] uppercase tracking-wider text-[var(--i2-text-tertiary)]">Forecast</span>
           </div>
-          <hr className="qh-brush-rule mb-3" style={{ color: accent }} aria-hidden="true" />
+          
           {/* 一周天气预报卡：真实数据（/api/environment/weather 的 daily 7 天，Open-Meteo）；取不到就不显示，不编造 */}
           {weatherDaily.length > 0 && (
-            <div className="i2-glass p-4" style={{ borderRadius: '24px' }}>
+            <div className="i2-glass p-4" style={{ borderRadius: '12px' }}>
               <div className="flex items-baseline justify-between gap-3">
                 <span className="i2-text-headline" style={{ fontWeight: 500 }}>
                   {isZh ? (weatherLoc.split(' · ').pop()?.trim() || weatherLoc) : (weatherLoc.split(',')[0]?.trim() || weatherLoc)}
@@ -571,7 +569,7 @@ export const OneHome: React.FC<Props> = ({
               const Icon = f.icon;
               return (
                 /* Interactions 36 · 13 Tilt Card：房间卡指针倾斜 */
-                <TiltCard key={f.id}>
+                <div key={f.id}>
                 <button
                   type="button"
                   onClick={f.action}
@@ -583,7 +581,7 @@ export const OneHome: React.FC<Props> = ({
                     <span className="i2-text-footnote" style={{ color: 'rgba(38, 41, 46, 0.78)' }}>{f.sub}</span>
                   </span>
                 </button>
-                </TiltCard>
+                </div>
               );
             })}
           </div>
@@ -592,7 +590,7 @@ export const OneHome: React.FC<Props> = ({
             {[
               { icon: BookOpen, label: isZh ? '晨读' : 'Read', action: () => onSelectTab('library') },
               { icon: GraduationCap, label: isZh ? '专注' : 'Focus', action: () => onSelectTab('arabic-learning') },
-              { icon: Sparkles, label: isZh ? '问 AI' : 'Ask AI', action: () => openAiChat('') },
+              { icon: Terminal, label: isZh ? '问 AI' : 'Ask AI', action: () => openAiChat('') },
               { icon: MessageCircle, label: isZh ? '晚安' : 'Chat', action: () => onSelectTab('chat') },
             ].map((q) => {
               const QIcon = q.icon;
@@ -646,8 +644,7 @@ export const OneHome: React.FC<Props> = ({
         {/* ── 最近活动：最近通信（真实数据）；无数据时空状态，不编造 ── */}
         <section className="i2-enter mt-8" style={{ animationDelay: '500ms' }} aria-label={isZh ? '最近活动' : 'Recent activity'}>
           <div className="flex items-baseline gap-2.5 mb-3">
-            <span className="qh-index-no">02</span>
-            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.08em' }}>{isZh ? '最近活动' : lang === 'ar' ? 'النشاط الأخير' : 'Recent Activity'}</h2>
+            <h2 className="font-semibold text-[var(--i2-text)]" style={{ fontSize: '1.05rem', letterSpacing: '0.08em' }}>{isZh ? '最近活动' : lang === 'ar' ? 'النشاط الأخير' : 'Recent Activity'}</h2>
           </div>
           {recentLoading && recentConversations.length === 0 ? (
             <div className="i2-card-grouped overflow-hidden" aria-hidden="true" style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}>

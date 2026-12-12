@@ -228,11 +228,11 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
     <div className="space-y-8 i2-enter">
       <header className="flex flex-col gap-2 border-b border-[var(--color-one-border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="qh-meta">
+          <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[color:var(--color-one-text-dim)]">
             <span>{zh ? '学习档案' : 'STUDY DESK'}</span>
             <span>{targetLangLabelZh(targetLang)}</span>
           </p>
-          <h2 className="qh-serif mt-1.5 text-[22px] font-medium tracking-[0.04em] text-[color:var(--color-one-text)]">
+          <h2 className="mt-1.5 text-[22px] font-medium tracking-[0.04em] text-[color:var(--color-one-text)]">
             {zh ? '个人研修概览' : 'Study Overview'}
           </h2>
         </div>
@@ -259,8 +259,8 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
 
       {!profile && !error && (
         <section className="py-10 text-center">
-          <p className="qh-meta justify-center">{zh ? '初次入座' : 'FIRST SESSION'}</p>
-          <h3 className="qh-serif mt-2 text-lg font-medium text-[color:var(--color-one-text)]">
+          <p className="font-mono text-[11px] uppercase tracking-wider text-[color:var(--color-one-text-dim)]">{zh ? '初次入座' : 'FIRST SESSION'}</p>
+          <h3 className="mt-2 text-lg font-medium text-[color:var(--color-one-text)]">
             {zh ? '先完成一次十分钟分级自测' : 'Start with a ten-minute placement check'}
           </h3>
           <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -283,13 +283,12 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
         <>
           <section aria-label={zh ? '今日焦点' : 'Today'}>
             <div className="mb-3 flex items-baseline gap-2.5">
-              <span className="qh-index-no">01</span>
-              <h3 className="qh-serif text-[15px] font-medium tracking-[0.08em] text-[color:var(--color-one-text)]">
+              <h3 className="text-[15px] font-medium tracking-[0.08em] text-[color:var(--color-one-text)]">
                 {zh ? '今日焦点' : 'Daily Focus'}
               </h3>
-              <span className="qh-en-label ml-auto">Today</span>
+              <span className="ml-auto font-mono text-[11px] uppercase tracking-wider text-[color:var(--color-one-text-dim)]">Today</span>
             </div>
-            <hr className="qh-brush-rule mb-5" style={{ color: 'var(--i2-brand)' }} aria-hidden="true" />
+            <div className="mb-4 h-px bg-[var(--color-one-border)]" aria-hidden="true" />
 
             <div className="grid gap-6 sm:grid-cols-[1.35fr_1fr] sm:gap-8 sm:divide-x sm:divide-[var(--color-one-border)]">
               <div className="flex flex-col justify-between">
@@ -324,7 +323,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
                   <p className="text-xs tracking-wide text-[color:var(--color-one-text-dim)]">
                     {zh ? '待复习队列' : 'Review queue'}
                   </p>
-                  <p className="qh-serif mt-1.5 text-4xl font-medium tabular-nums tracking-tight text-[color:var(--color-one-text)]">
+                  <p className="mt-1.5 text-4xl font-medium tabular-nums tracking-tight text-[color:var(--color-one-text)]">
                     {dueCount === null && errorDueCount === null ? '—' : (dueCount ?? 0) + (errorDueCount ?? 0)}
                     <span className="ml-1.5 font-sans text-xs font-normal text-[color:var(--color-one-text-muted)]">
                       {zh ? '项' : 'items'}
@@ -376,8 +375,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
 
           <section aria-label={zh ? '七维进展' : 'Progress'}>
             <div className="mb-3 flex items-baseline gap-2.5">
-              <span className="qh-index-no">02</span>
-              <h3 className="qh-serif text-[15px] font-medium tracking-[0.08em] text-[color:var(--color-one-text)]">
+              <h3 className="text-[15px] font-medium tracking-[0.08em] text-[color:var(--color-one-text)]">
                 {zh ? '七维进展' : 'Skill Profile'}
               </h3>
               <button
@@ -389,7 +387,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
                 <ArrowRight className="h-3 w-3" />
               </button>
             </div>
-            <hr className="qh-brush-rule mb-5" style={{ color: 'var(--i2-brand)' }} aria-hidden="true" />
+            <div className="mb-4 h-px bg-[var(--color-one-border)]" aria-hidden="true" />
 
             <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr] lg:items-start">
               <div className="space-y-3">
@@ -420,13 +418,12 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
 
           <section aria-label={zh ? '专项训练' : 'Curriculum'}>
             <div className="mb-3 flex items-baseline gap-2.5">
-              <span className="qh-index-no">03</span>
-              <h3 className="qh-serif text-[15px] font-medium tracking-[0.08em] text-[color:var(--color-one-text)]">
+              <h3 className="text-[15px] font-medium tracking-[0.08em] text-[color:var(--color-one-text)]">
                 {zh ? '专项训练' : 'Training Index'}
               </h3>
-              <span className="qh-en-label ml-auto">Curriculum</span>
+              <span className="ml-auto font-mono text-[11px] uppercase tracking-wider text-[color:var(--color-one-text-dim)]">Curriculum</span>
             </div>
-            <hr className="qh-brush-rule mb-2" style={{ color: 'var(--i2-brand)' }} aria-hidden="true" />
+            <div className="mb-4 h-px bg-[var(--color-one-border)]" aria-hidden="true" />
 
             <nav className="grid sm:grid-cols-2 sm:gap-x-10" aria-label={zh ? '训练入口' : 'Training'}>
               {TRAINING_CURRICULUM.map((item) => (

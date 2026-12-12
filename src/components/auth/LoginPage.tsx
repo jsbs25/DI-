@@ -14,13 +14,12 @@ import {
   RotateCcw,
   Shield,
   ShieldCheck,
-  Sparkles,
+  Terminal,
   Sun,
 } from 'lucide-react';
 import { getClientDeviceId } from '../../utils/deviceId.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
-import { PullCord } from '../ui/interactions.tsx';
 import { COMPANION_EDITIONS, getCompanionEdition } from '../ai/companionEditions.ts';
 
 interface LoginPageProps {
@@ -293,8 +292,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }
   };
 
-  const bgCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const bossPwdInputRef = useRef<HTMLInputElement | null>(null);
+    const bossPwdInputRef = useRef<HTMLInputElement | null>(null);
   const fixedPwdInputRef = useRef<HTMLInputElement | null>(null);
   const lastCoupleTriggerRef = useRef<'00001' | '00002' | null>(null);
   const isBossMode = isBossTriggerInput(unlockCode);
@@ -455,128 +453,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   }, [coupleMember]);
 
   // Dual canvas backdrop: Consumer Arctic Constellation vs Boss Sovereign Architectural Grid
-  useEffect(() => {
-    const canvas = bgCanvasRef.current;
-    if (!canvas || typeof window === 'undefined') return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    let raf = 0;
-    let disposed = false;
-    const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
-      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    };
-    resize();
-    window.addEventListener('resize', resize);
-
-    const nodes = Array.from({ length: 36 }, () => ({
-      x: Math.random() * window.innerWidth,
-      y: Math.random() * window.innerHeight,
-      vx: (Math.random() - 0.5) * 0.3,
-      vy: (Math.random() - 0.5) * 0.25,
-      r: 1.4 + Math.random() * 2,
-      phase: Math.random() * Math.PI * 2,
-    }));
-
-    let t = 0;
-    const draw = () => {
-      if (disposed) return;
-      t += 0.015;
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      ctx.clearRect(0, 0, w, h);
-
-      if (isBossMode) {
-        // Boss Command Architectural Lattice Grid (Day Alabaster Draft vs Night Obsidian Vault)
-        const spacing = 56;
-        ctx.strokeStyle = isLight ? 'rgba(180, 83, 9, 0.085)' : 'rgba(245, 158, 11, 0.075)';
-        ctx.lineWidth = 1;
-        for (let x = 0; x <= w; x += spacing) {
-          ctx.beginPath();
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x, h);
-          ctx.stroke();
-        }
-        for (let y = 0; y <= h; y += spacing) {
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(w, y);
-          ctx.stroke();
-        }
-        // Subtle sweeping coordinate beam
-        const sweepY = ((t * 42) % (h + 160)) - 80;
-        const grad = ctx.createLinearGradient(0, sweepY - 60, 0, sweepY + 60);
-        grad.addColorStop(0, 'rgba(245, 158, 11, 0)');
-        grad.addColorStop(0.5, isLight ? 'rgba(217, 119, 6, 0.10)' : 'rgba(245, 158, 11, 0.09)');
-        grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, sweepY - 60, w, 120);
-      } else if (isCoupleMode) {
-        // Couple Romantic Blossom & Rose-Gold Dust Backdrop
-        for (let i = 0; i < nodes.length; i++) {
-          const n = nodes[i];
-          n.x += n.vx * 0.7;
-          n.y += (Math.abs(n.vy) + 0.14) * 0.75;
-          if (n.x < -10) n.x = w + 10;
-          if (n.x > w + 10) n.x = -10;
-          if (n.y > h + 10) n.y = -10;
-          const glow = 0.4 + 0.6 * Math.sin(t * 2.2 + n.phase);
-          ctx.fillStyle = isWifeCoupleMode
-            ? `rgba(244, 114, 182, ${(isLight ? 0.34 : 0.46) * glow})`
-            : i % 2 === 0
-              ? `rgba(249, 168, 212, ${(isLight ? 0.32 : 0.44) * glow})`
-              : `rgba(232, 200, 138, ${(isLight ? 0.3 : 0.42) * glow})`;
-          ctx.beginPath();
-          ctx.arc(n.x, n.y, n.r * 1.15, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      } else {
-        // Regular Arctic Sky Constellation
-        for (let i = 0; i < nodes.length; i++) {
-          const n = nodes[i];
-          n.x += n.vx;
-          n.y += n.vy;
-          if (n.x < -10) n.x = w + 10;
-          if (n.x > w + 10) n.x = -10;
-          if (n.y < -10) n.y = h + 10;
-          if (n.y > h + 10) n.y = -10;
-          for (let j = i + 1; j < nodes.length; j++) {
-            const m = nodes[j];
-            const dist = Math.hypot(n.x - m.x, n.y - m.y);
-            if (dist < 135) {
-              ctx.strokeStyle = isLight
-                ? `rgba(138, 109, 59, ${(1 - dist / 135) * 0.14})`
-                : `rgba(198,204,213, ${(1 - dist / 135) * 0.14})`;
-              ctx.lineWidth = 0.8;
-              ctx.beginPath();
-              ctx.moveTo(n.x, n.y);
-              ctx.lineTo(m.x, m.y);
-              ctx.stroke();
-            }
-          }
-          const glow = 0.45 + 0.55 * Math.sin(t * 2 + n.phase);
-          ctx.fillStyle = isLight
-            ? `rgba(178,58,38, ${0.28 * glow})`
-            : `rgba(194,163,107, ${0.42 * glow})`;
-          ctx.beginPath();
-          ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
-
-    return () => {
-      disposed = true;
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', resize);
-    };
-  }, [isBossMode, isCoupleMode, isWifeCoupleMode, isLight]);
+  
 
   const parseJsonSafe = async (res: Response) => {
     try {
@@ -826,8 +703,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           isLight ? 'bg-[var(--i2-bg)] text-slate-900' : 'bg-[#0C0B0F] text-slate-100'
         } ${isTransitioning ? 'opacity-0 scale-[1.01]' : 'opacity-100'}`}
       >
-        <canvas ref={bgCanvasRef} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />
-        <div
+                <div
           className="pointer-events-none fixed inset-0"
           style={{
             background: isLight
@@ -878,8 +754,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               <span>{isLight ? L('夜间模式', 'Night') : L('白天模式', 'Day')}</span>
             </button>
             {/* Interactions 36 · 27 Pull Cord：拉绳主题开关（与按钮同功能） */}
-            <PullCord on={!isLight} onToggle={handleToggleTheme} label={L('拉绳切换主题', 'Pull cord theme')} className={isLight ? 'text-slate-600' : 'text-amber-300'} />
-
+            
             <button
               type="button"
               onClick={resetToStandardUnlock}
@@ -1607,8 +1482,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             : isWifeCoupleMode ? 'bg-[#260a18] text-[#fff1f6]' : 'bg-[#1b0d17] text-[#fdf4f6]'
         } ${isTransitioning ? 'opacity-0 scale-[1.02]' : 'opacity-100'}`}
       >
-        <canvas ref={bgCanvasRef} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />
-        <div
+                <div
           className="pointer-events-none fixed inset-0"
           style={{
             background: isWifeCoupleMode
@@ -1818,13 +1692,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <div className={`rounded-full p-1 border-2 transition ${coupleMember === '00001' ? 'border-amber-300 scale-105 shadow-[0_0_20px_rgba(232,200,138,0.45)]' : 'border-pink-200/40 opacity-70 scale-95'}`}>
                   <CompanionAvatar edition={chengchengEdition} size={58} phase={coupleMember === '00001' ? 'speaking' : 'idle'} />
                 </div>
-                <Heart className="h-5 w-5 fill-pink-400 text-pink-400 animate-pulse" />
+                <Heart className="h-5 w-5 fill-pink-400 text-pink-400" />
                 <div className={`rounded-full p-1 border-2 transition ${coupleMember === '00002' ? 'border-pink-400 scale-105 shadow-[0_0_20px_rgba(244,114,182,0.55)]' : 'border-pink-200/40 opacity-70 scale-95'}`}>
                   <CompanionAvatar edition={xiaoxiaoEdition} size={58} phase={coupleMember === '00002' ? 'speaking' : 'idle'} />
                 </div>
               </div>
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-pink-300/35 bg-pink-500/12 px-3 py-1 text-[11px] font-medium text-pink-500 dark:text-pink-200">
-                <Sparkles className="h-3 w-3" />
+                <Terminal className="h-3 w-3" />
                 <span>
                   {isWifeCoupleMode
                     ? L('已识别妻子专属入口 · NO. 00002（全粉庭院）', 'Wife Portal · NO. 00002 (All-Pink Estate)')
@@ -1975,8 +1849,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         isLight ? 'bg-[var(--i2-bg)] text-slate-900' : 'bg-[#0C0B0F] text-slate-100'
       } ${isTransitioning ? 'opacity-0 scale-[1.02]' : 'opacity-100'}`}
     >
-      <canvas ref={bgCanvasRef} className="pointer-events-none fixed inset-0 h-full w-full" aria-hidden="true" />
-      <div
+            <div
         className="pointer-events-none fixed inset-0"
         style={{
           background: isLight
@@ -1988,7 +1861,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       <div className="relative z-10 w-full max-w-[420px]">
         <div>
         <div
-          className={`rounded-[28px] border p-6 sm:p-7 backdrop-blur-2xl ${
+          className={`rounded-xl border p-6 sm:p-7 ${
             isLight
               ? 'border-sky-200/90 bg-white/88 shadow-[0_24px_60px_rgba(14,116,144,0.12)]'
               : 'border-sky-300/22 bg-[#081326]/68 shadow-[0_24px_70px_rgba(1,6,18,0.68),inset_0_1px_0_rgba(186,230,253,0.18)]'

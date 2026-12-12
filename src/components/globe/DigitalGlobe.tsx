@@ -26,7 +26,7 @@ import {
   Network,
   Volume2,
   VolumeX,
-  Sparkles,
+  Terminal,
   MapPin,
   ExternalLink,
   RotateCw,
@@ -38,7 +38,7 @@ import {
   Layers,
   ZoomIn,
   ZoomOut,
-  Cloud
+  Cloud,
 } from 'lucide-react';
 
 interface DigitalGlobeProps {
@@ -1037,7 +1037,7 @@ export const DigitalGlobe: React.FC<DigitalGlobeProps> = ({
 
           {showFirstUseHint && (
             <div className="mt-4 flex max-w-md items-start gap-2.5 rounded-2xl border border-white/10 bg-slate-950/75 px-3.5 py-3 text-xs leading-relaxed text-slate-200">
-              <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-400" />
+              <Terminal className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-400" />
               <p className="flex-1 text-slate-300">{t.firstUseHint}</p>
               <button
                 type="button"

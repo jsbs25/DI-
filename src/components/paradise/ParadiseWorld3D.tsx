@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Award, BookOpen, ChevronDown, ChevronUp, Cloud, CloudRain, Compass, Download, GraduationCap, Headphones, Loader2, LocateFixed, MessageCircle, Moon, Radio, RotateCcw, Search, SlidersHorizontal, Sparkles, Sun, SunMedium, Wind, X } from 'lucide-react';
+import { Award, BookOpen, ChevronDown, ChevronUp, Cloud, CloudRain, Compass, Download, GraduationCap, Headphones, Loader2, LocateFixed, MessageCircle, Moon, Radio, RotateCcw, Search, SlidersHorizontal, Terminal, Sun, SunMedium, Wind, X } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { uiStateManager, useAgentUiState } from '../../agent/uiStateManager.ts';
 import {
@@ -1645,7 +1645,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       case 'arabic-learning':
         return <GraduationCap className="h-3.5 w-3.5 shrink-0 text-teal-300" />;
       case 'aihub':
-        return <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-200" />;
+        return <Terminal className="h-3.5 w-3.5 shrink-0 text-cyan-200" />;
       default:
         return <MessageCircle className="h-3.5 w-3.5 shrink-0 text-indigo-300" />;
     }

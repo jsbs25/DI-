@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Language } from '../../types/index.ts';
-import { Play, Pause, RotateCcw, Sparkles, Orbit, Plus, Info, Zap } from 'lucide-react';
+import { Play, Pause, RotateCcw, Terminal, Orbit, Plus, Info, Zap } from 'lucide-react';
 
 interface GravityBody {
   id: string;
