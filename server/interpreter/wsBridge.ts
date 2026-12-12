@@ -36,6 +36,7 @@ import {
   resolveLiveInputLanguageHints,
 } from './liveVadConfig.ts';
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
+import { resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import {
   getInterpreterLiveAiClient,
@@ -86,6 +87,8 @@ interface ChannelState {
   pendingAudioQueue: Array<{ data: string; rate: number }>;
   connectedAt: number;
   lastAudioAt: number;
+  /** First audible input frame in the current utterance; zero means no speech onset recorded yet. */
+  activeTurnFirstAudioAt: number;
   lastOutputAt: number;
   lastAudibleAudioAt: number;
   audioBytesReceived: number;
@@ -509,11 +512,14 @@ export function attachInterpreterWs(
       if (!tgt && (isAutoDual || !src)) {
         ch.inputBuffer = '';
         ch.outputBuffer = '';
+        ch.activeTurnFirstAudioAt = 0;
         return;
       }
 
       const endMs = Math.max(0, Date.now() - sessionOriginMs);
-      const startMs = Math.max(0, Math.min(endMs, ch.turnStartMs));
+      const startMs = ch.activeTurnFirstAudioAt > 0
+        ? Math.max(0, Math.min(endMs, ch.activeTurnFirstAudioAt - sessionOriginMs))
+        : Math.max(0, Math.min(endMs, ch.turnStartMs));
       const segId = ch.activeSegmentId;
 
       if (boundSessionId) {
@@ -550,6 +556,7 @@ export function attachInterpreterWs(
       ch.inputBuffer = '';
       ch.outputBuffer = '';
       ch.turnStartMs = endMs;
+      ch.activeTurnFirstAudioAt = 0;
       ch.firstInputTranscriptEmitted = false;
       ch.firstOutputTranscriptEmitted = false;
       ch.firstOutputAudioEmitted = false;
@@ -612,9 +619,13 @@ export function attachInterpreterWs(
         // F2：纯文本模式无实时语音会话，音频直接丢弃，不进等待队列、不计用量。
         return;
       }
-      ch.lastAudioAt = Date.now();
+      const audioReceivedAt = Date.now();
+      ch.lastAudioAt = audioReceivedAt;
       ch.audioBytesReceived += byteLen;
       const pcmBuf = Buffer.from(audioB64, 'base64');
+      if (ch.activeTurnFirstAudioAt === 0 && hasAudiblePcmBuffer(pcmBuf, 48)) {
+        ch.activeTurnFirstAudioAt = audioReceivedAt;
+      }
       // 声纹识别：只认 16kHz 音频（24kHz 上行不参与）
       if (rate === 16000) {
         try {
@@ -739,8 +750,10 @@ export function attachInterpreterWs(
               if (changed) {
                 if (!ch.firstInputTranscriptEmitted) {
                   ch.firstInputTranscriptEmitted = true;
-                  ch.turnStartMs = Math.max(0, Date.now() - sessionOriginMs);
-                  const lat = Math.max(0, Date.now() - ch.lastAudioAt);
+                  ch.turnStartMs = ch.activeTurnFirstAudioAt > 0
+                    ? Math.max(0, ch.activeTurnFirstAudioAt - sessionOriginMs)
+                    : Math.max(0, Date.now() - sessionOriginMs);
+                  const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
                   safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_source_transcript_ms', latencyMs: lat });
                 }
                 ch.inputBuffer = next;
@@ -770,7 +783,7 @@ export function attachInterpreterWs(
                 ch.lastOutputAt = Date.now();
                 if (!ch.firstOutputTranscriptEmitted) {
                   ch.firstOutputTranscriptEmitted = true;
-                  const lat = Math.max(0, Date.now() - ch.lastAudioAt);
+                  const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
                   interpreterDb.recordProviderEvent({
                     sessionId: session.id,
                     userId: user.id,
@@ -824,7 +837,7 @@ export function attachInterpreterWs(
 
                 if (!ch.firstOutputAudioEmitted) {
                   ch.firstOutputAudioEmitted = true;
-                  const lat = Math.max(0, now - ch.lastAudioAt);
+                  const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, now, ch.lastAudioAt);
                   interpreterDb.recordProviderEvent({
                     sessionId: session.id,
                     userId: user.id,
@@ -1409,6 +1422,7 @@ export function attachInterpreterWs(
         pendingAudioQueue: [],
         connectedAt: Date.now(),
         lastAudioAt: Date.now(),
+        activeTurnFirstAudioAt: 0,
         lastOutputAt: 0,
         lastAudibleAudioAt: 0,
         audioBytesReceived: 0,
