@@ -34,10 +34,16 @@ function flattenScalars(
 function extractFailedUrls(...sources: Array<Record<string, unknown> | null>): string[] {
   for (const src of sources) {
     if (!src) continue;
+    const nestedMetrics = src.metrics && typeof src.metrics === 'object'
+      ? src.metrics as Record<string, unknown>
+      : null;
     const nestedCrawler = src.crawler && typeof src.crawler === 'object'
       ? src.crawler as Record<string, unknown>
       : null;
-    for (const candidate of [src, nestedCrawler]) {
+    const metricsCrawler = nestedMetrics?.crawler && typeof nestedMetrics.crawler === 'object'
+      ? nestedMetrics.crawler as Record<string, unknown>
+      : null;
+    for (const candidate of [src, nestedMetrics, nestedCrawler, metricsCrawler]) {
       if (!candidate) continue;
       for (const key of ['deadLetters', 'failedUrls', 'failed', 'failures', 'deadLetter']) {
         const value = candidate[key];
