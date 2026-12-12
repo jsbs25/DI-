@@ -11,6 +11,8 @@
   （非神经嵌入；sqlite-vec 无嵌入模型时无增益，未加载原生扩展）。
 - 抓取：Node fetch 轻量 HTTP；动态渲染（Playwright）未接（1G 不常驻，默认关口径，
   JS 重页面抽取质量受限，如实标注）。
+- 并发/预算：同一进程内所有搜索触发、手动调度与自主调度共享全局 worker 上限；
+  每批次先预留每日预算，避免并发批次重复消费。多进程部署仍需数据库级租约/预算预留，不能仅靠进程内锁保证全局上限。
 - 外部发现只用免费免钥匙源：Wikipedia / OpenAlex / Crossref / arXiv / Open Library /
   Common Crawl index；每条标注 `external:<name>`，绝不冒充自有索引。
 - 分类：ALL/IMAGES(自有索引图片引用)/ACADEMIC/BOOKS/KNOWLEDGE/ONE_INDEX 真支持；
