@@ -7,6 +7,8 @@ export interface SealSkinConfig {
   baseUrl: string;
   applicationKey: string;
   browserAppId?: string;
+  sessionDomain?: string;
+  sessionIsolation?: boolean;
   timeoutMs?: number;
 }
 
@@ -38,6 +40,7 @@ interface SealSkinSessionRecord extends JsonRecord {
   app_id?: string;
   home?: string;
   session_url?: string;
+  own_origin?: boolean;
   created_at?: number | string;
 }
 
@@ -67,7 +70,10 @@ export function readSealSkinConfig(env: NodeJS.ProcessEnv = process.env): SealSk
     const applicationKey = rawKey.replace(/^Bearer\s+/i, '').split('@')[0].trim();
     if (!/^ssk_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+$/.test(applicationKey)) return null;
     const browserAppId = String(env.ONE_SEALSKIN_BROWSER_APP_ID || '').trim() || undefined;
-    return { baseUrl, applicationKey, browserAppId, timeoutMs: 90_000 };
+    const sessionDomain = String(env.ONE_SEALSKIN_SESSION_DOMAIN || new URL(baseUrl).hostname).trim().toLowerCase();
+    if (!sessionDomain || sessionDomain !== new URL(baseUrl).hostname.toLowerCase()) return null;
+    const sessionIsolation = String(env.ONE_SEALSKIN_SESSION_ISOLATION || 'true').trim().toLowerCase() !== 'false';
+    return { baseUrl, applicationKey, browserAppId, sessionDomain, sessionIsolation, timeoutMs: 90_000 };
   } catch {
     return null;
   }
@@ -82,6 +88,8 @@ export class SealSkinClient {
   private readonly baseUrl: string;
   private readonly applicationKey: string;
   private readonly configuredBrowserAppId?: string;
+  private readonly sessionDomain: string;
+  private readonly sessionIsolation: boolean;
   private readonly timeoutMs: number;
 
   constructor(config: SealSkinConfig, private readonly fetchImpl: typeof fetch = fetch) {
@@ -91,6 +99,11 @@ export class SealSkinClient {
       throw new Error('Invalid SealSkin application key.');
     }
     this.configuredBrowserAppId = config.browserAppId;
+    this.sessionDomain = String(config.sessionDomain || new URL(this.baseUrl).hostname).toLowerCase();
+    if (this.sessionDomain !== new URL(this.baseUrl).hostname.toLowerCase()) {
+      throw new Error('SealSkin session domain must match the configured browser hostname.');
+    }
+    this.sessionIsolation = config.sessionIsolation !== false;
     this.timeoutMs = Math.max(5_000, Math.min(120_000, config.timeoutMs ?? 90_000));
   }
 
@@ -184,9 +197,13 @@ export class SealSkinClient {
     return appId;
   }
 
-  private makeViewerUrl(sessionUrl: string): string {
-    const viewer = new URL(sessionUrl, `${this.baseUrl}/`);
-    if (viewer.origin !== new URL(this.baseUrl).origin) {
+  private makeViewerUrl(sessionUrl: string, sessionId: string, ownOrigin: boolean): string {
+    if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('SealSkin returned an invalid session id.');
+    const base = new URL(this.baseUrl);
+    const viewerHost = ownOrigin ? `${sessionId}.${this.sessionDomain}` : base.hostname;
+    const viewerOrigin = `${base.protocol}//${viewerHost}${base.port ? `:${base.port}` : ''}`;
+    const viewer = new URL(sessionUrl, `${viewerOrigin}/`);
+    if (viewer.origin !== viewerOrigin) {
       throw new Error('SealSkin returned a session URL on an unexpected origin.');
     }
     viewer.searchParams.set('embedded', 'true');
@@ -210,7 +227,7 @@ export class SealSkinClient {
     if (!match) return null;
     return {
       sessionId: String(match.session_id || match.id),
-      viewerUrl: this.makeViewerUrl(String(match.session_url)),
+      viewerUrl: this.makeViewerUrl(String(match.session_url), String(match.session_id || match.id), Boolean(match.own_origin)),
       appId,
       homeName,
       targetUrl: '',
@@ -242,7 +259,7 @@ export class SealSkinClient {
       });
       return {
         sessionId,
-        viewerUrl: this.makeViewerUrl(String(existing.session_url)),
+        viewerUrl: this.makeViewerUrl(String(existing.session_url), sessionId, Boolean(existing.own_origin)),
         appId,
         homeName,
         targetUrl: target.toString(),
@@ -264,9 +281,18 @@ export class SealSkinClient {
     const sessionId = String(launched.session_id || '').trim();
     const sessionUrl = String(launched.session_url || '').trim();
     if (!sessionId || !sessionUrl) throw new Error('SealSkin launch response did not include a session id and URL.');
+    const launchedSession = (await this.listSessions()).find((session) =>
+      String(session.session_id || session.id || '') === sessionId,
+    );
+    // Application-key launches are native SealSkin sessions. With session isolation
+    // enabled they must be opened on <session-id>.<session-domain>, never on the
+    // shared API hostname.
+    const ownOrigin = typeof launchedSession?.own_origin === 'boolean'
+      ? launchedSession.own_origin
+      : this.sessionIsolation;
     return {
       sessionId,
-      viewerUrl: this.makeViewerUrl(sessionUrl),
+      viewerUrl: this.makeViewerUrl(sessionUrl, sessionId, ownOrigin),
       appId,
       homeName,
       targetUrl: target.toString(),
