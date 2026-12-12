@@ -36,15 +36,18 @@ test('ASR hints include both languages that may be spoken into the bidirectional
   assert.deepEqual(resolveLiveInputLanguageHints('not_a_language', 'auto'), []);
 });
 
-test('speech endpoint is language-aware so Arabic clause pauses are not cut like short CJK pauses', () => {
-  assert.equal(resolveLiveActivityDetection('ar').silenceDurationMs, 800);
-  assert.equal(resolveLiveActivityDetection('ar-JO').silenceDurationMs, 800);
-  assert.equal(resolveLiveActivityDetection('zh').silenceDurationMs, 600);
-  assert.equal(resolveLiveActivityDetection('en').silenceDurationMs, 700);
-  assert.equal(resolveLiveActivityDetection('auto').silenceDurationMs, 750);
-  assert.equal(resolveLiveActivityDetection('ar').prefixPaddingMs, 120);
-  assert.equal(resolveLiveActivityDetection('ar').endSpeechSensitivity, 'low');
-  assert.equal(resolveLiveActivityDetection('zh').endSpeechSensitivity, 'low');
+test('both translation directions share the most pause-tolerant VAD window for their language pair', () => {
+  assert.equal(resolveLiveActivityDetection('ar', 'zh').silenceDurationMs, 800);
+  assert.equal(resolveLiveActivityDetection('zh', 'ar').silenceDurationMs, 800);
+  assert.equal(resolveLiveActivityDetection('ar-JO', 'zh-CN').silenceDurationMs, 800);
+  assert.equal(resolveLiveActivityDetection('zh', 'zh').silenceDurationMs, 600);
+  assert.equal(resolveLiveActivityDetection('en', 'zh').silenceDurationMs, 700);
+  assert.equal(resolveLiveActivityDetection('en', 'en').silenceDurationMs, 700);
+  assert.equal(resolveLiveActivityDetection('auto', 'ar').silenceDurationMs, 800);
+  assert.equal(resolveLiveActivityDetection('auto', 'auto').silenceDurationMs, 750);
+  assert.equal(resolveLiveActivityDetection('ar', 'zh').prefixPaddingMs, 120);
+  assert.equal(resolveLiveActivityDetection('ar', 'zh').endSpeechSensitivity, 'low');
+  assert.equal(resolveLiveActivityDetection('zh', 'ar').endSpeechSensitivity, 'low');
 });
 
 test('fallback ASR debounce joins natural pauses but flushes completed sentences sooner', () => {
