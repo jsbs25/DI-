@@ -348,6 +348,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
           {studyPack && (
             <div className="space-y-2.5 border-t border-[var(--i2-border)] pt-3">
               <p role="status" className="text-xs leading-relaxed text-[var(--i2-text-secondary)]">{studyPack.notice}</p>
+              {studyPack.savedToArchive && <p className="text-[11px] text-[var(--i2-success)]">{locale === 'zh' ? '已保存到语言中心的学习档案，可在“学习档案”中再次打开。' : 'Saved to your Language Center archive.'}</p>}
               {studyPack.source === 'fallback' && <p className="text-[11px] text-[var(--i2-text-tertiary)]">{locale === 'zh' ? '本次使用规则降级素材，不是 AI 提取结果。' : 'Fallback material was used; this is not an AI extraction.'}</p>}
               <div className="flex flex-wrap gap-1.5">
                 {studyPack.savedWords.slice(0, 12).map((word) => <span key={word} className="rounded-lg border border-[var(--i2-border)] px-2 py-1 text-[11px]">{word}</span>)}
