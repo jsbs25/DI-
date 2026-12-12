@@ -8,6 +8,8 @@ services:
       TZ: ${TZ:-Asia/Amman}
       HOST_URL: ${ONE_BROWSER_HOST}
       SEALSKIN_PUBLIC_URL: https://${ONE_BROWSER_HOST}
+      SEALSKIN_SESSION_DOMAIN: ${ONE_BROWSER_HOST}
+      SEALSKIN_SESSION_ISOLATION: "true"
       SEALSKIN_HTTP_PORT: "8080"
       SEALSKIN_TRUSTED_PROXIES: "172.30.0.2"
       # Conservative default for the current small browser VPS; raise only after load tests.
@@ -33,11 +35,14 @@ services:
     environment:
       ONE_BROWSER_HOST: ${ONE_BROWSER_HOST}
       ONE_APP_ORIGIN: ${ONE_APP_ORIGIN}
+      ONE_BROWSER_CERT_FILE: ${ONE_BROWSER_CERT_FILE}
+      ONE_BROWSER_KEY_FILE: ${ONE_BROWSER_KEY_FILE}
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
       - ./caddy_data:/data
       - ./caddy_config:/config
     restart: unless-stopped
