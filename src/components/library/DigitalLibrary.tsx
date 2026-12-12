@@ -196,6 +196,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const resizingRef = useRef<boolean>(false);
+  const libraryLoadEpochRef = useRef(0);
 
   // Persist grid/list & sort prefs
   useEffect(() => {
@@ -216,15 +217,20 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   }, []);
 
   // Load existing server catalog, user shelf, local offline imports, and offline cache IDs
-  const fetchLibraryData = useCallback(async () => {
+  const fetchLibraryData = useCallback(async (signal?: AbortSignal) => {
+    const requestId = ++libraryLoadEpochRef.current;
     setLoading(true);
     try {
       const [booksRes, shelfRes, localImports, cachedIds] = await Promise.all([
-        fetch('/api/library/books', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/library/shelf', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/library/books', { credentials: 'include', signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/library/shelf', { credentials: 'include', signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         loadLocalImportedBooks(),
         listOfflineCachedBookIds(),
       ]);
+
+      // Account changes can overlap slow HTTP/IndexedDB reads. Only the newest
+      // request is allowed to publish its results into the shared UI state.
+      if (signal?.aborted || requestId !== libraryLoadEpochRef.current) return;
 
       const serverBooks: Book[] = Array.isArray(booksRes?.books)
         ? booksRes.books
@@ -261,17 +267,26 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       setShelfItems(serverShelf);
       setOfflineIds(new Set(cachedIds));
 
-      if (!selectedBookId && allBooks.length > 0) {
-        setSelectedBookId(allBooks[0].id);
-      }
+      setSelectedBookId((current) =>
+        current && allBooks.some((book) => book.id === current)
+          ? current
+          : allBooks[0]?.id ?? null
+      );
     } finally {
-      setLoading(false);
+      if (!signal?.aborted && requestId === libraryLoadEpochRef.current) {
+        setLoading(false);
+      }
     }
-  }, [selectedBookId]);
+  }, []);
 
   useEffect(() => {
-    void fetchLibraryData();
-  }, [currentUser?.id]);
+    const controller = new AbortController();
+    void fetchLibraryData(controller.signal);
+    return () => {
+      controller.abort();
+      libraryLoadEpochRef.current += 1;
+    };
+  }, [currentUser?.id, fetchLibraryData]);
 
   // Quick lookup maps
   const shelfByBookId = useMemo(() => {
