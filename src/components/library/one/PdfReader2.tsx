@@ -1418,15 +1418,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       // 滚动预取后续 3 页（即使当前页命中缓存或为数字 PDF，也持续保持前方 3 页 0ms 热缓冲）
       // 后台预取走轻量非流式 `/api/library/ai/ocr-page`（服务端已启用 Tesseract ∥ Vision 竞速 + 磁盘落盘）
       // Keep OCR prefetch bounded: one page at a time. On a 1GB server,
-      // launching three Vision/Tesseract races together can slow the page the
-      // reader is actively waiting for. Continue the rolling window only after
-      // the previous page has finished.
-      // Keep OCR prefetch bounded: one page at a time. On a 1GB server,
-      // launching three Vision/Tesseract races together can slow the page the
-      // reader is actively waiting for. Continue the rolling window only after
-      // the previous page has finished.
+      // launching several Vision/Tesseract races together can slow the page
+      // the reader is actively waiting for.
       const prefetchOnePage = async (nextPage: number): Promise<void> => {
-        if (cancelled || nextPage > numPages) return;
+        if (cancelled || nextPage > numPages) {
+          ocrPrefetchedPagesRef.current.delete(nextPage);
+          return;
+        }
         try {
           const nextEmb = await extractEmbeddedPageText(nextPage);
           if (cancelled) return;
@@ -1441,6 +1439,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'include',
+            signal: controller.signal,
             body: JSON.stringify({
               pageImageBase64: nextJpeg,
               pageNumber: nextPage,
