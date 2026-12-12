@@ -23,7 +23,7 @@ export function resolveTesseractLanguage(language: unknown): TesseractLanguage |
   const value = String(language || '').toLowerCase().trim();
   if (value.startsWith('ar')) return 'ara';
   if (value.startsWith('en')) return 'eng';
-  if (value.startsWith('zh') || value.startsWith('chi')) return 'chi_sim';
+  if (/^(zh|chi|chinese|中文|汉语)/.test(value)) return 'chi_sim';
   if (!value || value === 'auto') return 'ara+eng';
   return null;
 }
