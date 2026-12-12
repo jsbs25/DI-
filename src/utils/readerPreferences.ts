@@ -532,6 +532,12 @@ export function queuePendingProgressSync(item: PendingProgressSyncItem): void {
   writePendingSyncMap(map);
 }
 
+export function shouldDiscardPendingProgressSyncResponse(status: number): boolean {
+  if (status >= 200 && status < 300) return true;
+  // Keep authorization/account-switch, timeout, and throttling failures queued.
+  return status >= 400 && status < 500 && ![401, 403, 408, 429].includes(status);
+}
+
 export async function flushPendingProgressSync(accountId?: string, authHeaders?: Record<string, string>): Promise<number> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
   const map = readPendingSyncMap();
@@ -548,7 +554,7 @@ export async function flushPendingProgressSync(accountId?: string, authHeaders?:
         headers: { 'Content-Type': 'application/json', ...(authHeaders || {}) },
         body: JSON.stringify({ ...item.body, clientUpdatedAt: item.clientUpdatedAt }),
       });
-      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 408 && res.status !== 429)) {
+      if (shouldDiscardPendingProgressSyncResponse(res.status)) {
         delete map[key];
         synced += 1;
       }
