@@ -51,6 +51,8 @@ interface SessionState {
   sidecar: SidecarHandle;
   sequenceNumber: number;
   closed: boolean;
+  /** endSession 已发起关闭：等 sidecar 退出期间继续收 flush 的尾巴 FINAL。 */
+  closing: boolean;
 }
 
 export class SherpaStreamingProvider implements AsrProvider {
@@ -129,11 +131,11 @@ export class SherpaStreamingProvider implements AsrProvider {
       '--chunk-ms',
       String(this.opts.chunkMs),
     ]);
-    const state: SessionState = { config, sidecar, sequenceNumber: 0, closed: false };
+    const state: SessionState = { config, sidecar, sequenceNumber: 0, closed: false, closing: false };
     this.sessions.set(config.sessionId, state);
     sidecar.onMessage((message) => this.handleSidecarMessage(state, message));
     sidecar.onExit((code) => {
-      if (state.closed) return;
+      if (state.closed || state.closing) return;
       state.closed = true;
       this.sessions.delete(config.sessionId);
       this.reportError(
@@ -186,16 +188,27 @@ export class SherpaStreamingProvider implements AsrProvider {
   async endSession(sessionId: string): Promise<void> {
     const state = this.sessions.get(sessionId);
     if (!state) return;
-    state.closed = true;
     this.sessions.delete(sessionId);
+    // 先发 flush(final=True) 并等 sidecar 把尾巴 FINAL 发完再关闭：
+    // 最后一段的定稿、尾巴抢救结果都在这次 flush 里。旧顺序先置
+    // closed=true 再发 flush，handleSidecarMessage 开头的
+    // `if (state.closed) return` 会把这些 FINAL 全部丢掉（实测
+    // 0.wav 尾字抢救结果到不了消费者）。closing 期间继续收事件，
+    // onExit 不把这次预期退出当异常上报。
+    state.closing = true;
+    const exited = new Promise<void>((resolve) => {
+      state.sidecar.onExit(() => resolve());
+    });
     try {
       state.sidecar.send({ type: 'flush', final: true });
       state.sidecar.send({ type: 'shutdown' });
     } catch {
       // ignore — kill anyway
     }
-    // 给 sidecar 一个短暂的优雅退出窗口（1 核机上解码尾巴也可能慢），之后强制杀掉。
-    await new Promise((resolve) => setTimeout(resolve, 800));
+    // sidecar 处理完 flush（尾巴抢救最坏要多窗口重解码）才读 shutdown
+    // 退出；等它退出，2s 上限兜底（进程已死等不到退出事件时）。
+    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 2000))]);
+    state.closed = true;
     state.sidecar.kill();
   }
 
