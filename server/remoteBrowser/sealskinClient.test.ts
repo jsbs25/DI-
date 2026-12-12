@@ -156,3 +156,16 @@ test('stopping a session refuses a session owned by another One user', async () 
     /Browser session not found/,
   );
 });
+
+test('revalidates One authorization inside the per-user browser lock', async () => {
+  let calls = 0;
+  const client = new SealSkinClient(config(), async () => {
+    calls += 1;
+    return jsonResponse({});
+  });
+  await assert.rejects(
+    () => client.openForUser('one-user-1', 'https://example.com', () => false),
+    /login session expired/i,
+  );
+  assert.equal(calls, 0);
+});
