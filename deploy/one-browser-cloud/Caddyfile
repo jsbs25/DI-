@@ -12,22 +12,25 @@
 {$ONE_BROWSER_HOST}, *.{$ONE_BROWSER_HOST} {
   tls {$ONE_BROWSER_CERT_FILE} {$ONE_BROWSER_KEY_FILE}
   @session_api path_regexp session_api ^/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(api|pelorus|manifest\.json|icon\.png|icon-512\.png|favicon\.ico)(/.*)?$
-  handle @session_api {
-    reverse_proxy sealskin:8080
-  }
-
   @session_viewer path_regexp session_viewer ^/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/
-  handle @session_viewer {
-    reverse_proxy sealskin:8080 {
-      # Replace only the trusted SealSkin viewer's frame policy. The API
-      # branch above retains its original security headers.
-      header_down -Content-Security-Policy
-      header_down -X-Frame-Options
-      header_down Content-Security-Policy "frame-ancestors 'self' {$ONE_APP_ORIGIN}"
-    }
-  }
 
-  handle {
-    reverse_proxy sealskin:8080
+  route {
+    handle @session_api {
+      reverse_proxy sealskin:8080
+    }
+
+    handle @session_viewer {
+      reverse_proxy sealskin:8080 {
+        # Replace only the trusted SealSkin viewer's frame policy. The API
+        # branch above retains its original security headers.
+        header_down -Content-Security-Policy
+        header_down -X-Frame-Options
+        header_down Content-Security-Policy "frame-ancestors 'self' {$ONE_APP_ORIGIN}"
+      }
+    }
+
+    handle {
+      reverse_proxy sealskin:8080
+    }
   }
 }
