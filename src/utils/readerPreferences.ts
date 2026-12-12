@@ -528,14 +528,21 @@ export async function flushPendingProgressSync(authHeaders?: Record<string, stri
         body: JSON.stringify({ ...item.body, clientUpdatedAt: item.clientUpdatedAt }),
       });
       if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 408 && res.status !== 429)) {
-        delete map[key];
-        synced += 1;
+        // A newer reading position may have been queued while this request was
+        // in flight. Remove only the exact item we just synced; never overwrite
+        // a newer localStorage entry with the stale snapshot from this flush.
+        const latestMap = readPendingSyncMap();
+        const latestItem = latestMap[key];
+        if (latestItem?.clientUpdatedAt === item.clientUpdatedAt) {
+          delete latestMap[key];
+          writePendingSyncMap(latestMap);
+          synced += 1;
+        }
       }
     } catch {
       // Keep queued for next reconnect
     }
   }
-  writePendingSyncMap(map);
   return synced;
 }
 
