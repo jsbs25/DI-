@@ -568,11 +568,8 @@ export function upsertLibraryPracticePack(
     throw new TypeError('userId, targetLang, sourceBookId and bookTitle are required');
   }
   const now = new Date().toISOString();
-  const existing = db.prepare(
-    'SELECT id, created_at FROM lang_library_practice_pack WHERE user_id = ? AND target_lang = ? AND source_book_id = ? AND chapter_id = ?',
-  ).get(userId, targetLang, sourceBookId, chapterId) as { id: string; created_at: string } | undefined;
-  const id = existing?.id || `lpack_${crypto.randomUUID()}`;
-  db.prepare(`
+  const id = `lpack_${crypto.randomUUID()}`;
+  const saved = db.prepare(`
     INSERT INTO lang_library_practice_pack
       (id, user_id, target_lang, source_book_id, book_title, chapter_id, chapter_title, pack_json, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -581,7 +578,8 @@ export function upsertLibraryPracticePack(
       chapter_title = excluded.chapter_title,
       pack_json = excluded.pack_json,
       updated_at = excluded.updated_at
-  `).run(
+    RETURNING id, created_at, updated_at
+  `).get(
     id,
     userId,
     targetLang,
@@ -590,10 +588,11 @@ export function upsertLibraryPracticePack(
     chapterId,
     String(input.chapterTitle || '').trim().slice(0, 240),
     JSON.stringify(input.pack),
-    existing?.created_at || now,
     now,
-  );
-  return { id, createdAt: existing?.created_at || now, updatedAt: now };
+    now,
+  ) as { id: string; created_at: string; updated_at: string } | undefined;
+  if (!saved) throw new Error('Could not save Library practice pack');
+  return { id: saved.id, createdAt: saved.created_at, updatedAt: saved.updated_at };
 }
 
 /** User-scoped archive query; no cross-account fallback is allowed. */
