@@ -1147,6 +1147,12 @@ export default function App() {
   }
 
   // 阶段 3：桌面左侧导航常驻（含主页；AI 中心是全屏聊天工作区，保持无侧栏）
+  // 2026-12-13 浏览器只供 001/002：普通人直达 /web 回庭院，不显示入口
+  useEffect(() => {
+    if (currentTab === 'one-web' && authChecked && !(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')) {
+      setCurrentTab('globe');
+    }
+  }, [currentTab, authChecked, currentUser]);
   const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub';
   // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
   // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
@@ -1171,6 +1177,7 @@ export default function App() {
         hidden={!showDesktopSidebar}
         wifeNames={currentUser?.memberNumber === '00002'}
         hideCommunication={!currentUser}
+        hideBrowser={!(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')}
       />
       </Suspense>
 
@@ -1438,15 +1445,15 @@ export default function App() {
         )}
         {currentTab === 'one-search' && (
           <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
-            <OneSearchPage lang={lang} isBoss={Boolean(currentUser?.isBoss || currentUser?.role === 'boss')} onNavigateTab={navigateToTab} />
+            <OneSearchPage lang={lang} isBoss={Boolean(currentUser?.isBoss || currentUser?.role === 'boss')} canUseBrowser={currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002'} onNavigateTab={navigateToTab} />
           </div>
         )}
         {currentTab === 'one-search-results' && (
           <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
-            <SearchResultsPage searchId={decodeURIComponent(window.location.pathname.replace(/\/+$/, '').split('/').pop() || '')} lang={lang} onNavigateTab={navigateToTab} />
+            <SearchResultsPage searchId={decodeURIComponent(window.location.pathname.replace(/\/+$/, '').split('/').pop() || '')} lang={lang} canUseBrowser={currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002'} onNavigateTab={navigateToTab} />
           </div>
         )}
-        {currentTab === 'one-web' && (
+        {currentTab === 'one-web' && (currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002') && (
           <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
             <OneWebPage lang={lang} onNavigateTab={navigateToTab} />
           </div>

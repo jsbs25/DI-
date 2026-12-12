@@ -13,6 +13,8 @@ export interface SearchResultsPageProps {
   searchId: string;
   lang?: string;
   onNavigateTab?: (tab: string) => void;
+  // 浏览器只供 001/002；普通人点结果直接打开原站，不进站内浏览器
+  canUseBrowser?: boolean;
 }
 
 function toUiLang(lang?: string): UiLang {
@@ -25,12 +27,12 @@ function cleanDescription(result: SearchResultItem): string {
     .trim();
 }
 
-function browserUrl(url: string, title: string): string {
-  return `/web?${new URLSearchParams({ url, title }).toString()}`;
+function browserUrl(url: string, title: string, canUseBrowser?: boolean): string {
+  return canUseBrowser ? `/web?${new URLSearchParams({ url, title }).toString()}` : url;
 }
 
 /** A shareable search session, rendered with the same quiet input-and-results layout. */
-export function SearchResultsPage({ searchId, lang }: SearchResultsPageProps) {
+export function SearchResultsPage({ searchId, lang, canUseBrowser }: SearchResultsPageProps) {
   const uiLang = toUiLang(lang);
   const [address, setAddress] = useState('');
   const [results, setResults] = useState<SearchResultItem[]>([]);
@@ -118,7 +120,7 @@ export function SearchResultsPage({ searchId, lang }: SearchResultsPageProps) {
     try {
       const parsed = new URL(candidate);
       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        window.location.assign(browserUrl(parsed.toString(), parsed.hostname));
+        window.location.assign(browserUrl(parsed.toString(), parsed.hostname, canUseBrowser));
         return;
       }
     } catch {
@@ -129,7 +131,7 @@ export function SearchResultsPage({ searchId, lang }: SearchResultsPageProps) {
   };
 
   const openResult = (result: SearchResultItem) => {
-    if (result.url) window.location.assign(browserUrl(result.url, result.title || result.url));
+    if (result.url) window.location.assign(browserUrl(result.url, result.title || result.url, canUseBrowser));
   };
 
   return (
@@ -178,7 +180,7 @@ export function SearchResultsPage({ searchId, lang }: SearchResultsPageProps) {
                   <h2 className="os-result-title">
                     {result.url ? (
                       <a
-                        href={browserUrl(result.url, result.title || result.url)}
+                        href={browserUrl(result.url, result.title || result.url, canUseBrowser)}
                         onClick={(event) => {
                           event.preventDefault();
                           openResult(result);

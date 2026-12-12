@@ -88,6 +88,8 @@ export const OneHome: React.FC<Props> = ({
 }) => {
   // 粉色跟账号走（妻子 002），不跟伴侣形象走
   const pinkTheme = currentUser?.memberNumber === '00002';
+  // 2026-12-13 用户下令：浏览器入口从普通人界面撤下，只留 001/002 私人空间
+  const canUseBrowser = currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002';
   const [studyBoardOpen, setStudyBoardOpen] = useState(false);
   // 最近活动骨架屏：会话数据到达前先占位，超时后落到空状态（不编造数据）
   const [recentLoading, setRecentLoading] = useState(true);
@@ -419,7 +421,8 @@ export const OneHome: React.FC<Props> = ({
           )}
         </section>
 
-        {/* ── ONE Search：主页统一互联网入口，不增加第六个功能空间 ── */}
+        {/* ── ONE Search：主页统一互联网入口，只对 001/002 显示 ── */}
+        {canUseBrowser && (
         <section className="i2-enter mt-1" style={{ animationDelay: '250ms' }} aria-label={isZh ? '搜索互联网' : 'Search the web'}>
           <form
             onSubmit={(e) => {
@@ -463,8 +466,10 @@ export const OneHome: React.FC<Props> = ({
             </button>
           </div>
         </section>
+        )}
 
-        {/* ONE Browser：主入口，不再藏在搜索栏下方的小字链接里 */}
+        {/* ONE Browser：主入口，只对 001/002 显示 */}
+        {canUseBrowser && (
         <button
           type="button"
           onClick={openOneWeb}
@@ -482,6 +487,7 @@ export const OneHome: React.FC<Props> = ({
           </span>
           <ChevronRight className="h-5 w-5 shrink-0" style={{ color: 'var(--i2-text-tertiary)' }} />
         </button>
+        )}
 
         {/* 首页常用空间：核心功能必须真实可见，不依赖隐藏的旧卡片区 */}
         <section className="i2-enter mt-6" style={{ animationDelay: '300ms' }} aria-label={isZh ? '常用空间' : 'Core spaces'}>
