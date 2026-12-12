@@ -27,8 +27,11 @@ export function isPublicIpAddress(address) {
   // Only global-unicast 2000::/3 is accepted; deny documentation, benchmarking,
   // ORCHID, 6to4 and other special-purpose ranges conservatively.
   if (!/^2[0-9a-f]{3}:/.test(ip)) return false;
-  if (ip.startsWith('2001:db8:') || ip.startsWith('2001:0000:') ||
-      ip.startsWith('2001:0002:') || ip.startsWith('2001:0010:') ||
+  if (ip.startsWith('2001:db8:') || ip.startsWith('2001:0db8:') ||
+      ip.startsWith('2001:0000:') || ip.startsWith('2001::') ||
+      ip.startsWith('2001:0002:') || ip.startsWith('2001:2:') ||
+      ip.startsWith('2001:0010:') || ip.startsWith('2001:10:') ||
+      ip.startsWith('2001:0020:') || ip.startsWith('2001:20:') ||
       ip.startsWith('2002:') || ip.startsWith('3fff:')) return false;
   return true;
 }
