@@ -273,8 +273,17 @@ export class SealSkinClient {
 
   async stopForUser(oneUserId: string, sessionId: string): Promise<void> {
     if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('Invalid browser session id.');
-    const owned = await this.getUserSession(oneUserId);
-    if (!owned || owned.sessionId !== sessionId) throw new Error('Browser session not found.');
+    const homeName = sealSkinHomeName(oneUserId);
+    const [appId, sessions] = await Promise.all([
+      this.resolveBrowserAppId(),
+      this.listSessions(),
+    ]);
+    const owned = sessions.some((session) =>
+      String(session.session_id || session.id || '') === sessionId &&
+      String(session.app_id || '') === appId &&
+      String(session.home || '') === homeName,
+    );
+    if (!owned) throw new Error('Browser session not found.');
     await this.request<JsonRecord>(`companion/api/sessions/${encodeURIComponent(sessionId)}`, {
       method: 'DELETE',
     });
