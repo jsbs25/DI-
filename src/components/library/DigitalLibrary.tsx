@@ -219,6 +219,11 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   // Load existing server catalog, user shelf, local offline imports, and offline cache IDs
   const fetchLibraryData = useCallback(async (signal?: AbortSignal) => {
     const requestId = ++libraryLoadEpochRef.current;
+    // Do not leave the previous account's shelf visible while the next account loads.
+    setBooks([]);
+    setShelfItems([]);
+    setOfflineIds(new Set());
+    setSelectedBookId(null);
     setLoading(true);
     try {
       const [booksRes, shelfRes, localImports, cachedIds] = await Promise.all([
