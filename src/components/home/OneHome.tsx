@@ -136,22 +136,25 @@ export const OneHome: React.FC<Props> = ({
       || (/^[^\s]+\.[^\s]{2,}(\/\S*)?$/.test(value) && !value.includes(' '));
     if (isUrl) {
       const targetUrl = /^https?:\/\//i.test(value) ? value : `https://${value}`;
-      const target = new URL('/web', window.location.origin);
-      target.searchParams.set('url', targetUrl);
-      window.history.replaceState(window.history.state, '', `${target.pathname}${target.search}`);
+      try {
+        sessionStorage.setItem('one-web-prefill', targetUrl);
+      } catch {
+        window.location.assign(`/web?url=${encodeURIComponent(targetUrl)}`);
+        return;
+      }
       onSelectTab('one-web');
       return;
     }
-    const target = new URL('/search', window.location.origin);
-    target.searchParams.set('q', value);
-    window.history.replaceState(window.history.state, '', `${target.pathname}${target.search}`);
+    try {
+      sessionStorage.setItem('one-search-prefill', value);
+    } catch {
+      window.location.assign(`/search?q=${encodeURIComponent(value)}`);
+      return;
+    }
     onSelectTab('one-search');
   };
 
-  const openOneWeb = () => {
-    window.history.replaceState(window.history.state, '', '/web');
-    onSelectTab('one-web');
-  };
+  const openOneWeb = () => onSelectTab('one-web');
 
   // 天气行（Boss 定版预览）：真实天气 /api/environment/weather（Open-Meteo），
   // 定位优先已保存位置（与 3D 庭院同一 localStorage 键），否则浏览器时区（服务端按时区映射城市）。
