@@ -40,8 +40,8 @@ export function resolveLiveActivityDetection(sourceLanguage: string) {
 }
 
 /**
- * The transcribe-only fallback can deliver several completed ASR chunks for one spoken
- * thought. Debounce long enough to join natural pauses, but flush promptly at a sentence end.
+ * Streaming transcript flush window shared by direct-live caption safety finalization and
+ * the transcribe-only fallback. Join natural pauses, but flush promptly at sentence endings.
  */
 export function resolveFallbackTranslationFlushDelay(sourceLanguage: string, text: string): number {
   if (/[.!?。！？؟۔]\s*$/u.test(String(text || '').trim())) return 500;
@@ -52,8 +52,3 @@ export function resolveFallbackTranslationFlushDelay(sourceLanguage: string, tex
   return 900;
 }
 
-/** Server-side fallback flush windows; punctuation flush should not split natural pauses. */
-export const LIVE_TRANSLATION_FINALIZE_DELAYS = Object.freeze({
-  terminalPunctuationMs: 600,
-  naturalPauseMs: 900,
-});
