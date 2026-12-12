@@ -280,6 +280,7 @@ export class LiveChannelPipeline {
         sherpaModelDir: paths.sherpaModelDir,
         vadModel: paths.vadModel,
         fasterWhisperModel: paths.fasterWhisperModel,
+        correction: paths.correction,
       });
       this.router = router;
       // createDefaultRouter 内部建的 Provider 不外露；可用性改由
