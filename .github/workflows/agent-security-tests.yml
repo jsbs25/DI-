@@ -25,5 +25,9 @@ jobs:
         run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
       - name: TypeScript type check
         run: npm run lint
+      - name: Check VPS agent JavaScript syntax
+        run: |
+          node --check deploy/agent-workspace/vps-agent.mjs
+          node --check deploy/agent-workspace/ssrf-guard.mjs
       - name: Test SSRF destination policy
         run: npm run test:security:browser-ssrf
