@@ -34,7 +34,7 @@ jobs:
       - name: Test SSRF destination policy
         run: npm run test:security:browser-ssrf
       - name: Test Browser and Live Interpreter reliability
-        run: node --import tsx --test src/components/browser/previewRequest.test.ts src/components/browser/browserViewPolicy.test.ts server/interpreter/test/liveVadConfig.test.ts src/features/search/services/translationChunks.test.ts src/components/learning/intel/reviewCounts.test.ts src/components/library/one/libraryStorage.test.ts
+        run: node --import tsx --test src/components/browser/previewRequest.test.ts src/components/browser/browserViewPolicy.test.ts server/remoteBrowser/sealskinClient.test.ts server/interpreter/test/liveVadConfig.test.ts src/features/search/services/translationChunks.test.ts src/components/learning/intel/reviewCounts.test.ts src/components/library/one/libraryStorage.test.ts
       - name: Test Library and Language Center regression suites
         run: |
           node --import tsx scripts/test-library-2.0.ts
