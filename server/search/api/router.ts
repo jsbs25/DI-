@@ -179,7 +179,7 @@ export function createOneSearch(deps: OneSearchDeps, overrides: Partial<OneSearc
         queued: frontier.queued || 0,
         active: orchestrator.crawler.activeCount,
         paused: orchestrator.crawler.paused,
-        autonomous: cfg.autonomous,
+        autonomous: orchestrator.getAutonomousStatus(),
       },
     });
   });
@@ -319,7 +319,7 @@ export function createOneSearch(deps: OneSearchDeps, overrides: Partial<OneSearc
       success: true,
       paused: orchestrator.crawler.paused,
       activeWorkers: orchestrator.crawler.activeCount,
-      autonomous: cfg.autonomous,
+      autonomous: orchestrator.getAutonomousStatus(),
       frontier: orchestrator.crawler.frontier.stats(),
       index: orchestrator.crawler.indexer.stats(),
       config: {
