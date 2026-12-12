@@ -284,7 +284,7 @@ import {
   setRemoteContainerConfigOverride,
 } from './server/agentWorkspace/remoteContainerRunner.ts';
 import { registerAgentBrowserRoutes } from './server/agentBrowser/index.ts';
-import { registerRemoteBrowserRoutes } from './server/remoteBrowser/routes.ts';
+import { registerRemoteBrowserRoutes, stopRemoteBrowserSessionForUser } from './server/remoteBrowser/routes.ts';
 import { registerAgentSecurityRoutes } from './server/agentSecurity/index.ts';
 import { registerAgentMemoryRoutes } from './server/agentMemory/routes.ts';
 import { registerAgentDeveloperRoutes } from './server/agentDeveloper/routes.ts';
@@ -2973,6 +2973,17 @@ app.get('/api/dev/status', async (req, res) => {
 
 app.post('/api/auth/logout', async (req, res) => {
   const token = getSessionToken(req);
+  const logoutUser = getSessionUser(req);
+  if (logoutUser) {
+    const oneUserId = String(logoutUser.id || logoutUser.memberNumber || logoutUser.earthId || '').trim();
+    if (oneUserId) {
+      try {
+        await stopRemoteBrowserSessionForUser(oneUserId);
+      } catch {
+        // best-effort: a remote browser cleanup failure must not block logout
+      }
+    }
+  }
   if (token) {
     try {
       await store.mutate(async () => {
