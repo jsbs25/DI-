@@ -14,9 +14,27 @@ function currentUserId(deps: RemoteBrowserRouteDeps, req: Request): string | und
   return id || undefined;
 }
 
+let cachedClient: SealSkinClient | null = null;
+let cachedClientConfig = '';
+
 function clientFromEnvironment(): SealSkinClient | null {
   const config = readSealSkinConfig();
-  return config ? new SealSkinClient(config) : null;
+  if (!config) {
+    cachedClient = null;
+    cachedClientConfig = '';
+    return null;
+  }
+  const signature = JSON.stringify([
+    config.baseUrl,
+    config.applicationKey,
+    config.browserAppId || '',
+    config.sessionDomain || '',
+    config.sessionIsolation !== false,
+  ]);
+  if (cachedClient && cachedClientConfig === signature) return cachedClient;
+  cachedClient = new SealSkinClient(config);
+  cachedClientConfig = signature;
+  return cachedClient;
 }
 
 function noStore(res: Response): void {
