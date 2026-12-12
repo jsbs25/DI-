@@ -605,11 +605,14 @@ export function attachInterpreterWs(
       if (useEnhancedConfig) {
         // Keep onset detection sensitive, but use LOW end sensitivity so ordinary hesitations
         // do not prematurely close a speech turn. Silence duration remains source-language aware.
+        const { endSpeechSensitivity, ...activityDetection } = resolveLiveActivityDetection(sourceLang);
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
-            ...resolveLiveActivityDetection(sourceLang),
+            ...activityDetection,
             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
+            endOfSpeechSensitivity: endSpeechSensitivity === 'low'
+              ? EndSensitivity.END_SENSITIVITY_LOW
+              : EndSensitivity.END_SENSITIVITY_HIGH,
           },
         };
       }
