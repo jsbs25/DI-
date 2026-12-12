@@ -284,6 +284,7 @@ import {
   setRemoteContainerConfigOverride,
 } from './server/agentWorkspace/remoteContainerRunner.ts';
 import { registerAgentBrowserRoutes } from './server/agentBrowser/index.ts';
+import { registerRemoteBrowserRoutes } from './server/remoteBrowser/routes.ts';
 import { registerAgentSecurityRoutes } from './server/agentSecurity/index.ts';
 import { registerAgentMemoryRoutes } from './server/agentMemory/routes.ts';
 import { registerAgentDeveloperRoutes } from './server/agentDeveloper/routes.ts';
@@ -11552,6 +11553,7 @@ registerAgentWorkspaceRoutes(app, {
   isBoss: (user: any) => !!user && isBossUser(user),
 });
 registerAgentBrowserRoutes(app, { getSessionUser, isBoss: agentIsBoss });
+registerRemoteBrowserRoutes(app, { getSessionUser, verifyMutationOrigin });
 registerAgentSecurityRoutes(app, { getSessionUser });
 registerAgentMemoryRoutes(app, {
   getSessionUser,
