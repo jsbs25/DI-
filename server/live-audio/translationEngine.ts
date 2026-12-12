@@ -39,6 +39,7 @@ import type { UserTier } from '../oneAi/types.ts';
 import { normalizeLangCode } from '../interpreter/languages.ts';
 import { translateTextUniversal } from '../interpreter/translationEngine.ts';
 import type { SegmentEvent } from './segmentManager.ts';
+import { markTranslationActivity } from './warmup.ts';
 
 // ---------------------------------------------------------------------------
 // 语言方向
@@ -235,6 +236,8 @@ interface ConversationSession {
   lastActivityAt: number;
   queue: Promise<void>;
   inFlight: Map<string, AbortController>;
+  /** 每段已见的最高版本号：排队中的旧版 stable 被新版取代时直接跳过（合并）。 */
+  latestVersion: Map<string, number>;
   stats: {
     translatedSegments: number;
     corrections: number;
@@ -254,6 +257,14 @@ export interface TranslationEngineOptions {
   userTier?: UserTier;
   /** 单次 Router 翻译超时（毫秒）。默认 15000。 */
   routerTimeoutMs?: number;
+  /**
+   * Router 限时竞速（2026-12-12 冷启动修复）：LEVEL 2 stable 等 Router
+   * 超过此限（默认 2500ms）即中止 Router、改走免费竞速路，不再等满
+   * 15 秒超时——冷启动首翻 17.5 秒的主要来源就是这段干等。
+   */
+  routerDeadlineStableMs?: number;
+  /** LEVEL 3 final 的 Router 等待上限（默认 4500ms），质量优先但不干等。 */
+  routerDeadlineFinalMs?: number;
   /**
    * 方言处理模式。默认 false：方言按原意直接翻译，
    * 绝不先改写成标准语；true 时才允许先归一化为 MSA 再翻译
@@ -294,6 +305,8 @@ export class OneTranslationEngine {
       contextWindowSize: options.contextWindowSize ?? 6,
       userTier: options.userTier ?? 'guest',
       routerTimeoutMs: options.routerTimeoutMs ?? 15000,
+      routerDeadlineStableMs: options.routerDeadlineStableMs ?? 2500,
+      routerDeadlineFinalMs: options.routerDeadlineFinalMs ?? 4500,
       normalizeDialect: options.normalizeDialect ?? false,
       onResult: options.onResult,
     };
@@ -332,6 +345,7 @@ export class OneTranslationEngine {
       lastActivityAt: Date.now(),
       queue: Promise.resolve(),
       inFlight: new Map(),
+      latestVersion: new Map(),
       stats: {
         translatedSegments: 0,
         corrections: 0,
@@ -400,6 +414,8 @@ export class OneTranslationEngine {
       console.warn(`[live-translation] no session for ${ev.sessionId}; createSession first`);
       return Promise.resolve(null);
     }
+    const seen = session.latestVersion.get(ev.segmentId) ?? 0;
+    if (ev.version > seen) session.latestVersion.set(ev.segmentId, ev.version);
     const task = session.queue.then(() => this.translateNow(session, ev));
     // 队列不断链：任务抛错也只记日志，不让后续翻译卡住。
     session.queue = task.then(
@@ -422,7 +438,20 @@ export class OneTranslationEngine {
     if (!this.sessions.has(session.conversationId)) return null;
     session.lastActivityAt = started;
     session.currentSegmentId = ev.segmentId;
+    markTranslationActivity(started);
     const status: TranslationStatus = ev.corrected ? 'corrected' : ev.level === 3 ? 'final' : 'stable';
+
+    // 合并跳过：排队期间同段已有更新版本（提前 LEVEL 2 的修订/FINAL），
+    // 旧版 stable 不再调模型——字幕只出最新译文，不重复、不闪烁、不浪费额度。
+    // final/corrected 永不跳过（定稿必须出）。
+    if (status === 'stable' && ev.version < (session.latestVersion.get(ev.segmentId) ?? ev.version)) {
+      return null;
+    }
+    // 已定稿的段，迟到的 stable 不许覆盖 final。
+    const priorRecord = session.contextWindow.find((r) => r.segmentId === ev.segmentId);
+    if (status === 'stable' && priorRecord && priorRecord.status === 'final') {
+      return null;
+    }
 
     // 晋升：原文与已译版本完全一致（LEVEL 2 重复事件或 LEVEL 3 到达）时
     // 不再调模型，直接改状态。
@@ -462,9 +491,17 @@ export class OneTranslationEngine {
         `Translate this utterance:\n${ev.text}`;
 
       // 主路：One AI Router 免费池（审计确认可复用；本模块不新建 Gemini 客户端）。
+      // 限时竞速：stable 等 2.5 秒、final 等 4.5 秒，超时中止 Router 落免费路，
+      // 冷启动/慢 failover 不再拖满 15 秒。会话级取消（controller）仍优先。
       session.stats.routerCalls += 1;
       let targetText = '';
       let provider = '';
+      const routerDeadlineMs =
+        status === 'stable' ? this.options.routerDeadlineStableMs : this.options.routerDeadlineFinalMs;
+      const routerSignal = AbortSignal.any([
+        controller.signal,
+        AbortSignal.timeout(Math.min(routerDeadlineMs, this.options.routerTimeoutMs)),
+      ]);
       const routerResult = await oneAiRouter
         .executeUnifiedTurn({
           requestId: `live-tr-${session.conversationId}-${ev.segmentId}-v${ev.version}`,
@@ -479,7 +516,7 @@ export class OneTranslationEngine {
           preferFastest: true,
           temperature: 0.2,
           maxTokens: 600,
-          signal: controller.signal,
+          signal: routerSignal,
         })
         .catch((err: unknown) => {
           if ((err as Error)?.name === 'AbortError') return null;
@@ -506,6 +543,7 @@ export class OneTranslationEngine {
           sourceLanguage: session.sourceLanguage,
           targetLanguage: session.targetLanguage,
           contextHint: contextHint || undefined,
+          skipAiClean: true,
         }).catch(() => null);
         if (!controller.signal.aborted && fallback?.ok && fallback.translatedText.trim()) {
           const candidate = fallback.translatedText.trim();

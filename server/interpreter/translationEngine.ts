@@ -281,6 +281,12 @@ export async function translateTextUniversal(opts: {
   sourceLanguage?: string;
   targetLanguage: string;
   contextHint?: string;
+  /**
+   * 跳过翻译前 AI 纠错（只跑规则层）：实时字幕兜底路用——AI 纠错串行
+   * 最多等 4.5 秒才开始翻免费路，是首翻延迟大头；实时路主路 Router
+   * 提示词已做上下文纠错，兜底只需快。打字翻译不传，保持纠错质量。
+   */
+  skipAiClean?: boolean;
 }): Promise<{
   ok: boolean;
   translatedText: string;
@@ -313,7 +319,9 @@ export async function translateTextUniversal(opts: {
   // 0. 翻译前先理清说话人到底想说什么（2026-12-12 追加定版）：
   //    规则纠错每句都跑；可疑（规则改过或含同音混淆词）时再跑免费 AI 纠错。
   //    原始 ASR 文本不动，纠正后的文本只用于翻译。
-  const cleaned = await cleanTranscriptForTranslation(cleanText, source, { allowAi: true });
+  const cleaned = await cleanTranscriptForTranslation(cleanText, source, {
+    allowAi: !opts.skipAiClean,
+  });
   const textToTranslate = cleaned.text;
 
   // 0. 免费无钥匙双通道竞速做主路（gtx + dict-chrome-ex 并行，先出者胜；单路实测约 1.3–1.9 秒，

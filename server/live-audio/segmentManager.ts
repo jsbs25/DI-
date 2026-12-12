@@ -79,6 +79,7 @@ export const SILENCE_PROFILES: Record<string, SilenceProfile> = {
 /** 断句触发原因，便于观测与调参。 */
 export type SegmentFinalizeReason =
   | 'partial'
+  | 'early-stable'
   | 'semantic-stable'
   | 'silence-end'
   | 'provider-final'
@@ -129,6 +130,29 @@ export interface SegmentManagerOptions {
   level2MinProbability?: number;
   /** 进入 LEVEL 3 的句子结束概率下限。默认 0.65。 */
   level3MinProbability?: number;
+  /**
+   * LEVEL 2 提前翻译（2026-12-12）：不等整句 FINAL/静音，语义稳定段
+   * （前缀连续多次修订不回退 + 长度达标 + 句尾非连词）即进 LEVEL 2 开翻，
+   * 后续 LEVEL 2 修订/FINAL 受控修正。默认 true；false 回到只靠静音/FINAL。
+   */
+  earlyLevel2?: boolean;
+  /** 提前 LEVEL 2 的片段最短存活时间（毫秒），防刚开口就误翻。默认 700。 */
+  earlyMinAgeMs?: number;
+  /** 提前 LEVEL 2 后，修订版重发的最短间隔（毫秒），防字幕闪烁/翻译队列塞爆。默认 900。 */
+  level2RevisionMinIntervalMs?: number;
+}
+
+/** 提前 LEVEL 2 的最短文本长度（按语言：中文信息密度高，门槛低）。 */
+const EARLY_MIN_CHARS: Record<string, number> = { zh: 10, ar: 18, en: 24 };
+/** 修订版重发所需的最小文本增长（字）。 */
+const LEVEL2_REVISION_MIN_GROWTH: Record<string, number> = { zh: 6, ar: 10, en: 14 };
+
+/** 两段文本的公共前缀长度（ASR 修订只动尾巴时接近上一版全文）。 */
+export function commonPrefixLength(a: string, b: string): number {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a[i] === b[i]) i += 1;
+  return i;
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +227,13 @@ interface OpenSegment {
   /** 已发出的最高级别（用于去重：不重复发同级别事件）。 */
   emittedLevel: SegmentLevel;
   maxSequenceNumber: number;
+  /** 上一版文本（算稳定前缀用）。 */
+  prevText: string;
+  /** 连续“前缀基本不回退”的修订次数（稳定计数）。 */
+  stableRevisions: number;
+  /** 最近一次 LEVEL 2 事件的发出时刻与文本长度（修订节流用）。 */
+  lastLevel2At: number;
+  lastLevel2TextLen: number;
 }
 
 export class SemanticSegmentManager {
@@ -224,6 +255,9 @@ export class SemanticSegmentManager {
       maxChars: options.maxChars ?? 400,
       level2MinProbability: options.level2MinProbability ?? 0.5,
       level3MinProbability: options.level3MinProbability ?? 0.65,
+      earlyLevel2: options.earlyLevel2 ?? true,
+      earlyMinAgeMs: options.earlyMinAgeMs ?? 700,
+      level2RevisionMinIntervalMs: options.level2RevisionMinIntervalMs ?? 900,
     };
   }
 
@@ -288,6 +322,10 @@ export class SemanticSegmentManager {
         finalSeen: ev.status === 'FINAL',
         emittedLevel: 0 as SegmentLevel,
         maxSequenceNumber: ev.sequenceNumber,
+        prevText: '',
+        stableRevisions: 0,
+        lastLevel2At: 0,
+        lastLevel2TextLen: 0,
       };
       this.lastSpeakerId = speakerId;
       this.lastSilenceMs = 0;
@@ -317,6 +355,13 @@ export class SemanticSegmentManager {
     this.lastSilenceMs = 0;
 
     const textChanged = text !== seg.text;
+    // 稳定前缀追踪：新文本保留了上一版 ≥70% 的前缀（只在尾巴增长/小修）
+    // 记一次稳定修订；整段改写则清零。提前 LEVEL 2 靠它判断“语义已稳”。
+    if (textChanged && seg.text) {
+      const cp = commonPrefixLength(seg.text, text);
+      seg.stableRevisions = cp >= seg.text.length * 0.7 ? seg.stableRevisions + 1 : 0;
+      seg.prevText = seg.text;
+    }
     seg.text = text;
     seg.status = ev.status;
     seg.probability = estimateSentenceEndProbability(text, ev.sourceLanguage, ev.status);
@@ -340,8 +385,28 @@ export class SemanticSegmentManager {
     }
 
     if (textChanged) {
-      // 已稳定（LEVEL 2）的片段再有文本变化：发 LEVEL 2 修订版，不回退到 LEVEL 1。
-      this.emit(seg, seg.emittedLevel === 2 ? 2 : 1, 'partial', now);
+      if (seg.emittedLevel === 2) {
+        // 已稳定（LEVEL 2）的片段再有文本变化：受控修正——但节流重发，
+        // 文本增长够多或距上次够久才发 LEVEL 2 修订版重翻；中间的小增长
+        // 只发 LEVEL 1 原文预览（字幕保留已有译文，不闪烁、不塞翻译队列）。
+        const growth = text.length - seg.lastLevel2TextLen;
+        const minGrowth = LEVEL2_REVISION_MIN_GROWTH[seg.sourceLanguage] ?? 10;
+        const sinceLast = now - seg.lastLevel2At;
+        if (
+          STRONG_TERMINALS.test(text) ||
+          (growth >= minGrowth && sinceLast >= 700) ||
+          sinceLast >= this.options.level2RevisionMinIntervalMs + 600
+        ) {
+          this.emit(seg, 2, 'partial', now);
+        } else {
+          this.emit(seg, 1, 'partial', now);
+        }
+      } else if (this.shouldEarlyLevel2(seg, now)) {
+        // LEVEL 2 提前翻译：没说完、没 FINAL、没静音，语义稳定段先开翻。
+        this.emit(seg, 2, 'early-stable', now);
+      } else {
+        this.emit(seg, 1, 'partial', now);
+      }
     }
 
     // 识别方 FINAL + 终点标点明确：不等静音，直接定稿。
@@ -435,7 +500,12 @@ export class SemanticSegmentManager {
       return;
     }
 
-    // 短暂停顿（< semanticMs）：不做任何断句判断。
+    // LEVEL 2 提前翻译：短暂停顿里文本已稳定也先开翻，不等语义静音档。
+    if (this.shouldEarlyLevel2(seg, now)) {
+      this.emit(seg, 2, 'early-stable', now);
+    }
+
+    // 短暂停顿（< semanticMs）：不做其他断句判断。
     if (silenceMs < profile.semanticMs) return;
 
     // LEVEL 2：静音达语义档 + 句子结束概率达标 → 语义稳定，可开始翻译。
@@ -461,9 +531,32 @@ export class SemanticSegmentManager {
     }
   }
 
+  /**
+   * LEVEL 2 提前翻译判定（2026-12-12）：不等整句 FINAL/静音。
+   * 条件全满足才提前：开关开、未进 LEVEL 2、片段存活 ≥700ms、文本长度
+   * 达标、句尾非连词（话没说一半）、且语义稳定——连续 ≥2 次修订前缀
+   * 基本不回退，或已有分句标点（弱/强终点）表明一个语义单元已成形。
+   * 提前译文允许被后续 LEVEL 2 修订/FINAL 受控修正（同 segmentId 更新）。
+   */
+  private shouldEarlyLevel2(seg: OpenSegment, now: number): boolean {
+    if (!this.options.earlyLevel2 || seg.emittedLevel >= 2) return false;
+    if (now - seg.createdAt < this.options.earlyMinAgeMs) return false;
+    const minChars = EARLY_MIN_CHARS[seg.sourceLanguage] ?? 18;
+    if (seg.text.trim().length < minChars) return false;
+    if (endsWithConnector(seg.text)) return false;
+    if (STRONG_TERMINALS.test(seg.text) || WEAK_TERMINALS.test(seg.text)) return true;
+    // 文内已有分句标点且其后还有内容：前一分句已稳定，可先翻整段现文。
+    if (/[،,；;、]/u.test(seg.text) && seg.stableRevisions >= 1) return true;
+    return seg.stableRevisions >= 2;
+  }
+
   private emit(seg: OpenSegment, level: SegmentLevel, reason: SegmentFinalizeReason, now: number, corrected = false): void {
     seg.level = level;
     if (level > seg.emittedLevel) seg.emittedLevel = level;
+    if (level === 2) {
+      seg.lastLevel2At = now;
+      seg.lastLevel2TextLen = seg.text.length;
+    }
     this.callbacks.onSegmentEvent({
       sessionId: this.sessionId,
       segmentId: seg.segmentId,
