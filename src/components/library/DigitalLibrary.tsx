@@ -282,7 +282,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         setLoading(false);
       }
     }
-  }, []);
+  }, [currentUser?.id]);
 
   useEffect(() => {
     const controller = new AbortController();
