@@ -19,7 +19,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'waqfeya' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -178,6 +178,7 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   pmc: 'PubMed Central',
   pubmed: 'PubMed',
   shamela: 'Shamela',
+  waqfeya: 'المكتبة الوقفية · Waqfeya',
   loc: 'Library of Congress',
   doaj: 'DOAJ',
   semanticscholar: 'Semantic Scholar',
@@ -201,6 +202,7 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   pmc: { env: 'EARTH_ONE_LIBRARY_PMC_ENABLED', website: 'https://pmc.ncbi.nlm.nih.gov', api: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi' },
   pubmed: { env: 'EARTH_ONE_LIBRARY_PUBMED_ENABLED', website: 'https://pubmed.ncbi.nlm.nih.gov', api: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi' },
   shamela: { env: 'EARTH_ONE_LIBRARY_SHAMELA_ENABLED', website: 'https://shamela.ws', api: 'https://mcp.shamela.ws' },
+  waqfeya: { env: 'EARTH_ONE_LIBRARY_WAQFEYA_ENABLED', website: 'https://waqfeya.net', api: 'https://waqfeya.net/search.php' },
   loc: { env: 'EARTH_ONE_LIBRARY_LOC_ENABLED', website: 'https://www.loc.gov', api: 'https://www.loc.gov/books/' },
   doaj: { env: 'EARTH_ONE_LIBRARY_DOAJ_ENABLED', website: 'https://doaj.org', api: 'https://doaj.org/api/search/articles' },
   semanticscholar: { env: 'EARTH_ONE_LIBRARY_SEMANTICSCHOLAR_ENABLED', website: 'https://www.semanticscholar.org', api: 'https://api.semanticscholar.org/graph/v1' },
@@ -211,7 +213,7 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
-const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500 };
+const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, waqfeya: 2_000, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500 };
 const cache = new Map<string, { expiresAt: number; value: string }>();
 const LIBRARY_CACHE_MAX = 200;
 const LIBRARY_CACHE_MAX_VALUE_CHARS = 256 * 1024;
@@ -3046,6 +3048,100 @@ export class IslamHouseConnector implements LibraryConnector {
   }
 }
 
+
+/**
+ * Waqfeya public catalogue search.
+ *
+ * This adapter returns discovery metadata only. A public listing does not
+ * establish reuse or redistribution rights, so results are never marked
+ * importable and no PDF/detail download links are extracted.
+ */
+export function parseWaqfeyaSearchResults(html: string, limit = 10): ExternalLibraryRecord[] {
+  const capLimit = cap(limit);
+  const output: ExternalLibraryRecord[] = [];
+  const seen = new Set<string>();
+  const linkPattern = /<a\\b[^>]*href=["'](?:https?:\\/\\/(?:www\\.)?waqfeya\\.net)?\\/book\\.php\\?bid=(\\d+)(?:[^"']*)["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = linkPattern.exec(String(html || ''))) && output.length < capLimit) {
+    const bookId = String(match[1] || '').trim();
+    if (!/^\\d{1,12}$/.test(bookId) || seen.has(bookId)) continue;
+    const title = decodeXml(
+      String(match[2] || '')
+        .replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
+        .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;|&#160;/gi, ' ')
+        .replace(/\\s+/g, ' ')
+        .trim()
+    );
+    if (title.length < 2 || title.length > 240) continue;
+    seen.add(bookId);
+    const sourceUrl = `https://waqfeya.net/book.php?bid=${bookId}`;
+    output.push(baseRecord('waqfeya', {
+      id: `waqfeya:${bookId}`,
+      externalId: bookId,
+      identifier: bookId,
+      title,
+      author: 'Unknown Author',
+      language: containsArabicScript(title) ? 'ar' : 'und',
+      description: '',
+      sourceUrl,
+      rights: RightsCategory.UNKNOWN,
+      rightsNote: 'Waqfeya catalogue metadata only. This result does not establish a licence to copy, download, or redistribute the book; use the official page and verify the item-level terms.',
+      availability: 'official-source-only',
+      canImport: false,
+      metadata: { resourceType: 'book', providerRecordId: bookId, metadataOnly: true }
+    }));
+  }
+  return output;
+}
+
+export class WaqfeyaConnector implements LibraryConnector {
+  readonly source = 'waqfeya' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const normalizedQuery = query.trim();
+    if (!normalizedQuery) return ok([]);
+    try {
+      const url = new URL(SOURCE_CONFIG[this.source].api);
+      url.searchParams.set('q', normalizedQuery);
+      url.searchParams.set('field', 'all');
+      const html = await requestText(this.source, url.toString(), 10_000);
+      return ok(parseWaqfeyaSearchResults(html, limit));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const existing = locator.record;
+    if (existing?.source === this.source && existing.sourceUrl.startsWith('https://waqfeya.net/book.php?bid=')) {
+      return ok(existing);
+    }
+    const raw = String(locator.record?.externalId || locator.identifier || locator.id || '').replace(/^waqfeya:/, '');
+    if (!/^\\d{1,12}$/.test(raw)) return failed(new Error('Waqfeya requires a numeric book ID from an official result.'));
+    return failed(new Error('Waqfeya metadata lookup is limited to the public search result. Open the official book page for updated details.'));
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(_locator: BookLocator) {
+    return unsupported('Waqfeya listing metadata does not independently establish item-level download or reuse rights.');
+  }
+  async getFullText(_locator: BookLocator) {
+    return unsupported<FullText>('Waqfeya search is metadata-only; read the book on its official provider page.');
+  }
+  async getDownloadLinks(_locator: BookLocator) {
+    return unsupported<string[]>('Waqfeya search metadata does not authorize a local download or redistribution.');
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Uses the public Waqfeya search results page for limited catalogue discovery.',
+      'Returns title, provider record ID, and official book-page URL only; it does not extract PDF links or book text.',
+      'Rights remain UNKNOWN until verified for the individual edition; results are never marked importable.'
+    ]);
+  }
+}
+
 export function createLibraryConnectors(): Record<LibrarySource, LibraryConnector> {
   return {
     openlibrary: new OpenLibraryConnector(),
@@ -3062,6 +3158,7 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     pmc: new PmcConnector(),
     pubmed: new PubmedConnector(),
     shamela: new ShamelaConnector(),
+    waqfeya: new WaqfeyaConnector(),
     loc: new LocConnector(),
     doaj: new DoajConnector(),
     semanticscholar: new SemanticScholarConnector(),
@@ -3171,7 +3268,7 @@ function dedupeByExactIdentifier(records: ExternalLibraryRecord[]): ExternalLibr
 }
 
 export async function searchLibrary(query: string, options: LibrarySearchOptions = {}): Promise<{ results: ExternalLibraryRecord[]; sources: SourceSearchStatus[] }> {
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'waqfeya', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
