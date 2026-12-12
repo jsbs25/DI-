@@ -159,7 +159,9 @@ async function testGoogleBooks() {
     assert.equal(googlePD?.rights, RightsCategory.PUBLIC_DOMAIN);
     assert.match(googlePD?.rightsNote || '', /US/);
     assert.equal(googlePD?.availability, 'provider-download');
-    assert.equal(googlePD?.canImport, false, 'Google Books data is never imported as local full text');
+    assert.equal(googlePD?.canImport, true, 'only an item-level public-domain PDF with unrestricted official download is importable');
+    assert.equal(googleResults.data?.[1].canImport, false, 'preview-only records are never importable');
+    assert.equal(googleResults.data?.[2].canImport, false, 'metadata-only records are never importable');
     assert.ok(googlePD?.coverImage?.startsWith('https://books.google.com/'), 'insecure image URLs are upgraded to HTTPS');
     assert.equal(googleResults.data?.[1].rights, RightsCategory.PREVIEW_ONLY);
     assert.equal(googleResults.data?.[1].availability, 'provider-preview');
