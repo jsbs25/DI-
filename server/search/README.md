@@ -1,8 +1,8 @@
 # ONE SEARCH 后端（B 路，Milestone 2/3/4/5/6/7/8 后端部分）
 
 规格：`~/workspace/one-search/spec-2026-12-12.md`；契约：`plan-2026-12-12.md`。
-默认关：`ONE_SEARCH_ENABLED=1` 才启用（关时路由 503 明示、不建库、零影响）；
-自主发现另需 `ONE_SEARCH_CRAWLER_AUTONOMOUS=1`（默认关）。合并/上线等用户批准。
+按 2026-12-12 已批准的代码默认值启用：`ONE_SEARCH_ENABLED` 默认开，`=0` 可强制关闭（关时路由 503 明示、不建库、零影响）；
+自主持续发现仍需 `ONE_SEARCH_CRAWLER_AUTONOMOUS=1`（默认关）。本仓库代码变更仍走 PR 审查；生产部署/重启不由此自动执行。
 
 ## 架构（1核1G 现实选型）
 - OpenSearch(JVM 堆≥512MB)+Redis+PostgreSQL+pgvector 在 1G 与主应用共存不可行，
