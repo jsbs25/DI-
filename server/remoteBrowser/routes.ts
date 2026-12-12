@@ -110,7 +110,7 @@ export function registerRemoteBrowserRoutes(app: Express, deps: RemoteBrowserRou
       return;
     }
     try {
-      const session = await client.openForUser(userId, rawUrl);
+      const session = await client.openForUser(userId, rawUrl, () => currentUserId(deps, req) === userId);
       res.json({ ok: true, session });
     } catch (error) {
       const message = error instanceof Error ? error.message : '无法打开该网页。';
