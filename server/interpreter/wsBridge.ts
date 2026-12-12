@@ -5,8 +5,8 @@
  *  1) Sensitive speech onset + Full First-Syllable Preservation:
  *     - START_SENSITIVITY_HIGH + 120ms prefix padding + source-language-specific silence windows
  *     - Keeps the onset look-back while protecting longer Arabic clause pauses.
- *  2) Source-Language Acoustic Recognition (`inputAudioTranscription.languageCodes`):
- *     - Hints ASR only with the spoken/source language; target language is never used as an input-audio hint.
+ *  2) Paired-Language Acoustic Recognition (`inputAudioTranscription.languageCodes`):
+ *     - Hints ASR with both languages that may be spoken into the shared bidirectional microphone.
  *  3) Zero-Overhead Binary WebSocket Framing (Both Directions) + TCP_NODELAY:
  *     - Uplink binary:  [1B channel: 0x01=AUTO, 0x02=A, 0x03=B][raw Int16 PCM16 LE @ 16kHz]
  *     - Downlink binary (when binaryAudio=true): [1B: 0x10=ChA PCM24k, 0x11=ChB PCM24k][raw Int16 PCM24k LE]
@@ -590,10 +590,10 @@ export function attachInterpreterWs(
       const targetLang = ch.targetLanguage;
       const sourceLang = ch.sourceLanguage;
 
-       // ASR must be biased only toward what the speaker is saying.
-      // Including targetLang here can make the recognizer hear the translation language
-      // instead of the microphone language (especially when sourceLanguage is "auto").
-      const langHints = resolveLiveInputLanguageHints(sourceLang);
+       // AUTO/bidirectional mode broadcasts one microphone stream to both translation
+      // channels. Either selected language may therefore be spoken into this same stream.
+      // Use the BCP-47 language pair, not a single forced source-language guess.
+      const langHints = resolveLiveInputLanguageHints(sourceLang, targetLang);
 
       const liveConfig: any = {
         responseModalities: [Modality.AUDIO],
