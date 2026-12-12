@@ -20,7 +20,7 @@ import type { Express, Request, Response } from 'express';
 import { store, isBossUser } from '../store.ts';
 import type { User } from '../../src/types/index.ts';
 import { checkUserQuota } from '../oneAi/quotaAndSecurity.ts';
-import { isLanguageIntelEnabled } from './db.ts';
+import { getLanguageDb, isLanguageIntelEnabled, listLibraryPracticePacks } from './db.ts';
 import type { BookPracticePack, LangResult } from './libraryBridge.ts';
 
 /* ------------------------------------------------------------------ */
@@ -892,6 +892,23 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
       sendResult(res, await services.review.reviewError({ userId: user.id, errorId, quality }));
     } catch (err) {
       serverError(res, err, '复习错题');
+    }
+  });
+
+  // Saved Library-derived study packs: always scoped to the authenticated learner.
+  app.get('/api/language-intel/library-bridge/packs', async (req, res) => {
+    if (!guardEnabled(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    const langRaw = req.query.lang;
+    const lang = langRaw ? pickLang(langRaw, res) : undefined;
+    if (langRaw && !lang) return;
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30));
+    try {
+      const packs = listLibraryPracticePacks(getLanguageDb(), user.id, lang, limit);
+      res.json({ success: true, packs });
+    } catch (err) {
+      serverError(res, err, '读取图书馆学习包档案');
     }
   });
 
