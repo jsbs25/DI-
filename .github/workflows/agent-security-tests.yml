@@ -31,6 +31,7 @@ jobs:
         run: |
           node --check deploy/agent-workspace/vps-agent.mjs
           node --check deploy/agent-workspace/ssrf-guard.mjs
+          bash -n deploy/one-browser-cloud/host-egress-firewall.sh
       - name: Validate remote browser deployment configuration
         run: |
           docker compose --env-file deploy/one-browser-cloud/.env.example -f deploy/one-browser-cloud/docker-compose.yml config --quiet
