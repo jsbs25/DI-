@@ -725,7 +725,7 @@ export async function runPlaywrightActions(
             session!.pages.push(np);
             session!.activePageIndex = session!.pages.length - 1;
             if (action.url) {
-              const u = assertHttpUrl(action.url);
+              const u = await assertHttpUrl(action.url);
               const resp = await np.goto(u.toString(), { waitUntil: 'domcontentloaded', timeout: Math.min(timeoutMs, 22_000) });
               result.httpStatus = resp ? resp.status() : null;
             }
