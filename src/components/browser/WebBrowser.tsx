@@ -391,7 +391,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       id: 'tab_1',
       title: initialUrl === JUPITER_HOME_URL ? 'JUPITER' : initialPreset?.title || initialUrl,
       url: initialUrl,
-      readerMode: !browserEngine || initialUrl === JUPITER_HOME_URL || isJupiterContentUrl(initialUrl),
+      readerMode: Boolean(initialPreset) || initialUrl === JUPITER_HOME_URL || isJupiterContentUrl(initialUrl),
       content: initialPreset?.content || '',
       author: initialPreset?.author || '',
       readTime: initialPreset?.readTime || ''
@@ -663,13 +663,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
         : '没有足够的 Chromium 主框架导航证据来判断连接状态。';
   const tabsRef = useRef(tabs);
   const activeTabIdRef = useRef(activeTabId);
-  const navigationRequestsRef = useRef(new Map<string, AbortController>());
   tabsRef.current = tabs;
-
-  useEffect(() => () => {
-    navigationRequestsRef.current.forEach((controller) => controller.abort());
-    navigationRequestsRef.current.clear();
-  }, []);
 
   const refreshOllamaStatus = useCallback(async () => {
     setIsOllamaTesting(true);
@@ -1320,10 +1314,6 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   };
 
   const handleNavigate = async (targetUrl: string, fromHistory = false) => {
-    // A new navigation in the same tab invalidates its older server preview request.
-    navigationRequestsRef.current.get(activeTabId)?.abort();
-    navigationRequestsRef.current.delete(activeTabId);
-
     if (targetUrl === JUPITER_HOME_URL) {
       const newId = `tab_${Date.now()}`;
       const newTab: BrowserTab = {
@@ -1410,7 +1400,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     setTabs(prev =>
       prev.map(t =>
         t.id === activeTabId
-          ? { ...t, url: cleanUrl, title: 'Loading…', content: '', author: '', readTime: '', readerMode: !browserEngine }
+          ? { ...t, url: cleanUrl, title: 'Loading…', content: '', author: '', readTime: '', readerMode: false }
           : t
       )
     );
@@ -1426,115 +1416,27 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       setBrowserEngineError(null);
       setTabs(prev => prev.map(tab => tab.id === activeTabId
         ? preset
-          ? { ...tab, url: cleanUrl, title: preset.title, content: preset.content, author: preset.author, readTime: preset.readTime }
-          : { ...tab, url: cleanUrl, title: tab.title === 'Loading…' ? new URL(cleanUrl).hostname : tab.title, content: '', author: cleanUrl, readTime: '' }
+          ? { ...tab, url: cleanUrl, title: preset.title, content: preset.content, author: preset.author, readTime: preset.readTime, readerMode: true }
+          : { ...tab, url: cleanUrl, title: tab.title === 'Loading…' ? new URL(cleanUrl).hostname : tab.title, content: '', author: cleanUrl, readTime: '', readerMode: false }
         : tab));
       setIsLoading(false);
       return;
     }
 
-    // In a normal web/PWA runtime, use ONE's safe server-side extraction path
-    // instead of immediately opening an external tab and leaving this browser blank.
+    // Web/PWA mode renders the original page through ONE's controlled browser proxy.
+    // It must never silently substitute an extracted-article reader for the website.
     if (preset) {
-      setTabs(prev =>
-        prev.map(t =>
-          t.id === activeTabId
-            ? {
-                ...t,
-                url: cleanUrl,
-                title: preset.title,
-                content: preset.content,
-                author: preset.author,
-                readTime: preset.readTime
-              }
-            : t
-        )
-      );
-      setIsLoading(false);
-      return;
+      setTabs(prev => prev.map(tab => tab.id === activeTabId
+        ? { ...tab, url: cleanUrl, title: preset.title, content: preset.content, author: preset.author, readTime: preset.readTime, readerMode: true }
+        : tab));
+    } else {
+      setTabs(prev => prev.map(tab => tab.id === activeTabId
+        ? { ...tab, url: cleanUrl, title: new URL(cleanUrl).hostname, content: '', author: cleanUrl, readTime: '', readerMode: false }
+        : tab));
     }
-
-    const navigationController = new AbortController();
-    navigationRequestsRef.current.set(activeTabId, navigationController);
-    const isCurrentNavigation = () =>
-      !navigationController.signal.aborted &&
-      navigationRequestsRef.current.get(activeTabId) === navigationController;
-
-    try {
-      const res = await fetch('/api/browser/fetch-preview', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: navigationController.signal,
-        body: JSON.stringify({ url: cleanUrl })
-      });
-      const data = await res.json();
-      if (!isCurrentNavigation()) return;
-      if (data.success) {
-        setTabs(prev =>
-          prev.map(t =>
-            t.id === activeTabId
-              ? {
-                  ...t,
-                  url: cleanUrl,
-                  title: data.title || cleanUrl,
-                  content: data.content,
-                  author: data.author,
-                  readTime: data.readTime,
-                  crawlerData: {
-                    wordCount: data.wordCount,
-                    charCount: data.charCount,
-                    headings: data.headings,
-                    links: data.links,
-                    images: data.images,
-                    crawledAt: data.crawledAt,
-                    latencyMs: data.latencyMs,
-                    httpStatus: data.httpStatus || 200,
-                    description: data.description
-                  }
-                }
-              : t
-          )
-        );
-      } else {
-        setTabs(prev =>
-          prev.map(t =>
-            t.id === activeTabId
-              ? {
-                  ...t,
-                  url: cleanUrl,
-                  title: data.error ? '无法加载该页面' : cleanUrl,
-                  content: `无法在站内提取该页面内容（可能被目标网站拦截）。\n\n你可以点击上方的链接，或使用右侧的「在新窗口打开」按钮直接访问原网站。\n\n${data.error || ''}`,
-                  author: cleanUrl,
-                  readTime: ''
-                }
-              : t
-          )
-        );
-      }
-    } catch (e: any) {
-      if (isCurrentNavigation() && e?.name !== 'AbortError') {
-        console.error(e);
-        setTabs(prev =>
-          prev.map(t =>
-            t.id === activeTabId
-              ? {
-                  ...t,
-                  url: cleanUrl,
-                  title: '网络请求失败',
-                  content: `加载失败：${e?.message || '网络错误'}\n\n请点击上方链接直接访问原网站。`,
-                  author: cleanUrl,
-                  readTime: ''
-                }
-              : t
-          )
-        );
-      }
-    } finally {
-      if (isCurrentNavigation()) {
-        navigationRequestsRef.current.delete(activeTabId);
-        setIsLoading(false);
-      }
-    }
+    setBrowserEngineError(null);
+    setIsLoading(false);
+    return;
   };
 
   const openJupiterResult = (result: JupiterSearchResult) => {
@@ -1716,8 +1618,6 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
 
   const handleCloseTab = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    navigationRequestsRef.current.get(id)?.abort();
-    navigationRequestsRef.current.delete(id);
     if (tabsRef.current.length === 1) return;
     if (browserEngine) {
       void browserEngine.closeTab(id).then(result => {
