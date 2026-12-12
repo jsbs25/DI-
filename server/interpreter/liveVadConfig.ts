@@ -11,3 +11,9 @@ export const LIVE_ACTIVITY_DETECTION = Object.freeze({
   prefixPaddingMs: 120,
   silenceDurationMs: 600,
 });
+
+/** Server-side fallback flush windows; keep punctuation flush from splitting natural pauses. */
+export const LIVE_TRANSLATION_FINALIZE_DELAYS = Object.freeze({
+  terminalPunctuationMs: 600,
+  naturalPauseMs: 900,
+});
