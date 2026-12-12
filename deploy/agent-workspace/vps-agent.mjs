@@ -98,6 +98,7 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { assertPublicHttpUrl } from './ssrf-guard.mjs';
 
 const SECRET = String(process.env.ONE_VPS_AGENT_SECRET || '').trim();
 const PORT = Number(process.env.ONE_VPS_AGENT_PORT || 8791) || 8791;
@@ -212,6 +213,8 @@ function findHeadlessShell() {
  * 注意：此片段会被拼进模板字符串，内部禁止出现反引号与 ${}。
  */
 const RESOURCE_BLOCK_SNIPPET = `
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 const TEXT_BLOCK_TYPES = new Set(['image', 'font', 'media']);
 const VISUAL_BLOCK_TYPES = new Set(['media']);
 const AD_BLOCK_DOMAINS = [
@@ -231,13 +234,46 @@ function isAdDomain(url) {
     return AD_BLOCK_DOMAINS.some((d) => h === d || h.endsWith('.' + d));
   } catch { return false; }
 }
+function isPublicBrowserIp(address) {
+  const ip = String(address || '').replace(/^\\[|\\]$/g, '').toLowerCase();
+  const version = isIP(ip);
+  if (version === 4) {
+    const n = ip.split('.').reduce((v, part) => ((v << 8) | Number(part)) >>> 0, 0);
+    const blocked = [
+      [0x00000000, 8], [0x0a000000, 8], [0x64400000, 10], [0x7f000000, 8],
+      [0xa9fe0000, 16], [0xac100000, 12], [0xc0000000, 24], [0xc0000200, 24],
+      [0xc0586300, 24], [0xc0a80000, 16], [0xc6120000, 15], [0xc6336400, 24],
+      [0xcb007100, 24], [0xe0000000, 4], [0xf0000000, 4],
+    ];
+    return !blocked.some(([net, bits]) => {
+      const mask = (0xffffffff << (32 - bits)) >>> 0;
+      return (n & mask) === (net & mask);
+    });
+  }
+  if (version !== 6 || ip.startsWith('::ffff:') || !/^2[0-9a-f]{3}:/.test(ip)) return false;
+  return !['2001:db8:', '2001:0000:', '2001:0002:', '2001:0010:', '2002:', '3fff:'].some((p) => ip.startsWith(p));
+}
+async function isPublicBrowserRequest(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) return false;
+    const host = u.hostname.replace(/^\\[|\\]$/g, '').toLowerCase();
+    if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+        host.endsWith('.internal') || host.endsWith('.test') || host.endsWith('.invalid') ||
+        host.endsWith('.example')) return false;
+    const records = isIP(host) ? [{ address: host }] : await lookup(host, { all: true, verbatim: true });
+    return Array.isArray(records) && records.length > 0 && records.every((r) => isPublicBrowserIp(r.address));
+  } catch { return false; }
+}
 async function applyResourceBlocking(page, mode) {
-  await page.route('**/*', (route) => {
+  await page.route('**/*', async (route) => {
     const req = route.request();
+    const requestUrl = req.url();
+    if (!(await isPublicBrowserRequest(requestUrl))) return route.abort('blockedbyclient');
     const t = req.resourceType();
     if (mode === 'text') {
-      if (TEXT_BLOCK_TYPES.has(t) || isAdDomain(req.url())) return route.abort();
-    } else if (VISUAL_BLOCK_TYPES.has(t) || isAdDomain(req.url())) {
+      if (TEXT_BLOCK_TYPES.has(t) || isAdDomain(requestUrl)) return route.abort();
+    } else if (VISUAL_BLOCK_TYPES.has(t) || isAdDomain(requestUrl)) {
       return route.abort();
     }
     return route.continue();
@@ -1836,6 +1872,13 @@ const server = http.createServer(async (req, res) => {
       if (!userId) { sendJson(res, 400, { ok: false, error: '用户编号不合法，已拒绝。' }); done(400); return; }
       if (!/^https?:\/\//i.test(targetUrl)) {
         sendJson(res, 400, { ok: false, error: '网址不合法，只接受 http/https。' }); done(400); return;
+      }
+      try {
+        await assertPublicHttpUrl(targetUrl);
+      } catch (err) {
+        sendJson(res, 403, { ok: false, error: err instanceof Error ? err.message : '目标地址未通过公网安全校验。', securityCode: 'ssrf_blocked' });
+        done(403);
+        return;
       }
       const actErr = validateActions(body.actions);
       if (actErr) { sendJson(res, 400, { ok: false, error: actErr }); done(400); return; }
