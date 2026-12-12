@@ -221,7 +221,10 @@ export class OneCrawler {
         }
 
         const slots = Math.min(availableWorkers, maxPages - stats.attempted);
-        const items = this.frontier.claim(slots, this.busyDomains(), this.coolingDomains());
+        const items = this.frontier.claim(
+          slots, this.busyDomains(), this.coolingDomains(),
+          this.cfg.hostConcurrency, this.hostInFlight,
+        );
         if (!items.length) {
           // A queued item may only be waiting for a host cooldown or another batch.
           const queued = this.frontier.stats().queued || 0;
@@ -232,7 +235,10 @@ export class OneCrawler {
               maxPages - stats.attempted,
             ));
             if (retrySlots === 0) continue;
-            const retry = this.frontier.claim(retrySlots, this.busyDomains(), this.coolingDomains());
+            const retry = this.frontier.claim(
+              retrySlots, this.busyDomains(), this.coolingDomains(),
+              this.cfg.hostConcurrency, this.hostInFlight,
+            );
             if (!retry.length) break;
             items.push(...retry);
           } else {
