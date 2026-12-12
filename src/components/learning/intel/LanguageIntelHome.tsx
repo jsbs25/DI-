@@ -101,6 +101,13 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
     setError('');
     setDataWarning('');
     setSuggestion('');
+    // Clear the previous language's learner data while the new profile is loading.
+    setProfile(null);
+    setPath(null);
+    setTasks([]);
+    setDueCount(null);
+    setErrorDueCount(null);
+    setOverview(null);
     try {
       const [profileResult, pathResult, tasksResult, dueResult, overviewResult, countsResult] =
         await Promise.allSettled([
