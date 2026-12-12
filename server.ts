@@ -11175,6 +11175,13 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
   const userId = user.id;
   const bookId = req.params.id;
   const body = (req.body && typeof req.body === 'object') ? req.body : {};
+  if (
+    typeof body.expectedOwnerId === 'string' &&
+    body.expectedOwnerId.trim() &&
+    body.expectedOwnerId.trim() !== userId
+  ) {
+    return res.status(403).json({ success: false, error: 'Account changed before reading progress could be saved.' });
+  }
   const progress = Number(body.progress);
   if (!Number.isFinite(progress)) {
     return res.status(400).json({ success: false, error: 'A valid reading progress percentage is required' });
