@@ -35,6 +35,7 @@ import {
   translateTextUniversal,
 } from './translationEngine.ts';
 import { generateBilingualPdf, renderBilingualDocumentHtml } from './pdfEngine.ts';
+import { guestBreaker } from './guestBreaker.ts';
 import { saveWord } from '../languageIntel/vocabulary.ts';
 
 export interface InterpreterRouteDeps {
@@ -130,6 +131,8 @@ function cleanupStaleSidecars() {
 
 export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps) {
   const { getSessionUser, verifyMutationOrigin, isBossUser } = deps;
+  // C9：登录会话自动过期 sweep（首次 dry-run，之后每小时真删已结束超期会话）
+  interpreterDb.startRetentionSweep();
 
   const requireUser = (req: Request, res: Response): any | null => {
     const user = getSessionUser(req);
@@ -168,11 +171,25 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!user) return;
     const availability = getInterpreterProviderAvailability();
     const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user));
+    // F6：游客付费路熔断态（前端入口处预先明示降级；登录用户不受影响）
+    const guestCheck = isGuestInterpreterUser(user.id)
+      ? guestBreaker.checkGuest(user.id.slice('guest:'.length))
+      : { allowed: true as const };
+    const breakerSnap = guestBreaker.snapshot();
     res.json({
       languages: INTERPRETER_LANGUAGES,
       openaiDirectOutputCodes: Array.from(OPENAI_REALTIME_OUTPUT_CODES),
       availability,
       quota,
+      guestBreaker: {
+        tripped: !guestCheck.allowed,
+        reason: guestCheck.allowed ? null : guestCheck.reason,
+        message: guestCheck.allowed ? null : guestCheck.message,
+        capUsd: breakerSnap.capUsd,
+        remainingUsd: breakerSnap.remainingUsd,
+        sessionMinutesLimit: breakerSnap.sessionMinutesLimit,
+        ipDailyMinutesLimit: breakerSnap.ipDailyMinutesLimit,
+      },
       pricingReferenceUsdPerMin: {
         openaiRealtimeTranslate: 0.034,
         geminiLiveTranslate: 0.012,
@@ -337,6 +354,22 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     const quota = interpreterDb.getUserUsageSummary(user.id, isBossUser(user));
     if (!isGuestInterpreterUser(user.id) && !quota.allowed) {
       return res.status(402).json({ error: quota.warning || 'Quota exceeded.', quota });
+    }
+
+    // F6：游客付费路已熔断时不签发任何付费密钥、不开付费通道，
+    // 明确降级免费文字翻译（打字翻译不限次，界面常驻明示原因）。
+    if (isGuestInterpreterUser(user.id)) {
+      const check = guestBreaker.checkGuest(user.id.slice('guest:'.length));
+      if (!check.allowed) {
+        return res.json({
+          transport: 'text_only',
+          degraded: true,
+          code: 'guest_breaker',
+          reason: check.reason,
+          message: check.message,
+          wsPath: null,
+        });
+      }
     }
 
     const body = req.body || {};
@@ -1092,5 +1125,82 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       activeSidecars: livekitSidecars.size,
       privacyNotice: 'Metrics & technical telemetry only. Private user transcripts and recordings are never exposed here.',
     });
+  });
+
+  // 25. C10 批量删除：用户删自己全部同传记录（必须带 confirm 字面值防误触）
+  app.delete('/api/interpreter/sessions', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireInterpreterGuest(req, res);
+    if (!user) return;
+    const body = req.body || {};
+    if (body.deleteAll !== true || body.confirm !== 'DELETE_ALL') {
+      return res.status(400).json({
+        error: '批量删除需带 { deleteAll: true, confirm: "DELETE_ALL" } 确认，防误触。',
+      });
+    }
+    const result = interpreterDb.deleteAllSessionsForUser(user.id);
+    res.json({ ok: true, ...result });
+  });
+
+  // 26. F6 Boss 游客熔断可见/可调 + C9 保留期（Boss-only）
+  app.get('/api/interpreter/admin/guest-breaker', (req, res) => {
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!isBossUser(user)) {
+      return res.status(403).json({ error: 'Boss admin access required.' });
+    }
+    res.json(interpreterDb.getGuestBreakerAdminState());
+  });
+
+  app.post('/api/interpreter/admin/guest-breaker', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!isBossUser(user)) {
+      return res.status(403).json({ error: 'Boss admin access required.' });
+    }
+    const body = req.body || {};
+    let capUsd: number | undefined;
+    if (body.capUsd !== undefined) {
+      capUsd = Number(body.capUsd);
+      if (!Number.isFinite(capUsd) || capUsd < 0) {
+        return res.status(400).json({ error: 'capUsd 必须是非负数字（美元/天）。' });
+      }
+      // 防手滑：超过 $50/天需二次确认
+      if (capUsd > 50 && body.confirmHighCap !== true) {
+        return res.status(400).json({
+          error: '每日游客付费上限超过 $50 需二次确认（confirmHighCap: true）。',
+        });
+      }
+    }
+    const action =
+      body.action === 'trip' || body.action === 'restore' || body.action === 'reset'
+        ? body.action
+        : undefined;
+    let retentionDays: number | undefined;
+    if (body.retentionDays !== undefined) {
+      retentionDays = Number(body.retentionDays);
+      if (![0, 30, 90, 180].includes(retentionDays)) {
+        return res.status(400).json({ error: 'retentionDays 只能是 0（永不过期）/ 30 / 90 / 180。' });
+      }
+    }
+    res.json(interpreterDb.applyGuestBreakerAdmin({ capUsd, action, retentionDays }));
+  });
+
+  // 27. C9/C10 Boss 按天数批量清已结束会话（默认 dry-run，真删须显式 dryRun:false）
+  app.post('/api/interpreter/admin/purge', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireUser(req, res);
+    if (!user) return;
+    if (!isBossUser(user)) {
+      return res.status(403).json({ error: 'Boss admin access required.' });
+    }
+    const body = req.body || {};
+    const olderThanDays = Number(body.olderThanDays);
+    if (!Number.isFinite(olderThanDays) || olderThanDays < 0) {
+      return res.status(400).json({ error: 'olderThanDays 必须是非负数字。' });
+    }
+    const dryRun = body.dryRun !== false;
+    res.json(interpreterDb.purgeEndedSessionsOlderThan(olderThanDays, { dryRun }));
   });
 }

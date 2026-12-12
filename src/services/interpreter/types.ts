@@ -56,6 +56,9 @@ export interface InterpreterQuotaSummary {
   /** 2026-12-11 23:51：游客不限次（免登录）；为 true 时不显示录音开关（游客不保存录音）。 */
   unlimited?: boolean;
   warning?: string;
+  /** F6：游客付费路已熔断降级（免费文字翻译仍不限次）。 */
+  guestDegraded?: boolean;
+  guestDegradedReason?: string;
 }
 
 export interface InterpreterCapabilitiesResponse {
@@ -63,6 +66,16 @@ export interface InterpreterCapabilitiesResponse {
   openaiDirectOutputCodes: string[];
   availability: ProviderAvailability;
   quota: InterpreterQuotaSummary;
+  /** F6：游客付费总额熔断态（tripped 时界面明示降级免费文字翻译）。 */
+  guestBreaker?: {
+    tripped: boolean;
+    reason: string | null;
+    message: string | null;
+    capUsd: number;
+    remainingUsd: number;
+    sessionMinutesLimit: number;
+    ipDailyMinutesLimit: number;
+  };
   pricingReferenceUsdPerMin: {
     openaiRealtimeTranslate: number;
     geminiLiveTranslate: number;
