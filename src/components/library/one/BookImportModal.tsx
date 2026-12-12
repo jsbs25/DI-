@@ -220,10 +220,11 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
             : localBaseBook.id,
           ownerId,
         };
-        await saveLocalImportedBook(localBook, ownerId);
-        await saveLocalBookBinary(localBook.id, parsed.arrayBuffer, mimeType);
+        const localMetadataSaved = await saveLocalImportedBook(localBook, ownerId);
+        const localBinarySaved = await saveLocalBookBinary(localBook.id, parsed.arrayBuffer, mimeType);
+        const locallyPersistent = localMetadataSaved && localBinarySaved;
         let queuedForCloudSync = false;
-        if (ownerId !== 'guest' && policy !== 'keep_both' && serverBaseId) {
+        if (locallyPersistent && ownerId !== 'guest' && policy !== 'keep_both' && serverBaseId) {
           queuedForCloudSync = await savePendingLocalImportSync({
             bookId: localBook.id,
             ownerId,
@@ -255,7 +256,9 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
           importedBook: localBook,
           stage: queuedForCloudSync
             ? (locale === 'en' ? 'Saved on this device · will sync to your library when online' : locale === 'ar' ? 'حُفظ على هذا الجهاز · ستتم المزامنة عند الاتصال' : '已保存在本机，联网后自动同步到私人书库')
-            : (locale === 'en' ? 'Saved on this device only' : locale === 'ar' ? 'حُفظ على هذا الجهاز فقط' : '已保存在本机（尚未同步到云端）'),
+            : locallyPersistent
+              ? (locale === 'en' ? 'Saved on this device only' : locale === 'ar' ? 'حُفظ على هذا الجهاز فقط' : '已保存在本机（尚未同步到云端）')
+              : (locale === 'en' ? 'Browser storage unavailable · available only in this open session' : locale === 'ar' ? 'تعذر التخزين المحلي · سيبقى متاحاً في هذه الجلسة فقط' : '浏览器本地存储不可用，目前仅在本次打开期间可用'),
         });
         onBookImported(localBook, selectedCollection || undefined);
       }
