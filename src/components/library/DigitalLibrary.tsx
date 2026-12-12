@@ -633,12 +633,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         clientUpdatedAt: now,
       };
       const endpoint = `/api/library/books/${encodeURIComponent(book.id)}/reading-progress`;
-      fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify(body),
-      }).catch(() => {
+      const queueProgressRetry = () => {
         queuePendingProgressSync({
           bookId: book.id,
           kind: 'book',
@@ -646,7 +641,21 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           body,
           clientUpdatedAt: now,
         });
-      });
+      };
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(body),
+      })
+        .then((res) => {
+          // fetch() resolves for HTTP errors too. Queue transient server/rate-limit
+          // failures just like network failures, but do not retry permanent 4xx errors.
+          if (!res.ok && (res.status >= 500 || res.status === 408 || res.status === 429)) {
+            queueProgressRetry();
+          }
+        })
+        .catch(queueProgressRetry);
     },
     [currentUser?.id]
   );
