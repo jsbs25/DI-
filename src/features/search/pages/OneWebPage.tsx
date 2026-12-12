@@ -15,7 +15,7 @@ export interface OneWebPageProps {
  *   验证、DuckDuckGo 拦截，Bing 稳定），点结果在同一浏览器里打开目标页，
  *   例如搜 YouTube 能点开 YouTube。
  * - 页面由 VPS 真 Chromium 运行，截图回传，点画面即点网页；
- *   一步一图，不是实时视频流。须登录，游客如实提示。
+ *   一步一图，不是实时视频流。游客可用（服务端按 IP 限速）。
  * ONE SEARCH 自有搜索保留在 /search，不在此页。
  */
 
@@ -83,9 +83,6 @@ export function OneWebPage({ lang }: OneWebPageProps) {
         body: JSON.stringify({ url: target }),
       });
       const data = await response.json().catch(() => ({}));
-      if (response.status === 401) {
-        throw new Error(zh ? '请先登录后使用 One 浏览器。点首页标志进私人空间登录。' : 'Please sign in to use One Browser.');
-      }
       if (!response.ok || !data?.ok) throw new Error(data?.error || `HTTP ${response.status}`);
       applySession(data);
     } catch (err) {
@@ -107,6 +104,12 @@ export function OneWebPage({ lang }: OneWebPageProps) {
         body: JSON.stringify({ actions }),
       });
       const data = await response.json().catch(() => ({}));
+      if (response.status === 409 && session?.url) {
+        // 会话过期（单槽被巡检/AI 顶掉等）：自动重开当前页，不让用户干瞪眼
+        setLoading(false);
+        void open(session.url);
+        return;
+      }
       if (!response.ok || !data?.ok) throw new Error(data?.error || `HTTP ${response.status}`);
       applySession(data);
     } catch (err) {
@@ -114,7 +117,7 @@ export function OneWebPage({ lang }: OneWebPageProps) {
     } finally {
       setLoading(false);
     }
-  }, [applySession, loading, zh]);
+  }, [applySession, loading, open, session, zh]);
 
   useEffect(() => {
     if (startedRef.current) return;
@@ -159,7 +162,13 @@ export function OneWebPage({ lang }: OneWebPageProps) {
             autoCorrect="off"
             spellCheck={false}
           />
-          <button type="submit" className="sr-only">{zh ? '打开' : 'Go'}</button>
+          <button
+            type="submit"
+            disabled={loading || !address.trim()}
+            style={{ minHeight: 44, padding: '0 18px', borderRadius: 999, border: 'none', background: 'var(--os-seal, #B8381F)', color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer', opacity: loading || !address.trim() ? 0.5 : 1 }}
+          >
+            {zh ? '打开' : 'Go'}
+          </button>
         </form>
 
         {error && (

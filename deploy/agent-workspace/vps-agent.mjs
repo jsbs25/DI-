@@ -120,7 +120,7 @@ const WARM_PING_FRESH_MS = 120_000;
 /** 常驻 exec 容器（7.5）：空闲回收与内存 */
 const EXEC_IDLE_MS = Math.max(60_000, Number(process.env.ONE_VPS_EXEC_IDLE_MS || 1_800_000) || 1_800_000);
 const EXEC_STANDING_MEMORY_MB = 512; // 上限非占用（sleep+命令实际约 15MB）；须 ≥ 请求默认 512 否则常驻永不启用
-const AGENT_VERSION = '7.7'; // 7.7: universal-browser lightweight actions (clickAt/scroll/typeText/back/forward/reload + keepPage persistent page + mobile viewport + jpeg screenshot); // 7.6: SSRF public DNS/IP guard on all browser requests + cross-user warm/exec slot serialization; 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
+const AGENT_VERSION = '7.8'; // 7.8: popup/new-tab adoption (Bing result links target=_blank; screenshot stayed on old page so taps looked dead) + mobile UA for small viewport + post-click navigation settle; 7.7: universal-browser lightweight actions (clickAt/scroll/typeText/back/forward/reload + keepPage persistent page + mobile viewport + jpeg screenshot); // 7.6: SSRF public DNS/IP guard on all browser requests + cross-user warm/exec slot serialization; 7.5: 暖机回环直连HTTP+页复用+探活节流+内存压力重启+常驻exec容器+/warm预热+detectDocker缓存；7.4: 暖机预拉起 Chromium + 启动接管旧暖机容器 + 空闲回收放宽到 60 分钟 + 主动重启后立即重暖；7.3: exec 允许 uname/ls/cat；7.2: 停用坏掉的自定义 seccomp；7.1: /one-shot 目录 chown 10001 + exec 允许 date
 
 /** 最近一次真浏览器操作结果（/health 带回，网站侧据此判断 Chromium 是否真能启动） */
 let lastBrowserAct = null;
@@ -960,14 +960,10 @@ const WARM_TOKEN = String(process.env.ONE_WARM_TOKEN || '');
 let warmPage = null;
 let currentBlockMode = 'text';
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
-async function getWarmPage() {
-  const context = await ensureContext();
-  if (warmPage && !warmPage.isClosed()) return warmPage;
-  warmPage = await Promise.race([
-    context.newPage(),
-    sleepMs(10000).then(() => { throw new Error('newPage timeout'); }),
-  ]);
-  await warmPage.route('**/*', (route) => {
+async function attachWarmRoute(page) {
+  if (page.__oneRouteAttached) return;
+  page.__oneRouteAttached = true;
+  await page.route('**/*', (route) => {
     const req = route.request();
     const t = req.resourceType();
     if (currentBlockMode === 'text') {
@@ -976,9 +972,47 @@ async function getWarmPage() {
       return route.abort();
     }
     return route.continue();
-  });
-  warmPage.on('close', () => { warmPage = null; });
+  }).catch(() => {});
+  page.on('close', () => { if (warmPage === page) warmPage = null; });
+}
+async function getWarmPage() {
+  const context = await ensureContext();
+  if (warmPage && !warmPage.isClosed()) return warmPage;
+  const existing = context.pages().filter((pg) => !pg.isClosed());
+  warmPage = existing.length ? existing[existing.length - 1] : await Promise.race([
+    context.newPage(),
+    sleepMs(10000).then(() => { throw new Error('newPage timeout'); }),
+  ]);
+  await attachWarmRoute(warmPage);
   return warmPage;
+}
+// 7.8: result links often open a new tab (Bing target=_blank). Without adopting
+// the new page the screenshot stays on the old page and taps look dead.
+async function adoptPopupPage() {
+  if (!ctx) return warmPage;
+  const pages = ctx.pages().filter((pg) => !pg.isClosed());
+  if (!pages.length) return warmPage;
+  const newest = pages[pages.length - 1];
+  if (newest === warmPage && pages.length === 1) return warmPage;
+  for (const pg of pages) {
+    if (pg !== newest) await pg.close().catch(() => {});
+  }
+  warmPage = newest;
+  await attachWarmRoute(warmPage);
+  await warmPage.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => {});
+  return warmPage;
+}
+const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+const DESKTOP_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+async function applyViewportAndUa(page, spec) {
+  const w = spec.viewport && Number.isFinite(spec.viewport.width) ? Math.min(1600, Math.max(320, Math.floor(spec.viewport.width))) : 1280;
+  const h = spec.viewport && Number.isFinite(spec.viewport.height) ? Math.min(1600, Math.max(480, Math.floor(spec.viewport.height))) : 900;
+  await page.setViewportSize({ width: w, height: h }).catch(() => {});
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setUserAgentOverride', { userAgent: w <= 480 ? MOBILE_UA : DESKTOP_UA });
+    await cdp.detach().catch(() => {});
+  } catch {}
 }
 async function resetWarmPage() {
   if (!warmPage || warmPage.isClosed()) { warmPage = null; return; }
@@ -1030,7 +1064,8 @@ async function ensureContext() {
 
 async function runAct(spec) {
   const timeoutMs = Number(spec.timeoutMs || 60000);
-  const page = await getWarmPage();
+  let page = await getWarmPage();
+  page = await adoptPopupPage() || page;
   const results = [];
   let imageBase64;
   let gotoMs = 0;
@@ -1043,9 +1078,7 @@ async function runAct(spec) {
     // 7.5：复用页的 route 只注册一次，模式靠 currentBlockMode 变量切换。
     const blockMode = spec.actions.some((a) => a.type === 'screenshot' || a.type === 'download') ? 'visual' : 'text';
     currentBlockMode = blockMode;
-    if (spec.viewport && Number.isFinite(spec.viewport.width) && Number.isFinite(spec.viewport.height)) {
-      await page.setViewportSize({ width: Math.min(1600, Math.max(320, Math.floor(spec.viewport.width))), height: Math.min(1600, Math.max(480, Math.floor(spec.viewport.height))) }).catch(() => {});
-    }
+    await applyViewportAndUa(page, spec);
     const gotoT0 = Date.now();
     const keepPage = spec.keepPage === true;
     const currentUrl = page.url();
@@ -1063,16 +1096,16 @@ async function runAct(spec) {
     for (const a of spec.actions) {
       const t0 = Date.now();
       try {
-        if (a.type === 'clickAt') { await page.mouse.click(Number(a.x), Number(a.y)); await page.waitForTimeout(600); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        if (a.type === 'clickAt') { await page.mouse.click(Number(a.x), Number(a.y)); await page.waitForTimeout(700); page = await adoptPopupPage() || page; await page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => {}); await page.waitForTimeout(500); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'scroll') { await page.mouse.wheel(0, Number(a.dy) || 600); await page.waitForTimeout(400); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'typeText') { await page.keyboard.type(String(a.text || '')); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'back') { await page.goBack({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'forward') { await page.goForward({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
       else if (a.type === 'reload') { await page.reload({ waitUntil: 'domcontentloaded', timeout: actionTimeout }).catch(() => null); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-      else if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        else if (a.type === 'click') { await page.click(a.selector, { timeout: actionTimeout }); await page.waitForTimeout(500); page = await adoptPopupPage() || page; results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'fill') { await page.fill(a.selector, a.value, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'type') { await page.type(a.selector, a.text, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
-        else if (a.type === 'press') { await page.keyboard.press(a.key); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
+        else if (a.type === 'press') { await page.keyboard.press(a.key); if (a.key === 'Enter') { await page.waitForTimeout(700); page = await adoptPopupPage() || page; await page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => {}); } results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'waitFor') { await page.waitForSelector(a.selector, { timeout: actionTimeout }); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'waitMs') { await page.waitForTimeout(Math.min(Number(a.ms) || 1000, 10000)); results.push({ type: a.type, ok: true, ms: Date.now() - t0 }); }
         else if (a.type === 'extractText') {
