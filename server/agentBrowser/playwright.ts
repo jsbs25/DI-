@@ -251,7 +251,7 @@ export async function detectPlaywright(force = false): Promise<PlaywrightCapabil
 }
 
 function isPublicBrowserIp(address: string): boolean {
-  const ip = String(address || '').replace(/^\\[|\\]$/g, '').toLowerCase();
+  const ip = String(address || '').replace(/^\[|\]$/g, '').toLowerCase();
   const version = isIP(ip);
   if (version === 4) {
     const n = ip.split('.').reduce((v, part) => ((v << 8) | Number(part)) >>> 0, 0);
@@ -278,7 +278,7 @@ async function assertHttpUrl(raw: string): Promise<URL> {
   if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) {
     throw new Error('ONE AI 拒绝：只允许不含凭据的 HTTP/HTTPS 公网网页。');
   }
-  const host = u.hostname.replace(/^\\[|\\]$/g, '').toLowerCase();
+  const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   // The loopback exception exists only for the isolated local fixture in verify-ai-center-2.ts.
   if (process.env.ONE_AI_ALLOW_LOCAL_BROWSER_TEST === '1' &&
       (host === 'localhost' || host === '127.0.0.1' || host === '::1')) return u;
