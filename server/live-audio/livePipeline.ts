@@ -62,6 +62,7 @@ import {
   type TtsProvider,
 } from './ttsProvider.ts';
 import { sanitizeChineseOutput } from '../interpreter/transcriptClean.ts';
+import { warmUpLiveTranslationLanes } from './warmup.ts';
 
 export type LivePipelineRunMode = Exclude<LivePipelineMode, 'legacy'>;
 
@@ -371,6 +372,9 @@ export class LiveChannelPipeline {
   }
 
   async start(): Promise<LivePipelineStartResult> {
+    // 会话预热：用户刚打开同传，第一句几秒后就来——后台先暖翻译两条免费路，
+    // 不等首句撞冷启动（fire-and-forget，60 秒内暖过自动跳过）。
+    void warmUpLiveTranslationLanes('session-start');
     const asrProvider = this.asrProviderName();
     try {
       // 翻译会话先建：六向之外直接抛错 → 调用方回退旧路，不崩 socket。

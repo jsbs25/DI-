@@ -256,6 +256,10 @@ export interface TranslationEngineOptions {
   userTier?: UserTier;
   /** 单次 Router 翻译超时（毫秒）。默认 15000。 */
   routerTimeoutMs?: number;
+  /** LEVEL2 stable 的 Router 等待上限（默认 2500ms），超时中止主路走免费兜底。 */
+  routerDeadlineStableMs?: number;
+  /** LEVEL3 final 的 Router 等待上限（默认 4500ms）。 */
+  routerDeadlineFinalMs?: number;
   /**
    * 方言处理模式。默认 false：方言按原意直接翻译，
    * 绝不先改写成标准语；true 时才允许先归一化为 MSA 再翻译
@@ -296,6 +300,8 @@ export class OneTranslationEngine {
       contextWindowSize: options.contextWindowSize ?? 6,
       userTier: options.userTier ?? 'guest',
       routerTimeoutMs: options.routerTimeoutMs ?? 15000,
+      routerDeadlineStableMs: options.routerDeadlineStableMs ?? 2500,
+      routerDeadlineFinalMs: options.routerDeadlineFinalMs ?? 4500,
       normalizeDialect: options.normalizeDialect ?? false,
       onResult: options.onResult,
     };
@@ -467,7 +473,12 @@ export class OneTranslationEngine {
     session.inFlight.set(ev.segmentId, controller);
     const routerController = new AbortController();
     controller.signal.addEventListener('abort', () => routerController.abort(), { once: true });
-    const timeout = setTimeout(() => routerController.abort(), this.options.routerTimeoutMs);
+    const routerDeadlineMs =
+      status === 'stable' ? this.options.routerDeadlineStableMs : this.options.routerDeadlineFinalMs;
+    const timeout = setTimeout(
+      () => routerController.abort(),
+      Math.min(routerDeadlineMs, this.options.routerTimeoutMs),
+    );
 
     try {
       const variant =
@@ -528,6 +539,7 @@ export class OneTranslationEngine {
             sourceLanguage: session.sourceLanguage,
             targetLanguage: session.targetLanguage,
             contextHint: contextHint || undefined,
+            skipAiClean: true,
           }).catch(() => null);
           if (!fallback?.ok || !fallback.translatedText.trim()) return resolve(null);
           const candidate = fallback.translatedText.trim();
