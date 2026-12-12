@@ -353,7 +353,7 @@ export async function translateTextUniversal(opts: {
         const resp = await ai.models.generateContent({
           model: modelName,
           contents: opts.contextHint
-            ? `Context: ${opts.contextHint.slice(0, 300)}\nUtterance: ${textToTranslate}`
+            ? `Context: ${opts.contextHint.slice(0, 1400)}\nUtterance: ${textToTranslate}`
             : textToTranslate,
           config: {
             systemInstruction: sysInstruction,

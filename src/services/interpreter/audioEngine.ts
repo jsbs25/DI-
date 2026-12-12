@@ -20,12 +20,16 @@ import type {
   InterpreterRecording,
   InterpreterSegment,
   LivePartialState,
+  PipelineVersion,
   ResolvedTranslationRoute,
 } from './types';
 
 const BIN_UP_AUTO = 0x01;
 const BIN_UP_A = 0x02;
 const BIN_UP_B = 0x03;
+const BIN_V2_UP_AUTO = 0x21;
+const BIN_V2_UP_A = 0x22;
+const BIN_V2_UP_B = 0x23;
 const BIN_DOWN_A_PCM24K = 0x10;
 const BIN_DOWN_B_PCM24K = 0x11;
 
@@ -86,6 +90,8 @@ class OnePcm16CaptureProcessor extends AudioWorkletProcessor {
     this.outBuf = new Int16Array(this.frameSize);
     this.outIdx = 0;
     this.srcFrac = 0;
+    this.prevSample = 0;
+    this.hasPrev = false;
     this.rmsSum = 0;
     this.rmsCount = 0;
   }
@@ -110,10 +116,21 @@ class OnePcm16CaptureProcessor extends AudioWorkletProcessor {
     } else {
       const step = inRate / this.targetRate;
       let pos = this.srcFrac;
-      while (pos < ch.length - 1) {
-        const idx = Math.floor(pos);
-        const frac = pos - idx;
-        const s = ch[idx] + (ch[idx + 1] - ch[idx]) * frac;
+      const len = ch.length;
+      while (pos < len) {
+        let s;
+        if (pos < 0) {
+          const frac = pos + 1;
+          s = this.prevSample + (ch[0] - this.prevSample) * frac;
+        } else {
+          const idx = Math.floor(pos);
+          const frac = pos - idx;
+          if (idx + 1 < len) {
+            s = ch[idx] + (ch[idx + 1] - ch[idx]) * frac;
+          } else {
+            break;
+          }
+        }
         this.rmsSum += s * s;
         this.rmsCount++;
         const clamped = s > 1 ? 1 : s < -1 ? -1 : s;
@@ -123,8 +140,9 @@ class OnePcm16CaptureProcessor extends AudioWorkletProcessor {
         }
         pos += step;
       }
-      this.srcFrac = pos - (ch.length - 1);
-      if (this.srcFrac < 0) this.srcFrac = 0;
+      this.prevSample = ch[len - 1];
+      this.hasPrev = true;
+      this.srcFrac = pos - len;
     }
     return true;
   }
@@ -210,7 +228,7 @@ export interface InterpreterEngineCallbacks {
   onStatusChange: (status: 'idle' | 'connecting' | 'live' | 'reconnecting' | 'error' | 'text-only', detail?: string) => void;
   onRouteResolved: (route: Partial<ResolvedTranslationRoute> & { providerLabel: string; isFallback: boolean; fallbackReason?: string }) => void;
   onPartial: (partial: LivePartialState) => void;
-  onSegmentFinalized: (segment: InterpreterSegment) => void;
+  onSegmentFinalized: (segment: InterpreterSegment, meta?: { sequenceNumber?: number; version?: number; isRevision?: boolean }) => void;
   onAudioLevel: (level: number) => void;
   onLatencyMetric: (metric: string, latencyMs: number) => void;
   onError: (message: string) => void;
@@ -290,6 +308,8 @@ export class InterpreterAudioEngine {
     B: { sourceLanguage: 'auto', targetLanguage: 'zh', speakerId: 'spk_b', speakerLabel: 'Participant B' },
   };
   private preferProvider: 'auto' | 'openai' | 'gemini' | 'fallback' = 'auto';
+  private pipelineVersion: PipelineVersion = 'v2';
+  private uplinkSeq = 0;
   private sessionStartMs = 0;
   private isBidirectional = true;
 
@@ -619,6 +639,7 @@ export class InterpreterAudioEngine {
     channelB?: { sourceLanguage: string; targetLanguage: string; speakerId: string; speakerLabel: string };
     bidirectional: boolean;
     preferProvider?: 'auto' | 'openai' | 'gemini' | 'fallback';
+    pipelineVersion?: PipelineVersion;
     preAcquiredStream?: MediaStream | null;
   }): Promise<{ ok: boolean; error?: string }> {
     this.intentionalStop = false;
@@ -627,6 +648,8 @@ export class InterpreterAudioEngine {
     this.channelTargets.A = { ...opts.channelA };
     if (opts.channelB) this.channelTargets.B = { ...opts.channelB };
     this.preferProvider = opts.preferProvider || 'auto';
+    this.pipelineVersion = opts.pipelineVersion || 'v2';
+    this.uplinkSeq = 0;
     this.isBidirectional = opts.bidirectional;
     this.preRollQueue = [];
     this.textOnlyChannels.clear();
@@ -653,7 +676,9 @@ export class InterpreterAudioEngine {
 
         await Promise.all([micSetupPromise, this.connectWebSocket(opts.bidirectional)]);
         if (this.intentionalStop) return { ok: false, error: 'Cancelled' };
-        this.startSpeculativeSpeechHint();
+        if (this.pipelineVersion !== 'v2') {
+          this.startSpeculativeSpeechHint();
+        }
         return { ok: true };
       }
 
@@ -893,6 +918,7 @@ export class InterpreterAudioEngine {
             speakerId: chA.speakerId,
             speakerLabel: chA.speakerLabel,
             preferProvider: this.preferProvider,
+            pipelineVersion: this.pipelineVersion,
             binaryAudio: true,
           }),
         );
@@ -908,6 +934,7 @@ export class InterpreterAudioEngine {
               speakerId: chB.speakerId,
               speakerLabel: chB.speakerLabel,
               preferProvider: this.preferProvider,
+              pipelineVersion: this.pipelineVersion,
               binaryAudio: true,
             }),
           );
@@ -998,7 +1025,30 @@ export class InterpreterAudioEngine {
             providerLabel: msg.provider || 'text-fallback-pipeline',
             fallbackReason: msg.fallbackReason,
           });
+        } else if (msg.type === 'session.segment.update' && msg.segmentId) {
+          this.lastAuthoritativeDeltaAt = Date.now();
+          const chDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.callbacks.onPartial({
+            segmentId: String(msg.segmentId),
+            sequenceNumber: typeof msg.sequenceNumber === 'number' ? msg.sequenceNumber : undefined,
+            version: typeof msg.version === 'number' ? msg.version : undefined,
+            channel: chDir,
+            speakerId: msg.speakerId || this.channelTargets[chDir].speakerId,
+            speakerLabel: msg.speakerLabel || this.channelTargets[chDir].speakerLabel,
+            sourceLanguage: msg.sourceLanguage || this.channelTargets[chDir].sourceLanguage,
+            sourceText: msg.sourceText || '',
+            translatedText: msg.translatedText || '',
+            targetLanguage: msg.targetLanguage || this.channelTargets[chDir].targetLanguage,
+            state: msg.state,
+            isFinalized: Boolean(msg.isFinalized),
+            isRevision: Boolean(msg.isRevision),
+            startMs: typeof msg.startMs === 'number' ? msg.startMs : undefined,
+            endMs: typeof msg.endMs === 'number' ? msg.endMs : undefined,
+            confidence: typeof msg.confidence === 'number' ? msg.confidence : null,
+            provider: msg.provider,
+          });
         } else if (msg.type === 'session.speculative.delta') {
+          if (this.pipelineVersion === 'v2') return;
           // Only show speculative ultra-fast subtitle if authoritative Gemini Live hasn't taken over yet
           if (Date.now() - this.lastAuthoritativeDeltaAt > 1200) {
             this.callbacks.onPartial({
@@ -1047,7 +1097,11 @@ export class InterpreterAudioEngine {
         } else if (msg.type === 'session.segment.finalized' && msg.segment) {
           this.lastAuthoritativeDeltaAt = 0;
           this.lastSpeculativeText = '';
-          this.callbacks.onSegmentFinalized(msg.segment);
+          this.callbacks.onSegmentFinalized(msg.segment, {
+            sequenceNumber: typeof msg.sequenceNumber === 'number' ? msg.sequenceNumber : undefined,
+            version: typeof msg.version === 'number' ? msg.version : undefined,
+            isRevision: Boolean(msg.isRevision),
+          });
         } else if (msg.type === 'session.speaker_changed') {
           // 声纹识别：同一只麦克风里换人说话，服务端按声音分出新说话人
           this.callbacks.onSpeakerChanged?.({
@@ -1126,6 +1180,7 @@ export class InterpreterAudioEngine {
                     speakerId: cfg.speakerId,
                     speakerLabel: cfg.speakerLabel,
                     preferProvider: this.preferProvider,
+                    pipelineVersion: this.pipelineVersion,
                     binaryAudio: true,
                   }),
                 );
@@ -1203,9 +1258,24 @@ export class InterpreterAudioEngine {
       channelByte = BIN_UP_B;
     }
 
-    const frame = new Uint8Array(1 + pcmBytes.byteLength);
-    frame[0] = channelByte;
-    frame.set(pcmBytes, 1);
+    let frame: Uint8Array<ArrayBuffer>;
+    if (this.pipelineVersion === 'v2') {
+      const v2Ch =
+        channelByte === BIN_UP_AUTO ? BIN_V2_UP_AUTO : channelByte === BIN_UP_B ? BIN_V2_UP_B : BIN_V2_UP_A;
+      const seq = (++this.uplinkSeq) >>> 0;
+      const rmsQ15 = Math.max(0, Math.min(32767, Math.round(rawRms * 32767)));
+      frame = new Uint8Array(new ArrayBuffer(8 + pcmBytes.byteLength));
+      const view = new DataView(frame.buffer);
+      frame[0] = v2Ch;
+      frame[1] = 0;
+      view.setUint32(2, seq, true);
+      view.setUint16(6, rmsQ15, true);
+      frame.set(pcmBytes, 8);
+    } else {
+      frame = new Uint8Array(new ArrayBuffer(1 + pcmBytes.byteLength));
+      frame[0] = channelByte;
+      frame.set(pcmBytes, 1);
+    }
 
     // F2：目标通道全部已降级为纯文本模式时，不再上行音频（服务端会直接丢弃）。
     const targetCh: 'A' | 'B' | 'AUTO' = channelByte === BIN_UP_B ? 'B' : channelByte === BIN_UP_A ? 'A' : 'AUTO';
@@ -1244,7 +1314,7 @@ export class InterpreterAudioEngine {
     } else {
       // Buffer up to 400ms (20 x 20ms frames) during WS handshake/reconnect so opening words are never dropped
       this.preRollQueue.push(frame);
-      if (this.preRollQueue.length > 20) this.preRollQueue.shift();
+      if (this.preRollQueue.length > 30) this.preRollQueue.shift();
     }
   }
 
@@ -1257,6 +1327,24 @@ export class InterpreterAudioEngine {
     hp.type = 'highpass';
     hp.frequency.value = 85;
     hp.Q.value = 0.707;
+
+    if (this.pipelineVersion === 'v2') {
+      // Clean ASR-safe front-end: 85Hz HPF + cascaded 4th-order Butterworth 7.2kHz anti-alias LPF
+      // (removes stacked AGC/DynamicsCompressor noise-pumping during pauses)
+      const aa1 = ctx.createBiquadFilter();
+      aa1.type = 'lowpass';
+      aa1.frequency.value = Math.min(7200, ctx.sampleRate * 0.45);
+      aa1.Q.value = 0.541;
+      const aa2 = ctx.createBiquadFilter();
+      aa2.type = 'lowpass';
+      aa2.frequency.value = Math.min(7200, ctx.sampleRate * 0.45);
+      aa2.Q.value = 1.307;
+      source.connect(hp);
+      hp.connect(aa1);
+      aa1.connect(aa2);
+      this.dspNodes = [source, hp, aa1, aa2];
+      return aa2;
+    }
 
     const clarity = ctx.createBiquadFilter();
     clarity.type = 'peaking';

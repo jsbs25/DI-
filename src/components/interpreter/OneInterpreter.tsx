@@ -53,7 +53,17 @@ import type {
   LiveKitCaptionEvent,
   LivePartialState,
   PdfLayoutType,
+  PipelineVersion,
 } from '../../services/interpreter/types';
+import {
+  applyFinalizedSegment,
+  applyPartialUpdate,
+  createInitialTranscriptStore,
+  hydrateFromHistorySegments,
+  toInterpreterSegment,
+  updateSegmentSpeaker,
+  type TranscriptStoreState,
+} from '../../services/interpreter/transcriptStore';
 import { ChunkedRecordingUploader, InterpreterAudioEngine } from '../../services/interpreter/audioEngine';
 import { LiveKitInterpreterSidecar, type LiveKitParticipantTrackState } from '../../services/interpreter/livekitBridge';
 import { BreathRings, ElasticSlider, SegmentedControl, WaveBars, oneToast } from '../ui/interactions.tsx';
@@ -192,6 +202,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         emptyTitle: '点击上方「开始实时翻译」，开口即译',
         emptyDesc: '无需手动切换方向，系统自动识别双方语种，毫秒级呈现双语字幕并自然播报。也可在下方直接输入文字测试。',
         livePreviewTag: '实时速译',
+        stateListening: '聆听中…',
+        stateRecognizing: '识别中',
+        stateTranslating: '翻译中',
+        stateFinalized: '已定稿',
+        stateRevised: '已校订',
+        pipelineLabel: '核心管线版本',
+        pipelineLegacy: '经典管线（兼容回退）',
+        pipelineV2: '核心引擎 v2（默认推荐）',
         replay: '朗读',
         savePhrase: '存入语言中心',
         speakerMe: '我方',
@@ -309,6 +327,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         emptyTitle: 'اضغط «بدء الترجمة الفورية» وتحدث بحرية',
         emptyDesc: 'يتعرف النظام تلقائياً على اللغة ويترجم بالصوت والنص في لحظتها، أو اكتب بالأسفل للترجمة السريعة.',
         livePreviewTag: 'معاينة فورية',
+        stateListening: 'جارٍ الاستماع…',
+        stateRecognizing: 'جارٍ التعرف',
+        stateTranslating: 'جارٍ الترجمة',
+        stateFinalized: 'معتمد',
+        stateRevised: 'منقّح',
+        pipelineLabel: 'إصدار المحرك الأساسي',
+        pipelineLegacy: 'المسار الكلاسيكي (احتياطي)',
+        pipelineV2: 'المحرك الأساسي v2 (الافتراضي)',
         replay: 'استماع',
         savePhrase: 'حفظ للمكتبة',
         speakerMe: 'أنا',
@@ -425,6 +451,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       emptyTitle: 'Press “Start Live Translation” and speak naturally',
       emptyDesc: 'Bidirectional speech is detected automatically with instant subtitles and voice, or type below for silent translation.',
       livePreviewTag: 'Instant preview',
+      stateListening: 'Listening…',
+      stateRecognizing: 'Recognizing',
+      stateTranslating: 'Translating',
+      stateFinalized: 'Finalized',
+      stateRevised: 'Revised',
+      pipelineLabel: 'Core Pipeline',
+      pipelineLegacy: 'Legacy Pipeline (Fallback)',
+      pipelineV2: 'Core Engine v2 (Default)',
       replay: 'Speak',
       savePhrase: 'Save phrase',
       speakerMe: 'Me',
@@ -519,6 +553,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [bidirectional] = useState<boolean>(true);
   const [activeSpeakerDir, setActiveSpeakerDir] = useState<'AUTO' | 'A' | 'B'>('AUTO');
   const [preferProvider, setPreferProvider] = useState<'auto' | 'openai' | 'gemini' | 'fallback'>('auto');
+  const [pipelineVersion, setPipelineVersion] = useState<PipelineVersion>('v2');
 
   // Language selector modal
   const [langModalTarget, setLangModalTarget] = useState<'my' | 'other' | 'livekit' | null>(null);
@@ -533,9 +568,23 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [audioLevel, setAudioLevel] = useState<number>(0);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
 
-  // Transcripts & live partial
-  const [segments, setSegments] = useState<InterpreterSegment[]>([]);
-  const [livePartials, setLivePartials] = useState<Record<string, LivePartialState>>({});
+  // Unified segment-identity transcript store (prevents livePartials vs segments duplication/desync)
+  const [transcriptStore, setTranscriptStore] = useState<TranscriptStoreState>(() => createInitialTranscriptStore());
+  const reconciledSegments = useMemo(
+    () =>
+      transcriptStore.orderedIds
+        .map((id) => transcriptStore.byId[id])
+        .filter((s): s is NonNullable<typeof s> => Boolean(s && (s.sourceText.trim() || s.translatedText.trim()))),
+    [transcriptStore],
+  );
+  const segments = useMemo(
+    () => reconciledSegments.filter((s) => s.isFinalized).map((s) => toInterpreterSegment(s, activeSession?.id || '')),
+    [reconciledSegments, activeSession?.id],
+  );
+  const activeProvisionalCount = useMemo(
+    () => reconciledSegments.filter((s) => !s.isFinalized).length,
+    [reconciledSegments],
+  );
   const [refinedSegments, setRefinedSegments] = useState<InterpreterRefinedSegment[]>([]);
   const [refinementBundle, setRefinementBundle] = useState<InterpreterRefinementBundle | null>(null);
   const [refining, setRefining] = useState<boolean>(false);
@@ -818,7 +867,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       return null;
     }
     setActiveSession(data.session);
-    setSegments([]);
+    setTranscriptStore(createInitialTranscriptStore());
     setRefinedSegments([]);
     setRefinementBundle(null);
     setRecordings([]);
@@ -917,23 +966,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               speakerLabel: partial.speakerLabel,
               targetLanguage: partial.targetLanguage,
             });
-            setLivePartials((prev) => {
-              const copy = { ...prev };
-              // Clear speculative placeholder the moment authoritative Gemini Live output arrives
-              if (partial.segmentId !== 'spec_live' && partial.segmentId !== 'speculative_live') {
-                delete copy['spec_live'];
-                delete copy['speculative_live'];
-              }
-              const existing = copy[partial.segmentId];
-              copy[partial.segmentId] = {
-                ...partial,
-                sourceText: partial.sourceText || existing?.sourceText || '',
-                translatedText: partial.translatedText || existing?.translatedText || '',
-              };
-              return copy;
-            });
+            setTranscriptStore((prev) => applyPartialUpdate(prev, partial));
           },
-          onSegmentFinalized: (seg) => {
+          onSegmentFinalized: (seg, meta) => {
             feedLiveIntelligence({
               segmentId: seg.id,
               sourceText: seg.sourceText || '',
@@ -943,22 +978,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               speakerLabel: seg.speakerLabel,
               targetLanguage: seg.targetLanguage,
             });
-            setLivePartials((prev) => {
-              const copy = { ...prev };
-              delete copy[seg.id];
-              delete copy['spec_live'];
-              delete copy['speculative_live'];
-              return copy;
-            });
-            setSegments((prev) => {
-              const idx = prev.findIndex((x) => x.id === seg.id);
-              if (idx >= 0) {
-                const copy = [...prev];
-                copy[idx] = seg;
-                return copy;
-              }
-              return [...prev, seg];
-            });
+            setTranscriptStore((prev) => applyFinalizedSegment(prev, seg, meta));
             setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
           },
           onAudioLevel: (lvl) => setAudioLevel(lvl),
@@ -1049,6 +1069,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         },
         bidirectional,
         preferProvider,
+        pipelineVersion,
         preAcquiredStream: preMic,
       });
 
@@ -1074,7 +1095,18 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const handleStopInterpreter = async () => {
     engineRef.current?.stop();
     engineRef.current = null;
-    setLivePartials({});
+    setTranscriptStore((prev) => {
+      const nextById: TranscriptStoreState['byId'] = {};
+      const nextOrder: string[] = [];
+      for (const id of prev.orderedIds) {
+        const seg = prev.byId[id];
+        if (seg && seg.isFinalized) {
+          nextById[id] = seg;
+          nextOrder.push(id);
+        }
+      }
+      return { ...prev, byId: nextById, orderedIds: nextOrder };
+    });
     // F6：降级明示不因停止而消失（额度恢复前仍显示原因）
     setTextOnlyMode(degradedNotice ? true : false);
     setEngineStatus(degradedNotice ? 'text-only' : 'idle');
@@ -1223,7 +1255,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         return;
       }
       if (data.segment) {
-        setSegments((prev) => [...prev, data.segment]);
+        setTranscriptStore((prev) => applyFinalizedSegment(prev, data.segment));
         setFirstTokenMs(Date.now() - quickStart);
         setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
         if (audioControls.autoPlay && !audioControls.muted) {
@@ -1253,7 +1285,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     );
     const data = await res.json();
     if (res.ok && data.segment) {
-      setSegments((prev) => prev.map((s) => (s.id === segId ? data.segment : s)));
+      setTranscriptStore((prev) => updateSegmentSpeaker(prev, segId, data.segment));
       setEditingSpeakerSegId(null);
       showToast(t.toastSpeakerSaved);
     }
@@ -1376,7 +1408,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     setMode(data.session.mode);
     setMyLanguage(data.session.myLanguage);
     setOtherLanguage(data.session.otherLanguage);
-    setSegments(data.segments || []);
+    setTranscriptStore(hydrateFromHistorySegments(data.segments || []));
     setRefinedSegments(data.refinement?.segments || []);
     setRefinementBundle(data.refinement?.bundle || null);
     setRecordings(data.recordings || []);
@@ -1422,7 +1454,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       setArchiveSessions((prev) => prev.filter((s) => s.id !== sessionId));
       if (activeSession?.id === sessionId) {
         setActiveSession(null);
-        setSegments([]);
+        setTranscriptStore(createInitialTranscriptStore());
         setRefinedSegments([]);
         setRefinementBundle(null);
         setRecordings([]);
@@ -1470,7 +1502,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     if (res.ok) {
       setArchiveSessions([]);
       setActiveSession(null);
-      setSegments([]);
+      setTranscriptStore(createInitialTranscriptStore());
       setRefinedSegments([]);
       setRefinementBundle(null);
       setRecordings([]);
@@ -1528,9 +1560,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     return m;
   }, [refinedSegments]);
 
-  const partialList = Object.values(livePartials).filter(
-    (p) => Boolean(p.sourceText?.trim() || p.translatedText?.trim()),
-  );
 
   const isLive = engineStatus === 'live' || engineStatus === 'reconnecting';
   const isBusy = engineStatus === 'connecting';
@@ -1758,6 +1787,18 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <option value="gemini">{t.engineGemini}</option>
                 <option value="openai">{t.engineOpenai}</option>
                 <option value="fallback">{t.engineFallback}</option>
+              </select>
+              <label className="mt-2.5 block text-[11px]" style={{ color: mutedText }}>
+                {t.pipelineLabel}
+              </label>
+              <select
+                value={pipelineVersion}
+                disabled={isLive}
+                onChange={(e) => setPipelineVersion(e.target.value as PipelineVersion)}
+                className="mt-1 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-2 text-xs disabled:opacity-60"
+              >
+                <option value="v2">{t.pipelineV2}</option>
+                <option value="legacy">{t.pipelineLegacy}</option>
               </select>
             </div>
           </div>
@@ -2101,7 +2142,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               </div>
             )}
             <div className="i2-panel flex min-h-[280px] flex-col p-4 sm:p-5" style={{ borderRadius: '24px' }}>
-              {segments.length === 0 && partialList.length === 0 ? (
+              {reconciledSegments.length === 0 && !isLive ? (
                 <div className="my-auto flex flex-col items-center justify-center py-10 text-center">
                   <div
                     className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl"
@@ -2116,23 +2157,48 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 </div>
               ) : (
                 <div className="divide-y divide-[var(--i2-separator)]/80">
-                  {segments.map((seg) => {
-                    const srcRtl = langByCode.get(seg.sourceLanguage)?.rtl;
-                    const tgtRtl = langByCode.get(seg.targetLanguage)?.rtl;
+                  {reconciledSegments.map((rec) => {
+                    const seg = toInterpreterSegment(rec, activeSession?.id || '');
+                    const srcRtl = langByCode.get(rec.sourceLanguage)?.rtl;
+                    const tgtRtl = langByCode.get(rec.targetLanguage)?.rtl;
+                    const isFinal = rec.isFinalized;
+                    const stateLabel =
+                      rec.state === 'recognizing'
+                        ? t.stateRecognizing
+                        : rec.state === 'translating'
+                          ? t.stateTranslating
+                          : rec.state === 'listening'
+                            ? t.stateListening
+                            : rec.isRevision
+                              ? t.stateRevised
+                              : t.stateFinalized;
+                    const stateToneClass =
+                      rec.state === 'recognizing'
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : rec.state === 'translating'
+                          ? 'text-sky-600 dark:text-sky-400'
+                          : rec.state === 'listening'
+                            ? 'text-zinc-500 dark:text-zinc-400'
+                            : 'text-emerald-600 dark:text-emerald-400';
                     return (
-                      <article key={seg.id} className="py-3.5 first:pt-1 last:pb-1">
+                      <article
+                        key={rec.segmentId}
+                        className={`py-3.5 first:pt-1 last:pb-1 transition-opacity ${!isFinal ? 'pl-3 border-l-2' : ''}`}
+                        style={!isFinal ? { borderLeftColor: accent } : undefined}
+                      >
                         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: mutedText }}>
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => handleSeekRecording(seg.startMs)}
+                              onClick={() => handleSeekRecording(rec.startMs)}
                               className="font-mono text-[11px] tabular-nums hover:underline cursor-pointer"
                               style={{ color: accent }}
                             >
-                              {formatMs(seg.startMs)}
+                              {formatMs(rec.startMs)}
+                              {rec.endMs > rec.startMs ? `–${formatMs(rec.endMs)}` : ''}
                             </button>
 
-                            {editingSpeakerSegId === seg.id ? (
+                            {isFinal && editingSpeakerSegId === rec.segmentId ? (
                               <div className="flex items-center gap-1.5">
                                 <input
                                   type="text"
@@ -2143,7 +2209,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                                 />
                                 <button
                                   type="button"
-                                  onClick={() => void handleCorrectSpeaker(seg.id)}
+                                  onClick={() => void handleCorrectSpeaker(rec.segmentId)}
                                   className="rounded-lg px-2 py-0.5 text-[11px] font-medium text-white cursor-pointer"
                                   style={{ background: accent }}
                                 >
@@ -2160,15 +2226,17 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                             ) : (
                               <button
                                 type="button"
+                                disabled={!isFinal}
                                 onClick={() => {
-                                  setEditingSpeakerSegId(seg.id);
-                                  setEditingSpeakerName(seg.speakerLabel);
+                                  if (!isFinal) return;
+                                  setEditingSpeakerSegId(rec.segmentId);
+                                  setEditingSpeakerName(rec.speakerLabel);
                                 }}
-                                className="inline-flex items-center gap-1 font-medium text-[var(--i2-text)] hover:underline cursor-pointer"
+                                className="inline-flex items-center gap-1 font-medium text-[var(--i2-text)] enabled:hover:underline enabled:cursor-pointer"
                               >
                                 <UserCheck className="h-3 w-3 opacity-60" />
-                                <span>{seg.speakerLabel}</span>
-                                {seg.speakerUncertain && (
+                                <span>{rec.speakerLabel}</span>
+                                {rec.speakerUncertain && (
                                   <span className="text-[10px] text-amber-600 dark:text-amber-400">
                                     ({t.speakerUncertain})
                                   </span>
@@ -2177,82 +2245,86 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                             )}
 
                             <span className="text-[11px] opacity-70">
-                              {displayLangName(seg.sourceLanguage)} → {displayLangName(seg.targetLanguage)}
+                              {displayLangName(rec.sourceLanguage)} → {displayLangName(rec.targetLanguage)}
+                            </span>
+
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-medium ${stateToneClass}`}>
+                              {!isFinal && <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />}
+                              {stateLabel}
                             </span>
                           </div>
 
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => void handleReplaySegment(seg)}
-                              disabled={replayingSegId === seg.id}
-                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                            >
-                              {replayingSegId === seg.id ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <Volume2 className="h-3 w-3" />
-                              )}
-                              <span>{t.replay}</span>
-                            </button>
-                            {mode === 'language_learning' && (
+                          {isFinal && (
+                            <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() =>
-                                  void handleSaveToLanguageCenter(
-                                    seg.sourceText.slice(0, 80),
-                                    seg.translatedText.slice(0, 140),
-                                    seg.sourceLanguage,
-                                    seg.sourceText,
-                                  )
-                                }
+                                onClick={() => void handleReplaySegment(seg)}
+                                disabled={replayingSegId === rec.segmentId}
                                 className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
                               >
-                                <BookOpen className="h-3 w-3" />
-                                <span>{t.savePhrase}</span>
+                                {replayingSegId === rec.segmentId ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Volume2 className="h-3 w-3" />
+                                )}
+                                <span>{t.replay}</span>
                               </button>
-                            )}
-                          </div>
+                              {mode === 'language_learning' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleSaveToLanguageCenter(
+                                      rec.sourceText.slice(0, 80),
+                                      rec.translatedText.slice(0, 140),
+                                      rec.sourceLanguage,
+                                      rec.sourceText,
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                                >
+                                  <BookOpen className="h-3 w-3" />
+                                  <span>{t.savePhrase}</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </div>
 
-                        <div
-                          dir={srcRtl ? 'rtl' : 'ltr'}
-                          className="text-[15px] leading-relaxed"
-                          style={{ color: mutedText }}
-                        >
-                          {seg.sourceText}
-                        </div>
-                        <div
-                          dir={tgtRtl ? 'rtl' : 'ltr'}
-                          className="mt-1 text-[18px] font-medium leading-relaxed text-[var(--i2-text)]"
-                        >
-                          {seg.translatedText}
-                        </div>
+                        {rec.sourceText && (
+                          <div
+                            dir={srcRtl ? 'rtl' : 'ltr'}
+                            className={`text-[15px] leading-relaxed ${!isFinal ? 'italic opacity-90' : ''}`}
+                            style={{ color: mutedText }}
+                          >
+                            {rec.sourceText}
+                          </div>
+                        )}
+                        {rec.translatedText ? (
+                          <div
+                            dir={tgtRtl ? 'rtl' : 'ltr'}
+                            className={`mt-1 text-[18px] leading-relaxed text-[var(--i2-text)] ${isFinal ? 'font-medium' : 'font-normal opacity-85'}`}
+                          >
+                            {rec.translatedText}
+                          </div>
+                        ) : !isFinal ? (
+                          <div className="mt-1 text-xs italic opacity-60" style={{ color: mutedText }}>
+                            {rec.state === 'translating' ? `${t.stateTranslating}…` : `${t.stateRecognizing}…`}
+                          </div>
+                        ) : null}
                       </article>
                     );
                   })}
 
-                  {/* Live Streaming / Instant Speculative Partials */}
-                  {partialList.map((p) => (
-                    <article key={`partial_${p.segmentId}`} className="py-3.5 last:pb-1">
-                      <div className="mb-1 flex items-center gap-2 text-xs">
-                        <span className="font-medium" style={{ color: accent }}>
-                          {t.livePreviewTag}
-                        </span>
-                        <span style={{ color: mutedText }}>· {p.speakerLabel}</span>
-                      </div>
-                      {p.sourceText && (
-                        <div className="text-[15px] italic leading-relaxed" style={{ color: mutedText }}>
-                          {p.sourceText}
-                        </div>
-                      )}
-                      {p.translatedText && (
-                        <div className="mt-1 text-[18px] font-medium leading-relaxed text-[var(--i2-text)]">
-                          {p.translatedText}
-                        </div>
-                      )}
-                    </article>
-                  ))}
+                  {/* Listening state row when mic is live and waiting for next utterance */}
+                  {isLive && activeProvisionalCount === 0 && (
+                    <div className="flex items-center gap-2.5 py-3 text-xs" style={{ color: mutedText }}>
+                      <span
+                        className="h-2 w-2 rounded-full animate-pulse"
+                        style={{ background: audioLevel > 0.08 ? accent : 'currentColor' }}
+                      />
+                      <span>{t.stateListening}</span>
+                    </div>
+                  )}
                   <div ref={streamEndRef} />
                 </div>
               )}

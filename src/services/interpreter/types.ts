@@ -194,14 +194,51 @@ export interface AudioControlState {
   outputDeviceId: string;
 }
 
+export type PipelineVersion = 'legacy' | 'v2';
+
+export type SegmentProcessingState = 'listening' | 'recognizing' | 'translating' | 'finalized';
+
 export interface LivePartialState {
   segmentId: string;
+  sequenceNumber?: number;
+  version?: number;
   channel: 'A' | 'B';
   speakerId: string;
   speakerLabel: string;
+  sourceLanguage?: string;
   sourceText: string;
   translatedText: string;
   targetLanguage: string;
+  state?: SegmentProcessingState;
+  isFinalized?: boolean;
+  isRevision?: boolean;
+  startMs?: number;
+  endMs?: number;
+  confidence?: number | null;
+  provider?: string;
+}
+
+export interface ReconciledTranscriptSegment {
+  segmentId: string;
+  sequenceNumber: number;
+  version: number;
+  channel: 'A' | 'B';
+  speakerId: string;
+  speakerLabel: string;
+  speakerUncertain: boolean;
+  sourceLanguage: string;
+  targetLanguage: string;
+  sourceText: string;
+  translatedText: string;
+  state: SegmentProcessingState;
+  startMs: number;
+  endMs: number;
+  isFinalized: boolean;
+  isRevision: boolean;
+  confidence: number | null;
+  provider: string;
+  recordingId: string | null;
+  createdAt: string;
 }
 
 export interface LiveKitCaptionEvent {
