@@ -322,7 +322,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
               <div className="flex flex-col justify-between sm:pl-8">
                 <div>
                   <p className="text-xs tracking-wide text-[color:var(--color-one-text-dim)]">
-                    {zh ? '待复习队列 · FSRS' : 'Review queue · FSRS'}
+                    {zh ? '待复习队列' : 'Review queue'}
                   </p>
                   <p className="qh-serif mt-1.5 text-4xl font-medium tabular-nums tracking-tight text-[color:var(--color-one-text)]">
                     {dueCount === null && errorDueCount === null ? '—' : (dueCount ?? 0) + (errorDueCount ?? 0)}
