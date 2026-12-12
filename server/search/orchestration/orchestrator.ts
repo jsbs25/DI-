@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { OneSearchConfig } from '../config.ts';
 import type { SearchDb } from '../storage/db.ts';
 import { bumpMetric } from '../storage/db.ts';
-import { OneCrawler } from '../crawling/crawler.ts';
+import { OneCrawler, type CrawlRunStats } from '../crawling/crawler.ts';
 import { searchIndex } from '../indexing/indexer.ts';
 import { rankIndexHits, reciprocalRankFusion, classifyIntent, type QueryIntent } from '../ranking/rank.ts';
 import { detectLanguage } from '../multilingual/normalize.ts';
@@ -60,6 +60,13 @@ export class OneSearchOrchestrator {
   readonly crawler: OneCrawler;
   private sessions = new Map<string, SearchSession>();
   private autonomousTimer: ReturnType<typeof setInterval> | null = null;
+  private autonomousTickRunning = false;
+  private autonomousNextRunAt: number | null = null;
+  private autonomousLastStartedAt: number | null = null;
+  private autonomousLastFinishedAt: number | null = null;
+  private autonomousLastError: string | null = null;
+  private autonomousLastStats: CrawlRunStats | null = null;
+  private autonomousSkippedTicks = 0;
 
   constructor(private db: SearchDb, private cfg: OneSearchConfig) {
     this.crawler = new OneCrawler(db, cfg);
@@ -290,11 +297,49 @@ export class OneSearchOrchestrator {
     this.emit(session, 'search.completed', { count: results.length, totalMs, status: session.status });
   }
 
-  /** 自主发现调度器（M8，默认关）：到期复爬 + frontier 常规推进 + 域名优先级 */
+  /** 真实调度状态；错误不再被静默吞掉，供 Boss 监控诊断。 */
+  getAutonomousStatus(): {
+    enabled: boolean;
+    running: boolean;
+    paused: boolean;
+    intervalMs: number;
+    nextRunAt: number | null;
+    lastStartedAt: number | null;
+    lastFinishedAt: number | null;
+    lastError: string | null;
+    lastStats: CrawlRunStats | null;
+    skippedTicks: number;
+  } {
+    return {
+      enabled: this.cfg.autonomous && this.cfg.systems.crawler,
+      running: this.autonomousTickRunning,
+      paused: this.crawler.paused,
+      intervalMs: this.cfg.autonomousIntervalMs,
+      nextRunAt: this.autonomousNextRunAt,
+      lastStartedAt: this.autonomousLastStartedAt,
+      lastFinishedAt: this.autonomousLastFinishedAt,
+      lastError: this.autonomousLastError,
+      lastStats: this.autonomousLastStats,
+      skippedTicks: this.autonomousSkippedTicks,
+    };
+  }
+
+  /** 自主发现调度器（M8，默认关）：单轮锁 + 到期复爬 + 真实运行记录。 */
   startAutonomous(): void {
     if (!this.cfg.autonomous || !this.cfg.systems.crawler || this.autonomousTimer) return;
+    this.autonomousNextRunAt = Date.now() + this.cfg.autonomousIntervalMs;
+
     const tick = async () => {
-      if (this.crawler.paused) return;
+      const now = Date.now();
+      this.autonomousNextRunAt = now + this.cfg.autonomousIntervalMs;
+      if (this.autonomousTickRunning || this.crawler.paused) {
+        this.autonomousSkippedTicks++;
+        return;
+      }
+
+      this.autonomousTickRunning = true;
+      this.autonomousLastStartedAt = now;
+      this.autonomousLastError = null;
       try {
         // 智能复爬：到期文档 P2 入队（带条件请求头）
         for (const doc of this.crawler.indexer.dueForRecrawl(50)) {
@@ -304,9 +349,19 @@ export class OneSearchOrchestrator {
             etag: doc.etag, lastModifiedHeader: doc.last_modified_header,
           });
         }
-        await this.crawler.runBatch({ maxPages: this.cfg.maxPagesPerRun, deadlineMs: 10 * 60_000 });
-      } catch { /* 自主轮次失败不崩主进程，下一轮再试 */ }
+        this.autonomousLastStats = await this.crawler.runBatch({
+          maxPages: this.cfg.maxPagesPerRun,
+          deadlineMs: 10 * 60_000,
+        });
+      } catch (err) {
+        this.autonomousLastError = err instanceof Error ? err.message : String(err);
+      } finally {
+        this.autonomousTickRunning = false;
+        this.autonomousLastFinishedAt = Date.now();
+        if (!this.autonomousTimer) this.autonomousNextRunAt = null;
+      }
     };
+
     this.autonomousTimer = setInterval(() => void tick(), this.cfg.autonomousIntervalMs);
     this.autonomousTimer.unref?.();
   }
@@ -314,5 +369,6 @@ export class OneSearchOrchestrator {
   stopAutonomous(): void {
     if (this.autonomousTimer) clearInterval(this.autonomousTimer);
     this.autonomousTimer = null;
+    this.autonomousNextRunAt = null;
   }
 }
