@@ -30,8 +30,9 @@ test('ASR hints include both languages that may be spoken into the bidirectional
   assert.deepEqual(resolveLiveInputLanguageHints('en-US', 'ar'), ['en-US', 'ar']);
   assert.deepEqual(resolveLiveInputLanguageHints('zh-CN', 'en'), ['zh-Hans', 'en']);
   assert.deepEqual(resolveLiveInputLanguageHints('zh-TW', 'en'), ['zh-Hant', 'en']);
-  assert.deepEqual(resolveLiveInputLanguageHints('auto', 'ar'), ['ar']);
-  assert.deepEqual(resolveLiveInputLanguageHints('und', 'auto'), []);
+  assert.deepEqual(resolveLiveInputLanguageHints('auto', 'ar'), []);
+  assert.deepEqual(resolveLiveInputLanguageHints('ar', 'auto'), []);
+  assert.deepEqual(resolveLiveInputLanguageHints('und', 'en'), []);
   assert.deepEqual(resolveLiveInputLanguageHints('', ''), []);
   assert.deepEqual(resolveLiveInputLanguageHints('not_a_language', 'auto'), []);
 });
