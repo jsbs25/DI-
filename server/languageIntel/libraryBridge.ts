@@ -163,7 +163,6 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
     const docId = String(documentId || '').trim();
     const docTitle = String(title || '').trim().slice(0, 240);
     const targetLang = String(lang || '').trim().toLowerCase();
-    const chapter = String(chapterId || '').trim() || null;
     const chapterTitle = String(chapterTitleOverride || '').trim();
     const fullText = String(content || '').trim().slice(0, MAX_SAMPLE_CHARS * 8);
     if (!uid) return fail(401, 'UNAUTHORIZED', '请先登录。');
