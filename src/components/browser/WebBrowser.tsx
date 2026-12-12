@@ -45,6 +45,7 @@ import {
 import { Language } from '../../types/index.ts';
 import { BrowserFrame, GoogleGIcon } from './BrowserFrame.tsx';
 import { fetchBrowserPreviewHtml } from './previewRequest.ts';
+import { getExternalPageTitle, shouldUseInternalReader } from './browserViewPolicy.ts';
 import { BrowserPrivacyPanel } from './BrowserPrivacyPanel.tsx';
 import { BrowserProxyModal } from './BrowserProxyModal.tsx';
 import { getJupiterDocumentSource, isRemotePdfUrl, toJupiterDocumentRoute } from './pdfDocumentUrl.ts';
@@ -312,49 +313,6 @@ function isBrowserHistoryItem(value: unknown): value is BrowserHistoryItem {
     typeof item.visitedAt === 'string' && Number.isFinite(Date.parse(item.visitedAt)) && isHttpUrl(item.url);
 }
 
-const PRESET_PAGES: Record<string, { title: string; author: string; content: string; readTime: string }> = {
-  'https://earthobservatory.nasa.gov': {
-    title: 'Earth Observatory: Global Biosphere & Ocean Color Monitoring',
-    author: 'NASA Earth Science Division',
-    readTime: '4 min read',
-    content: `NASA Earth Observatory provides satellite-based observations of planet Earth's changing environment. From MODIS instruments aboard Terra and Aqua satellites to VIIRS aboard Suomi NPP, researchers monitor global chlorophyll concentrations, terrestrial vegetation index (NDVI), atmospheric aerosol optical depth, and sea ice extents.
-
-The modern blue planet is captured through multispectral bands that combine visible red, green, and blue reflectance with thermal infrared channels. Recent data shows seasonal oscillations in Northern Hemisphere boreal forest photosynthesis, modulating atmospheric CO2 levels between 415 ppm and 423 ppm.
-
-Satellite orbital dynamics allow complete sun-synchronous pole-to-pole passes every 99 minutes at 705 km altitude, mapping oceanic thermal currents like the Gulf Stream and Kuroshio Current with millikelvin precision.`
-  },
-  'https://www.gutenberg.org': {
-    title: 'Project Gutenberg: The Free Digital Archive of World Literature',
-    author: 'Michael S. Hart / Gutenberg Community',
-    readTime: '3 min read',
-    content: `Project Gutenberg is the oldest digital library of free public domain cultural works, founded in 1971 by Michael Hart. The archive holds over 70,000 digitized ebooks available in Plain Text, EPUB, and HTML formats.
-
-Among its treasures are original translations of Plato's Republic, Nicolaus Copernicus's De Revolutionibus Orbium Coelestium, Jane Austen's Pride and Prejudice, and Marcus Aurelius's Meditations.
-
-EARTH ONE integrates directly with Project Gutenberg's public domain indexing to enable universal access to humanity's scientific and literary heritage without paywalls or geographic barriers.`
-  },
-  'https://arxiv.org/archive/astro-ph': {
-    title: 'arXiv: Gravitational Lens Characterization & Exoplanet Atmospheres',
-    author: 'Astrophysics Data System Collaboration',
-    readTime: '6 min read',
-    content: `Open-access research in astrophysics has revolutionized our understanding of exoplanetary systems. High-contrast coronagraphy paired with transmission spectroscopy enables direct chemical characterization of exoplanet atmospheres in the TRAPPIST-1 and TOI-700 systems.
-
-Signatures of water vapor (H2O), methane (CH4), carbon dioxide (CO2), and nitrogen oxides are probed in the 0.6–5.0 micron wavelength regime using James Webb Space Telescope NIRSpec and MIRI instruments.
-
-Furthermore, solar system dynamics confirm the presence of over 1.3 million catalogued minor planets and asteroids in the main asteroid belt between Mars and Jupiter, providing clues about primordial solar nebula accretion.`
-  },
-  'https://en.wikipedia.org/wiki/Earth': {
-    title: 'Earth: The Third Planet from the Sun',
-    author: 'Wikipedia Planetary Science Contributors',
-    readTime: '5 min read',
-    content: `Earth is the third planet from the Sun and the only astronomical object known to harbor life. While large amounts of water can be found throughout the Solar System, only Earth sustains liquid surface water. About 71% of Earth's surface is made up of the ocean, dwarfing Earth's polar ice, lakes, and rivers.
-
-The remaining 29% of Earth's surface is land, consisting of continents and islands. Earth's surface layer is formed of several slowly moving tectonic plates, interacting to produce mountain ranges, volcanoes, and earthquakes.
-
-Earth's interior remains active with a solid iron inner core, a liquid outer core that generates Earth's magnetic field, and a convective mantle that drives plate tectonics. Earth's atmosphere consists mostly of nitrogen and oxygen.`
-  }
-};
-
 function getInitialBrowserUrl(): string {
   const fallback = JUPITER_HOME_URL;
   if (typeof window === 'undefined') return fallback;
@@ -374,7 +332,6 @@ function getInitialBrowserUrl(): string {
 
 export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quickSearchRequest, openProxySeq, onBackToUniverse, onBackToGlobe }) => {
   const [initialUrl] = useState(getInitialBrowserUrl);
-  const initialPreset = PRESET_PAGES[initialUrl];
   const browserEngine = typeof window === 'undefined' ? undefined : window.earthOneBrowser;
   const nativeViewportRef = useRef<HTMLDivElement | null>(null);
   const addressBarRef = useRef<HTMLInputElement | null>(null);
@@ -389,12 +346,12 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   const [tabs, setTabs] = useState<BrowserTab[]>([
     {
       id: 'tab_1',
-      title: initialUrl === JUPITER_HOME_URL ? 'JUPITER' : initialPreset?.title || initialUrl,
+      title: initialUrl === JUPITER_HOME_URL ? 'JUPITER' : getExternalPageTitle(initialUrl),
       url: initialUrl,
-      readerMode: Boolean(initialPreset) || initialUrl === JUPITER_HOME_URL || isJupiterContentUrl(initialUrl),
-      content: initialPreset?.content || '',
-      author: initialPreset?.author || '',
-      readTime: initialPreset?.readTime || ''
+      readerMode: shouldUseInternalReader(initialUrl, isJupiterContentUrl),
+      content: '',
+      author: '',
+      readTime: ''
     }
   ]);
   const [activeTabId, setActiveTabId] = useState('tab_1');
@@ -1405,7 +1362,6 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       )
     );
 
-    const preset = PRESET_PAGES[cleanUrl];
     if (browserEngine) {
       const result = await browserEngine.navigate(activeTabId, cleanUrl);
       if (!result.success) {
@@ -1415,25 +1371,17 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       }
       setBrowserEngineError(null);
       setTabs(prev => prev.map(tab => tab.id === activeTabId
-        ? preset
-          ? { ...tab, url: cleanUrl, title: preset.title, content: preset.content, author: preset.author, readTime: preset.readTime, readerMode: true }
-          : { ...tab, url: cleanUrl, title: tab.title === 'Loading…' ? new URL(cleanUrl).hostname : tab.title, content: '', author: cleanUrl, readTime: '', readerMode: false }
+        ? { ...tab, url: cleanUrl, title: getExternalPageTitle(cleanUrl), content: '', author: cleanUrl, readTime: '', readerMode: false }
         : tab));
       setIsLoading(false);
       return;
     }
 
     // Web/PWA mode renders the original page through ONE's controlled browser proxy.
-    // It must never silently substitute an extracted-article reader for the website.
-    if (preset) {
-      setTabs(prev => prev.map(tab => tab.id === activeTabId
-        ? { ...tab, url: cleanUrl, title: preset.title, content: preset.content, author: preset.author, readTime: preset.readTime, readerMode: true }
-        : tab));
-    } else {
-      setTabs(prev => prev.map(tab => tab.id === activeTabId
-        ? { ...tab, url: cleanUrl, title: new URL(cleanUrl).hostname, content: '', author: cleanUrl, readTime: '', readerMode: false }
-        : tab));
-    }
+    // Ordinary public URLs must never be replaced by hard-coded or extracted article content.
+    setTabs(prev => prev.map(tab => tab.id === activeTabId
+      ? { ...tab, url: cleanUrl, title: getExternalPageTitle(cleanUrl), content: '', author: cleanUrl, readTime: '', readerMode: false }
+      : tab));
     setBrowserEngineError(null);
     setIsLoading(false);
     return;
