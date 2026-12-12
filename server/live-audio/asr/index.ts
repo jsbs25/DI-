@@ -10,6 +10,7 @@
  */
 
 export * from './types.ts';
+export * from './correction.ts';
 export * from './segmentLedger.ts';
 export * from './sidecarProcess.ts';
 export * from './sherpaStreamingProvider.ts';
@@ -17,7 +18,10 @@ export * from './fasterWhisperProvider.ts';
 export * from './router.ts';
 
 import { FasterWhisperProvider } from './fasterWhisperProvider.ts';
-import { SherpaStreamingProvider } from './sherpaStreamingProvider.ts';
+import {
+  SherpaStreamingProvider,
+  type SherpaStreamingProviderOptions,
+} from './sherpaStreamingProvider.ts';
 import { AsrRouter } from './router.ts';
 
 export interface DefaultRouterOptions {
@@ -25,20 +29,33 @@ export interface DefaultRouterOptions {
   sherpaModelDir: string;
   vadModel: string;
   fasterWhisperModel?: string;
+  /**
+   * CORRECTION 第二遍复核补瞬时跳词（默认开）：流式 FINAL 后用
+   * faster-whisper 整段重解，采纳才发 CORRECTION。与阿语路共用
+   * 同一 fw 实例/进程，不额外占内存。设 false 关闭。
+   */
+  correction?: boolean;
+  onCorrectionDecision?: SherpaStreamingProviderOptions['onCorrectionDecision'];
 }
 
 /** 用同一组模型路径建一个标准路由器（中英流式 + 阿语整句）。 */
 export function createDefaultRouter(options: DefaultRouterOptions): AsrRouter {
+  const segment = new FasterWhisperProvider({
+    pythonBin: options.pythonBin,
+    model: options.fasterWhisperModel ?? 'tiny',
+    vadModel: options.vadModel,
+  });
   return new AsrRouter({
     streaming: new SherpaStreamingProvider({
       pythonBin: options.pythonBin,
       modelDir: options.sherpaModelDir,
       vadModel: options.vadModel,
+      corrector:
+        options.correction === false
+          ? undefined
+          : (pcm, language) => segment.transcribeAudio(pcm, language),
+      onCorrectionDecision: options.onCorrectionDecision,
     }),
-    segment: new FasterWhisperProvider({
-      pythonBin: options.pythonBin,
-      model: options.fasterWhisperModel ?? 'tiny',
-      vadModel: options.vadModel,
-    }),
+    segment,
   });
 }

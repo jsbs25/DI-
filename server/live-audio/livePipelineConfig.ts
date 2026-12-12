@@ -57,6 +57,8 @@ export interface LiveAsrPaths {
   sherpaModelDir: string;
   vadModel: string;
   fasterWhisperModel: string;
+  /** CORRECTION 第二遍复核（默认开；ONE_LIVE_CORRECTION=0 关闭）。 */
+  correction: boolean;
 }
 
 export function liveAsrPaths(env: NodeJS.ProcessEnv = process.env): LiveAsrPaths {
@@ -68,5 +70,6 @@ export function liveAsrPaths(env: NodeJS.ProcessEnv = process.env): LiveAsrPaths
     ),
     vadModel: String(env.ONE_LIVE_VAD_MODEL || 'server/live-audio/asr/models/silero_vad.onnx'),
     fasterWhisperModel: String(env.ONE_LIVE_WHISPER_MODEL || 'tiny'),
+    correction: String(env.ONE_LIVE_CORRECTION ?? '1') !== '0',
   };
 }

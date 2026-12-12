@@ -71,7 +71,12 @@ export class FasterWhisperProvider implements AsrProvider {
   private requestCounter = 0;
   private readonly pending = new Map<
     number,
-    { resolve: () => void; reject: (error: Error) => void; state: SessionState }
+    {
+      resolve: (text: string) => void;
+      reject: (error: Error) => void;
+      /** 会话整句路带 state 并发 FINAL 事件；CORRECTION 复核路为 null，只回文本。 */
+      state: SessionState | null;
+    }
   >();
 
   constructor(options: FasterWhisperProviderOptions) {
@@ -106,13 +111,24 @@ export class FasterWhisperProvider implements AsrProvider {
   private async ensureSidecar(): Promise<SidecarHandle> {
     if (this.sidecar) return this.sidecar;
     if (this.sidecarReady) return this.sidecarReady;
-    if (!(await this.available())) {
-      throw new Error(
-        'faster-whisper unavailable: faster_whisper runtime or VAD model missing ' +
-          `(vadModel=${this.opts.vadModel}). No fake ASR session created.`,
-      );
-    }
-    this.sidecarReady = spawnSidecar(this.opts.pythonBin, SIDECAR, [
+    // 同步占位再 await：并发 CORRECTION 复核同时进来时，旧写法
+    // 在 await available() 处让出，每个调用者都新起一个 sidecar
+    // 进程（实测 4 路并发漏出 4 个 fw 进程各 ~195MB，1G 直接爆）。
+    this.sidecarReady = (async () => {
+      if (!(await this.available())) {
+        this.sidecarReady = null;
+        throw new Error(
+          'faster-whisper unavailable: faster_whisper runtime or VAD model missing ' +
+            `(vadModel=${this.opts.vadModel}). No fake ASR session created.`,
+        );
+      }
+      return this.spawnFwSidecar();
+    })();
+    return this.sidecarReady;
+  }
+
+  private spawnFwSidecar(): Promise<SidecarHandle> {
+    return spawnSidecar(this.opts.pythonBin, SIDECAR, [
       '--model',
       this.opts.model,
       '--compute-type',
@@ -144,7 +160,6 @@ export class FasterWhisperProvider implements AsrProvider {
         this.sidecarReady = null;
         throw error;
       });
-    return this.sidecarReady;
   }
 
   private handleSidecarMessage(message: Record<string, unknown>): void {
@@ -162,9 +177,18 @@ export class FasterWhisperProvider implements AsrProvider {
       ? (message.segments as Array<{ text?: unknown }>)
       : [];
     const language = typeof message.language === 'string' ? message.language : null;
+    const joined = segments
+      .map((s) => String(s.text ?? '').trim())
+      .filter(Boolean)
+      .join(' ');
+    if (!state) {
+      // CORRECTION 复核路：只回整段文本，不发事件（事件由流式路发）。
+      pending.resolve(joined);
+      return;
+    }
     if (segments.length === 0) {
       // VAD 没切出语音段：静音，不出事件（不出空 FINAL）。
-      pending.resolve();
+      pending.resolve('');
       return;
     }
     for (const segment of segments) {
@@ -184,7 +208,33 @@ export class FasterWhisperProvider implements AsrProvider {
       };
       for (const handler of this.eventHandlers) handler(event);
     }
-    pending.resolve();
+    pending.resolve(joined);
+  }
+
+  /**
+   * 离线整段复核（CORRECTION 第二遍）：给一段已定稿音频，同步回
+   * 复核文本，不发识别事件。与阿语整句路共用同一 sidecar 进程
+   * （1G 内存下不多起进程）。language 传 'zh'/'en'/'ar'，null=自检。
+   */
+  async transcribeAudio(pcm: Int16Array, language: string | null): Promise<string> {
+    const sidecar = await this.ensureSidecar();
+    const id = ++this.requestCounter;
+    const data = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64');
+    return new Promise<string>((resolve, reject) => {
+      this.pending.set(id, { resolve, reject, state: null });
+      try {
+        sidecar.send({ type: 'transcribe', id, data, language });
+      } catch (error) {
+        this.pending.delete(id);
+        reject(error as Error);
+      }
+      setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          reject(new Error('faster-whisper correction transcribe timed out after 60s'));
+        }
+      }, 60000).unref?.();
+    });
   }
 
   async startSession(config: AsrSessionConfig): Promise<void> {
@@ -226,7 +276,7 @@ export class FasterWhisperProvider implements AsrProvider {
     const sidecar = await this.ensureSidecar();
     const id = ++this.requestCounter;
     const data = Buffer.from(merged.buffer, merged.byteOffset, merged.byteLength).toString('base64');
-    await new Promise<void>((resolve, reject) => {
+    await new Promise<string>((resolve, reject) => {
       this.pending.set(id, { resolve, reject, state });
       try {
         sidecar.send({ type: 'transcribe', id, data, language: state.config.sourceLanguage ?? null });
