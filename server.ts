@@ -2974,16 +2974,6 @@ app.get('/api/dev/status', async (req, res) => {
 app.post('/api/auth/logout', async (req, res) => {
   const token = getSessionToken(req);
   const logoutUser = getSessionUser(req);
-  if (logoutUser) {
-    const oneUserId = String(logoutUser.id || logoutUser.memberNumber || logoutUser.earthId || '').trim();
-    if (oneUserId) {
-      try {
-        await stopRemoteBrowserSessionForUser(oneUserId);
-      } catch {
-        // best-effort: a remote browser cleanup failure must not block logout
-      }
-    }
-  }
   if (token) {
     try {
       await store.mutate(async () => {
@@ -2992,6 +2982,18 @@ app.post('/api/auth/logout', async (req, res) => {
       });
     } catch {
       // best-effort: token removal should not block client logout
+    }
+  }
+  // Revoke the One session before stopping its cloud browser. Any in-flight
+  // open request is serialized by the remote-browser client and then cleaned up.
+  if (logoutUser) {
+    const oneUserId = String(logoutUser.id || logoutUser.memberNumber || logoutUser.earthId || '').trim();
+    if (oneUserId) {
+      try {
+        await stopRemoteBrowserSessionForUser(oneUserId);
+      } catch {
+        // best-effort: a remote browser cleanup failure must not block logout
+      }
     }
   }
   clearSessionCookie(req, res);
