@@ -10,7 +10,7 @@
 # policies are never modified by this proxy.
 
 {$ONE_BROWSER_HOST} {
-  @session_api path_regexp session_api ^/[0-9a-fA-F-]{36}/(api|pelorus)(/.*)?$
+  @session_api path_regexp session_api ^/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/(api|pelorus|manifest\.json|icon\.png|icon-512\.png|favicon\.ico)(/.*)?$
   handle @session_api {
     reverse_proxy sealskin:8080
   }
