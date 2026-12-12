@@ -54,6 +54,15 @@ export interface BridgeProfile {
     refId?: string | null;
     summary: string;
   }) => Promise<unknown> | unknown;
+  savePracticePack?: (input: {
+    userId: string;
+    targetLang: string;
+    sourceBookId: string;
+    bookTitle: string;
+    chapterId?: string | null;
+    chapterTitle?: string;
+    pack: BookPracticePack;
+  }) => Promise<{ id: string } | unknown> | { id: string } | unknown;
 }
 
 export interface LibraryBridgeDeps {
@@ -94,6 +103,9 @@ export interface BookPracticePack {
   writingTask: { title: string; instruction: string };
   /** 练习包生成方式：ai=模型提取；fallback=词频+模板降级 */
   source: 'ai' | 'fallback';
+  /** 是否已写入当前用户的语言学习档案。 */
+  savedToArchive?: boolean;
+  archiveId?: string | null;
   notice: string;
 }
 
@@ -320,33 +332,56 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
       }
     }
 
-    return {
-      ok: true,
-      value: {
-        docId: docId,
-        docTitle: docTitle,
-        chapterId: chapterId ?? null,
-        chapterTitle,
-        lang: targetLang,
-        savedWords,
-        skippedWords,
-        grammarPoints,
-        listening: {
-          materialId,
-          title: `《${docTitle}》${chapterTitle ? ` · ${chapterTitle}` : ''}（听力）`,
-          sentences,
-          persisted,
-        },
-        speakingPrompts,
-        readingQuestions,
-        writingTask: writingTask ?? { title: '读后写作', instruction: '' },
-        source,
-        notice:
-          source === 'ai'
-            ? `已依据《${docTitle}》原文生成练习包；生词已收藏 ${savedWords.length} 个${persisted ? '，听力材料已存入听力中心' : ''}。`
-            : `AI 提取这会儿不可用，已用词频+模板降级生成练习包；生词已收藏 ${savedWords.length} 个。`,
+    const pack: BookPracticePack = {
+      docId,
+      docTitle,
+      chapterId: chapterId ?? null,
+      chapterTitle,
+      lang: targetLang,
+      savedWords,
+      skippedWords,
+      grammarPoints,
+      listening: {
+        materialId,
+        title: `《${docTitle}》${chapterTitle ? ` · ${chapterTitle}` : ''}（听力）`,
+        sentences,
+        persisted,
       },
+      speakingPrompts,
+      readingQuestions,
+      writingTask: writingTask ?? { title: '读后写作', instruction: '' },
+      source,
+      savedToArchive: false,
+      archiveId: null,
+      notice:
+        source === 'ai'
+          ? `已依据《${docTitle}》原文生成练习包；生词已收藏 ${savedWords.length} 个${persisted ? '，听力材料已存入听力中心' : ''}。`
+          : `AI 提取这会儿不可用，已用词频+模板降级生成练习包；生词已收藏 ${savedWords.length} 个。`,
     };
+
+    // Save only the generated learning material, never the full source-book text.
+    if (!guest && profile?.savePracticePack) {
+      try {
+        const saved = await profile.savePracticePack({
+          userId: uid,
+          targetLang,
+          sourceBookId: docId,
+          bookTitle: docTitle,
+          chapterId: chapterId ?? null,
+          chapterTitle,
+          pack,
+        });
+        if (saved && typeof saved === 'object' && 'id' in saved && typeof saved.id === 'string') {
+          pack.savedToArchive = true;
+          pack.archiveId = saved.id;
+          pack.notice += ' 已加入你的语言学习档案。';
+        }
+      } catch {
+        // Archive failure must not discard the generated material.
+      }
+    }
+
+    return { ok: true, value: pack };
   }
 
   /**
