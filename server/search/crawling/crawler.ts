@@ -226,24 +226,15 @@ export class OneCrawler {
           this.cfg.hostConcurrency, this.hostInFlight,
         );
         if (!items.length) {
-          // A queued item may only be waiting for a host cooldown or another batch.
-          const queued = this.frontier.stats().queued || 0;
-          if (queued > 0 && Date.now() + 300 < deadline) {
-            await new Promise((resolve) => setTimeout(resolve, 300));
-            const retrySlots = Math.max(0, Math.min(
-              this.cfg.globalConcurrency - this.activeWorkers,
-              maxPages - stats.attempted,
-            ));
-            if (retrySlots === 0) continue;
-            const retry = this.frontier.claim(
-              retrySlots, this.busyDomains(), this.coolingDomains(),
-              this.cfg.hostConcurrency, this.hostInFlight,
-            );
-            if (!retry.length) break;
-            items.push(...retry);
-          } else {
-            break;
+          // Only wait when work is immediately retry-ready and this process has no
+          // active batch that can make progress for us. A same-host cooldown may
+          // legitimately outlast the old fixed 300ms retry window.
+          const readyQueued = this.frontier.readyQueueSize();
+          if (readyQueued > 0 && this.activeWorkers === 0 && Date.now() + 50 < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, Math.min(100, deadline - Date.now())));
+            continue;
           }
+          break;
         }
 
         await Promise.all(items.map(async (item) => {
