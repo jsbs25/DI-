@@ -33,7 +33,7 @@ import {
   type ReadingAiAction,
 } from '../server/libraryReadingAi.ts';
 import type { Book } from '../src/types/index.ts';
-import { filterPendingProgressSyncItems } from '../src/utils/readerPreferences.ts';
+import { filterPendingProgressSyncItems, shouldDiscardPendingProgressSyncResponse } from '../src/utils/readerPreferences.ts';
 
 let passed = 0;
 let failed = 0;
@@ -61,6 +61,13 @@ test('offline reading progress retry queue is isolated by account', () => {
   assert.deepEqual(filterPendingProgressSyncItems(pending, 'account-a').map((x) => x.accountId), ['account-a']);
   assert.deepEqual(filterPendingProgressSyncItems(pending, 'account-b').map((x) => x.accountId), ['account-b']);
   assert.deepEqual(filterPendingProgressSyncItems(pending).map((x) => x.bookId), ['legacy']);
+  assert.equal(shouldDiscardPendingProgressSyncResponse(200), true);
+  assert.equal(shouldDiscardPendingProgressSyncResponse(404), true, 'permanent missing-resource errors may be dropped');
+  assert.equal(shouldDiscardPendingProgressSyncResponse(401), false, 'auth failures remain queued');
+  assert.equal(shouldDiscardPendingProgressSyncResponse(403), false, 'account-switch mismatches remain queued');
+  assert.equal(shouldDiscardPendingProgressSyncResponse(408), false, 'timeouts remain queued');
+  assert.equal(shouldDiscardPendingProgressSyncResponse(429), false, 'throttling remains queued');
+  assert.equal(shouldDiscardPendingProgressSyncResponse(500), false, 'server errors remain queued');
 });
 
 test('Real EPUB fixture unzips, contains container/OPF, and paginates with zero text loss', () => {
