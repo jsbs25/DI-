@@ -31,6 +31,7 @@ import {
 // @ts-ignore
 import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import { interpreterDb } from './db.ts';
+import { LIVE_ACTIVITY_DETECTION } from './liveVadConfig.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import {
   getInterpreterLiveAiClient,
@@ -601,15 +602,13 @@ export function attachInterpreterWs(
       };
 
       if (useEnhancedConfig) {
-        // Hair-trigger speech onset + 120ms retroactive prefix padding (never clips the first syllable!)
-        // + 150ms fast pause detection for instantaneous simultaneous translation reaction
+        // Keep speech onset sensitive, but allow natural clause pauses before closing a turn.
+        // 600ms is within Google's recommended 500–800ms range; 150ms split normal speech too aggressively.
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
-            disabled: false,
+            ...LIVE_ACTIVITY_DETECTION,
             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
             endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
-            prefixPaddingMs: 120,
-            silenceDurationMs: 150,
           },
         };
       }
