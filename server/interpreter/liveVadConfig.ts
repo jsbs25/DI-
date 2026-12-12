@@ -34,6 +34,8 @@ export function resolveLiveActivityDetection(sourceLanguage: string) {
   return {
     ...LIVE_ACTIVITY_DETECTION,
     silenceDurationMs,
+    // LOW is deliberately less eager to close at breath pauses or clause boundaries.
+    endSpeechSensitivity: 'low' as const,
   };
 }
 
