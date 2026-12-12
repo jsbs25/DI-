@@ -188,6 +188,7 @@ export function ReaderView({
     const out: string[] = [];
     let provider: string | undefined;
     let detected: string | undefined;
+    const ownsTranslation = () => translationAbortRef.current === controller;
 
     setTranslateState('working');
     setTranslateError(null);
@@ -197,6 +198,7 @@ export function ReaderView({
 
     try {
       for (let index = 0; index < chunks.length; index += 1) {
+        if (!ownsTranslation()) return;
         if (controller.signal.aborted) break;
         const response = await translateText({
           text: chunks[index],
@@ -204,6 +206,7 @@ export function ReaderView({
           targetLanguage: targetLang,
           signal: controller.signal,
         });
+        if (!ownsTranslation()) return;
         if (controller.signal.aborted) break;
 
         out.push(response.translatedText);
@@ -213,6 +216,7 @@ export function ReaderView({
         setTranslateProgress({ completed: index + 1, total: chunks.length });
       }
 
+      if (!ownsTranslation()) return;
       if (controller.signal.aborted) {
         setTranslateState('cancelled');
         setTranslateMeta(
@@ -232,6 +236,7 @@ export function ReaderView({
       );
       setTranslateState('idle');
     } catch (error) {
+      if (!ownsTranslation()) return;
       if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) {
         setTranslateState('cancelled');
         setTranslateMeta(
