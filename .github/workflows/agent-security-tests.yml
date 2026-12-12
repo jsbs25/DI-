@@ -25,6 +25,8 @@ jobs:
         run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
       - name: TypeScript type check
         run: npm run lint
+      - name: Build frontend regression check
+        run: npm run build
       - name: Check VPS agent JavaScript syntax
         run: |
           node --check deploy/agent-workspace/vps-agent.mjs
