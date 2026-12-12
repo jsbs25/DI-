@@ -92,32 +92,50 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [dataWarning, setDataWarning] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
+    setDataWarning('');
     setSuggestion('');
     try {
-      const [p, pa, t, due, ov, reviewCounts] = await Promise.all([
-        languageIntelApi.getProfile(targetLang).catch(() => null),
-        languageIntelApi.getPath(targetLang).catch(() => null),
-        languageIntelApi.getTodayTasks(targetLang).catch(() => [] as DailyTask[]),
-        languageIntelApi.getDueVocabulary(targetLang).catch(() => ({ cards: [] })),
-        languageIntelApi.getAssessmentOverview(targetLang).catch(() => null),
-        languageIntelApi.getReviewCounts(targetLang).catch(() => null),
-      ]);
-      setProfile(p);
-      setPath(pa);
-      setTasks(t);
-      setDueCount(reviewCounts ? reviewCounts.vocabDue : due.cards.length);
-      setErrorDueCount(reviewCounts ? reviewCounts.errorDue : null);
-      setOverview(ov);
+      const [profileResult, pathResult, tasksResult, dueResult, overviewResult, countsResult] =
+        await Promise.allSettled([
+          languageIntelApi.getProfile(targetLang),
+          languageIntelApi.getPath(targetLang),
+          languageIntelApi.getTodayTasks(targetLang),
+          languageIntelApi.getDueVocabulary(targetLang),
+          languageIntelApi.getAssessmentOverview(targetLang),
+          languageIntelApi.getReviewCounts(targetLang),
+        ]);
+
+      // A real empty profile differs from an unavailable API; do not mislabel a failure as a new learner.
+      if (profileResult.status === 'rejected') throw profileResult.reason;
+
+      setProfile(profileResult.value);
+      setPath(pathResult.status === 'fulfilled' ? pathResult.value : null);
+      setTasks(tasksResult.status === 'fulfilled' ? tasksResult.value : []);
+      setOverview(overviewResult.status === 'fulfilled' ? overviewResult.value : null);
+
+      const due = dueResult.status === 'fulfilled' ? dueResult.value : null;
+      const counts = countsResult.status === 'fulfilled' ? countsResult.value : null;
+      setDueCount(counts ? counts.vocabDue : due ? due.cards.length : null);
+      setErrorDueCount(counts ? counts.errorDue : null);
+
+      const optionalFailures = [pathResult, tasksResult, dueResult, overviewResult, countsResult]
+        .filter((result) => result.status === 'rejected').length;
+      if (optionalFailures > 0) {
+        setDataWarning(zh
+          ? `${optionalFailures} 项学习数据暂时无法读取；已保留可用内容，请稍后刷新。`
+          : `${optionalFailures} learning data source(s) are temporarily unavailable. Available content is preserved.`);
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [targetLang]);
+  }, [targetLang, zh]);
 
   useEffect(() => {
     void load();
@@ -215,9 +233,17 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
         )}
       </header>
 
-      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
+      {error && (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--i2-danger)]" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => void load()} className="font-medium underline underline-offset-4">
+            {zh ? '重试' : 'Retry'}
+          </button>
+        </div>
+      )}
+      {dataWarning && <p className="text-xs text-[color:var(--color-one-text-muted)]" role="status">{dataWarning}</p>}
 
-      {!profile && (
+      {!profile && !error && (
         <section className="py-10 text-center">
           <p className="qh-meta justify-center">{zh ? '初次入座' : 'FIRST SESSION'}</p>
           <h3 className="qh-serif mt-2 text-lg font-medium text-[color:var(--color-one-text)]">
