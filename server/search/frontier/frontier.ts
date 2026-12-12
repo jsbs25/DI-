@@ -98,20 +98,36 @@ export class Frontier {
    * 领取下一批可抓项：优先级序、到期、跳过忙碌/限速中的域名（按域名调度）。
    * busyDomains: 达到单主机并发的域名；coolingDomains: 未过单主机间隔的域名。
    */
-  claim(limit: number, busyDomains: Set<string>, coolingDomains: Set<string>): FrontierItem[] {
+  claim(
+    limit: number,
+    busyDomains: Set<string>,
+    coolingDomains: Set<string>,
+    hostConcurrency = 1,
+    hostInFlight: Map<string, number> = new Map(),
+  ): FrontierItem[] {
     const now = Date.now();
     const rows = this.db.prepare(
       `SELECT * FROM frontier WHERE status='queued' AND next_attempt_at<=?
        ORDER BY priority ASC, created_at ASC LIMIT ?`,
     ).all(now, Math.max(limit * 20, 100)) as unknown as FrontierItem[];
     const picked: FrontierItem[] = [];
+    const pickedPerDomain = new Map<string, number>();
     for (const row of rows) {
       if (picked.length >= limit) break;
-      if (busyDomains.has(row.domain) || coolingDomains.has(row.domain)) continue;
+      const alreadyInFlight = hostInFlight.get(row.domain) ?? 0;
+      const alreadyPicked = pickedPerDomain.get(row.domain) ?? 0;
+      if (
+        busyDomains.has(row.domain) ||
+        coolingDomains.has(row.domain) ||
+        alreadyInFlight + alreadyPicked >= Math.max(1, hostConcurrency)
+      ) continue;
       const upd = this.db.prepare(
         "UPDATE frontier SET status='fetching', updated_at=? WHERE id=? AND status='queued'",
       ).run(now, row.id);
-      if (Number(upd.changes) > 0) picked.push({ ...row, status: 'fetching' });
+      if (Number(upd.changes) > 0) {
+        picked.push({ ...row, status: 'fetching' });
+        pickedPerDomain.set(row.domain, alreadyPicked + 1);
+      }
     }
     return picked;
   }
