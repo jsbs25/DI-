@@ -361,6 +361,9 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
 
     // Save only the generated learning material, never the full source-book text.
     if (!guest && profile?.savePracticePack) {
+      const originalNotice = pack.notice;
+      pack.savedToArchive = true;
+      pack.notice += ' 已加入你的语言学习档案。';
       try {
         const saved = await profile.savePracticePack({
           userId: uid,
@@ -372,11 +375,14 @@ export function createLibraryBridge(deps: LibraryBridgeDeps) {
           pack,
         });
         if (saved && typeof saved === 'object' && 'id' in saved && typeof saved.id === 'string') {
-          pack.savedToArchive = true;
           pack.archiveId = saved.id;
-          pack.notice += ' 已加入你的语言学习档案。';
+        } else {
+          pack.savedToArchive = false;
+          pack.notice = originalNotice;
         }
       } catch {
+        pack.savedToArchive = false;
+        pack.notice = originalNotice;
         // Archive failure must not discard the generated material.
       }
     }
