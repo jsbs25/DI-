@@ -3060,18 +3060,18 @@ export function parseWaqfeyaSearchResults(html: string, limit = 10): ExternalLib
   const capLimit = cap(limit);
   const output: ExternalLibraryRecord[] = [];
   const seen = new Set<string>();
-  const linkPattern = /<a\\b[^>]*href=["'](?:https?:\\/\\/(?:www\\.)?waqfeya\\.net)?\\/book\\.php\\?bid=(\\d+)(?:[^"']*)["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
+  const linkPattern = /<a\b[^>]*href=["'](?:https?:\/\/(?:www\.)?waqfeya\.net)?\/book\.php\?bid=(\d+)(?:[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let match: RegExpExecArray | null;
   while ((match = linkPattern.exec(String(html || ''))) && output.length < capLimit) {
     const bookId = String(match[1] || '').trim();
-    if (!/^\\d{1,12}$/.test(bookId) || seen.has(bookId)) continue;
+    if (!/^\d{1,12}$/.test(bookId) || seen.has(bookId)) continue;
     const title = decodeXml(
       String(match[2] || '')
-        .replace(/<script\\b[\\s\\S]*?<\\/script>/gi, ' ')
-        .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, ' ')
+        .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
         .replace(/<[^>]+>/g, ' ')
         .replace(/&nbsp;|&#160;/gi, ' ')
-        .replace(/\\s+/g, ' ')
+        .replace(/\s+/g, ' ')
         .trim()
     );
     if (title.length < 2 || title.length > 240) continue;
@@ -3119,7 +3119,7 @@ export class WaqfeyaConnector implements LibraryConnector {
       return ok(existing);
     }
     const raw = String(locator.record?.externalId || locator.identifier || locator.id || '').replace(/^waqfeya:/, '');
-    if (!/^\\d{1,12}$/.test(raw)) return failed(new Error('Waqfeya requires a numeric book ID from an official result.'));
+    if (!/^\d{1,12}$/.test(raw)) return failed(new Error('Waqfeya requires a numeric book ID from an official result.'));
     return failed(new Error('Waqfeya metadata lookup is limited to the public search result. Open the official book page for updated details.'));
   }
 
