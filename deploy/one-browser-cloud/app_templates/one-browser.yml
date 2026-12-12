@@ -1,0 +1,15 @@
+name: One Browser
+settings:
+  # The session is a full remote Chromium desktop. Keep one session bounded
+  # while the host capacity is measured.
+  DOCKER_MEM_LIMIT: "768m"
+  DOCKER_SHM_SIZE: "2g"
+  DOCKER_CPU_QUOTA: "100000"
+  HARDEN_DESKTOP: "true"
+  SELKIES_UI_TITLE: "One Browser"
+  SELKIES_UI_SHOW_LOGO: "false"
+  SELKIES_UI_SHOW_SIDEBAR: "false"
+  SELKIES_UI_SHOW_CORE_BUTTONS: "false"
+  SELKIES_FRAMERATE: "20-20"
+  SELKIES_VIDEO_BITRATE: "2500-2500"
+  SELKIES_CPU_ENCODE_THREADING: "false"
