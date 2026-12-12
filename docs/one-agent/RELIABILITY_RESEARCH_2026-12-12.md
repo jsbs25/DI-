@@ -43,7 +43,7 @@ Add deterministic contract tests to CI, then progressively add end-to-end suites
 
 ## First implementation in this change
 
-- resultVerifier.ts now treats dispatched: true as unverified unless a tool-specific verifier provides real acknowledgement evidence.
+- resultVerifier.ts rejects dispatched: true before any tool-specific verifier runs; a separate acknowledgement/read-back result is required before the action can be verified.
 - Browser-opening tools retain their stricter page-visible verification message.
 - resultVerifier.test.ts covers dispatch versus acknowledgement, successful server-side acknowledgement, real browser evidence, and failed calls.
 - The agent security workflow runs this deterministic verifier contract suite on every push and pull request.
