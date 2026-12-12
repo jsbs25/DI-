@@ -663,7 +663,13 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
         : '没有足够的 Chromium 主框架导航证据来判断连接状态。';
   const tabsRef = useRef(tabs);
   const activeTabIdRef = useRef(activeTabId);
+  const navigationRequestsRef = useRef(new Map<string, AbortController>());
   tabsRef.current = tabs;
+
+  useEffect(() => () => {
+    navigationRequestsRef.current.forEach((controller) => controller.abort());
+    navigationRequestsRef.current.clear();
+  }, []);
 
   const refreshOllamaStatus = useCallback(async () => {
     setIsOllamaTesting(true);
@@ -1314,6 +1320,10 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
   };
 
   const handleNavigate = async (targetUrl: string, fromHistory = false) => {
+    // A new navigation in the same tab invalidates its older server preview request.
+    navigationRequestsRef.current.get(activeTabId)?.abort();
+    navigationRequestsRef.current.delete(activeTabId);
+
     if (targetUrl === JUPITER_HOME_URL) {
       const newId = `tab_${Date.now()}`;
       const newTab: BrowserTab = {
@@ -1423,12 +1433,8 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       return;
     }
 
-    if (!browserEngine) {
-      window.open(cleanUrl, '_blank', 'noopener,noreferrer');
-      setIsLoading(false);
-      return;
-    }
-
+    // In a normal web/PWA runtime, use ONE's safe server-side extraction path
+    // instead of immediately opening an external tab and leaving this browser blank.
     if (preset) {
       setTabs(prev =>
         prev.map(t =>
@@ -1448,13 +1454,21 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       return;
     }
 
+    const navigationController = new AbortController();
+    navigationRequestsRef.current.set(activeTabId, navigationController);
+    const isCurrentNavigation = () =>
+      !navigationController.signal.aborted &&
+      navigationRequestsRef.current.get(activeTabId) === navigationController;
+
     try {
       const res = await fetch('/api/browser/fetch-preview', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: navigationController.signal,
         body: JSON.stringify({ url: cleanUrl })
       });
       const data = await res.json();
+      if (!isCurrentNavigation()) return;
       if (data.success) {
         setTabs(prev =>
           prev.map(t =>
@@ -1498,23 +1512,28 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
         );
       }
     } catch (e: any) {
-      console.error(e);
-      setTabs(prev =>
-        prev.map(t =>
-          t.id === activeTabId
-            ? {
-                ...t,
-                url: cleanUrl,
-                title: '网络请求失败',
-                content: `加载失败：${e?.message || '网络错误'}\n\n请点击上方链接直接访问原网站。`,
-                author: cleanUrl,
-                readTime: ''
-              }
-            : t
-        )
-      );
+      if (isCurrentNavigation() && e?.name !== 'AbortError') {
+        console.error(e);
+        setTabs(prev =>
+          prev.map(t =>
+            t.id === activeTabId
+              ? {
+                  ...t,
+                  url: cleanUrl,
+                  title: '网络请求失败',
+                  content: `加载失败：${e?.message || '网络错误'}\n\n请点击上方链接直接访问原网站。`,
+                  author: cleanUrl,
+                  readTime: ''
+                }
+              : t
+          )
+        );
+      }
     } finally {
-      setIsLoading(false);
+      if (isCurrentNavigation()) {
+        navigationRequestsRef.current.delete(activeTabId);
+        setIsLoading(false);
+      }
     }
   };
 
@@ -1697,6 +1716,8 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
 
   const handleCloseTab = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
+    navigationRequestsRef.current.get(id)?.abort();
+    navigationRequestsRef.current.delete(id);
     if (tabsRef.current.length === 1) return;
     if (browserEngine) {
       void browserEngine.closeTab(id).then(result => {
