@@ -142,6 +142,7 @@ const TRUNCATION_NOTE = '\n[ONE AI 提示：输出过长，已截断]';
 const MAX_HTML_BYTES = 5_000_000;
 const MAX_EXEC_CONCURRENT = 2;
 const BROWSER_QUEUE_WAIT_MS = 20_000;
+const EXEC_QUEUE_WAIT_MS = 20_000;
 const EXEC_MEMORY_CAP_MB = 768; // VPS 只有 1GB，钳制防 OOM
 const BROWSER_MEMORY_MB = 768; // 容器内存限额统一真值（compose 同步 768m，勿再写 1536m）
 
@@ -1455,12 +1456,18 @@ async function ensureWarm(userId) {
 }
 
 /** ensureWarm 并发去重（7.5）：/warm 预热与 act 可能并发，只建一次 */
-let warmEnsureInFlight = null;
+let warmEnsureInFlight = null; // { userId, promise }
 function ensureWarmShared(userId) {
-  if (!warmEnsureInFlight) {
-    warmEnsureInFlight = ensureWarm(userId).finally(() => { warmEnsureInFlight = null; });
+  if (warmEnsureInFlight) {
+    if (warmEnsureInFlight.userId === userId) return warmEnsureInFlight.promise;
+    // 单槽跨用户时必须先等前一用户完成，再为当前用户重建；绝不能把 A 的 profile/volume 借给 B。
+    return warmEnsureInFlight.promise.catch(() => undefined).then(() => ensureWarmShared(userId));
   }
-  return warmEnsureInFlight;
+  const promise = ensureWarm(userId).finally(() => {
+    if (warmEnsureInFlight?.promise === promise) warmEnsureInFlight = null;
+  });
+  warmEnsureInFlight = { userId, promise };
+  return promise;
 }
 
 // 空闲回收 + 主动重启（P2）：空闲超过 WARM_IDLE_MS 自动停省内存；
@@ -1636,6 +1643,27 @@ function ensureExec(userId) {
   return execSlot;
 }
 
+let execChain = Promise.resolve();
+async function withExecSlot(fn) {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const prev = execChain;
+  execChain = prev.then(() => gate);
+  const gotSlot = await Promise.race([
+    prev.then(() => true),
+    sleep(EXEC_QUEUE_WAIT_MS).then(() => false),
+  ]);
+  if (!gotSlot) {
+    release();
+    return { busy: true };
+  }
+  try {
+    return { value: await fn() };
+  } finally {
+    release();
+  }
+}
+
 async function runExecStanding(userId, argv, timeoutMs) {
   const slot = ensureExec(userId);
   const secs = Math.max(1, Math.ceil(timeoutMs / 1000));
@@ -1765,7 +1793,13 @@ const server = http.createServer(async (req, res) => {
         let outcome = null;
         if (memoryMb <= EXEC_STANDING_MEMORY_MB) {
           try {
-            outcome = await runExecStanding(userId, argv, timeoutMs);
+            const standing = await withExecSlot(() => runExecStanding(userId, argv, timeoutMs));
+            if (standing.busy) {
+              sendJson(res, 429, { ok: false, error: '云端工作区执行槽正在处理另一项任务，排队超过 20 秒；请稍后重试。', errorKind: 'busy' });
+              done(429);
+              return;
+            }
+            outcome = standing.value;
           } catch (e) {
             log('standing exec unavailable, fallback to one-shot:', String(e?.message || e).slice(0, 150));
             outcome = null;
