@@ -31,6 +31,14 @@ jobs:
         run: |
           node --check deploy/agent-workspace/vps-agent.mjs
           node --check deploy/agent-workspace/ssrf-guard.mjs
+      - name: Validate remote browser deployment configuration
+        run: |
+          docker compose --env-file deploy/one-browser-cloud/.env.example -f deploy/one-browser-cloud/docker-compose.yml config --quiet
+          docker run --rm \
+            -e ONE_BROWSER_HOST=browser.example.com \
+            -e ONE_APP_ORIGIN=https://www.example.com \
+            -v "$PWD/deploy/one-browser-cloud/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            caddy:2.11 caddy validate --config /etc/caddy/Caddyfile
       - name: Test SSRF destination policy
         run: npm run test:security:browser-ssrf
       - name: Test Browser and Live Interpreter reliability
