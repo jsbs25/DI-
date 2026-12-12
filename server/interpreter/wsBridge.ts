@@ -3,11 +3,10 @@
  *
  * Production optimizations verified live against `gemini-4-live-translate`:
  *  1) Sensitive speech onset + Full First-Syllable Preservation:
- *     - START_SENSITIVITY_HIGH + END_SENSITIVITY_HIGH + prefixPaddingMs=120 + silenceDurationMs=600
- *     - Keeps the 120ms onset look-back while allowing natural clause pauses before closing the turn.
- *  2) Language-Biased Acoustic Recognition (`inputAudioTranscription.languageCodes`):
- *     - Biases the ASR decoder to the active conversation language pair so homophones/accents are heard accurately
- *       with automatic fallback if a rare language code is rejected upstream.
+ *     - START_SENSITIVITY_HIGH + 120ms prefix padding + source-language-specific silence windows
+ *     - Keeps the onset look-back while protecting longer Arabic clause pauses.
+ *  2) Paired-Language Acoustic Recognition (`inputAudioTranscription.languageCodes`):
+ *     - Hints ASR with both languages that may be spoken into the shared bidirectional microphone.
  *  3) Zero-Overhead Binary WebSocket Framing (Both Directions) + TCP_NODELAY:
  *     - Uplink binary:  [1B channel: 0x01=AUTO, 0x02=A, 0x03=B][raw Int16 PCM16 LE @ 16kHz]
  *     - Downlink binary (when binaryAudio=true): [1B: 0x10=ChA PCM24k, 0x11=ChB PCM24k][raw Int16 PCM24k LE]
@@ -31,7 +30,11 @@ import {
 // @ts-ignore
 import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import { interpreterDb } from './db.ts';
-import { LIVE_ACTIVITY_DETECTION, LIVE_TRANSLATION_FINALIZE_DELAYS } from './liveVadConfig.ts';
+import {
+  resolveFallbackTranslationFlushDelay,
+  resolveLiveActivityDetection,
+  resolveLiveInputLanguageHints,
+} from './liveVadConfig.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import {
   getInterpreterLiveAiClient,
@@ -43,6 +46,7 @@ import {
 } from './translationEngine.ts';
 import { sanitizeChineseOutput } from './transcriptClean.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
+import { parseV2AudioFrame } from './v2/types.ts';
 import {
   resolveLivePipelineMode,
   type LivePipelineMode,
@@ -146,7 +150,6 @@ interface IncomingWsPacket {
   error?: string;
 }
 
-const TERMINAL_PUNCT_RE = /[.!?。！？؟]\s*$/;
 const NOISE_TOKEN_RE = /(<noise>|\[noise\]|\[inaudible\]|\[silence\]|\[blank_audio\]|\(music\)|\(applause\))/gi;
 const WARMUP_SILENCE_20MS_B64 = Buffer.alloc(640).toString('base64'); // 320 samples * 2B @ 16kHz
 
@@ -485,11 +488,10 @@ export function attachInterpreterWs(
     const scheduleAutoFinalize = (ch: ChannelState) => {
       if (ch.finalizeTimer) clearTimeout(ch.finalizeTimer);
       const trimmedOut = ch.outputBuffer.trim();
-      const endsWithSentence = trimmedOut.length >= 8 && TERMINAL_PUNCT_RE.test(trimmedOut);
-      // Keep a natural short-pause window after sentence punctuation; the VAD turn-complete event may still finalize sooner.
-      const delayMs = endsWithSentence
-        ? LIVE_TRANSLATION_FINALIZE_DELAYS.terminalPunctuationMs
-        : LIVE_TRANSLATION_FINALIZE_DELAYS.naturalPauseMs;
+      // Match the live speech turn's language: Arabic keeps longer breath/clause pauses,
+      // while punctuation and short CJK pauses still flush quickly.
+      // A provider turnComplete event can still finalize earlier when authoritative.
+      const delayMs = resolveFallbackTranslationFlushDelay(ch.sourceLanguage, trimmedOut);
       ch.finalizeTimer = setTimeout(() => {
         ch.finalizeTimer = null;
         if (!ch.closing && ch.outputBuffer.trim()) {
@@ -588,10 +590,10 @@ export function attachInterpreterWs(
       const targetLang = ch.targetLanguage;
       const sourceLang = ch.sourceLanguage;
 
-      // Bias ASR decoder explicitly toward the conversation's language pair so hearing accuracy is maximal!
-      const langHints = Array.from(
-        new Set([sourceLang, targetLang].filter((c) => c && c !== 'auto' && /^[a-z]{2,3}(-[A-Za-z0-9]+)?$/.test(c))),
-      );
+       // AUTO/bidirectional mode broadcasts one microphone stream to both translation
+      // channels. Either selected language may therefore be spoken into this same stream.
+      // Use the BCP-47 language pair, not a single forced source-language guess.
+      const langHints = resolveLiveInputLanguageHints(sourceLang, targetLang);
 
       const liveConfig: any = {
         responseModalities: [Modality.AUDIO],
@@ -604,13 +606,16 @@ export function attachInterpreterWs(
       };
 
       if (useEnhancedConfig) {
-        // Keep speech onset sensitive, but allow natural clause pauses before closing a turn.
-        // 600ms is within Google's recommended 500–800ms range; 150ms split normal speech too aggressively.
+        // Keep onset detection sensitive, but use LOW end sensitivity so ordinary hesitations
+        // do not prematurely close a speech turn. Silence duration remains source-language aware.
+        const { endSpeechSensitivity, ...activityDetection } = resolveLiveActivityDetection(sourceLang, targetLang);
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
-            ...LIVE_ACTIVITY_DETECTION,
+            ...activityDetection,
             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-            endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_HIGH,
+            endOfSpeechSensitivity: endSpeechSensitivity === 'low'
+              ? EndSensitivity.END_SENSITIVITY_LOW
+              : EndSensitivity.END_SENSITIVITY_HIGH,
           },
         };
       }
@@ -1197,7 +1202,7 @@ export function attachInterpreterWs(
                       }
                       finalizeChannelSegment(ch, 'flush');
                     })();
-                  }, 260);
+                  }, resolveFallbackTranslationFlushDelay(ch.sourceLanguage, ch.inputBuffer));
                 }
               },
               onerror: (err: any) => {
@@ -1368,12 +1373,34 @@ export function attachInterpreterWs(
     ws.on('message', (raw: RawData, isBinary: boolean) => {
       isAlive = true;
 
-      // Fast-path binary PCM16 16kHz uplink: [1B channel][raw Int16 LE PCM16]
+      // Binary PCM16 16kHz uplink supports both:
+      // - V2 sequenced frames: [channel][flags][seq:u32][rms:u16][PCM16]
+      // - Legacy frames:       [channel][PCM16]
+      // Never pass a V2 sequence/RMS header to the ASR provider as if it were speech.
       if (isBinary) {
         const buf = rawDataToBuffer(raw);
         if (buf.length < 3 || buf.length > 256 * 1024) return;
+
+        const v2Frame = parseV2AudioFrame(buf);
+        if (v2Frame) {
+          const pcmPayload = v2Frame.pcm;
+          if (pcmPayload.length < 2 || pcmPayload.length % 2 !== 0) return;
+          const audioB64 = pcmPayload.toString('base64');
+          const byteLen = pcmPayload.length;
+          if (v2Frame.header.channel === 'AUTO') {
+            for (const ch of channels.values()) {
+              sendAudioToChannel(ch, audioB64, byteLen, 16000);
+            }
+          } else {
+            const ch = channels.get(v2Frame.header.channel);
+            if (ch) sendAudioToChannel(ch, audioB64, byteLen, 16000);
+          }
+          return;
+        }
+
         const chByte = buf[0];
         const pcmPayload = buf.subarray(1);
+        if (pcmPayload.length % 2 !== 0) return;
         const audioB64 = pcmPayload.toString('base64');
         const byteLen = pcmPayload.length;
 
