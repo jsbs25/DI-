@@ -135,10 +135,11 @@ const preOcrPriorityPages = new Map<string, number[]>();
 const ocrInFlight = new Map<string, Promise<string | null>>();
 const PRE_OCR_MAX_PAGES = 3000;
 
-function resolveTesseractLang(lang: unknown): 'ara' | 'eng' | 'ara+eng' | null {
+function resolveTesseractLang(lang: unknown): 'ara' | 'eng' | 'ara+eng' | 'chi_sim' | null {
   const l = String(lang || '').toLowerCase().trim();
   if (l.startsWith('ar')) return 'ara';
   if (l.startsWith('en')) return 'eng';
+  if (l.startsWith('zh') || l.startsWith('chi')) return 'chi_sim';
   if (!l || l === 'auto') return 'ara+eng';
   return null;
 }
@@ -202,7 +203,7 @@ function schedulePreOcrBook(
   cacheId: string,
   localPath: string,
   currentPage = 1,
-  tessLang: 'ara' | 'eng' | 'ara+eng' = 'ara'
+  tessLang: 'ara' | 'eng' | 'ara+eng' | 'chi_sim' = 'ara'
 ): void {
   if (!cacheId || !localPath) return;
   enqueuePriorityPreOcrPages(cacheId, currentPage);
@@ -3631,7 +3632,7 @@ export function registerNoorIslamicLibraryRoutes(
     pageNumber: unknown;
     pdfUrl: unknown;
     timeoutMs?: number;
-  }): Promise<{ text: string; gatePassed: boolean; wordCount: number; tessLang: 'ara' | 'eng' | 'ara+eng' } | null> => {
+  }): Promise<{ text: string; gatePassed: boolean; wordCount: number; tessLang: 'ara' | 'eng' | 'ara+eng' | 'chi_sim' } | null> => {
     const pageLabel = String(args.pageNumber ?? '');
     const lang = resolveOcrBookLanguage(args);
     const tessLang = resolveTesseractLang(lang);
