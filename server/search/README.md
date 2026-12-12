@@ -16,8 +16,10 @@
   多进程部署仍需数据库级租约/预算预留，robots.txt 检查请求暂不计入页面预算。
 - 自主调度：单轮 in-flight 锁，运行中重叠 tick 会跳过并计数；health/Boss status 返回启用、
   运行中、计划时间、上次运行时间/统计/错误与跳过 tick 数。调度器依旧默认关闭，必须显式配置环境变量才会启动。
-- 外部发现只用免费免钥匙源：Wikipedia / OpenAlex / Crossref / arXiv / Open Library /
-  Common Crawl index；每条标注 `external:<name>`，绝不冒充自有索引。
+- 当前自由文本搜索已接入免费免钥匙发现源：Wikipedia / OpenAlex / Crossref / arXiv /
+  Open Library；结果标注 `external:<name>`，绝不冒充 ONE 自有索引。
+  Common Crawl CDX helper 已存在，可按明确 URL 模式发现候选，但尚未接入自由文本搜索编排，
+  不能宣传为已启用的通用搜索来源；候选仍须经 ONE CRAWLER 抓取核验后才进入自有索引。
 - 分类：ALL/IMAGES(自有索引图片引用)/ACADEMIC/BOOKS/KNOWLEDGE/ONE_INDEX 真支持；
   VIDEOS/NEWS/PLACES 无合规免费管线，如实 `supported:false`。
 
