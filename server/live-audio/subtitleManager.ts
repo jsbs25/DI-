@@ -259,8 +259,15 @@ export class SubtitleTimeline {
       this.stats.applied++;
       return { applied: true, line: { ...existing } };
     }
-    // 6. PARTIAL：只更新未定稿的字幕。
-    const next: SubtitleStatus = ev.targetText.trim() ? 'Translating' : 'Recognizing';
+    // 6. PARTIAL：只更新未定稿的字幕。提前 LEVEL 2 已出译文后，中间的
+    // 原文预览（空译文）不许把状态打回 Recognizing（译文保留、防闪烁）。
+    const next: SubtitleStatus = ev.targetText.trim()
+      ? 'Translating'
+      : existing.targetText.trim()
+        ? existing.status === 'Stable'
+          ? 'Stable'
+          : 'Translating'
+        : 'Recognizing';
     this.updateLine(existing, ev, now, next);
     this.stats.applied++;
     return { applied: true, line: { ...existing } };

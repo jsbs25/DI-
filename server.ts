@@ -295,6 +295,8 @@ import { mountMuseState } from './server/museState/index.ts';
 // ONE INTERPRETER：实时多语言同声传译系统（WebRTC OpenAI Realtime + Gemini 4 Live Translate + 录音归档 + 双语 PDF）
 import { mountInterpreterRoutes } from './server/interpreter/routes.ts';
 import { attachInterpreterWs } from './server/interpreter/wsBridge.ts';
+// 同传冷启动预热+空闲保活（免费路，ONE_LIVE_WARMUP=0 可关）
+import { startLiveTranslationWarmup } from './server/live-audio/warmup.ts';
 // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程，开关 ONE_LANGUAGE_BASICS 控制
 import { getBasicsCatalog, getBasicsUnit, findBasicsUnit } from './server/languageBasics.ts';
 import { isOneAiSwitchOn } from './server/ai/oneAiSwitches.ts';
@@ -12967,6 +12969,14 @@ export class ErrorOverlay extends BaseHTMLElement {}
       void runAiDiscoveryAndActivation();
     }, 12 * 60 * 60 * 1000);
     aiDiscoveryInterval.unref?.();
+  }
+
+  // 同传翻译冷启动预热：启动后后台暖免费翻译路+Router 免费池，空闲保活；
+  // 失败不影响主服务（模块内全部吞错只记日志）。
+  try {
+    startLiveTranslationWarmup();
+  } catch (err) {
+    console.warn('[live-warmup] 启动失败（不影响主服务）:', err);
   }
 
   // Periodic missed-call / stale-ringing cleanup sweep (every 30s)
