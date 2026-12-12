@@ -4,7 +4,7 @@
  * 两层验证（架构模块 8）：
  * 1. 确定性检查（默认，每任务都跑，随执行引擎开关走，零模型成本）：
  *    按 ToolDef.verify 规则检查——文件类查文件存在且非空、搜索类查结果条数>0 且带来源、
- *    发送类查确认记录；无规则的工具默认"ok:true 即通过"。
+ *    发送类查确认记录；无规则的工具默认"ok:true 即通过"，但未回执的客户端下发永不算验证通过。
  * 2. 模型自检（仅深度任务，开关 ONE_AI_VERIFIER）：一次便宜调用，
  *    输入=目标+各步结果摘要，输出结构化判定 {achieved, gaps}，
  *    经路由按 taskType 选端点（与执行天然错开），temperature 0.1。
@@ -90,8 +90,8 @@ export function checkCreatedFileOnDisk(
 }
 
 /**
- * 单步确定性检查：ToolDef.verify 优先，其次按工具名内置规则，再无规则默认 ok 即过。
- * 客户端下发动作（dispatched）通过但证据标明"未回读确认"，不谎称已确认。
+ * 单步确定性检查：先检查执行结果与客户端回执，再运行 ToolDef.verify 或内置规则。
+ * dispatched 只证明动作已下发，不证明设备执行；它必须保持未验证，直到收到回执或回读状态。
  */
 export function verifyToolResult(
   def: ToolDef | undefined,
@@ -100,6 +100,20 @@ export function verifyToolResult(
 ): { pass: boolean; evidence: string } {
   const toolName = def?.name || '';
   const ok = result?.ok === true;
+
+  if (!ok) return { pass: false, evidence: '工具返回未成功' };
+
+  // 最高优先级不变量：dispatched 代表仅完成客户端下发，没有设备回执或状态回读。
+  // 不允许自定义 verify 或通用 ok:true 路径把这类结果升级为「已验证」。
+  if (result.dispatched === true) {
+    if (toolName === 'open_browser' || toolName === 'browser_and_search') {
+      return { pass: false, evidence: '页面打开动作已下发，但没有回读证据确认页面真打开并可见，不能说已经打开' };
+    }
+    return {
+      pass: false,
+      evidence: '客户端动作已下发，但尚未收到设备执行回执或页面状态回读；只能标记为待确认，不能算作已验证完成',
+    };
+  }
 
   if (def?.verify) {
     try {
@@ -112,8 +126,6 @@ export function verifyToolResult(
       return { pass: false, evidence: '工具自带核对规则执行出错' };
     }
   }
-
-  if (!ok) return { pass: false, evidence: '工具返回未成功' };
 
   switch (toolName) {
     case 'create_file': {
@@ -327,15 +339,6 @@ export function verifyToolResult(
       return { pass: false, evidence: '工具目录缺少 tools 数组' };
     }
     default:
-      if (result.dispatched === true) {
-        // 打开类工具（open_browser/browser_and_search）下发≠打开：没有回读证据（页面真加载+可见）
-        // 不许算通过，否则「已经打开好了」假完成会一路绿灯（2026-11-29 Boss 实测 GitHub 假打开）。
-        // 语音通道已改真 ack（回执 ok:true 才算），文字通道下发即回执只能降级未确认。
-        if (toolName === 'open_browser' || toolName === 'browser_and_search') {
-          return { pass: false, evidence: '页面打开动作已下发，但没有回读证据确认页面真打开并可见，不能说已经打开' };
-        }
-        return { pass: true, evidence: '已下发到设备执行（页面动作，未回读确认）' };
-      }
       return { pass: true, evidence: '工具返回成功' };
   }
 }
