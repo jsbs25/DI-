@@ -109,12 +109,11 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
     setErrorDueCount(null);
     setOverview(null);
     try {
-      const [profileResult, pathResult, tasksResult, dueResult, overviewResult, countsResult] =
+      const [profileResult, pathResult, tasksResult, overviewResult, countsResult] =
         await Promise.allSettled([
           languageIntelApi.getProfile(targetLang),
           languageIntelApi.getPath(targetLang),
           languageIntelApi.getTodayTasks(targetLang),
-          languageIntelApi.getDueVocabulary(targetLang),
           languageIntelApi.getAssessmentOverview(targetLang),
           languageIntelApi.getReviewCounts(targetLang),
         ]);
@@ -129,12 +128,11 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
       setTasks(tasksResult.status === 'fulfilled' ? tasksResult.value : []);
       setOverview(overviewResult.status === 'fulfilled' ? overviewResult.value : null);
 
-      const due = dueResult.status === 'fulfilled' ? dueResult.value : null;
       const counts = countsResult.status === 'fulfilled' ? countsResult.value : null;
-      setDueCount(counts ? counts.vocabDue : due ? due.cards.length : null);
-      setErrorDueCount(counts ? counts.errorDue : null);
+      setDueCount(counts?.vocabDue ?? null);
+      setErrorDueCount(counts?.errorDue ?? null);
 
-      const optionalFailures = [pathResult, tasksResult, dueResult, overviewResult, countsResult]
+      const optionalFailures = [pathResult, tasksResult, overviewResult, countsResult]
         .filter((result) => result.status === 'rejected').length;
       if (optionalFailures > 0) {
         setDataWarning(zh
