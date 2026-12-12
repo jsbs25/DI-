@@ -929,7 +929,8 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
     } catch (err) {
       serverError(res, err, '图书馆转语言练习');
     }
-  })
+  });
+
   // Existing Library store → Language Center. Source-book access is checked on
   // the server; the browser never submits arbitrary book text or ownership claims.
   app.post('/api/language-intel/library-bridge/generate-from-library-book', async (req, res) => {
