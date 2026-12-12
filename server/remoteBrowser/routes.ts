@@ -11,8 +11,8 @@ import { assertSafePublicUrl, parseSafePublicUrlSync } from '../urlSafety.ts';
  * 打开原网页 → JPEG 截图回传 → 前端点按/滚动/打字发动作 → 新截图。
  * 页面在 Chromium 里真实运行、原样呈现，不切阅读模式；不是实时视频流，
  * 是一步一图。单会话：同一时刻只服务一个用户，与 AI 真浏览器共用暖槽。
- * 登录用户与游客都可用（游客按 IP 限速、单槽排队；2026-12-13 用户实测
- * 游客被登录拦住等于不能用，改与全站开放口径一致）；SSRF 公网校验双层
+ * 只供 001/002 私人空间（2026-12-13 用户下令：普通人界面撤入口、
+ * 接口也拦，游客/普通会员 403）；SSRF 公网校验双层
  * （网站侧 assertSafePublicUrl + VPS agent 侧 assertPublicHttpUrl）。
  */
 export interface RemoteBrowserRouteDeps {
@@ -30,28 +30,16 @@ function currentUserId(deps: RemoteBrowserRouteDeps, req: Request): string | und
   return id || undefined;
 }
 
-function guestKey(req: Request): string {
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  const ip = fwd || req.ip || req.socket?.remoteAddress || 'unknown';
-  return `guest-${ip.replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 48)}`;
+const COUPLE_MEMBER_NUMBERS = new Set(['00001', '00002']);
+
+/** 只认 001/002；游客与普通会员一律拦（界面藏入口之外接口层再拦一层）。 */
+function coupleActorId(deps: RemoteBrowserRouteDeps, req: Request): string | undefined {
+  const id = currentUserId(deps, req);
+  return id && COUPLE_MEMBER_NUMBERS.has(id) ? id : undefined;
 }
 
-/** 登录用户用其标识；游客按 IP 标识（限速见 guestRateOk）。 */
-function actorId(deps: RemoteBrowserRouteDeps, req: Request): string {
-  return currentUserId(deps, req) || guestKey(req);
-}
-
-const guestLastAt = new Map<string, number>();
-function guestRateOk(req: Request, isGuest: boolean): boolean {
-  if (!isGuest) return true;
-  const key = guestKey(req);
-  const now = Date.now();
-  if (now - (guestLastAt.get(key) || 0) < 1500) return false;
-  guestLastAt.set(key, now);
-  if (guestLastAt.size > 500) {
-    for (const [k, v] of guestLastAt) if (now - v > 60_000) guestLastAt.delete(k);
-  }
-  return true;
+function denyNonCouple(res: Response): void {
+  res.status(403).json({ ok: false, error: 'One 浏览器只在私人空间里可用。' });
 }
 
 const LIGHT_VIEWPORT = { width: 390, height: 844 };
@@ -132,6 +120,7 @@ function noStore(res: Response): void {
 export function registerRemoteBrowserRoutes(app: Express, deps: RemoteBrowserRouteDeps): void {
   app.get('/api/remote-browser/capabilities', (req, res) => {
     noStore(res);
+    if (!coupleActorId(deps, req)) { denyNonCouple(res); return; }
     const configured = lightAvailable();
     res.json({
       ok: true,
@@ -145,7 +134,8 @@ export function registerRemoteBrowserRoutes(app: Express, deps: RemoteBrowserRou
 
   app.get('/api/remote-browser/session', (req, res) => {
     noStore(res);
-    const userId = actorId(deps, req);
+    const userId = coupleActorId(deps, req);
+    if (!userId) { denyNonCouple(res); return; }
     const session = lightSessionFor(userId);
     if (!session) {
       res.status(404).json({ ok: false, error: '暂无浏览器会话。' });
@@ -157,11 +147,8 @@ export function registerRemoteBrowserRoutes(app: Express, deps: RemoteBrowserRou
   app.post('/api/remote-browser/open', async (req, res) => {
     noStore(res);
     if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
-    const userId = actorId(deps, req);
-    if (!guestRateOk(req, userId.startsWith('guest-'))) {
-      res.status(429).json({ ok: false, error: '操作太快，请稍等一下再试。' });
-      return;
-    }
+    const userId = coupleActorId(deps, req);
+    if (!userId) { denyNonCouple(res); return; }
     const rawUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     if (!rawUrl || rawUrl.length > 4096) {
       res.status(400).json({ ok: false, error: '请提供有效的网址。' });
@@ -185,11 +172,8 @@ export function registerRemoteBrowserRoutes(app: Express, deps: RemoteBrowserRou
   app.post('/api/remote-browser/act', async (req, res) => {
     noStore(res);
     if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
-    const userId = actorId(deps, req);
-    if (!guestRateOk(req, userId.startsWith('guest-'))) {
-      res.status(429).json({ ok: false, error: '操作太快，请稍等一下再试。' });
-      return;
-    }
+    const userId = coupleActorId(deps, req);
+    if (!userId) { denyNonCouple(res); return; }
     if (!lightAvailable()) {
       res.status(503).json({ ok: false, error: '真浏览器当前不可用。' });
       return;
@@ -226,7 +210,8 @@ export function registerRemoteBrowserRoutes(app: Express, deps: RemoteBrowserRou
   app.post('/api/remote-browser/stop', async (req, res) => {
     noStore(res);
     if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
-    const userId = actorId(deps, req);
+    const userId = coupleActorId(deps, req);
+    if (!userId) { denyNonCouple(res); return; }
     await stopRemoteBrowserSessionForUser(userId);
     res.json({ ok: true });
   });

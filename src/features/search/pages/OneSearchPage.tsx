@@ -11,6 +11,8 @@ export interface OneSearchPageProps {
   lang?: string;
   isBoss?: boolean;
   onNavigateTab?: (tab: string) => void;
+  // 浏览器只供 001/002；普通人点结果直接打开原站，不进站内浏览器
+  canUseBrowser?: boolean;
 }
 
 type UiLang = 'zh' | 'en' | 'ar';
@@ -25,15 +27,15 @@ function resultText(result: SearchResultItem): string {
     .trim();
 }
 
-function resultUrl(url: string, title: string): string {
-  return `/web?${new URLSearchParams({ url, title }).toString()}`;
+function resultUrl(url: string, title: string, canUseBrowser?: boolean): string {
+  return canUseBrowser ? `/web?${new URLSearchParams({ url, title }).toString()}` : url;
 }
 
 /**
  * ONE Search uses a single Google-like query field. Search mode, source discovery,
  * language choice and crawler telemetry are automatic/backend concerns, not page chrome.
  */
-export function OneSearchPage({ lang, onNavigateTab }: OneSearchPageProps) {
+export function OneSearchPage({ lang, onNavigateTab, canUseBrowser }: OneSearchPageProps) {
   const uiLang = toUiLang(lang);
   const [query, setQuery] = useState('');
   const [health, setHealth] = useState<HealthState>({ kind: 'checking' });
@@ -81,7 +83,7 @@ export function OneSearchPage({ lang, onNavigateTab }: OneSearchPageProps) {
     try {
       const parsed = new URL(candidate);
       if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-        window.location.assign(resultUrl(parsed.toString(), parsed.hostname));
+        window.location.assign(resultUrl(parsed.toString(), parsed.hostname, canUseBrowser));
         return;
       }
     } catch {
@@ -120,7 +122,7 @@ export function OneSearchPage({ lang, onNavigateTab }: OneSearchPageProps) {
 
   const openResult = (result: SearchResultItem) => {
     if (!result.url) return;
-    window.location.assign(resultUrl(result.url, result.title || result.url));
+    window.location.assign(resultUrl(result.url, result.title || result.url, canUseBrowser));
   };
 
   const unavailable = health.kind === 'disabled' || health.kind === 'unreachable';
@@ -189,7 +191,7 @@ export function OneSearchPage({ lang, onNavigateTab }: OneSearchPageProps) {
                   <h2 className="os-result-title">
                     {result.url ? (
                       <a
-                        href={resultUrl(result.url, result.title || result.url)}
+                        href={resultUrl(result.url, result.title || result.url, canUseBrowser)}
                         onClick={(event) => {
                           event.preventDefault();
                           openResult(result);

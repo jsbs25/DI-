@@ -15,7 +15,7 @@ export interface OneWebPageProps {
  *   验证、DuckDuckGo 拦截，Bing 稳定），点结果在同一浏览器里打开目标页，
  *   例如搜 YouTube 能点开 YouTube。
  * - 页面由 VPS 真 Chromium 运行，截图回传，点画面即点网页；
- *   一步一图，不是实时视频流。游客可用（服务端按 IP 限速）。
+ *   一步一图，不是实时视频流。只供 001/002 私人空间，普通人接口 403。
  * ONE SEARCH 自有搜索保留在 /search，不在此页。
  */
 

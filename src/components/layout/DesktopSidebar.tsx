@@ -27,6 +27,8 @@ interface Props {
   wifeNames?: boolean;
   // 2026-12-11 游客藏通讯：游客不显示通讯中心入口
   hideCommunication?: boolean;
+  // 2026-12-13 浏览器入口只留 001/002，普通人不显示
+  hideBrowser?: boolean;
 }
 
 type NavItem = {
@@ -73,11 +75,12 @@ export const DesktopSidebar: React.FC<Props> = ({
   hidden,
   wifeNames = false,
   hideCommunication = false,
+  hideBrowser = false,
   onOpenPrivateSpace,
 }) => {
   if (hidden) return null;
 
-  const visibleCoreItems = hideCommunication ? CORE_ITEMS.filter((item) => item.tab !== 'chat') : CORE_ITEMS;
+  const visibleCoreItems = CORE_ITEMS.filter((item) => !(hideCommunication && item.tab === 'chat') && !(hideBrowser && item.tab === 'one-web'));
 
   const renderItem = (item: NavItem) => {
     const Icon = item.icon;
