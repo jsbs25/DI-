@@ -607,7 +607,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                 const checked = selected.has(doc.id);
                 return (
                   <li key={doc.id} className={`${card} flex flex-wrap items-start gap-3 p-3.5`}>
-                    <span className="mt-0.5 shrink-0 font-mono text-xs tabular-nums text-[var(--i2-text-tertiary)]" aria-hidden="true">{String(docIdx + 1).padStart(2, '0')}</span>
+                    <span className="qh-index-no mt-0.5 shrink-0 tabular-nums" aria-hidden="true">{String(docIdx + 1).padStart(2, '0')}</span>
                     {batchMode && (
                       <button
                         type="button"

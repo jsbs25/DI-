@@ -4,7 +4,7 @@ import { translations } from '../../i18n/translations.ts';
 import {
   X,
   MapPin,
-  Terminal,
+  Sparkles,
   Users,
   DollarSign,
   Globe,
@@ -14,7 +14,7 @@ import {
   Check,
   Edit3,
   Camera,
-  Settings,
+  Settings
 } from 'lucide-react';
 
 interface UserProfileModalProps {
@@ -315,7 +315,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             <div className="space-y-2">
               <div className="flex items-center space-x-2">
                 <h2 className="text-lg font-bold text-slate-100">{user.displayName}</h2>
-                {user.verified && <Terminal className="w-4 h-4 text-slate-400 fill-slate-400" />}
+                {user.verified && <Sparkles className="w-4 h-4 text-slate-400 fill-slate-400" />}
                 <span className="text-xs font-mono text-slate-400">@{user.username}</span>
               </div>
 

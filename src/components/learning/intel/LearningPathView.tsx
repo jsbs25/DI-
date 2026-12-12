@@ -53,8 +53,8 @@ function StageCard({ stage, index, targetLang, zh }: { stage: PathStage; index: 
       aria-label={stage.title}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="text-base font-semibold text-[color:var(--color-one-text)]">
-          <span className="mr-2 font-mono text-xs tabular-nums text-[color:var(--color-one-text-dim)]">{index + 1}</span>
+        <h3 className="qh-serif text-base font-semibold text-[color:var(--color-one-text)]">
+          <span className="qh-index-no mr-2 tabular-nums">{index + 1}</span>
           {stage.title}
         </h3>
         <span
@@ -206,7 +206,7 @@ export const LearningPathView: React.FC<LearningPathViewProps> = ({ lang, target
               </>
             )}
           </div>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
+          <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
             {zh ? '学习路线' : 'Learning Path'}
           </h2>
           {path?.goal && <p className="mt-1 text-sm text-[color:var(--color-one-text-muted)]">{path.goal}</p>}
@@ -227,7 +227,7 @@ export const LearningPathView: React.FC<LearningPathViewProps> = ({ lang, target
       {/* 今日任务 */}
       <section className="i2-card p-5" aria-label={zh ? '今日任务' : "Today's tasks"}>
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
+          <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
             <Compass className="h-4 w-4 text-[var(--i2-brand)]" />
             {zh ? '今日任务' : "Today's tasks"}
           </h3>
@@ -279,7 +279,7 @@ export const LearningPathView: React.FC<LearningPathViewProps> = ({ lang, target
       {!path || path.stages.length === 0 ? (
         <section className="i2-card p-6 text-center sm:p-8">
           <GraduationCap className="mx-auto h-8 w-8 text-[var(--i2-brand)]" />
-          <h3 className="mt-3 text-base font-semibold text-[color:var(--color-one-text)]">
+          <h3 className="qh-serif mt-3 text-base font-semibold text-[color:var(--color-one-text)]">
             {zh ? '还没有学习路线' : 'No learning path yet'}
           </h3>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
@@ -300,7 +300,7 @@ export const LearningPathView: React.FC<LearningPathViewProps> = ({ lang, target
       ) : (
         <section aria-label={zh ? '阶段列表' : 'Stages'}>
           <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">
+            <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">
               {zh ? `共 ${path.stages.length} 个阶段` : `${path.stages.length} stages`}
             </h3>
             <span className="text-xs tabular-nums text-[color:var(--color-one-text-dim)]">

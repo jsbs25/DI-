@@ -37,8 +37,9 @@ import {
   Save,
   Search,
   Smartphone,
-  Terminal,
+  Sparkles,
   Star,
+  Terminal,
   Trash2,
   X,
   ZoomIn,
@@ -2457,7 +2458,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   className="inline-flex h-6 items-center gap-1 rounded-md bg-[var(--color-one-accent-soft)] px-2 font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer"
                   title={isZh ? '让 AI 读取并总结当前网页' : 'AI summarize page'}
                 >
-                  {readingPage ? <Loader2 className="h-3 w-3 animate-spin" /> : <Terminal className="h-3 w-3" />}
+                  {readingPage ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                   <span>{isZh ? '读这页' : 'Read'}</span>
                 </button>
                 <button
@@ -2870,7 +2871,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                         disabled={readingPage}
                         className="inline-flex items-center gap-1 rounded-full bg-[var(--color-one-accent)] px-3 py-1.5 text-[11.5px] font-semibold text-white cursor-pointer"
                       >
-                        {readingPage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Terminal className="h-3.5 w-3.5" />}
+                        {readingPage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                         {isZh ? '让 AI 提炼要点' : 'AI summary'}
                       </button>
                       <button
@@ -3501,7 +3502,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       }}
                       className="inline-flex items-center gap-1 rounded-md bg-[var(--color-one-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer"
                     >
-                      <Terminal className="h-3 w-3" />
+                      <Sparkles className="h-3 w-3" />
                       <span>{isZh ? '改一改' : 'AI Edit'}</span>
                     </button>
                     <button

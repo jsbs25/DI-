@@ -8,7 +8,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
-  Terminal,
+  Sparkles,
   UserRound,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
@@ -46,7 +46,7 @@ const HOME_ITEM: NavItem = {
 };
 
 const CORE_ITEMS: NavItem[] = [
-  { id: 'aihub', tab: 'aihub', icon: Terminal, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' } },
+  { id: 'aihub', tab: 'aihub', icon: Sparkles, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' } },
   { id: 'browser', tab: 'one-web', icon: Globe2, label: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' } },
   { id: 'interpreter', tab: 'interpreter', icon: Languages, label: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' } },
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言中心', en: 'Language', ar: 'مركز اللغات' } },
@@ -102,14 +102,14 @@ export const DesktopSidebar: React.FC<Props> = ({
       >
         <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-[var(--i2-brand)]' : 'text-[var(--i2-text-tertiary)] group-hover:text-[var(--i2-text-secondary)]'}`} />
         {!collapsed && <span className="truncate">{label}</span>}
-        
+        {active && !collapsed && <span aria-hidden="true" className="qh-seal ml-auto" />}
       </button>
     );
   };
 
   return (
     <aside
-      className={`bg-[var(--i2-surface)] border-r border-[var(--i2-border)] hidden lg:flex fixed left-0 top-[calc(var(--one-topbar-h)+var(--one-safe-top))] bottom-0 z-[54] flex-col text-[var(--i2-text)] transition-[width] duration-200 ${
+      className={`i2-glass hidden lg:flex fixed left-0 top-[calc(var(--one-topbar-h)+var(--one-safe-top))] bottom-0 z-[54] flex-col text-[var(--i2-text)] transition-[width] duration-200 ${
         collapsed ? 'w-[72px]' : 'w-[232px]'
       }`}
     >
@@ -120,7 +120,7 @@ export const DesktopSidebar: React.FC<Props> = ({
         <button type="button" onClick={() => { if (onOpenPrivateSpace) onOpenPrivateSpace(); else onSelectTab('globe'); }} title={lang === 'zh' ? '私人空间' : 'Private Space'} className="flex items-center gap-2 cursor-pointer">
           <ParadiseBrandEmblem surface="garden-night" variant="medallion" size={24} />
           {!collapsed && <span className="text-[11px] font-semibold tracking-[0.18em] text-[var(--i2-text)]">ONE</span>}
-          
+          {!collapsed && <span className="qh-sealmark" aria-hidden="true">独一</span>}
         </button>
         {!collapsed && (
           <button type="button" onClick={onToggleCollapsed} aria-label={lang === 'en' ? 'Collapse sidebar' : '收起侧边栏'} className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer" title={lang === 'en' ? 'Collapse' : '收起'}>
@@ -139,10 +139,10 @@ export const DesktopSidebar: React.FC<Props> = ({
         <div className="space-y-1">
           {renderItem(HOME_ITEM)}
         </div>
-        <div className="my-2.5 mx-2 h-px bg-[var(--i2-border)]" />
+        <div className="qh-rule my-3 mx-2" />
         <div className="space-y-1">
           {!collapsed && (
-            <div className="px-3 pb-1 pt-1 font-mono text-[11px] uppercase tracking-wider text-[var(--i2-text-tertiary)]">
+            <div className="qh-label px-3 pb-1 pt-1">
               {lang === 'en' ? 'Spaces' : lang === 'ar' ? 'المساحات' : '空间'}
             </div>
           )}

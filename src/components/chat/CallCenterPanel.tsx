@@ -14,7 +14,7 @@ import {
   Activity,
   Mic,
   Camera,
-  Terminal,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
@@ -367,7 +367,7 @@ export const CallCenterPanel: React.FC<CallCenterPanelProps> = ({
         {/* Default HD video quality preference */}
         <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[var(--i2-border)]">
           <span className="text-[11px] text-slate-500 dark:text-slate-400 inline-flex items-center gap-1 shrink-0">
-            <Terminal className="w-3 h-3 text-sky-500" />
+            <Sparkles className="w-3 h-3 text-sky-500" />
             <span>{L('默认视频画质', 'Default Video', 'جودة الفيديو')}</span>
           </span>
           <div className="flex items-center gap-1 flex-wrap justify-end">

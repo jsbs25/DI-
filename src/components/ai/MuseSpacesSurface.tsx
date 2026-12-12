@@ -14,9 +14,9 @@ import {
   Pin,
   Play,
   Save,
-  Terminal,
+  Sparkles,
   Trash2,
-  SlidersHorizontal,
+  Wand2,
 } from 'lucide-react';
 import { readAIStream } from '../../utils/aiStream.ts';
 import { aiMemoryTokenHeaders, getAiProfileKey } from '../../utils/aiProfile.ts';
@@ -466,7 +466,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
         >
           {buildError && <div className="mb-2 text-[12px] text-rose-600">{buildError}</div>}
           <div className="mx-auto flex max-w-[780px] items-center gap-2">
-            <SlidersHorizontal className="h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
+            <Wand2 className="h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
             <input
               type="text"
               value={refinePrompt}
@@ -483,7 +483,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               disabled={!refinePrompt.trim() || refining}
               className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--i2-gray-900)] px-3.5 text-[12.5px] font-medium text-white disabled:opacity-40 cursor-pointer"
             >
-              {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Terminal className="h-3.5 w-3.5" />}
+              {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
               <span>
                 {refining
                   ? isZh
@@ -576,7 +576,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               disabled={!builderPrompt.trim() || building}
               className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--i2-gray-900)] px-4 text-[13px] font-medium text-white disabled:opacity-40 cursor-pointer"
             >
-              {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <SlidersHorizontal className="h-4 w-4" />}
+              {building ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
               <span>
                 {building
                   ? isZh

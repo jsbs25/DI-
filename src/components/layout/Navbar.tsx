@@ -10,6 +10,7 @@ import {
   EyeOff,
   LogOut,
   ChevronDown,
+  Sparkles,
   Sun,
   Moon,
   BatteryCharging,
@@ -244,7 +245,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <>
       {pushToast && (
-        <div className="bg-[var(--i2-surface)] border-[var(--i2-border)] shadow-[var(--i2-shadow-md)] fixed top-[calc(var(--one-topbar-h)+0.25rem+var(--one-safe-top))] right-4 z-[70] max-w-xs rounded-2xl border px-3.5 py-2.5 text-xs text-[var(--i2-text)]">
+        <div className="i2-glass-strong fixed top-[calc(var(--one-topbar-h)+0.25rem+var(--one-safe-top))] right-4 z-[70] max-w-xs rounded-2xl border px-3.5 py-2.5 text-xs text-[var(--i2-text)]">
           {pushToast}
         </div>
       )}
@@ -274,7 +275,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="qh-brand hidden sm:inline whitespace-nowrap text-[13px]">
                   ONE
                 </span>
-                
+                <span className="qh-sealmark hidden sm:inline-flex" aria-hidden="true">独一</span>
               </button>
           </div>
 
@@ -288,7 +289,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             ) : (
               <>
                 {SUBPAGE_TITLES[currentTab] && (
-                  <h1 className="truncate max-w-[10rem] sm:max-w-[16rem] lg:max-w-[24rem] text-center text-[13.5px] sm:text-sm font-semibold tracking-tight text-[var(--i2-text)]">
+                  <h1 className="qh-serif truncate max-w-[10rem] sm:max-w-[16rem] lg:max-w-[24rem] text-center text-[13.5px] sm:text-sm font-semibold tracking-tight text-[var(--i2-text)]">
                     {lang === 'ar'
                       ? SUBPAGE_TITLES[currentTab].ar
                       : lang === 'en'
@@ -368,7 +369,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onToggleTheme}
-                title={theme === 'dark' ? (lang === 'zh' ? '切换浅色模式' : 'Switch to Light Mode') : (lang === 'zh' ? '切换深色模式' : 'Switch to Dark Mode')}
+                title={theme === 'dark' ? (lang === 'zh' ? '切换冰晶亮色玻璃' : 'Switch to Arctic Light Glass') : (lang === 'zh' ? '切换深空暗色玻璃' : 'Switch to Obsidian Glass')}
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
                 className={`${isGardenHome ? 'hidden md:flex' : 'flex'} h-9 w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
@@ -388,7 +389,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <ChevronDown className="h-3 w-3 opacity-70" />
               </button>
               {langMenuOpen && (
-                <div role="menu" className="bg-[var(--i2-surface)] border-[var(--i2-border)] shadow-[var(--i2-shadow-md)] absolute right-0 z-[60] mt-2 w-40 rounded-xl border py-1.5 text-[var(--i2-text)]">
+                <div role="menu" className="i2-glass-strong absolute right-0 z-[60] mt-2 w-40 rounded-2xl border py-1.5 text-[var(--i2-text)]">
                   {languages.map(l => (
                     <button
                       key={l.code}
@@ -431,7 +432,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <ChevronDown className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} h-3 w-3 opacity-65`} />
                 </button>
                 {userDropdownOpen && (
-                  <div role="menu" className="bg-[var(--i2-surface)] border-[var(--i2-border)] shadow-[var(--i2-shadow-md)] absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border py-2 text-xs text-[var(--i2-text)]">
+                  <div role="menu" className="i2-glass-strong absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border py-2 text-xs text-[var(--i2-text)]">
                     <div className="mb-1 flex items-center gap-2.5 border-b border-[var(--i2-separator)] px-3.5 py-2.5">
                       {companionEdition && !customAvatar ? (
                         <CompanionAvatar edition={companionEdition} size={36} phase="idle" />
@@ -479,7 +480,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {onToggleTheme && (
                       <button type="button" onClick={() => { onToggleTheme(); setUserDropdownOpen(false); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
                         {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
-                        <span>{theme === 'dark' ? (lang === 'zh' ? '切换浅色模式' : 'Light Mode') : (lang === 'zh' ? '切换深色模式' : 'Dark Mode')}</span>
+                        <span>{theme === 'dark' ? (lang === 'zh' ? '切换冰晶亮色玻璃' : 'Arctic Light Glass') : (lang === 'zh' ? '切换深空暗色玻璃' : 'Obsidian Dark Glass')}</span>
                       </button>
                     )}
                     <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">

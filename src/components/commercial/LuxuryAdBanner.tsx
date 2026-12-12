@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Advertisement, Language } from '../../types/index.ts';
 import { translations } from '../../i18n/translations.ts';
-import { Terminal, ExternalLink } from 'lucide-react';
+import { Sparkles, ExternalLink } from 'lucide-react';
 
 interface LuxuryAdBannerProps {
   lang: Language;

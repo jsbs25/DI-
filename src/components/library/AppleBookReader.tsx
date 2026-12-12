@@ -157,7 +157,7 @@ const THEME_TOKENS: Record<
   }
 > = {
   glass: {
-    label: '深灰',
+    label: '冰晶玻璃',
     bg: '#14110C',
     pageBg: 'rgba(33, 29, 23, 0.82)',
     chromeBg: 'rgba(20, 17, 12, 0.78)',
