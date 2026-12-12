@@ -166,7 +166,7 @@ export class OneCrawler {
   private dailyBudgetLeft(): number {
     const since = Date.now() - 24 * 3600_000;
     const row = this.db.prepare(
-      "SELECT COUNT(*) AS c FROM crawl_log WHERE at>=? AND outcome IN ('fetched','not_modified')",
+      "SELECT COUNT(*) AS c FROM crawl_log WHERE at>=? AND outcome IN ('fetched','not_modified','failed','dead','robots_blocked')",
     ).get(since) as { c: number };
     return Math.max(0, this.cfg.dailyFetchBudget - row.c);
   }
