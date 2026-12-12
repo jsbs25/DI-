@@ -159,8 +159,13 @@ def main() -> int:
                         continue
                     # beam_size=1（与研究报告的 bench 一致；1 核机上 beam=5
                     # 会让解码慢数倍）。vad_filter=False：切句已由 Silero VAD 做。
+                    # 中文加简体提示词：tiny 无提示时常出繁体
+                    # （实测 09/10 整句繁体），提示后出简体。
+                    prompt = ("以下是简体中文普通话的句子。"
+                              if language == "zh" else None)
                     segs, info = model.transcribe(chunk, language=language,
-                                                  beam_size=1, vad_filter=False)
+                                                  beam_size=1, vad_filter=False,
+                                                  initial_prompt=prompt)
                     if detected_lang is None:
                         detected_lang = info.language
                         detected_prob = info.language_probability

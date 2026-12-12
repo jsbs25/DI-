@@ -16,7 +16,8 @@ VAD：Silero VAD v6（MIT，1.2MB），32ms 窗口，本文件自己做语音段
       {"type": "shutdown"}  # 退出
   出：{"type": "ready", "model": ..., "sample_rate": 16000}
       {"type": "partial", "segment": n, "text": "..."}
-      {"type": "final", "segment": n, "text": "..."}
+      {"type": "final", "segment": n, "text": "...",
+       "start_sample": s, "end_sample": e}  # 段音频在会话流中的样本区间
       {"type": "vad", "speech": true|false}
       {"type": "stall-suspect", "segment": n, "stalled_speech_ms": ...}
       {"type": "stall-reset", "segment": n, "stalled_speech_ms": ...}
@@ -129,6 +130,18 @@ class StreamingSession:
         self.rescue_secs = rescue_secs
         self.stream = self.rec.create_stream()
         self.segment = 0
+        # 段音频定位（供 TS 侧 CORRECTION 离线复核切音频）：累计喂入
+        # 样本数与当前段起始样本。段起点取“上一段定稿处/语音开始前
+        # 0.3 秒”（VAD 判定滞后，留裕量防切掉句首）；定稿时随 FINAL
+        # 发 start_sample/end_sample，旧消费者忽略未知字段。
+        self.total_samples = 0
+        self.segment_start_sample = 0
+        # 本段文本最后一次增长时的样本位置：段音频的真实终点。
+        # 定稿时刻 total_samples 可能已包含下一句开头（影子采纳
+        # 定稿时尤其明显，实测 CORRECTION 切片因此重复下一句），
+        # FINAL 的 end_sample 必须以最后增长点 + 裕量为准。
+        self.last_growth_sample = 0
+        self.shadow_start_sample = 0
         self.finalized_prefix = ""
         self.last_partial = ""
         self.speech_active = False
@@ -180,6 +193,7 @@ class StreamingSession:
         self.shadow_ms_since_growth = 0
         window_ms = self.audio_ms_since_growth + self.replay_margin_ms
         n = min(len(self.replay_buf), int(window_ms * SAMPLE_RATE / 1000))
+        self.shadow_start_sample = max(0, self.total_samples - n)
         if n > 0:
             replay = self.replay_buf[len(self.replay_buf) - n:]
             for i in range(0, len(replay), self.chunk_samples):
@@ -213,6 +227,8 @@ class StreamingSession:
         self._finalize()
         # ② 再扶正：影子成为主路；它的全文就是新段的增量（前缀清空）。
         self.stream = shadow
+        self.segment_start_sample = self.shadow_start_sample
+        self.last_growth_sample = self.total_samples
         self.finalized_prefix = ""
         self.last_partial = text
         self.shadow = None
@@ -245,6 +261,7 @@ class StreamingSession:
             # 回放窗口清零，主路恢复——怀疑期的影子直接丢弃（假死零代价）。
             self.speech_ms_since_growth = 0
             self.audio_ms_since_growth = 0
+            self.last_growth_sample = self.total_samples
             self._drop_shadow()
             emit({"type": "partial", "segment": self.segment, "text": text})
 
@@ -258,11 +275,21 @@ class StreamingSession:
             self.stream.accept_waveform(SAMPLE_RATE, tail)
             self._decode_ready()
         delta = self._current_delta()
+        # 段终点 = 最后增长点 + 0.5 秒裕量（token 出字滞后），
+        # 不超过已喂入总量；无增长记录时退回总量。
+        end_sample = self.total_samples
+        if self.last_growth_sample > self.segment_start_sample:
+            end_sample = min(self.total_samples,
+                             self.last_growth_sample + SAMPLE_RATE // 2)
         if delta:
-            emit({"type": "final", "segment": self.segment, "text": delta})
+            emit({"type": "final", "segment": self.segment, "text": delta,
+                  "start_sample": self.segment_start_sample,
+                  "end_sample": end_sample})
             self.finalized_prefix = self._full_text()
             self.speech_ms_since_growth = 0
         self.segment += 1
+        self.segment_start_sample = end_sample
+        self.last_growth_sample = end_sample
         self.last_partial = ""
         self.speech_active = False
         self.speech_run_ms = 0
@@ -273,6 +300,7 @@ class StreamingSession:
         self._drop_shadow()
 
     def feed(self, pcm16: np.ndarray) -> None:
+        self.total_samples += len(pcm16)
         samples = pcm16.astype(np.float32) / 32768.0
         self.audio_buf = np.concatenate([self.audio_buf, samples])
         self.vad_buf = np.concatenate([self.vad_buf, samples])
@@ -412,12 +440,21 @@ class StreamingSession:
                 # 并入已定稿全文并推进段号：重复 flush(final=True) 不会
                 # 把同一段尾巴发两遍，段号与其它 FINAL 不冲突。
                 self.finalized_prefix += remainder
-                emit({"type": "final", "segment": self.segment, "text": remainder})
+                # rescue=True：尾巴抢救段不走 CORRECTION 复核（它本身
+                # 就是重解结果，再复核会与前段重复）。
+                emit({"type": "final", "segment": self.segment, "text": remainder,
+                      "rescue": True,
+                      "start_sample": max(0, self.total_samples - 2 * SAMPLE_RATE),
+                      "end_sample": self.total_samples})
                 self.segment += 1
 
     def reset(self) -> None:
         # 显式重置：只用于新会话/明确丢弃上下文；正常停顿绝不调它。
         self.stream = self.rec.create_stream()
+        self.total_samples = 0
+        self.segment_start_sample = 0
+        self.last_growth_sample = 0
+        self.shadow_start_sample = 0
         self.finalized_prefix = ""
         self.last_partial = ""
         self.speech_active = False

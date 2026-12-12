@@ -243,6 +243,12 @@ export class SemanticSegmentManager {
     profileOverrides: Record<string, Partial<SilenceProfile>>;
   };
   private current: OpenSegment | null = null;
+  /**
+   * 最近定稿的段（上限 32）：CORRECTION 离线复核比 FINAL 晚到
+   * 1–3 秒，下一段可能已经开始；迟到的 CORRECTION 要能修订旧段
+   * 而不打扰当前段（旧行为会把当前段误定稿、把修订文本当新段）。
+   */
+  private readonly recentFinalized = new Map<string, OpenSegment>();
   private lastSilenceMs = 0;
   private lastSpeakerId: string | null = null;
 
@@ -288,6 +294,22 @@ export class SemanticSegmentManager {
     const now = ev.timestamp || Date.now();
     // M3 的 speakerId 可选（声纹未接时省略），缺省 'unknown'。
     const speakerId = ev.speakerId ?? 'unknown';
+
+    // 迟到的 CORRECTION（目标段已定稿、当前可能是下一段）：只修订
+    // 旧段并发 corrected 事件，绝不误定稿当前段、绝不把修订文本
+    // 当新段打开。目标段不在册（太旧/未知）直接丢弃。
+    if (ev.status === 'CORRECTION' && this.current?.segmentId !== ev.segmentId) {
+      const seg = this.recentFinalized.get(ev.segmentId);
+      if (!seg || ev.sequenceNumber <= seg.maxSequenceNumber || text === seg.text) return;
+      seg.maxSequenceNumber = ev.sequenceNumber;
+      seg.sequenceNumber = ev.sequenceNumber;
+      seg.text = text;
+      seg.status = 'CORRECTION';
+      seg.version += 1;
+      seg.updatedAt = now;
+      this.emit(seg, 3, 'correction', now, true);
+      return;
+    }
 
     // 说话人切换：先把上一位的话定稿，再开新片段（已定稿的不重复发）。
     if (this.current && speakerId !== this.current.speakerId && this.current.text) {
@@ -467,6 +489,7 @@ export class SemanticSegmentManager {
   endSession(now = Date.now()): void {
     this.forceFinalize('session-end', now);
     this.current = null;
+    this.recentFinalized.clear();
     this.lastSpeakerId = null;
     this.lastSilenceMs = 0;
   }
@@ -553,7 +576,13 @@ export class SemanticSegmentManager {
   private emit(seg: OpenSegment, level: SegmentLevel, reason: SegmentFinalizeReason, now: number, corrected = false): void {
     seg.level = level;
     if (level > seg.emittedLevel) seg.emittedLevel = level;
-    if (level === 2) {
+    if (level === 3) {
+      this.recentFinalized.set(seg.segmentId, seg);
+      while (this.recentFinalized.size > 32) {
+        const oldest = this.recentFinalized.keys().next().value as string;
+        this.recentFinalized.delete(oldest);
+      }
+    } else if (level === 2) {
       seg.lastLevel2At = now;
       seg.lastLevel2TextLen = seg.text.length;
     }
