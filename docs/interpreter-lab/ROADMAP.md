@@ -56,3 +56,9 @@ The work is ordered by user-visible quality and risk. A candidate does not enter
 10. Update the research register, benchmark history, and next experiment.
 
 **Never claim world-leading quality without external, current, language-specific, real-device measurements.**
+
+## Phase 1 experiment: uplink packet aggregation
+- Current capture emits 20 ms PCM16 frames. Google's Gemini 4 Live Translate guide recommends 100 ms chunks as a throughput/latency balance.
+- A deterministic transport-only benchmark now compares 20/40/60/100 ms: 50/25/16.7/10 messages per second; at 100 ms, the batcher adds at most 80 ms and averages 40 ms of buffering.
+- Keep production at 20 ms until a same-audio, same-provider A/B experiment measures first translated text/audio latency, translation quality, partial stability, reconnects, and packet loss for each setting.
+- The new batcher is isolated under `server/interpreter/evaluation/` and is not connected to the live microphone path.
