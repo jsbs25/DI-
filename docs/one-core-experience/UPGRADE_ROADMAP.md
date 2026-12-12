@@ -42,7 +42,7 @@ ONE should feel like one calm, dependable product rather than four unrelated too
 ### Language Center
 - Distinguish a genuine first-time learner (successful empty profile) from an unavailable API.
 - Never convert a failed or malformed due-review response into a false zero count or pass that false zero into tutor suggestions.
-- Keep the home screen on one server-authoritative FSRS count source rather than mixing counts from the legacy SM-2 vocabulary endpoint.
+- Keep the home screen on one server-authoritative review-count source rather than mixing counts from the legacy SM-2 vocabulary endpoint.
 - Keep review scheduling server-authoritative and identify the scheduler in the interface/API; do not mix legacy SM-2 cards with the newer FSRS review queue.
 - Tie placement, skill diagnosis, lesson difficulty, spaced review, writing feedback, listening practice, and speaking practice to one learner profile.
 
