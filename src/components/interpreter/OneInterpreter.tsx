@@ -66,7 +66,7 @@ import {
 } from '../../services/interpreter/transcriptStore';
 import { ChunkedRecordingUploader, InterpreterAudioEngine } from '../../services/interpreter/audioEngine';
 import { LiveKitInterpreterSidecar, type LiveKitParticipantTrackState } from '../../services/interpreter/livekitBridge';
-import { ElasticSlider, SegmentedControl, WaveBars, oneToast } from '../ui/interactions.tsx';
+import { BreathRings, ElasticSlider, SegmentedControl, WaveBars, oneToast } from '../ui/interactions.tsx';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
 import LiveIntelligence, { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
 
@@ -1576,9 +1576,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   if (loadError) {
     return (
       <div className="mx-auto flex min-h-[65vh] w-full max-w-[540px] items-center justify-center px-4 py-12">
-        <div className="i2-glass w-full p-8 text-center" style={{ borderRadius: '12px' }}>
+        <div className="i2-glass w-full p-8 text-center" style={{ borderRadius: '24px' }}>
           <Languages className="mx-auto mb-3 h-7 w-7" style={{ color: accent }} />
-          <h2 className="font-semibold text-lg font-medium">{t.heroTitle}</h2>
+          <h2 className="qh-serif text-lg font-medium">{t.heroTitle}</h2>
           <p className="mt-2 text-sm" style={{ color: mutedText }}>
             {loadError}
           </p>
@@ -1596,8 +1596,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       <section className="i2-enter flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-wider text-[var(--i2-text-tertiary)]">{t.eyebrow}</p>
-            <h1 className="font-semibold mt-1 text-2xl sm:text-[26px] font-medium tracking-[0.04em] text-[var(--i2-text)]">
+            <p className="qh-meta">{t.eyebrow}</p>
+            <h1 className="qh-serif mt-1 text-2xl sm:text-[26px] font-medium tracking-[0.04em] text-[var(--i2-text)]">
               {t.heroTitle}
             </h1>
             <p className="mt-1 text-xs sm:text-[13px]" style={{ color: mutedText }}>
@@ -1672,7 +1672,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
       {/* Collapsible Voice & Mixer Drawer */}
       {showAudioMixer && (
-        <section className="i2-glass i2-enter p-5" style={{ borderRadius: '12px' }}>
+        <section className="i2-glass i2-enter p-5" style={{ borderRadius: '24px' }}>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm font-medium">
               <SlidersHorizontal className="h-4 w-4" style={{ color: accent }} />
@@ -1817,13 +1817,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       {/* ── Section 01: Languages & Live Interpreter Deck ── */}
       <section className="i2-enter" style={{ animationDelay: '60ms' }}>
         <div className="mb-2.5 flex items-baseline gap-2.5">
-          <h2 className="font-semibold text-[var(--i2-text)]" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>
+          <span className="qh-index-no">01</span>
+          <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>
             {t.secControl}
           </h2>
-          <span className="ml-auto font-mono text-[11px] uppercase tracking-wider text-[var(--i2-text-tertiary)]">{t.secControlEn}</span>
+          <span className="qh-en-label ml-auto">{t.secControlEn}</span>
         </div>
-        
-        <div className="i2-panel p-5 sm:p-6" style={{ borderRadius: '12px' }}>
+        <hr className="qh-brush-rule mb-3.5" style={{ color: accent }} aria-hidden="true" />
+
+        <div className="i2-panel p-5 sm:p-6" style={{ borderRadius: '24px' }}>
           {/* Language Pair Row */}
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 sm:gap-3.5">
             <button
@@ -1916,7 +1918,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   <span>{isBusy ? t.connectingBtn : t.startBtn}</span>
                 </button>
               ) : (
-                <button
+                <BreathRings>
+                  <button
                     type="button"
                     onClick={() => void handleStopInterpreter()}
                     className="i2-pressable inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full bg-[var(--i2-text)] px-7 py-3.5 text-base font-semibold text-[var(--i2-bg)] shadow-sm transition cursor-pointer"
@@ -1924,6 +1927,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     <Square className="h-3.5 w-3.5 fill-current" />
                     <span>{t.stopBtn}</span>
                   </button>
+                </BreathRings>
               )}
 
               {/* Live Timer & Voice Level Bars */}
@@ -2101,7 +2105,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
       {/* Saved Recording Playback Bar */}
       {activeAudioUrl && (
-        <section className="i2-glass flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between" style={{ borderRadius: '10px' }}>
+        <section className="i2-glass flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between" style={{ borderRadius: '20px' }}>
           <div className="flex items-center gap-2 text-xs font-medium">
             <Play className="h-3.5 w-3.5" style={{ color: accent }} />
             <span>{t.recordingBar}</span>
@@ -2114,7 +2118,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       <section className="i2-enter flex flex-col gap-4" style={{ animationDelay: '120ms' }}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-baseline gap-2.5">
-            <h2 className="font-semibold text-[var(--i2-text)]" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>
+            <span className="qh-index-no">02</span>
+            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>
               {t.secStage}
             </h2>
           </div>
@@ -2130,13 +2135,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             ]}
           />
         </div>
-        
+        <hr className="qh-brush-rule -mt-1.5" style={{ color: accent }} aria-hidden="true" />
+
         {/* TAB 1: Live Simultaneous Subtitles & Quick Text Input */}
         {activeTab === 'stream' && (
           <div className="flex flex-col gap-3.5">
             {/* 2026-12-12 LecSync 对标：直播结构化小结（每 8 句自动更新，也可手动更新） */}
             {refinementBundle?.executiveSummary && (
-              <div className="i2-panel p-4 sm:p-5" style={{ borderRadius: '10px' }}>
+              <div className="i2-panel p-4 sm:p-5" style={{ borderRadius: '20px' }}>
                 <div className="mb-1.5 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold" style={{ color: accent }}>
                     实时小结
@@ -2166,7 +2172,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 )}
               </div>
             )}
-            <div className="i2-panel flex min-h-[280px] flex-col p-4 sm:p-5" style={{ borderRadius: '12px' }}>
+            <div className="i2-panel flex min-h-[280px] flex-col p-4 sm:p-5" style={{ borderRadius: '24px' }}>
               {reconciledSegments.length === 0 && !isLive ? (
                 <div className="my-auto flex flex-col items-center justify-center py-10 text-center">
                   <div
@@ -2359,7 +2365,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             <form
               onSubmit={(e) => void handleSendQuickText(e)}
               className="i2-panel flex min-h-[52px] items-center gap-2 px-3.5 py-3"
-              style={{ borderRadius: '10px' }}
+              style={{ borderRadius: '20px' }}
             >
               <input
                 type="text"
@@ -2385,7 +2391,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         {activeTab === 'refined' && (
           <div className="space-y-4">
             {!refinementBundle && refinedSegments.length === 0 ? (
-              <div className="i2-glass px-6 py-12 text-center" style={{ borderRadius: '12px' }}>
+              <div className="i2-glass px-6 py-12 text-center" style={{ borderRadius: '24px' }}>
                 <Feather className="mx-auto mb-3 h-5 w-5" style={{ color: accent }} />
                 <h3 className="text-sm font-semibold">{t.refineTitle}</h3>
                 <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed" style={{ color: mutedText }}>
@@ -2405,7 +2411,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             ) : (
               <>
                 {refinementBundle?.executiveSummary && (
-                  <div className="i2-glass p-5" style={{ borderRadius: '12px' }}>
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
                     <h3 className="mb-2 text-xs font-semibold" style={{ color: accent }}>
                       {t.summaryTitle}
                     </h3>
@@ -2416,7 +2422,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 )}
 
                 {keyVocabulary.length > 0 && (
-                  <div className="i2-glass p-5" style={{ borderRadius: '12px' }}>
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
                     <h3 className="mb-3 text-xs font-semibold" style={{ color: accent }}>
                       {t.vocabTitle}
                     </h3>
@@ -2447,7 +2453,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 )}
 
                 {glossary.length > 0 && (
-                  <div className="i2-glass p-5" style={{ borderRadius: '12px' }}>
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
                     <h3 className="mb-2.5 text-xs font-semibold" style={{ color: accent }}>
                       {t.glossaryTitle}
                     </h3>
@@ -2463,7 +2469,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 )}
 
                 {refinementBundle?.learningNotes && (
-                  <div className="i2-glass p-5" style={{ borderRadius: '12px' }}>
+                  <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
                     <h3 className="mb-2 text-xs font-semibold" style={{ color: accent }}>
                       {t.notesTitle}
                     </h3>
@@ -2473,7 +2479,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   </div>
                 )}
 
-                <div className="i2-glass p-5" style={{ borderRadius: '12px' }}>
+                <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
                   <h3 className="mb-3 text-xs font-semibold" style={{ color: mutedText }}>
                     {t.refinedListTitle}
                   </h3>
@@ -2515,7 +2521,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         {/* TAB 3: Bilingual Vector PDF Generator */}
         {activeTab === 'pdf' && (
           <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
-            <div className="i2-glass p-5" style={{ borderRadius: '12px' }}>
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
               <h3 className="text-sm font-semibold">{t.pdfTitle}</h3>
               <p className="mt-1 text-xs leading-relaxed" style={{ color: mutedText }}>
                 {t.pdfDesc}
@@ -2631,7 +2637,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               </div>
             </div>
 
-            <div className="i2-glass p-5" style={{ borderRadius: '12px' }}>
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
               <h3 className="text-sm font-semibold">{t.savedPdfs}</h3>
               {documents.length === 0 ? (
                 <p className="mt-4 text-xs leading-relaxed" style={{ color: mutedText }}>
@@ -2665,7 +2671,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         {/* TAB 4: Remote Room (only visible in Remote Room mode) */}
         {activeTab === 'livekit' && (
           <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
-            <div className="i2-glass p-5" style={{ borderRadius: '12px' }}>
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold">{t.remoteTitle}</h3>
                 <span className="text-xs" style={{ color: mutedText }}>
@@ -2751,7 +2757,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               )}
             </div>
 
-            <div className="i2-glass p-5" style={{ borderRadius: '12px' }}>
+            <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
               <h3 className="text-sm font-semibold">{t.remoteCaptions}</h3>
               <div className="mt-3 max-h-80 space-y-2.5 overflow-y-auto">
                 {lkCaptions.length === 0 ? (
@@ -2790,7 +2796,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             <div className="flex items-center justify-between border-b border-[var(--i2-separator)] px-5 py-4">
               <div className="flex items-center gap-2">
                 <History className="h-4 w-4" style={{ color: accent }} />
-                <h2 className="font-semibold text-base font-medium">{t.archiveTitle}</h2>
+                <h2 className="qh-serif text-base font-medium">{t.archiveTitle}</h2>
               </div>
               <button
                 type="button"

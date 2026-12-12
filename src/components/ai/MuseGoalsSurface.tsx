@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
-  Cpu,
+  Bot,
   CalendarClock,
   CheckCircle2,
   ChevronDown,
@@ -14,7 +14,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Terminal,
+  Sparkles,
   Square,
   Target,
   Trash2,
@@ -348,7 +348,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
           {(
             [
               { id: 'goals', label: isZh ? `持久目标 (${tasks.length})` : `Goals (${tasks.length})`, icon: Activity },
-              { id: 'orchestrator', label: isZh ? '多智能体深度协作' : 'Multi-Agent Contemplating', icon: Cpu },
+              { id: 'orchestrator', label: isZh ? '多智能体深度协作' : 'Multi-Agent Contemplating', icon: Bot },
               { id: 'schedules', label: isZh ? `定时托管 (${schedules.length})` : `Schedules (${schedules.length})`, icon: CalendarClock },
             ] as const
           ).map((t) => {
@@ -633,7 +633,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
                   disabled={!orchGoal.trim() || runningOrch}
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[var(--i2-gray-900)] px-4 text-[12.5px] font-medium text-white disabled:opacity-40 cursor-pointer"
                 >
-                  {runningOrch ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Terminal className="h-3.5 w-3.5" />}
+                  {runningOrch ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
                   <span>{runningOrch ? (isZh ? '多智能体协同中…' : 'Orchestrating…') : isZh ? '启动多智能体协作' : 'Run Multi-Agent'}</span>
                 </button>
               </div>

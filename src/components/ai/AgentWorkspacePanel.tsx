@@ -4,7 +4,8 @@ import {
   Activity,
   AlertTriangle,
   Bell,
-  Cpu,
+  Bot,
+  Brain,
   CalendarClock,
   CheckCircle2,
   Code2,
@@ -78,10 +79,10 @@ type WorkspaceTabId =
 const TABS: { id: WorkspaceTabId; zh: string; en: string; icon: any }[] = [
   { id: 'tasks', zh: '任务', en: 'Tasks', icon: Activity },
   { id: 'schedules', zh: '定时', en: 'Schedules', icon: CalendarClock },
-  { id: 'agents', zh: '子智能体', en: 'Agents', icon: Cpu },
+  { id: 'agents', zh: '子智能体', en: 'Agents', icon: Bot },
   { id: 'browser', zh: '浏览器', en: 'Browser', icon: Globe },
   { id: 'workspace', zh: '工作空间', en: 'Workspace', icon: FolderOpen },
-  { id: 'memory', zh: '记忆', en: 'Memory', icon: Cpu },
+  { id: 'memory', zh: '记忆', en: 'Memory', icon: Brain },
   { id: 'security', zh: '安全', en: 'Security', icon: Shield },
   { id: 'tools', zh: '工具', en: 'Tools', icon: Wrench },
   { id: 'developer', zh: '开发', en: 'Developer', icon: Code2 },
@@ -311,7 +312,7 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ isZh, 
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] px-5 py-4">
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-600">
-              <Cpu className="h-5 w-5" />
+              <Bot className="h-5 w-5" />
             </span>
             <div>
               <h2 className="text-base font-semibold tracking-tight">

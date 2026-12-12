@@ -8,7 +8,7 @@ import {
   Maximize2,
   PhoneOff,
   Send,
-  Terminal,
+  Sparkles,
   Volume2,
   VolumeX,
   X,
@@ -450,7 +450,7 @@ export const SpiritSpeechBubble: React.FC<SpiritSpeechBubbleProps> = ({ lang, co
               {bubble?.rescueExpanded && bubble.rescueCards && bubble.rescueCards.length > 0 && (
                 <div className="mt-2 space-y-1.5">
                   <div className="flex items-center gap-1 text-[10px] font-medium opacity-75">
-                    <Terminal className="h-3 w-3" />
+                    <Sparkles className="h-3 w-3" />
                     <span>{isZh ? '挑一句直接开口说（点小喇叭先听示范）：' : 'Pick a phrase to hear or speak:'}</span>
                   </div>
                   {bubble.rescueCards.map((card, idx) => (

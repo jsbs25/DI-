@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
+import { Magnetic } from '../ui/interactions.tsx';
 import type { CompanionEdition } from '../ai/companionEditions.ts';
 
 interface HomeBottomNavProps {
@@ -145,17 +146,17 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
     >
       <div
         ref={navBoxRef}
-        className={`pointer-events-auto relative mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-5 items-center rounded-none border px-2 py-1 ${
+        className={`pointer-events-auto relative mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-5 items-center rounded-[24px] border px-2 py-1 ${
           pinkTheme
             ? 'border-pink-200/80 bg-white/88 text-rose-500 shadow-[var(--i2-pink-shadow-md)] backdrop-blur-2xl'
-            : 'bg-[var(--i2-surface)] border-t border-[var(--i2-border)] text-[var(--i2-text)]'
+            : 'i2-glass-nav text-[var(--i2-text)]'
         }`}
       >
         {pill && <span className="one-tabbar-pill" style={{ left: pill.left, width: pill.width, top: 4, bottom: 4 }} aria-hidden="true" />}
         {renderSideItem(SIDE_ITEMS[0])}
         {renderSideItem(SIDE_ITEMS[1])}
         {/* 正中间：活体 AI 本人，点开进入全屏聊天（Interactions 36 · 14 Magnetic 磁吸） */}
-        <div className="flex justify-center">
+        <Magnetic className="flex justify-center">
         <button
           type="button"
           onClick={() => onOpenAiChat?.()}
@@ -164,7 +165,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
           className="group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 transition-transform duration-150 ease-out cursor-pointer active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
         >
           <span
-            className={`relative block  rounded-full transition-transform duration-200 group-hover:scale-[1.06] ${
+            className={`relative block -mt-3 rounded-full transition-transform duration-200 group-hover:scale-[1.06] ${
               pinkTheme ? 'ring-2 ring-rose-300' : 'ring-2 ring-[var(--i2-seal,var(--i2-brand))]'
             }`}
           >
@@ -178,7 +179,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
                 aria-hidden="true"
                 className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center"
               >
-                
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--i2-brand)] opacity-70" />
                 <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[var(--i2-brand)] ring-2 ring-[var(--i2-bg-secondary)]" />
               </span>
             )}
@@ -191,7 +192,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
             ONE AI
           </span>
         </button>
-        </div>
+        </Magnetic>
         {renderSideItem(SIDE_ITEMS[2])}
         {renderSideItem(SIDE_ITEMS[3])}
       </div>

@@ -311,7 +311,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
         <div className="i2-card p-5 sm:p-6">
           <div className="flex items-center gap-2">
             <BookOpenCheck className="h-5 w-5 text-[var(--i2-brand)]" />
-            <h2 className="text-lg font-semibold text-[color:var(--color-one-text)]">{zh ? '真实考试' : 'Real Exam'}</h2>
+            <h2 className="qh-serif text-lg font-semibold text-[color:var(--color-one-text)]">{zh ? '真实考试' : 'Real Exam'}</h2>
           </div>
           <p className="mt-2 text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
             {zh
@@ -342,7 +342,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
                       : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)] hover:border-[var(--i2-brand)]'
                   }`}
                 >
-                  <span className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? l.zh : l.id}</span>
+                  <span className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? l.zh : l.id}</span>
                   <span className="mt-1 block text-xs leading-relaxed text-[color:var(--color-one-text-muted)]">{l.syllabus}</span>
                 </button>
               ))}
@@ -384,7 +384,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
 
         {wrongBook !== null && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? `错题本（${wrongBook.length} 题）` : `Wrong book (${wrongBook.length})`}</h3>
+            <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? `错题本（${wrongBook.length} 题）` : `Wrong book (${wrongBook.length})`}</h3>
             {wrongBook.length === 0 ? (
               <p className="text-sm text-[color:var(--color-one-text-muted)]">{zh ? '还没有错题，先考一次试试。' : 'No wrong answers yet.'}</p>
             ) : (
@@ -397,7 +397,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
           <div className="i2-card p-5">
             <div className="flex items-center gap-2">
               <History className="h-4 w-4 text-[color:var(--color-one-text-dim)]" />
-              <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '历史成绩' : 'History'}</h3>
+              <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '历史成绩' : 'History'}</h3>
             </div>
             <ul className="mt-3 divide-y divide-[var(--i2-separator)]">
               {history.slice(0, 10).map((r) => (
@@ -425,7 +425,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
       <div className="space-y-5">
         <div className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] shadow-[var(--i2-shadow-xs)] p-6 text-center">
           <Trophy className="mx-auto h-8 w-8 text-[var(--i2-warning)]" />
-          <p className="mt-2 text-3xl font-bold tabular-nums text-[color:var(--color-one-text)]">{record.score} / {record.total}</p>
+          <p className="qh-serif mt-2 text-3xl font-bold tabular-nums text-[color:var(--color-one-text)]">{record.score} / {record.total}</p>
           <p className="mt-1 text-sm text-[color:var(--color-one-text-muted)]">
             {zh ? `阿拉伯语 · ${LEVELS.find((l) => l.id === record.level)?.zh} · 用时 ${formatClock(record.durationSec)} · 得分率 ${pct}%` : `Arabic · ${record.level} · ${formatClock(record.durationSec)} · ${pct}%`}
           </p>
@@ -448,7 +448,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
 
         {(record.wrong?.length || 0) > 0 && (
           <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? `错题解析（${record.wrong!.length} 题，已存入错题本）` : 'Review'}</h3>
+            <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? `错题解析（${record.wrong!.length} 题，已存入错题本）` : 'Review'}</h3>
             {record.wrong!.map((item, i) => renderWrongItem(item, `rep-${i}`))}
           </div>
         )}
@@ -486,7 +486,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
         if (qs.length === 0) return null;
         return (
           <section key={section} className="space-y-3">
-            <h3 className="flex items-center gap-2 border-b border-[var(--i2-separator)] pb-2 text-base font-semibold text-[color:var(--color-one-text)]">
+            <h3 className="qh-serif flex items-center gap-2 border-b border-[var(--i2-separator)] pb-2 text-base font-semibold text-[color:var(--color-one-text)]">
               {section === 'listening' ? <Headphones className="h-4 w-4" /> : section === 'writing' ? <PenLine className="h-4 w-4" /> : <BookOpenCheck className="h-4 w-4" />}
               {SECTION_ZH[section]}
               <span className="text-xs font-normal text-[color:var(--color-one-text-dim)]">{zh ? `共 ${qs.reduce((s, q) => s + q.points, 0)} 分` : ''}</span>
@@ -496,7 +496,7 @@ export const LanguageExamCenter: React.FC<{ lang: Language; memberNumber?: strin
               return (
                 <div key={q.id} className="rounded-lg border border-[var(--i2-separator-opaque)] bg-[var(--i2-bg-secondary)] shadow-[var(--i2-shadow-xs)] p-4 sm:p-5">
                   <p className="text-sm font-medium text-[color:var(--color-one-text)]">
-                    <span className="mr-1 font-mono text-xs tabular-nums text-[color:var(--color-one-text-dim)]">{globalIdx}.</span> {q.promptZh}
+                    <span className="qh-index-no">{globalIdx}.</span> {q.promptZh}
                     <span className="ml-2 text-xs font-normal text-[color:var(--color-one-text-dim)]">{q.points} {zh ? '分' : 'pts'}</span>
                   </p>
 

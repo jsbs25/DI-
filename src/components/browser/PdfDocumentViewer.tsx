@@ -33,7 +33,7 @@ import {
   Search,
   Send,
   SlidersHorizontal,
-  Terminal,
+  Sparkles,
   Trash2,
   Upload,
   Volume2,
@@ -2264,7 +2264,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             }}
             title={isZh ? 'ONE AI 伴读' : 'ONE AI Reading'}
           >
-            <Terminal className="h-3.5 w-3.5" />
+            <Sparkles className="h-3.5 w-3.5" />
             <span className="hidden lg:inline">AI</span>
           </button>
 
@@ -3389,7 +3389,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                                   onClick={() => void handleDeepExplain(block.text)}
                                   className="inline-flex items-center gap-1 hover:opacity-100 cursor-pointer"
                                 >
-                                  <Terminal className="h-3 w-3" />
+                                  <Sparkles className="h-3 w-3" />
                                   <span>{isZh ? '精讲' : 'Explain'}</span>
                                 </button>
                               </div>
@@ -3552,7 +3552,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-medium cursor-pointer"
                       style={{ borderColor: palette.border }}
                     >
-                      <Terminal className="h-3.5 w-3.5" />
+                      <Sparkles className="h-3.5 w-3.5" />
                       <span>{isZh ? 'AI 生成全书总结' : 'Summarize Book'}</span>
                     </button>
                     <button
@@ -3684,7 +3684,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               onClick={() => void handleDeepExplain(selectionAction.text)}
               className="inline-flex items-center gap-1 rounded-full bg-[#2B2B2E] px-3 py-1 text-xs font-medium text-white cursor-pointer"
             >
-              <Terminal className="h-3.5 w-3.5" />
+              <Sparkles className="h-3.5 w-3.5" />
               <span>{isZh ? 'AI 精讲' : 'Deep Explain'}</span>
             </button>
             <button
@@ -3841,7 +3841,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           >
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: palette.border }}>
               <div className="flex items-center gap-1.5">
-                <Terminal className="h-3.5 w-3.5 text-[#2B2B2E]" />
+                <Sparkles className="h-3.5 w-3.5 text-[#2B2B2E]" />
                 <span className="text-xs font-semibold">ONE AI {isZh ? '伴读' : 'Reading'}</span>
               </div>
               <button type="button" onClick={() => setAiDrawerOpen(false)} className="p-1 opacity-70 hover:opacity-100 cursor-pointer">

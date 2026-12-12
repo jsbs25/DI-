@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronRight, Clapperboard, Loader2, Terminal, Star, Tv } from 'lucide-react';
+import { ChevronRight, Clapperboard, Loader2, Sparkles, Star, Tv } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 
 export interface MediaQuickSuggestItem {
@@ -215,7 +215,7 @@ export const MediaQuickSuggestPopover: React.FC<PopoverProps> = ({
     >
       <div className="flex items-center justify-between border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3.5 py-2 text-[11px] font-medium text-[var(--i2-text-secondary)]">
         <span className="inline-flex items-center gap-1.5">
-          <Terminal className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
+          <Sparkles className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
           <span>{isZh ? 'TMDB 实时匹配（前 3 条）' : 'TMDB Live Matches (Top 3)'}</span>
         </span>
         {loading && <Loader2 className="h-3 w-3 animate-spin text-[var(--i2-brand)]" />}

@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Home,
-  Terminal,
+  Sparkles,
   MessageCircle,
   GraduationCap,
   BookOpen,
@@ -19,7 +19,7 @@ export type DockItem = {
 
 // Unified 4 core pillars matching HomeBottomNav exactly (ONE AI · 通讯 · 语言中心 · 图书馆)
 export const CORE_PILLAR_NAV: DockItem[] = [
-  { id: 'aihub', tab: 'aihub', icon: Terminal, labelZh: 'ONE AI', labelEn: 'ONE AI', labelAr: 'الذكاء', group: 'core' },
+  { id: 'aihub', tab: 'aihub', icon: Sparkles, labelZh: 'ONE AI', labelEn: 'ONE AI', labelAr: 'الذكاء', group: 'core' },
   { id: 'messages', tab: 'chat', icon: MessageCircle, labelZh: '通讯', labelEn: 'Connect', labelAr: 'التواصل', group: 'core' },
   { id: 'learning', tab: 'arabic-learning', icon: GraduationCap, labelZh: '语言中心', labelEn: 'Language', labelAr: 'اللغات', group: 'core' },
   { id: 'library', tab: 'library', icon: BookOpen, labelZh: '图书馆', labelEn: 'Library', labelAr: 'المكتبة', group: 'core' },

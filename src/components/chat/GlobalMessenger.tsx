@@ -4,61 +4,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import type { Conversation, ChatMessage, User, Language, ChannelIntegration } from '../../types/index.ts';
 import {
-  Send,
-  Languages,
-  Terminal,
-  MessageCircle,
-  Smile,
-  Globe,
-  Search,
-  Plug,
-  ShieldAlert,
-  Users,
-  UserPlus,
-  Check,
-  X,
-  ImagePlus,
-  Paperclip,
-  Reply,
-  Trash2,
-  Undo2,
-  Wifi,
-  WifiOff,
-  RefreshCw,
-  Info,
-  Crown,
-  Shield,
-  LogOut,
-  UserMinus,
-  Download,
-  ChevronLeft,
-  ChevronRight,
-  FileText,
-  AlertTriangle,
-  Eye,
-  Copy,
-  Bell,
-  CheckCheck,
-  User as UserIcon,
-  Settings,
-  Volume2,
-  Phone,
-  PhoneOff,
-  Video,
-  Mic,
-  MicOff,
-  VideoOff,
-  Monitor,
-  MonitorOff,
-  Minimize2,
-  Maximize2,
-  ShieldCheck,
-  Play,
-  Pause,
-  SlidersHorizontal,
-  PictureInPicture2,
-  Camera,
-  ArrowLeftRight,
+  Send, Languages, Sparkles, MessageCircle, Smile, Globe, Search, Plug, ShieldAlert,
+  Users, UserPlus, Check, X, ImagePlus, Paperclip, Reply, Trash2, Undo2,
+  Wifi, WifiOff, RefreshCw, Info, Crown, Shield, LogOut, UserMinus,
+  Download, ChevronLeft, ChevronRight, FileText, AlertTriangle, Eye, Copy,
+  Bell, CheckCheck, User as UserIcon, Settings, Volume2, Phone, PhoneOff, Video, Mic, MicOff, VideoOff, Monitor, MonitorOff,
+  Minimize2, Maximize2, ShieldCheck, Play, Pause, SlidersHorizontal, PictureInPicture2, Camera, ArrowLeftRight
 } from 'lucide-react';
 import { callApi } from '../../services/calls/api.ts';
 import {
@@ -3813,7 +3764,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                       );
                     })()}
                     {msg.translatedContent && !showOrig ? (
-                      <div><p className="whitespace-pre-wrap break-words">{msg.translatedContent}</p><div className="mt-1 text-[10px] opacity-80 flex items-center justify-between"><span className="inline-flex items-center gap-1"><Terminal className="w-3 h-3"/>译文</span><button onClick={()=>setShowOriginalMap(p=>({...p,[msg.id]:!p[msg.id]}))} className="underline">原文</button></div></div>
+                      <div><p className="whitespace-pre-wrap break-words">{msg.translatedContent}</p><div className="mt-1 text-[10px] opacity-80 flex items-center justify-between"><span className="inline-flex items-center gap-1"><Sparkles className="w-3 h-3"/>译文</span><button onClick={()=>setShowOriginalMap(p=>({...p,[msg.id]:!p[msg.id]}))} className="underline">原文</button></div></div>
                     ) : (
                       <div><p className="whitespace-pre-wrap break-words">{msg.content || (msg.attachments?.length?'':'')}</p>{msg.translatedContent && <div className="mt-1 text-[10px] opacity-80 text-right"><button onClick={()=>setShowOriginalMap(p=>({...p,[msg.id]:!p[msg.id]}))} className="underline">译文</button></div>}</div>
                     )}

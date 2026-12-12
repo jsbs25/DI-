@@ -2,7 +2,7 @@ import React from 'react';
 import {
   Home,
   Orbit,
-  Terminal,
+  Sparkles,
   BookOpen,
   GraduationCap,
   Compass,
@@ -20,7 +20,7 @@ import {
   Globe2,
   Moon,
   Palette,
-  Shield,
+  Shield
 } from 'lucide-react';
 import { Language } from '../../types/index.ts';
 
@@ -48,7 +48,7 @@ const NAV_ITEMS: NavItem[] = [
   { tab: 'saturn', icon: Film, label: { zh: '影视中心', en: 'CINEMA' } },
   { tab: 'library', icon: BookOpen, label: { zh: '书库', en: "LIBRARY" } },
   { tab: 'moon', icon: Moon, label: { zh: '天文观测', en: 'OBSERVATORY' } },
-  { tab: 'aihub', icon: Terminal, label: { zh: '人工智能中枢', en: 'AI HUB' } },
+  { tab: 'aihub', icon: Sparkles, label: { zh: '人工智能中枢', en: 'AI HUB' } },
   { tab: 'creator', icon: PenTool, label: { zh: '创作者中心', en: 'CREATOR' } },
   { tab: 'crawler', icon: Radar, label: { zh: '采集网络中枢', en: 'CRAWLER HUB' } },
   { tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言学习中心', en: 'LANGUAGE CENTER' } },

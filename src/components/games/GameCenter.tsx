@@ -8,13 +8,13 @@ import {
   Gamepad2,
   Trophy,
   RotateCcw,
-  Terminal,
+  Sparkles,
   Zap,
   Orbit,
   Swords,
   Globe,
   CheckCircle2,
-  Rocket,
+  Rocket
 } from 'lucide-react';
 
 interface GameCenterProps {
@@ -201,7 +201,7 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
     { id: 'flight' as const, icon: Rocket, label: lang === 'zh' ? '3D 太空穿梭' : 'Space Flight' },
     { id: 'gravity' as const, icon: Orbit, label: lang === 'zh' ? '天体引力沙盒' : 'Gravity Sandbox' },
     { id: 'chess' as const, icon: Swords, label: lang === 'zh' ? '星际国际象棋' : 'Space Chess' },
-    { id: 'gomoku' as const, icon: Terminal, label: t.playGomoku },
+    { id: 'gomoku' as const, icon: Sparkles, label: t.playGomoku },
     { id: 'trivia' as const, icon: Globe, label: t.globalTrivia }
   ];
 

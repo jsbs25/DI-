@@ -15,10 +15,10 @@ import {
   Weight,
   Maximize2,
   Globe2,
-  Terminal,
+  Sparkles,
   Clock,
   Rocket,
-  ArrowRight,
+  ArrowRight
 } from 'lucide-react';
 import { CelestialBody } from './celestialBodies';
 import { getPlanetEcosystem } from './planetEcosystems';
@@ -96,7 +96,7 @@ export const PlanetTelemetryDrawer: React.FC<PlanetTelemetryDrawerProps> = ({
             className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium"
             style={{ color: statusBadgeConfig.tone, background: statusBadgeConfig.bg, borderColor: statusBadgeConfig.border }}
           >
-            <Terminal className="h-3 w-3" />
+            <Sparkles className="h-3 w-3" />
             {statusBadgeConfig.label}
           </span>
         </div>
@@ -129,7 +129,7 @@ export const PlanetTelemetryDrawer: React.FC<PlanetTelemetryDrawerProps> = ({
                 className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs"
                 style={{ borderColor: 'var(--color-one-border)', color: 'var(--color-one-text-dim)', background: 'rgba(244,243,238,0.03)' }}
               >
-                <Terminal className="h-3.5 w-3.5" />
+                <Sparkles className="h-3.5 w-3.5" />
                 生态建设中
               </div>
             )

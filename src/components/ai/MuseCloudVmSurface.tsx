@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Cpu,
+  Brain,
   Camera,
   Check,
+  Cpu,
   Download,
   Edit3,
   FileCode2,
@@ -18,6 +19,7 @@ import {
   Search,
   Shield,
   ShieldCheck,
+  Sparkles,
   Terminal,
   Trash2,
 } from 'lucide-react';
@@ -527,7 +529,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
               { id: 'vm', label: isZh ? '云端电脑与终端' : 'Cloud VM & Terminal', icon: HardDrive },
               { id: 'browser', label: isZh ? '云端浏览器' : 'Cloud Browser', icon: Globe },
               { id: 'sentinel', label: isZh ? 'Sentinel 安全哨兵' : 'Sentinel & Audit', icon: ShieldCheck },
-              { id: 'memory', label: isZh ? `主动记忆 (${effectiveMemories.length})` : `Active Memory (${effectiveMemories.length})`, icon: Cpu },
+              { id: 'memory', label: isZh ? `主动记忆 (${effectiveMemories.length})` : `Active Memory (${effectiveMemories.length})`, icon: Brain },
             ] as const
           ).map((t) => {
             const Icon = t.icon;
@@ -1089,7 +1091,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
                   onClick={() => void handleDedupMemories()}
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 text-[12px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
                 >
-                  <Terminal className="h-3.5 w-3.5" />
+                  <Sparkles className="h-3.5 w-3.5" />
                   <span>{isZh ? '智能去重' : 'Dedup'}</span>
                 </button>
                 <button

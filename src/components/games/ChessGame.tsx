@@ -6,8 +6,8 @@ import {
   Swords,
   ChevronRight,
   Shield,
-  Terminal,
-  Users,
+  Sparkles,
+  Users
 } from 'lucide-react';
 
 type PieceType = 'p' | 'r' | 'n' | 'b' | 'q' | 'k';
