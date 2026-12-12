@@ -194,18 +194,28 @@ export function registerRemoteBrowserRoutes(app: Express, deps: RemoteBrowserRou
       res.status(503).json({ ok: false, error: '真浏览器当前不可用。' });
       return;
     }
-    const session = lightSessionFor(userId);
-    if (!session) {
-      res.status(409).json({ ok: false, error: '浏览器会话已过期，请重新打开网页。' });
-      return;
-    }
     const actions = sanitizeLightActions(req.body?.actions);
     if (!actions) {
       res.status(400).json({ ok: false, error: '操作不合法。' });
       return;
     }
+    // 会话只存进程内存：生产多实例/重启后 act 会落到没有会话的进程，
+    // 实测 open 成功后 act 立刻 409。前端带当前网址来，没会话就按网址
+    // 重建（goto 后再执行动作），不依赖内存会话存活。
+    const session = lightSessionFor(userId);
+    const clientUrl = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
     try {
-      const next = await lightAct(userId, session.url, actions, true);
+      let targetUrl = session?.url || '';
+      let noGoto = Boolean(session);
+      if (!targetUrl && clientUrl && clientUrl.length <= 4096) {
+        targetUrl = (await assertSafePublicUrl(clientUrl)).toString();
+        noGoto = false;
+      }
+      if (!targetUrl) {
+        res.status(409).json({ ok: false, error: '浏览器会话已过期，请重新打开网页。' });
+        return;
+      }
+      const next = await lightAct(userId, targetUrl, actions, noGoto);
       res.json({ ok: true, session: next });
     } catch (error) {
       const message = error instanceof Error ? error.message : '操作失败。';
