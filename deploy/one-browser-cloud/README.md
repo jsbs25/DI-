@@ -20,10 +20,12 @@ SealSkin mounts the Docker socket so it can create isolated browser containers. 
 
 ## DNS and TLS
 
-1. Create a DNS A/AAAA record for `ONE_BROWSER_HOST` pointing to the dedicated browser host.
-2. Allow inbound TCP 80 and 443 to the Caddy container.
-3. Set `ONE_APP_ORIGIN` to the exact One website origin (scheme + hostname + optional port, no trailing slash).
-4. This design uses SealSkin's companion application-key lane. Companion sessions are served on the shared SealSkin origin; do not change this into web-sign-in sessions with per-session subdomains unless wildcard DNS and a wildcard certificate are configured and tested.
+1. Create an A/AAAA record for `ONE_BROWSER_HOST` pointing to the dedicated browser host.
+2. Create a wildcard A/AAAA record for `*.<ONE_BROWSER_HOST>` pointing to the same host. SealSkin's application-key launches are native sessions and use a separate origin per session when session isolation is enabled.
+3. Obtain a trusted wildcard TLS certificate whose SANs cover both `ONE_BROWSER_HOST` and `*.<ONE_BROWSER_HOST>`. Place the certificate and private key at `./certs/fullchain.pem` and `./certs/privkey.pem`; the container paths are set in `.env`.
+4. Allow inbound TCP 80 and 443 to the Caddy container.
+5. Set `ONE_APP_ORIGIN` to the exact One website origin (scheme + hostname + optional port, no trailing slash).
+6. Keep `SEALSKIN_SESSION_ISOLATION=true`. Each remote session then runs on `<session-id>.<ONE_BROWSER_HOST>`, isolated from One and from every other browser session.
 
 ## Start the stack
 
@@ -37,15 +39,17 @@ SealSkin mounts the Docker socket so it can create isolated browser containers. 
 8. Restrict the service account to the browser application, one concurrent session initially, and a measured per-session CPU/memory limit.
 9. Put the application key only in the One server environment:
    - `ONE_SEALSKIN_URL=https://<ONE_BROWSER_HOST>`
+   - `ONE_SEALSKIN_SESSION_DOMAIN=<ONE_BROWSER_HOST>`
+   - `ONE_SEALSKIN_SESSION_ISOLATION=true`
    - `ONE_SEALSKIN_APP_KEY=<dedicated application key>`
    - `ONE_SEALSKIN_BROWSER_APP_ID=<installed browser app id>` (optional; the adapter can discover a browser app)
 10. Never put the SealSkin key in Vite variables, browser JavaScript, or client-visible configuration.
 
 ## Embedded session security
 
-The One adapter calls SealSkin's authenticated `/companion/api/launch/url` endpoint and receives a one-time session URL. It appends `embedded=true`, which makes the session cookie suitable for an embedded viewer.
+The One adapter calls SealSkin's authenticated `/companion/api/launch/url` endpoint and receives a one-time session URL. It opens the URL on the session's own origin (`<session-id>.<ONE_BROWSER_HOST>`) and appends `embedded=true`, which makes the session cookie suitable for an embedded viewer.
 
-The Caddyfile changes the frame policy **only** for the UUID session viewer and its static assets. The session API path keeps SealSkin's original restrictive CSP. The viewer may be framed only by itself and the exact `ONE_APP_ORIGIN`. The arbitrary websites displayed inside remote Chromium are pixels and do not receive any frame-policy override.
+The wildcard Caddy site serves both the base host and per-session subdomains. It changes the frame policy **only** for the UUID session viewer and its static assets. The session API path keeps SealSkin's original restrictive CSP. The viewer may be framed only by itself and the exact `ONE_APP_ORIGIN`. The arbitrary websites displayed inside remote Chromium are pixels and do not receive any frame-policy override.
 
 The One server maps each One account to a deterministic, opaque SealSkin home name. The service key stays server-side; every One API route checks the authenticated One account before returning a session URL or stopping a session. The frontend receives only that user's one-time session URL and must not log or persist it.
 
