@@ -26,10 +26,10 @@ export function resolveLiveInputLanguageHints(sourceLanguage: string): string[] 
 export function resolveLiveActivityDetection(sourceLanguage: string) {
   const language = String(sourceLanguage || '').trim().toLowerCase().split('-')[0];
   const silenceDurationMs =
-    language === 'ar' ? 1000
+    language === 'ar' ? 800
     : language === 'zh' || language === 'yue' ? 600
     : language === 'en' ? 700
-    : 800;
+    : 750;
 
   return {
     ...LIVE_ACTIVITY_DETECTION,
