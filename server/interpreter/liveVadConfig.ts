@@ -1,18 +1,56 @@
 /**
  * ONE Live Interpreter voice-activity detection tuning.
  *
- * Google Live API guidance recommends a 500–800ms silence window for a balance
- * between natural pauses and response latency. Keep the setting centralized
- * and covered by a test so a future latency tweak does not silently reintroduce
- * fragmented phrases.
+ * Keep a responsive default, but do not use the same endpoint for every language:
+ * Arabic conversational turns commonly contain longer clause/breath pauses.
+ * The input ASR language hint is based ONLY on the spoken/source language;
+ * the target language must never bias recognition of the microphone audio.
  */
 export const LIVE_ACTIVITY_DETECTION = Object.freeze({
   disabled: false,
   prefixPaddingMs: 120,
-  silenceDurationMs: 600,
+  silenceDurationMs: 750,
 });
 
-/** Server-side fallback flush windows; keep punctuation flush from splitting natural pauses. */
+const SOURCE_LANGUAGE_HINT_RE = /^[a-z]{2,3}$/i;
+
+/** Return only a known spoken-language hint. "auto" deliberately means no hint. */
+export function resolveLiveInputLanguageHints(sourceLanguage: string): string[] {
+  const value = String(sourceLanguage || '').trim().toLowerCase();
+  if (!value || value === 'auto' || value === 'und') return [];
+  const primary = value.split('-')[0];
+  return SOURCE_LANGUAGE_HINT_RE.test(primary) ? [primary] : [];
+}
+
+/** Per-language speech endpoint: preserve Arabic clause pauses without slowing CJK/English. */
+export function resolveLiveActivityDetection(sourceLanguage: string) {
+  const language = String(sourceLanguage || '').trim().toLowerCase().split('-')[0];
+  const silenceDurationMs =
+    language === 'ar' ? 1000
+    : language === 'zh' || language === 'yue' ? 600
+    : language === 'en' ? 700
+    : 800;
+
+  return {
+    ...LIVE_ACTIVITY_DETECTION,
+    silenceDurationMs,
+  };
+}
+
+/**
+ * The transcribe-only fallback can deliver several completed ASR chunks for one spoken
+ * thought. Debounce long enough to join natural pauses, but flush promptly at a sentence end.
+ */
+export function resolveFallbackTranslationFlushDelay(sourceLanguage: string, text: string): number {
+  if (/[.!?。！？؟۔]\s*$/u.test(String(text || '').trim())) return 500;
+  const language = String(sourceLanguage || '').trim().toLowerCase().split('-')[0];
+  if (language === 'ar') return 1050;
+  if (language === 'zh' || language === 'yue') return 700;
+  if (language === 'en') return 800;
+  return 900;
+}
+
+/** Server-side fallback flush windows; punctuation flush should not split natural pauses. */
 export const LIVE_TRANSLATION_FINALIZE_DELAYS = Object.freeze({
   terminalPunctuationMs: 600,
   naturalPauseMs: 900,
