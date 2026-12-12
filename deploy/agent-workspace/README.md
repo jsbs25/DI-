@@ -92,7 +92,7 @@ One Workspace 从「进程 + 目录围栏」升级为完整容器隔离，并落
 ## 远程对接（网站服务端 ↔ VPS，2026-11-29）
 
 网站服务端不在装 Docker 的机器上时，走远程对接：VPS 上跑
-`vps-agent.mjs`（systemd 服务 one-vps-agent，端口 8791，HMAC 签名鉴权），
+`vps-agent.mjs`（systemd 服务 one-vps-agent，端口 8791，HMAC 签名鉴权），该脚本依赖同目录的 `ssrf-guard.mjs`；更新时必须一起同步，不能只覆盖单个 `.mjs` 文件。浏览器会对初始目标、页面请求和重定向逐次做公网 DNS/IP 校验；DNS 解析与浏览器实际连接之间仍存在理论竞态，完整生产防护还需 VPS 网络层出口 ACL。
 网站侧 `server/agentWorkspace/remoteContainerRunner.ts` 远程调用。
 Boss 在 VPS 上的操作步骤见操作清单（拉代码 → 装 nodejs → 生成密钥 →
 systemd 启动 → 验证 → Boss 后台「VPS 容器服务」表单填地址+密钥）。
