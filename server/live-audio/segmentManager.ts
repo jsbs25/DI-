@@ -37,12 +37,14 @@ export type RecognitionStatus = 'PARTIAL' | 'FINAL' | 'CORRECTION';
 /** 三级断句级别。 */
 export type SegmentLevel = 1 | 2 | 3;
 
-/** M3 ASR Provider 输出的识别事件（输入形状）。 */
+/** M3 ASR Provider 输出的识别事件（输入形状）。
+ * speakerId 在 M3 侧可选（声纹未接时省略），缺省按 'unknown' 处理，
+ * 使 M3 事件可直接喂入本模块（联调 F2，2026-12-12）。 */
 export interface RecognitionEvent {
   sessionId: string;
   segmentId: string;
   sequenceNumber: number;
-  speakerId: string;
+  speakerId?: string;
   sourceLanguage: string;
   text: string;
   timestamp: number;
@@ -250,9 +252,11 @@ export class SemanticSegmentManager {
     const text = String(ev.text || '').trim();
     if (!text) return;
     const now = ev.timestamp || Date.now();
+    // M3 的 speakerId 可选（声纹未接时省略），缺省 'unknown'。
+    const speakerId = ev.speakerId ?? 'unknown';
 
     // 说话人切换：先把上一位的话定稿，再开新片段（已定稿的不重复发）。
-    if (this.current && ev.speakerId !== this.current.speakerId && this.current.text) {
+    if (this.current && speakerId !== this.current.speakerId && this.current.text) {
       if (this.current.emittedLevel < 3) {
         this.emitLevel(this.current, 3, 'speaker-change', now);
       }
@@ -271,7 +275,7 @@ export class SemanticSegmentManager {
       this.current = {
         segmentId: ev.segmentId,
         sequenceNumber: ev.sequenceNumber,
-        speakerId: ev.speakerId,
+        speakerId,
         sourceLanguage: ev.sourceLanguage,
         text,
         level: 1,
@@ -285,9 +289,20 @@ export class SemanticSegmentManager {
         emittedLevel: 0 as SegmentLevel,
         maxSequenceNumber: ev.sequenceNumber,
       };
-      this.lastSpeakerId = ev.speakerId;
+      this.lastSpeakerId = speakerId;
       this.lastSilenceMs = 0;
       this.emitLevel(this.current, 1, 'partial', now);
+      // 联调 F1：首事件即 FINAL + 终点标点时也走快速定稿（与更新路径一致）。
+      // 否则非流式路（阿语整句只出 FINAL）的首句永远等 tick 静音档位才定稿。
+      if (
+        ev.status === 'FINAL' &&
+        STRONG_TERMINALS.test(text) &&
+        this.current.probability >= this.options.level3MinProbability
+      ) {
+        this.emit(this.current, 2, 'provider-final', now);
+        this.emitLevel(this.current, 3, 'provider-final', now);
+        this.current = null;
+      }
       return;
     }
 

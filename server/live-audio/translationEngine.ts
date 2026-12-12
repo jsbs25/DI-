@@ -497,6 +497,8 @@ export class OneTranslationEngine {
 
       // 兜底：Router 不可用/返回无效时走现有免费链，并把上下文当 contextHint 传入。
       // 已取消（旧版本被新版本取代 / 会话已结束）时不再走兜底，直接返回 null。
+      // 联调 F3：兜底输出也要过同一目标语种校验——此前只校验主路输出，
+      // 兜底一句半翻半不翻的混合文本（如 "你好، اليوم怎么样؟"）会直接漏出。
       if (!targetText && !controller.signal.aborted) {
         session.stats.fallbackCalls += 1;
         const fallback = await translateTextUniversal({
@@ -506,8 +508,14 @@ export class OneTranslationEngine {
           contextHint: contextHint || undefined,
         }).catch(() => null);
         if (!controller.signal.aborted && fallback?.ok && fallback.translatedText.trim()) {
-          targetText = fallback.translatedText.trim();
-          provider = fallback.provider;
+          const candidate = fallback.translatedText.trim();
+          const check = TARGET_SCRIPT_CHECKS[session.targetLanguage];
+          if (!check || check(candidate)) {
+            targetText = candidate;
+            provider = fallback.provider;
+          } else {
+            console.warn('[live-translation] fallback output failed target-script check, dropping:', candidate);
+          }
         }
       }
 
