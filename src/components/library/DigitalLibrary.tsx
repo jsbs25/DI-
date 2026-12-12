@@ -229,7 +229,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       const [booksRes, shelfRes, localImports, cachedIds] = await Promise.all([
         fetch('/api/library/books', { credentials: 'include', signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch('/api/library/shelf', { credentials: 'include', signal }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        loadLocalImportedBooks(),
+        loadLocalImportedBooks(currentUser?.id || 'guest'),
         listOfflineCachedBookIds(),
       ]);
 
@@ -1662,6 +1662,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       <BookImportModal
         open={importModalOpen}
         locale={locale}
+        ownerId={currentUser?.id || 'guest'}
         existingBooks={books}
         collections={collections}
         onClose={() => setImportModalOpen(false)}
