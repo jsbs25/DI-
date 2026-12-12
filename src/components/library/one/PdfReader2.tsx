@@ -1463,6 +1463,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           if (
             !cancelled &&
             followingPage <= numPages &&
+            followingPage <= targetPage + 3 &&
             !pageTextCacheRef.current.has(followingPage) &&
             !readCachedPageText(book.id, followingPage) &&
             !ocrPrefetchedPagesRef.current.has(followingPage)
