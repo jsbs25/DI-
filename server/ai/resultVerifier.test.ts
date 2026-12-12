@@ -36,6 +36,19 @@ test('a dispatched client action is not considered verified before device acknow
   assert.equal(summary.gaps.length, 1);
 });
 
+test('a custom verifier cannot promote an unacknowledged dispatch to verified', () => {
+  const unverifiedTool = tool('custom_client_action', 'write');
+  unverifiedTool.verify = () => true;
+
+  const result = verifyToolResult(unverifiedTool, {
+    ok: true,
+    dispatched: true,
+  });
+
+  assert.equal(result.pass, false);
+  assert.match(result.evidence, /尚未收到设备执行回执/);
+});
+
 test('browser open dispatch keeps its stricter page-visibility requirement', () => {
   const result = verifyToolResult(tool('open_browser', 'write'), {
     ok: true,
