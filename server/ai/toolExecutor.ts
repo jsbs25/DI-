@@ -202,6 +202,14 @@ function resolveWorkspaceScopeId(ctx: VoiceToolContext): string {
   return ck.length >= 8 ? (ck.startsWith('anon_') ? ck : `anon_${ck}`) : '';
 }
 
+/** 工作区写/执行 Boss-only 判定（2026-12-12 C-SEC1）：ctx.isBoss 优先，缺省查用户表，00001 恒 Boss */
+function actorIsBoss(ctx: VoiceToolContext): boolean {
+  if (ctx.memberNumber === '00001') return true;
+  if (typeof ctx.isBoss === 'boolean') return ctx.isBoss;
+  const u = ctx.authUserId ? store.users.find((x) => x.id === ctx.authUserId) : undefined;
+  return u ? isBossUser(u) : false;
+}
+
 function workspaceDownloadUrl(ctx: VoiceToolContext, safeName: string): string {
   const qs = !ctx.authUserId && ctx.urlProfileKey ? `?profileKey=${encodeURIComponent(ctx.urlProfileKey)}` : '';
   return `/api/ai/files/${encodeURIComponent(safeName)}${qs}`;
@@ -1738,6 +1746,7 @@ const handlers: Record<string, VoiceToolHandler> = {
     const cmd = String(args.cmd || '').trim();
     if (!cmd) return { ok: false, error: '运行命令需要给出 cmd（命令名，如 date / uname / ls）。' };
     if (!ctx.authUserId) return { ok: false, error: '云端电脑运行命令需要登录后使用（每用户独立工作区，互不可见）。' };
+    if (!actorIsBoss(ctx)) return { ok: false, error: '云端电脑运行命令仅限 Boss 使用，命令没有执行。' };
     const cmdArgs = Array.isArray(args.args) ? args.args.map((a) => String(a)) : [];
     // 云端电脑（VPS 远程容器）没连上就如实报错，绝不拿网站服务器的进程围栏结果冒充云端输出。
     // 提速：缓存状态显示可用时直接用（30 秒内），不每次都等一轮 /health 探测；
@@ -1753,13 +1762,13 @@ const handlers: Record<string, VoiceToolHandler> = {
         ? Math.min(Math.max(Math.floor(timeoutRaw), 1000), 120_000)
         : 30_000;
     try {
-      const r = await runCommand(String(ctx.authUserId), { cmd, args: cmdArgs, timeoutMs });
+      const r = await runCommand(String(ctx.authUserId), { cmd, args: cmdArgs, timeoutMs, actorIsBoss: true });
       const backendLabel =
         r.backend === 'remote'
           ? 'VPS 云端容器'
           : r.backend === 'container'
             ? '本机容器'
-            : '网站服务器进程围栏（VPS 中途断开，隔离级别降级，结果仍真实）';
+            : '隔离容器';
       const outParts: string[] = [];
       if (r.stdout) outParts.push(`stdout：${r.stdout.slice(0, 1200)}`);
       if (r.stderr) outParts.push(`stderr：${r.stderr.slice(0, 600)}`);
@@ -1927,6 +1936,9 @@ const handlers: Record<string, VoiceToolHandler> = {
     if (!ctx.authUserId) {
       return { ok: false, error: '工作区命令执行需要登录后使用（每用户独立隔离工作区，互不可见）。' };
     }
+    if (!actorIsBoss(ctx)) {
+      return { ok: false, error: '工作区运行命令仅限 Boss 使用，命令没有执行。' };
+    }
     const timeoutRaw = Number(args.timeoutMs);
     const timeoutMs =
       Number.isFinite(timeoutRaw) && timeoutRaw > 0
@@ -1938,6 +1950,7 @@ const handlers: Record<string, VoiceToolHandler> = {
         args: cmdArgs,
         timeoutMs,
         signal: ctx.signal,
+        actorIsBoss: true,
       });
       const ok = r.exitCode === 0 && !r.timedOut && !r.cancelled;
       const outParts: string[] = [];
@@ -1980,6 +1993,9 @@ const handlers: Record<string, VoiceToolHandler> = {
       return { ok: false, error: '项目工作区操作需要登录后使用（每用户独立隔离目录）。' };
     }
     const action = String(args.action || '').trim().toLowerCase();
+    if (['write', 'edit', 'mkdir', 'delete'].includes(action) && !actorIsBoss(ctx)) {
+      return { ok: false, error: '工作区写文件仅限 Boss 使用，没有写入。' };
+    }
     const relPath = typeof args.path === 'string' ? args.path.trim() : '';
     try {
       switch (action) {

@@ -21,15 +21,13 @@
  * （EARTH_ONE_AI_DB_FILE || server_data/one_ai.db），只建 agent_workspace_jobs
  * 表；测试可用 ONE_AGENT_WORKSPACE_DB_FILE 指向临时 DB。
  *
- * 诚实边界：默认后端仍是「进程 + 目录围栏」；设 ONE_AGENT_WORKSPACE_BACKEND=
- * container 且服务器装好 Docker + 工作空间镜像后，命令改走一次性加固容器
- * （见 containerRunner.ts：只读根、cap-drop ALL、seccomp、非 root、资源封顶、
- * 无网络、每用户命名卷持久化），这才是操作系统级隔离。Docker 不可用时
- * workspaceBackend() 诚实回退进程围栏，不假装容器隔离。生产
- * 服务器资源有限（小规格 VPS），并发与超时上限即为资源保护。
+ * 安全定版（2026-12-12 审计 C-SEC1/C-AI1 修复）：命令只许在远程容器
+ * （VPS）或本机一次性加固容器里执行，绝不在宿主进程执行用户脚本。
+ * 容器/远程不可用或执行中失败一律 fail-closed 抛 EXEC_UNAVAILABLE（503），
+ * 删除旧「静默降级进程围栏」路。且只有 Boss 身份可执行
+ * （actorIsBoss 必须为 true，调用方负责判定，缺省拒绝）。
  */
 
-import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -48,6 +46,8 @@ import { redactSecrets } from '../ai/executionTrace.ts';
 export interface RunCommandInput {
   cmd: string;
   args: string[];
+  /** 行为者是否 Boss：只有 true 才允许执行（2026-12-12 C-SEC1 修复，缺省拒绝） */
+  actorIsBoss?: boolean;
   timeoutMs?: number;
   signal?: AbortSignal;
   onStdout?: (chunk: string) => void;
@@ -386,37 +386,6 @@ export function listWorkspaceJobs(userId: string, limit = 20): WorkspaceJobRecor
 
 const runningByUser = new Map<string, number>();
 
-function killProcessGroup(child: ChildProcess): void {
-  if (!child.pid) {
-    try {
-      child.kill('SIGKILL');
-    } catch {
-      // 已退出
-    }
-    return;
-  }
-  try {
-    process.kill(-child.pid, 'SIGTERM');
-  } catch {
-    try {
-      child.kill('SIGTERM');
-    } catch {
-      // 已退出
-    }
-  }
-  setTimeout(() => {
-    try {
-      process.kill(-child.pid!, 'SIGKILL');
-    } catch {
-      try {
-        child.kill('SIGKILL');
-      } catch {
-        // 已退出
-      }
-    }
-  }, 2_000).unref?.();
-}
-
 /**
  * 执行白名单命令。要求 ONE_AGENT_WORKSPACE_EXEC === '1'（本层强制）。
  * cwd 锁定用户工作区；环境只透传 PATH/HOME(工作区)/LANG。
@@ -427,6 +396,12 @@ export async function runCommand(
 ): Promise<RunCommandResult> {
   if (!isOneAiSwitchOn('ONE_AGENT_WORKSPACE_EXEC')) {
     throw new WorkspaceError('EXEC_DISABLED', 'ONE AI 提示：命令执行未启用。');
+  }
+  if (input?.actorIsBoss !== true) {
+    throw new WorkspaceError(
+      'COMMAND_FORBIDDEN',
+      'ONE AI 工作区运行命令仅限 Boss 使用。'
+    );
   }
   const cmd = String(input?.cmd ?? '');
   const args = Array.isArray(input?.args) ? input.args.map((a) => String(a)) : [];
@@ -442,7 +417,6 @@ export async function runCommand(
   // node：脚本路径必须经围栏校验且为工作区内真实文件，spawn 用绝对路径
   // 内存上限：V8 老生代封顶，防止工作区脚本吃光宿主内存拖垮服务进程
   const nodeMemoryMb = resolveNodeMemoryMb();
-  let spawnArgs = args;
   if (cmd === 'node') {
     const scriptAbs = confinePath(userId, args[0]);
     let st: fs.Stats;
@@ -454,7 +428,6 @@ export async function runCommand(
     if (!st.isFile()) {
       throw new WorkspaceError('INVALID', 'ONE AI 提示：要运行的不是文件。');
     }
-    spawnArgs = [`--max-old-space-size=${nodeMemoryMb}`, scriptAbs];
   } else if (cmd === 'python3' && args[0] !== '--version') {
     const pyAbs = confinePath(userId, args[0]);
     let st: fs.Stats;
@@ -466,7 +439,6 @@ export async function runCommand(
     if (!st.isFile()) {
       throw new WorkspaceError('INVALID', 'ONE AI 提示：要运行的不是文件。');
     }
-    spawnArgs = ['-I', pyAbs];
   }
 
   const running = runningByUser.get(safeUser) || 0;
@@ -485,15 +457,6 @@ export async function runCommand(
   const jobId = randomUUID();
   const startedAt = Date.now();
   runningByUser.set(safeUser, running + 1);
-
-  const childEnv: Record<string, string> = {
-    PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
-    HOME: wsDir,
-    LANG: process.env.LANG || 'C.UTF-8',
-  };
-  if (cmd === 'npm' || cmd === 'npx') {
-    childEnv.NODE_OPTIONS = `--max-old-space-size=${nodeMemoryMb}`;
-  }
 
   const backend = workspaceBackend();
   let actualBackend: 'remote' | 'container' | 'process' = 'process';
@@ -514,122 +477,6 @@ export async function runCommand(
           ]
         : [cmd, ...args];
 
-  const runProcess = () => new Promise<{
-      exitCode: number | null;
-      signal: string | null;
-      stdout: string;
-      stderr: string;
-      truncated: boolean;
-      timedOut: boolean;
-      cancelled: boolean;
-      stdoutBytes: number;
-      stderrBytes: number;
-    }>((resolve) => {
-      if (input.signal?.aborted) {
-        resolve({
-          exitCode: null,
-          signal: 'SIGTERM',
-          stdout: '',
-          stderr: 'ONE AI 提示：命令已取消。',
-          truncated: false,
-          timedOut: false,
-          cancelled: true,
-          stdoutBytes: 0,
-          stderrBytes: 0,
-        });
-        return;
-      }
-      let stdoutBuf = Buffer.alloc(0);
-      let stderrBuf = Buffer.alloc(0);
-      let stdoutBytes = 0;
-      let stderrBytes = 0;
-      let truncated = false;
-      let timedOut = false;
-      let cancelled = false;
-      let settled = false;
-
-      const child = spawn(cmd, spawnArgs, {
-        cwd: wsDir,
-        env: childEnv,
-        shell: false,
-        detached: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-
-      const onAbort = () => {
-        cancelled = true;
-        killProcessGroup(child);
-      };
-      input.signal?.addEventListener('abort', onAbort, { once: true });
-
-      const finish = (exitCode: number | null, signal: string | null) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        input.signal?.removeEventListener('abort', onAbort);
-        let stdout = redactSecrets(stdoutBuf.toString('utf8'));
-        let stderr = redactSecrets(stderrBuf.toString('utf8'));
-        if (truncated) {
-          if (stdoutBytes > MAX_OUTPUT_BYTES) stdout += TRUNCATION_NOTE;
-          if (stderrBytes > MAX_OUTPUT_BYTES) stderr += TRUNCATION_NOTE;
-        }
-        resolve({
-          exitCode,
-          signal,
-          stdout,
-          stderr,
-          truncated,
-          timedOut,
-          cancelled,
-          stdoutBytes,
-          stderrBytes,
-        });
-      };
-
-      const timer = setTimeout(() => {
-        timedOut = true;
-        killProcessGroup(child);
-      }, timeoutMs);
-      timer.unref?.();
-
-      child.stdout?.on('data', (chunk: Buffer) => {
-        stdoutBytes += chunk.length;
-        if (stdoutBuf.length < MAX_OUTPUT_BYTES) {
-          const room = MAX_OUTPUT_BYTES - stdoutBuf.length;
-          stdoutBuf = Buffer.concat([stdoutBuf, chunk.subarray(0, room)]);
-        }
-        if (stdoutBytes > MAX_OUTPUT_BYTES) truncated = true;
-        if (input.onStdout) {
-          try {
-            input.onStdout(redactSecrets(chunk.toString('utf8')));
-          } catch {}
-        }
-      });
-      child.stderr?.on('data', (chunk: Buffer) => {
-        stderrBytes += chunk.length;
-        if (stderrBuf.length < MAX_OUTPUT_BYTES) {
-          const room = MAX_OUTPUT_BYTES - stderrBuf.length;
-          stderrBuf = Buffer.concat([stderrBuf, chunk.subarray(0, room)]);
-        }
-        if (stderrBytes > MAX_OUTPUT_BYTES) truncated = true;
-        if (input.onStderr) {
-          try {
-            input.onStderr(redactSecrets(chunk.toString('utf8')));
-          } catch {}
-        }
-      });
-      child.on('error', (err) => {
-        stderrBuf = Buffer.concat([
-          stderrBuf,
-          Buffer.from(`ONE AI 无法启动命令：${err.message}`, 'utf8'),
-        ]);
-        finish(null, null);
-      });
-      child.on('close', (code, signal) => {
-        finish(code, signal);
-      });
-    });
-
   try {
     let outcome: {
       exitCode: number | null;
@@ -642,17 +489,24 @@ export async function runCommand(
       stdoutBytes: number;
       stderrBytes: number;
     };
-    if (backend === 'remote') {
-      try {
+    // fail-closed：只走远程/本机容器；失败回 503，绝不降级宿主进程执行
+    try {
+      if (backend === 'remote') {
         outcome = await runRemoteContainerCommand(userId, containerArgv, timeoutMs);
-      } catch {
-        actualBackend = 'process';
-        outcome = await runProcess();
+      } else if (backend === 'container') {
+        outcome = await runContainerCommand(userId, containerArgv, timeoutMs, input.signal);
+      } else {
+        throw new WorkspaceError(
+          'EXEC_UNAVAILABLE',
+          'ONE AI 提示：隔离容器未就绪，命令没有执行（不会在服务器宿主进程运行）。'
+        );
       }
-    } else if (backend === 'container') {
-      outcome = await runContainerCommand(userId, containerArgv, timeoutMs, input.signal);
-    } else {
-      outcome = await runProcess();
+    } catch (err) {
+      if (err instanceof WorkspaceError && err.code === 'EXEC_UNAVAILABLE') throw err;
+      throw new WorkspaceError(
+        'EXEC_UNAVAILABLE',
+        'ONE AI 提示：隔离容器执行失败，命令没有执行（不会降级到服务器宿主进程）。'
+      );
     }
 
     const durationMs = Date.now() - startedAt;
