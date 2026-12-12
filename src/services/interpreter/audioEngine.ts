@@ -996,6 +996,11 @@ export class InterpreterAudioEngine {
         if (msg.type === 'pong') return;
 
         if (msg.type === 'session.created') {
+          // The server fallback already has interim ASR; avoid running a second
+          // browser-native recognizer against the same microphone stream.
+          if (String(msg.model || '').includes('gemini-3.5-transcribe-live')) {
+            this.stopSpeculativeSpeechHint();
+          }
           this.callbacks.onRouteResolved({
             providerLabel: msg.provider || 'Gemini 4 Live Translate',
             modelId: msg.model || 'gemini-4-live-translate',
@@ -1056,10 +1061,11 @@ export class InterpreterAudioEngine {
           // visible until the authoritative live translation stream takes over.
           if (Date.now() - this.lastAuthoritativeDeltaAt > 1200) {
             this.callbacks.onPartial({
-              segmentId: 'spec_live',
+              segmentId: String(msg.segmentId || 'spec_live'),
               channel: msg.channel === 'B' ? 'B' : 'A',
               speakerId: msg.speakerId || 'spk_a',
               speakerLabel: msg.speakerLabel || 'Speaker',
+              sourceLanguage: msg.sourceLanguage || this.channelTargets[msg.channel === 'B' ? 'B' : 'A'].sourceLanguage,
               sourceText: msg.sourceText || '',
               translatedText: msg.translatedText || '',
               targetLanguage: msg.targetLanguage || this.channelTargets[msg.channel === 'B' ? 'B' : 'A'].targetLanguage,

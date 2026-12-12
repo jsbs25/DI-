@@ -35,6 +35,8 @@ import {
   resolveLiveActivityDetection,
   resolveLiveInputLanguageHints,
 } from './liveVadConfig.ts';
+import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
+import { resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import {
   getInterpreterLiveAiClient,
@@ -85,6 +87,8 @@ interface ChannelState {
   pendingAudioQueue: Array<{ data: string; rate: number }>;
   connectedAt: number;
   lastAudioAt: number;
+  /** First audible input frame in the current utterance; zero means no speech onset recorded yet. */
+  activeTurnFirstAudioAt: number;
   lastOutputAt: number;
   lastAudibleAudioAt: number;
   audioBytesReceived: number;
@@ -98,6 +102,12 @@ interface ChannelState {
   closing: boolean;
   finalizeTimer: ReturnType<typeof setTimeout> | null;
   fallbackFlushTimer: ReturnType<typeof setTimeout> | null;
+  /** Bounded, abortable translation preview for interim ASR on the fallback path. */
+  fallbackPreviewTimer: ReturnType<typeof setTimeout> | null;
+  fallbackPreviewText: string;
+  fallbackPreviewSentText: string;
+  fallbackPreviewSentAt: number;
+  fallbackPreviewSeq: number;
   /** 累积待声纹识别的 PCM（16kHz 单声道，满 ~0.5 秒提一次特征） */
   voiceBuf: Buffer;
   /** 本通道最近一次声纹确认的说话人（声纹未确认前沿用通道标签） */
@@ -409,6 +419,68 @@ export function attachInterpreterWs(
       };
     };
 
+    const scheduleFallbackPreview = (ch: ChannelState, text: string, epoch: number) => {
+      if (socketClosed || ch.closing || ch.textOnly || ch.mode !== 'universal_fallback') return;
+      const clean = String(text || '').trim().slice(0, 320);
+      if (clean.length < 2) return;
+      ch.fallbackPreviewText = clean;
+      if (ch.fallbackPreviewTimer) return;
+
+      const delayMs = resolveFallbackPreviewDelay(ch.fallbackPreviewSentAt, Date.now());
+      ch.fallbackPreviewTimer = setTimeout(() => {
+        ch.fallbackPreviewTimer = null;
+        const latest = ch.fallbackPreviewText.trim();
+        if (
+          socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
+          channelEpoch[ch.channel] !== epoch || latest.length < 2 || latest === ch.fallbackPreviewSentText
+        ) return;
+
+        const seq = ++ch.fallbackPreviewSeq;
+        ch.fallbackPreviewSentAt = Date.now();
+        ch.fallbackPreviewSentText = latest;
+        void translateSpeculativePhraseStream({
+          text: latest,
+          langA: ch.sourceLanguage || 'auto',
+          langB: ch.targetLanguage,
+          lockedTarget: ch.targetLanguage,
+          shouldAbort: () =>
+            socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
+            channelEpoch[ch.channel] !== epoch || seq !== ch.fallbackPreviewSeq ||
+            latest !== ch.fallbackPreviewText.trim(),
+          onPartial: (translatedSoFar, latencyMs) => {
+            if (
+              socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
+              channelEpoch[ch.channel] !== epoch || seq !== ch.fallbackPreviewSeq ||
+              latest !== ch.fallbackPreviewText.trim()
+            ) return;
+            safeSend(ws, {
+              type: 'session.speculative.delta',
+              channel: ch.channel,
+              segmentId: ch.activeSegmentId,
+              sourceLanguage: ch.sourceLanguage,
+              sourceText: latest,
+              translatedText: translatedSoFar,
+              targetLanguage: ch.targetLanguage,
+              speakerId: ch.speakerId,
+              speakerLabel: ch.speakerLabel,
+              latencyMs,
+            });
+          },
+        }).catch(() => {});
+      }, delayMs);
+    };
+
+    const invalidateFallbackPreview = (ch: ChannelState) => {
+      ch.fallbackPreviewSeq += 1;
+      if (ch.fallbackPreviewTimer) {
+        clearTimeout(ch.fallbackPreviewTimer);
+        ch.fallbackPreviewTimer = null;
+      }
+      ch.fallbackPreviewText = '';
+      ch.fallbackPreviewSentText = '';
+      ch.fallbackPreviewSentAt = 0;
+    };
+
     const isLiveRecentlyActive = () => {
       const now = Date.now();
       const chA = channels.get('A');
@@ -428,6 +500,7 @@ export function attachInterpreterWs(
         ch.finalizeTimer = null;
       }
 
+      invalidateFallbackPreview(ch);
       const src = ch.inputBuffer.trim();
       // 目标中文时，译文只出中文：直播路 Gemini 偶尔混入别的语言，这里落库前清理。
       const tgtRaw = ch.outputBuffer.trim();
@@ -439,11 +512,14 @@ export function attachInterpreterWs(
       if (!tgt && (isAutoDual || !src)) {
         ch.inputBuffer = '';
         ch.outputBuffer = '';
+        ch.activeTurnFirstAudioAt = 0;
         return;
       }
 
       const endMs = Math.max(0, Date.now() - sessionOriginMs);
-      const startMs = Math.max(0, Math.min(endMs, ch.turnStartMs));
+      const startMs = ch.activeTurnFirstAudioAt > 0
+        ? Math.max(0, Math.min(endMs, ch.activeTurnFirstAudioAt - sessionOriginMs))
+        : Math.max(0, Math.min(endMs, ch.turnStartMs));
       const segId = ch.activeSegmentId;
 
       if (boundSessionId) {
@@ -480,6 +556,7 @@ export function attachInterpreterWs(
       ch.inputBuffer = '';
       ch.outputBuffer = '';
       ch.turnStartMs = endMs;
+      ch.activeTurnFirstAudioAt = 0;
       ch.firstInputTranscriptEmitted = false;
       ch.firstOutputTranscriptEmitted = false;
       ch.firstOutputAudioEmitted = false;
@@ -513,6 +590,7 @@ export function attachInterpreterWs(
         clearTimeout(ch.fallbackFlushTimer);
         ch.fallbackFlushTimer = null;
       }
+      invalidateFallbackPreview(ch);
       if (drainMs > 0 && ch.outputBuffer.trim()) {
         await new Promise((r) => setTimeout(r, Math.min(drainMs, 650)));
       }
@@ -541,9 +619,13 @@ export function attachInterpreterWs(
         // F2：纯文本模式无实时语音会话，音频直接丢弃，不进等待队列、不计用量。
         return;
       }
-      ch.lastAudioAt = Date.now();
+      const audioReceivedAt = Date.now();
+      ch.lastAudioAt = audioReceivedAt;
       ch.audioBytesReceived += byteLen;
       const pcmBuf = Buffer.from(audioB64, 'base64');
+      if (ch.activeTurnFirstAudioAt === 0 && hasAudiblePcmBuffer(pcmBuf, 48)) {
+        ch.activeTurnFirstAudioAt = audioReceivedAt;
+      }
       // 声纹识别：只认 16kHz 音频（24kHz 上行不参与）
       if (rate === 16000) {
         try {
@@ -668,8 +750,10 @@ export function attachInterpreterWs(
               if (changed) {
                 if (!ch.firstInputTranscriptEmitted) {
                   ch.firstInputTranscriptEmitted = true;
-                  ch.turnStartMs = Math.max(0, Date.now() - sessionOriginMs);
-                  const lat = Math.max(0, Date.now() - ch.lastAudioAt);
+                  ch.turnStartMs = ch.activeTurnFirstAudioAt > 0
+                    ? Math.max(0, ch.activeTurnFirstAudioAt - sessionOriginMs)
+                    : Math.max(0, Date.now() - sessionOriginMs);
+                  const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
                   safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_source_transcript_ms', latencyMs: lat });
                 }
                 ch.inputBuffer = next;
@@ -699,7 +783,7 @@ export function attachInterpreterWs(
                 ch.lastOutputAt = Date.now();
                 if (!ch.firstOutputTranscriptEmitted) {
                   ch.firstOutputTranscriptEmitted = true;
-                  const lat = Math.max(0, Date.now() - ch.lastAudioAt);
+                  const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
                   interpreterDb.recordProviderEvent({
                     sessionId: session.id,
                     userId: user.id,
@@ -753,7 +837,7 @@ export function attachInterpreterWs(
 
                 if (!ch.firstOutputAudioEmitted) {
                   ch.firstOutputAudioEmitted = true;
-                  const lat = Math.max(0, now - ch.lastAudioAt);
+                  const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, now, ch.lastAudioAt);
                   interpreterDb.recordProviderEvent({
                     sessionId: session.id,
                     userId: user.id,
@@ -1135,15 +1219,18 @@ export function attachInterpreterWs(
                 if (sc.interimInputTranscription?.text) {
                   const interim = cleanLiveTranscriptDelta(String(sc.interimInputTranscription.text));
                   if (interim) {
+                    const previewSourceText = (ch.inputBuffer + ' ' + interim).trim();
                     safeSend(ws, {
                       type: 'session.input_transcript.delta',
                       channel: dir,
                       segmentId: ch.activeSegmentId,
                       delta: interim,
-                      fullText: (ch.inputBuffer + ' ' + interim).trim(),
+                      fullText: previewSourceText,
                       speakerId: ch.speakerId,
                       speakerLabel: ch.speakerLabel,
                     });
+                    // Server-side interim translation also works when browser SpeechRecognition is unavailable.
+                    scheduleFallbackPreview(ch, previewSourceText, myEpoch);
                   }
                 }
 
@@ -1163,6 +1250,7 @@ export function attachInterpreterWs(
 
                   if (ch.fallbackFlushTimer) clearTimeout(ch.fallbackFlushTimer);
                   ch.fallbackFlushTimer = setTimeout(() => {
+                    invalidateFallbackPreview(ch);
                     const phrase = ch.inputBuffer.trim();
                     if (!phrase || ch.closing) return;
                     void (async () => {
@@ -1334,6 +1422,7 @@ export function attachInterpreterWs(
         pendingAudioQueue: [],
         connectedAt: Date.now(),
         lastAudioAt: Date.now(),
+        activeTurnFirstAudioAt: 0,
         lastOutputAt: 0,
         lastAudibleAudioAt: 0,
         audioBytesReceived: 0,
@@ -1347,6 +1436,11 @@ export function attachInterpreterWs(
         closing: false,
         finalizeTimer: null,
         fallbackFlushTimer: null,
+        fallbackPreviewTimer: null,
+        fallbackPreviewText: '',
+        fallbackPreviewSentText: '',
+        fallbackPreviewSentAt: 0,
+        fallbackPreviewSeq: 0,
         voiceBuf: Buffer.alloc(0),
         voiceSpeakerId: null,
         pipelineMode: resolveLivePipelineMode(pkt.preferPipeline),
