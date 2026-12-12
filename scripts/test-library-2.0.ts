@@ -14,7 +14,7 @@ import {
   paginateBlocks,
   segmentsToBlocks,
 } from '../src/components/library/one/readerCore.ts';
-import { ownerScopedBookId } from '../src/utils/libraryBookIdentity.ts';
+import { ownerScopedBookId, serverUploadBookBaseId } from '../src/utils/libraryBookIdentity.ts';
 import {
   formatBookFormat,
   formatCategoryLabel,
@@ -290,6 +290,16 @@ test('server_data.json is never created or modified by the Library test suite', 
   assert.ok(Array.isArray(data.books), 'Existing books collection remains readable');
   assert.ok(Array.isArray(data.users), 'Existing user accounts collection remains readable');
   assert.deepEqual(fs.readFileSync(dataFile), originalBytes, 'Existing server_data.json bytes must remain unchanged');
+});
+
+const sha1KnownVectorBytes = new TextEncoder().encode('abc');
+const sha1KnownVectorBuffer = sha1KnownVectorBytes.buffer.slice(
+  sha1KnownVectorBytes.byteOffset,
+  sha1KnownVectorBytes.byteOffset + sha1KnownVectorBytes.byteLength
+) as ArrayBuffer;
+const serverSha1PdfId = await serverUploadBookBaseId('pdf', sha1KnownVectorBuffer);
+test('offline import ID matches the server SHA-1 upload identity', () => {
+  assert.equal(serverSha1PdfId, 'book_pdf_a9993e364706');
 });
 
 console.log(`\nONE Library 2.0 Test Results: ${passed} passed, ${failed} failed`);
