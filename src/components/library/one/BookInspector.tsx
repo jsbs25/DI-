@@ -26,6 +26,7 @@ import {
   type LibraryLocale,
 } from './libraryTypes.ts';
 import { BookCover } from './BookCover.tsx';
+import { languageIntelApi, type LibraryPracticePack } from '../../learning/intel/api.ts';
 
 export interface BookInspectorProps {
   book: Book | null;
@@ -70,6 +71,12 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
   const [loadingOutline, setLoadingOutline] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showCollectionsPicker, setShowCollectionsPicker] = useState(false);
+  const [studyTargetLang, setStudyTargetLang] = useState('ar');
+  const [studyChapterId, setStudyChapterId] = useState('');
+  const [studyPack, setStudyPack] = useState<LibraryPracticePack | null>(null);
+  const [studyStatus, setStudyStatus] = useState<'idle' | 'loading' | 'error' | 'ready'>('idle');
+  const [studyError, setStudyError] = useState('');
+
   // Interactions 36 · 23 Star Rating：我的评分（本地存，按书 id）
   const [myRating, setMyRating] = useState<number>(() => {
     try { return Number(localStorage.getItem(`one-book-rating-${book?.id}`) || 0); } catch { return 0; }
@@ -77,6 +84,31 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
   useEffect(() => {
     try { setMyRating(Number(localStorage.getItem(`one-book-rating-${book?.id}`) || 0)); } catch { setMyRating(0); }
   }, [book?.id]);
+  useEffect(() => {
+    setStudyPack(null);
+    setStudyStatus('idle');
+    setStudyError('');
+    setStudyChapterId('');
+  }, [book?.id]);
+
+  const handleGenerateStudyPack = async () => {
+    if (!book || studyStatus === 'loading') return;
+    setStudyStatus('loading');
+    setStudyError('');
+    try {
+      const pack = await languageIntelApi.generateFromLibraryBook({
+        bookId: book.id,
+        targetLang: studyTargetLang,
+        chapterId: studyChapterId || undefined,
+      });
+      setStudyPack(pack);
+      setStudyStatus('ready');
+    } catch (error) {
+      setStudyStatus('error');
+      setStudyError(error instanceof Error ? error.message : '练习包生成失败，请重试。');
+    }
+  };
+
 
   useEffect(() => {
     if (!book) {
@@ -273,8 +305,68 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
                 {t.downloadOriginal}
               </a>
             )}
+
           </div>
         </div>
+
+        {/* Book → Language Center: grounded in readable chapter text. */}
+        <section className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/55 p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-[var(--i2-seal)]" />
+            <div className="min-w-0">
+              <h3 className="text-[13px] font-semibold">{locale === 'zh' ? '从本书生成语言练习' : locale === 'ar' ? 'أنشئ تدريبات من هذا الكتاب' : 'Create language practice from this book'}</h3>
+              <p className="text-[11px] text-[var(--i2-text-tertiary)]">{locale === 'zh' ? '生词、语法、听力与口语素材会连接到语言中心。' : locale === 'ar' ? 'تُربط المفردات والقواعد والاستماع والتحدث بمركز اللغات.' : 'Save vocabulary and listening material to Language Center.'}</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="min-w-0 text-[11px] text-[var(--i2-text-secondary)]">
+              {locale === 'zh' ? '学习语言' : locale === 'ar' ? 'لغة التعلّم' : 'Study language'}
+              <select value={studyTargetLang} onChange={(e) => setStudyTargetLang(e.target.value)} className="mt-1 w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-2 py-2 text-xs text-[var(--i2-text)]">
+                <option value="ar">العربية · Arabic</option>
+                <option value="en">English</option>
+                <option value="fr">Français</option>
+                <option value="es">Español</option>
+                <option value="ja">日本語</option>
+                <option value="ko">한국어</option>
+              </select>
+            </label>
+            <label className="min-w-0 text-[11px] text-[var(--i2-text-secondary)]">
+              {locale === 'zh' ? '内容范围' : locale === 'ar' ? 'نطاق المحتوى' : 'Content range'}
+              <select value={studyChapterId} onChange={(e) => setStudyChapterId(e.target.value)} className="mt-1 w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-2 py-2 text-xs text-[var(--i2-text)]">
+                <option value="">{locale === 'zh' ? '全书精选' : locale === 'ar' ? 'مختارات من الكتاب' : 'Selected book content'}</option>
+                {outline.map((chapter) => <option key={chapter.id} value={chapter.id}>{chapter.title}</option>)}
+              </select>
+            </label>
+          </div>
+          <button type="button" onClick={() => void handleGenerateStudyPack()} disabled={studyStatus === 'loading'} className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--i2-text)] px-3 py-2 text-xs font-medium text-[var(--i2-on-brand)] transition-opacity hover:opacity-90 disabled:opacity-60 dark:bg-[var(--i2-brand)]">
+            {studyStatus === 'loading' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <BookOpen className="h-3.5 w-3.5" />}
+            {studyStatus === 'loading'
+              ? (locale === 'zh' ? '正在分析本书…' : locale === 'ar' ? 'جارٍ تحليل الكتاب…' : 'Building study pack…')
+              : (locale === 'zh' ? '生成学习材料' : locale === 'ar' ? 'إنشاء مواد التعلّم' : 'Generate study pack')}
+          </button>
+          {studyStatus === 'error' && <p role="alert" className="text-xs leading-relaxed text-[var(--i2-danger)]">{studyError}</p>}
+          {studyPack && (
+            <div className="space-y-2.5 border-t border-[var(--i2-border)] pt-3">
+              <p role="status" className="text-xs leading-relaxed text-[var(--i2-text-secondary)]">{studyPack.notice}</p>
+              {studyPack.source === 'fallback' && <p className="text-[11px] text-[var(--i2-text-tertiary)]">{locale === 'zh' ? '本次使用规则降级素材，不是 AI 提取结果。' : 'Fallback material was used; this is not an AI extraction.'}</p>}
+              <div className="flex flex-wrap gap-1.5">
+                {studyPack.savedWords.slice(0, 12).map((word) => <span key={word} className="rounded-lg border border-[var(--i2-border)] px-2 py-1 text-[11px]">{word}</span>)}
+              </div>
+              {studyPack.skippedWords.length > 0 && <p className="text-[11px] text-[var(--i2-text-tertiary)]">{studyPack.skippedWords.length + (locale === 'zh' ? ' 个词未能保存到复习卡片。' : ' words were not saved to review cards.')}</p>}
+              {studyPack.grammarPoints.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-semibold">{locale === 'zh' ? '语法要点' : locale === 'ar' ? 'نقاط القواعد' : 'Grammar points'}</p>
+                  {studyPack.grammarPoints.slice(0, 3).map((item, index) => <div key={index} className="rounded-lg bg-[var(--i2-fill-secondary)] p-2 text-[11px]"><p className="font-medium">{item.title}</p><p className="mt-1 leading-relaxed text-[var(--i2-text-secondary)]">{item.explanation}</p></div>)}
+                </div>
+              )}
+              <div className="text-[11px] text-[var(--i2-text-secondary)]">
+                {studyPack.listening.sentences.length > 0 && <p>{locale === 'zh' ? '听力素材：' + studyPack.listening.sentences.length + ' 句' + (studyPack.listening.persisted ? '（已存入语言中心）' : '（未保存）') : 'Listening: ' + studyPack.listening.sentences.length + ' sentences' + (studyPack.listening.persisted ? ' · saved' : '')}</p>}
+                {studyPack.speakingPrompts.length > 0 && <p>{locale === 'zh' ? '口语练习：' + studyPack.speakingPrompts.length + ' 项' : 'Speaking prompts: ' + studyPack.speakingPrompts.length}</p>}
+                {studyPack.readingQuestions.length > 0 && <p>{locale === 'zh' ? '阅读理解：' + studyPack.readingQuestions.length + ' 题' : 'Reading questions: ' + studyPack.readingQuestions.length}</p>}
+              </div>
+            </div>
+          )}
+        </section>
 
         {/* Collections */}
         {allCollections.length > 0 && (
