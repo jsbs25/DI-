@@ -468,7 +468,21 @@ export interface LibraryPracticePack {
   readingQuestions: Array<{ question: string; answer?: string }>;
   writingTask: { title: string; instruction: string };
   source: 'ai' | 'fallback';
+  savedToArchive?: boolean;
+  archiveId?: string | null;
   notice: string;
+}
+
+export interface SavedLibraryPracticePack {
+  id: string;
+  sourceBookId: string;
+  bookTitle: string;
+  chapterId: string | null;
+  chapterTitle: string;
+  targetLang: string;
+  createdAt: string;
+  updatedAt: string;
+  pack: LibraryPracticePack;
 }
 
 // ---------------------------------------------------------------------------
@@ -692,6 +706,13 @@ export const languageIntelApi = {
     });
     if (!result?.pack) throw new LanguageIntelApiError('语言中心没有返回练习包。', 502);
     return result.pack;
+  },
+  listLibraryPracticePacks: async (lang?: string, limit = 30): Promise<SavedLibraryPracticePack[]> => {
+    const qs = new URLSearchParams();
+    if (lang) qs.set('lang', lang);
+    qs.set('limit', String(limit));
+    const result = await get<{ packs?: SavedLibraryPracticePack[] }>(`/library-bridge/packs?${qs.toString()}`);
+    return Array.isArray(result?.packs) ? result.packs : [];
   },
 };
 
