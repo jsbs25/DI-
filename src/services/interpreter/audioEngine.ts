@@ -1061,7 +1061,7 @@ export class InterpreterAudioEngine {
           // visible until the authoritative live translation stream takes over.
           if (Date.now() - this.lastAuthoritativeDeltaAt > 1200) {
             this.callbacks.onPartial({
-              segmentId: 'spec_live',
+              segmentId: String(msg.segmentId || 'spec_live'),
               channel: msg.channel === 'B' ? 'B' : 'A',
               speakerId: msg.speakerId || 'spk_a',
               speakerLabel: msg.speakerLabel || 'Speaker',
