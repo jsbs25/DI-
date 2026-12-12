@@ -12,14 +12,33 @@ export const LIVE_ACTIVITY_DETECTION = Object.freeze({
   silenceDurationMs: 750,
 });
 
-const SOURCE_LANGUAGE_HINT_RE = /^[a-z]{2,3}$/i;
+const LANGUAGE_HINT_RE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
 
-/** Return only a known spoken-language hint. "auto" deliberately means no hint. */
-export function resolveLiveInputLanguageHints(sourceLanguage: string): string[] {
-  const value = String(sourceLanguage || '').trim().toLowerCase();
-  if (!value || value === 'auto' || value === 'und') return [];
-  const primary = value.split('-')[0];
-  return SOURCE_LANGUAGE_HINT_RE.test(primary) ? [primary] : [];
+/**
+ * Return BCP-47 hints for the languages that may be heard on the shared microphone.
+ * In AUTO/bidirectional mode either participant can speak into the same stream, so
+ * both sides of the selected pair may be present. An "auto" value is not forced.
+ */
+export function resolveLiveInputLanguageHints(
+  sourceLanguage: string,
+  targetLanguage: string,
+): string[] {
+  const toBcp47 = (raw: string): string | null => {
+    const value = String(raw || '').trim().replace(/_/g, '-');
+    if (!value || /^(?:auto|detect|und)$/i.test(value) || !LANGUAGE_HINT_RE.test(value)) return null;
+    const parts = value.split('-');
+    const language = parts[0].toLowerCase();
+    const region = parts.slice(1).map((part) => part.length === 2 ? part.toUpperCase() : part).join('-');
+    // ONE's Chinese option means Simplified Mandarin; Gemini 4 documents zh-Hans.
+    if (language === 'zh') return region ? `zh-${region}` : 'zh-Hans';
+    return region ? `${language}-${region}` : language;
+  };
+
+  return [...new Set(
+    [sourceLanguage, targetLanguage]
+      .map(toBcp47)
+      .filter((value): value is string => Boolean(value)),
+  )];
 }
 
 /** Per-language speech endpoint: preserve Arabic clause pauses without slowing CJK/English. */
