@@ -93,7 +93,7 @@ export class SealSkinClient {
     this.timeoutMs = Math.max(5_000, Math.min(120_000, config.timeoutMs ?? 90_000));
   }
 
-  private async request<T extends JsonRecord>(
+  private async request<T = JsonRecord>(
     path: string,
     options: { method?: string; body?: JsonRecord; timeoutMs?: number } = {},
   ): Promise<T> {
@@ -123,7 +123,7 @@ export class SealSkinClient {
           : `HTTP ${response.status}`;
         throw new Error(`SealSkin request failed (${response.status}): ${detail.slice(0, 240)}`);
       }
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      if (!parsed || typeof parsed !== 'object') {
         throw new Error('SealSkin returned an invalid JSON response.');
       }
       return parsed as T;
@@ -140,13 +140,13 @@ export class SealSkinClient {
       method: 'POST',
       body: {},
     });
-    const apps = Array.isArray(result) ? result : result.applications;
+    const apps = Array.isArray(result) ? result : result.applications ?? result.apps;
     return Array.isArray(apps) ? apps as SealSkinApplication[] : [];
   }
 
   async listHomes(): Promise<SealSkinHome[]> {
     const result = await this.request<JsonRecord>('companion/api/homedirs');
-    const homes = Array.isArray(result) ? result : result.homedirs;
+    const homes = Array.isArray(result) ? result : result.homedirs ?? result.homes;
     return Array.isArray(homes) ? homes as SealSkinHome[] : [];
   }
 
@@ -161,7 +161,7 @@ export class SealSkinClient {
 
   async listSessions(): Promise<SealSkinSessionRecord[]> {
     const result = await this.request<JsonRecord>('companion/api/sessions');
-    const sessions = Array.isArray(result) ? result : result.sessions;
+    const sessions = Array.isArray(result) ? result : result.sessions ?? result.items;
     return Array.isArray(sessions) ? sessions as SealSkinSessionRecord[] : [];
   }
 
