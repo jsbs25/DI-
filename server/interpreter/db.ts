@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { guestBreaker, type GuestBreakerSnapshot } from './guestBreaker.ts';
 
 export type InterpreterMode =
   | 'face_to_face'
@@ -300,6 +301,240 @@ class InterpreterDatabase {
     this.db.exec('PRAGMA journal_mode = WAL;');
     this.db.exec('PRAGMA foreign_keys = ON;');
     this.migrate();
+    this.loadGuestBreakerState();
+  }
+
+  private retentionSweepTimer: ReturnType<typeof setInterval> | null = null;
+
+  private getAdminSetting(key: string): string | null {
+    try {
+      const row = this.db
+        .prepare(`SELECT value FROM interpreter_admin_settings WHERE key = ?`)
+        .get(key) as { value?: string } | undefined;
+      return row?.value ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private setAdminSetting(key: string, value: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_admin_settings (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      )
+      .run(key, value, new Date().toISOString());
+  }
+
+  /** F6：重启恢复当日游客聚合 + Boss 上限覆盖（聚合表无 IP/会话明细）。 */
+  private loadGuestBreakerState(): void {
+    try {
+      const capRaw = this.getAdminSetting('guest_breaker_cap_usd');
+      const today = new Date().toISOString().slice(0, 10);
+      const row = this.db
+        .prepare(`SELECT * FROM interpreter_guest_daily_cost WHERE date = ?`)
+        .get(today) as any;
+      guestBreaker.hydrate({
+        date: today,
+        minutes: Number(row?.minutes || 0),
+        costUsd: Number(row?.cost_usd || 0),
+        bonusUsd: Number(row?.bonus_usd || 0),
+        manualTripped: Boolean(row?.manual_tripped),
+        degradedSessions: Number(row?.degraded_sessions || 0),
+        capUsdOverride: capRaw === null ? null : Number(capRaw),
+      });
+    } catch {}
+  }
+
+  /** F6：把当日聚合落盘（每笔游客用量与 Boss 操作后调用，量小可同步写）。 */
+  private persistGuestDailyCost(): void {
+    try {
+      const snap = guestBreaker.snapshot();
+      this.db
+        .prepare(
+          `INSERT INTO interpreter_guest_daily_cost
+             (date, minutes, cost_usd, bonus_usd, manual_tripped, degraded_sessions, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(date) DO UPDATE SET
+             minutes = excluded.minutes, cost_usd = excluded.cost_usd,
+             bonus_usd = excluded.bonus_usd, manual_tripped = excluded.manual_tripped,
+             degraded_sessions = excluded.degraded_sessions, updated_at = excluded.updated_at`,
+        )
+        .run(
+          snap.date,
+          snap.todayMinutes,
+          snap.todayCostUsd,
+          snap.bonusUsd,
+          snap.manualTripped ? 1 : 0,
+          snap.degradedSessionsToday,
+          new Date().toISOString(),
+        );
+    } catch {}
+  }
+
+  /** F6 Boss 可见状态：熔断快照 + 保留期状态。 */
+  public getGuestBreakerAdminState(): {
+    guestBreaker: GuestBreakerSnapshot;
+    retention: {
+      retentionDays: number;
+      lastPurgeAt: string | null;
+      lastPurgedSessions: number;
+      lastDryRunAt: string | null;
+      lastDryRunSessions: number;
+    };
+  } {
+    return {
+      guestBreaker: guestBreaker.snapshot(),
+      retention: {
+        retentionDays: this.getRetentionDays(),
+        lastPurgeAt: this.getAdminSetting('retention_last_purge_at'),
+        lastPurgedSessions: Number(this.getAdminSetting('retention_last_purged_sessions') || 0),
+        lastDryRunAt: this.getAdminSetting('retention_last_dry_run_at'),
+        lastDryRunSessions: Number(this.getAdminSetting('retention_last_dry_run_sessions') || 0),
+      },
+    };
+  }
+
+  /** F6 Boss 操作：改上限 / 立即熔断 / 提前恢复 / 改保留期，全部即时生效并落盘。 */
+  public applyGuestBreakerAdmin(input: {
+    capUsd?: number;
+    action?: 'trip' | 'restore' | 'reset';
+    retentionDays?: number;
+  }): ReturnType<InterpreterDatabase['getGuestBreakerAdminState']> {
+    if (typeof input.capUsd === 'number' && Number.isFinite(input.capUsd) && input.capUsd >= 0) {
+      guestBreaker.setCapUsd(input.capUsd);
+      this.setAdminSetting('guest_breaker_cap_usd', String(guestBreaker.capUsd));
+    }
+    if (input.action === 'trip') guestBreaker.trip();
+    if (input.action === 'restore' || input.action === 'reset') guestBreaker.restore();
+    if (typeof input.retentionDays === 'number' && [0, 30, 90, 180].includes(input.retentionDays)) {
+      this.setAdminSetting('retention_days', String(input.retentionDays));
+    }
+    this.persistGuestDailyCost();
+    return this.getGuestBreakerAdminState();
+  }
+
+  /** C9 保留期：默认 90 天，0 = 永不过期；Boss 可选 30/90/180/0。 */
+  public getRetentionDays(): number {
+    const saved = this.getAdminSetting('retention_days');
+    if (saved !== null && [0, 30, 90, 180].includes(Number(saved))) return Number(saved);
+    const env = Number(process.env.INTERPRETER_LOGIN_RETENTION_DAYS);
+    return Number.isFinite(env) && env >= 0 ? env : 90;
+  }
+
+  /**
+   * C9/C10 批量清理已结束会话：只删 status='ended' 且 updated_at 早于
+   * olderThanDays 天的登录会话（active 永不删），走 deleteSession 的删盘
+   * 逻辑并清关联 usage/events/quality 行。dryRun 只计数不删。
+   * 严禁扩大范围：不删其他用户档案、不动 server_data 整体。
+   */
+  public purgeEndedSessionsOlderThan(
+    olderThanDays: number,
+    opts?: { dryRun?: boolean },
+  ): { dryRun: boolean; olderThanDays: number; matchedSessions: number; deletedSessions: number } {
+    const days = Math.max(0, Math.min(3650, Number(olderThanDays) || 0));
+    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM interpreter_sessions WHERE status = 'ended' AND updated_at < ?`,
+      )
+      .all(cutoff) as Array<{ id: string }>;
+    const dryRun = opts?.dryRun !== false;
+    if (dryRun) {
+      this.setAdminSetting('retention_last_dry_run_at', new Date().toISOString());
+      this.setAdminSetting('retention_last_dry_run_sessions', String(rows.length));
+      return { dryRun: true, olderThanDays: days, matchedSessions: rows.length, deletedSessions: 0 };
+    }
+    let deleted = 0;
+    for (const row of rows) {
+      if (this.deleteSessionWithRelations(row.id)) deleted++;
+    }
+    this.setAdminSetting('retention_last_purge_at', new Date().toISOString());
+    this.setAdminSetting('retention_last_purged_sessions', String(deleted));
+    try {
+      this.recordProviderEvent({
+        sessionId: 'global',
+        userId: 'system',
+        provider: 'retention',
+        eventType: 'retention_purge',
+        detail: { olderThanDays: days, deletedSessions: deleted },
+      });
+    } catch {}
+    return { dryRun: false, olderThanDays: days, matchedSessions: rows.length, deletedSessions: deleted };
+  }
+
+  /** 删一个登录会话及其关联行（片段/精校/录音/文档靠 FK 级联 + deleteSession 删盘）。 */
+  private deleteSessionWithRelations(sessionId: string): boolean {
+    const clean = assertSafeId(sessionId, 'sessionId');
+    for (const table of ['interpreter_usage', 'interpreter_provider_events', 'interpreter_quality_reports']) {
+      try {
+        this.db.prepare(`DELETE FROM ${table} WHERE session_id = ?`).run(clean);
+      } catch {}
+    }
+    return this.deleteSession(clean);
+  }
+
+  /**
+   * C10 用户删自己全部同传记录（routes 层须带 confirm 字面值）。
+   * 游客只清自己 IP 的内存会话；登录用户删自己全部会话+录音+文档+片段。
+   */
+  public deleteAllSessionsForUser(userId: string): {
+    deletedSessions: number;
+    deletedRecordings: number;
+    deletedDocuments: number;
+  } {
+    if (isGuestInterpreterUser(userId)) {
+      const mine = [...this.guestSessions.values()].filter((s) => s.ownerUserId === userId);
+      let docs = 0;
+      for (const s of mine) {
+        docs += [...this.guestDocuments.values()].filter((d) => d.row.sessionId === s.id).length;
+        this.dropGuestSession(s.id);
+      }
+      return { deletedSessions: mine.length, deletedRecordings: 0, deletedDocuments: docs };
+    }
+    const rows = this.db
+      .prepare(`SELECT id FROM interpreter_sessions WHERE owner_user_id = ?`)
+      .all(userId) as Array<{ id: string }>;
+    const recCount = Number(
+      (this.db
+        .prepare(`SELECT COUNT(*) AS c FROM interpreter_recordings WHERE owner_user_id = ?`)
+        .get(userId) as any)?.c || 0,
+    );
+    const docCount = Number(
+      (this.db
+        .prepare(`SELECT COUNT(*) AS c FROM interpreter_documents WHERE owner_user_id = ?`)
+        .get(userId) as any)?.c || 0,
+    );
+    let deleted = 0;
+    for (const row of rows) {
+      if (this.deleteSessionWithRelations(row.id)) deleted++;
+    }
+    return { deletedSessions: deleted, deletedRecordings: recCount, deletedDocuments: docCount };
+  }
+
+  /**
+   * C9 自动过期 sweep：每小时一次。首次上线先 dry-run 计数（Boss 在后台
+   * 能看到将删数量），之后才真删；保留期为 0 时不删。只删已结束且超期。
+   */
+  public startRetentionSweep(): void {
+    if (this.retentionSweepTimer) return;
+    if (process.env.INTERPRETER_RETENTION_SWEEP === 'off') return;
+    const run = () => {
+      try {
+        const days = this.getRetentionDays();
+        if (days <= 0) return;
+        if (this.getAdminSetting('retention_first_dry_run_done') !== '1') {
+          this.purgeEndedSessionsOlderThan(days, { dryRun: true });
+          this.setAdminSetting('retention_first_dry_run_done', '1');
+          return;
+        }
+        this.purgeEndedSessionsOlderThan(days, { dryRun: false });
+      } catch {}
+    };
+    const first = setTimeout(run, 5 * 60 * 1000);
+    if (typeof first.unref === 'function') first.unref();
+    this.retentionSweepTimer = setInterval(run, 60 * 60 * 1000);
+    if (typeof this.retentionSweepTimer.unref === 'function') this.retentionSweepTimer.unref();
   }
 
   private migrate() {
@@ -457,6 +692,24 @@ class InterpreterDatabase {
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_interp_events_created ON interpreter_provider_events(created_at DESC);
+
+      -- F6 游客付费总额熔断：当日聚合（只有日期/分钟/美元，无用户 id、无 IP、无会话 id）
+      CREATE TABLE IF NOT EXISTS interpreter_guest_daily_cost (
+        date TEXT PRIMARY KEY,
+        minutes REAL NOT NULL DEFAULT 0,
+        cost_usd REAL NOT NULL DEFAULT 0,
+        bonus_usd REAL NOT NULL DEFAULT 0,
+        manual_tripped INTEGER NOT NULL DEFAULT 0,
+        degraded_sessions INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+
+      -- Boss 可调设置（熔断上限覆盖、保留期、上次清理数字等键值）
+      CREATE TABLE IF NOT EXISTS interpreter_admin_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
 
       CREATE TABLE IF NOT EXISTS interpreter_quality_reports (
         id TEXT PRIMARY KEY,
@@ -1558,8 +1811,19 @@ class InterpreterDatabase {
     sourceLanguage: string;
     targetLanguage: string;
   }): void {
-    // 2026-12-11 23:51：游客用量不记账（不限次、也不留用量记录）。
-    if (isGuestInterpreterUser(input.userId)) return;
+    // 2026-12-12 F6：游客仍不写 interpreter_usage、不建档案，但付费音频
+    // 分钟必须进当日聚合熔断计数（此前直接 return，Boss 对游客消费失明）。
+    // WS 桥每 60 秒 flush 与关闭时都走这里，计量覆盖真实付费路用量。
+    if (isGuestInterpreterUser(input.userId)) {
+      guestBreaker.recordPaidUsage({
+        ip: input.userId.slice('guest:'.length),
+        sessionId: input.sessionId,
+        minutes: Number(input.audioMinutes || 0),
+        rateUsdPerMin: Number(input.rateUsdPerMin || 0),
+      });
+      this.persistGuestDailyCost();
+      return;
+    }
     const mins = Math.max(0, Number(input.audioMinutes || 0));
     if (mins <= 0) return;
     const cost = Number((mins * input.rateUsdPerMin).toFixed(6));
@@ -1625,19 +1889,30 @@ class InterpreterDatabase {
     allowed: boolean;
     unlimited?: boolean;
     warning?: string;
+    /** F6：游客付费路已熔断降级（免费文字翻译仍不限次）。 */
+    guestDegraded?: boolean;
+    guestDegradedReason?: string;
   } {
-    // 2026-12-11 23:51：游客不限次（不限每日/每月分钟数），用量始终记 0。
+    // 2026-12-11 23:51 游客不限次 + 2026-12-12 F6 付费总额熔断：
+    // 打字/免费文字翻译永远不限次；付费音频路受每日总额/单会话/单 IP
+    // 上限约束，超限 allowed=false，WS 桥据此拒绝开付费通道并把中文
+    // 降级文案发给前端，前端切免费文字翻译并常驻明示。
     if (isGuestInterpreterUser(userId)) {
+      const ip = userId.slice('guest:'.length);
+      const check = guestBreaker.checkGuest(ip);
       return {
-        todayMinutes: 0,
+        todayMinutes: guestBreaker.ipMinutesToday(ip),
         monthMinutes: 0,
         monthEstimatedCostUsd: 0,
-        dailyLimitMinutes: Number(process.env.INTERPRETER_DAILY_FREE_MINUTES || 120),
+        dailyLimitMinutes: guestBreaker.ipDailyMinutesLimit,
         monthlyLimitMinutes: Number(process.env.INTERPRETER_MONTHLY_FREE_MINUTES || 1200),
         storageUsedBytes: 0,
         storageQuotaBytes: 0,
-        allowed: true,
+        allowed: check.allowed,
         unlimited: true,
+        warning: check.message,
+        guestDegraded: !check.allowed,
+        guestDegradedReason: check.reason,
       };
     }
     const now = new Date();
@@ -1804,6 +2079,15 @@ class InterpreterDatabase {
       )
       .all() as any[];
 
+    // F6：游客当日/本月付费消费（此前 Boss 成本数字对游客完全失明）
+    const guestSnap = guestBreaker.snapshot();
+    const guestMonth = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(minutes), 0) AS mins, COALESCE(SUM(cost_usd), 0) AS cost
+         FROM interpreter_guest_daily_cost WHERE date LIKE ?`,
+      )
+      .get(`${monthPrefix}%`) as any;
+
     const dailyTrend = this.db
       .prepare(
         `SELECT substr(created_at, 1, 10) AS day, ROUND(SUM(audio_minutes), 2) AS audioMinutes, ROUND(SUM(estimated_cost_usd), 4) AS costUsd
@@ -1820,6 +2104,18 @@ class InterpreterDatabase {
       todayEstimatedCostUsd: Number(Number(dayUsage?.cost || 0).toFixed(4)),
       monthAudioMinutes: Number(Number(monthUsage?.mins || 0).toFixed(2)),
       monthEstimatedCostUsd: Number(Number(monthUsage?.cost || 0).toFixed(4)),
+      guestTodayMinutes: guestSnap.todayMinutes,
+      guestTodayCostUsd: guestSnap.todayCostUsd,
+      guestMonthMinutes: Number(Number(guestMonth?.mins || 0).toFixed(2)),
+      guestMonthCostUsd: Number(Number(guestMonth?.cost || 0).toFixed(4)),
+      todayTotalEstimatedCostUsd: Number(
+        (Number(dayUsage?.cost || 0) + guestSnap.todayCostUsd).toFixed(4),
+      ),
+      monthTotalEstimatedCostUsd: Number(
+        (Number(monthUsage?.cost || 0) + Number(guestMonth?.cost || 0)).toFixed(4),
+      ),
+      guestBreaker: guestSnap,
+      retention: this.getGuestBreakerAdminState().retention,
       avgLatencyMs,
       p95LatencyMs,
       errorRatePct: Number(((countOf('error') / totalEvents) * 100).toFixed(2)),

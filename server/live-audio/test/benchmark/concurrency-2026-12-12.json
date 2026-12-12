@@ -1,0 +1,133 @@
+{
+  "kind": "B6-concurrency-local",
+  "note": "本机 8G/4核，非 1G VPS；每路=字幕时间线+PerfMonitor+音频缓冲实时速率驱动，未打付费路。1G 边界为实测增量外推，非 VPS 实测。",
+  "at": "2026-12-12T11:34:37.077Z",
+  "baseRssMb": 87.5,
+  "secondsPerLevel": 30,
+  "levels": [
+    {
+      "sessions": 1,
+      "seconds": 30,
+      "rssBeforeMb": 87.5,
+      "rssDuringMb": 96.7,
+      "rssDeltaMb": 9.2,
+      "rssDeltaPerSessionMb": 9.2,
+      "heapDuringMb": 12.2,
+      "maxEventLoopLagMs": 3,
+      "totalFinals": 2,
+      "totalAudioFrames20ms": 1478,
+      "duplicatesDropped": 0,
+      "crashed": false
+    },
+    {
+      "sessions": 2,
+      "seconds": 30,
+      "rssBeforeMb": 96.7,
+      "rssDuringMb": 99.7,
+      "rssDeltaMb": 3,
+      "rssDeltaPerSessionMb": 1.5,
+      "heapDuringMb": 10.4,
+      "maxEventLoopLagMs": 3,
+      "totalFinals": 4,
+      "totalAudioFrames20ms": 2954,
+      "duplicatesDropped": 0,
+      "crashed": false
+    },
+    {
+      "sessions": 4,
+      "seconds": 30,
+      "rssBeforeMb": 99.7,
+      "rssDuringMb": 99.9,
+      "rssDeltaMb": 0.2,
+      "rssDeltaPerSessionMb": 0.05,
+      "heapDuringMb": 10.3,
+      "maxEventLoopLagMs": 3,
+      "totalFinals": 8,
+      "totalAudioFrames20ms": 5917,
+      "duplicatesDropped": 0,
+      "crashed": false
+    },
+    {
+      "sessions": 8,
+      "seconds": 30,
+      "rssBeforeMb": 99.9,
+      "rssDuringMb": 92.9,
+      "rssDeltaMb": -7,
+      "rssDeltaPerSessionMb": -0.88,
+      "heapDuringMb": 10.9,
+      "maxEventLoopLagMs": 3,
+      "totalFinals": 16,
+      "totalAudioFrames20ms": 11816,
+      "duplicatesDropped": 0,
+      "crashed": false
+    }
+  ],
+  "extrapolation1G": {
+    "assumedBaseRssMb": 87.5,
+    "perSessionDeltaMb": -0.88,
+    "note": "字幕/缓冲层每路增量很小，1G 边界的真正大头是 ASR sidecar 权重与 Node 服务本体，不在本脚本测量范围；多人并发上限须在 1G VPS 上以真实 sidecar 复测。"
+  },
+  "heapCappedRun": {
+    "maxOldSpaceMb": 256,
+    "secondsPerLevel": 15,
+    "levels": [
+      {
+        "sessions": 1,
+        "seconds": 15,
+        "rssBeforeMb": 66.3,
+        "rssDuringMb": 74.3,
+        "rssDeltaMb": 8,
+        "rssDeltaPerSessionMb": 8,
+        "heapDuringMb": 9.9,
+        "maxEventLoopLagMs": 3,
+        "totalFinals": 1,
+        "totalAudioFrames20ms": 740,
+        "duplicatesDropped": 0,
+        "crashed": false
+      },
+      {
+        "sessions": 2,
+        "seconds": 15,
+        "rssBeforeMb": 74.3,
+        "rssDuringMb": 74.6,
+        "rssDeltaMb": 0.3,
+        "rssDeltaPerSessionMb": 0.15,
+        "heapDuringMb": 10.1,
+        "maxEventLoopLagMs": 3,
+        "totalFinals": 2,
+        "totalAudioFrames20ms": 1476,
+        "duplicatesDropped": 0,
+        "crashed": false
+      },
+      {
+        "sessions": 4,
+        "seconds": 15,
+        "rssBeforeMb": 74.6,
+        "rssDuringMb": 75.5,
+        "rssDeltaMb": 0.9,
+        "rssDeltaPerSessionMb": 0.23,
+        "heapDuringMb": 10.2,
+        "maxEventLoopLagMs": 3,
+        "totalFinals": 4,
+        "totalAudioFrames20ms": 2956,
+        "duplicatesDropped": 0,
+        "crashed": false
+      },
+      {
+        "sessions": 8,
+        "seconds": 15,
+        "rssBeforeMb": 75.5,
+        "rssDuringMb": 75.6,
+        "rssDeltaMb": 0.1,
+        "rssDeltaPerSessionMb": 0.01,
+        "heapDuringMb": 10.5,
+        "maxEventLoopLagMs": 3,
+        "totalFinals": 8,
+        "totalAudioFrames20ms": 5920,
+        "duplicatesDropped": 0,
+        "crashed": false
+      }
+    ],
+    "note": "堆上限 256MB 下 1/2/4/8 路均未 OOM；模拟 1G 机上给 Node 的堆预算，非 VPS 实测。"
+  }
+}

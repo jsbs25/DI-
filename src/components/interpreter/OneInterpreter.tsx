@@ -528,6 +528,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [engineStatus, setEngineStatus] = useState<'idle' | 'connecting' | 'live' | 'reconnecting' | 'error' | 'text-only'>('idle');
   // F2：服务端无语音 Key 时的纯文本降级（不再假装“正在实时同传”）。
   const [textOnlyMode, setTextOnlyMode] = useState(false);
+  // F6：游客付费路熔断降级原因（常驻明示，不静默降级）。
+  const [degradedNotice, setDegradedNotice] = useState<string | null>(null);
   const [audioLevel, setAudioLevel] = useState<number>(0);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -705,6 +707,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     void fetchArchive('', 'all');
   }, [fetchCapabilities, fetchArchive]);
 
+  // F6：入口预检——游客付费额度已熔断时提前明示降级，不等点开始才报错。
+  useEffect(() => {
+    const gb = capabilities?.guestBreaker;
+    if (gb?.tripped && gb.message) {
+      setDegradedNotice(gb.message);
+      setTextOnlyMode(true);
+    }
+  }, [capabilities?.guestBreaker?.tripped, capabilities?.guestBreaker?.message]);
+
   useEffect(() => {
     if (!showAudioMixer || !navigator.mediaDevices?.enumerateDevices) return;
     void navigator.mediaDevices
@@ -878,6 +889,16 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
     startingRef.current = true;
     try {
+      // F6：游客付费路已熔断——不开麦克风，直接降级免费文字翻译并明示。
+      const gb = capabilities?.guestBreaker;
+      if (gb?.tripped) {
+        setDegradedNotice(gb.message || '已切换到免费文字翻译。打字翻译不限次，可继续使用。');
+        setTextOnlyMode(true);
+        setEngineStatus('text-only');
+        await ensureSession();
+        return;
+      }
+      setDegradedNotice(null);
       // Tear down any prior active engine before creating a fresh one
       if (engineRef.current) {
         engineRef.current.stop();
@@ -956,11 +977,16 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             }
           },
           onError: (msg) => showToast(msg),
-          onTextOnlyMode: () => setTextOnlyMode(true),
           onPipelineStatus: (info) => setPipelineStatus(info),
           onHealth: (health) => setLiveHealth(health),
           onLearningCard: (card) => setLearningCard(card),
           onUplinkDropped: (total) => setUplinkDropped(total),
+          onTextOnlyMode: (info) => {
+            setTextOnlyMode(true);
+            if (info?.fallbackReason && info.fallbackReason.includes('免费文字翻译')) {
+              setDegradedNotice(info.fallbackReason);
+            }
+          },
           onSpeakerChanged: (info) => {
             setVoiceSpeakers((prev) => ({ ...prev, [info.channel]: { label: info.speakerLabel, confidence: info.confidence } }));
           },
@@ -1053,8 +1079,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     engineRef.current?.stop();
     engineRef.current = null;
     setLivePartials({});
-    setTextOnlyMode(false);
-    setEngineStatus('idle');
+    // F6：降级明示不因停止而消失（额度恢复前仍显示原因）
+    setTextOnlyMode(degradedNotice ? true : false);
+    setEngineStatus(degradedNotice ? 'text-only' : 'idle');
 
     if (recorderRef.current) {
       const rec = await recorderRef.current.stopAndFinalize();
@@ -1407,6 +1434,55 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         setActiveAudioUrl(null);
       }
       showToast(t.toastDeleted);
+    }
+  };
+
+  // F6：重新检测游客付费额度（Boss 恢复/跨日后可回到语音同传）。
+  const handleRecheckGuestBreaker = async () => {
+    try {
+      const res = await fetch('/api/interpreter/capabilities', { credentials: 'include' });
+      const data = await res.json();
+      if (res.ok) setCapabilities(data);
+      if (!data?.guestBreaker?.tripped) {
+        setDegradedNotice(null);
+        setTextOnlyMode(false);
+        setEngineStatus('idle');
+        showToast('语音实时翻译已恢复，可以开始同传。');
+      } else if (data?.guestBreaker?.message) {
+        setDegradedNotice(data.guestBreaker.message);
+      }
+    } catch {
+      showToast(t.toastNetwork);
+    }
+  };
+
+  // C10：删除自己全部同传记录（二次确认，写明不可恢复）。
+  const handleDeleteAllSessions = async () => {
+    const ok1 = window.confirm(
+      '删除全部同传记录？\n\n将删除你的全部同传会话、录音与 PDF，此操作不可恢复。',
+    );
+    if (!ok1) return;
+    const ok2 = window.confirm('再次确认：真的删除全部记录吗？删除后无法找回。');
+    if (!ok2) return;
+    const res = await fetch('/api/interpreter/sessions', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ deleteAll: true, confirm: 'DELETE_ALL' }),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok) {
+      setArchiveSessions([]);
+      setActiveSession(null);
+      setSegments([]);
+      setRefinedSegments([]);
+      setRefinementBundle(null);
+      setRecordings([]);
+      setDocuments([]);
+      setActiveAudioUrl(null);
+      showToast(`已删除 ${data?.deletedSessions ?? 0} 条同传记录。`);
+    } else {
+      showToast(data?.error || t.toastNetwork);
     }
   };
 
@@ -1778,10 +1854,22 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 >
                   <MicOff className="h-4 w-4 shrink-0" style={{ color: accent }} />
                   <div className="text-left">
-                    <div className="text-sm font-semibold text-[var(--i2-text)]">{t.textOnlyTitle}</div>
-                    <div className="mt-0.5 text-xs leading-relaxed" style={{ color: mutedText }}>
-                      {t.textOnlyDesc}
+                    <div className="text-sm font-semibold text-[var(--i2-text)]">
+                      {degradedNotice ? '已切换到免费文字翻译' : t.textOnlyTitle}
                     </div>
+                    <div className="mt-0.5 text-xs leading-relaxed" style={{ color: mutedText }}>
+                      {degradedNotice || t.textOnlyDesc}
+                    </div>
+                    {degradedNotice && (
+                      <button
+                        type="button"
+                        onClick={() => void handleRecheckGuestBreaker()}
+                        className="mt-1.5 text-xs font-medium underline cursor-pointer"
+                        style={{ color: accent }}
+                      >
+                        重新检测语音额度
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : !isLive ? (
@@ -2774,6 +2862,19 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 </div>
               ))}
             </div>
+
+            {/* C10：删除全部记录（二次确认，不可恢复） */}
+            {archiveSessions.length > 0 && (
+              <div className="border-t border-[var(--i2-separator)] p-4">
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteAllSessions()}
+                  className="w-full rounded-xl border border-red-500/40 px-3 py-2 text-xs font-medium text-red-500 cursor-pointer"
+                >
+                  删除全部记录（不可恢复）
+                </button>
+              </div>
+            )}
           </aside>
         </div>
       )}
