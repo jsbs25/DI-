@@ -12,6 +12,7 @@ function makeBridge(options?: { modelAvailable?: boolean }) {
   const savedWords: string[] = [];
   const listeningSources: string[] = [];
   const studyEvents: string[] = [];
+  const archivedPacks: Array<{ userId: string; targetLang: string; sourceBookId: string; bookTitle: string }> = [];
   let modelCalls = 0;
   const bridge = createLibraryBridge({
     libDb: {} as DatabaseSync,
@@ -47,9 +48,18 @@ function makeBridge(options?: { modelAvailable?: boolean }) {
       recordEvent: async (input) => {
         studyEvents.push(input.summary);
       },
+      savePracticePack: async (input) => {
+        archivedPacks.push({
+          userId: input.userId,
+          targetLang: input.targetLang,
+          sourceBookId: input.sourceBookId,
+          bookTitle: input.bookTitle,
+        });
+        return { id: 'lpack_test_1' };
+      },
     },
   });
-  return { bridge, savedWords, listeningSources, studyEvents, get modelCalls() { return modelCalls; } };
+  return { bridge, savedWords, listeningSources, studyEvents, archivedPacks, get modelCalls() { return modelCalls; } };
 }
 
 test('generates a study pack and persists vocabulary/listening for the current learner', async () => {
@@ -74,6 +84,14 @@ test('generates a study pack and persists vocabulary/listening for the current l
   assert.equal(harness.savedWords.length, 2);
   assert.equal(harness.listeningSources[0], 'library:book_a');
   assert.equal(harness.studyEvents.length, 1);
+  assert.equal(result.value.savedToArchive, true);
+  assert.equal(result.value.archiveId, 'lpack_test_1');
+  assert.deepEqual(harness.archivedPacks[0], {
+    userId: 'learner_a',
+    targetLang: 'ar',
+    sourceBookId: 'book_a',
+    bookTitle: 'Arabic Reader',
+  });
 });
 
 test('rejects short source text without calling the model or writing learning records', async () => {
