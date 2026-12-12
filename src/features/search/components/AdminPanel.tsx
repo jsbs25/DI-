@@ -280,7 +280,7 @@ export function AdminPanel({ lang }: { lang: 'zh' | 'en' | 'ar' }) {
         <button
           type="button"
           className="os-action"
-          disabled={busy !== null || !/^https?:\\/\\//i.test(sitemapUrl.trim())}
+          disabled={busy !== null || !(sitemapUrl.trim().startsWith('https://') || sitemapUrl.trim().startsWith('http://'))}
           onClick={() => void act(
             'sitemap',
             () => crawlerDiscoverSitemap(sitemapUrl.trim(), 1),
