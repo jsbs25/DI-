@@ -64,11 +64,13 @@ A further research pass found **SealSkin**, an open-source browser-isolation and
 
 This is substantially closer to One's remote-browser requirement than building the whole streaming control plane from scratch.
 
-Important integration constraints:
-- SealSkin's documented web/mobile clients normally open the streamed session as a separate tab; its mobile apps deliberately open sessions in Safari/system browser rather than inside their own WebView.
-- Its documented session API requires a handshake or application key, and the launch route is authenticated. One must not place an admin/root key in browser JavaScript.
-- The remote session viewer's frame policy, cookies, session origin, and WebSocket/WebRTC behavior must be tested before attempting to embed it inside One.
-- A safe integration would use a server-side One adapter, per-One-user session ownership, short-lived session URLs, a dedicated browser subdomain, and a narrowly scoped frame policy for the trusted *viewer* only. Do not strip frame protections from arbitrary destination websites.
+Important integration constraints and newly verified embedding path:
+- SealSkin's standard web/mobile clients normally open the streamed session as a separate tab; its mobile apps deliberately open sessions in Safari/system browser rather than inside their own WebView.
+- Its server explicitly supports embedded sessions: appending `&embedded=true` to the one-time session URL sets the session cookie to `SameSite=None`. Its Caddy template also explicitly has a `frame-ancestors` allow-list for trusted shells. This means an embedded One viewer is technically plausible, not merely speculative.
+- The upstream frame allow-list currently does not include One's production origin. A narrow, maintained server-side Caddy override or small fork is required to allow only the One origin. Never relax frame protections for arbitrary destination websites.
+- The session API requires a handshake or application key, and launch routes are authenticated. One must not place an admin/root key in browser JavaScript.
+- The best integration shape is a server-side One adapter that owns a SealSkin application key, maps each One user to an isolated browser home/session, launches via `POST /companion/api/launch/url`, and returns only the short-lived session URL to the authenticated browser client. The viewer iframe uses `embedded=true`; the One origin is added to the trusted viewer CSP allow-list only.
+- A dedicated browser hostname, trusted TLS, session ownership checks, and WebSocket/WebRTC connectivity must be verified end-to-end before production use.
 - The server requires Docker/Podman and resources for both its control plane and each browser session. The current One browser VPS is explicitly a 1 GB host with a 768 MB browser-container cap; it must not be assumed to support a desktop-streaming workload. Benchmark on an isolated test host first.
 
 **Decision:** prototype SealSkin + Selkies before writing a bespoke WebRTC/VNC control plane. If the session viewer cannot be embedded safely or its resource cost is too high, fall back to a custom Selkies integration with the same One session contract. Keep the existing AI Playwright worker separate.
