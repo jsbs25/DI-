@@ -6,6 +6,7 @@
 // 学习数据一律走本文件调服务端，不直连 localStorage 存学习数据（陪练偏好 tutorPrefs 除外，那是既有偏好存储）。
 
 import type { CSSProperties } from 'react';
+import { parseReviewCounts } from './reviewCounts.ts';
 
 export const LANGUAGE_INTEL_BASE = '/api/language-intel';
 
@@ -635,12 +636,7 @@ export const languageIntelApi = {
   getReviewCounts: async (lang?: string): Promise<ReviewCounts> => {
     const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
     const r = await get<Record<string, unknown>>(`/review/counts${qs}`);
-    const c = (pick(r, 'counts') ?? {}) as Record<string, unknown>;
-    return {
-      vocabDue: Number(c.vocabDue) || 0,
-      errorDue: Number(c.errorDue) || 0,
-      total: Number(c.total) || 0,
-    };
+    return parseReviewCounts(pick(r, 'counts'));
   },
   reviewErrorItem: async (input: { errorId: string; quality: number }): Promise<ErrorReviewItem> => {
     const r = await post<Record<string, unknown>>('/review/error', input);

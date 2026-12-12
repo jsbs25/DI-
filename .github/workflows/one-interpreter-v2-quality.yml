@@ -1,0 +1,43 @@
+name: ONE Interpreter V2 Quality
+
+on:
+  pull_request:
+    paths:
+      - "server/interpreter/v2/**"
+      - "src/components/interpreter/OneInterpreter.tsx"
+      - "src/services/interpreter/**"
+      - ".github/workflows/one-interpreter-v2-quality.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-interpreter-v2-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  interpreter-v2:
+    name: Multilingual V2 benchmark, type-check and frontend build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-save --package-lock=false
+
+      - name: Run deterministic multilingual V2 acceptance benchmark
+        run: npx --no-install tsx server/interpreter/v2/eval/runBenchmark.ts
+
+      - name: Type-check
+        run: npm run lint
+
+      - name: Build production frontend
+        run: npm run build

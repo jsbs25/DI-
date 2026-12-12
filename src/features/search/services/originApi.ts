@@ -136,6 +136,7 @@ export async function translateText(input: {
   text: string;
   sourceLanguage?: string;
   targetLanguage: string;
+  signal?: AbortSignal;
 }): Promise<TranslateResult> {
   let res: Response;
   try {
@@ -143,13 +144,17 @@ export async function translateText(input: {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
+      signal: input.signal,
       body: JSON.stringify({
         text: input.text,
         sourceLanguage: input.sourceLanguage ?? 'auto',
         targetLanguage: input.targetLanguage,
       }),
     });
-  } catch {
+  } catch (error) {
+    if (input.signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+      throw error;
+    }
     throw new SearchApiError('无法连接翻译服务', 0);
   }
   const data = await readJson(res);

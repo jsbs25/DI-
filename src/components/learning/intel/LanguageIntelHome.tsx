@@ -2,7 +2,7 @@
 // 聚合视图：当前语言 / ONE 内部学习分级（非官方成绩）/ 今日目标 / 导师寄语 / 七维进展 / 专项训练目录。
 // 无学习档案时引导先做入学测试；导师寄语后台异步加载不阻塞首屏。
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import type { Language } from '../../../types/index.ts';
 import { PulseDots, Skeleton, StepTrack } from '../../ui/interactions.tsx';
@@ -92,35 +92,65 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
   const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [dataWarning, setDataWarning] = useState('');
+  const loadEpochRef = useRef(0);
 
   const load = useCallback(async () => {
+    const requestId = ++loadEpochRef.current;
     setLoading(true);
     setError('');
+    setDataWarning('');
     setSuggestion('');
+    // Clear the previous language's learner data while the new profile is loading.
+    setProfile(null);
+    setPath(null);
+    setTasks([]);
+    setDueCount(null);
+    setErrorDueCount(null);
+    setOverview(null);
     try {
-      const [p, pa, t, due, ov, reviewCounts] = await Promise.all([
-        languageIntelApi.getProfile(targetLang).catch(() => null),
-        languageIntelApi.getPath(targetLang).catch(() => null),
-        languageIntelApi.getTodayTasks(targetLang).catch(() => [] as DailyTask[]),
-        languageIntelApi.getDueVocabulary(targetLang).catch(() => ({ cards: [] })),
-        languageIntelApi.getAssessmentOverview(targetLang).catch(() => null),
-        languageIntelApi.getReviewCounts(targetLang).catch(() => null),
-      ]);
-      setProfile(p);
-      setPath(pa);
-      setTasks(t);
-      setDueCount(reviewCounts ? reviewCounts.vocabDue : due.cards.length);
-      setErrorDueCount(reviewCounts ? reviewCounts.errorDue : null);
-      setOverview(ov);
+      const [profileResult, pathResult, tasksResult, overviewResult, countsResult] =
+        await Promise.allSettled([
+          languageIntelApi.getProfile(targetLang),
+          languageIntelApi.getPath(targetLang),
+          languageIntelApi.getTodayTasks(targetLang),
+          languageIntelApi.getAssessmentOverview(targetLang),
+          languageIntelApi.getReviewCounts(targetLang),
+        ]);
+
+      if (requestId !== loadEpochRef.current) return;
+
+      // A real empty profile differs from an unavailable API; do not mislabel a failure as a new learner.
+      if (profileResult.status === 'rejected') throw profileResult.reason;
+
+      setProfile(profileResult.value);
+      setPath(pathResult.status === 'fulfilled' ? pathResult.value : null);
+      setTasks(tasksResult.status === 'fulfilled' ? tasksResult.value : []);
+      setOverview(overviewResult.status === 'fulfilled' ? overviewResult.value : null);
+
+      const counts = countsResult.status === 'fulfilled' ? countsResult.value : null;
+      setDueCount(counts?.vocabDue ?? null);
+      setErrorDueCount(counts?.errorDue ?? null);
+
+      const optionalFailures = [pathResult, tasksResult, overviewResult, countsResult]
+        .filter((result) => result.status === 'rejected').length;
+      if (optionalFailures > 0) {
+        setDataWarning(zh
+          ? `${optionalFailures} 项学习数据暂时无法读取；已保留可用内容，请稍后刷新。`
+          : `${optionalFailures} learning data source(s) are temporarily unavailable. Available content is preserved.`);
+      }
     } catch (err) {
-      setError(errorMessage(err));
+      if (requestId === loadEpochRef.current) setError(errorMessage(err));
     } finally {
-      setLoading(false);
+      if (requestId === loadEpochRef.current) setLoading(false);
     }
-  }, [targetLang]);
+  }, [targetLang, zh]);
 
   useEffect(() => {
     void load();
+    return () => {
+      loadEpochRef.current += 1;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -132,12 +162,14 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
     let alive = true;
     setSuggestionLoading(true);
     const weak = (profile.weakPoints ?? []).slice(0, 3).join('、');
-    const vocabDue = dueCount ?? 0;
+    const vocabDue = dueCount === null
+      ? (zh ? '暂时无法读取' : 'unavailable')
+      : String(dueCount);
     languageIntelApi
       .teacherExplain({
         targetLang,
         question: zh
-          ? `请根据我的学习档案，用一两句话给我今天的学习建议。当前内部分级：${profile.internalLevel || '未定'}；薄弱项：${weak || '暂无记录'}；今日待复习词汇：${vocabDue} 个。`
+          ? `请根据我的学习档案，用一两句话给我今天的学习建议。当前内部分级：${profile.internalLevel || '未定'}；薄弱项：${weak || '暂无记录'}；今日待复习词汇：${vocabDue}。`
           : `Give me a one-to-two sentence study suggestion for today. Level: ${profile.internalLevel || 'unknown'}; weak points: ${weak || 'none'}; due words: ${vocabDue}.`,
       })
       .then((res) => {
@@ -215,9 +247,17 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
         )}
       </header>
 
-      {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
+      {error && (
+        <div className="flex flex-wrap items-center gap-3 text-sm text-[var(--i2-danger)]" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => void load()} className="font-medium underline underline-offset-4">
+            {zh ? '重试' : 'Retry'}
+          </button>
+        </div>
+      )}
+      {dataWarning && <p className="text-xs text-[color:var(--color-one-text-muted)]" role="status">{dataWarning}</p>}
 
-      {!profile && (
+      {!profile && !error && (
         <section className="py-10 text-center">
           <p className="qh-meta justify-center">{zh ? '初次入座' : 'FIRST SESSION'}</p>
           <h3 className="qh-serif mt-2 text-lg font-medium text-[color:var(--color-one-text)]">
@@ -282,7 +322,7 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
               <div className="flex flex-col justify-between sm:pl-8">
                 <div>
                   <p className="text-xs tracking-wide text-[color:var(--color-one-text-dim)]">
-                    {zh ? '待复习队列 · FSRS' : 'Review queue · FSRS'}
+                    {zh ? '待复习队列' : 'Review queue'}
                   </p>
                   <p className="qh-serif mt-1.5 text-4xl font-medium tabular-nums tracking-tight text-[color:var(--color-one-text)]">
                     {dueCount === null && errorDueCount === null ? '—' : (dueCount ?? 0) + (errorDueCount ?? 0)}

@@ -48,6 +48,8 @@ export class OneCrawler {
   private hostLastFetch = new Map<string, number>();
   private robotsCache = new Map<string, RobotsTxt>();
   private activeWorkers = 0;
+  /** In-process reservations prevent concurrent batches from overspending the daily page budget. */
+  private reservedDailyPages = 0;
 
   constructor(private db: SearchDb, private cfg: OneSearchConfig) {
     this.frontier = new Frontier(db, cfg.maxQueue, cfg.maxRetries, cfg.allowPrivateForTests);
@@ -99,9 +101,21 @@ export class OneCrawler {
   }
 
   /** sitemap 发现：robots 声明 + /sitemap.xml，index 递归一层，条目入队 P2 */
-  async discoverSitemap(origin: string, signal?: AbortSignal): Promise<number> {
+  async discoverSitemap(
+    origin: string,
+    signal?: AbortSignal,
+    requestedSitemapUrl?: string,
+  ): Promise<number> {
     const robots = await this.getRobots(origin, signal);
-    const sitemapUrls = [...new Set([...robots.sitemaps, `${origin}/sitemap.xml`])].slice(0, 5);
+    const explicit = requestedSitemapUrl ? normalizeUrl(requestedSitemapUrl) : null;
+    const explicitSameOrigin = explicit && new URL(explicit).origin === new URL(origin).origin
+      ? explicit
+      : null;
+    const sitemapUrls = [...new Set([
+      ...(explicitSameOrigin ? [explicitSameOrigin] : []),
+      ...robots.sitemaps,
+      `${origin}/sitemap.xml`,
+    ])].slice(0, 5);
     let added = 0;
     const queue = [...sitemapUrls];
     let fetched = 0;
@@ -152,7 +166,7 @@ export class OneCrawler {
   private dailyBudgetLeft(): number {
     const since = Date.now() - 24 * 3600_000;
     const row = this.db.prepare(
-      "SELECT COUNT(*) AS c FROM crawl_log WHERE at>=? AND outcome IN ('fetched','not_modified')",
+      "SELECT COUNT(*) AS c FROM crawl_log WHERE at>=? AND outcome IN ('fetched','not_modified','failed','dead','robots_blocked')",
     ).get(since) as { c: number };
     return Math.max(0, this.cfg.dailyFetchBudget - row.c);
   }
@@ -176,7 +190,18 @@ export class OneCrawler {
         dead: 0, indexed: 0, discoveredLinks: 0, domains: [], avgFetchMs: 0, durationMs: 0,
       };
     }
-    const maxPages = Math.min(opts.maxPages ?? this.cfg.maxPagesPerRun, this.dailyBudgetLeft());
+    // Reserve budget before awaiting anything so simultaneous search/manual/autonomous
+    // batches cannot each observe the same remaining daily allowance.
+    const requestedPages = Math.max(0, Math.min(
+      opts.maxPages ?? this.cfg.maxPagesPerRun,
+      this.cfg.maxPagesPerRun,
+    ));
+    const maxPages = Math.min(
+      requestedPages,
+      Math.max(0, this.dailyBudgetLeft() - this.reservedDailyPages),
+    );
+    this.reservedDailyPages += maxPages;
+
     const stats: CrawlRunStats = {
       attempted: 0, fetched: 0, notModified: 0, robotsBlocked: 0, failed: 0, dead: 0,
       indexed: 0, discoveredLinks: 0, domains: [], avgFetchMs: 0, durationMs: 0,
@@ -185,35 +210,54 @@ export class OneCrawler {
     let fetchMsTotal = 0;
     const deadline = started + (opts.deadlineMs ?? 120_000);
 
-    while (stats.attempted < maxPages && !this.paused && !opts.signal?.aborted && Date.now() < deadline) {
-      const slots = Math.min(this.cfg.globalConcurrency, maxPages - stats.attempted);
-      const items = this.frontier.claim(slots, this.busyDomains(), this.coolingDomains());
-      if (!items.length) {
-        // 可能只是域名冷却中：短等后重试一次队列检查
-        const queued = this.frontier.stats().queued || 0;
-        if (queued > 0 && Date.now() + 300 < deadline) {
-          await new Promise((r) => setTimeout(r, 300));
-          const retry = this.frontier.claim(slots, this.busyDomains(), this.coolingDomains());
-          if (!retry.length) break;
-          items.push(...retry);
-        } else break;
+    try {
+      while (stats.attempted < maxPages && !this.paused && !opts.signal?.aborted && Date.now() < deadline) {
+        // globalConcurrency is shared by every runBatch caller, not multiplied by
+        // concurrent searches and manual/autonomous scheduling requests.
+        const availableWorkers = Math.max(0, this.cfg.globalConcurrency - this.activeWorkers);
+        if (availableWorkers === 0) {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(100, Math.max(1, deadline - Date.now()))));
+          continue;
+        }
+
+        const slots = Math.min(availableWorkers, maxPages - stats.attempted);
+        const items = this.frontier.claim(
+          slots, this.busyDomains(), this.coolingDomains(),
+          this.cfg.hostConcurrency, this.hostInFlight,
+        );
+        if (!items.length) {
+          // Only wait when work is immediately retry-ready and this process has no
+          // active batch that can make progress for us. A same-host cooldown may
+          // legitimately outlast the old fixed 300ms retry window.
+          const readyQueued = this.frontier.readyQueueSize();
+          if (readyQueued > 0 && this.activeWorkers === 0 && Date.now() + 50 < deadline) {
+            await new Promise((resolve) => setTimeout(resolve, Math.min(100, deadline - Date.now())));
+            continue;
+          }
+          break;
+        }
+
+        await Promise.all(items.map(async (item) => {
+          stats.attempted++;
+          domains.add(item.domain);
+          const outcome = await this.crawlOne(item, opts);
+          fetchMsTotal += outcome.durationMs;
+          if (outcome.kind === 'fetched') { stats.fetched++; stats.indexed++; stats.discoveredLinks += outcome.links; }
+          else if (outcome.kind === 'not_modified') stats.notModified++;
+          else if (outcome.kind === 'robots_blocked') stats.robotsBlocked++;
+          else if (outcome.kind === 'dead') { stats.failed++; stats.dead++; }
+          else stats.failed++;
+        }));
       }
-      await Promise.all(items.map(async (item) => {
-        stats.attempted++;
-        domains.add(item.domain);
-        const outcome = await this.crawlOne(item, opts);
-        fetchMsTotal += outcome.durationMs;
-        if (outcome.kind === 'fetched') { stats.fetched++; stats.indexed++; stats.discoveredLinks += outcome.links; }
-        else if (outcome.kind === 'not_modified') stats.notModified++;
-        else if (outcome.kind === 'robots_blocked') stats.robotsBlocked++;
-        else if (outcome.kind === 'dead') { stats.failed++; stats.dead++; }
-        else stats.failed++;
-      }));
+      stats.domains = [...domains];
+      stats.avgFetchMs = stats.attempted ? Math.round(fetchMsTotal / stats.attempted) : 0;
+      stats.durationMs = Date.now() - started;
+      return stats;
+    } finally {
+      // Actual successful fetches are now reflected in crawl_log. Release unused
+      // reservations so the next batch can use the remaining daily budget.
+      this.reservedDailyPages = Math.max(0, this.reservedDailyPages - maxPages);
     }
-    stats.domains = [...domains];
-    stats.avgFetchMs = stats.attempted ? Math.round(fetchMsTotal / stats.attempted) : 0;
-    stats.durationMs = Date.now() - started;
-    return stats;
   }
 
   private async crawlOne(

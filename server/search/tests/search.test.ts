@@ -20,6 +20,7 @@ import { isObviouslyUnsafeUrl } from '../security/ssrf.ts';
 import { loadConfig } from '../config.ts';
 import { openSearchDb } from '../storage/db.ts';
 import { OneCrawler } from '../crawling/crawler.ts';
+import { OneSearchOrchestrator } from '../orchestration/orchestrator.ts';
 import { searchIndex } from '../indexing/indexer.ts';
 import { createOneSearch } from '../api/router.ts';
 
@@ -147,6 +148,8 @@ test('SSRF：私网/localhost/元数据/危险 scheme 全拒绝', () => {
 let server: http.Server;
 let base = '';
 let requestTimes: number[] = [];
+let delayedActiveRequests = 0;
+let maxDelayedActiveRequests = 0;
 
 const PAGES: Record<string, string> = {
   '/': `<html lang="en"><head><title>Test Home</title></head><body>
@@ -166,6 +169,17 @@ before(async () => {
   server = http.createServer((req, res) => {
     requestTimes.push(Date.now());
     const url = req.url || '/';
+    if (url.startsWith('/delay-')) {
+      delayedActiveRequests++;
+      maxDelayedActiveRequests = Math.max(maxDelayedActiveRequests, delayedActiveRequests);
+      return setTimeout(() => {
+        delayedActiveRequests--;
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+        res.end('<html><head><title>Delayed page</title></head><body><article><h1>Delayed</h1><p>' +
+          'This delayed response verifies crawler-wide worker coordination across concurrent batches. '.repeat(8) +
+          '</p></article></body></html>');
+      }, 250);
+    }
     if (url === '/robots.txt') {
       res.writeHead(200, { 'content-type': 'text/plain' });
       return res.end('User-agent: *\nDisallow: /private/\n');
@@ -173,6 +187,10 @@ before(async () => {
     if (url === '/sitemap.xml') {
       res.writeHead(200, { 'content-type': 'application/xml' });
       return res.end(`<urlset><url><loc>${base}/arabic</loc><lastmod>2026-12-10</lastmod></url></urlset>`);
+    }
+    if (url === '/custom-map.xml') {
+      res.writeHead(200, { 'content-type': 'application/xml' });
+      return res.end(`<urlset><url><loc>${base}/books</loc></url></urlset>`);
     }
     if (url === '/redirect-me') {
       res.writeHead(302, { location: '/books' });
@@ -243,6 +261,14 @@ test('集成爬取：robots 拦截、内链跟随、索引后自有检索命中�
   assert.ok(cross.length >= 1);
 });
 
+test('显式 Sitemap URL：使用用户提供的路径，而不只退回站点根目录', async () => {
+  const { db, crawler } = testCrawler({ hostDelayMs: 200 });
+  const added = await crawler.discoverSitemap(base, undefined, `${base}/custom-map.xml`);
+  assert.ok(added >= 1);
+  const queued = db.prepare("SELECT url FROM frontier WHERE status='queued'").all() as Array<{ url: string }>;
+  assert.ok(queued.some((row) => row.url === `${base}/books`), 'explicit sitemap path must be fetched and its URLs queued');
+});
+
 test('条件请求：ETag 304 不重复索引', async () => {
   const { db, crawler } = testCrawler();
   const now = Date.now();
@@ -282,6 +308,153 @@ test('限速：同主机抓取间隔 ≥ hostDelayMs', async () => {
   assert.ok(requestTimes.length >= 3);
   const gaps = requestTimes.slice(1).map((t, i) => t - requestTimes[i]);
   assert.ok(Math.max(...gaps) >= 300, `gaps=${gaps.join(',')}`);
+});
+
+test('并发批次共享全局 worker 上限，不因并发搜索倍增', async () => {
+  maxDelayedActiveRequests = 0;
+  const { db, crawler } = testCrawler({
+    globalConcurrency: 1, hostConcurrency: 1, hostDelayMs: 200, fetchTimeoutMs: 2000,
+  });
+  const now = Date.now();
+  const insert = db.prepare(
+    `INSERT INTO frontier(url,domain,priority,depth,status,discovery_source,created_at,updated_at)
+     VALUES(?,?,0,0,'queued','test-concurrency',?,?)`,
+  );
+  // Different logical domains make the test exercise the global limit rather than
+  // relying only on the per-host throttle.
+  insert.run(`${base}/delay-a`, 'a.test', now, now);
+  insert.run(`${base}/delay-b`, 'b.test', now, now);
+  const observed: number[] = [];
+  const sample = setInterval(() => observed.push(crawler.activeCount), 5);
+  try {
+    const runs = await Promise.all([
+      crawler.runBatch({ maxPages: 1, followLinks: false, deadlineMs: 5000 }),
+      crawler.runBatch({ maxPages: 1, followLinks: false, deadlineMs: 5000 }),
+    ]);
+    assert.equal(runs.reduce((sum, run) => sum + run.fetched, 0), 2);
+    assert.equal(maxDelayedActiveRequests, 1, 'HTTP fetch concurrency must remain globally capped at one');
+    assert.ok(Math.max(0, ...observed) <= 1, `observed workers=${observed.join(',')}`);
+    assert.equal(crawler.activeCount, 0);
+  } finally {
+    clearInterval(sample);
+  }
+});
+
+test('自主调度器单轮锁：运行未完成时跳过后续 tick 并公开真实状态', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'one-search-autonomous-'));
+  const cfg = loadConfig({
+    enabled: true,
+    autonomous: true,
+    autonomousIntervalMs: 30,
+    maxPagesPerRun: 2,
+    globalConcurrency: 1,
+    hostConcurrency: 1,
+    hostDelayMs: 200,
+    fetchTimeoutMs: 2000,
+    dbPath: join(dir, 'autonomous.db'),
+    allowPrivateForTests: true,
+  } as never);
+  const db = openSearchDb(cfg.dbPath);
+  const orchestrator = new OneSearchOrchestrator(db, cfg);
+  const now = Date.now();
+  const insert = db.prepare(
+    `INSERT INTO frontier(url,domain,priority,depth,status,discovery_source,created_at,updated_at)
+     VALUES(?,?,0,0,'queued','test-autonomous',?,?)`,
+  );
+  insert.run(`${base}/delay-auto-a`, 'auto-a.test', now, now);
+  insert.run(`${base}/delay-auto-b`, 'auto-b.test', now, now);
+
+  try {
+    orchestrator.startAutonomous();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const during = orchestrator.getAutonomousStatus();
+    assert.equal(during.enabled, true);
+    assert.equal(during.running, true);
+    assert.ok(during.skippedTicks >= 1, `skippedTicks=${during.skippedTicks}`);
+    assert.equal(during.lastError, null);
+
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const after = orchestrator.getAutonomousStatus();
+    assert.equal(after.running, false);
+    const fetched = db.prepare("SELECT COUNT(*) AS count FROM crawl_log WHERE outcome='fetched'").get() as { count: number };
+    assert.equal(fetched.count, 2, 'both seeded pages should have been fetched across the completed scheduler round');
+    assert.ok(after.lastStats, 'the most recent autonomous round should publish real crawl stats');
+    assert.ok(typeof after.lastStartedAt === 'number');
+    assert.ok(typeof after.lastFinishedAt === 'number');
+  } finally {
+    orchestrator.stopAutonomous();
+    assert.equal(orchestrator.getAutonomousStatus().nextRunAt, null);
+    db.close();
+  }
+});
+
+test('每日请求预算统计失败尝试，不能通过反复失败绕过限额', async () => {
+  const { db, crawler } = testCrawler({
+    globalConcurrency: 2, dailyFetchBudget: 1, maxRetries: 0, fetchTimeoutMs: 2000,
+  });
+  const now = Date.now();
+  const insert = db.prepare(
+    `INSERT INTO frontier(url,domain,priority,depth,status,discovery_source,created_at,updated_at)
+     VALUES(?,?,0,0,'queued','test-failed-budget',?,?)`,
+  );
+  insert.run(`${base}/missing-budget-a`, 'missing-a.test', now, now);
+  insert.run(`${base}/missing-budget-b`, 'missing-b.test', now, now);
+  const run = await crawler.runBatch({ maxPages: 2, followLinks: false, deadlineMs: 5000 });
+  assert.equal(run.attempted, 1);
+  assert.equal(run.dead, 1);
+  const logged = db.prepare(
+    "SELECT COUNT(*) AS count FROM crawl_log WHERE outcome IN ('failed','dead','robots_blocked')",
+  ).get() as { count: number };
+  assert.equal(logged.count, 1);
+  const second = await crawler.runBatch({ maxPages: 2, followLinks: false, deadlineMs: 1000 });
+  assert.equal(second.attempted, 0, 'a failed request must still consume the rolling 24-hour budget');
+});
+
+test('并发批次预留每日预算，不能重复消费同一页额度', async () => {
+  const { db, crawler } = testCrawler({
+    globalConcurrency: 2, hostConcurrency: 1, hostDelayMs: 200,
+    dailyFetchBudget: 1, fetchTimeoutMs: 2000,
+  });
+  const now = Date.now();
+  const insert = db.prepare(
+    `INSERT INTO frontier(url,domain,priority,depth,status,discovery_source,created_at,updated_at)
+     VALUES(?,?,0,0,'queued','test-budget',?,?)`,
+  );
+  insert.run(`${base}/delay-a`, 'budget-a.test', now, now);
+  insert.run(`${base}/delay-b`, 'budget-b.test', now, now);
+  const runs = await Promise.all([
+    crawler.runBatch({ maxPages: 1, followLinks: false, deadlineMs: 5000 }),
+    crawler.runBatch({ maxPages: 1, followLinks: false, deadlineMs: 5000 }),
+  ]);
+  assert.equal(runs.reduce((sum, run) => sum + run.fetched, 0), 1);
+  const logged = db.prepare(
+    "SELECT COUNT(*) AS count FROM crawl_log WHERE outcome IN ('fetched','not_modified')",
+  ).get() as { count: number };
+  assert.equal(logged.count, 1);
+});
+
+test('frontier：同一批次严格遵守每主机并发上限', () => {
+  const { crawler } = testCrawler({ maxQueue: 10, hostConcurrency: 1 });
+  const f = crawler.frontier;
+  for (const suffix of ['a', 'b', 'c']) {
+    assert.equal(f.enqueue(`https://same-host.example/${suffix}`, { priority: 0 }), true);
+  }
+  assert.equal(f.enqueue('https://other-host.example/a', { priority: 0 }), true);
+
+  const claimed = f.claim(4, new Set(), new Set(), 1, new Map());
+  assert.equal(claimed.length, 2);
+  assert.equal(claimed.filter((item) => item.domain === 'same-host.example').length, 1);
+  assert.equal(claimed.filter((item) => item.domain === 'other-host.example').length, 1);
+
+  const claimedWithOneAlreadyActive = f.claim(
+    4, new Set(), new Set(), 2, new Map([['same-host.example', 1]]),
+  );
+  assert.equal(claimedWithOneAlreadyActive.length, 1);
+  assert.equal(
+    claimedWithOneAlreadyActive.filter((item) => item.domain === 'same-host.example').length,
+    1,
+    'existing active work plus newly selected work must not exceed hostConcurrency=2',
+  );
 });
 
 test('frontier：优先级、背压、重试退避', () => {

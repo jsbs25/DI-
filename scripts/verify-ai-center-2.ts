@@ -15,7 +15,7 @@ import {
 } from '../server/ai/toolRegistry.ts';
 import { checkToolHealth } from '../server/ai/toolHealth.ts';
 import { executeVoiceServerTool, type VoiceToolContext } from '../server/ai/toolExecutor.ts';
-import { runAgentTask } from '../server/ai/agentExecutor.ts';
+import { runAgentTask, requiresAgentToolConfirmation } from '../server/ai/agentExecutor.ts';
 import { getExecutionTrace, listExecutionTraces } from '../server/ai/executionTrace.ts';
 import {
   shutdownBrowserPool,
@@ -672,6 +672,26 @@ async function main() {
         const vpsRes = await executeVoiceServerTool('vps_run_command', { cmd: 'date' }, ctxA);
         if (vpsRes?.ok) throw new Error('vps_run_command unexpectedly succeeded without VPS_AGENT_URL');
 
+        // Local delegated development writes stay autonomous; destructive and externally visible actions pause.
+        const workspaceDef = getToolDef('workspace_project');
+        const browserDef = getToolDef('browser_session');
+        const externalDef = getToolDef('github_write');
+        if (!workspaceDef || requiresAgentToolConfirmation(workspaceDef, { action: 'write' })) {
+          throw new Error('workspace_project write should remain autonomous for a delegated development task');
+        }
+        if (!workspaceDef || !requiresAgentToolConfirmation(workspaceDef, { action: 'delete' })) {
+          throw new Error('workspace_project delete must require confirmation');
+        }
+        if (!browserDef || requiresAgentToolConfirmation(browserDef, { actions: [{ type: 'goto' }] })) {
+          throw new Error('browser navigation should remain autonomous');
+        }
+        if (!browserDef || !requiresAgentToolConfirmation(browserDef, { actions: [{ type: 'click' }] })) {
+          throw new Error('browser click must require confirmation');
+        }
+        if (!externalDef || !requiresAgentToolConfirmation(externalDef, {})) {
+          throw new Error('external side effects must require confirmation');
+        }
+
         // Confirm-gated action (workspace_files delete) must pause in waiting_confirm inside runAgentTask
         let cTurn = 0;
         const confirmRun = await runAgentTask({
@@ -705,6 +725,10 @@ async function main() {
           vpsHonestFailure: !vpsRes?.ok,
           vpsError: String(vpsRes?.error || '').slice(0, 120),
           confirmGateStatus: confirmRun.taskStatus,
+          localWriteAutonomous: true,
+          localDeleteConfirmed: true,
+          browserClickConfirmed: true,
+          externalActionConfirmed: true,
           confirmTool: confirmRun.confirmRequest.tool,
           confirmTraceId: confirmRun.traceId,
         };

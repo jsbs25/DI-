@@ -1,8 +1,8 @@
 # ONE SEARCH 后端（B 路，Milestone 2/3/4/5/6/7/8 后端部分）
 
 规格：`~/workspace/one-search/spec-2026-12-12.md`；契约：`plan-2026-12-12.md`。
-默认关：`ONE_SEARCH_ENABLED=1` 才启用（关时路由 503 明示、不建库、零影响）；
-自主发现另需 `ONE_SEARCH_CRAWLER_AUTONOMOUS=1`（默认关）。合并/上线等用户批准。
+按 2026-12-12 已批准的代码默认值启用：`ONE_SEARCH_ENABLED` 默认开，`=0` 可强制关闭（关时路由 503 明示、不建库、零影响）；
+自主持续发现仍需 `ONE_SEARCH_CRAWLER_AUTONOMOUS=1`（默认关）。本仓库代码变更仍走 PR 审查；生产部署/重启不由此自动执行。
 
 ## 架构（1核1G 现实选型）
 - OpenSearch(JVM 堆≥512MB)+Redis+PostgreSQL+pgvector 在 1G 与主应用共存不可行，
@@ -11,8 +11,19 @@
   （非神经嵌入；sqlite-vec 无嵌入模型时无增益，未加载原生扩展）。
 - 抓取：Node fetch 轻量 HTTP；动态渲染（Playwright）未接（1G 不常驻，默认关口径，
   JS 重页面抽取质量受限，如实标注）。
-- 外部发现只用免费免钥匙源：Wikipedia / OpenAlex / Crossref / arXiv / Open Library /
-  Common Crawl index；每条标注 `external:<name>`，绝不冒充自有索引。
+- 并发/预算：同一进程内所有搜索触发、手动调度与自主调度共享全局 worker 上限；
+  每批次先预留滚动 24 小时请求预算（成功、304、失败、死信、robots 拒绝均计入），避免并发批次重复消费。
+  多进程部署仍需数据库级租约/预算预留，robots.txt 检查请求暂不计入页面预算。
+- 域名并发：领取一批 URL 时就按域名累计已选项目，并结合当前 in-flight 数限制数量；
+  不再仅用批次开始前的 busyDomains 快照，避免同一批次挑出同一主机的多个请求。
+  当唯一可运行的队列项仍在主机冷却窗口内，批次会按短间隔等待至可运行或 deadline；
+  退避时间尚未到的重试项不会让批次无意义地等待。
+- 自主调度：单轮 in-flight 锁，运行中重叠 tick 会跳过并计数；health/Boss status 返回启用、
+  运行中、计划时间、上次运行时间/统计/错误与跳过 tick 数。调度器依旧默认关闭，必须显式配置环境变量才会启动。
+- 当前自由文本搜索已接入免费免钥匙发现源：Wikipedia / OpenAlex / Crossref / arXiv /
+  Open Library；结果标注 `external:<name>`，绝不冒充 ONE 自有索引。
+  Common Crawl CDX helper 已存在，可按明确 URL 模式发现候选，但尚未接入自由文本搜索编排，
+  不能宣传为已启用的通用搜索来源；候选仍须经 ONE CRAWLER 抓取核验后才进入自有索引。
 - 分类：ALL/IMAGES(自有索引图片引用)/ACADEMIC/BOOKS/KNOWLEDGE/ONE_INDEX 真支持；
   VIDEOS/NEWS/PLACES 无合规免费管线，如实 `supported:false`。
 

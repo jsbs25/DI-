@@ -1,5 +1,5 @@
 // ONE SEARCH API（plan 契约严格实现）+ 内部 crawler 端点（Boss 认证）。
-// 开关 ONE_SEARCH_ENABLED 默认关：关时全部 503 明示，不建库、不起定时器、零影响。
+// 开关 ONE_SEARCH_ENABLED 由 oneAiSwitches 集中默认值控制（目前代码默认开）；设为 0 时全部 503 明示，不建库、不起定时器、零影响。
 import express from 'express';
 import { loadConfig, ONE_SEARCH_VERSION, type OneSearchConfig } from '../config.ts';
 import { openSearchDb, type SearchDb } from '../storage/db.ts';
@@ -179,7 +179,18 @@ export function createOneSearch(deps: OneSearchDeps, overrides: Partial<OneSearc
         queued: frontier.queued || 0,
         active: orchestrator.crawler.activeCount,
         paused: orchestrator.crawler.paused,
-        autonomous: cfg.autonomous,
+        autonomous: (() => {
+          const status = orchestrator.getAutonomousStatus();
+          return {
+            enabled: status.enabled,
+            running: status.running,
+            intervalMs: status.intervalMs,
+            nextRunAt: status.nextRunAt,
+            lastStartedAt: status.lastStartedAt,
+            lastFinishedAt: status.lastFinishedAt,
+            skippedTicks: status.skippedTicks,
+          };
+        })(),
       },
     });
   });
@@ -299,7 +310,14 @@ export function createOneSearch(deps: OneSearchDeps, overrides: Partial<OneSearc
     let sitemapAdded = 0;
     if (typeof sitemap === 'string') {
       try {
-        sitemapAdded = await orchestrator.crawler.discoverSitemap(new URL(sitemap).origin);
+        const sitemapUrl = new URL(sitemap);
+        if (sitemapUrl.protocol === 'http:' || sitemapUrl.protocol === 'https:') {
+          sitemapAdded = await orchestrator.crawler.discoverSitemap(
+            sitemapUrl.origin,
+            undefined,
+            sitemapUrl.toString(),
+          );
+        }
       } catch { /* sitemap 发现失败如实回 0 */ }
     }
     res.json({ success: true, added, sitemapAdded, frontier: orchestrator.crawler.frontier.stats() });
@@ -319,7 +337,7 @@ export function createOneSearch(deps: OneSearchDeps, overrides: Partial<OneSearc
       success: true,
       paused: orchestrator.crawler.paused,
       activeWorkers: orchestrator.crawler.activeCount,
-      autonomous: cfg.autonomous,
+      autonomous: orchestrator.getAutonomousStatus(),
       frontier: orchestrator.crawler.frontier.stats(),
       index: orchestrator.crawler.indexer.stats(),
       config: {

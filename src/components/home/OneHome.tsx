@@ -7,6 +7,8 @@ import {
   Sparkles,
   ClipboardList,
   ChevronRight,
+  Search,
+  Globe,
 } from 'lucide-react';
 import type {
   Conversation,
@@ -109,6 +111,7 @@ export const OneHome: React.FC<Props> = ({
     Boolean(currentUser?.isBoss),
   );
   const [homeChatText, setHomeChatText] = useState('');
+  const [webSearchQuery, setWebSearchQuery] = useState('');
   const homeChatOpenedRef = React.useRef(false);
   const openAiChat = (text: string, withVoice = false) => {
     if (homeChatOpenedRef.current) return;
@@ -123,6 +126,35 @@ export const OneHome: React.FC<Props> = ({
       }, 350);
     }
   };
+
+  // 首页搜索入口：关键词进入 ONE SEARCH，网址直接进入 ONE WEB。
+  // 先替换当前历史项的 URL，再交给 App 导航压入 tab 状态，浏览器返回仍回到首页。
+  const openWebSearch = (raw: string) => {
+    const value = raw.trim();
+    if (!value) return;
+    const isUrl = /^https?:\/\//i.test(value)
+      || (/^[^\s]+\.[^\s]{2,}(\/\S*)?$/.test(value) && !value.includes(' '));
+    if (isUrl) {
+      const targetUrl = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+      try {
+        sessionStorage.setItem('one-web-prefill', targetUrl);
+      } catch {
+        window.location.assign(`/web?url=${encodeURIComponent(targetUrl)}`);
+        return;
+      }
+      onSelectTab('one-web');
+      return;
+    }
+    try {
+      sessionStorage.setItem('one-search-prefill', value);
+    } catch {
+      window.location.assign(`/search?q=${encodeURIComponent(value)}`);
+      return;
+    }
+    onSelectTab('one-search');
+  };
+
+  const openOneWeb = () => onSelectTab('one-web');
 
   // 天气行（Boss 定版预览）：真实天气 /api/environment/weather（Open-Meteo），
   // 定位优先已保存位置（与 3D 庭院同一 localStorage 键），否则浏览器时区（服务端按时区映射城市）。
@@ -391,6 +423,51 @@ export const OneHome: React.FC<Props> = ({
             </div>
           </div>
           )}
+        </section>
+
+        {/* ── ONE Search：主页统一互联网入口，不增加第六个功能空间 ── */}
+        <section className="i2-enter mt-1" style={{ animationDelay: '250ms' }} aria-label={isZh ? '搜索互联网' : 'Search the web'}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              openWebSearch(webSearchQuery);
+            }}
+            className="i2-glass flex items-center gap-3 p-2.5"
+            style={{ borderRadius: '20px' }}
+          >
+            <Search className="h-5 w-5 shrink-0" style={{ color: 'var(--i2-text-secondary)' }} aria-hidden="true" />
+            <input
+              type="search"
+              value={webSearchQuery}
+              onChange={(e) => setWebSearchQuery(e.target.value)}
+              placeholder={isZh ? '搜索互联网，或输入网址…' : lang === 'ar' ? 'ابحث في الإنترنت أو أدخل عنوان موقع…' : 'Search the web or enter a website…'}
+              aria-label={isZh ? '搜索互联网或输入网址' : 'Search the web or enter a website'}
+              className="i2-text-body min-w-0 flex-1 bg-transparent outline-none"
+              style={{ color: 'var(--i2-text)', minHeight: 42 }}
+              autoComplete="off"
+              enterKeyHint="search"
+            />
+            <button
+              type="submit"
+              disabled={!webSearchQuery.trim()}
+              className="i2-pressable shrink-0 rounded-full px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40"
+              style={{ background: accent, color: 'var(--i2-on-brand, #fff)' }}
+            >
+              {isZh ? '搜索' : lang === 'ar' ? 'بحث' : 'Search'}
+            </button>
+          </form>
+          <div className="mt-2 flex justify-end">
+            <button
+              type="button"
+              onClick={openOneWeb}
+              className="i2-pressable inline-flex min-h-9 items-center gap-2 rounded-full px-3 text-xs font-medium"
+              style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}
+            >
+              <Globe className="h-4 w-4" aria-hidden="true" />
+              {isZh ? '打开 ONE 浏览器' : lang === 'ar' ? 'افتح متصفح ONE' : 'Open ONE Browser'}
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
         </section>
 
         {/* ── 庭院房间：大地色渐变房间卡 + 玻璃标签（借鉴参考图）+ 圆形玻璃快捷入口 ── */}

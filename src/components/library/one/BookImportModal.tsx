@@ -33,6 +33,7 @@ interface ImportQueueItem {
 export interface BookImportModalProps {
   open: boolean;
   locale: LibraryLocale;
+  ownerId: string;
   existingBooks: Book[];
   collections: CustomCollection[];
   onClose: () => void;
@@ -120,6 +121,7 @@ const IMPORT_COPY: Record<
 export const BookImportModal: React.FC<BookImportModalProps> = ({
   open,
   locale,
+  ownerId,
   existingBooks,
   collections,
   onClose,
@@ -201,8 +203,11 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
         throw new Error(data?.error || `HTTP ${res.status}`);
       } catch {
         // Offline / guest fallback: store completely in IndexedDB so reading works locally
-        const localBook = buildLocalFallbackBook(parsed, copySuffix);
-        await saveLocalImportedBook(localBook);
+        const localBook = {
+          ...buildLocalFallbackBook(parsed, copySuffix),
+          ownerId,
+        };
+        await saveLocalImportedBook(localBook, ownerId);
         await saveLocalBookBinary(localBook.id, parsed.arrayBuffer, parsed.file.type || (parsed.format === 'pdf' ? 'application/pdf' : 'application/epub+zip'));
         if (parsed.chapters.length > 0) {
           const { segments, outline } = buildLocalSegments(localBook);
