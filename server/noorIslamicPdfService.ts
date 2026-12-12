@@ -44,7 +44,7 @@ import { remoteContainerConfig } from './agentWorkspace/remoteContainerRunner.ts
 import { saveWord } from './languageIntel/vocabulary.ts';
 import { recordReadingEvent } from './learningLoop/db.ts';
 import { detectWordStudyLang } from './learningLoop/index.ts';
-import { ocrPageViaTesseract, tesseractGatePasses, tesseractOcrEnabled } from './ai/tesseractOcr.ts';
+import { ocrPageViaTesseract, resolveTesseractLanguage as resolveTesseractLang, tesseractGatePasses, tesseractOcrEnabled, type TesseractLanguage } from './ai/tesseractOcr.ts';
 
 type DataStore = typeof appStore;
 
@@ -135,15 +135,6 @@ const preOcrPriorityPages = new Map<string, number[]>();
 const ocrInFlight = new Map<string, Promise<string | null>>();
 const PRE_OCR_MAX_PAGES = 3000;
 
-function resolveTesseractLang(lang: unknown): 'ara' | 'eng' | 'ara+eng' | 'chi_sim' | null {
-  const l = String(lang || '').toLowerCase().trim();
-  if (l.startsWith('ar')) return 'ara';
-  if (l.startsWith('en')) return 'eng';
-  if (l.startsWith('zh') || l.startsWith('chi')) return 'chi_sim';
-  if (!l || l === 'auto') return 'ara+eng';
-  return null;
-}
-
 /**
  * 强力 OCR 文本后处理清洗：
  * 去掉模型偶尔输出的 ``` 包裹或寒暄前缀、清除不可见控制字符、合并多余空行、
@@ -203,7 +194,7 @@ function schedulePreOcrBook(
   cacheId: string,
   localPath: string,
   currentPage = 1,
-  tessLang: 'ara' | 'eng' | 'ara+eng' | 'chi_sim' = 'ara'
+  tessLang: TesseractLanguage = 'ara'
 ): void {
   if (!cacheId || !localPath) return;
   enqueuePriorityPreOcrPages(cacheId, currentPage);
@@ -3632,7 +3623,7 @@ export function registerNoorIslamicLibraryRoutes(
     pageNumber: unknown;
     pdfUrl: unknown;
     timeoutMs?: number;
-  }): Promise<{ text: string; gatePassed: boolean; wordCount: number; tessLang: 'ara' | 'eng' | 'ara+eng' | 'chi_sim' } | null> => {
+  }): Promise<{ text: string; gatePassed: boolean; wordCount: number; tessLang: TesseractLanguage } | null> => {
     const pageLabel = String(args.pageNumber ?? '');
     const lang = resolveOcrBookLanguage(args);
     const tessLang = resolveTesseractLang(lang);
