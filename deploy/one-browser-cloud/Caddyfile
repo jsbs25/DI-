@@ -16,7 +16,7 @@
     reverse_proxy sealskin:8080
   }
 
-  @session_viewer path_regexp session_viewer ^/[0-9a-fA-F-]{36}/
+  @session_viewer path_regexp session_viewer ^/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/
   handle @session_viewer {
     reverse_proxy sealskin:8080 {
       # Replace only the trusted SealSkin viewer's frame policy. The API
