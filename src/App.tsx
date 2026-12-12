@@ -77,6 +77,13 @@ const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNet
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
 const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/OneInterpreter.tsx').then(m => ({ default: m.OneInterpreter })));
+// ONE SEARCH（2026-12-12）：独立搜索环境，懒加载；入口先只走 /search 直达，
+// 不进底部导航/庭院，等用户批准上线后再定入口位置。后端开关默认关时页面明示未开启。
+const OneSearchPage = lazyWithRetry(() => import('./features/search/pages/OneSearchPage.tsx').then(m => ({ default: m.OneSearchPage })));
+
+// ONE ORIGIN 体验层（2026-12-12）：结果页可直达/恢复 + ONE WEB 浏览面，懒加载直达。
+const SearchResultsPage = lazyWithRetry(() => import('./features/search/pages/SearchResultsPage.tsx').then(m => ({ default: m.SearchResultsPage })));
+const OneWebPage = lazyWithRetry(() => import('./features/search/pages/OneWebPage.tsx').then(m => ({ default: m.OneWebPage })));
 
 // Round2 P1：非首屏/打开才用的重件改懒加载（首屏不拉）。
 // DesktopSidebar 仅桌面 lg 显示、FloatingCommWidget 只在图书馆页头、LuxuryAdBanner 在页尾、
@@ -195,7 +202,7 @@ export default function App() {
   const DISABLED_TABS = new Set(['feed', 'saturn', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'browser', 'brand']);
   const normalizeModule = (m: string | null | undefined): string => {
     const raw = (m || '').trim().toLowerCase();
-    const alias: Record<string, string> = { search: 'library', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', music: 'globe', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', vpn: 'globe', proxy: 'globe', browser: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe' };
+    const alias: Record<string, string> = { search: 'library', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', music: 'globe', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', vpn: 'globe', proxy: 'globe', browser: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe' };
     const resolved = alias[raw] || raw || 'globe';
     return DISABLED_TABS.has(resolved) ? 'globe' : resolved;
   };
@@ -209,6 +216,15 @@ export default function App() {
     }
     if (pathLower === '/interpreter' || pathLower.startsWith('/interpreter/')) {
       return 'interpreter';
+    }
+    if (/^\/search\/results\/[^/]+$/.test(pathLower)) {
+      return 'one-search-results';
+    }
+    if (pathLower === '/search' || pathLower.startsWith('/search/')) {
+      return 'one-search';
+    }
+    if (pathLower === '/web' || pathLower.startsWith('/web/')) {
+      return 'one-web';
     }
     if (params.get('conv')) return 'chat';
     if (window.location.pathname.startsWith('/jupiter/')) {
@@ -1418,6 +1434,21 @@ export default function App() {
         {currentTab === 'interpreter' && (
           <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
             <OneInterpreter lang={lang} pinkTheme={currentUser?.memberNumber === '00002'} />
+          </div>
+        )}
+        {currentTab === 'one-search' && (
+          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
+            <OneSearchPage lang={lang} isBoss={Boolean(currentUser?.isBoss || currentUser?.role === 'boss')} onNavigateTab={navigateToTab} />
+          </div>
+        )}
+        {currentTab === 'one-search-results' && (
+          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
+            <SearchResultsPage searchId={decodeURIComponent(window.location.pathname.replace(/\/+$/, '').split('/').pop() || '')} lang={lang} onNavigateTab={navigateToTab} />
+          </div>
+        )}
+        {currentTab === 'one-web' && (
+          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
+            <OneWebPage lang={lang} onNavigateTab={navigateToTab} />
           </div>
         )}
         {false && currentTab === 'knowledge' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><KnowledgeUniverse lang={lang} focusNodeId={knowledgeFocusNodeId} onOpenLibrary={() => navigateToTab('library')} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} /></div>}
