@@ -1341,7 +1341,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       return;
     }
 
-    // 2) Direct playable media URLs: open in JUPITER viewers (Saturn-style in-app playback for YouTube/Vimeo).
+    // 2) Direct media-file URLs may use native viewers. Website URLs (including video platforms) continue through the universal browser engine.
     if (isRemotePdfUrl(cleanUrl)) { openPdfDocument(cleanUrl, fromHistory); return; }
     if (isRemoteImageUrl(cleanUrl)) { openImageDocument(cleanUrl, fromHistory, true); return; }
     if (isRemoteAudioUrl(cleanUrl)) { openAudioDocument(cleanUrl, fromHistory); return; }
