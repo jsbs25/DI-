@@ -608,7 +608,7 @@ export function attachInterpreterWs(
       if (useEnhancedConfig) {
         // Keep onset detection sensitive, but use LOW end sensitivity so ordinary hesitations
         // do not prematurely close a speech turn. Silence duration remains source-language aware.
-        const { endSpeechSensitivity, ...activityDetection } = resolveLiveActivityDetection(sourceLang);
+        const { endSpeechSensitivity, ...activityDetection } = resolveLiveActivityDetection(sourceLang, targetLang);
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
             ...activityDetection,
