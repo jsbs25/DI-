@@ -33,6 +33,7 @@ import {
   type ReadingAiAction,
 } from '../server/libraryReadingAi.ts';
 import type { Book } from '../src/types/index.ts';
+import { filterPendingProgressSyncItems } from '../src/utils/readerPreferences.ts';
 
 let passed = 0;
 let failed = 0;
@@ -51,6 +52,17 @@ function test(name: string, fn: () => void) {
 console.log('ONE Library 2.0 Test Suite\n');
 
 // 1. Real EPUB Fixture Integrity & Pagination
+test('offline reading progress retry queue is isolated by account', () => {
+  const pending = [
+    { bookId: 'book-a', accountId: 'account-a', kind: 'book', endpoint: '/api/a', body: {}, clientUpdatedAt: '2026-12-12T10:00:00.000Z' },
+    { bookId: 'book-a', accountId: 'account-b', kind: 'book', endpoint: '/api/a', body: {}, clientUpdatedAt: '2026-12-12T11:00:00.000Z' },
+    { bookId: 'legacy', kind: 'book', endpoint: '/api/legacy', body: {}, clientUpdatedAt: '2026-12-12T09:00:00.000Z' },
+  ] as any[];
+  assert.deepEqual(filterPendingProgressSyncItems(pending, 'account-a').map((x) => x.accountId), ['account-a']);
+  assert.deepEqual(filterPendingProgressSyncItems(pending, 'account-b').map((x) => x.accountId), ['account-b']);
+  assert.deepEqual(filterPendingProgressSyncItems(pending).map((x) => x.bookId), ['legacy']);
+});
+
 test('Real EPUB fixture unzips, contains container/OPF, and paginates with zero text loss', () => {
   const epubPath = path.resolve(process.cwd(), 'scripts/fixtures/synthetic-world-library.epub');
   assert.ok(fs.existsSync(epubPath), 'synthetic-world-library.epub must exist');
