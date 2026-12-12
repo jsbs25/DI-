@@ -40,8 +40,7 @@ function clientFromEnvironment(): SealSkinClient | null {
 export async function stopRemoteBrowserSessionForUser(oneUserId: string): Promise<void> {
   const client = clientFromEnvironment();
   if (!client) return;
-  const session = await client.getUserSession(oneUserId);
-  if (session) await client.stopForUser(oneUserId, session.sessionId);
+  await client.stopAllForUser(oneUserId);
 }
 
 function noStore(res: Response): void {
