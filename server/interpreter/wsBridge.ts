@@ -452,7 +452,7 @@ export function attachInterpreterWs(
             safeSend(ws, {
               type: 'session.speculative.delta',
               channel: ch.channel,
-              segmentId: 'spec_live',
+              segmentId: ch.activeSegmentId,
               sourceLanguage: ch.sourceLanguage,
               sourceText: latest,
               translatedText: translatedSoFar,
