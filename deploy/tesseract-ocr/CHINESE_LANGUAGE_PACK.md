@@ -9,7 +9,7 @@ The VPS must have the Simplified Chinese Tesseract traineddata package installed
 ```bash
 sudo apt-get update
 sudo apt-get install -y tesseract-ocr-chi-sim
- tesseract --list-langs | grep -E '^(ara|eng|chi_sim)$'
+tesseract --list-langs | grep -E '^(ara|eng|chi_sim)$'
 ```
 
 Expected output includes `ara`, `eng`, and `chi_sim`. If the package is absent, the OCR service returns a normal failure and the website continues to fall back to its existing Vision OCR path; it must not display empty or fabricated text.
