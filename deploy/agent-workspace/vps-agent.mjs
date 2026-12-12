@@ -252,7 +252,7 @@ function isPublicBrowserIp(address) {
     });
   }
   if (version !== 6 || ip.startsWith('::ffff:') || !/^2[0-9a-f]{3}:/.test(ip)) return false;
-  return !['2001:db8:', '2001:0000:', '2001:0002:', '2001:0010:', '2002:', '3fff:'].some((p) => ip.startsWith(p));
+  return !['2001:db8:', '2001:0db8:', '2001:0000:', '2001::', '2001:0002:', '2001:2:', '2001:0010:', '2001:10:', '2001:0020:', '2001:20:', '2002:', '3fff:'].some((p) => ip.startsWith(p));
 }
 async function isPublicBrowserRequest(rawUrl) {
   try {
