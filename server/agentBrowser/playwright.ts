@@ -11,6 +11,8 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { getAgentBrowserTaskStore } from './browserTasks.ts';
 import { findChromiumBinary } from './headless.ts';
 import { confinePath, ensureWorkspace, sanitizeUserId } from '../agentWorkspace/workspaceService.ts';
@@ -78,7 +80,7 @@ interface PwResponse {
   status(): number;
 }
 interface PwRoute {
-  request(): { resourceType(): string };
+  request(): { resourceType(): string; url(): string };
   abort(): Promise<void>;
   continue(): Promise<void>;
 }
@@ -248,27 +250,50 @@ export async function detectPlaywright(force = false): Promise<PlaywrightCapabil
   });
 }
 
-function assertHttpUrl(raw: string): URL {
-  const u = new URL(String(raw || '').trim());
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-    throw new Error('ONE AI 拒绝：只打开 http/https 网页。');
+function isPublicBrowserIp(address: string): boolean {
+  const ip = String(address || '').replace(/^\\[|\\]$/g, '').toLowerCase();
+  const version = isIP(ip);
+  if (version === 4) {
+    const n = ip.split('.').reduce((v, part) => ((v << 8) | Number(part)) >>> 0, 0);
+    const blocked: Array<[number, number]> = [
+      [0x00000000, 8], [0x0a000000, 8], [0x64400000, 10], [0x7f000000, 8],
+      [0xa9fe0000, 16], [0xac100000, 12], [0xc0000000, 24], [0xc0000200, 24],
+      [0xc0586300, 24], [0xc0a80000, 16], [0xc6120000, 15], [0xc6336400, 24],
+      [0xcb007100, 24], [0xe0000000, 4], [0xf0000000, 4],
+    ];
+    return !blocked.some(([network, bits]) => {
+      const mask = (0xffffffff << (32 - bits)) >>> 0;
+      return (n & mask) === (network & mask);
+    });
   }
-  const host = u.hostname.toLowerCase();
-  const allowLocalTest = process.env.ONE_AI_ALLOW_LOCAL_BROWSER_TEST === '1';
-  if (!allowLocalTest) {
-    if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host === '::1' ||
-      host === '0.0.0.0' ||
-      host === '169.254.169.254' ||
-      host.endsWith('.internal') ||
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-    ) {
-      throw new Error('ONE AI 安全拒绝：禁止浏览器访问内网或本机保留地址。');
-    }
+  if (version !== 6 || ip.startsWith('::ffff:') || !/^2[0-9a-f]{3}:/.test(ip)) return false;
+  return !['2001:db8:', '2001:0db8:', '2001:0000:', '2001:0002:', '2001:0010:', '2002:', '3fff:']
+    .some((prefix) => ip.startsWith(prefix));
+}
+
+async function assertHttpUrl(raw: string): Promise<URL> {
+  let u: URL;
+  try { u = new URL(String(raw || '').trim()); }
+  catch { throw new Error('ONE AI 拒绝：网址格式无效。'); }
+  if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) {
+    throw new Error('ONE AI 拒绝：只允许不含凭据的 HTTP/HTTPS 公网网页。');
+  }
+  const host = u.hostname.replace(/^\\[|\\]$/g, '').toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+      host.endsWith('.internal') || host.endsWith('.test') || host.endsWith('.invalid') ||
+      host.endsWith('.example')) {
+    throw new Error('ONE AI 安全拒绝：禁止浏览器访问本机或保留域名。');
+  }
+  let records: Array<{ address: string; family: number }>;
+  try {
+    records = isIP(host)
+      ? [{ address: host, family: isIP(host) }]
+      : await lookup(host, { all: true, verbatim: true });
+  } catch {
+    throw new Error('ONE AI 安全拒绝：目标域名 DNS 解析失败。');
+  }
+  if (!records.length || records.some((record) => !isPublicBrowserIp(record.address))) {
+    throw new Error('ONE AI 安全拒绝：目标域名解析到非公网或保留 IP。');
   }
   return u;
 }
@@ -421,17 +446,21 @@ async function acquireSession(params: {
   }
 
   const context = await params.browser.newContext(contextOpts);
-  let blockingResources = false;
-  if (!params.needVisuals) {
-    blockingResources = true;
-    await context.route('**/*', (route) => {
+  let blockingResources = !params.needVisuals;
+  await context.route('**/*', async (route) => {
+    const requestUrl = route.request().url();
+    try {
+      // 校验每一个网络请求，而不只校验最初的 goto；重定向会触发新请求并再次校验。
+      await assertHttpUrl(requestUrl);
+    } catch {
+      return route.abort();
+    }
+    if (blockingResources) {
       const rtype = route.request().resourceType();
-      if (rtype === 'image' || rtype === 'media' || rtype === 'font') {
-        return route.abort();
-      }
-      return route.continue();
-    });
-  }
+      if (rtype === 'image' || rtype === 'media' || rtype === 'font') return route.abort();
+    }
+    return route.continue();
+  });
 
   const page = await context.newPage();
   const sess: PooledSession = {
@@ -581,7 +610,7 @@ export async function runPlaywrightActions(
       try {
         switch (action.type) {
           case 'goto': {
-            const u = assertHttpUrl(action.url);
+            const u = await assertHttpUrl(action.url);
             const resp = await page.goto(u.toString(), {
               waitUntil: action.waitUntil || 'domcontentloaded',
               timeout: Math.min(timeoutMs, 22_000),
