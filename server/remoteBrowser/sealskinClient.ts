@@ -263,8 +263,17 @@ export class SealSkinClient {
     };
   }
 
-  async openForUser(oneUserId: string, rawUrl: string): Promise<SealSkinSession> {
-    return this.withUserLock(oneUserId, () => this.openForUserUnlocked(oneUserId, rawUrl));
+  async openForUser(
+    oneUserId: string,
+    rawUrl: string,
+    isStillAuthorized?: () => boolean | Promise<boolean>,
+  ): Promise<SealSkinSession> {
+    return this.withUserLock(oneUserId, async () => {
+      if (isStillAuthorized && !(await isStillAuthorized())) {
+        throw new Error('One login session expired before the remote browser could open.');
+      }
+      return this.openForUserUnlocked(oneUserId, rawUrl);
+    });
   }
 
   private async openForUserUnlocked(oneUserId: string, rawUrl: string): Promise<SealSkinSession> {
