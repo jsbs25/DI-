@@ -44,7 +44,6 @@ import {
 } from 'lucide-react';
 import { Language } from '../../types/index.ts';
 import { BrowserFrame, GoogleGIcon } from './BrowserFrame.tsx';
-import { fetchBrowserPreviewHtml } from './previewRequest.ts';
 import { getExternalPageTitle, shouldUseInternalReader } from './browserViewPolicy.ts';
 import { BrowserPrivacyPanel } from './BrowserPrivacyPanel.tsx';
 import { BrowserProxyModal } from './BrowserProxyModal.tsx';
@@ -1542,26 +1541,15 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quickSearchRequest?.seq]);
 
-  // 网页预览（Web 预览模式）：优先尝试同源 HTML 代理（可嵌入时体验更接近原页），
-  // 不可用时回退到 /api/browser/proxy。两者都不是原生 Chromium 浏览器。
-  const loadPreviewHtml = async (url: string, signal: AbortSignal) => {
-    const safe = isHttpUrl(url) ? url : '';
-    setIsPreviewLoading(true);
+  // PWA/web mode must use the controlled browser proxy as its primary renderer.
+  // Rendering upstream HTML through srcDoc bypasses the proxy's resource rewriting,
+  // per-site cookie jar, navigation interception, and compatibility handling. It also
+  // gives the page an opaque sandbox origin, which breaks many modern applications.
+  // Keep the raw-HTML endpoint for explicit extraction workflows, not live browsing.
+  const loadPreviewHtml = async (_url: string, signal: AbortSignal) => {
+    if (signal.aborted) return;
     setPreviewHtml(null);
-    if (!safe || signal.aborted) {
-      if (!signal.aborted) setIsPreviewLoading(false);
-      return;
-    }
-    try {
-      const html = await fetchBrowserPreviewHtml(safe, signal);
-      if (!signal.aborted && html) setPreviewHtml(html);
-    } catch {
-      if (!signal.aborted) {
-        /* Fall back to the isolated /api/browser/proxy iframe. */
-      }
-    } finally {
-      if (!signal.aborted) setIsPreviewLoading(false);
-    }
+    setIsPreviewLoading(false);
   };
 
   const handleCloseTab = (id: string, e: React.MouseEvent) => {
