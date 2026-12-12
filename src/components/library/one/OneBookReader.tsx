@@ -3,6 +3,7 @@ import { ElasticSlider, NotchSlider } from '../../ui/interactions.tsx';
 import {
   ArrowLeft,
   Bookmark,
+  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -15,7 +16,6 @@ import {
   Rows3,
   Search,
   Share2,
-  Sparkles,
   Square,
   Trash2,
   Type,
@@ -1156,10 +1156,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               }));
               setAiOpen(true);
             }}
-            aria-label="ONE AI Reading Assistant"
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9B5B2E] dark:text-[#D8A878] hover:bg-black/5"
+            aria-label="Reading Companion"
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9B5B2E] dark:text-[#D8A878] hover:bg-black/5 cursor-pointer"
           >
-            <Sparkles className="w-4 h-4" />
+            <BookOpen className="w-4 h-4" />
           </button>
         </div>
       </header>
@@ -1801,10 +1801,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                   setAiOpen(true);
                   setSelectionState(null);
                 }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium bg-[#9B5B2E] text-white"
+                className="i2-pressable inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-medium bg-[#9B5B2E] text-white cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : 'AI 精讲'}
+                <BookOpen className="w-3.5 h-3.5" />
+                {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : '深度精讲'}
               </button>
               <button
                 type="button"
@@ -1862,11 +1862,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 }));
                 setAiOpen(true);
               }}
-              aria-label="Open ONE AI Reading Assistant"
-              className={`sm:hidden fixed bottom-16 ${uiRtl ? 'left-4' : 'right-4'} z-30 w-11 h-11 rounded-full shadow-lg flex items-center justify-center border`}
+              aria-label="Open Reading Companion"
+              className={`i2-pressable sm:hidden fixed bottom-16 ${uiRtl ? 'left-4' : 'right-4'} z-30 w-11 h-11 rounded-full shadow-lg flex items-center justify-center border cursor-pointer`}
               style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border, color: '#9B5B2E' }}
             >
-              <Sparkles className="w-4 h-4" />
+              <BookOpen className="w-4 h-4" />
             </button>
           )}
         </main>
@@ -1892,7 +1892,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p className="text-[12px] italic opacity-75 line-clamp-3 border-s-2 border-[#9B5B2E] ps-2.5">
+            <p className="text-[12px] italic opacity-75 line-clamp-3 rounded-lg border border-current/12 px-2.5 py-2 bg-black/[0.025] dark:bg-white/[0.04]">
               “{noteComposer.text}”
             </p>
             <textarea

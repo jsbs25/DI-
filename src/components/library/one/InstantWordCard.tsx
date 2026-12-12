@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookMarked,
+  BookOpen,
   Check,
   GraduationCap,
   Languages,
   Loader2,
-  Sparkles,
   Volume2,
   X,
 } from 'lucide-react';
@@ -14,7 +14,7 @@ import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
 import { cleanAiText } from '../../../utils/cleanAiText.ts';
 import type { LibraryLocale } from './libraryTypes.ts';
-import { RingDots } from '../../ui/interactions.tsx';
+import { oneToast, RingDots, Skeleton, WaveBars } from '../../ui/interactions.tsx';
 import { buildLanguageCenterVocabPayload } from './AiReadingAssistant.tsx';
 import {
   fetchWordLookupEntry,
@@ -192,7 +192,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
                 ? 'Word lookup is temporarily unavailable.'
                 : locale === 'ar'
                   ? 'تعذر شرح الكلمة حالياً.'
-                  : '查词服务暂时不可用，你可以点击下方“AI 精讲”直接讲解。')
+                  : '查词服务暂时不可用，你可以点击下方“深度精讲”直接讲解。')
           );
           setLoading(false);
         }
@@ -266,6 +266,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setVocabSaved(true);
+        oneToast(locale === 'en' ? 'Saved to vocabulary' : locale === 'ar' ? 'تم حفظ المفردة' : '已加入生词本');
         void fetch('/api/learning-loop/reading-event', {
           method: 'POST',
           credentials: 'include',
@@ -325,11 +326,11 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               type="button"
               onClick={handlePlayAudio}
               aria-label="Pronounce word"
-              className={`w-9 h-9 rounded-full flex items-center justify-center border border-current/15 transition-colors ${
+              className={`i2-pressable w-9 h-9 rounded-full flex items-center justify-center border border-current/15 transition-colors cursor-pointer ${
                 speaking ? 'bg-[var(--i2-seal)] text-white border-[var(--i2-seal)]' : 'hover:bg-black/5 dark:hover:bg-white/10'
               }`}
             >
-              <Volume2 className="w-3.5 h-3.5" />
+              {speaking ? <WaveBars live bars={3} /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
             {entry?.partOfSpeech && (
               <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--i2-seal)]/12 text-[var(--i2-seal)] font-medium">
@@ -372,13 +373,13 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
       <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-3 space-y-2.5 text-[13.5px] leading-relaxed">
         {loading ? (
           <div className="py-1 space-y-2.5" aria-label="loading">
-            <div className="h-4 w-3/4 rounded bg-current/10 animate-pulse" />
-            <div className="h-3.5 w-full rounded bg-current/10 animate-pulse" />
-            <div className="h-3.5 w-5/6 rounded bg-current/10 animate-pulse" />
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-3.5 w-full" />
+            <Skeleton className="h-3.5 w-5/6" />
             <div className="flex gap-1.5 pt-1">
-              <div className="h-5 w-14 rounded-full bg-current/10 animate-pulse" />
-              <div className="h-5 w-14 rounded-full bg-current/10 animate-pulse" />
-              <div className="h-5 w-14 rounded-full bg-current/10 animate-pulse" />
+              <Skeleton className="h-5 w-14 rounded-full" />
+              <Skeleton className="h-5 w-14 rounded-full" />
+              <Skeleton className="h-5 w-14 rounded-full" />
             </div>
           </div>
         ) : error ? (
@@ -392,7 +393,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
             ) : null}
 
             {entry.contextMeaning && (
-              <div className="rounded-xl px-3 py-2 bg-[var(--i2-seal)]/[0.08] border-s-2 border-[var(--i2-seal)] text-[12.5px]">
+              <div className="rounded-xl px-3 py-2 bg-[var(--i2-seal)]/[0.06] border border-[var(--i2-seal)]/20 text-[12.5px]">
                 <span className="font-medium text-[var(--i2-seal)] me-1.5">
                   {locale === 'en' ? 'In this sentence:' : locale === 'ar' ? 'في هذا السياق:' : '本句语境义：'}
                 </span>
@@ -477,10 +478,10 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         <button
           type="button"
           onClick={() => onDeepDive('explain', word, contextSentence)}
-          className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] hover:opacity-90"
+          className="i2-pressable inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] hover:opacity-90 cursor-pointer"
         >
-          <Sparkles className="w-3.5 h-3.5 text-[var(--i2-seal)]" />
-          {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : 'AI 精讲'}
+          <BookOpen className="w-3.5 h-3.5" />
+          {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : '深度精讲'}
         </button>
 
         <button

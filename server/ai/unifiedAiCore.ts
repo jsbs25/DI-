@@ -264,6 +264,8 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
   // fast 档 8s 无字即切换、18s 硬顶，两模型最坏 ~36s 内必有结果或诚实兜底。
   // 2026-12-02 再收紧：生产实测谷歌两模型串行各等满 8s 才出字（首字 16.6s），
   // 快档空闲 8s→5s、硬顶 18s→14s——谷歌仍优先，超时更快切兜底，不再串行空等。
+  const isFastLibraryText =
+    !hasVisualInput && !isFastOcr && req.speed !== 'deep' && req.speed !== 'autonomous' && String(req.mode || '').startsWith('library');
   const idleTimeoutMs = isFastOcr
     ? 15_000
     : hasVisualInput
@@ -272,7 +274,9 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         ? 70_000
         : req.speed === 'deep'
           ? 36_000
-          : 5_000;
+          : isFastLibraryText
+            ? 3_500
+            : 5_000;
   const hardTimeoutMs = isFastOcr
     ? 45_000
     : hasVisualInput
@@ -972,12 +976,46 @@ async function fetchProseViaGroq(
 }
 
 /**
- * 书库阅读 AI 双车道竞速（2026-12-01 阅读助手修复，与查词 #337 定版同链路）：
- * Gemini 车道（runUnifiedAiTurn）∥ Kilo 免费车道，先拿到非空正文者赢。
- * 此前阅读助手走 oneAiRouter→aiGateway(DeepSeek) 旧链：路由无可用节点时
- * 落到未配密钥的 DeepSeek 网关，并把「DeepSeek 尚未配置服务端密钥」原文
- * 显示给用户。本函数不再依赖 DeepSeek/Ollama 路径；带图（OCR）轮次只走
- * Gemini 车道。失败时 errorMessage 恒为 ONE AI 口径友好提示。
+ * Cerebras 超快推理车道：配了钥匙即参与书库竞速，关推理直出正文。
+ */
+async function fetchProseViaCerebras(
+  systemInstruction: string | undefined,
+  prompt: string,
+  maxTokens: number,
+  signal: AbortSignal,
+): Promise<string | null> {
+  if (!oneAiRouter.hasUsableProvider('cerebras')) return null;
+  try {
+    const routed = await oneAiRouter.executeUnifiedTurn({
+      requestId: `libcb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      userId: null,
+      subjectKey: 'system:library-race',
+      userTier: 'free',
+      prompt,
+      messages: [
+        ...(systemInstruction ? [{ role: 'system' as const, content: systemInstruction }] : []),
+        { role: 'user' as const, content: prompt },
+      ],
+      mode: 'library-reading',
+      preferGeminiFirst: false,
+      preferFastest: true,
+      preferProviderId: 'cerebras',
+      maxTokens: Math.max(maxTokens, 1600),
+      reasoningEffort: 'none',
+      temperature: 0.3,
+      stream: false,
+      signal,
+    });
+    const text = routed.success ? routed.content.trim() : '';
+    return text || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 书库阅读 AI 五车道并发竞速（Gemini ∥ Groq LPU ∥ Cerebras ∥ Kilo free ∥ NVIDIA），
+ * 先拿到非空正文者胜出并立即中止败者；带图（OCR）轮次只走 Gemini 车道。
  */
 export async function runLibraryAiRace(req: UnifiedAiRequest): Promise<UnifiedAiResponse> {
   const hasVisualInput = Boolean(
@@ -1012,7 +1050,6 @@ export async function runLibraryAiRace(req: UnifiedAiRequest): Promise<UnifiedAi
         : null,
     )
     .catch(() => null);
-  // NVIDIA 大模型车道（2026-12-03）：配了钥匙才参赛，没配不占位
   const nvidiaLane = fetchProseViaNvidia(
     req.systemInstruction,
     req.prompt,
@@ -1030,7 +1067,6 @@ export async function runLibraryAiRace(req: UnifiedAiRequest): Promise<UnifiedAi
         : null,
     )
     .catch(() => null);
-  // Groq 车道（2026-12-03 最快优先，只加不减）：配了钥匙才参赛，没配不占位
   const groqLane = fetchProseViaGroq(
     req.systemInstruction,
     req.prompt,
@@ -1048,11 +1084,27 @@ export async function runLibraryAiRace(req: UnifiedAiRequest): Promise<UnifiedAi
         : null,
     )
     .catch(() => null);
+  const cerebrasLane = fetchProseViaCerebras(
+    req.systemInstruction,
+    req.prompt,
+    req.maxTokens ?? 2048,
+    controller.signal,
+  )
+    .then((text) =>
+      text
+        ? ({
+            success: true,
+            content: text,
+            tokens: Math.max(1, Math.ceil(text.length / 2.8)),
+            modelLabel: 'ONE AI',
+          } as UnifiedAiResponse)
+        : null,
+    )
+    .catch(() => null);
   try {
-    // 四车道：第一个拿到非空正文者赢；全空才算失败
     const winner = await new Promise<UnifiedAiResponse | null>((resolve) => {
-      let remaining = 4;
-      for (const lane of [geminiLane, kiloLane, nvidiaLane, groqLane]) {
+      let remaining = 5;
+      for (const lane of [geminiLane, groqLane, cerebrasLane, kiloLane, nvidiaLane]) {
         void lane.then((r) => {
           if (r && r.content.trim()) resolve(r);
           else if (--remaining === 0) resolve(null);
@@ -1073,6 +1125,349 @@ export async function runLibraryAiRace(req: UnifiedAiRequest): Promise<UnifiedAi
     controller.abort();
     if (req.signal) req.signal.removeEventListener('abort', onParentAbort);
   }
+}
+
+/**
+ * 书库顶级首字延迟（TTFT）流式对冲竞速：
+ * - t=0ms 启动最快的流式车道（Groq LPU 或 Gemini Flash-Lite MINIMAL）；
+ * - t=320ms 若尚未吐出首字，自动并行对冲第二车道（Gemini / Cerebras）；
+ * - t=950ms 若仍未出字，对冲第三车道（Kilo 免费流式）；
+ * - 任一车道吐出第一个非空 token 立即锁定胜者、中止其余车道并持续真流式回调 onDelta；
+ * - 若所有流式车道均失败，自动无感降级到 5 车道 runLibraryAiRace。
+ */
+export async function runLibraryAiStreamRace(
+  req: UnifiedAiRequest,
+  onDelta: (piece: string) => void,
+): Promise<UnifiedAiResponse> {
+  const hasVisualInput = Boolean(
+    req.imageBase64 || (Array.isArray(req.attachments) && req.attachments.length > 0),
+  );
+  if (hasVisualInput) {
+    const res = await runUnifiedAiTurn({ ...req, onDelta });
+    return res;
+  }
+
+  const maxOutputTokens = req.maxTokens ?? 2048;
+  const warmthSuffix = shouldApplyHumanWarmthDirective(req)
+    ? `\n\n${UNIVERSAL_HUMAN_WARMTH_DIRECTIVE}`
+    : '';
+  const systemPrompt = `${req.systemInstruction || ''}${warmthSuffix}`.trim();
+  const routerMessages = [
+    ...(systemPrompt ? [{ role: 'system' as const, content: systemPrompt }] : []),
+    ...(Array.isArray(req.history)
+      ? req.history
+          .filter((h) => h && typeof h.content === 'string' && h.content.trim())
+          .slice(-6)
+          .map((h) => ({
+            role: (h.role === 'assistant' ? 'assistant' : 'user') as 'user' | 'assistant',
+            content: h.content.slice(0, 1200),
+          }))
+      : []),
+    { role: 'user' as const, content: req.prompt },
+  ];
+
+  type StreamLane = {
+    id: string;
+    run: (signal: AbortSignal, emit: (chunk: string) => void) => Promise<boolean>;
+  };
+
+  const lanes: StreamLane[] = [];
+
+  if (oneAiRouter.hasUsableProvider('groq')) {
+    lanes.push({
+      id: 'groq',
+      run: async (signal, emit) => {
+        try {
+          let emitted = false;
+          const routed = await oneAiRouter.executeUnifiedTurn({
+            requestId: `libst_gq_${Date.now().toString(36)}`,
+            userId: null,
+            subjectKey: 'system:library-stream',
+            userTier: 'free',
+            prompt: req.prompt,
+            messages: routerMessages,
+            mode: 'library-reading',
+            preferGeminiFirst: false,
+            preferFastest: true,
+            preferProviderId: 'groq',
+            maxTokens: Math.max(maxOutputTokens, 1400),
+            reasoningEffort: 'none',
+            temperature: req.temperature ?? 0.3,
+            stream: true,
+            signal,
+            onDelta: (piece) => {
+              if (piece) {
+                emitted = true;
+                emit(piece);
+              }
+            },
+          });
+          if (!emitted && routed.success && routed.content.trim()) {
+            emit(routed.content);
+            emitted = true;
+          }
+          return emitted;
+        } catch {
+          return false;
+        }
+      },
+    });
+  }
+
+  const gemini = getGeminiClient();
+  if (gemini) {
+    lanes.push({
+      id: 'gemini',
+      run: async (signal, emit) => {
+        try {
+          const contents = buildGeminiContents(req);
+          const config = buildModelConfig('gemini-3.1-flash-lite', req, maxOutputTokens, signal);
+          const stream = await gemini.models.generateContentStream({
+            model: 'gemini-3.1-flash-lite',
+            contents,
+            config,
+          });
+          let emitted = false;
+          for await (const chunk of stream) {
+            if (signal.aborted) break;
+            const piece = chunk.text || '';
+            if (piece) {
+              emitted = true;
+              emit(piece);
+            }
+          }
+          return emitted;
+        } catch {
+          return false;
+        }
+      },
+    });
+  }
+
+  if (oneAiRouter.hasUsableProvider('cerebras')) {
+    lanes.push({
+      id: 'cerebras',
+      run: async (signal, emit) => {
+        try {
+          let emitted = false;
+          const routed = await oneAiRouter.executeUnifiedTurn({
+            requestId: `libst_cb_${Date.now().toString(36)}`,
+            userId: null,
+            subjectKey: 'system:library-stream',
+            userTier: 'free',
+            prompt: req.prompt,
+            messages: routerMessages,
+            mode: 'library-reading',
+            preferGeminiFirst: false,
+            preferFastest: true,
+            preferProviderId: 'cerebras',
+            maxTokens: Math.max(maxOutputTokens, 1400),
+            reasoningEffort: 'none',
+            temperature: req.temperature ?? 0.3,
+            stream: true,
+            signal,
+            onDelta: (piece) => {
+              if (piece) {
+                emitted = true;
+                emit(piece);
+              }
+            },
+          });
+          if (!emitted && routed.success && routed.content.trim()) {
+            emit(routed.content);
+            emitted = true;
+          }
+          return emitted;
+        } catch {
+          return false;
+        }
+      },
+    });
+  }
+
+  lanes.push({
+    id: 'kilo',
+    run: async (signal, emit) => {
+      try {
+        const res = await fetch('https://api.kilo.ai/api/gateway/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.any([signal, AbortSignal.timeout(18_000)]),
+          body: JSON.stringify({
+            model: 'nvidia/nemotron-3.5-super-vl:free',
+            max_tokens: maxOutputTokens,
+            temperature: req.temperature ?? 0.3,
+            reasoning: { effort: 'none' },
+            include_reasoning: false,
+            stream: true,
+            messages: routerMessages,
+          }),
+        });
+        if (!res.ok || !res.body) return false;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buf = '';
+        let emitted = false;
+        while (true) {
+          if (signal.aborted) break;
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split('\n');
+          buf = lines.pop() || '';
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const payload = trimmed.slice(5).trim();
+            if (!payload || payload === '[DONE]') continue;
+            try {
+              const parsed: any = JSON.parse(payload);
+              const piece = String(parsed?.choices?.[0]?.delta?.content || '');
+              if (piece) {
+                emitted = true;
+                emit(piece);
+              }
+            } catch {
+              // ignore malformed SSE chunk
+            }
+          }
+        }
+        return emitted;
+      } catch {
+        return false;
+      }
+    },
+  });
+
+  if (lanes.length === 0) {
+    return runLibraryAiRace(req);
+  }
+
+  const laneControllers = lanes.map(() => new AbortController());
+  const timers: Array<ReturnType<typeof setTimeout>> = [];
+  let winnerIndex = -1;
+  let accumulated = '';
+  let finished = false;
+  let activeCount = 0;
+  let launchedCount = 0;
+
+  const abortOthers = (keepIdx: number) => {
+    for (let i = 0; i < laneControllers.length; i++) {
+      if (i !== keepIdx) laneControllers[i].abort();
+    }
+    for (const t of timers) clearTimeout(t);
+    timers.length = 0;
+  };
+
+  const onParentAbort = () => {
+    for (const c of laneControllers) c.abort();
+    for (const t of timers) clearTimeout(t);
+  };
+  if (req.signal) {
+    if (req.signal.aborted) onParentAbort();
+    else req.signal.addEventListener('abort', onParentAbort, { once: true });
+  }
+
+  const streamSucceeded = await new Promise<boolean>((resolve) => {
+    const done = (ok: boolean) => {
+      if (finished) return;
+      finished = true;
+      for (const t of timers) clearTimeout(t);
+      resolve(ok);
+    };
+
+    const launchLane = (idx: number) => {
+      if (finished || winnerIndex !== -1 || idx >= lanes.length || req.signal?.aborted) return;
+      launchedCount += 1;
+      activeCount += 1;
+      const lane = lanes[idx];
+      const ctrl = laneControllers[idx];
+      void lane
+        .run(ctrl.signal, (chunk) => {
+          if (finished || !chunk) return;
+          if (winnerIndex === -1) {
+            winnerIndex = idx;
+            abortOthers(idx);
+          }
+          if (winnerIndex !== idx) return;
+          accumulated += chunk;
+          onDelta(chunk);
+        })
+        .then((ok) => {
+          activeCount -= 1;
+          if (winnerIndex === idx) {
+            done(accumulated.trim().length > 0);
+            return;
+          }
+          if (!ok && winnerIndex === -1) {
+            if (launchedCount < lanes.length) {
+              launchLane(launchedCount);
+            } else if (activeCount <= 0) {
+              done(false);
+            }
+          }
+        })
+        .catch(() => {
+          activeCount -= 1;
+          if (winnerIndex === idx) {
+            done(accumulated.trim().length > 0);
+            return;
+          }
+          if (winnerIndex === -1) {
+            if (launchedCount < lanes.length) {
+              launchLane(launchedCount);
+            } else if (activeCount <= 0) {
+              done(false);
+            }
+          }
+        });
+    };
+
+    // t=0ms 立即启动第一车道；320ms / 950ms 还没吐字就自动对冲后续车道
+    launchLane(0);
+    if (lanes.length > 1) {
+      timers.push(setTimeout(() => launchLane(1), 320));
+    }
+    if (lanes.length > 2) {
+      timers.push(setTimeout(() => launchLane(2), 950));
+    }
+    timers.push(
+      setTimeout(() => {
+        if (winnerIndex === -1) {
+          for (const c of laneControllers) c.abort();
+          done(false);
+        }
+      }, 15_000),
+    );
+  });
+
+  if (req.signal) req.signal.removeEventListener('abort', onParentAbort);
+
+  if (streamSucceeded && accumulated.trim()) {
+    return {
+      success: true,
+      content: accumulated.trim(),
+      tokens: Math.max(1, Math.ceil(accumulated.length / 2.8)),
+      modelLabel: 'ONE AI',
+    };
+  }
+
+  if (req.signal?.aborted) {
+    return {
+      success: false,
+      content: '',
+      tokens: 0,
+      modelLabel: 'ONE AI',
+      errorMessage: '已停止生成。',
+    };
+  }
+
+  // 所有流式车道均未出字时，自动退回到 5 车道非流式竞速兜底
+  const fallback = await runLibraryAiRace(req);
+  if (fallback.success && fallback.content.trim()) {
+    onDelta(fallback.content.trim());
+  }
+  return fallback;
 }
 
 /**

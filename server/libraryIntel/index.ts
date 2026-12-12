@@ -94,7 +94,8 @@ export interface LibraryIntelHandles {
 async function defaultRunModel(): Promise<ModelFn> {
   const mod = await import('../ai/unifiedAiCore.ts');
   return async (req) => {
-    const res = await mod.runUnifiedAiTurn({
+    const useRace = req.responseMimeType !== 'application/json' && (req.speed || 'fast') === 'fast';
+    const turnReq = {
       prompt: req.prompt,
       systemInstruction: req.systemInstruction,
       maxTokens: req.maxTokens,
@@ -102,7 +103,8 @@ async function defaultRunModel(): Promise<ModelFn> {
       responseMimeType: req.responseMimeType,
       mode: req.mode || 'library',
       speed: req.speed || 'fast',
-    });
+    };
+    const res = useRace ? await mod.runLibraryAiRace(turnReq) : await mod.runUnifiedAiTurn(turnReq);
     return { success: res.success, content: res.content, errorMessage: res.errorMessage };
   };
 }

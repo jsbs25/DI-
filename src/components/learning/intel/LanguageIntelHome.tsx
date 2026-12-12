@@ -1,22 +1,11 @@
-// ONE LANGUAGE INTELLIGENCE —— 学习首页（Quiet Futurism：安静、简洁、留白、内容为中心）
-// 聚合视图：当前语言 / ONE 内部学习分级（非官方成绩）/ 今日目标 / 学习进度 / 最近练习 / 待复习数量 / ONE AI 教师建议。
-// 无学习档案时引导先做入学测试；所有数据走 api.ts（服务端档案），不直连 localStorage。
+// ONE LANGUAGE INTELLIGENCE —— 学习首页（Quiet Heritage 出版级编辑部排版，秒开无阻塞）
+// 聚合视图：当前语言 / ONE 内部学习分级（非官方成绩）/ 今日目标 / 导师寄语 / 七维进展 / 专项训练目录。
+// 无学习档案时引导先做入学测试；导师寄语后台异步加载不阻塞首屏。
 
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ArrowRight,
-  BookOpen,
-  CalendarCheck,
-  GraduationCap,
-  Headphones,
-  Layers,
-  Loader2,
-  Mic,
-  PenLine,
-  Sparkles,
-  Target,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import type { Language } from '../../../types/index.ts';
+import { PulseDots, Skeleton, StepTrack } from '../../ui/interactions.tsx';
 import {
   SKILL_KEYS,
   SKILL_LABEL_ZH,
@@ -30,7 +19,6 @@ import {
   type LearningPath,
 } from './api.ts';
 
-/** 智能学习子视图标识（供上层 ArabicLearningHub 接线切换用） */
 export type IntelView =
   | 'home'
   | 'placement'
@@ -46,7 +34,6 @@ export type IntelView =
 
 export interface LanguageIntelHomeProps {
   lang: Language;
-  /** 正在学习的语言（默认阿拉伯语，与语言中心现状一致） */
   targetLang?: string;
   onNavigate?: (view: IntelView) => void;
 }
@@ -54,15 +41,44 @@ export interface LanguageIntelHomeProps {
 function SkillBar({ label, value }: { label: string; value?: number }) {
   const pct = Math.max(0, Math.min(100, Math.round(value ?? 0)));
   return (
-    <div className="flex items-center gap-3">
-      <span className="w-10 shrink-0 text-xs text-[color:var(--color-one-text-muted)]">{label}</span>
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
-        <div className="h-full w-full origin-left rounded-full bg-[var(--i2-brand)] transition-transform duration-300" style={{ transform: `scaleX(${pct / 100})` }} />
+    <div className="flex items-center gap-4">
+      <span className="w-11 shrink-0 text-xs tracking-wide text-[color:var(--color-one-text-muted)]">{label}</span>
+      <div
+        className="h-[3px] flex-1 overflow-hidden rounded-full bg-[var(--color-one-border)]"
+        role="progressbar"
+        aria-valuenow={pct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-label={label}
+      >
+        <div
+          className="h-full w-full origin-left rounded-full bg-[var(--i2-brand)] transition-transform duration-500"
+          style={{ transform: `scaleX(${pct / 100})` }}
+        />
       </div>
-      <span className="w-8 shrink-0 text-right text-xs tabular-nums text-[color:var(--color-one-text-dim)]">{value === undefined ? '—' : pct}</span>
+      <span className="w-8 shrink-0 text-right text-xs tabular-nums text-[color:var(--color-one-text-dim)]">
+        {value === undefined ? '—' : pct}
+      </span>
     </div>
   );
 }
+
+const TRAINING_CURRICULUM: Array<{
+  no: string;
+  view: IntelView;
+  zh: string;
+  zhSub: string;
+  en: string;
+  enSub: string;
+}> = [
+  { no: '01', view: 'listening', zh: '听力训练', zhSub: '精听辨音与语境理解', en: 'Listening', enSub: 'Comprehension & audio drills' },
+  { no: '02', view: 'reading', zh: '阅读训练', zhSub: '分层短文与精读问答', en: 'Reading', enSub: 'Graded passages & analysis' },
+  { no: '03', view: 'writing', zh: '写作训练', zhSub: '成段表达与逐句批改', en: 'Writing', enSub: 'Composition & feedback' },
+  { no: '04', view: 'pronunciation', zh: '发音训练', zhSub: '重音节奏与跟读校音', en: 'Pronunciation', enSub: 'Cadence & model audio' },
+  { no: '05', view: 'grammar', zh: '语法系统', zhSub: '词法结构与句型推演', en: 'Grammar', enSub: 'Structure & usage drills' },
+  { no: '06', view: 'vocabulary', zh: '词汇记忆', zhSub: '语境词卡与间隔复现', en: 'Vocabulary', enSub: 'Contextual retention' },
+  { no: '07', view: 'review', zh: '今日复习', zhSub: '生词与错题统一清零', en: 'Today’s Review', enSub: 'Due words & mistakes' },
+];
 
 export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targetLang = 'ar', onNavigate }) => {
   const zh = lang === 'zh';
@@ -73,12 +89,14 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
   const [errorDueCount, setErrorDueCount] = useState<number | null>(null);
   const [overview, setOverview] = useState<AssessmentOverview | null>(null);
   const [suggestion, setSuggestion] = useState('');
+  const [suggestionLoading, setSuggestionLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
+    setSuggestion('');
     try {
       const [p, pa, t, due, ov, reviewCounts] = await Promise.all([
         languageIntelApi.getProfile(targetLang).catch(() => null),
@@ -94,32 +112,47 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
       setDueCount(reviewCounts ? reviewCounts.vocabDue : due.cards.length);
       setErrorDueCount(reviewCounts ? reviewCounts.errorDue : null);
       setOverview(ov);
-
-      // ONE AI 教师建议：把档案薄弱项交给教师生成一句今日建议；失败时用档案数据本身兜底，不编造
-      if (p) {
-        try {
-          const weak = (p.weakPoints ?? []).slice(0, 3).join('、');
-          const res = await languageIntelApi.teacherExplain({
-            targetLang,
-            question: zh
-              ? `请根据我的学习档案，用一两句话给我今天的学习建议。当前内部分级：${p.internalLevel || '未定'}；薄弱项：${weak || '暂无记录'}；今日待复习词汇：${due.cards.length} 个。`
-              : `Give me a one-to-two sentence study suggestion for today. Level: ${p.internalLevel || 'unknown'}; weak points: ${weak || 'none'}; due words: ${due.cards.length}.`,
-          });
-          setSuggestion(res.explanation || '');
-        } catch {
-          setSuggestion('');
-        }
-      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [targetLang, zh]);
+  }, [targetLang]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!profile) {
+      setSuggestion('');
+      setSuggestionLoading(false);
+      return;
+    }
+    let alive = true;
+    setSuggestionLoading(true);
+    const weak = (profile.weakPoints ?? []).slice(0, 3).join('、');
+    const vocabDue = dueCount ?? 0;
+    languageIntelApi
+      .teacherExplain({
+        targetLang,
+        question: zh
+          ? `请根据我的学习档案，用一两句话给我今天的学习建议。当前内部分级：${profile.internalLevel || '未定'}；薄弱项：${weak || '暂无记录'}；今日待复习词汇：${vocabDue} 个。`
+          : `Give me a one-to-two sentence study suggestion for today. Level: ${profile.internalLevel || 'unknown'}; weak points: ${weak || 'none'}; due words: ${vocabDue}.`,
+      })
+      .then((res) => {
+        if (alive) setSuggestion(res.explanation || '');
+      })
+      .catch(() => {
+        if (alive) setSuggestion('');
+      })
+      .finally(() => {
+        if (alive) setSuggestionLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [profile, targetLang, dueCount, zh]);
 
   const go = (view: IntelView) => onNavigate?.(view);
   const doneTasks = tasks.filter((t) => t.status === 'done').length;
@@ -131,56 +164,76 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center py-20 text-sm text-[color:var(--color-one-text-muted)]">
-        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-        {zh ? '正在加载你的学习档案…' : 'Loading your study profile…'}
+      <div className="space-y-8" aria-busy="true" aria-label={zh ? '正在加载学习档案' : 'Loading study profile'}>
+        <header className="border-b border-[var(--color-one-border)] pb-5 space-y-2.5">
+          <Skeleton className="h-3 w-28" />
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-4 w-56" />
+        </header>
+        <div className="grid gap-6 sm:grid-cols-2">
+          <div className="space-y-3">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-4 w-3/4" />
+            <Skeleton className="h-3 w-1/2" />
+          </div>
+          <div className="space-y-3">
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-8 w-16" />
+            <Skeleton className="h-3 w-2/5" />
+          </div>
+        </div>
+        <div className="space-y-3 pt-4 border-t border-[var(--color-one-border)]">
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-2 w-full" />
+          <Skeleton className="h-2 w-5/6" />
+          <Skeleton className="h-2 w-4/5" />
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* 头部：当前语言 + 内部分级 */}
-      <header className="border-b border-[var(--color-one-border)] pb-5">
-        <div className="flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
-          <span>{zh ? '智能学习' : 'Smart Learning'}</span>
-          <span aria-hidden="true">·</span>
-          <span>{targetLangLabelZh(targetLang)}</span>
-        </div>
-        <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
-          {zh ? '学习首页' : 'Learning Home'}
-        </h2>
-        {profile?.internalLevel && (
-          <p className="mt-2 text-sm text-[color:var(--color-one-text-muted)]">
-            {zh ? '当前阶段：' : 'Current level: '}
-            <span className="font-semibold text-[color:var(--color-one-text)]">{profile.internalLevel}</span>
-            <span className="ml-2 text-xs text-[color:var(--color-one-text-dim)]">
-              {zh ? '（ONE 内部学习分级，非官方成绩）' : '(ONE internal level, not an official score)'}
-            </span>
+    <div className="space-y-8 i2-enter">
+      <header className="flex flex-col gap-2 border-b border-[var(--color-one-border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="qh-meta">
+            <span>{zh ? '学习档案' : 'STUDY DESK'}</span>
+            <span>{targetLangLabelZh(targetLang)}</span>
           </p>
+          <h2 className="qh-serif mt-1.5 text-[22px] font-medium tracking-[0.04em] text-[color:var(--color-one-text)]">
+            {zh ? '个人研修概览' : 'Study Overview'}
+          </h2>
+        </div>
+        {profile?.internalLevel && (
+          <div className="text-xs text-[color:var(--color-one-text-muted)] sm:text-right">
+            <span>{zh ? '当前阶段 ' : 'Level '}</span>
+            <span className="font-semibold text-[color:var(--color-one-text)]">{profile.internalLevel}</span>
+            <span className="ml-1.5 text-[color:var(--color-one-text-dim)]">
+              {zh ? '· 内部参考分级' : '· internal scale'}
+            </span>
+          </div>
         )}
       </header>
 
       {error && <p className="text-sm text-[var(--i2-danger)]">{error}</p>}
 
-      {/* 无档案：引导入学测试 */}
       {!profile && (
-        <section className="i2-card p-6 text-center sm:p-8">
-          <GraduationCap className="mx-auto h-8 w-8 text-[var(--i2-brand)]" />
-          <h3 className="qh-serif mt-3 text-base font-semibold text-[color:var(--color-one-text)]">
-            {zh ? '先做一次入学测试' : 'Start with a placement test'}
+        <section className="py-10 text-center">
+          <p className="qh-meta justify-center">{zh ? '初次入座' : 'FIRST SESSION'}</p>
+          <h3 className="qh-serif mt-2 text-lg font-medium text-[color:var(--color-one-text)]">
+            {zh ? '先完成一次十分钟分级自测' : 'Start with a ten-minute placement check'}
           </h3>
-          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
+          <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
             {zh
-              ? '大约十分钟，测完会得到你的 ONE 内部学习分级和七项技能初评，学习路线和每日任务会按你的水平来安排。'
-              : 'About ten minutes. You will get your ONE internal level and a first read on seven skills, and your path will be built around you.'}
+              ? '测完即可生成你的七项能力基线与每日学习路线。'
+              : 'Establishes your seven-skill baseline and builds your daily curriculum.'}
           </p>
           <button
             type="button"
             onClick={() => go('placement')}
-            className="mt-5 inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
+            className="i2-pressable mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[var(--i2-brand)] px-6 text-sm font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
           >
-            {zh ? '开始入学测试' : 'Start placement test'}
+            <span>{zh ? '开始分级测试' : 'Start placement'}</span>
             <ArrowRight className="h-4 w-4" />
           </button>
         </section>
@@ -188,132 +241,179 @@ export const LanguageIntelHome: React.FC<LanguageIntelHomeProps> = ({ lang, targ
 
       {profile && (
         <>
-          {/* 今日目标 + 待复习 */}
-          <section className="grid gap-3 sm:grid-cols-2" aria-label={zh ? '今日目标' : 'Today'}>
-            <div className="i2-card p-5">
-              <p className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
-                <Target className="h-3.5 w-3.5" />
-                {zh ? '今日目标' : "Today's goal"}
-              </p>
-              <p className="mt-2 text-sm leading-relaxed text-[color:var(--color-one-text)]">
-                {currentStage?.goal || profile.goal || (zh ? '完成今天的学习任务。' : "Finish today's study tasks.")}
-              </p>
-              <p className="mt-2 text-xs tabular-nums text-[color:var(--color-one-text-muted)]">
-                {zh ? `任务 ${doneTasks} / ${tasks.length} 已完成` : `${doneTasks} / ${tasks.length} tasks done`}
-              </p>
-              <button
-                type="button"
-                onClick={() => go('path')}
-                className="mt-3 inline-flex min-h-[38px] items-center gap-1 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
-              >
-                {zh ? '看学习路线' : 'View learning path'}
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+          <section aria-label={zh ? '今日焦点' : 'Today'}>
+            <div className="mb-3 flex items-baseline gap-2.5">
+              <span className="qh-index-no">01</span>
+              <h3 className="qh-serif text-[15px] font-medium tracking-[0.08em] text-[color:var(--color-one-text)]">
+                {zh ? '今日焦点' : 'Daily Focus'}
+              </h3>
+              <span className="qh-en-label ml-auto">Today</span>
             </div>
-            <div className="i2-card p-5">
-              <p className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
-                <Layers className="h-3.5 w-3.5" />
-                {zh ? '今日复习（FSRS）' : 'Review due (FSRS)'}
-              </p>
-              <p className="mt-2 text-3xl font-semibold tabular-nums text-[color:var(--color-one-text)]">
-                {dueCount === null && errorDueCount === null ? '—' : (dueCount ?? 0) + (errorDueCount ?? 0)}
-                <span className="ml-1 text-sm font-normal text-[color:var(--color-one-text-muted)]">{zh ? '项' : ''}</span>
-              </p>
-              <p className="mt-1 text-xs tabular-nums text-[color:var(--color-one-text-muted)]">
-                {zh
-                  ? `生词 ${dueCount ?? '—'} · 错题 ${errorDueCount ?? '—'}`
-                  : `Words ${dueCount ?? '—'} · Mistakes ${errorDueCount ?? '—'}`}
-              </p>
-              <button
-                type="button"
-                onClick={() => go('review')}
-                className="mt-2 inline-flex min-h-[38px] items-center gap-1 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
-              >
-                {zh ? '开始复习' : 'Start review'}
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+            <hr className="qh-brush-rule mb-5" style={{ color: 'var(--i2-brand)' }} aria-hidden="true" />
+
+            <div className="grid gap-6 sm:grid-cols-[1.35fr_1fr] sm:gap-8 sm:divide-x sm:divide-[var(--color-one-border)]">
+              <div className="flex flex-col justify-between">
+                <div>
+                  <p className="text-xs tracking-wide text-[color:var(--color-one-text-dim)]">
+                    {zh ? '当前目标' : 'Current goal'}
+                  </p>
+                  <p className="mt-2 text-[15px] leading-relaxed text-[color:var(--color-one-text)]">
+                    {currentStage?.goal || profile.goal || (zh ? '按计划完成今日学习任务。' : "Complete today's planned tasks.")}
+                  </p>
+                  <div className="mt-3.5 flex items-center gap-3">
+                    {tasks.length > 0 && (
+                      <StepTrack total={Math.min(tasks.length, 6)} current={Math.min(doneTasks, 6)} />
+                    )}
+                    <span className="text-xs tabular-nums text-[color:var(--color-one-text-muted)]">
+                      {zh ? `已完成 ${doneTasks} / ${tasks.length}` : `${doneTasks} / ${tasks.length} done`}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => go('path')}
+                  className="mt-4 inline-flex w-fit items-center gap-1.5 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
+                >
+                  <span>{zh ? '查看学习路线' : 'View learning path'}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="flex flex-col justify-between sm:pl-8">
+                <div>
+                  <p className="text-xs tracking-wide text-[color:var(--color-one-text-dim)]">
+                    {zh ? '待复习队列 · FSRS' : 'Review queue · FSRS'}
+                  </p>
+                  <p className="qh-serif mt-1.5 text-4xl font-medium tabular-nums tracking-tight text-[color:var(--color-one-text)]">
+                    {dueCount === null && errorDueCount === null ? '—' : (dueCount ?? 0) + (errorDueCount ?? 0)}
+                    <span className="ml-1.5 font-sans text-xs font-normal text-[color:var(--color-one-text-muted)]">
+                      {zh ? '项' : 'items'}
+                    </span>
+                  </p>
+                  <p className="mt-1 text-xs tabular-nums text-[color:var(--color-one-text-muted)]">
+                    {zh
+                      ? `生词 ${dueCount ?? '—'} · 错题 ${errorDueCount ?? '—'}`
+                      : `Words ${dueCount ?? '—'} · Mistakes ${errorDueCount ?? '—'}`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => go('review')}
+                  className="mt-4 inline-flex w-fit items-center gap-1.5 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
+                >
+                  <span>{zh ? '开始今日复习' : 'Start review'}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-6 border-t border-[var(--color-one-border)] pt-4" aria-label={zh ? '导师寄语' : 'Tutor note'}>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] uppercase tracking-[0.12em] text-[color:var(--color-one-text-dim)]">
+                  {zh ? '导师寄语' : 'Tutor Note'}
+                </span>
+                {suggestionLoading && <PulseDots />}
+              </div>
+              {suggestionLoading && !suggestion ? (
+                <div className="mt-2.5 space-y-2 max-w-2xl">
+                  <Skeleton className="h-3.5 w-11/12" />
+                  <Skeleton className="h-3.5 w-2/3" />
+                </div>
+              ) : (
+                <p className="mt-2 max-w-3xl whitespace-pre-wrap text-sm leading-[1.8] text-[color:var(--color-one-text-muted)]">
+                  {suggestion ||
+                    ((profile.weakPoints?.length ?? 0) > 0
+                      ? zh
+                        ? `今天优先巩固 ${profile.weakPoints!.slice(0, 3).join('、')}，再将待复习生词清零。`
+                        : `Focus on ${profile.weakPoints!.slice(0, 3).join(', ')} first, then clear your due queue.`
+                      : zh
+                        ? '先按顺序完成今日任务，再回看七项能力曲线。'
+                        : 'Work through today’s sequence first, then review your progress curve.')}
+                </p>
+              )}
             </div>
           </section>
 
-          {/* 学习进度：七项技能 */}
-          <section className="i2-card p-5" aria-label={zh ? '学习进度' : 'Progress'}>
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-                <CalendarCheck className="h-4 w-4 text-[var(--i2-brand)]" />
-                {zh ? '学习进度' : 'Progress'}
+          <section aria-label={zh ? '七维进展' : 'Progress'}>
+            <div className="mb-3 flex items-baseline gap-2.5">
+              <span className="qh-index-no">02</span>
+              <h3 className="qh-serif text-[15px] font-medium tracking-[0.08em] text-[color:var(--color-one-text)]">
+                {zh ? '七维进展' : 'Skill Profile'}
               </h3>
               <button
                 type="button"
                 onClick={() => go('archive')}
-                className="inline-flex min-h-[36px] items-center gap-1 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
+                className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-[var(--i2-brand)] hover:underline cursor-pointer"
               >
-                {zh ? '学习档案' : 'Archive'}
-                <ArrowRight className="h-3.5 w-3.5" />
+                <span>{zh ? '完整档案' : 'Archive'}</span>
+                <ArrowRight className="h-3 w-3" />
               </button>
             </div>
-            <div className="space-y-2.5">
-              {SKILL_KEYS.map((k) => (
-                <SkillBar key={k} label={SKILL_LABEL_ZH[k]} value={skillScores[k]} />
-              ))}
-            </div>
-            {recentHistory.length > 0 && (
-              <div className="mt-5 border-t border-[var(--color-one-border)] pt-4">
-                <p className="mb-2 text-xs text-[color:var(--color-one-text-dim)]">{zh ? '最近练习' : 'Recent practice'}</p>
-                <ul className="space-y-1.5">
-                  {recentHistory.map((h) => (
-                    <li key={h.id} className="flex items-center justify-between text-xs text-[color:var(--color-one-text-muted)]">
-                      <span>{h.kind}</span>
-                      <span className="tabular-nums">{formatDateTime(h.createdAt)}</span>
-                    </li>
-                  ))}
-                </ul>
+            <hr className="qh-brush-rule mb-5" style={{ color: 'var(--i2-brand)' }} aria-hidden="true" />
+
+            <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr] lg:items-start">
+              <div className="space-y-3">
+                {SKILL_KEYS.map((k) => (
+                  <SkillBar key={k} label={SKILL_LABEL_ZH[k]} value={skillScores[k]} />
+                ))}
               </div>
-            )}
+              {recentHistory.length > 0 && (
+                <div className="border-t border-[var(--color-one-border)] pt-4 lg:border-l lg:border-t-0 lg:pl-7 lg:pt-0">
+                  <p className="mb-2.5 text-[11px] uppercase tracking-[0.12em] text-[color:var(--color-one-text-dim)]">
+                    {zh ? '最近记录' : 'Recent Log'}
+                  </p>
+                  <ul className="divide-y divide-[var(--color-one-border)]/70">
+                    {recentHistory.map((h) => (
+                      <li
+                        key={h.id}
+                        className="flex items-center justify-between py-2 text-xs text-[color:var(--color-one-text-muted)] first:pt-0 last:pb-0"
+                      >
+                        <span>{h.kind}</span>
+                        <span className="tabular-nums text-[color:var(--color-one-text-dim)]">{formatDateTime(h.createdAt)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
           </section>
 
-          {/* ONE AI 教师建议 */}
-          <section className="i2-card p-5" aria-label={zh ? '教师建议' : 'Teacher advice'}>
-            <h3 className="qh-serif flex items-center gap-1.5 text-sm font-semibold text-[color:var(--color-one-text)]">
-              <Sparkles className="h-4 w-4 text-[var(--i2-brand)]" />
-              {zh ? 'ONE AI 教师建议' : 'ONE AI teacher advice'}
-            </h3>
-            <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
-              {suggestion ||
-                ((profile.weakPoints?.length ?? 0) > 0
-                  ? zh
-                    ? `今天先补薄弱项：${profile.weakPoints!.slice(0, 3).join('、')}，再把待复习词汇清掉。`
-                    : `Today, work on: ${profile.weakPoints!.slice(0, 3).join(', ')}, then clear your due words.`
-                  : zh
-                    ? '先把今天的任务做完，练完再来看进步。'
-                    : "Finish today's tasks first, then check your progress.")}
-            </p>
-          </section>
+          <section aria-label={zh ? '专项训练' : 'Curriculum'}>
+            <div className="mb-3 flex items-baseline gap-2.5">
+              <span className="qh-index-no">03</span>
+              <h3 className="qh-serif text-[15px] font-medium tracking-[0.08em] text-[color:var(--color-one-text)]">
+                {zh ? '专项训练' : 'Training Index'}
+              </h3>
+              <span className="qh-en-label ml-auto">Curriculum</span>
+            </div>
+            <hr className="qh-brush-rule mb-2" style={{ color: 'var(--i2-brand)' }} aria-hidden="true" />
 
-          {/* 快捷入口 */}
-          <nav className="grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label={zh ? '训练入口' : 'Training'}>
-            {([
-              { view: 'listening' as const, icon: Headphones, zh: '听力训练', en: 'Listening' },
-              { view: 'reading' as const, icon: BookOpen, zh: '阅读训练', en: 'Reading' },
-              { view: 'writing' as const, icon: PenLine, zh: '写作训练', en: 'Writing' },
-              { view: 'pronunciation' as const, icon: Mic, zh: '发音训练', en: 'Pronunciation' },
-              { view: 'grammar' as const, icon: GraduationCap, zh: '语法系统', en: 'Grammar' },
-              { view: 'vocabulary' as const, icon: Layers, zh: '词汇记忆', en: 'Vocabulary' },
-              { view: 'review' as const, icon: CalendarCheck, zh: '今日复习', en: 'Today’s Review' },
-            ]).map((item) => {
-              const Icon = item.icon;
-              return (
+            <nav className="grid sm:grid-cols-2 sm:gap-x-10" aria-label={zh ? '训练入口' : 'Training'}>
+              {TRAINING_CURRICULUM.map((item) => (
                 <button
                   key={item.view}
                   type="button"
                   onClick={() => go(item.view)}
-                  className="flex min-h-[64px] items-center gap-2.5 i2-card px-4 text-left text-sm font-medium text-[color:var(--color-one-text)] transition hover:border-[var(--i2-brand)] cursor-pointer"
+                  className="group flex items-baseline justify-between gap-4 border-b border-[var(--color-one-border)] py-3.5 text-left transition-colors hover:border-[var(--i2-brand)] cursor-pointer"
                 >
-                  <Icon className="h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
-                  <span>{zh ? item.zh : item.en}</span>
+                  <div className="flex items-baseline gap-3.5 min-w-0">
+                    <span className="font-mono text-[11px] tabular-nums text-[color:var(--color-one-text-dim)]">
+                      {item.no}
+                    </span>
+                    <div className="min-w-0">
+                      <span className="text-sm font-medium text-[color:var(--color-one-text)] group-hover:text-[var(--i2-brand)] transition-colors">
+                        {zh ? item.zh : item.en}
+                      </span>
+                      <span className="ml-2.5 text-xs text-[color:var(--color-one-text-dim)]">
+                        {zh ? item.zhSub : item.enSub}
+                      </span>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[color:var(--color-one-text-dim)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--i2-brand)]" />
                 </button>
-              );
-            })}
-          </nav>
+              ))}
+            </nav>
+          </section>
         </>
       )}
     </div>

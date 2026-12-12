@@ -299,7 +299,7 @@ export function pollWordLookupUpgrade<TEntry extends { partial?: boolean }>(
 ): void {
   // 2026-12-04 查词四轮：服务端首轮竞速已压缩至 1.5s 内，富集常在 1–4s 落地，
   // 首轮 450ms 起步让中文/词根/搭配升级几乎无感秒换；总窗口约 65s 兜底慢模型。
-  const delays = [450, 900, 1500, 2400, 4000, 6500, 10000, 14000, 15000];
+  const delays = [260, 580, 1050, 1800, 3200, 5500, 9000, 13000, 15000];
   const retry = (idx: number) => {
     if (isCancelled()) return;
     if (idx >= delays.length) {

@@ -535,12 +535,29 @@ export function createReadingAi(deps: ReadingAiDeps) {
     const picked = chapters.slice(0, maxChapters);
     const chapterSummaries: string[] = [];
     const allCitations: Citation[] = [];
-    for (const ch of picked) {
-      const r = await summarizeChapter(userId, doc.id, ch.id, opts);
-      if (r.ok && r.value.grounded) {
-        chapterSummaries.push(`「${ch.title}」：${r.value.answer}`);
-        allCitations.push(...r.value.citations.slice(0, 2));
+    const orderedResults: Array<{ title: string; answer: string; citations: Citation[] } | null> = new Array(picked.length).fill(null);
+    const CONCURRENCY = 5;
+    let nextIdx = 0;
+    const workers = Array.from({ length: Math.min(CONCURRENCY, picked.length) }, async () => {
+      while (true) {
+        const idx = nextIdx++;
+        if (idx >= picked.length) break;
+        const ch = picked[idx];
+        const r = await summarizeChapter(userId, doc.id, ch.id, opts);
+        if (r.ok && r.value.grounded) {
+          orderedResults[idx] = {
+            title: ch.title,
+            answer: r.value.answer,
+            citations: r.value.citations.slice(0, 2),
+          };
+        }
       }
+    });
+    await Promise.all(workers);
+    for (const item of orderedResults) {
+      if (!item) continue;
+      chapterSummaries.push(`「${item.title}」：${item.answer}`);
+      allCitations.push(...item.citations);
     }
     if (chapterSummaries.length === 0) {
       return {

@@ -1,14 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
-import {
-  BookOpen,
-  BookMarked,
-  GraduationCap,
-  Headphones,
-  Layers,
-  Mic,
-  Sparkles,
-} from 'lucide-react';
+import { Layers } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import {
   EMPTY_ARABIC_STUDY_STATE,
@@ -460,7 +452,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
               <button
                 type="button"
                 onClick={() => setMainTab('flashcards')}
-                className="i2-btn inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-3.5 text-xs font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer whitespace-nowrap"
+                className="i2-btn i2-pressable inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--i2-brand)] px-3.5 text-xs font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer whitespace-nowrap"
               >
                 <Layers className="h-3.5 w-3.5" />
                 <span>{lang === 'zh' ? '开始今日复习' : 'Start Review'}</span>
@@ -468,59 +460,49 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
             </div>
           </div>
 
-          {/* Clean Underline Navigation Tabs */}
+          {/* Pure Editorial Typographic Navigation Tabs */}
           <nav
             aria-label={t.title}
-            className="-mb-5 flex items-center gap-5 sm:gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="-mb-5 flex items-center gap-6 sm:gap-7 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             {[
               {
                 id: 'arabic_live' as const,
                 label: lang === 'zh' ? '世界语言实时对话' : 'World Live Voice',
-                icon: Mic,
               },
               {
                 id: 'basics' as const,
                 label: lang === 'zh' ? '语言基础' : 'Basics',
-                icon: BookOpen,
               },
               {
                 id: 'exam' as const,
                 label: lang === 'zh' ? '真实考试' : 'Exam',
-                icon: GraduationCap,
               },
               {
                 id: 'dictionary' as const,
                 label: lang === 'zh' ? '权威词典' : 'Dictionary',
-                icon: BookMarked,
               },
               {
                 id: 'flashcards' as const,
                 label: lang === 'zh' ? '记忆卡片' : 'Flashcards',
-                icon: Layers,
               },
               {
                 id: 'english_engine' as const,
                 label: lang === 'zh' ? '英语精研' : 'English',
-                icon: Headphones,
               },
               {
                 id: 'duolingo_platform' as const,
                 label: lang === 'zh' ? '多语课程' : 'Courses',
-                icon: GraduationCap,
               },
-              // ONE LANGUAGE INTELLIGENCE：开关开时才出现「学习智能」入口
               ...(intelEnabled
                 ? [
                     {
                       id: 'intel' as const,
-                      label: lang === 'zh' ? '学习数据' : 'Study Data',
-                      icon: Sparkles,
+                      label: lang === 'zh' ? '学习档案' : 'Study Desk',
                     },
                   ]
                 : []),
             ].map((item) => {
-              const Icon = item.icon;
               const active = mainTab === item.id;
               return (
                 <button
@@ -529,13 +511,12 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                   onClick={() => {
                     setMainTab(item.id);
                   }}
-                  className={`inline-flex min-h-[44px] items-center gap-2 border-b-2 pb-3 pt-1 text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`inline-flex min-h-[44px] items-center border-b-2 pb-3 pt-1 text-[13.5px] tracking-[0.01em] transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     active
-                      ? 'border-[var(--i2-brand)] text-[color:var(--color-one-text)]'
-                      : 'border-transparent text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
+                      ? 'border-[var(--i2-brand)] font-semibold text-[color:var(--color-one-text)]'
+                      : 'border-transparent font-normal text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
                   }`}
                 >
-                  <Icon className="h-4 w-4 opacity-75" />
                   <span>{item.label}</span>
                 </button>
               );

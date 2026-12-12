@@ -28,8 +28,8 @@ import {
   RefreshCw,
   Search,
   Send,
+  Feather,
   SlidersHorizontal,
-  Sparkles,
   Square,
   Trash2,
   UserCheck,
@@ -56,7 +56,7 @@ import type {
 } from '../../services/interpreter/types';
 import { ChunkedRecordingUploader, InterpreterAudioEngine } from '../../services/interpreter/audioEngine';
 import { LiveKitInterpreterSidecar, type LiveKitParticipantTrackState } from '../../services/interpreter/livekitBridge';
-import { SegmentedControl } from '../ui/interactions.tsx';
+import { BreathRings, ElasticSlider, SegmentedControl, WaveBars, oneToast } from '../ui/interactions.tsx';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
 import LiveIntelligence, { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
 
@@ -157,7 +157,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       return {
         eyebrow: 'ONE 独一 · 实时翻译',
         heroTitle: '实时同声传译',
-        heroSub: 'Google 实时语音引擎驱动 · 说完即出字幕与自然语音 · 支持 74 种语言与高清双语 PDF',
+        heroSub: '开口即出双语字幕与自然语音 · 支持 74 种语言与高清双语 PDF 导出',
         audioBtn: '语音设置',
         archiveBtn: '历史记录',
         secControl: '语种与同传',
@@ -184,7 +184,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         consentConfirm: '确认并开启录音',
         consentCancel: '暂不录音',
         tabStream: '实时字幕',
-        tabRefined: 'AI 精校笔记',
+        tabRefined: '精校笔记',
         tabPdf: '双语 PDF',
         tabRemote: '远程连线',
         quickPlaceholder: '不方便开口？输入文字即可极速翻译并语音播报…',
@@ -211,15 +211,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         outputDevice: '输出设备与引擎',
         sysDefault: '系统默认扬声器',
         sysDefaultHint: '由系统自动管理音频输出',
-        engineAuto: '极速智能优选（推荐 · Google 实时引擎）',
-        engineGemini: 'Google Gemini 实时语音（65+ 语种）',
+        engineAuto: '极速实时通道（推荐 · 自动择优）',
+        engineGemini: '高速实时语音通道（65+ 语种）',
         engineOpenai: '备用实时语音通道',
         engineFallback: '标准文本语音通道',
         iosHint: 'iPhone / iPad 提示：同传期间请保持屏幕常亮，佩戴耳机可获得最清晰的双语听感。',
-        refineTitle: 'AI 会后精校与学习笔记',
-        refineDesc: '自动修复口语断句与标点、核对专有名词，生成内容摘要、重点词汇与术语表；您的原始实录将被完整保留。',
-        refineBtn: '一键生成 AI 精校笔记',
-        refiningBtn: '正在智能精校…',
+        refineTitle: '会后精校与学习笔记',
+        refineDesc: '整理口语断句与标点、核对专有名词，生成摘要、词汇与术语表；原始实录将独立保留。',
+        refineBtn: '生成精校笔记',
+        refiningBtn: '正在整理精校…',
         summaryTitle: '内容摘要',
         vocabTitle: '重点词汇与表达',
         glossaryTitle: '专业术语表',
@@ -228,7 +228,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         addToLangCenter: '加入词库',
         pdfTitle: '导出高清双语 PDF',
         pdfDesc: '内置思源黑体矢量中文字库与阿拉伯语从右向左排版，文字清晰锐利、分页工整，支持直接下载或网页打印。',
-        pdfUseRefined: '采用 AI 精校文本',
+        pdfUseRefined: '采用精校文本',
         pdfIncSummary: '附带内容摘要',
         pdfIncVocab: '附带重点词汇',
         pdfIncGlossary: '附带术语表',
@@ -264,7 +264,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         toastNetwork: '网络连接异常，请稍后重试。',
         toastRecSaved: '录音已安全保存。',
         toastSpeakerSaved: '已更新发言人名称。',
-        toastRefineDone: 'AI 精校笔记已生成，原始实录完整保留。',
+        toastRefineDone: '精校笔记已生成，原始实录完整保留。',
         toastPdfDone: (p: number) => `高清双语 PDF 已生成（共 ${p} 页）。`,
         toastVocabSaved: (term: string) => `已将「${term}」存入语言中心词库。`,
         toastDeleted: '已删除该记录及关联文件。',
@@ -274,7 +274,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       return {
         eyebrow: 'ONE · الترجمة الفورية',
         heroTitle: 'المترجم الفوري المباشر',
-        heroSub: 'محرك Google الصوتي الفوري · ترجمة فورية بالصوت والنص لأكثر من 74 لغة مع تصدير PDF',
+        heroSub: 'ترجمة فورية بالصوت والنص لأكثر من 74 لغة مع تصدير PDF ثنائي اللغة',
         audioBtn: 'الصوت',
         archiveBtn: 'السجل',
         secControl: 'اللغات والترجمة',
@@ -328,8 +328,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         outputDevice: 'جهاز الإخراج والمحرك',
         sysDefault: 'الافتراضي للنظام',
         sysDefaultHint: 'يدير النظام إخراج الصوت تلقائياً',
-        engineAuto: 'تلقائي فائق السرعة (Google Live)',
-        engineGemini: 'Google Gemini Live (65+ لغة)',
+        engineAuto: 'مسار فائق السرعة (تلقائي)',
+        engineGemini: 'المسار الصوتي المباشر (65+ لغة)',
         engineOpenai: 'محرك احتياطي مباشر',
         engineFallback: 'المسار القياسي',
         iosHint: 'نصيحة iOS: أبقِ الشاشة مضاءة واستخدم السماعات لأفضل جودة صوت ثنائية.',
@@ -390,7 +390,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     return {
       eyebrow: 'ONE · Real-Time Translation',
       heroTitle: 'Live Simultaneous Interpreter',
-      heroSub: 'Powered by Google Live speech & instant captions · 74 languages · crisp bilingual PDF export',
+      heroSub: 'Instant bidirectional captions & natural voice · 74 languages · crisp bilingual PDF export',
       audioBtn: 'Audio',
       archiveBtn: 'History',
       secControl: 'Languages & Live Control',
@@ -417,7 +417,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       consentConfirm: 'Confirm & Record',
       consentCancel: 'Not now',
       tabStream: 'Live Stream',
-      tabRefined: 'AI Notes',
+      tabRefined: 'Polished Notes',
       tabPdf: 'Bilingual PDF',
       tabRemote: 'Remote Room',
       quickPlaceholder: 'Type a phrase for instant translation and voice playback…',
@@ -444,14 +444,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       outputDevice: 'Output Device & Engine',
       sysDefault: 'System Default Speaker',
       sysDefaultHint: 'Managed automatically by browser',
-      engineAuto: 'Smart Ultra-Fast (Recommended · Google Live)',
-      engineGemini: 'Google Gemini Live Voice (65+ langs)',
+      engineAuto: 'Ultra-Fast Live Route (Recommended)',
+      engineGemini: 'Primary Live Voice Route (65+ langs)',
       engineOpenai: 'Secondary Live Voice Route',
       engineFallback: 'Standard Text-to-Voice Route',
       iosHint: 'iOS Safari: Keep screen awake during live interpretation and use earbuds for clearest bidirectional sound.',
-      refineTitle: 'AI Post-Session Polish & Study Notes',
+      refineTitle: 'Post-Session Polish & Study Notes',
       refineDesc: 'Refines punctuation and terminology, extracts an executive summary, vocabulary, and glossary while preserving your raw transcript.',
-      refineBtn: 'Generate AI Polish & Notes',
+      refineBtn: 'Generate Polish & Notes',
       refiningBtn: 'Refining…',
       summaryTitle: 'Summary',
       vocabTitle: 'Key Vocabulary & Phrases',
@@ -461,7 +461,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       addToLangCenter: 'Save to Library',
       pdfTitle: 'Export Bilingual PDF',
       pdfDesc: 'Publication-grade vector CJK, Latin, and RTL Arabic typography with clean pagination, download, and browser print view.',
-      pdfUseRefined: 'Use AI-polished text',
+      pdfUseRefined: 'Use polished text',
       pdfIncSummary: 'Include summary',
       pdfIncVocab: 'Include vocabulary',
       pdfIncGlossary: 'Include glossary',
@@ -497,7 +497,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       toastNetwork: 'Network error, please try again.',
       toastRecSaved: 'Recording saved securely.',
       toastSpeakerSaved: 'Speaker name updated.',
-      toastRefineDone: 'AI notes ready (raw transcript preserved).',
+      toastRefineDone: 'Polished notes ready (raw transcript preserved).',
       toastPdfDone: (p: number) => `Bilingual PDF ready (${p} page${p > 1 ? 's' : ''}).`,
       toastVocabSaved: (term: string) => `Saved “${term}” to Language Center.`,
       toastDeleted: 'Session and files removed.',
@@ -532,7 +532,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [degradedNotice, setDegradedNotice] = useState<string | null>(null);
   const [audioLevel, setAudioLevel] = useState<number>(0);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Transcripts & live partial
   const [segments, setSegments] = useState<InterpreterSegment[]>([]);
@@ -665,10 +664,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const replayAudioRef = useRef<{ el: HTMLAudioElement; url: string } | null>(null);
 
   const showToast = useCallback((msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => {
-      setToastMsg((cur) => (cur === msg ? null : cur));
-    }, 3200);
+    oneToast(msg);
   }, []);
 
   const fetchCapabilities = useCallback(async () => {
@@ -1575,11 +1571,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             <button
               type="button"
               onClick={() => setShowAudioMixer((v) => !v)}
-              className="i2-glass i2-pressable inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[var(--i2-text)] cursor-pointer"
-              style={{
-                borderRadius: '14px',
-                ...(showAudioMixer ? { borderColor: accent, color: accent } : undefined),
-              }}
+              className="i2-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-transparent px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+              style={showAudioMixer ? { borderColor: accent, color: accent } : undefined}
             >
               {audioControls.muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
               <span>{t.audioBtn}</span>
@@ -1590,8 +1583,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 setShowArchive(true);
                 void fetchArchive();
               }}
-              className="i2-glass i2-pressable inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[var(--i2-text)] cursor-pointer"
-              style={{ borderRadius: '14px' }}
+              className="i2-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-transparent px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
             >
               <History className="h-3.5 w-3.5" />
               <span>{t.archiveBtn}</span>
@@ -1602,10 +1594,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           </div>
         </div>
 
-        {/* Scene Modes Row */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        {/* Scene Modes — Architectural Editorial Underline Tabs */}
+        <div className="flex items-center gap-5 overflow-x-auto border-b border-[var(--i2-separator)]">
           {MODES.map((m) => {
-            const Icon = m.icon;
             const active = mode === m.id;
             return (
               <button
@@ -1616,19 +1607,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   if (m.id === 'live_call') setActiveTab('livekit');
                   else if (activeTab === 'livekit') setActiveTab('stream');
                 }}
-                className="i2-pressable inline-flex items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-[13px] font-medium transition cursor-pointer"
-                style={
-                  active
-                    ? { borderColor: accent, background: accent, color: '#FFFFFF' }
-                    : {
-                        borderColor: 'var(--i2-border)',
-                        background: 'var(--i2-glass-bg)',
-                        color: 'var(--i2-text-secondary)',
-                      }
-                }
+                className="relative whitespace-nowrap pb-2.5 pt-1 text-[13px] transition-colors cursor-pointer"
+                style={{
+                  color: active ? 'var(--i2-text)' : 'var(--i2-text-secondary)',
+                  fontWeight: active ? 600 : 400,
+                  borderBottom: active ? `2px solid ${accent}` : '2px solid transparent',
+                }}
               >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{modeLabel(m)}</span>
+                {modeLabel(m)}
               </button>
             );
           })}
@@ -1714,14 +1700,13 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     {Math.round(audioControls.translatedVolume * 100)}%
                   </span>
                 </div>
-                <input
-                  type="range"
+                <ElasticSlider
                   min={0}
                   max={1}
                   step={0.05}
                   value={audioControls.translatedVolume}
                   onChange={(e) => setAudioControls((c) => ({ ...c, translatedVolume: Number(e.target.value) }))}
-                  className="w-full accent-[var(--i2-seal,var(--i2-brand))]"
+                  className="w-full"
                 />
               </div>
               <div>
@@ -1731,14 +1716,13 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     {Math.round(audioControls.originalVolume * 100)}%
                   </span>
                 </div>
-                <input
-                  type="range"
+                <ElasticSlider
                   min={0}
                   max={1}
                   step={0.05}
                   value={audioControls.originalVolume}
                   onChange={(e) => setAudioControls((c) => ({ ...c, originalVolume: Number(e.target.value) }))}
-                  className="w-full accent-[var(--i2-seal,var(--i2-brand))]"
+                  className="w-full"
                 />
               </div>
             </div>
@@ -1884,31 +1868,22 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   <span>{isBusy ? t.connectingBtn : t.startBtn}</span>
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleStopInterpreter()}
-                  className="i2-pressable inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full bg-[var(--i2-text)] px-7 py-3.5 text-base font-semibold text-[var(--i2-bg)] shadow-sm transition cursor-pointer"
-                >
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                  <span>{t.stopBtn}</span>
-                </button>
+                <BreathRings>
+                  <button
+                    type="button"
+                    onClick={() => void handleStopInterpreter()}
+                    className="i2-pressable inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full bg-[var(--i2-text)] px-7 py-3.5 text-base font-semibold text-[var(--i2-bg)] shadow-sm transition cursor-pointer"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                    <span>{t.stopBtn}</span>
+                  </button>
+                </BreathRings>
               )}
 
-              {/* Live Timer & Voice Level Bars (clean, calm — no pulsing green dot) */}
+              {/* Live Timer & Voice Level Bars */}
               {isLive && (
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-5 items-end gap-[3px]" aria-hidden="true">
-                    {[0.3, 0.65, 1, 0.7, 0.4].map((weight, idx) => {
-                      const h = Math.max(4, Math.min(20, Math.round(4 + audioLevel * 18 * weight)));
-                      return (
-                        <span
-                          key={idx}
-                          className="w-[3px] rounded-full transition-all duration-100"
-                          style={{ height: `${h}px`, background: accent }}
-                        />
-                      );
-                    })}
-                  </div>
+                  <WaveBars live={audioLevel > 0.03} bars={5} />
                   <div className="text-xs font-medium tabular-nums">
                     <span style={{ color: accent }}>
                       {engineStatus === 'reconnecting' ? t.reconnectingBtn : t.liveStatus}
@@ -1981,29 +1956,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
             {/* Direction & Recording Controls */}
             <div className="flex flex-wrap items-center gap-3">
-              <div className="inline-flex rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/70 p-0.5 text-xs">
-                {(
-                  [
-                    { id: 'AUTO', label: t.dirAuto },
-                    { id: 'A', label: t.dirA },
-                    { id: 'B', label: t.dirB },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => handleSwitchDirection(opt.id)}
-                    className="rounded-[10px] px-2.5 py-1 font-medium transition cursor-pointer"
-                    style={
-                      activeSpeakerDir === opt.id
-                        ? { background: accentSoft, color: 'var(--i2-text)' }
-                        : { color: mutedText }
-                    }
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
+              <SegmentedControl
+                value={activeSpeakerDir}
+                onChange={(v) => handleSwitchDirection(v as 'AUTO' | 'A' | 'B')}
+                options={[
+                  { value: 'AUTO', label: t.dirAuto },
+                  { value: 'A', label: t.dirA },
+                  { value: 'B', label: t.dirB },
+                ]}
+              />
 
               {/* 2026-12-11 23:51：游客不限次使用实时翻译，但不保存录音，故不显示录音开关。 */}
               {capabilities?.quota?.unlimited !== true && (
@@ -2328,7 +2289,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           <div className="space-y-4">
             {!refinementBundle && refinedSegments.length === 0 ? (
               <div className="i2-glass px-6 py-12 text-center" style={{ borderRadius: '24px' }}>
-                <Sparkles className="mx-auto mb-3 h-6 w-6" style={{ color: accent }} />
+                <Feather className="mx-auto mb-3 h-5 w-5" style={{ color: accent }} />
                 <h3 className="text-sm font-semibold">{t.refineTitle}</h3>
                 <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed" style={{ color: mutedText }}>
                   {t.refineDesc}
@@ -2340,7 +2301,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   className="i2-pressable mt-5 inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold text-white disabled:opacity-40 cursor-pointer"
                   style={{ background: accent }}
                 >
-                  {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Feather className="h-3.5 w-3.5" />}
                   <span>{refining ? t.refiningBtn : t.refineBtn}</span>
                 </button>
               </div>
@@ -2914,14 +2875,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         onClose={() => setLangModalTarget(null)}
       />
 
-      {/* Subtle Floating Toast */}
-      {toastMsg && (
-        <div
-          className="fixed bottom-24 lg:bottom-6 left-1/2 z-[90] -translate-x-1/2 rounded-full bg-[var(--i2-text)] px-4 py-2 text-xs font-medium text-[var(--i2-bg)] shadow-lg"
-        >
-          {toastMsg}
-        </div>
-      )}
+      {/* Toast notifications routed via root OneToastHost */}
     </div>
   );
 };

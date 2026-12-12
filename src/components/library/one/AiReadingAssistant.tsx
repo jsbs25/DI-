@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Sparkles,
+  BookOpen,
   X,
   Send,
   Languages,
@@ -11,12 +11,18 @@ import {
   Loader2,
   WifiOff,
   FileText,
-  BookOpen,
+  Square,
+  Copy,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import type { LibraryLocale } from './libraryTypes.ts';
 import { cleanAiText } from '../../../utils/cleanAiText.ts';
+import { consumeLibrarySseResponse } from '../../../utils/libraryAiStream.ts';
+import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
+import { SegmentedControl, PulseDots, WaveBars, oneToast } from '../../ui/interactions.tsx';
 
 export interface AiReadingAssistantProps {
   open: boolean;
@@ -36,6 +42,30 @@ export interface AiReadingAssistantProps {
 }
 
 const LANGUAGE_CENTER_ALLOWED = new Set(['ar', 'en', 'ja', 'fr', 'es', 'ko']);
+
+/** Bounded client-side LRU cache so repeat lookups of the same passage/action render in <5ms. */
+const CLIENT_ANSWER_CACHE_MAX = 80;
+const clientAnswerCache = new Map<string, { answer: string; notice: string | null }>();
+
+function getCachedAnswer(key: string): { answer: string; notice: string | null } | null {
+  const hit = clientAnswerCache.get(key);
+  if (!hit) return null;
+  // Refresh LRU recency
+  clientAnswerCache.delete(key);
+  clientAnswerCache.set(key, hit);
+  return hit;
+}
+
+function setCachedAnswer(key: string, value: { answer: string; notice: string | null }): void {
+  if (!value.answer.trim()) return;
+  if (clientAnswerCache.has(key)) clientAnswerCache.delete(key);
+  clientAnswerCache.set(key, value);
+  while (clientAnswerCache.size > CLIENT_ANSWER_CACHE_MAX) {
+    const oldest = clientAnswerCache.keys().next().value;
+    if (oldest !== undefined) clientAnswerCache.delete(oldest);
+    else break;
+  }
+}
 
 /**
  * Pure, unit-testable payload builder for sending reading vocabulary directly
@@ -78,14 +108,19 @@ interface ActionChip {
 }
 
 const BASE_ACTIONS: ActionChip[] = [
-  { id: 'explain', zh: '解释这段话', en: 'Explain', ar: 'اشرح النص' },
-  { id: 'translate', zh: '翻译', en: 'Translate', ar: 'ترجم' },
-  { id: 'vocabulary', zh: '生词解析', en: 'Vocabulary', ar: 'شرح المفردات' },
-  { id: 'grammar', zh: '语法分析', en: 'Grammar', ar: 'التحليل النحوي' },
-  { id: 'background', zh: '思想与背景', en: 'Context & History', ar: 'السياق والخلفية' },
-  { id: 'summarize', zh: '章节摘要', en: 'Summarize', ar: 'تلخيص' },
-  { id: 'study_material', zh: '转为学习材料', en: 'Study Material', ar: 'مادة دراسية' },
+  { id: 'explain', zh: '精讲这段', en: 'Explain', ar: 'اشرح النص' },
+  { id: 'translate', zh: '译文', en: 'Translate', ar: 'ترجم' },
+  { id: 'vocabulary', zh: '词汇注疏', en: 'Vocabulary', ar: 'شرح المفردات' },
+  { id: 'grammar', zh: '句法拆解', en: 'Grammar', ar: 'التحليل النحوي' },
+  { id: 'background', zh: '语境与背景', en: 'Context', ar: 'السياق والخلفية' },
+  { id: 'summarize', zh: '章节提要', en: 'Summary', ar: 'تلخيص' },
+  { id: 'study_material', zh: '整理讲义', en: 'Study Notes', ar: 'مادة دراسية' },
 ];
+
+interface HistoryTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
 
 export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   open,
@@ -110,31 +145,52 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   const [targetLang, setTargetLang] = useState<'zh' | 'en' | 'ar'>(locale);
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
+  const [streaming, setStreaming] = useState(false);
   const [answer, setAnswer] = useState('');
+  const [history, setHistory] = useState<HistoryTurn[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [noteSaved, setNoteSaved] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
   const [vocabSent, setVocabSent] = useState(false);
   const [sendingVocab, setSendingVocab] = useState(false);
   const [vocabInput, setVocabInput] = useState('');
-  const lastAutoSeqRef = React.useRef<number>(0);
+
+  const lastAutoSeqRef = useRef<number>(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const answerScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      stopExpressiveSpeech();
+      setSpeaking(false);
+      return;
+    }
     setError(null);
     setNoteSaved(false);
+    setCopied(false);
     setVocabSent(false);
-    // Suggest the first short word/phrase for instant Language Center saving
+    setHistory([]);
     const candidate = (selectedText || '').trim().split(/[\s،,.;:!?。！？]+/).find((w) => w.length >= 2) || '';
     setVocabInput(candidate.slice(0, 60));
   }, [open, selectedText]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+      stopExpressiveSpeech();
+    };
+  }, []);
 
   const actions = useMemo(() => {
     if (!selectionIsArabic) return BASE_ACTIONS;
     return BASE_ACTIONS.map((a) =>
       a.id === 'grammar'
-        ? { id: 'arabic_grammar' as ReadingAiAction, zh: '阿语语法与词根', en: 'Arabic Grammar (I‘rāb)', ar: 'الإعراب والصرف والجذر' }
-        : a
+        ? { id: 'arabic_grammar' as ReadingAiAction, zh: '词根与语法', en: 'Arabic Grammar (I‘rāb)', ar: 'الإعراب والصرف والجذر' }
+        : a,
     );
   }, [selectionIsArabic]);
 
@@ -143,17 +199,34 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
       return locale === 'ar'
         ? ['لماذا قال المؤلف هذا؟', 'اشرح هذه العبارة بعربية مبسطة', 'ما سياقها التاريخي؟']
         : locale === 'en'
-          ? ['Why did the author say this?', 'Explain in simpler Arabic', 'What is the historical context?']
-          : ['为什么作者这样说？', '帮我用简单的阿拉伯语解释', '这句话在历史文化背景中是什么意思？'];
+          ? ['Why did the author phrase it this way?', 'Explain in simpler Arabic', 'What is the historical context?']
+          : ['作者为什么这样表达？', '用浅显的阿拉伯语再讲一遍', '这句话背后的历史语境是什么？'];
     }
     return locale === 'ar'
       ? ['لماذا قال المؤلف هذا؟', 'ما الفكرة الجوهرية هنا؟']
       : locale === 'en'
-        ? ['Why did the author say this?', 'What is the deeper argument here?']
-        : ['为什么作者这样说？', '这段话背后的核心思想是什么？'];
+        ? ['Why did the author say this?', 'What is the central claim here?']
+        : ['作者为什么这样说？', '这段文字最核心的观点是什么？'];
   }, [locale, selectionIsArabic]);
 
-  const runAction = async (action: ReadingAiAction, customQuestion?: string) => {
+  const followUpQuestions = useMemo(() => {
+    if (locale === 'ar') {
+      return ['أعطني مثالاً تطبيقياً', 'لخّصها في جملة واحدة'];
+    }
+    if (locale === 'en') {
+      return ['Give a concrete example', 'Distill into one sentence'];
+    }
+    return ['再举一个贴切例句', '用一句话收束要点'];
+  }, [locale]);
+
+  const stopGeneration = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+    setStreaming(false);
+  };
+
+  const runAction = async (action: ReadingAiAction, customQuestion?: string, isFollowUp = false) => {
     const passage = (selectedText || '').trim();
     const hasScanImage = Boolean(pageImageBase64 && pageImageBase64.length > 200);
     if (!passage && !hasScanImage) {
@@ -162,39 +235,110 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
           ? 'Select a word or passage in the book first.'
           : locale === 'ar'
             ? 'يرجى تحديد كلمة أو فقرة من الكتاب أولاً.'
-            : '请先在正文中点击任意单词或选中一段文字。'
+            : '请先在正文中轻点单词或选中一段文字。',
       );
       return;
     }
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       setError(
         locale === 'en'
-          ? 'You are currently offline. Reading continues normally; AI explanations will resume when back online.'
+          ? 'Offline right now. Reading continues normally; explanations return once reconnected.'
           : locale === 'ar'
-            ? 'أنت غير متصل حالياً. يمكنك متابعة القراءة بشكل طبيعي، وسيعود المساعد عند عودة الاتصال.'
-            : '当前处于离线状态。你可以继续安静阅读，联网后即可随时使用 ONE AI 阅读助手。'
+            ? 'أنت غير متصل حالياً. يمكنك متابعة القراءة بشكل طبيعي، وسيعود الشرح عند عودة الاتصال.'
+            : '当前处于离线状态。可继续阅读正文，恢复联网后即可随时查看伴读精讲。',
       );
       return;
     }
 
+    abortRef.current?.abort();
+    stopExpressiveSpeech();
+    setSpeaking(false);
+
+    const trimmedQuestion = (customQuestion || (action === 'ask' ? question.trim() : '')).trim();
+    const cacheKey =
+      !isFollowUp && !hasScanImage
+        ? `${book.id}|${chapterId}|${pageNumber || 0}|${action}|${action === 'translate' ? targetLang : locale}|${locale}|${passage.slice(0, 600)}|${trimmedQuestion}`
+        : '';
+
+    if (cacheKey) {
+      const cached = getCachedAnswer(cacheKey);
+      if (cached) {
+        setActiveAction(action);
+        setError(null);
+        setNoteSaved(false);
+        setCopied(false);
+        setAnswer(cached.answer);
+        setNotice(cached.notice);
+        setLoading(false);
+        setStreaming(false);
+        return;
+      }
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setActiveAction(action);
     setLoading(true);
+    setStreaming(false);
     setError(null);
+    setNotice(null);
     setNoteSaved(false);
+    setCopied(false);
+    setAnswer('');
+
+    const recentHistory = isFollowUp ? history.slice(-6) : [];
+    const startedAt = Date.now();
+    let finalRendered = '';
+    let finalNotice: string | null = null;
+    let streamErrored = false;
+
+    const handleStreamCallbacks = {
+      signal: controller.signal,
+      onMeta: (meta: { notice?: string }) => {
+        if (meta.notice) {
+          finalNotice = meta.notice;
+          setNotice(meta.notice);
+        }
+      },
+      onDelta: (_delta: string, accumulated: string) => {
+        setLoading(false);
+        setStreaming(true);
+        setAnswer(accumulated);
+      },
+      onDone: (result: { text: string; notice?: string }) => {
+        finalRendered = (result.text || '').trim();
+        if (result.notice) {
+          finalNotice = result.notice;
+          setNotice(result.notice);
+        }
+        if (finalRendered) setAnswer(finalRendered);
+        setLoading(false);
+        setStreaming(false);
+      },
+      onError: (errMsg: string) => {
+        streamErrored = true;
+        setError(errMsg);
+        setLoading(false);
+        setStreaming(false);
+      },
+    };
 
     try {
-      // If this is a scanned image page without extracted text, call Vision explain-page directly
+      // Scanned image page without extracted text -> stream directly from explain-page
       if (hasScanImage && (!passage || passage === book.title)) {
         const visionRes = await fetch('/api/library/ai/explain-page', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
           credentials: 'include',
+          signal: controller.signal,
           body: JSON.stringify({
             title: book.title,
             pageNumber,
             pageImageBase64,
+            stream: true,
             question:
-              customQuestion ||
+              trimmedQuestion ||
               (action === 'translate'
                 ? '请逐段翻译这一页的主要内容，保留原文重点词句。'
                 : action === 'vocabulary' || action === 'arabic_grammar'
@@ -203,33 +347,24 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
             lang: locale,
           }),
         });
-        const vData = await visionRes.json().catch(() => null);
-        if (!visionRes.ok || !vData?.success) {
-          setError(
-            vData?.error ||
-              (locale === 'en'
-                ? 'Unable to analyze this scanned page right now.'
-                : locale === 'ar'
-                  ? 'تعذر تحليل هذه الصفحة المصوّرة حالياً.'
-                  : '当前扫描页 AI 精讲暂时不可用，请确认已登录或稍后重试。')
-          );
-          return;
+        const text = await consumeLibrarySseResponse(visionRes, handleStreamCallbacks, startedAt);
+        if (!streamErrored && (finalRendered || text)) {
+          const noteLabel =
+            locale === 'en'
+              ? 'Read directly from the scanned page image.'
+              : locale === 'ar'
+                ? 'تم الشرح مباشرة من صورة الصفحة الحالية.'
+                : '基于当前扫描页画面直接识读。';
+          setNotice(finalNotice || noteLabel);
         }
-        setAnswer(String(vData.explanation || vData.answer || '').trim());
-        setNotice(
-          locale === 'en'
-            ? 'Generated directly from the current scanned page image.'
-            : locale === 'ar'
-              ? 'تم التوليد مباشرة من صورة الصفحة الحالية.'
-              : '基于当前扫描页画面直接识读并精讲。'
-        );
         return;
       }
 
       const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/ai-reading`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
         credentials: 'include',
+        signal: controller.signal,
         body: JSON.stringify({
           chapterId: chapterId || 'ch_1',
           selectedText: passage.slice(0, 3800),
@@ -237,21 +372,17 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
           replyLanguage: locale,
           action,
           targetLanguage: action === 'translate' ? targetLang : locale,
-          question: customQuestion || (action === 'ask' ? question.trim() : undefined),
+          question: trimmedQuestion || undefined,
+          history: recentHistory.length > 0 ? recentHistory : undefined,
           pageNumber,
+          stream: true,
         }),
       });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success) {
-        setAnswer(String(data.message?.content || '').trim());
-        setNotice(typeof data.notice === 'string' ? data.notice : null);
-        return;
-      }
 
       // Fallback for offline/local-only imported books not yet in server catalog (HTTP 404)
       if (res.status === 404) {
         const actionQuestion =
-          customQuestion ||
+          trimmedQuestion ||
           (action === 'translate'
             ? `请将「${passage}」地道准确地翻译为${targetLang === 'en' ? '英文' : targetLang === 'ar' ? '阿拉伯语' : '中文'}。`
             : action === 'arabic_grammar'
@@ -263,46 +394,57 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
                   : `请结合上下文精讲「${passage}」，给出准确翻译与深层含义。`);
         const fbRes = await fetch('/api/library/ai/explain-page', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
           credentials: 'include',
+          signal: controller.signal,
           body: JSON.stringify({
             title: book.title,
             pageNumber,
             passage: contextPassage || passage,
             question: actionQuestion,
             lang: locale,
+            stream: true,
           }),
         });
-        const fbData = await fbRes.json().catch(() => null);
-        if (fbRes.ok && fbData?.success) {
-          setAnswer(String(fbData.explanation || fbData.answer || '').trim());
-          setNotice(null);
-          return;
+        const fbText = await consumeLibrarySseResponse(fbRes, handleStreamCallbacks, startedAt);
+        const resolved = (finalRendered || fbText).trim();
+        if (!streamErrored && resolved) {
+          if (cacheKey) setCachedAnswer(cacheKey, { answer: resolved, notice: finalNotice });
+          const userPrompt = trimmedQuestion || actions.find((a) => a.id === action)?.[locale] || action;
+          setHistory((prev) => [...prev.slice(-4), { role: 'user', content: userPrompt }, { role: 'assistant', content: resolved.slice(0, 1200) }]);
         }
+        return;
       }
 
-      setError(
-        data?.error ||
-          (locale === 'en'
-            ? 'AI assistant is temporarily unavailable.'
-            : locale === 'ar'
-              ? 'المساعد غير متاح مؤقتاً.'
-              : 'AI 阅读助手暂时不可用，请稍后再试。')
-      );
-    } catch {
+      const streamedText = await consumeLibrarySseResponse(res, handleStreamCallbacks, startedAt);
+      const resolved = (finalRendered || streamedText).trim();
+      if (!streamErrored && resolved) {
+        if (cacheKey) setCachedAnswer(cacheKey, { answer: resolved, notice: finalNotice });
+        const userPrompt = trimmedQuestion || actions.find((a) => a.id === action)?.[locale] || action;
+        setHistory((prev) => [...prev.slice(-4), { role: 'user', content: userPrompt }, { role: 'assistant', content: resolved.slice(0, 1200) }]);
+        if (action === 'ask') setQuestion('');
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
       setError(
         locale === 'en'
-          ? 'Unable to reach ONE AI right now.'
+          ? 'Unable to reach the reading companion right now.'
           : locale === 'ar'
-            ? 'تعذر الاتصال بمساعد ONE حالياً.'
-            : '当前无法连接到 ONE AI 服务。'
+            ? 'تعذر الاتصال بالرفيق القرائي حالياً.'
+            : '当前网络波动，请稍后重试。',
       );
     } finally {
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+      }
       setLoading(false);
+      setStreaming(false);
     }
   };
 
-  // Auto-run immediately when triggered from Tap-Any-Word ("精讲 / 翻译 / 词根语法") or scanned-page explain
+  // Auto-run immediately when triggered from Tap-Any-Word or scanned-page explain
   useEffect(() => {
     if (!open || !autoAction || autoRunSeq <= 0) return;
     if (lastAutoSeqRef.current === autoRunSeq) return;
@@ -318,11 +460,44 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
       selectedText: selectedText.trim(),
       note:
         activeAction === 'study_material'
-          ? `[Study Material · ${chapterTitle}]`
-          : `[ONE AI · ${chapterTitle}]`,
+          ? `[讲义 · ${chapterTitle}]`
+          : `[伴读笔记 · ${chapterTitle}]`,
       aiExplanation: answer.trim(),
     });
     setNoteSaved(true);
+    oneToast(locale === 'en' ? 'Saved to reading notes' : locale === 'ar' ? 'حُفظ في الملاحظات' : '已存入阅读笔记');
+  };
+
+  const handleCopy = async () => {
+    const clean = cleanAiText(answer).trim();
+    if (!clean) return;
+    try {
+      await navigator.clipboard.writeText(clean);
+      setCopied(true);
+      oneToast(locale === 'en' ? 'Copied' : locale === 'ar' ? 'تم النسخ' : '已复制精讲内容');
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      oneToast(locale === 'en' ? 'Copy failed' : locale === 'ar' ? 'تعذر النسخ' : '复制失败');
+    }
+  };
+
+  const handleToggleSpeak = () => {
+    if (speaking) {
+      stopExpressiveSpeech();
+      setSpeaking(false);
+      return;
+    }
+    const clean = cleanAiText(answer).trim();
+    if (!clean) return;
+    setSpeaking(true);
+    void speakExpressively({
+      text: clean.slice(0, 1200),
+      lang: locale,
+      module: 'library',
+      emotion: 'warm_tutor',
+      onEnd: () => setSpeaking(false),
+      onError: () => setSpeaking(false),
+    });
   };
 
   const handleSendToLanguageCenter = async () => {
@@ -336,7 +511,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
         bookTitle: book.title,
         bookLanguage: book.language,
         context: selectedText,
-        definition: answer ? answer.slice(0, 360) : `From ${book.title} (${chapterTitle})`,
+        definition: answer ? cleanAiText(answer).slice(0, 360) : `From ${book.title} (${chapterTitle})`,
       });
       const res = await fetch('/api/language-intel/vocabulary/save', {
         method: 'POST',
@@ -347,11 +522,25 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setVocabSent(true);
+        oneToast(locale === 'en' ? 'Added to Language Center' : locale === 'ar' ? 'أُضيف إلى مركز اللغات' : '已收入语言中心生词本');
       } else {
-        setError(data?.error || (locale === 'en' ? 'Please sign in to save vocabulary to Language Center.' : locale === 'ar' ? 'يرجى تسجيل الدخول لحفظ المفردات في مركز اللغات.' : '请先登录后再将生词同步到 Language Center。'));
+        setError(
+          data?.error ||
+            (locale === 'en'
+              ? 'Please sign in to save vocabulary to Language Center.'
+              : locale === 'ar'
+                ? 'يرجى تسجيل الدخول لحفظ المفردات في مركز اللغات.'
+                : '请先登录后再同步到语言中心生词本。'),
+        );
       }
     } catch {
-      setError(locale === 'en' ? 'Network error while saving vocabulary.' : locale === 'ar' ? 'تعذر حفظ المفردات حالياً.' : '同步生词到 Language Center 失败。');
+      setError(
+        locale === 'en'
+          ? 'Network error while saving vocabulary.'
+          : locale === 'ar'
+            ? 'تعذر حفظ المفردات حالياً.'
+            : '同步生词失败，请稍后重试。',
+      );
     } finally {
       setSendingVocab(false);
     }
@@ -359,24 +548,27 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
 
   if (!open) return null;
 
-  // 面板底必须不透明（2026-12-01 用户截图）：--i2-surface-elevated 是半透明玻璃，
-  // 压在书页上会透字叠字看不清；改用实底 --i2-bg（与全站底色/阅读器纸色同系）。
   const surface = dark
     ? 'bg-[var(--i2-bg)] text-[var(--i2-border)] border-[var(--i2-border)]'
     : 'bg-[var(--i2-bg)] text-[var(--i2-text)] border-[var(--i2-border)]';
 
+  const cleanedAnswer = answer ? cleanAiText(answer) : '';
+  const busy = loading || streaming;
+
   return (
     <aside
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className={`fixed inset-y-0 ${uiRtl ? 'left-0 border-r' : 'right-0 border-l'} z-[225] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] w-full sm:w-[400px] flex flex-col shadow-2xl ${surface}`}
+      className={`fixed inset-y-0 ${uiRtl ? 'left-0 border-r' : 'right-0 border-l'} z-[225] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] w-full sm:w-[416px] flex flex-col shadow-2xl ${surface}`}
     >
-      {/* Header */}
-      <div className="px-4 py-3.5 border-b border-current/10 flex items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <Sparkles className="w-4 h-4 text-[var(--i2-seal)] shrink-0" />
+      {/* Editorial Header */}
+      <div className="px-5 py-4 border-b border-current/10 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <BookOpen className="w-4 h-4 text-[var(--i2-seal)] shrink-0" />
           <div className="min-w-0">
-            <h2 className="text-[14px] font-semibold truncate">ONE AI Reading Assistant</h2>
-            <p className="text-[11px] opacity-60 truncate">
+            <h2 className="text-[14.5px] font-semibold tracking-tight truncate">
+              {locale === 'en' ? 'Reading Companion' : locale === 'ar' ? 'رفيق القراءة' : '伴读精讲'}
+            </h2>
+            <p className="text-[11px] opacity-60 truncate mt-0.5">
               {book.title} · {chapterTitle}
               {pageNumber ? ` · P.${pageNumber}` : ''}
             </p>
@@ -385,39 +577,39 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close AI Assistant"
-          className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+          aria-label="Close Reading Companion"
+          className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 i2-pressable"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-4">
-        {/* Selected Passage Quote */}
+      <div ref={answerScrollRef} className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 space-y-4">
+        {/* Selected Passage — Archival Hairline Frame (no thick left AI bar) */}
         <div
           dir={selectionIsArabic ? 'rtl' : 'ltr'}
-          className="rounded-xl px-3.5 py-3 text-[13px] leading-relaxed bg-black/[0.035] dark:bg-white/[0.05] border-s-2 border-[var(--i2-seal)]"
+          className="rounded-xl px-4 py-3 text-[13px] leading-relaxed bg-black/[0.028] dark:bg-white/[0.04] border border-current/10"
           style={selectionIsArabic ? { fontFamily: '"Amiri", "Noto Naskh Arabic", serif', fontSize: '15.5px', lineHeight: 1.9 } : undefined}
         >
           <p className="line-clamp-5">{selectedText || book.title}</p>
         </div>
 
         {/* Contextual Actions */}
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="flex flex-wrap gap-1.5">
             {actions.map((act) => {
-              const active = activeAction === act.id && Boolean(answer);
+              const active = activeAction === act.id && (Boolean(answer) || busy);
               return (
                 <button
                   key={act.id}
                   type="button"
                   disabled={loading}
                   onClick={() => void runAction(act.id)}
-                  className={`px-2.5 py-1.5 rounded-lg text-[12px] border transition-colors ${
+                  className={`px-2.5 py-1.5 rounded-lg text-[12px] border transition-colors i2-pressable ${
                     active
-                      ? 'border-[var(--i2-seal)] bg-[var(--i2-seal)]/12 text-[var(--i2-seal)] dark:text-[var(--i2-seal)]'
-                      : 'border-current/12 hover:bg-black/5 dark:hover:bg-white/10'
+                      ? 'border-[var(--i2-seal)] bg-[var(--i2-seal)]/10 text-[var(--i2-seal)] font-medium'
+                      : 'border-current/12 hover:bg-black/[0.04] dark:hover:bg-white/10'
                   }`}
                 >
                   {act[locale]}
@@ -426,32 +618,28 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
             })}
           </div>
 
-          {/* Translation Target Selector */}
-          <div className="flex items-center justify-between text-[11.5px] opacity-75 pt-0.5">
-            <span className="inline-flex items-center gap-1">
+          {/* Translation Target Selector using ONE SegmentedControl */}
+          <div className="flex items-center justify-between gap-2 text-[11.5px] opacity-80 pt-0.5">
+            <span className="inline-flex items-center gap-1.5">
               <Languages className="w-3.5 h-3.5" />
-              {locale === 'en' ? 'Translate into:' : locale === 'ar' ? 'الترجمة إلى:' : '翻译目标语言：'}
+              {locale === 'en' ? 'Translate to' : locale === 'ar' ? 'الترجمة إلى' : '译文语言'}
             </span>
-            <div className="flex items-center gap-1">
-              {(['zh', 'en', 'ar'] as const).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => setTargetLang(code)}
-                  className={`px-2 py-0.5 rounded text-[11px] ${
-                    targetLang === code ? 'bg-[var(--i2-text)] text-white dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)]' : 'opacity-65 hover:opacity-100'
-                  }`}
-                >
-                  {code === 'zh' ? '中文' : code === 'en' ? 'EN' : 'العربية'}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              className="text-[11px]"
+              value={targetLang}
+              onChange={(val) => setTargetLang(val as 'zh' | 'en' | 'ar')}
+              options={[
+                { value: 'zh', label: '中文' },
+                { value: 'en', label: 'EN' },
+                { value: 'ar', label: 'العربية' },
+              ]}
+            />
           </div>
         </div>
 
-        {/* Starter questions */}
-        {!answer && !loading && (
-          <div className="space-y-1.5">
+        {/* Starter Questions */}
+        {!answer && !busy && (
+          <div className="divide-y divide-current/8 border-t border-b border-current/10">
             {starterQuestions.map((q) => (
               <button
                 key={q}
@@ -460,7 +648,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
                   setQuestion(q);
                   void runAction('ask', q);
                 }}
-                className="w-full text-start px-3 py-2 rounded-lg text-[12.5px] bg-black/[0.025] dark:bg-white/[0.04] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                className="w-full text-start py-2.5 text-[12.5px] opacity-80 hover:opacity-100 transition-opacity"
               >
                 “{q}”
               </button>
@@ -468,12 +656,12 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
           </div>
         )}
 
-        {/* Loading / Error / Answer */}
-        {loading && (
-          <div className="py-8 flex flex-col items-center justify-center gap-2 opacity-70">
-            <Loader2 className="w-5 h-5 animate-spin text-[var(--i2-seal)]" />
-            <span className="text-[12.5px]">
-              {locale === 'en' ? 'Reading passage carefully…' : locale === 'ar' ? 'جارٍ تحليل النص…' : '正在细读这段文字…'}
+        {/* Waiting for first token */}
+        {loading && !answer && (
+          <div className="py-8 flex flex-col items-center justify-center gap-3 opacity-75">
+            <PulseDots />
+            <span className="text-[12px]">
+              {locale === 'en' ? 'Reading passage…' : locale === 'ar' ? 'جارٍ القراءة…' : '正在细读这段文字…'}
             </span>
           </div>
         )}
@@ -485,96 +673,168 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
           </div>
         )}
 
-        {answer && !loading && (
+        {/* Live Streamed / Completed Answer */}
+        {cleanedAnswer && (
           <div className="space-y-3">
-            <div className="rounded-xl p-4 bg-white dark:bg-[var(--i2-fill-secondary)] border border-current/10 text-[13.5px] leading-[1.78] whitespace-pre-wrap">
-              {cleanAiText(answer)}
+            <div className="rounded-xl p-4 bg-white/95 dark:bg-[var(--i2-fill-secondary)] border border-current/10 text-[13.5px] leading-[1.82] whitespace-pre-wrap">
+              {cleanedAnswer}
+              {streaming && (
+                <span
+                  aria-hidden
+                  className="inline-block w-1.5 h-4 ms-1 align-middle bg-[var(--i2-seal)]/75 animate-pulse rounded-xs"
+                />
+              )}
             </div>
+
             {notice && <p className="text-[11px] opacity-55 leading-relaxed">{notice}</p>}
 
-            {/* Cross-Module Actions: Save as Note + Send Vocabulary to Language Center */}
-            <div className="pt-2 space-y-2.5 border-t border-current/10">
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleSaveNote()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  {noteSaved ? <Check className="w-3.5 h-3.5 text-[var(--i2-success)]" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
-                  {noteSaved
-                    ? locale === 'en'
-                      ? 'Saved to Notes'
-                      : locale === 'ar'
-                        ? 'حُفظ في الملاحظات'
-                        : '已保存为阅读笔记'
-                    : locale === 'en'
-                      ? 'Save as Note'
-                      : locale === 'ar'
-                        ? 'حفظ كملاحظة'
-                        : '保存为阅读笔记'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void runAction('study_material')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  {locale === 'en' ? 'Study Material' : locale === 'ar' ? 'تحويل لمادة دراسية' : '生成学习材料'}
-                </button>
-              </div>
+            {/* Quick Follow-Up Prompts + Utility Row once complete */}
+            {!streaming && (
+              <>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {followUpQuestions.map((fq) => (
+                    <button
+                      key={fq}
+                      type="button"
+                      onClick={() => void runAction('ask', fq, true)}
+                      className="px-2.5 py-1 rounded-lg text-[11.5px] border border-current/12 opacity-75 hover:opacity-100 hover:bg-black/[0.04] dark:hover:bg-white/10 transition-colors"
+                    >
+                      {fq}
+                    </button>
+                  ))}
+                </div>
 
-              {/* Send Vocabulary directly to ONE Language Center */}
-              <div className="rounded-xl p-2.5 bg-black/[0.03] dark:bg-white/[0.04] space-y-2">
-                <div className="flex items-center gap-1.5 text-[11.5px] opacity-75">
-                  <GraduationCap className="w-3.5 h-3.5 text-[var(--i2-seal)]" />
-                  <span>
-                    {locale === 'en'
-                      ? 'Send word to Language Center'
-                      : locale === 'ar'
-                        ? 'إرسال مفردة إلى مركز اللغات'
-                        : '将生词发送到 Language Center'}
-                  </span>
+                {/* Cross-Module Actions */}
+                <div className="pt-3 space-y-3 border-t border-current/10">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveNote()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 i2-pressable"
+                    >
+                      {noteSaved ? <Check className="w-3.5 h-3.5 text-[var(--i2-success)]" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
+                      {noteSaved
+                        ? locale === 'en'
+                          ? 'Saved'
+                          : locale === 'ar'
+                            ? 'حُفظ'
+                            : '已存笔记'
+                        : locale === 'en'
+                          ? 'Save Note'
+                          : locale === 'ar'
+                            ? 'حفظ ملاحظة'
+                            : '存入笔记'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleCopy()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 i2-pressable"
+                    >
+                      {copied ? <Check className="w-3.5 h-3.5 text-[var(--i2-success)]" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copied
+                        ? locale === 'en'
+                          ? 'Copied'
+                          : locale === 'ar'
+                            ? 'تم النسخ'
+                            : '已复制'
+                        : locale === 'en'
+                          ? 'Copy'
+                          : locale === 'ar'
+                            ? 'نسخ'
+                            : '复制'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleSpeak}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 i2-pressable"
+                    >
+                      {speaking ? (
+                        <>
+                          <WaveBars live bars={3} />
+                          <VolumeX className="w-3.5 h-3.5" />
+                        </>
+                      ) : (
+                        <Volume2 className="w-3.5 h-3.5" />
+                      )}
+                      {speaking
+                        ? locale === 'en'
+                          ? 'Stop'
+                          : locale === 'ar'
+                            ? 'إيقاف'
+                            : '停止朗读'
+                        : locale === 'en'
+                          ? 'Listen'
+                          : locale === 'ar'
+                            ? 'استماع'
+                            : '听讲'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void runAction('study_material')}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 i2-pressable"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      {locale === 'en' ? 'Study Notes' : locale === 'ar' ? 'مادة دراسية' : '整理讲义'}
+                    </button>
+                  </div>
+
+                  {/* Send Vocabulary directly to ONE Language Center */}
+                  <div className="rounded-xl p-3 bg-black/[0.028] dark:bg-white/[0.04] border border-current/8 space-y-2">
+                    <div className="flex items-center gap-1.5 text-[11.5px] opacity-75">
+                      <GraduationCap className="w-3.5 h-3.5 text-[var(--i2-seal)]" />
+                      <span>
+                        {locale === 'en'
+                          ? 'Save word to Language Center'
+                          : locale === 'ar'
+                            ? 'إرسال مفردة إلى مركز اللغات'
+                            : '收入语言中心生词本'}
+                      </span>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        dir={selectionIsArabic ? 'rtl' : 'ltr'}
+                        value={vocabInput}
+                        onChange={(e) => {
+                          setVocabInput(e.target.value);
+                          setVocabSent(false);
+                        }}
+                        placeholder={locale === 'en' ? 'Word or phrase…' : locale === 'ar' ? 'الكلمة أو العبارة…' : '输入要加入复习的词条…'}
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-[12.5px] bg-white dark:bg-[var(--i2-surface-elevated)] border border-current/12 outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={sendingVocab || !vocabInput.trim()}
+                        onClick={() => void handleSendToLanguageCenter()}
+                        className="px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-white dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)] disabled:opacity-40 shrink-0 inline-flex items-center gap-1 i2-pressable"
+                      >
+                        {sendingVocab ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : vocabSent ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <BookMarked className="w-3.5 h-3.5" />
+                        )}
+                        {vocabSent
+                          ? locale === 'en'
+                            ? 'Saved'
+                            : locale === 'ar'
+                              ? 'أُرسل'
+                              : '已收入'
+                          : locale === 'en'
+                            ? 'Save'
+                            : locale === 'ar'
+                              ? 'حفظ'
+                              : '收入'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    dir={selectionIsArabic ? 'rtl' : 'ltr'}
-                    value={vocabInput}
-                    onChange={(e) => {
-                      setVocabInput(e.target.value);
-                      setVocabSent(false);
-                    }}
-                    placeholder={locale === 'en' ? 'Word or phrase…' : locale === 'ar' ? 'الكلمة أو العبارة…' : '输入要加入复习的生词…'}
-                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-[12.5px] bg-white dark:bg-[var(--i2-surface-elevated)] border border-current/12 outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={sendingVocab || !vocabInput.trim()}
-                    onClick={() => void handleSendToLanguageCenter()}
-                    className="px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-white dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)] disabled:opacity-40 shrink-0 inline-flex items-center gap-1"
-                  >
-                    {sendingVocab ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : vocabSent ? (
-                      <Check className="w-3.5 h-3.5" />
-                    ) : (
-                      <BookMarked className="w-3.5 h-3.5" />
-                    )}
-                    {vocabSent
-                      ? locale === 'en'
-                        ? 'Sent'
-                        : locale === 'ar'
-                          ? 'أُرسل'
-                          : '已同步'
-                      : locale === 'en'
-                        ? 'Send'
-                        : locale === 'ar'
-                          ? 'إرسال'
-                          : '发送'}
-                  </button>
-                </div>
-              </div>
-            </div>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -583,9 +843,13 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          if (question.trim()) void runAction('ask', question.trim());
+          if (busy) {
+            stopGeneration();
+            return;
+          }
+          if (question.trim()) void runAction('ask', question.trim(), history.length > 0);
         }}
-        className="p-3 border-t border-current/10 flex items-center gap-2 shrink-0"
+        className="p-3.5 border-t border-current/10 flex items-center gap-2 shrink-0"
       >
         <input
           type="text"
@@ -596,18 +860,29 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
               ? 'Ask about this passage…'
               : locale === 'ar'
                 ? 'اسأل عن هذه الفقرة…'
-                : '针对这段内容提问…'
+                : '继续追问这段内容…'
           }
           className="flex-1 px-3 py-2 rounded-xl text-[13px] bg-black/[0.04] dark:bg-white/[0.06] outline-none min-h-[40px]"
         />
-        <button
-          type="submit"
-          disabled={loading || !question.trim()}
-          aria-label="Send question"
-          className="w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--i2-text)] text-white dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)] disabled:opacity-35 shrink-0"
-        >
-          <Send className="w-4 h-4" />
-        </button>
+        {busy ? (
+          <button
+            type="button"
+            onClick={stopGeneration}
+            aria-label="Stop generation"
+            className="w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--i2-seal)] text-white shrink-0 i2-pressable"
+          >
+            <Square className="w-3.5 h-3.5 fill-current" />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={!question.trim()}
+            aria-label="Send question"
+            className="w-10 h-10 rounded-xl flex items-center justify-center bg-[var(--i2-text)] text-white dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)] disabled:opacity-35 shrink-0 i2-pressable"
+          >
+            <Send className="w-4 h-4" />
+          </button>
+        )}
       </form>
     </aside>
   );

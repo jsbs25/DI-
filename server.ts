@@ -72,11 +72,13 @@ import {
   isGeminiModelInCooldown,
   recordGeminiModelFailure,
   runLibraryAiRace,
+  runLibraryAiStreamRace,
   runUnifiedAiTurn,
   UNIFIED_LITE_MODEL,
   UNIFIED_PRIMARY_MODEL,
 } from './server/ai/unifiedAiCore.ts';
 import { createConfidentialityStreamGuard, filterConfidentialityLeak, hasConfidentialityLeak } from './server/ai/confidentialityLock.ts';
+import { buildLibraryAiCacheKey, libraryAiResponseCache } from './server/libraryAiCache.ts';
 import {
   AI_COMPANION_TOOLS,
   getVoiceToolDeclarations,
@@ -11249,11 +11251,113 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
     targetLanguage: typeof req.body.targetLanguage === 'string' ? req.body.targetLanguage : undefined,
     pageNumber: typeof req.body.pageNumber === 'number' ? req.body.pageNumber : undefined,
   });
-  // 阅读助手双车道（2026-12-01 修复）：与查词 #337 定版同一免费池链路
-  // （Gemini ∥ Kilo 竞速，付费恒 0）。此前走 oneAiRouter→aiGateway(DeepSeek)
-  // 旧链：路由无可用节点时落到未配密钥的 DeepSeek 网关，并把
-  // 「DeepSeek 尚未配置服务端密钥」原文显示给用户（违反身份锁/保密锁）。
-  // 现不再有 DeepSeek/Ollama 依赖路径，失败只回 ONE AI 口径友好提示。
+  const safeHistory = Array.isArray(req.body.history)
+    ? req.body.history
+        .filter((h: any) => (h?.role === 'user' || h?.role === 'assistant') && typeof h?.content === 'string')
+        .slice(-6)
+        .map((h: any) => ({ role: h.role as 'user' | 'assistant', content: String(h.content).slice(0, 1200) }))
+    : [];
+  const wantsStream =
+    req.body?.stream === true || String(req.headers.accept || '').includes('text/event-stream');
+  const cacheKey =
+    safeHistory.length === 0
+      ? buildLibraryAiCacheKey({ route: 'ai-reading', bookId: book.id, action: requestedAction, sys: systemInstruction, prompt })
+      : '';
+  const cachedReply = cacheKey ? libraryAiResponseCache.get(cacheKey)?.content : undefined;
+
+  if (wantsStream) {
+    req.socket?.setNoDelay?.(true);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const sendEvent = (event: string, data: unknown) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    if (cachedReply) {
+      sendEvent('meta', { cached: true, notice: evidence.notice });
+      sendEvent('delta', { text: cachedReply });
+      sendEvent('done', {
+        text: cachedReply,
+        message: { content: cachedReply },
+        citation: evidence.citation,
+        coverage: evidence.coverage,
+        notice: evidence.notice,
+      });
+      return res.end();
+    }
+
+    const controller = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) controller.abort();
+    };
+    res.once('close', onClose);
+
+    if (evidence.notice) {
+      sendEvent('meta', { notice: evidence.notice });
+    }
+
+    const guard = createConfidentialityStreamGuard(24);
+    try {
+      const raced = await runLibraryAiStreamRace(
+        {
+          systemInstruction,
+          prompt,
+          history: safeHistory,
+          speed: 'fast',
+          mode: 'library-reading',
+          maxTokens: 2048,
+          subjectKey: `user:${reqUser.id}`,
+          signal: controller.signal,
+        },
+        (delta: string) => {
+          const safeChunk = guard.push(delta);
+          if (safeChunk) sendEvent('delta', { text: safeChunk });
+        },
+      );
+      const tail = guard.flush();
+      if (tail) sendEvent('delta', { text: tail });
+
+      let replyContent = raced.success ? raced.content.trim() : '';
+      if (!replyContent) {
+        sendEvent('error', { error: '伴读精讲这会儿没出来，请再点一次试试。' });
+      } else {
+        replyContent = filterConfidentialityLeak(replyContent).text;
+        if (cacheKey && replyContent) libraryAiResponseCache.set(cacheKey, replyContent);
+        sendEvent('done', {
+          text: replyContent,
+          message: { content: replyContent },
+          citation: evidence.citation,
+          coverage: evidence.coverage,
+          notice: evidence.notice,
+        });
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        sendEvent('error', { error: '伴读精讲连接中断，请稍后重试。' });
+      }
+    } finally {
+      res.off('close', onClose);
+      if (!res.writableEnded) res.end();
+    }
+    return;
+  }
+
+  if (cachedReply) {
+    return res.json({
+      success: true,
+      message: { content: cachedReply },
+      citation: evidence.citation,
+      coverage: evidence.coverage,
+      notice: evidence.notice,
+      cached: true,
+    });
+  }
+
   const raced = await runLibraryAiRace({
     systemInstruction,
     prompt,
@@ -11267,15 +11371,15 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   if (!replyContent) {
     return res.status(503).json({
       success: false,
-      error: 'ONE AI 阅读助手这会儿没出来，你再点一次试试。',
+      error: '伴读精讲这会儿没出来，你再点一次试试。',
       citation: evidence.citation,
       coverage: evidence.coverage,
       notice: evidence.notice
     });
   }
 
-  // 保密锁输出过滤：机密形态输出交付前整段换统一拒绝
   replyContent = filterConfidentialityLeak(replyContent).text;
+  if (cacheKey && replyContent) libraryAiResponseCache.set(cacheKey, replyContent);
 
   res.json({
     success: true,

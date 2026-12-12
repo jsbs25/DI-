@@ -37,6 +37,7 @@ import { BookCover, CLOTH_PALETTES, hashTitle, LibraryBookCard } from './one/Boo
 import { Bookshelf, type BookshelfBook } from './one/OneBookshelf.tsx';
 import { BookImportModal } from './one/BookImportModal.tsx';
 import { BookInspector } from './one/BookInspector.tsx';
+import { Skeleton } from '../ui/interactions.tsx';
 import {
   buildOfflineCachePayload,
   listOfflineCachedBookIds,
@@ -1382,10 +1383,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             {navSection === 'external' ? null : loading ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
-                  <div key={i} className="space-y-2.5 animate-pulse">
-                    <div className="w-full aspect-[2/3] rounded-lg bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)]" />
-                    <div className="h-3.5 w-3/4 rounded bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)]" />
-                    <div className="h-3 w-1/2 rounded bg-[var(--i2-fill-secondary)] dark:bg-[var(--i2-surface-elevated)]" />
+                  <div key={i} className="space-y-2.5">
+                    <Skeleton className="w-full aspect-[2/3] rounded-lg" />
+                    <Skeleton className="h-3.5 w-3/4 rounded" />
+                    <Skeleton className="h-3 w-1/2 rounded" />
                   </div>
                 ))}
               </div>

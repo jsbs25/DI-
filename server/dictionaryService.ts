@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
+import { oneAiRouter } from './oneAi/router.ts';
 import { CONFIDENTIALITY_LOCK_PROMPT, scrubStructuredStrings } from './ai/confidentialityLock.ts';
 
 export interface DictionaryExample {
@@ -525,6 +526,48 @@ async function fetchSlimViaKilo(
   ]);
 }
 
+async function fetchSlimViaFastRouter(
+  prompt: string,
+  systemInstruction: string,
+  maxTokens: number,
+  signal: AbortSignal,
+): Promise<string | null> {
+  const providers: Array<'groq' | 'cerebras'> = [];
+  if (oneAiRouter.hasUsableProvider('groq')) providers.push('groq');
+  if (oneAiRouter.hasUsableProvider('cerebras')) providers.push('cerebras');
+  if (providers.length === 0) return null;
+  const runProvider = async (providerId: 'groq' | 'cerebras'): Promise<string | null> => {
+    try {
+      const r = await oneAiRouter.executeUnifiedTurn({
+        requestId: `dict_${providerId}_${Date.now().toString(36)}`,
+        userId: null,
+        subjectKey: 'system:dictionary-fast',
+        userTier: 'free',
+        prompt,
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: prompt },
+        ],
+        mode: 'library-fast',
+        preferGeminiFirst: false,
+        preferFastest: true,
+        preferProviderId: providerId,
+        maxTokens,
+        reasoningEffort: 'none',
+        temperature: 0.15,
+        stream: false,
+        signal,
+      });
+      return r.success && r.content.trim() ? r.content.trim() : null;
+    } catch {
+      return null;
+    }
+  };
+  if (providers.length === 1) return runProvider(providers[0]);
+  const [p0, p1] = providers.map(runProvider);
+  return Promise.race([p0.then((r) => r ?? p1), p1.then((r) => r ?? p0)]);
+}
+
 async function fetchSlimDictionaryEntry(
   word: string,
   contextSentence?: string,
@@ -543,8 +586,9 @@ async function fetchSlimDictionaryEntry(
         prompt,
         speed: 'fast',
         mode: 'library-fast',
+        responseMimeType: 'application/json',
         maxTokens: 600,
-        temperature: 0.2,
+        temperature: 0.15,
         signal: controller.signal,
       });
       return parseSlimDictionaryJson(result.content || '');
@@ -552,12 +596,20 @@ async function fetchSlimDictionaryEntry(
       return null;
     }
   })();
+  const fastRouterLane = fetchSlimViaFastRouter(prompt, SLIM_SYSTEM_INSTRUCTION, 600, controller.signal)
+    .then((raw) => (raw ? parseSlimDictionaryJson(raw) : null))
+    .catch(() => null);
   const kiloLane = fetchSlimViaKilo(word, contextSentence, controller.signal).catch(() => null);
   try {
-    const winner = await Promise.race([
-      geminiLane.then((r) => (r ? r : kiloLane)),
-      kiloLane.then((r) => (r ? r : geminiLane)),
-    ]);
+    const winner = await new Promise<SlimDictionaryResult | null>((resolve) => {
+      let remaining = 3;
+      for (const lane of [fastRouterLane, geminiLane, kiloLane]) {
+        void lane.then((r) => {
+          if (r) resolve(r);
+          else if (--remaining === 0) resolve(null);
+        });
+      }
+    });
     return winner;
   } finally {
     controller.abort();
@@ -841,9 +893,14 @@ async function lookupAuthoritativeDictionaryInner(
     const slimPromise = fetchSlimDictionaryEntry(normalizedWord, contextSentence);
     const aiPromise = fetchAiCambridgeEnrichment(normalizedWord, 'en', contextSentence);
     const relatedPromise = fetchDatamuseRelated(normalizedWord);
-    const freeDict = await fetchFreeDictionaryEn(normalizedWord);
+    const freeDictPromise = fetchFreeDictionaryEn(normalizedWord);
+    // 软上限 450ms：不让慢速外部免费词典阻塞已返回的 AI 极速释义，后台完成后合并补齐发音与音标
+    const freeDict = await Promise.race([
+      freeDictPromise,
+      new Promise<FreeDictPayload | null>((resolve) => setTimeout(() => resolve(null), 450)),
+    ]);
 
-    const budgetLeft = Math.max(250, Math.min(1300 - (Date.now() - startedAt), 650));
+    const budgetLeft = Math.max(250, Math.min(1150 - (Date.now() - startedAt), 650));
     let aiRich: Partial<AuthoritativeDictionaryEntry> | null = null;
     let slimRich: SlimDictionaryResult | null = null;
     let related: string[] = [];
@@ -869,10 +926,11 @@ async function lookupAuthoritativeDictionaryInner(
       enrichInFlight.add(exactKey);
       void (async () => {
         try {
-          const [aiDone, relatedDone] = await Promise.all([aiPromise, relatedPromise]);
+          const [freeDictDone, aiDone, relatedDone] = await Promise.all([freeDictPromise, aiPromise, relatedPromise]);
+          const mergedFree = freeDictDone || freeDict;
           if (!aiDone) return;
-          const full = buildEnglishEntry(normalizedWord, freeDict, aiDone, relatedDone, [
-            ...(freeDict ? ['Oxford/Wiktionary Phonetics'] : []),
+          const full = buildEnglishEntry(normalizedWord, mergedFree, aiDone, relatedDone, [
+            ...(mergedFree ? ['Oxford/Wiktionary Phonetics'] : []),
             ...(relatedDone.length > 0 ? ['Datamuse Lexicon'] : []),
             'Cambridge Bilingual Standard',
           ]);
@@ -1161,8 +1219,9 @@ export async function lookupBatchWordsFast(
         prompt,
         speed: 'fast',
         mode: 'library-fast',
+        responseMimeType: 'application/json',
         maxTokens: 1600,
-        temperature: 0.2,
+        temperature: 0.15,
         signal: controller.signal,
       });
       return parseBatch(r.content || '');
@@ -1170,6 +1229,10 @@ export async function lookupBatchWordsFast(
       return null;
     }
   })();
+
+  const fastRouterLane = fetchSlimViaFastRouter(prompt, BATCH_SYSTEM_INSTRUCTION, 1600, controller.signal)
+    .then((raw) => (raw ? parseBatch(raw) : null))
+    .catch(() => null);
 
   const kiloLane = (async () => {
     try {
@@ -1199,11 +1262,21 @@ export async function lookupBatchWordsFast(
 
   let items: any[] | null = null;
   try {
-    items = await Promise.race([
-      geminiLane.then((r) => r ?? kiloLane),
-      kiloLane.then((r) => r ?? geminiLane),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 7000)),
-    ]);
+    items = await new Promise<any[] | null>((resolve) => {
+      let remaining = 3;
+      const timer = setTimeout(() => resolve(null), 6800);
+      for (const lane of [fastRouterLane, geminiLane, kiloLane]) {
+        void lane.then((r) => {
+          if (r && r.length > 0) {
+            clearTimeout(timer);
+            resolve(r);
+          } else if (--remaining === 0) {
+            clearTimeout(timer);
+            resolve(null);
+          }
+        });
+      }
+    });
   } finally {
     controller.abort();
   }

@@ -7,7 +7,9 @@ import type { Book, User } from '../src/types/index.ts';
 import { oneAiRouter } from './oneAi/router.ts';
 import { aiGateway } from './aiGateway.ts';
 import { getGeminiClient } from './geminiClient.ts';
-import { runLibraryAiRace, runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
+import { runLibraryAiRace, runLibraryAiStreamRace, runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
+import { createConfidentialityStreamGuard, filterConfidentialityLeak } from './ai/confidentialityLock.ts';
+import { buildLibraryAiCacheKey, libraryAiResponseCache } from './libraryAiCache.ts';
 import { lookupAuthoritativeDictionary, lookupBatchWordsFast, type AuthoritativeDictionaryEntry } from './dictionaryService.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
 import {
@@ -1721,6 +1723,13 @@ async function runFastLibraryAiText(
   speed: 'fast' | 'deep' = 'fast',
   modeOverride?: string
 ): Promise<string> {
+  const cacheKey = !imageBase64
+    ? buildLibraryAiCacheKey({ route: 'fast-lib', mode: modeOverride || speed, sys: systemInstruction, prompt })
+    : '';
+  if (cacheKey) {
+    const hit = libraryAiResponseCache.get(cacheKey);
+    if (hit?.content) return hit.content;
+  }
   const controller = new AbortController();
   const resRef = req.res;
   const onClose = () => {
@@ -1730,8 +1739,6 @@ async function runFastLibraryAiText(
   };
   resRef?.once('close', onClose);
   try {
-    // 双车道（2026-12-01 阅读助手修复）：文字轮次走 Gemini ∥ Kilo 竞速，
-    // 与查词 #337 定版同链路；带图 OCR 轮次 runLibraryAiRace 内部只走 Gemini。
     const res = await runLibraryAiRace({
       prompt,
       systemInstruction,
@@ -1743,9 +1750,11 @@ async function runFastLibraryAiText(
       signal: controller.signal,
     });
     if (res.success && res.content.trim()) {
-      return res.content.trim();
+      const cleaned = filterConfidentialityLeak(res.content.trim()).text;
+      if (cacheKey && cleaned) libraryAiResponseCache.set(cacheKey, cleaned);
+      return cleaned;
     }
-    throw new Error(res.errorMessage || 'ONE AI 这会儿有点忙，你再点一次试试。');
+    throw new Error(res.errorMessage || '阅读助手这会儿有点忙，你再点一次试试。');
   } finally {
     resRef?.off('close', onClose);
   }
@@ -3249,20 +3258,106 @@ export function registerNoorIslamicLibraryRoutes(
       .filter(Boolean)
       .join('\n\n');
 
+    const imageForTurn = cleanText.length < 40 && hasImage ? resolvedImage : undefined;
+    const wantsStream =
+      req.body?.stream === true || String(req.headers.accept || '').includes('text/event-stream');
+
+    if (wantsStream) {
+      req.socket?.setNoDelay?.(true);
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      const sendEvent = (event: string, data: unknown) => {
+        if (res.writableEnded) return;
+        res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+      };
+
+      const cacheKey = !imageForTurn
+        ? buildLibraryAiCacheKey({ route: 'explain-page', title: resolvedTitle, page: pageNumber || 0, sys: systemInstruction, prompt })
+        : '';
+      const hit = cacheKey ? libraryAiResponseCache.get(cacheKey)?.content : undefined;
+      if (hit) {
+        sendEvent('meta', { cached: true });
+        sendEvent('delta', { text: hit });
+        sendEvent('done', { text: hit });
+        return res.end();
+      }
+
+      const controller = new AbortController();
+      const onClose = () => {
+        if (!res.writableEnded) controller.abort();
+      };
+      res.once('close', onClose);
+      const guard = createConfidentialityStreamGuard(24);
+      try {
+        const result = imageForTurn
+          ? await runUnifiedAiTurn({
+              prompt,
+              systemInstruction,
+              imageBase64: imageForTurn,
+              maxTokens: 1500,
+              speed: 'fast',
+              mode: 'library-ocr',
+              subjectKey: libraryAiSubjectKey(req),
+              signal: controller.signal,
+              onDelta: (delta: string) => {
+                const safe = guard.push(delta);
+                if (safe) sendEvent('delta', { text: safe });
+              },
+            })
+          : await runLibraryAiStreamRace(
+              {
+                prompt,
+                systemInstruction,
+                maxTokens: 1500,
+                speed: 'fast',
+                mode: 'library-reading',
+                subjectKey: libraryAiSubjectKey(req),
+                signal: controller.signal,
+              },
+              (delta: string) => {
+                const safe = guard.push(delta);
+                if (safe) sendEvent('delta', { text: safe });
+              },
+            );
+        const tail = guard.flush();
+        if (tail) sendEvent('delta', { text: tail });
+
+        if (!result.success || !result.content.trim()) {
+          sendEvent('error', { error: '本页精讲这会儿没出来，请再点一次试试。' });
+        } else {
+          const finalText = filterConfidentialityLeak(result.content.trim()).text;
+          if (cacheKey && finalText) libraryAiResponseCache.set(cacheKey, finalText);
+          sendEvent('done', { text: finalText });
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          sendEvent('error', { error: '本页精讲连接中断，请重试。' });
+        }
+      } finally {
+        res.off('close', onClose);
+        if (!res.writableEnded) res.end();
+      }
+      return;
+    }
+
     try {
       const explanation = await runFastLibraryAiText(
         req,
         systemInstruction,
         prompt,
         1500,
-        cleanText.length < 40 && hasImage ? resolvedImage : undefined,
+        imageForTurn,
         'fast'
       );
       return res.json({ success: true, explanation, answer: explanation });
     } catch (err: any) {
       return res.status(503).json({
         success: false,
-        error: 'AI 本页讲解这会儿没出来，你再点一次试试。',
+        error: '本页讲解这会儿没出来，你再点一次试试。',
       });
     }
   });
@@ -4530,7 +4625,10 @@ export function registerNoorIslamicLibraryRoutes(
       const extractedQuery = extractLibrarianSearchQuery(cleanQuestion);
       if (extractedQuery && extractedQuery.length >= 2) {
         try {
-          globalBooksForTurn = await searchWorldwideBooksFast(extractedQuery, store, 8);
+          globalBooksForTurn = await Promise.race([
+            searchWorldwideBooksFast(extractedQuery, store, 8),
+            new Promise<IslamicPdfBookItem[]>((resolve) => setTimeout(() => resolve([]), 1200)),
+          ]);
         } catch {
           // Non-fatal fallback to catalog + general bibliographic knowledge
         }
@@ -4694,7 +4792,8 @@ export function registerNoorIslamicLibraryRoutes(
       if (!sourceText && hasImage) imagePayload = pageImageBase64;
     }
 
-    // Set up SSE headers
+    // Set up SSE headers with TCP_NODELAY for instant token flush
+    req.socket?.setNoDelay?.(true);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -4705,6 +4804,24 @@ export function registerNoorIslamicLibraryRoutes(
       if (res.writableEnded) return;
       res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     };
+
+    const streamCacheKey =
+      action !== 'librarian' && !imagePayload && safeHistory.length === 0
+        ? buildLibraryAiCacheKey({ route: 'ai-stream', action: String(action), title: resolvedTitle, sys: systemInstruction, prompt })
+        : '';
+    const cachedStreamText = streamCacheKey ? libraryAiResponseCache.get(streamCacheKey)?.content : undefined;
+    if (cachedStreamText) {
+      sendEvent('meta', { citedSections, chunkCount, action, cached: true });
+      sendEvent('delta', { text: cachedStreamText });
+      sendEvent('done', {
+        text: cachedStreamText,
+        citedSections,
+        chunkCount,
+        recommendedBooks: [],
+        globalBooks: [],
+      });
+      return res.end();
+    }
 
     const controller = new AbortController();
     const onClose = () => {
@@ -4717,26 +4834,48 @@ export function registerNoorIslamicLibraryRoutes(
       sendEvent('meta', { citedSections, chunkCount, action });
     }
 
+    const guard = createConfidentialityStreamGuard(24);
     try {
-      const result = await runUnifiedAiTurn({
-        prompt,
-        systemInstruction,
-        history: safeHistory,
-        imageBase64: imagePayload,
-        maxTokens,
-        speed,
-        mode: 'library-reading',
-        subjectKey: libraryAiSubjectKey(req),
-        signal: controller.signal,
-        onDelta: (delta: string) => {
-          sendEvent('delta', { text: delta });
-        },
-      });
+      const result = imagePayload
+        ? await runUnifiedAiTurn({
+            prompt,
+            systemInstruction,
+            history: safeHistory,
+            imageBase64: imagePayload,
+            maxTokens,
+            speed,
+            mode: 'library-reading',
+            subjectKey: libraryAiSubjectKey(req),
+            signal: controller.signal,
+            onDelta: (delta: string) => {
+              const safe = guard.push(delta);
+              if (safe) sendEvent('delta', { text: safe });
+            },
+          })
+        : await runLibraryAiStreamRace(
+            {
+              prompt,
+              systemInstruction,
+              history: safeHistory,
+              maxTokens,
+              speed,
+              mode: 'library-reading',
+              subjectKey: libraryAiSubjectKey(req),
+              signal: controller.signal,
+            },
+            (delta: string) => {
+              const safe = guard.push(delta);
+              if (safe) sendEvent('delta', { text: safe });
+            },
+          );
+      const tail = guard.flush();
+      if (tail) sendEvent('delta', { text: tail });
 
       if (!result.success || !result.content.trim()) {
-        sendEvent('error', { error: result.errorMessage || 'ONE AI 这会儿有点忙，你再点一次试试。' });
+        sendEvent('error', { error: result.errorMessage || '阅读助手这会儿有点忙，你再点一次试试。' });
       } else {
-        const cleaned = cleanAiReadingProse(result.content);
+        const cleaned = filterConfidentialityLeak(cleanAiReadingProse(result.content)).text;
+        if (streamCacheKey && cleaned) libraryAiResponseCache.set(streamCacheKey, cleaned);
         let recommendedBooks: Array<{
           id: string;
           title: string;
