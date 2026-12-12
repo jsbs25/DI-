@@ -8,6 +8,9 @@
  * - ONE_AGENT_WORKSPACE !== '1' → 全部路由 404（功能未启用）
  * - ONE_AGENT_WORKSPACE_EXEC !== '1' → POST /run 返回 403
  * - 未登录 → 401
+ * - 写文件/删文件/建目录/运行命令 Boss-only（2026-12-12 安全修复 C-SEC1）：
+ *   普通成员 403、游客 401；只读自己的文件列表/内容/用量不受影响。
+ *   isBoss 依赖缺失时 fail-closed 一律拒绝写与执行。
  *
  * 接线：协调人在 server.ts 中调用
  *   registerAgentWorkspaceRoutes(app, { getSessionUser });
@@ -30,7 +33,7 @@ import { listWorkspaceJobs, runCommand } from './commandRunner.ts';
 
 export interface AgentWorkspaceRouteDeps {
   getSessionUser: (req: Request) => { id: string | number } | null | undefined;
-  /** 预留：当前版本不开放跨用户访问，Boss 也只访问自己的工作区 */
+  /** Boss 身份判定：写文件与运行命令 Boss-only；缺失时 fail-closed 拒绝 */
   isBoss?: (user: { id: string | number }) => boolean;
 }
 
@@ -48,6 +51,8 @@ function statusForError(err: WorkspaceError): number {
     case 'COMMAND_FORBIDDEN':
     case 'EXEC_DISABLED':
       return 403;
+    case 'EXEC_UNAVAILABLE':
+      return 503;
     case 'NOT_FOUND':
       return 404;
     case 'TOO_LARGE':
@@ -95,6 +100,30 @@ export function registerAgentWorkspaceRoutes(app: Express, deps: AgentWorkspaceR
     return user;
   };
 
+  // 写与执行 Boss-only：普通成员 403；isBoss 未注入时 fail-closed
+  const requireBoss = (
+    req: Request,
+    res: Response
+  ): { id: string | number } | null => {
+    const user = requireUser(req, res);
+    if (!user) return null;
+    let boss = false;
+    try {
+      boss = deps.isBoss ? deps.isBoss(user) === true : false;
+    } catch {
+      boss = false;
+    }
+    if (!boss) {
+      res.status(403).json({
+        success: false,
+        error: 'ONE AI 工作区写文件与运行命令仅限 Boss 使用。',
+        code: 'BOSS_ONLY',
+      });
+      return null;
+    }
+    return user;
+  };
+
   app.get('/api/agent-workspace/files', gate, (req, res) => {
     const user = requireUser(req, res);
     if (!user) return;
@@ -125,7 +154,7 @@ export function registerAgentWorkspaceRoutes(app: Express, deps: AgentWorkspaceR
   });
 
   app.put('/api/agent-workspace/file', gate, jsonBody, (req, res) => {
-    const user = requireUser(req, res);
+    const user = requireBoss(req, res);
     if (!user) return;
     try {
       const relPath = String(req.query.path || (req.body?.path as string) || '');
@@ -150,7 +179,7 @@ export function registerAgentWorkspaceRoutes(app: Express, deps: AgentWorkspaceR
   });
 
   app.delete('/api/agent-workspace/file', gate, (req, res) => {
-    const user = requireUser(req, res);
+    const user = requireBoss(req, res);
     if (!user) return;
     try {
       const relPath = String(req.query.path || '');
@@ -166,7 +195,7 @@ export function registerAgentWorkspaceRoutes(app: Express, deps: AgentWorkspaceR
   });
 
   app.post('/api/agent-workspace/mkdir', gate, jsonBody, (req, res) => {
-    const user = requireUser(req, res);
+    const user = requireBoss(req, res);
     if (!user) return;
     try {
       const relPath = String(req.body?.path || '');
@@ -182,7 +211,7 @@ export function registerAgentWorkspaceRoutes(app: Express, deps: AgentWorkspaceR
   });
 
   app.post('/api/agent-workspace/run', gate, jsonBody, async (req, res) => {
-    const user = requireUser(req, res);
+    const user = requireBoss(req, res);
     if (!user) return;
     if (!isExecEnabled()) {
       res.status(403).json({ success: false, error: 'ONE AI 提示：命令执行未启用。' });
@@ -195,7 +224,7 @@ export function registerAgentWorkspaceRoutes(app: Express, deps: AgentWorkspaceR
         : [];
       const timeoutMs =
         req.body?.timeoutMs === undefined ? undefined : Number(req.body.timeoutMs);
-      const result = await runCommand(String(user.id), { cmd, args, timeoutMs });
+      const result = await runCommand(String(user.id), { cmd, args, timeoutMs, actorIsBoss: true });
       res.json({ success: true, ...result });
     } catch (err) {
       sendError(res, err);

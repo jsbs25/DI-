@@ -158,13 +158,14 @@ export async function workspaceRun(
   userId: string,
   cmd: string,
   args: string[],
-  timeoutMs?: number
+  timeoutMs?: number,
+  actorIsBoss = false
 ): Promise<WorkspaceToolResult<RunCommandResult>> {
   if (!isWorkspaceExecEnabled()) {
     return { ok: false, error: 'ONE AI 提示：命令执行未启用。', code: 'EXEC_DISABLED' };
   }
   try {
-    return { ok: true, data: await runCommand(userId, { cmd, args, timeoutMs }) };
+    return { ok: true, data: await runCommand(userId, { cmd, args, timeoutMs, actorIsBoss }) };
   } catch (err) {
     return toToolError(err);
   }
