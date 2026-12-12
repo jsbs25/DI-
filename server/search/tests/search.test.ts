@@ -406,7 +406,8 @@ test('每日请求预算统计失败尝试，不能通过反复失败绕过限�
     "SELECT COUNT(*) AS count FROM crawl_log WHERE outcome IN ('failed','dead','robots_blocked')",
   ).get() as { count: number };
   assert.equal(logged.count, 1);
-  assert.equal(crawler.runBatch ? 1 : 0, 1);
+  const second = await crawler.runBatch({ maxPages: 2, followLinks: false, deadlineMs: 1000 });
+  assert.equal(second.attempted, 0, 'a failed request must still consume the rolling 24-hour budget');
 });
 
 test('并发批次预留每日预算，不能重复消费同一页额度', async () => {
