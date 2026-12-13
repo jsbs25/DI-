@@ -23,6 +23,7 @@ import {
   Minus,
   Plus,
   Type,
+  Columns2,
 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { Book } from '../../../types/index.ts';
@@ -745,11 +746,12 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   // Default to Native Platform Typography Mode ('reader') so every PDF renders as crisp,
   // full-screen, balanced platform text where every word is directly tappable!
   const [displayMode, setDisplayMode] = useState<PdfDisplayMode>('reader');
-  const [viewMode, setViewMode] = useState<'single' | 'scroll'>('single');
+  const [viewMode, setViewMode] = useState<'single' | 'spread' | 'scroll'>('single');
   const [fitMode, setFitMode] = useState<PdfFitMode>('auto');
   const [zoom, setZoom] = useState(1.0);
   const [theme, setTheme] = useState<PdfThemeMode>('paper');
   const [isScannedNotice, setIsScannedNotice] = useState(false);
+  const [chromeVisible, setChromeVisible] = useState(false);
 
   // Native Platform Typography settings (saved locally)
   const [readerFontSize, setReaderFontSize] = useState<number>(() => {
@@ -766,7 +768,15 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     () => loadReaderPreferences().fontFamily || 'serif_zh',
   );
   const [showReaderSettings, setShowReaderSettings] = useState(false);
-  const { flip, trigger: triggerFlip, done: flipDone } = usePaperFlip();
+  const {
+    flip,
+    metricsRef: flipMetricsRef,
+    trigger: triggerFlip,
+    beginInteractive,
+    updateInteractive,
+    settleInteractive,
+    done: flipDone,
+  } = usePaperFlip();
 
   const effectiveFontCss = useMemo(() => {
     if (rtl && !isArabicReaderFont(readerFontFamilyId) && readerFontFamilyId !== 'custom') {
@@ -819,6 +829,16 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrPrefetchedPagesRef = useRef<Set<number>>(new Set());
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const dragFlipRef = useRef<{
+    dir: 'next' | 'prev';
+    startX: number;
+    startY: number;
+    pointerId: number;
+    activated: boolean;
+    prevPage: number;
+    lastProgress: number;
+  } | null>(null);
+  const suppressNextClickRef = useRef<boolean>(false);
   const initialPageRef = useRef<number>(Math.max(1, initialPage));
   const localeRef = useRef<LibraryLocale>(locale);
   const onProgressChangeRef = useRef(onProgressChange);
@@ -844,7 +864,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     if (!el) return;
     const update = () => {
       const w = el.clientWidth || window.innerWidth;
-      const h = el.clientHeight || Math.max(360, window.innerHeight - 112);
+      const h = el.clientHeight || Math.max(360, window.innerHeight - 60);
       setViewportSize((prev) => (Math.abs(prev.w - w) > 2 || Math.abs(prev.h - h) > 2 ? { w, h } : prev));
     };
     update();
@@ -857,7 +877,9 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     return () => window.removeEventListener('resize', update);
   }, []);
 
-  // Recompute perfectly balanced responsive zoom for Original PDF mode across Phone / iPad / Desktop
+  const isSpreadActive = displayMode === 'original' && viewMode === 'spread' && viewportSize.w >= 720;
+
+  // Recompute perfectly balanced responsive zoom for Original PDF mode across Phone / iPad / Desktop (single & 2-page spread)
   useEffect(() => {
     if (fitMode === 'manual') return;
     const baseW = Math.max(120, basePageSize.w);
@@ -866,12 +888,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     const isTablet = viewportSize.w >= 640 && viewportSize.w < 1024;
 
     const padX = isPhone ? 8 : isTablet ? 28 : 56;
-    const padY = isPhone ? 12 : 28;
+    const padY = isPhone ? 18 : 36;
     const availW = Math.max(240, viewportSize.w - padX);
     const availH = Math.max(240, viewportSize.h - padY);
 
-    const widthScale = (isPhone ? availW : Math.min(availW, viewMode === 'scroll' ? 920 : availW)) / baseW;
-    const pageScale = Math.min(availW / baseW, availH / baseH);
+    const perPageAvailW = isSpreadActive ? Math.max(160, (availW - 24) / 2) : availW;
+    const widthScale = (isPhone ? perPageAvailW : Math.min(perPageAvailW, viewMode === 'scroll' ? 920 : perPageAvailW)) / baseW;
+    const pageScale = Math.min(perPageAvailW / baseW, availH / baseH);
 
     let target: number;
     if (fitMode === 'width') {
@@ -879,13 +902,12 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     } else if (fitMode === 'page') {
       target = pageScale;
     } else {
-      // 'auto': Phone fills edge-to-edge width cleanly; Tablet/Desktop fits full page evenly in single mode
       target = isPhone || viewMode === 'scroll' ? widthScale : pageScale;
     }
 
-    const clamped = Math.min(2.6, Math.max(0.35, target));
+    const clamped = Math.min(2.6, Math.max(0.32, target));
     setZoom(Number(clamped.toFixed(3)));
-  }, [basePageSize.h, basePageSize.w, fitMode, viewMode, viewportSize.h, viewportSize.w]);
+  }, [basePageSize.h, basePageSize.w, fitMode, isSpreadActive, viewMode, viewportSize.h, viewportSize.w]);
 
   // Load PDF document — Web Worker + OffscreenCanvas on Chromium/Firefox, main-thread canvas + pdf.worker.min.mjs on Apple/iOS
   useEffect(() => {
@@ -1671,48 +1693,74 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     setTappedWord({ word, contextSentence, pageNumber });
   }, []);
 
+  const spreadBasePage = useMemo(() => {
+    if (!isSpreadActive) return currentPage;
+    return currentPage % 2 === 1 ? currentPage : Math.max(1, currentPage - 1);
+  }, [currentPage, isSpreadActive]);
+
+  const capturePdfCurlPayload = useCallback((): {
+    spread: boolean;
+    snapshotNode: HTMLElement | null;
+    snapshotImages?: (string | undefined)[];
+  } => {
+    if (displayMode === 'reader') {
+      const article = containerRef.current?.querySelector('article');
+      return {
+        spread: false,
+        snapshotNode: article ? (article.cloneNode(true) as HTMLElement) : null,
+      };
+    }
+    const grabCanvasImg = (pg: number): string | undefined => {
+      const c = pageCanvasMapRef.current.get(pg);
+      if (c && c.width >= 32 && c.height >= 32) {
+        try {
+          const url = c.toDataURL('image/jpeg', 0.72);
+          if (url && url.length > 200) return url;
+        } catch {}
+      }
+      return pageImagePreviewMap[pg];
+    };
+    if (isSpreadActive) {
+      const p1 = spreadBasePage;
+      const p2 = p1 + 1 <= numPages ? p1 + 1 : undefined;
+      return {
+        spread: true,
+        snapshotNode: null,
+        snapshotImages: [grabCanvasImg(p1), p2 ? grabCanvasImg(p2) : undefined],
+      };
+    }
+    return {
+      spread: false,
+      snapshotNode: null,
+      snapshotImages: [grabCanvasImg(currentPage)],
+    };
+  }, [currentPage, displayMode, isSpreadActive, numPages, pageImagePreviewMap, spreadBasePage]);
+
   const goToPage = useCallback(
     (p: number) => {
       if (numPages <= 0) return;
       const clamped = Math.min(numPages, Math.max(1, Math.floor(p)));
-      // 真纸翻页（2026-12-01 统一阅读器）：相邻页切换起纸，跳页/连续滚动不翻
+      const step = Math.abs(clamped - currentPage);
+      const isStepTurn = step === 1 || (isSpreadActive && step <= 2);
+      setChromeVisible(false);
+      setShowReaderSettings(false);
       if (
         clamped !== currentPage &&
-        Math.abs(clamped - currentPage) === 1 &&
+        isStepTurn &&
         !(displayMode === 'original' && viewMode === 'scroll')
       ) {
         const ts = PDF_THEME_TOKENS[theme];
-        let snapshot: React.ReactNode = null;
-        if (displayMode === 'reader') {
-          const article = containerRef.current?.querySelector('article');
-          if (article) {
-            const cloned = article.cloneNode(true) as HTMLElement;
-            snapshot = (
-              <div className="h-full overflow-hidden px-5 sm:px-8 md:px-10 py-5 sm:py-8">
-                <div
-                  ref={(el) => {
-                    if (el) {
-                      el.innerHTML = '';
-                      el.appendChild(cloned);
-                    }
-                  }}
-                />
-              </div>
-            );
-          }
-        } else {
-          const preview = pageImagePreviewMap[currentPage];
-          if (preview) {
-            snapshot = <img src={preview} alt="" className="w-full h-full object-contain" />;
-          }
-        }
+        const snap = capturePdfCurlPayload();
         triggerFlip({
           dir: clamped > currentPage ? 'next' : 'prev',
           rtl,
-          spread: false,
+          spread: snap.spread,
           paper: ts.bg,
           paperBack: ts.surface,
-          snapshot,
+          snapshotNode: snap.snapshotNode,
+          snapshotPadX: 28,
+          snapshotPadY: 20,
+          snapshotImages: snap.snapshotImages,
         });
       }
       setCurrentPage(clamped);
@@ -1725,27 +1773,29 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     },
-    [currentPage, displayMode, numPages, pageImagePreviewMap, rtl, theme, triggerFlip, viewMode]
+    [capturePdfCurlPayload, currentPage, displayMode, isSpreadActive, numPages, rtl, theme, triggerFlip, viewMode]
   );
 
-  // Keyboard navigation (RTL-aware)
+  // Keyboard navigation (RTL-aware, spread-step-aware)
   useEffect(() => {
+    const pageStep = isSpreadActive ? 2 : 1;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Escape') {
         if (tappedWord) setTappedWord(null);
         else if (showSearch) setShowSearch(false);
         else if (showToc) setShowToc(false);
+        else if (showReaderSettings) setShowReaderSettings(false);
         else if (selectedSnippet) setSelectedSnippet(null);
       } else if (e.key === 'ArrowRight') {
-        goToPage(rtl ? currentPage - 1 : currentPage + 1);
+        goToPage(rtl ? currentPage - pageStep : currentPage + pageStep);
       } else if (e.key === 'ArrowLeft') {
-        goToPage(rtl ? currentPage + 1 : currentPage - 1);
+        goToPage(rtl ? currentPage + pageStep : currentPage - pageStep);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPage, goToPage, rtl, selectedSnippet, showSearch, showToc, tappedWord]);
+  }, [currentPage, goToPage, isSpreadActive, rtl, selectedSnippet, showReaderSettings, showSearch, showToc, tappedWord]);
 
   // In-PDF full-text search
   const runPdfSearch = useCallback(async () => {
@@ -1794,9 +1844,23 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
   const tStyle = PDF_THEME_TOKENS[theme];
   const visibleScrollPages = useMemo(() => {
-    if (viewMode === 'single') return [currentPage];
-    return Array.from({ length: numPages }, (_, i) => i + 1);
-  }, [currentPage, numPages, viewMode]);
+    if (viewMode === 'scroll') {
+      return Array.from({ length: numPages }, (_, i) => i + 1);
+    }
+    if (isSpreadActive) {
+      const p1 = spreadBasePage;
+      const p2 = p1 + 1 <= numPages ? p1 + 1 : null;
+      const list = p2 ? [p1, p2] : [p1];
+      return rtl ? [...list].reverse() : list;
+    }
+    return [currentPage];
+  }, [currentPage, isSpreadActive, numPages, rtl, spreadBasePage, viewMode]);
+
+  const controlsActive = chromeVisible || showToc || showSearch || showReaderSettings;
+  const glassSurfaceBg = theme === 'night' ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
+  const glassBorder = theme === 'night' ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
+  const remainingPdfPages = Math.max(0, numPages - (isSpreadActive && spreadBasePage + 1 <= numPages ? spreadBasePage + 1 : currentPage));
+  const pdfProgressPct = numPages > 0 ? Math.min(100, Math.max(2, Math.round((currentPage / numPages) * 100))) : 0;
 
   const isBookmarked = bookmarkedPages.includes(currentPage);
   const activeReaderText = (pageTextMap[currentPage] || readerStreamingText || '').trim();
@@ -1892,171 +1956,80 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden transition-colors duration-200"
+      className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink }}
     >
-      {/* Clean Responsive Top Bar with Apple Safe Area */}
+      {/* Floating Apple-Books Circular Liquid-Glass Top Controls (auto-hidden while reading) */}
       <header
-        className={`pt-[env(safe-area-inset-top)] border-b shrink-0 backdrop-blur-md ${tStyle.chrome}`}
+        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,env(safe-area-inset-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
+          controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
+        }`}
       >
-        <div className="h-13 sm:h-14 px-2.5 sm:px-5 flex items-center justify-between gap-2">
-          {/* Left: Back + Book Title & Page */}
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+        <div className="pointer-events-auto flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+            aria-label="Back"
+          >
+            <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
+          </button>
+
+          <div
+            className="h-10 rounded-full px-1.5 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-0.5"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            {/* Mode Toggle: Text / Original PDF */}
             <button
               type="button"
-              onClick={onClose}
-              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 hover:bg-black/5 dark:hover:bg-white/10"
-              aria-label="Back"
+              onClick={() => setDisplayMode('reader')}
+              className={`inline-flex items-center gap-1 px-2.5 h-7.5 rounded-full text-[11.5px] font-medium transition-colors ${
+                displayMode === 'reader' ? 'bg-[#9B5B2E] text-white' : 'opacity-75 hover:opacity-100'
+              }`}
             >
-              <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
+              <FileText className="w-3.5 h-3.5" />
+              <span>{locale === 'en' ? 'Text' : locale === 'ar' ? 'نص' : '文字'}</span>
             </button>
-            <div className="min-w-0">
-              <h1 className="text-[13.5px] sm:text-[14px] font-medium truncate leading-tight">{book.title}</h1>
-              <p className="text-[11px] opacity-60 truncate leading-tight mt-0.5">
-                {numPages > 0 ? `${currentPage} / ${numPages}` : 'PDF'}
-                {displayMode === 'reader'
-                  ? locale === 'en'
-                    ? ' · Tap any word'
-                    : locale === 'ar'
-                      ? ' · انقر أي كلمة للشرح'
-                      : ' · 点任意词即译即讲'
-                  : locale === 'en'
-                    ? ' · Original PDF'
-                    : locale === 'ar'
-                      ? ' · عرض أصلي'
-                      : ' · 原版页面'}
-              </p>
-            </div>
-          </div>
-
-          {/* Right: Mode Switcher + Compact Controls */}
-          <div className="flex items-center gap-1 shrink-0">
-            {/* Platform Text Mode vs Original PDF Mode Switcher */}
-            <div
-              className="inline-flex items-center rounded-lg border p-0.5 text-[11.5px] font-medium"
-              style={{ borderColor: tStyle.border }}
+            <button
+              type="button"
+              onClick={() => setDisplayMode('original')}
+              className={`inline-flex items-center gap-1 px-2.5 h-7.5 rounded-full text-[11.5px] font-medium transition-colors ${
+                displayMode === 'original' ? 'bg-[#9B5B2E] text-white' : 'opacity-75 hover:opacity-100'
+              }`}
             >
-              <button
-                type="button"
-                onClick={() => setDisplayMode('reader')}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
-                  displayMode === 'reader'
-                    ? 'bg-[#9B5B2E] text-white'
-                    : 'opacity-75 hover:opacity-100'
-                }`}
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>{locale === 'en' ? 'Text' : locale === 'ar' ? 'نص' : '文字'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setDisplayMode('original')}
-                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md transition-colors ${
-                  displayMode === 'original'
-                    ? 'bg-[#9B5B2E] text-white'
-                    : 'opacity-75 hover:opacity-100'
-                }`}
-              >
-                <ImageIcon className="w-3.5 h-3.5" />
-                <span>{locale === 'en' ? 'PDF' : locale === 'ar' ? 'أصلي' : '原版'}</span>
-              </button>
-            </div>
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>{locale === 'en' ? 'PDF' : locale === 'ar' ? 'أصلي' : '原版'}</span>
+            </button>
 
-            {/* Reader Typography Font Size Controls (in Text mode) */}
-            {displayMode === 'reader' && (
-              <div className="flex items-center rounded-lg border px-0.5" style={{ borderColor: tStyle.border }}>
-                <button
-                  type="button"
-                  onClick={() => setReaderFontSize((s) => Math.max(15, s - 1))}
-                  aria-label="Decrease font size"
-                  className="w-7 h-7 rounded flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="text-[11px] tabular-nums px-1 opacity-70">{readerFontSize}</span>
-                <button
-                  type="button"
-                  onClick={() => setReaderFontSize((s) => Math.min(30, s + 1))}
-                  aria-label="Increase font size"
-                  className="w-7 h-7 rounded flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            {/* Original PDF Fit & Zoom Controls */}
             {displayMode === 'original' && (
               <>
+                <div className="w-px h-4 bg-current/12 mx-0.5" />
                 <button
                   type="button"
-                  onClick={() => setFitMode((m) => (m === 'width' ? 'page' : 'width'))}
-                  title={fitMode === 'width' ? '适应整页' : '铺满宽度'}
-                  className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+                  onClick={() => setViewMode((m) => (m === 'single' ? 'spread' : m === 'spread' ? 'scroll' : 'single'))}
+                  title={
+                    viewMode === 'single'
+                      ? '单页 · 点击切换双页'
+                      : viewMode === 'spread'
+                        ? '双页 · 点击切换滚动'
+                        : '滚动 · 点击切换单页'
+                  }
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                    viewMode === 'spread' ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
                 >
-                  <Maximize2 className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode((m) => (m === 'single' ? 'scroll' : 'single'))}
-                  title={viewMode === 'single' ? '连续滚动' : '单页视图'}
-                  className="hidden sm:flex w-9 h-9 rounded-lg items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  {viewMode === 'single' ? <Rows3 className="w-4 h-4" /> : <Square className="w-4 h-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFitMode('manual');
-                    setZoom((z) => Math.max(0.45, Number((z - 0.15).toFixed(2))));
-                  }}
-                  aria-label="Zoom out"
-                  className="hidden md:flex w-8 h-8 rounded-lg items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  <ZoomOut className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFitMode('manual');
-                    setZoom((z) => Math.min(2.4, Number((z + 0.15).toFixed(2))));
-                  }}
-                  aria-label="Zoom in"
-                  className="hidden md:flex w-8 h-8 rounded-lg items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
-                >
-                  <ZoomIn className="w-4 h-4" />
+                  {viewMode === 'spread' ? (
+                    <Columns2 className="w-4 h-4" />
+                  ) : viewMode === 'scroll' ? (
+                    <Rows3 className="w-4 h-4" />
+                  ) : (
+                    <Square className="w-4 h-4" />
+                  )}
                 </button>
               </>
             )}
 
-            {/* 字体与外观设置（2026-12-01 统一阅读器：三端可见可点，#330 字体表） */}
-            <button
-              type="button"
-              onClick={() => setShowReaderSettings((v) => !v)}
-              aria-label={locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '字体与外观'}
-              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center ${
-                showReaderSettings ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <Type className="w-4 h-4" />
-            </button>
-
-            {/* Search */}
-            <button
-              type="button"
-              onClick={() => {
-                setShowSearch((v) => !v);
-                setShowToc(false);
-              }}
-              aria-label="Search PDF"
-              className={`hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-lg items-center justify-center ${
-                showSearch ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <Search className="w-4 h-4" />
-            </button>
-
-            {/* Outline / TOC */}
             {outline.length > 0 && (
               <button
                 type="button"
@@ -2065,87 +2038,156 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                   setShowSearch(false);
                 }}
                 aria-label="Contents"
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center ${
-                  showToc ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                  showToc ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
                 }`}
               >
                 <ListTree className="w-4 h-4" />
               </button>
             )}
 
-            {/* Bookmark */}
-            {onTogglePageBookmark && (
-              <button
-                type="button"
-                onClick={() =>
-                  onTogglePageBookmark(
-                    currentPage,
-                    (pageTextCacheRef.current.get(currentPage) || `Page ${currentPage}`).slice(0, 120)
-                  )
-                }
-                aria-label="Bookmark page"
-                className={`hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-lg items-center justify-center ${
-                  isBookmarked ? 'text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
-                }`}
-              >
-                <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
-              </button>
-            )}
-
-            {/* Theme Switcher */}
             <button
               type="button"
-              onClick={() => setTheme((m) => (m === 'paper' ? 'night' : m === 'night' ? 'day' : 'paper'))}
-              aria-label="Theme"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+              onClick={() => {
+                setShowSearch((v) => !v);
+                setShowToc(false);
+              }}
+              aria-label="Search PDF"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                showSearch ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
             >
-              {theme === 'night' ? (
-                <Moon className="w-4 h-4" />
-              ) : theme === 'day' ? (
-                <Sun className="w-4 h-4" />
-              ) : (
-                <BookOpen className="w-4 h-4" />
-              )}
-            </button>
-
-            {/* AI Deep Explain Current Page */}
-            <button
-              type="button"
-              onClick={() => void openAiForCurrentPage('explain')}
-              aria-label="Reading Companion"
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-[#8A5A32] dark:text-[#D5A776] hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <BookOpen className="w-4 h-4" />
+              <Search className="w-4 h-4" />
             </button>
           </div>
         </div>
+
+        <div className="hidden md:flex items-center justify-center min-w-0 px-3">
+          <span
+            className="text-[12.5px] font-medium truncate max-w-[32vw] px-3 py-1 rounded-full backdrop-blur-xl"
+            style={{ color: tStyle.muted, backgroundColor: glassSurfaceBg }}
+          >
+            {book.title}
+          </span>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void openAiForCurrentPage('explain')}
+            aria-label="Reading Companion"
+            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] text-[#9B5B2E] dark:text-[#D8A878] transition-transform active:scale-95"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            <BookOpen className="w-4 h-4" />
+          </button>
+
+          {onTogglePageBookmark && (
+            <button
+              type="button"
+              onClick={() =>
+                onTogglePageBookmark(
+                  currentPage,
+                  (pageTextCacheRef.current.get(currentPage) || `Page ${currentPage}`).slice(0, 120)
+                )
+              }
+              aria-label="Bookmark page"
+              className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95 ${
+                isBookmarked ? 'text-[#C23B2B]' : ''
+              }`}
+              style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+            >
+              <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
+            </button>
+          )}
+        </div>
       </header>
 
-      {/* 字体与外观面板（2026-12-01 统一阅读器：#330 读者自选字体表，三端可用） */}
+      {/* Typography, Layout & Appearance Popover (anchored near bottom-right glass button) */}
       {showReaderSettings && (
         <div
-          className="absolute z-40 w-[min(340px,92vw)] max-h-[76dvh] overflow-y-auto rounded-2xl border p-4 shadow-xl"
+          className={`fixed bottom-18 ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-[min(340px,92vw)] max-h-[75dvh] overflow-y-auto rounded-[24px] border p-4 shadow-[0_24px_60px_rgba(0,0,0,0.22)] backdrop-blur-2xl`}
           style={{
-            top: 'calc(env(safe-area-inset-top) + 60px)',
-            insetInlineEnd: 8,
-            backgroundColor: tStyle.surface,
-            borderColor: tStyle.border,
+            backgroundColor: glassSurfaceBg,
+            borderColor: glassBorder,
             color: tStyle.ink,
           }}
         >
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center justify-between mb-2">
             <span className="text-[13px] font-medium">
-              {locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '字体与外观'}
+              {locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '阅读外观与排版'}
             </span>
             <button
               type="button"
               onClick={() => setShowReaderSettings(false)}
               aria-label="Close"
-              className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+              className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {displayMode === 'original' && (
+            <div className="space-y-2 pb-3 mb-2 border-b" style={{ borderColor: glassBorder }}>
+              <div className="flex items-center justify-between text-[12.5px]">
+                <span className="opacity-70">{locale === 'en' ? 'PDF View' : locale === 'ar' ? 'عرض PDF' : '原版排版'}</span>
+                <div className="flex rounded-full border overflow-hidden" style={{ borderColor: glassBorder }}>
+                  {(
+                    [
+                      { id: 'single', zh: '单页', en: 'Single', ar: 'صفحة' },
+                      { id: 'spread', zh: '双页', en: 'Spread', ar: 'مزدوج' },
+                      { id: 'scroll', zh: '滚动', en: 'Scroll', ar: 'تمرير' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setViewMode(m.id)}
+                      className={`px-2.5 py-1 text-[11.5px] ${viewMode === m.id ? 'bg-[#9B5B2E] text-white' : ''}`}
+                    >
+                      {locale === 'en' ? m.en : locale === 'ar' ? m.ar : m.zh}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-[12.5px]">
+                <span className="opacity-70">{locale === 'en' ? 'Scale' : locale === 'ar' ? 'التكبير' : '缩放与适配'}</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFitMode('manual');
+                      setZoom((z) => Math.max(0.45, Number((z - 0.15).toFixed(2))));
+                    }}
+                    className="w-7 h-7 rounded-full border flex items-center justify-center"
+                    style={{ borderColor: glassBorder }}
+                  >
+                    <ZoomOut className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFitMode((m) => (m === 'width' ? 'page' : 'width'))}
+                    className="px-2.5 h-7 rounded-full border text-[11px] flex items-center gap-1"
+                    style={{ borderColor: glassBorder }}
+                  >
+                    <Maximize2 className="w-3 h-3" />
+                    {fitMode === 'width' ? '整页' : '适宽'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFitMode('manual');
+                      setZoom((z) => Math.min(2.4, Number((z + 0.15).toFixed(2))));
+                    }}
+                    className="w-7 h-7 rounded-full border flex items-center justify-center"
+                    style={{ borderColor: glassBorder }}
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center justify-between py-2">
             <span className="text-[13px]">{locale === 'en' ? 'Font size' : locale === 'ar' ? 'حجم الخط' : '字号'}</span>
@@ -2153,8 +2195,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
               <button
                 type="button"
                 onClick={() => setReaderFontSize((s) => Math.max(15, s - 1))}
-                className="w-8 h-8 rounded-lg border flex items-center justify-center"
-                style={{ borderColor: tStyle.border }}
+                className="w-8 h-8 rounded-full border flex items-center justify-center"
+                style={{ borderColor: glassBorder }}
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
@@ -2162,8 +2204,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
               <button
                 type="button"
                 onClick={() => setReaderFontSize((s) => Math.min(30, s + 1))}
-                className="w-8 h-8 rounded-lg border flex items-center justify-center"
-                style={{ borderColor: tStyle.border }}
+                className="w-8 h-8 rounded-full border flex items-center justify-center"
+                style={{ borderColor: glassBorder }}
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -2172,7 +2214,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
           <div className="flex items-center justify-between py-2">
             <span className="text-[13px]">{locale === 'en' ? 'Theme' : locale === 'ar' ? 'المظهر' : '底色'}</span>
-            <div className="flex rounded-full border overflow-hidden" style={{ borderColor: tStyle.border }}>
+            <div className="flex rounded-full border overflow-hidden" style={{ borderColor: glassBorder }}>
               {(
                 [
                   { id: 'paper', zh: '纸', en: 'Paper', ar: 'ورقي' },
@@ -2185,7 +2227,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                   type="button"
                   onClick={() => setTheme(o.id)}
                   className="px-3 py-1 text-[12px]"
-                  style={theme === o.id ? { backgroundColor: '#B8381F', color: '#fff' } : undefined}
+                  style={theme === o.id ? { backgroundColor: '#9B5B2E', color: '#fff' } : undefined}
                 >
                   {locale === 'en' ? o.en : locale === 'ar' ? o.ar : o.zh}
                 </button>
@@ -2201,7 +2243,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
               { key: 'system', label: locale === 'en' ? 'System' : locale === 'ar' ? 'النظام' : '系统' },
             ] as const
           ).map((group) => (
-            <div key={group.key} className="py-2 border-t" style={{ borderColor: tStyle.border }}>
+            <div key={group.key} className="py-2 border-t" style={{ borderColor: glassBorder }}>
               <div className="text-[12px] opacity-60 mb-2">{group.label}</div>
               <div className="flex flex-wrap gap-1.5">
                 {READER_FONT_FAMILIES.filter((f) => f.script === group.key).map((f) => {
@@ -2211,12 +2253,12 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                       key={f.id}
                       type="button"
                       onClick={() => changeReaderFont(f.id)}
-                      className="px-3 py-1.5 rounded-full border text-[13px]"
+                      className="px-3 py-1.5 rounded-full border text-[12.5px]"
                       style={{
                         fontFamily: f.css,
-                        borderColor: active ? '#B8381F' : tStyle.border,
-                        backgroundColor: active ? 'rgba(184,56,31,0.08)' : undefined,
-                        color: active ? '#B8381F' : undefined,
+                        borderColor: active ? '#9B5B2E' : glassBorder,
+                        backgroundColor: active ? 'rgba(155,91,46,0.14)' : undefined,
+                        color: active ? '#9B5B2E' : undefined,
                       }}
                     >
                       {f.label}
@@ -2229,12 +2271,17 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         </div>
       )}
 
-      {/* Main Content Area */}
+      {/* Main Content Area (100% Full-Canvas Protagonist) */}
       <div className="relative flex-1 flex overflow-hidden">
-        {/* Optional TOC / Search Drawer */}
+        {/* Frosted Translucent Floating TOC / Search Popover */}
         {(showToc || showSearch) && (
-          <aside className={`w-72 max-w-[85vw] border-e shrink-0 flex flex-col z-20 ${tStyle.chrome}`}>
-            <div className="px-4 py-3 border-b border-current/10 flex items-center justify-between">
+          <aside
+            className={`fixed top-[max(60px,calc(env(safe-area-inset-top)+52px))] bottom-16 ${
+              uiRtl ? 'right-3.5 sm:right-6' : 'left-3.5 sm:left-6'
+            } w-80 max-w-[88vw] rounded-[24px] border backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.18)] flex flex-col z-[125] overflow-hidden`}
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder, color: tStyle.ink }}
+          >
+            <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: glassBorder }}>
               <span className="text-[13px] font-medium">
                 {showSearch
                   ? locale === 'en'
@@ -2254,7 +2301,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                   setShowSearch(false);
                   setShowToc(false);
                 }}
-                className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-black/5"
+                className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2273,11 +2320,11 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder={locale === 'en' ? 'Find in document…' : locale === 'ar' ? 'ابحث في الصفحات…' : '搜索正文关键词…'}
-                    className="flex-1 px-3 py-1.5 rounded-lg text-[13px] bg-black/5 dark:bg-white/10 outline-none"
+                    className="flex-1 px-3 py-1.5 rounded-full text-[13px] bg-black/5 dark:bg-white/10 outline-none"
                   />
                   <button
                     type="submit"
-                    className="px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[#1E1D1B] text-white dark:bg-[#EAE6DF] dark:text-[#181715]"
+                    className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-[#1E1D1B] text-white dark:bg-[#EAE6DF] dark:text-[#181715]"
                   >
                     {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
                   </button>
@@ -2291,7 +2338,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                         goToPage(hit.pageNumber);
                         setShowSearch(false);
                       }}
-                      className="w-full text-start p-2.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 text-[12.5px]"
+                      className="w-full text-start p-2.5 rounded-xl hover:bg-black/5 dark:hover:bg-white/10 text-[12.5px]"
                     >
                       <div className="text-[11px] font-medium text-[#9B5B2E] mb-0.5">
                         {locale === 'en' ? `Page ${hit.pageNumber}` : locale === 'ar' ? `صفحة ${hit.pageNumber}` : `第 ${hit.pageNumber} 页`}
@@ -2317,7 +2364,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 </div>
               </div>
             ) : (
-              <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
+              <div className="flex-1 overflow-y-auto p-2.5 space-y-0.5">
                 {outline.map((node, i) => (
                   <button
                     key={i}
@@ -2326,10 +2373,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                       goToPage(node.pageNumber);
                       setShowToc(false);
                     }}
-                    className="w-full text-start px-3 py-2 rounded-lg text-[13px] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-between gap-2"
+                    className="w-full text-start px-3 py-2 rounded-xl text-[13px] hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-between gap-2"
                   >
                     <span className="truncate">{node.title}</span>
-                    <span className="text-[11px] opacity-50 shrink-0">{node.pageNumber}</span>
+                    <span className="text-[11px] opacity-50 shrink-0 tabular-nums">{node.pageNumber}</span>
                   </button>
                 ))}
               </div>
@@ -2341,8 +2388,134 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         <div className="relative flex-1 flex flex-col min-h-0">
         <div
           ref={containerRef}
-          onClick={() => {
-            if (tappedWord) setTappedWord(null);
+          onPointerDown={(e) => {
+            if (e.button !== 0 || (displayMode === 'original' && viewMode === 'scroll')) return;
+            const rect = containerRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            const relX = (e.clientX - rect.left) / rect.width;
+            const pageStep = isSpreadActive ? 2 : 1;
+            const canGoNext = currentPage + pageStep <= numPages || (isSpreadActive && spreadBasePage + 2 <= numPages);
+            const canGoPrev = currentPage > 1;
+            if (relX > 0.84) {
+              const dir: 'next' | 'prev' = rtl ? 'prev' : 'next';
+              if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
+              dragFlipRef.current = {
+                dir,
+                startX: e.clientX,
+                startY: e.clientY,
+                pointerId: e.pointerId,
+                activated: false,
+                prevPage: currentPage,
+                lastProgress: 0,
+              };
+            } else if (relX < 0.16) {
+              const dir: 'next' | 'prev' = rtl ? 'next' : 'prev';
+              if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
+              dragFlipRef.current = {
+                dir,
+                startX: e.clientX,
+                startY: e.clientY,
+                pointerId: e.pointerId,
+                activated: false,
+                prevPage: currentPage,
+                lastProgress: 0,
+              };
+            }
+          }}
+          onPointerMove={(e) => {
+            const st = dragFlipRef.current;
+            if (!st || e.pointerId !== st.pointerId) return;
+            const rect = containerRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            const dx = e.clientX - st.startX;
+            const dy = e.clientY - st.startY;
+            const rawDist = Math.abs(dx);
+            if (!st.activated) {
+              if (rawDist < 14 || rawDist < Math.abs(dy) * 1.15) return;
+              const snap = capturePdfCurlPayload();
+              st.activated = true;
+              suppressNextClickRef.current = true;
+              setChromeVisible(false);
+              setShowReaderSettings(false);
+              setTappedWord(null);
+              const step = isSpreadActive ? 2 : 1;
+              const nextTarget =
+                st.dir === 'next'
+                  ? Math.min(numPages, st.prevPage + step)
+                  : Math.max(1, st.prevPage - step);
+              setCurrentPage(nextTarget);
+              beginInteractive(
+                {
+                  dir: st.dir,
+                  rtl,
+                  spread: snap.spread,
+                  paper: tStyle.bg,
+                  paperBack: tStyle.surface,
+                  snapshotNode: snap.snapshotNode,
+                  snapshotPadX: 28,
+                  snapshotPadY: 20,
+                  snapshotImages: snap.snapshotImages,
+                },
+                0.04,
+              );
+            }
+            const progress = Math.min(0.98, Math.max(0.02, rawDist / Math.max(220, rect.width * 0.68)));
+            st.lastProgress = progress;
+            updateInteractive(progress);
+          }}
+          onPointerUp={(e) => {
+            const st = dragFlipRef.current;
+            if (!st || e.pointerId !== st.pointerId) return;
+            dragFlipRef.current = null;
+            if (!st.activated) return;
+            const complete = st.lastProgress >= 0.24;
+            settleInteractive(complete, (ok) => {
+              if (!ok) setCurrentPage(st.prevPage);
+            });
+          }}
+          onPointerCancel={() => {
+            const st = dragFlipRef.current;
+            if (!st) return;
+            dragFlipRef.current = null;
+            if (!st.activated) return;
+            settleInteractive(false, () => setCurrentPage(st.prevPage));
+          }}
+          onClick={(e) => {
+            if (suppressNextClickRef.current) {
+              suppressNextClickRef.current = false;
+              return;
+            }
+            const sel = window.getSelection?.()?.toString()?.trim();
+            if (sel) return;
+            if (showReaderSettings) {
+              setShowReaderSettings(false);
+              return;
+            }
+            if (showToc || showSearch) {
+              setShowToc(false);
+              setShowSearch(false);
+              return;
+            }
+            if (tappedWord) {
+              setTappedWord(null);
+              return;
+            }
+            const rect = containerRef.current?.getBoundingClientRect();
+            const isPagedPdf = displayMode === 'reader' || viewMode !== 'scroll';
+            if (rect && isPagedPdf) {
+              const relX = (e.clientX - rect.left) / rect.width;
+              const pageStep = isSpreadActive ? 2 : 1;
+              if (relX < 0.14) {
+                goToPage(rtl ? currentPage + pageStep : currentPage - pageStep);
+                return;
+              }
+              if (relX > 0.86) {
+                goToPage(rtl ? currentPage - pageStep : currentPage + pageStep);
+                return;
+              }
+            }
+            // Tap screen center -> toggle floating Apple-Books controls
+            setChromeVisible((v) => !v);
           }}
           onTouchStart={(e) => {
             if (e.touches.length === 1) {
@@ -2350,8 +2523,12 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             }
           }}
           onTouchEnd={(e) => {
+            if (dragFlipRef.current?.activated) {
+              touchStartRef.current = null;
+              return;
+            }
             if (
-              (displayMode === 'reader' || viewMode === 'single') &&
+              (displayMode === 'reader' || viewMode !== 'scroll') &&
               touchStartRef.current !== null &&
               e.changedTouches.length === 1
             ) {
@@ -2359,15 +2536,16 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
               const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
               touchStartRef.current = null;
               if (Math.abs(dx) > 64 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-                const nextDelta = dx < 0 ? 1 : -1;
+                const pageStep = isSpreadActive ? 2 : 1;
+                const nextDelta = dx < 0 ? pageStep : -pageStep;
                 goToPage(currentPage + (rtl ? -nextDelta : nextDelta));
               }
             }
           }}
           className={`flex-1 overflow-auto overscroll-contain ${
             displayMode === 'reader'
-              ? 'px-5 sm:px-8 md:px-10 py-5 sm:py-8'
-              : 'px-1 sm:px-4 py-1.5 sm:py-4'
+              ? 'px-6 sm:px-10 md:px-14 pt-6 pb-12'
+              : 'px-2 sm:px-6 pt-4 pb-10'
           }`}
         >
           {loading ? (
@@ -2392,54 +2570,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             </div>
           ) : displayMode === 'reader' ? (
             /* ===== MODE A: NATIVE PLATFORM INTERACTIVE TYPOGRAPHY (Every Word Tappable!) ===== */
-            /* 整页版式（2026-12-01 统一阅读器）：文字铺满整页，不收成中间窄栏 */
-            <div className="min-h-full w-full flex flex-col">
-              {/* Mobile quick font-size + page status bar */}
-              <div
-                className="flex items-center justify-between gap-2 pb-3 mb-4 border-b text-[12px]"
-                style={{ borderColor: tStyle.border, color: tStyle.muted }}
-              >
-                <span>
-                  {locale === 'en'
-                    ? `Page ${currentPage} of ${numPages}`
-                    : locale === 'ar'
-                      ? `صفحة ${currentPage} من ${numPages}`
-                      : `第 ${currentPage} / ${numPages} 页`}
-                </span>
-                <div className="flex items-center gap-2">
-                  <div className="flex sm:hidden items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setReaderFontSize((s) => Math.max(15, s - 1));
-                      }}
-                      className="px-2 py-0.5 rounded border text-[11.5px]"
-                      style={{ borderColor: tStyle.border }}
-                    >
-                      A-
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setReaderFontSize((s) => Math.min(30, s + 1));
-                      }}
-                      className="px-2 py-0.5 rounded border text-[11.5px]"
-                      style={{ borderColor: tStyle.border }}
-                    >
-                      A+
-                    </button>
-                  </div>
-                  <span className="text-[11px] text-[#9B5B2E] dark:text-[#DFB384]">
-                    {locale === 'en'
-                      ? 'Tap any word'
-                      : locale === 'ar'
-                        ? 'اضغط على أي كلمة'
-                        : '点任意单词翻译精讲'}
-                  </span>
-                </div>
-              </div>
+            <div className="min-h-full w-full flex flex-col max-w-4xl mx-auto">
 
               {/* Loading initial page text (before first streamed characters arrive) */}
               {readerLoadingPage === currentPage && !activeReaderText ? (
@@ -2617,14 +2748,18 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
               )}
             </div>
           ) : workerDocId || pdfDoc ? (
-            /* ===== MODE B: AUTHENTIC ORIGINAL PDF CANVAS (Even Full-Screen Responsive Fit) ===== */
+            /* ===== MODE B: AUTHENTIC ORIGINAL PDF CANVAS (Single, 2-Page Spread, or Scroll) ===== */
             <div
-              className={`min-h-full w-full flex flex-col items-center ${
-                viewMode === 'single' ? 'justify-center' : 'pb-12'
+              className={`min-h-full w-full flex ${
+                isSpreadActive
+                  ? 'flex-row items-center justify-center gap-3 sm:gap-5'
+                  : viewMode === 'single'
+                    ? 'flex-col items-center justify-center'
+                    : 'flex-col items-center pb-12'
               }`}
             >
               {visibleScrollPages.map((pg) => {
-                const inWindow = viewMode === 'single' || Math.abs(pg - currentPage) <= 2;
+                const inWindow = viewMode !== 'scroll' || Math.abs(pg - currentPage) <= 2;
                 return (
                   <div
                     key={pg}
@@ -2720,26 +2855,46 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           />
         )}
         </div>
-        {flip && <PaperFlipOverlay flip={flip} onDone={flipDone} />}
+        {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
         </div>
 
-      {/* Quiet Bottom Page Scrubber with Apple Safe Area */}
-      {numPages > 0 && (
-        <footer
-          className={`pb-[env(safe-area-inset-bottom)] border-t shrink-0 ${tStyle.chrome}`}
-        >
-          <div className="h-12 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-3">
-            <button
-              type="button"
-              onClick={() => goToPage(rtl ? currentPage + 1 : currentPage - 1)}
-              disabled={rtl ? currentPage >= numPages : currentPage <= 1}
-              aria-label="Previous page"
-              className="w-9 h-9 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
+      {/* Bottom-Right Translucent Circular Liquid-Glass Button (Aa / Layout / Theme) */}
+      <button
+        type="button"
+        onClick={() => setShowReaderSettings((v) => !v)}
+        aria-label={locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '阅读外观与排版'}
+        className={`fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] ${
+          uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
+        } z-40 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 cursor-pointer active:scale-95 ${
+          controlsActive ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none'
+        } ${showReaderSettings ? 'ring-2 ring-[#9B5B2E]/60 text-[#9B5B2E]' : ''}`}
+        style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+      >
+        <Type className="w-4 h-4" />
+      </button>
 
-            <div className="flex-1 flex items-center gap-2.5 sm:gap-3 max-w-lg mx-auto">
+      {/* Minimal Apple Books Bottom Progress: centered remaining pages + page counter + ultra-thin hairline */}
+      {numPages > 0 && (
+        <div className="fixed bottom-0 inset-x-0 z-30 pointer-events-none">
+          {/* Expanded floating circular scrubber bar when controls are visible */}
+          <div
+            className={`max-w-md mx-auto mb-3 px-3 pointer-events-auto transition-all duration-300 ${
+              controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+            }`}
+          >
+            <div
+              className="h-10 rounded-full px-2.5 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-2"
+              style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+            >
+              <button
+                type="button"
+                onClick={() => goToPage(rtl ? currentPage + (isSpreadActive ? 2 : 1) : currentPage - (isSpreadActive ? 2 : 1))}
+                disabled={rtl ? currentPage >= numPages : currentPage <= 1}
+                aria-label="Previous page"
+                className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
               <input
                 type="range"
                 min={1}
@@ -2754,30 +2909,58 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                   const parsed = parseInt(pageInput, 10);
                   if (Number.isFinite(parsed)) goToPage(parsed);
                 }}
-                className="flex items-center gap-1 text-[12px] shrink-0"
+                className="flex items-center gap-1 text-[11.5px] shrink-0"
               >
                 <input
                   type="text"
                   inputMode="numeric"
                   value={pageInput}
                   onChange={(e) => setPageInput(e.target.value)}
-                  className="w-11 px-1.5 py-0.5 rounded border border-current/15 bg-transparent text-center text-[12px] outline-none tabular-nums"
+                  className="w-9 px-1 py-0.5 rounded-full bg-black/5 dark:bg-white/10 text-center text-[11.5px] outline-none tabular-nums"
                 />
                 <span className="opacity-60 tabular-nums">/ {numPages}</span>
               </form>
+              <button
+                type="button"
+                onClick={() => goToPage(rtl ? currentPage - (isSpreadActive ? 2 : 1) : currentPage + (isSpreadActive ? 2 : 1))}
+                disabled={rtl ? currentPage <= 1 : currentPage >= numPages}
+                aria-label="Next page"
+                className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => goToPage(rtl ? currentPage - 1 : currentPage + 1)}
-              disabled={rtl ? currentPage <= 1 : currentPage >= numPages}
-              aria-label="Next page"
-              className="w-9 h-9 rounded-lg flex items-center justify-center disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
           </div>
-        </footer>
+
+          <div
+            className="px-4 pb-[max(6px,env(safe-area-inset-bottom))] flex items-center justify-center gap-3 text-[11px] tracking-wide"
+            style={{ color: tStyle.muted }}
+          >
+            <span className="opacity-70">
+              {locale === 'en'
+                ? remainingPdfPages === 0
+                  ? 'Last page'
+                  : `${remainingPdfPages} pages left`
+                : locale === 'ar'
+                  ? `متبقي ${remainingPdfPages} صفحة`
+                  : remainingPdfPages === 0
+                    ? '全书末页'
+                    : `本书还剩 ${remainingPdfPages} 页`}
+            </span>
+            <span className="opacity-45 tabular-nums">
+              {isSpreadActive && spreadBasePage + 1 <= numPages
+                ? `${spreadBasePage}–${spreadBasePage + 1} / ${numPages}`
+                : `${currentPage} / ${numPages}`}
+            </span>
+          </div>
+
+          <div className="w-full h-[2px] bg-black/[0.06] dark:bg-white/[0.08]">
+            <div
+              className="h-full bg-[#9B5B2E]/65 transition-[width] duration-300"
+              style={{ width: `${pdfProgressPct}%` }}
+            />
+          </div>
+        </div>
       )}
     </div>
   );

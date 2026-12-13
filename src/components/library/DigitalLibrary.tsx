@@ -3,17 +3,23 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   BookOpen,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Compass,
   ExternalLink,
+  FileText,
   FolderPlus,
   Globe,
   Heart,
+  Home,
   LayoutGrid,
   Library,
   List,
   Menu,
   Moon,
+  MoreHorizontal,
   Plus,
   Search,
   Sun,
@@ -39,8 +45,10 @@ import { BookImportModal } from './one/BookImportModal.tsx';
 import { BookInspector } from './one/BookInspector.tsx';
 import { Skeleton } from '../ui/interactions.tsx';
 import {
+  addDailyReadingSeconds,
   buildOfflineCachePayload,
   listOfflineCachedBookIds,
+  loadDailyReadingGoalState,
   loadLibraryCollections,
   loadLibraryViewPrefs,
   loadLocalImportedBooks,
@@ -49,10 +57,12 @@ import {
   loadLocalBookBinary,
   removePendingLocalImportSync,
   removeOfflineBookCache,
+  saveDailyReadingGoalMinutes,
   saveLibraryCollections,
   saveLibraryViewPrefs,
   saveOfflineBookCache,
   saveShelfMetaFallback,
+  type DailyReadingGoalState,
 } from './one/libraryStorage.ts';
 import {
   formatBookFormat,
@@ -183,8 +193,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState('');
 
-  // Navigation & view state
-  const [navSection, setNavSection] = useState<LibraryNavSection>('library');
+  // Navigation & view state (defaults to Apple Books Home)
+  const [navSection, setNavSection] = useState<LibraryNavSection>('home');
   const [shelfFilter, setShelfFilter] = useState<ShelfFilterKey>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -192,6 +202,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [viewMode, setViewMode] = useState<LibraryViewMode>(initialPrefs.viewMode);
   const [shelfOpenId, setShelfOpenId] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<LibrarySortKey>((initialPrefs.sortBy as LibrarySortKey) || 'recent');
+  const [dailyGoal, setDailyGoal] = useState<DailyReadingGoalState>(() => loadDailyReadingGoalState(storageOwnerId));
+  const [goalPickerOpen, setGoalPickerOpen] = useState(false);
+  const prevReadStripRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setDailyGoal(loadDailyReadingGoalState(storageOwnerId));
+  }, [storageOwnerId]);
 
   // Explore filters
   const [exploreCategory, setExploreCategory] = useState<string>('all');
@@ -227,6 +244,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     ensureOfflineProgressSyncListener(storageOwnerId);
     void flushPendingProgressSync(storageOwnerId);
   }, [storageOwnerId]);
+
+  // Live daily reading timer while a book/PDF is open in OneBookReader
+  useEffect(() => {
+    if (!readingSession) return;
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      setDailyGoal(addDailyReadingSeconds(storageOwnerId, 5));
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [readingSession, storageOwnerId]);
 
   // Warm the PDF worker once without coupling it to account changes.
   useEffect(() => {
@@ -751,6 +778,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     return candidates[0] || (books[0] ? { book: books[0], progress: getProgress(books[0]), ts: getLastUpdatedTs(books[0]) } : null);
   }, [books, getLastUpdatedTs, getProgress]);
 
+  // Previously Read horizontal strip items (Apple Books Home "之前读过")
+  const previouslyReadItems = useMemo(() => {
+    return books
+      .map((b) => ({ book: b, progress: getProgress(b), ts: getLastUpdatedTs(b) }))
+      .sort((a, b) => {
+        if (b.ts !== a.ts) return b.ts - a.ts;
+        return b.progress - a.progress;
+      })
+      .slice(0, 12);
+  }, [books, getLastUpdatedTs, getProgress]);
+
   // Filtered & sorted bookshelf items
   const filteredBooks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -768,9 +806,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       if (navSection === 'history') {
         return getProgress(b) > 0 || getLastUpdatedTs(b) > 0;
       }
+      if (navSection === 'home') {
+        return true;
+      }
       // My Library filters
       if (shelfFilter === 'favorites') return isFavoriteBook(b.id);
       if (shelfFilter === 'finished') return getProgress(b) >= 99 || shelfByBookId.get(b.id)?.status === 'finished';
+      if (shelfFilter === 'want_to_read') {
+        const pct = getProgress(b);
+        const st = shelfByBookId.get(b.id)?.status;
+        return st === 'want_to_read' || (pct === 0 && st !== 'finished');
+      }
+      if (shelfFilter === 'pdf_only') return formatBookFormat(b) === 'PDF';
+      if (shelfFilter === 'books_only') return formatBookFormat(b) !== 'PDF';
       if (shelfFilter === 'recent_read') return getProgress(b) > 0 || getLastUpdatedTs(b) > 0;
       if (shelfFilter === 'recent_added') return true;
       if (shelfFilter.startsWith('col:')) {
@@ -895,34 +943,56 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         )}
       </div>
 
-      {/* Primary Navigation */}
+      {/* Primary Apple Books Navigation: Home + Library Formats & Status */}
       <nav className="space-y-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            setNavSection('home');
+            setSearchQuery('');
+            setTabletSidebarOpen(false);
+          }}
+          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
+            navSection === 'home'
+              ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
+              : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
+          }`}
+        >
+          <Home className="w-4 h-4 shrink-0" />
+          <span className="truncate">{t.home}</span>
+        </button>
+
+        <div className="px-2.5 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--i2-text-tertiary)]">
+          {t.myLibrary}
+        </div>
         {(
           [
-            { id: 'all' as ShelfFilterKey, nav: 'library' as LibraryNavSection, label: t.allBooks, icon: Library },
-            { id: 'recent_read' as ShelfFilterKey, nav: 'library' as LibraryNavSection, label: t.recentlyRead, icon: BookOpen },
-            { id: 'recent_added' as ShelfFilterKey, nav: 'library' as LibraryNavSection, label: t.recentlyAdded, icon: Plus },
-            { id: 'favorites' as ShelfFilterKey, nav: 'library' as LibraryNavSection, label: t.favorites, icon: Heart },
+            { id: 'all' as ShelfFilterKey, label: t.allBooks, icon: Library },
+            { id: 'want_to_read' as ShelfFilterKey, label: t.wantToRead, icon: Clock },
+            { id: 'finished' as ShelfFilterKey, label: t.finished, icon: CheckCircle2 },
+            { id: 'books_only' as ShelfFilterKey, label: t.booksOnly, icon: BookOpen },
+            { id: 'pdf_only' as ShelfFilterKey, label: t.pdfOnly, icon: FileText },
+            { id: 'favorites' as ShelfFilterKey, label: t.favorites, icon: Heart },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
-          const active = navSection === item.nav && shelfFilter === item.id;
+          const active = navSection === 'library' && shelfFilter === item.id;
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => {
-                setNavSection(item.nav);
+                setNavSection('library');
                 setShelfFilter(item.id);
                 setTabletSidebarOpen(false);
               }}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-colors ${
+              className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
                 active
-                  ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] dark:text-[var(--i2-text)] font-medium'
-                  : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[var(--i2-fill-secondary)]'
+                  ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
+                  : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
               }`}
             >
-              <Icon className="w-4 h-4 opacity-75 shrink-0" />
+              <Icon className="w-4 h-4 opacity-80 shrink-0" />
               <span className="truncate">{item.label}</span>
             </button>
           );
@@ -1147,7 +1217,43 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Compact Apple Books Daily Reading Goal Ring Badge */}
+            {(() => {
+              const goalSecs = Math.max(60, dailyGoal.goalMinutes * 60);
+              const pct = Math.min(1, dailyGoal.secondsToday / goalSecs);
+              const minsDone = Math.floor(dailyGoal.secondsToday / 60);
+              const r = 13;
+              const c = 2 * Math.PI * r;
+              return (
+                <button
+                  type="button"
+                  onClick={() => setNavSection('home')}
+                  title={`${t.todayReadingProgress}: ${minsDone}/${dailyGoal.goalMinutes}`}
+                  aria-label={`${t.readingGoal}: ${minsDone} / ${dailyGoal.goalMinutes}`}
+                  className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--i2-fill-secondary)] transition-colors"
+                >
+                  <svg className="w-8 h-8 -rotate-90" viewBox="0 0 32 32">
+                    <circle cx="16" cy="16" r={r} fill="none" stroke="currentColor" strokeOpacity="0.14" strokeWidth="2.5" />
+                    <circle
+                      cx="16"
+                      cy="16"
+                      r={r}
+                      fill="none"
+                      stroke="var(--i2-seal, #9B5B2E)"
+                      strokeWidth="2.5"
+                      strokeLinecap="round"
+                      strokeDasharray={c}
+                      strokeDashoffset={c * (1 - pct)}
+                    />
+                  </svg>
+                  <span className="absolute text-[9.5px] font-semibold tabular-nums leading-none text-[var(--i2-text)]">
+                    {minsDone}
+                  </span>
+                </button>
+              );
+            })()}
+
             {/* Mobile search toggle */}
             <button
               type="button"
@@ -1163,7 +1269,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               type="button"
               onClick={() => setImportModalOpen(true)}
               aria-label={t.importBooks}
-              className="lg:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)] min-h-[38px]"
+              className="lg:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)] min-h-[38px]"
             >
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">{t.importBooks}</span>
@@ -1214,112 +1320,289 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         {/* Main Scrollable Library Canvas */}
         <main className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 pb-24 md:pb-10">
           <div className="max-w-5xl mx-auto space-y-8">
-            {/* ---- VIEW 1: MY LIBRARY ---- */}
-            {navSection === 'library' && (
-              <>
-                {/* Continue Reading: ONLY ONE Active Book Spotlight (hidden when searching or on sub-collections) */}
-                {!searchQuery.trim() && shelfFilter === 'all' && continueReadingBook && (
-                  <section aria-label={t.continueReading}>
-                    <h2 className="text-[12px] font-medium uppercase tracking-[0.08em] text-[var(--i2-text-tertiary)] mb-3.5">
-                      {t.continueReading}
-                    </h2>
-                    <div
-                      onClick={() => openReader(continueReadingBook.book)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          openReader(continueReadingBook.book);
-                        }
+            {/* ---- VIEW 0: APPLE BOOKS HOME (Previously Read + Reading Goal Ring + Clean Shelf) ---- */}
+            {navSection === 'home' && !searchQuery.trim() && (
+              <div className="space-y-9">
+                <div className="flex items-center justify-between">
+                  <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-[var(--i2-text)]">
+                    {t.home}
+                  </h1>
+                  <div className="flex lg:hidden items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNavSection('library');
+                        setShelfFilter('pdf_only');
                       }}
-                      className="group cursor-pointer rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] p-5 sm:p-6 flex flex-col sm:flex-row items-center sm:items-stretch gap-5 sm:gap-7 transition-colors hover:border-[var(--i2-border-strong)]"
+                      className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]"
                     >
-                      <BookCover
-                        src={continueReadingBook.book.coverImage}
-                        title={continueReadingBook.book.title}
-                        author={continueReadingBook.book.author}
-                        language={continueReadingBook.book.language}
-                        size="hero"
-                        progress={continueReadingBook.progress}
-                      />
-                      <div
-                        dir={isBookRtl(continueReadingBook.book) ? 'rtl' : 'ltr'}
-                        className="flex-1 min-w-0 flex flex-col justify-between text-center sm:text-start py-1"
+                      PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNavSection('library');
+                        setShelfFilter('all');
+                      }}
+                      className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]"
+                    >
+                      {t.allBooks}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Previously Read Horizontal Strip ("之前读过") */}
+                {previouslyReadItems.length > 0 && (
+                  <section aria-label={t.previouslyRead} className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNavSection('library');
+                          setShelfFilter('recent_read');
+                        }}
+                        className="inline-flex items-center gap-1 text-[19px] font-semibold tracking-tight text-[var(--i2-text)] hover:opacity-75 transition-opacity"
                       >
-                        <div>
-                          <div className="text-[11.5px] text-[var(--i2-text-tertiary)]">
-                            {formatLanguageLabel(continueReadingBook.book.language, locale)} ·{' '}
-                            {formatBookFormat(continueReadingBook.book)}
-                          </div>
-                          <h3
-                            className="mt-1.5 text-[22px] sm:text-[25px] font-semibold leading-snug tracking-tight text-[var(--i2-text)]"
-                            style={{
-                              fontFamily: isBookRtl(continueReadingBook.book)
-                                ? '"Amiri", "Noto Naskh Arabic", serif'
-                                : '"Noto Serif SC", "New York", Georgia, serif',
-                            }}
-                          >
-                            {continueReadingBook.book.title}
-                          </h3>
-                          <p className="mt-1 text-[14px] text-[var(--i2-text-secondary)]">
-                            {continueReadingBook.book.author}
-                          </p>
-                          {continueReadingBook.book.description && (
-                            <p className="mt-3 text-[13px] leading-relaxed text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] line-clamp-2 max-w-xl">
-                              {continueReadingBook.book.description}
-                            </p>
-                          )}
-                        </div>
-
-                        <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-4">
-                          <div className="flex-1 max-w-xs mx-auto sm:mx-0 w-full">
-                            <div className="flex items-center justify-between text-[12px] text-[var(--i2-text-secondary)] mb-1.5">
-                              <span>{t.progressLabel(continueReadingBook.progress)}</span>
-                              {continueReadingBook.ts > 0 && (
-                                <span>{formatRelativeDate(new Date(continueReadingBook.ts).toISOString(), locale)}</span>
-                              )}
-                            </div>
-                            <div className="h-[3px] rounded-full bg-[var(--i2-separator-opaque)] overflow-hidden">
-                              <div
-                                className="h-full bg-[var(--i2-seal)]"
-                                style={{ width: `${continueReadingBook.progress}%` }}
-                              />
-                            </div>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openReader(continueReadingBook.book);
-                            }}
-                            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-[13.5px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)] hover:opacity-90 transition-opacity min-h-[44px] shrink-0"
-                          >
-                            <BookOpen className="w-4 h-4" />
-                            {continueReadingBook.progress > 0 ? t.continueBtn : t.startReading}
-                          </button>
-                        </div>
+                        <span>{t.previouslyRead}</span>
+                        <ChevronRight className={`w-4 h-4 opacity-50 ${uiRtl ? 'rotate-180' : ''}`} />
+                      </button>
+                      <div className="hidden sm:flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => prevReadStripRef.current?.scrollBy({ left: -320, behavior: 'smooth' })}
+                          aria-label="Scroll left"
+                          className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--i2-fill-secondary)]/80 hover:bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]"
+                        >
+                          <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => prevReadStripRef.current?.scrollBy({ left: 320, behavior: 'smooth' })}
+                          aria-label="Scroll right"
+                          className="w-7 h-7 rounded-full flex items-center justify-center bg-[var(--i2-fill-secondary)]/80 hover:bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]"
+                        >
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
                       </div>
+                    </div>
+
+                    <div
+                      ref={prevReadStripRef}
+                      className="flex items-stretch gap-3.5 overflow-x-auto pb-2 snap-x no-scrollbar"
+                    >
+                      {previouslyReadItems.map(({ book, progress }) => {
+                        const fmt = formatBookFormat(book);
+                        return (
+                          <div
+                            key={book.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => openReader(book)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                openReader(book);
+                              }
+                            }}
+                            className="snap-start shrink-0 w-[260px] sm:w-[276px] cursor-pointer rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] p-3 flex items-center gap-3.5 shadow-[0_2px_10px_rgba(24,20,14,0.05)] hover:border-[var(--i2-border-strong)] transition-all"
+                          >
+                            <BookCover
+                              src={book.coverImage}
+                              title={book.title}
+                              author={book.author}
+                              language={book.language}
+                              size="sm"
+                            />
+                            <div dir={isBookRtl(book) ? 'rtl' : 'ltr'} className="min-w-0 flex-1">
+                              <div className="text-[13.5px] font-medium leading-snug text-[var(--i2-text)] line-clamp-2">
+                                {book.title}
+                              </div>
+                              <div className="mt-0.5 text-[12px] text-[var(--i2-text-secondary)] truncate">
+                                {book.author || '—'}
+                              </div>
+                              <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[var(--i2-text-tertiary)] tabular-nums">
+                                <span>
+                                  {fmt === 'PDF' ? 'PDF' : t.bookTypeLabel} · {progress}%
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedBookId(book.id);
+                                    if (window.innerWidth < 1280) setMobileInspectorOpen(true);
+                                  }}
+                                  aria-label={`${book.title} 详情`}
+                                  className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.08]"
+                                >
+                                  <MoreHorizontal className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </section>
                 )}
 
+                {/* Daily Reading Goal Ring ("阅读目标") */}
+                <section aria-label={t.readingGoal} className="space-y-3">
+                  <div>
+                    <h2 className="text-[19px] font-semibold tracking-tight text-[var(--i2-text)]">
+                      {t.readingGoal}
+                    </h2>
+                    <p className="mt-0.5 text-[13px] text-[var(--i2-text-secondary)]">
+                      {t.readingGoalSubtitle}
+                    </p>
+                  </div>
+
+                  {(() => {
+                    const goalSecs = Math.max(60, dailyGoal.goalMinutes * 60);
+                    const ratio = Math.min(1, dailyGoal.secondsToday / goalSecs);
+                    const mins = Math.floor(dailyGoal.secondsToday / 60);
+                    const secs = dailyGoal.secondsToday % 60;
+                    const timeStr = `${mins}:${String(secs).padStart(2, '0')}`;
+                    const radius = 92;
+                    const circumference = 2 * Math.PI * radius;
+                    const primaryBook = continueReadingBook?.book || books[0];
+
+                    return (
+                      <div className="relative rounded-3xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-6 py-7 sm:py-9 flex flex-col items-center justify-center text-center shadow-[0_6px_28px_rgba(24,20,14,0.05)]">
+                        <div className="absolute top-4 right-4 flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setGoalPickerOpen((v) => !v)}
+                            className="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]"
+                          >
+                            {t.goalTargetFormat(dailyGoal.goalMinutes)}
+                          </button>
+                        </div>
+
+                        {goalPickerOpen && (
+                          <div className="mb-4 flex items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1 shadow-sm">
+                            {([5, 15, 30, 60] as const).map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => {
+                                  setDailyGoal(saveDailyReadingGoalMinutes(storageOwnerId, m));
+                                  setGoalPickerOpen(false);
+                                }}
+                                className={`px-3 py-1 rounded-full text-[12px] font-medium transition-colors ${
+                                  dailyGoal.goalMinutes === m
+                                    ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715]'
+                                    : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
+                                }`}
+                              >
+                                {m}m
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="relative w-[220px] h-[220px] flex items-center justify-center">
+                          <svg className="w-full h-full -rotate-90" viewBox="0 0 220 220">
+                            <circle
+                              cx="110"
+                              cy="110"
+                              r={radius}
+                              fill="none"
+                              stroke="currentColor"
+                              strokeOpacity="0.09"
+                              strokeWidth="8"
+                            />
+                            <circle
+                              cx="110"
+                              cy="110"
+                              r={radius}
+                              fill="none"
+                              stroke="var(--i2-seal, #9B5B2E)"
+                              strokeWidth="8"
+                              strokeLinecap="round"
+                              strokeDasharray={circumference}
+                              strokeDashoffset={circumference * (1 - ratio)}
+                              className="transition-[stroke-dashoffset] duration-500"
+                            />
+                          </svg>
+                          <div className="absolute inset-0 flex flex-col items-center justify-center px-4">
+                            <span className="text-[12px] font-medium text-[var(--i2-text-secondary)]">
+                              {t.todayReadingProgress}
+                            </span>
+                            <span className="mt-1 text-[44px] font-bold tracking-tight tabular-nums leading-none text-[var(--i2-text)]">
+                              {timeStr}
+                            </span>
+                            <span className="mt-1.5 text-[11.5px] text-[var(--i2-text-tertiary)]">
+                              （{t.goalTargetFormat(dailyGoal.goalMinutes)}）
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (primaryBook) openReader(primaryBook);
+                            else {
+                              setNavSection('library');
+                              setShelfFilter('all');
+                            }
+                          }}
+                          className="mt-2 inline-flex items-center justify-center gap-2 px-7 py-2.5 rounded-full text-[13.5px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity"
+                        >
+                          {primaryBook
+                            ? continueReadingBook && continueReadingBook.progress > 0
+                              ? t.continueBtn
+                              : t.startReading
+                            : t.browseLibrary}
+                        </button>
+                      </div>
+                    );
+                  })()}
+                </section>
+
+                {/* Quiet Home Bookshelf Section Header */}
+                <div className="flex items-center justify-between pt-2">
+                  <h2 className="text-[19px] font-semibold tracking-tight text-[var(--i2-text)]">
+                    {t.allBooks}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNavSection('library');
+                      setShelfFilter('all');
+                    }}
+                    className="inline-flex items-center gap-0.5 text-[13px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]"
+                  >
+                    <span>{t.browseLibrary}</span>
+                    <ChevronRight className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* ---- VIEW 1: MY LIBRARY ---- */}
+            {navSection === 'library' && (
+              <>
                 {/* My Bookshelf Header & Quiet Filter/Sort Controls */}
                 <section aria-label={t.myBookshelf} className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="text-[20px] font-semibold tracking-tight">
+                    <h2 className="text-[24px] sm:text-[26px] font-bold tracking-tight">
                       {shelfFilter === 'all'
-                        ? t.myBookshelf
-                        : shelfFilter === 'recent_read'
-                          ? t.recentlyRead
-                          : shelfFilter === 'recent_added'
-                            ? t.recentlyAdded
-                            : shelfFilter === 'favorites'
-                              ? t.favorites
-                              : shelfFilter === 'finished'
-                                ? t.finished
-                                : collections.find((c) => `col:${c.id}` === shelfFilter)?.name || t.myBookshelf}
+                        ? t.allBooks
+                        : shelfFilter === 'want_to_read'
+                          ? t.wantToRead
+                          : shelfFilter === 'books_only'
+                            ? t.booksOnly
+                            : shelfFilter === 'pdf_only'
+                              ? t.pdfOnly
+                              : shelfFilter === 'recent_read'
+                                ? t.recentlyRead
+                                : shelfFilter === 'recent_added'
+                                  ? t.recentlyAdded
+                                  : shelfFilter === 'favorites'
+                                    ? t.favorites
+                                    : shelfFilter === 'finished'
+                                      ? t.finished
+                                      : collections.find((c) => `col:${c.id}` === shelfFilter)?.name || t.myBookshelf}
                     </h2>
 
                     <div className="flex items-center gap-2">
@@ -1327,7 +1610,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         value={sortBy}
                         onChange={(e) => setSortBy(e.target.value as LibrarySortKey)}
                         aria-label="Sort books"
-                        className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-2.5 py-1.5 text-[12.5px] text-[var(--i2-text-secondary)] outline-none"
+                        className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-1.5 text-[12.5px] text-[var(--i2-text-secondary)] outline-none"
                       >
                         <option value="recent">{t.sortRecent}</option>
                         <option value="added">{t.sortAdded}</option>
@@ -1336,7 +1619,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         <option value="progress">{t.sortProgress}</option>
                       </select>
 
-                      <div className="flex rounded-lg border border-[var(--i2-border)] overflow-hidden bg-[var(--i2-surface-elevated)]">
+                      <div className="flex rounded-full border border-[var(--i2-border)] overflow-hidden bg-[var(--i2-surface-elevated)]">
                         <button
                           type="button"
                           onClick={() => setViewMode('grid')}
@@ -1372,12 +1655,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </div>
 
                   {/* Mobile horizontal quiet filter bar (since desktop sidebar is hidden on mobile) */}
-                  <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+                  <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
                     {(
                       [
                         { id: 'all' as ShelfFilterKey, label: t.allBooks },
-                        { id: 'recent_read' as ShelfFilterKey, label: t.recentlyRead },
-                        { id: 'recent_added' as ShelfFilterKey, label: t.recentlyAdded },
+                        { id: 'want_to_read' as ShelfFilterKey, label: t.wantToRead },
+                        { id: 'finished' as ShelfFilterKey, label: t.finished },
+                        { id: 'books_only' as ShelfFilterKey, label: t.booksOnly },
+                        { id: 'pdf_only' as ShelfFilterKey, label: t.pdfOnly },
                         { id: 'favorites' as ShelfFilterKey, label: t.favorites },
                         ...collections.map((c) => ({ id: `col:${c.id}` as ShelfFilterKey, label: c.name })),
                       ]
@@ -1386,10 +1671,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         key={f.id}
                         type="button"
                         onClick={() => setShelfFilter(f.id)}
-                        className={`px-3 py-1.5 rounded-lg text-[12.5px] whitespace-nowrap transition-colors min-h-[36px] ${
+                        className={`px-3.5 py-1.5 rounded-full text-[12.5px] whitespace-nowrap transition-colors min-h-[34px] ${
                           shelfFilter === f.id
-                            ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] dark:text-[var(--i2-on-brand)] font-medium'
-                            : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] bg-[var(--i2-fill-secondary)]/70 dark:bg-[var(--i2-fill-secondary)]'
+                            ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
+                            : 'text-[var(--i2-text-secondary)] bg-[var(--i2-fill-secondary)]/70'
                         }`}
                       >
                         {f.label}
@@ -1626,8 +1911,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 })}
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-x-5 gap-y-7">
-                {filteredBooks.map((book) => (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-x-6 gap-y-8">
+                {(navSection === 'home' && !searchQuery.trim() ? filteredBooks.slice(0, 8) : filteredBooks).map((book) => (
                   <LibraryBookCard
                     key={book.id}
                     book={book}
@@ -1662,7 +1947,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           </div>
         </main>
 
-        {/* MOBILE (<768px): Safe-Area Bottom Navigation (Bookshelf / Explore / History) */}
+        {/* MOBILE (<768px): Safe-Area Bottom Navigation (Home / Bookshelf / Explore / External) */}
         <nav
           aria-label="Library navigation"
           className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
@@ -1670,10 +1955,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           <div className="grid grid-cols-4 h-14">
             {(
               [
+                { id: 'home' as LibraryNavSection, label: t.home, icon: Home },
                 { id: 'library' as LibraryNavSection, label: t.myLibrary, icon: Library },
                 { id: 'explore' as LibraryNavSection, label: t.explore, icon: Compass },
                 { id: 'external' as LibraryNavSection, label: t.externalSources, icon: Globe },
-                { id: 'history' as LibraryNavSection, label: t.history, icon: Clock },
               ] as const
             ).map((item) => {
               const Icon = item.icon;

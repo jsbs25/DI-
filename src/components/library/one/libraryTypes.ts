@@ -3,8 +3,17 @@ import { isRtlBook } from './readerCore.ts';
 
 export type LibraryLocale = 'zh' | 'en' | 'ar';
 
-export type LibraryNavSection = 'library' | 'explore' | 'history' | 'external';
-export type ShelfFilterKey = 'all' | 'recent_read' | 'recent_added' | 'favorites' | 'finished' | `col:${string}`;
+export type LibraryNavSection = 'home' | 'library' | 'explore' | 'history' | 'external';
+export type ShelfFilterKey =
+  | 'all'
+  | 'want_to_read'
+  | 'finished'
+  | 'books_only'
+  | 'pdf_only'
+  | 'recent_read'
+  | 'recent_added'
+  | 'favorites'
+  | `col:${string}`;
 export type LibrarySortKey = 'recent' | 'added' | 'title' | 'author' | 'progress';
 export type LibraryViewMode = 'grid' | 'list' | 'shelf';
 
@@ -111,6 +120,17 @@ export interface LibraryCopy {
   languageLabel: string;
   publisherLabel: string;
   yearLabel: string;
+  home: string;
+  previouslyRead: string;
+  readingGoal: string;
+  readingGoalSubtitle: string;
+  todayReadingProgress: string;
+  goalTargetFormat: (mins: number) => string;
+  wantToRead: string;
+  booksOnly: string;
+  pdfOnly: string;
+  browseLibrary: string;
+  bookTypeLabel: string;
 }
 
 export function resolveLibraryLocale(lang: Language | string | undefined): LibraryLocale {
@@ -191,6 +211,17 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     languageLabel: '语言',
     publisherLabel: '出版方',
     yearLabel: '年份',
+    home: '主页',
+    previouslyRead: '之前读过',
+    readingGoal: '阅读目标',
+    readingGoalSubtitle: '找一本好书，设定一个目标，养成每天阅读的习惯。',
+    todayReadingProgress: '今日阅读进度',
+    goalTargetFormat: (mins) => `目标 ${mins} 分钟`,
+    wantToRead: '欲读清单',
+    booksOnly: '图书',
+    pdfOnly: 'PDF',
+    browseLibrary: '浏览书库',
+    bookTypeLabel: '图书',
   },
   en: {
     brand: 'ONE Library',
@@ -262,6 +293,17 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     languageLabel: 'Language',
     publisherLabel: 'Publisher',
     yearLabel: 'Year',
+    home: 'Home',
+    previouslyRead: 'Recently Read',
+    readingGoal: 'Reading Goals',
+    readingGoalSubtitle: 'Find a great book, set a daily goal, and build a calm reading habit.',
+    todayReadingProgress: "Today's Reading",
+    goalTargetFormat: (mins) => `Goal ${mins} min`,
+    wantToRead: 'Want to Read',
+    booksOnly: 'Books',
+    pdfOnly: 'PDF',
+    browseLibrary: 'Browse Library',
+    bookTypeLabel: 'Book',
   },
   ar: {
     brand: 'مكتبة ONE',
@@ -333,6 +375,17 @@ export const LIBRARY_COPY: Record<LibraryLocale, LibraryCopy> = {
     languageLabel: 'اللغة',
     publisherLabel: 'الناشر',
     yearLabel: 'السنة',
+    home: 'الرئيسية',
+    previouslyRead: 'قُرئت سابقاً',
+    readingGoal: 'هدف القراءة',
+    readingGoalSubtitle: 'اختر كتاباً جيداً وحدد هدفاً يومياً لبناء عادة قراءة هادئة.',
+    todayReadingProgress: 'تقدم القراءة اليوم',
+    goalTargetFormat: (mins) => `الهدف ${mins} د`,
+    wantToRead: 'قائمة القراءة',
+    booksOnly: 'الكتب',
+    pdfOnly: 'PDF',
+    browseLibrary: 'تصفح المكتبة',
+    bookTypeLabel: 'كتاب',
   },
 };
 

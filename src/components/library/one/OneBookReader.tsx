@@ -237,7 +237,15 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const [lineHeight, setLineHeight] = useState<number>(() => Math.min(2.3, Math.max(1.5, savedPrefs.lineHeight || 1.85)));
   const [marginMode, setMarginMode] = useState<ReaderMarginKey>(() => savedPrefs.marginMode || 'standard');
   const [widthMode, setWidthMode] = useState<ReaderWidthMode>(() => savedPrefs.widthMode || 'standard');
-  const { flip, trigger: triggerFlip, done: flipDone } = usePaperFlip();
+  const {
+    flip,
+    metricsRef: flipMetricsRef,
+    trigger: triggerFlip,
+    beginInteractive,
+    updateInteractive,
+    settleInteractive,
+    done: flipDone,
+  } = usePaperFlip();
   const [layoutMode, setLayoutMode] = useState<'paged' | 'scroll'>(() =>
     savedPrefs.layoutMode === 'scroll' ? 'scroll' : 'paged'
   );
@@ -245,10 +253,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     () => savedPrefs.fontFamily || 'serif_zh'
   );
 
-  // Reading navigation state
+  // Reading navigation state — auto-hide chrome while reading (reveal on center tap)
   const [currentChapterIndex, setCurrentChapterIndex] = useState<number>(Math.max(0, initialChapterIndex));
   const [currentPageInChapter, setCurrentPageInChapter] = useState<number>(0);
-  const [chromeVisible, setChromeVisible] = useState<boolean>(true);
+  const [chromeVisible, setChromeVisible] = useState<boolean>(false);
   const [showAppearance, setShowAppearance] = useState<boolean>(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -291,6 +299,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const stageRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const dragFlipRef = useRef<{
+    dir: 'next' | 'prev';
+    startX: number;
+    startY: number;
+    pointerId: number;
+    activated: boolean;
+    prevChapter: number;
+    prevPage: number;
+    lastProgress: number;
+  } | null>(null);
+  const suppressNextClickRef = useRef<boolean>(false);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 720, height: 640 });
 
   // Notify global App shell to suppress floating back button, bottom nav, and AI launcher while reading
@@ -627,36 +646,31 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     return () => window.clearTimeout(t);
   }, [currentChapterIndex, ensureChapterLoaded, outline.length]);
 
-  // 真纸翻页：翻页前克隆当前页 DOM 作纸面快照（保真含高亮），新页在纸下渲染
+  // 3D Curved Paper-Curl snapshot helper (used by both tap & keyboard turns)
   const flipFromCurrentPage = useCallback(
     (dir: 'next' | 'prev') => {
       if (layoutMode !== 'paged') return;
       const article = stageRef.current?.querySelector('article');
-      let snapshot: React.ReactNode = null;
-      if (article) {
-        const cloned = article.cloneNode(true) as HTMLElement;
-        cloned.style.overflow = 'hidden';
-        snapshot = (
-          <div className="h-full" style={{ paddingInline: horizontalPad, paddingTop: 16, paddingBottom: 16 }}>
-            <div
-              className="h-full"
-              ref={(el) => {
-                if (el) {
-                  el.innerHTML = '';
-                  el.appendChild(cloned);
-                }
-              }}
-            />
-          </div>
-        );
-      }
+      const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
       const ts = THEME_STYLES[themeKey];
-      triggerFlip({ dir, rtl: bookRtl, spread: isSpread, paper: ts.bg, paperBack: ts.surface, snapshot });
+      triggerFlip({
+        dir,
+        rtl: bookRtl,
+        spread: isSpread,
+        paper: ts.bg,
+        paperBack: ts.surface,
+        snapshotNode,
+        snapshotMaxWidth: contentMaxWidth,
+        snapshotPadX: horizontalPad,
+        snapshotPadY: 16,
+      });
     },
-    [bookRtl, horizontalPad, isSpread, layoutMode, themeKey, triggerFlip],
+    [bookRtl, contentMaxWidth, horizontalPad, isSpread, layoutMode, themeKey, triggerFlip],
   );
 
   const turnNext = useCallback(() => {
+    setChromeVisible(false);
+    setShowAppearance(false);
     if (safePageIndex < chapterPages.length - 1) {
       flipFromCurrentPage('next');
       setCurrentPageInChapter(safePageIndex + 1);
@@ -667,6 +681,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   }, [chapterPages.length, currentChapterIndex, flipFromCurrentPage, goToChapter, outline.length, safePageIndex]);
 
   const turnPrev = useCallback(() => {
+    setChromeVisible(false);
+    setShowAppearance(false);
     if (safePageIndex > 0) {
       flipFromCurrentPage('prev');
       setCurrentPageInChapter(safePageIndex - 1);
@@ -1037,6 +1053,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       : outline.length > 0
         ? Math.round(((currentChapterIndex + 1) / outline.length) * 100)
         : 0;
+  const remainingPagesInChapter = Math.max(0, chapterPages.length - 1 - safePageIndex);
+  const glassSurfaceBg = tStyle.isDark ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
+  const glassBorder = tStyle.isDark ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
+  const controlsActive = chromeVisible || drawerTab !== null || showAppearance;
 
   return (
     <div
@@ -1044,97 +1064,88 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink }}
     >
-      {/* Quiet Top Bar */}
+      {/* Floating Apple-Books Liquid-Glass Top Controls (auto-hidden while reading) */}
       <header
-        className={`min-h-14 pt-[env(safe-area-inset-top)] px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 border-b transition-opacity duration-200 ${
-          chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
+        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,env(safe-area-inset-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
+          controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
         }`}
-        style={{ backgroundColor: tStyle.bg, borderColor: tStyle.border }}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="pointer-events-auto flex items-center gap-2 min-w-0">
           <button
             type="button"
             onClick={onClose}
             aria-label="Back to Library"
-            className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
           </button>
-          <div className="min-w-0">
-            <h1 className="text-[14px] font-medium truncate">{book.title}</h1>
-            <p className="text-[11px] truncate" style={{ color: tStyle.muted }}>
-              {currentChapterOutline?.title || book.author}
-            </p>
+
+          <div
+            className="h-10 rounded-full px-1.5 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-0.5"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            {isPdfBook(book) && (
+              <button
+                type="button"
+                onClick={() => setPdfMode('pdf')}
+                className="hidden sm:inline-flex items-center gap-1 px-2.5 h-7.5 rounded-full text-[12px] hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <FileText className="w-3.5 h-3.5" />
+                PDF
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setDrawerTab((prev) => (prev === 'toc' ? null : 'toc'))}
+              aria-label="Contents & Notes"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                drawerTab === 'toc' || drawerTab === 'bookmarks' || drawerTab === 'notes'
+                  ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]'
+                  : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <ListTree className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setDrawerTab((prev) => (prev === 'search' ? null : 'search'))}
+              aria-label="Search in Book"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                drawerTab === 'search' ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <Search className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleReadAloud}
+              aria-label="Read Aloud"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                ttsPlaying ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              {ttsPlaying ? <Pause className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-0.5 sm:gap-1">
-          {isPdfBook(book) && (
-            <button
-              type="button"
-              onClick={() => setPdfMode('pdf')}
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] border"
-              style={{ borderColor: tStyle.border }}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              PDF
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setDrawerTab((prev) => (prev === 'toc' ? null : 'toc'))}
-            aria-label="Contents & Notes"
-            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
-              drawerTab === 'toc' || drawerTab === 'bookmarks' || drawerTab === 'notes' ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5'
-            }`}
+        <div className="hidden md:flex items-center justify-center min-w-0 px-3">
+          <span
+            className="text-[12.5px] font-medium truncate max-w-[34vw] px-3 py-1 rounded-full backdrop-blur-xl"
+            style={{ color: tStyle.muted, backgroundColor: glassSurfaceBg }}
           >
-            <ListTree className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setDrawerTab((prev) => (prev === 'search' ? null : 'search'))}
-            aria-label="Search in Book"
-            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
-              drawerTab === 'search' ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5'
-            }`}
-          >
-            <Search className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={toggleReadAloud}
-            aria-label="Read Aloud"
-            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
-              ttsPlaying ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5'
-            }`}
-          >
-            {ttsPlaying ? <Pause className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowAppearance((v) => !v)}
-            aria-label="Typography & Theme"
-            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
-              showAppearance ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]' : 'hover:bg-black/5'
-            }`}
-          >
-            <Type className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={toggleCurrentBookmark}
-            aria-label="Bookmark"
-            className={`w-9 h-9 rounded-lg flex items-center justify-center ${
-              currentBookmark ? 'text-[#9B5B2E]' : 'hover:bg-black/5'
-            }`}
-          >
-            <Bookmark className={`w-4 h-4 ${currentBookmark ? 'fill-current' : ''}`} />
-          </button>
+            {book.title}
+          </span>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-2">
           <button
             type="button"
             onClick={handleSharePosition}
             aria-label="Share Position"
-            className="hidden sm:flex w-9 h-9 rounded-lg items-center justify-center hover:bg-black/5"
+            className="hidden sm:flex w-10 h-10 rounded-full items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             {copiedPosition ? <Check className="w-4 h-4 text-[#3F6E4A]" /> : <Share2 className="w-4 h-4" />}
           </button>
@@ -1157,18 +1168,30 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               setAiOpen(true);
             }}
             aria-label="Reading Companion"
-            className="w-9 h-9 rounded-lg flex items-center justify-center text-[#9B5B2E] dark:text-[#D8A878] hover:bg-black/5 cursor-pointer"
+            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] text-[#9B5B2E] dark:text-[#D8A878] transition-transform active:scale-95 cursor-pointer"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             <BookOpen className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleCurrentBookmark}
+            aria-label="Bookmark"
+            className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95 ${
+              currentBookmark ? 'text-[#C23B2B]' : ''
+            }`}
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            <Bookmark className={`w-4 h-4 ${currentBookmark ? 'fill-current' : ''}`} />
           </button>
         </div>
       </header>
 
-      {/* Typography & Reading Mode Popover */}
+      {/* Typography & Reading Mode Popover (anchored cleanly near bottom-right glass button) */}
       {showAppearance && (
         <div
-          className={`fixed top-16 ${uiRtl ? 'left-4' : 'right-4'} z-[130] w-80 max-w-[92vw] rounded-2xl p-4 shadow-2xl border space-y-4`}
-          style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border }}
+          className={`fixed bottom-18 ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-80 max-w-[92vw] max-h-[75dvh] overflow-y-auto rounded-[24px] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.22)] border backdrop-blur-2xl space-y-4`}
+          style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
         >
           {/* Theme */}
           <div className="grid grid-cols-3 gap-2">
@@ -1385,15 +1408,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         </div>
       )}
 
-      {/* Main Reading Workspace */}
+      {/* Main Reading Workspace (100% Full-Canvas Protagonist) */}
       <div className="relative flex-1 flex overflow-hidden">
-        {/* Collapsible Left Drawer: TOC / Bookmarks / Notes / In-Book Search */}
+        {/* Frosted Translucent Floating TOC / Bookmarks / Notes / Search Popover */}
         {drawerTab && (
           <aside
-            className="w-80 max-w-[88vw] border-e flex flex-col shrink-0 z-30"
-            style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border }}
+            className={`fixed top-[max(60px,calc(env(safe-area-inset-top)+52px))] bottom-16 ${
+              uiRtl ? 'right-3.5 sm:right-6' : 'left-3.5 sm:left-6'
+            } w-80 max-w-[88vw] rounded-[24px] border backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.18)] flex flex-col z-[125] overflow-hidden`}
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
-            <div className="px-3 pt-3 pb-2 border-b flex items-center justify-between gap-2" style={{ borderColor: tStyle.border }}>
+            <div className="px-3.5 pt-3 pb-2.5 border-b flex items-center justify-between gap-2" style={{ borderColor: glassBorder }}>
               <div className="flex items-center gap-1 text-[12px]">
                 {(
                   [
@@ -1558,12 +1583,124 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         {/* Quiet Reading Canvas */}
         <main
           ref={stageRef}
+          onPointerDown={(e) => {
+            if (layoutMode !== 'paged' || e.button !== 0) return;
+            const rect = stageRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            const relX = (e.clientX - rect.left) / rect.width;
+            const canGoNext = safePageIndex < chapterPages.length - 1 || currentChapterIndex < outline.length - 1;
+            const canGoPrev = safePageIndex > 0 || currentChapterIndex > 0;
+            if (relX > 0.84) {
+              const dir: 'next' | 'prev' = bookRtl ? 'prev' : 'next';
+              if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
+              dragFlipRef.current = {
+                dir,
+                startX: e.clientX,
+                startY: e.clientY,
+                pointerId: e.pointerId,
+                activated: false,
+                prevChapter: currentChapterIndex,
+                prevPage: safePageIndex,
+                lastProgress: 0,
+              };
+            } else if (relX < 0.16) {
+              const dir: 'next' | 'prev' = bookRtl ? 'next' : 'prev';
+              if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
+              dragFlipRef.current = {
+                dir,
+                startX: e.clientX,
+                startY: e.clientY,
+                pointerId: e.pointerId,
+                activated: false,
+                prevChapter: currentChapterIndex,
+                prevPage: safePageIndex,
+                lastProgress: 0,
+              };
+            }
+          }}
+          onPointerMove={(e) => {
+            const st = dragFlipRef.current;
+            if (!st || e.pointerId !== st.pointerId || layoutMode !== 'paged') return;
+            const rect = stageRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            const dx = e.clientX - st.startX;
+            const dy = e.clientY - st.startY;
+            const rawDist = Math.abs(dx);
+            if (!st.activated) {
+              if (rawDist < 14 || rawDist < Math.abs(dy) * 1.15) return;
+              const article = stageRef.current?.querySelector('article');
+              const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
+              st.activated = true;
+              suppressNextClickRef.current = true;
+              setChromeVisible(false);
+              setShowAppearance(false);
+              setTappedWord(null);
+              const ts = THEME_STYLES[themeKey];
+              if (st.dir === 'next') {
+                if (safePageIndex < chapterPages.length - 1) setCurrentPageInChapter(safePageIndex + 1);
+                else if (currentChapterIndex < outline.length - 1) void goToChapter(currentChapterIndex + 1, 0);
+              } else {
+                if (safePageIndex > 0) setCurrentPageInChapter(safePageIndex - 1);
+                else if (currentChapterIndex > 0) void goToChapter(currentChapterIndex - 1, 0);
+              }
+              beginInteractive(
+                {
+                  dir: st.dir,
+                  rtl: bookRtl,
+                  spread: isSpread,
+                  paper: ts.bg,
+                  paperBack: ts.surface,
+                  snapshotNode,
+                  snapshotMaxWidth: contentMaxWidth,
+                  snapshotPadX: horizontalPad,
+                  snapshotPadY: 16,
+                },
+                0.04,
+              );
+            }
+            const progress = Math.min(0.98, Math.max(0.02, rawDist / Math.max(220, rect.width * 0.68)));
+            st.lastProgress = progress;
+            updateInteractive(progress);
+          }}
+          onPointerUp={(e) => {
+            const st = dragFlipRef.current;
+            if (!st || e.pointerId !== st.pointerId) return;
+            dragFlipRef.current = null;
+            if (!st.activated) return;
+            const complete = st.lastProgress >= 0.24;
+            settleInteractive(complete, (ok) => {
+              if (!ok) {
+                if (st.prevChapter !== currentChapterIndex) {
+                  void goToChapter(st.prevChapter, st.prevPage);
+                } else {
+                  setCurrentPageInChapter(st.prevPage);
+                }
+              }
+            });
+          }}
+          onPointerCancel={() => {
+            const st = dragFlipRef.current;
+            if (!st) return;
+            dragFlipRef.current = null;
+            if (!st.activated) return;
+            settleInteractive(false, () => {
+              if (st.prevChapter !== currentChapterIndex) {
+                void goToChapter(st.prevChapter, st.prevPage);
+              } else {
+                setCurrentPageInChapter(st.prevPage);
+              }
+            });
+          }}
           onTouchStart={(e) => {
             if (layoutMode === 'paged' && e.touches.length === 1) {
               touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
             }
           }}
           onTouchEnd={(e) => {
+            if (dragFlipRef.current?.activated) {
+              touchStartRef.current = null;
+              return;
+            }
             if (layoutMode === 'paged' && touchStartRef.current && e.changedTouches.length === 1) {
               const dx = e.changedTouches[0].clientX - touchStartRef.current.x;
               const dy = e.changedTouches[0].clientY - touchStartRef.current.y;
@@ -1581,10 +1718,18 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           }}
           onMouseUp={handleProseSelection}
           onClick={(e) => {
+            if (suppressNextClickRef.current) {
+              suppressNextClickRef.current = false;
+              return;
+            }
             const sel = window.getSelection?.()?.toString()?.trim();
             if (sel) return;
             if (showAppearance) {
               setShowAppearance(false);
+              return;
+            }
+            if (drawerTab) {
+              setDrawerTab(null);
               return;
             }
             const rect = stageRef.current?.getBoundingClientRect();
@@ -1620,9 +1765,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               setTappedWord(null);
               return;
             }
-            if (window.innerWidth < 768) {
-              setChromeVisible((v) => !v);
-            }
+            // Tap screen center -> smoothly toggle all floating liquid-glass reader controls
+            setChromeVisible((v) => !v);
           }}
           className="relative flex-1 overflow-hidden flex flex-col"
         >
@@ -1635,10 +1779,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             </div>
           ) : layoutMode === 'paged' ? (
             <div
-              className="relative flex-1 flex items-center justify-center py-4 overflow-hidden"
+              className="relative flex-1 flex items-center justify-center pt-5 pb-9 overflow-hidden"
               style={{ paddingInline: horizontalPad }}
             >
-              {flip && <PaperFlipOverlay flip={flip} onDone={flipDone} />}
+              {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
               <article
                 dir={bookRtl ? 'rtl' : 'ltr'}
                 lang={book.language || undefined}
@@ -1843,34 +1987,23 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             />
           )}
 
-          {/* Lightweight Mobile Floating AI Entry (only when selection bar, word card & AI panel are closed) */}
-          {!aiOpen && !selectionState && !tappedWord && (
-            <button
-              type="button"
-              onClick={() => {
-                const passage =
-                  activePage?.blocks.map((b) => b.text).join('\n').slice(0, 1400) ||
-                  currentChapterSegments.slice(0, 3).map((s) => s.text).join('\n').slice(0, 1400);
-                setAiPayload((prev) => ({
-                  text: passage,
-                  chapterId: currentChapterId,
-                  chapterTitle: currentChapterOutline?.title || book.title,
-                  pageNumber: safePageIndex + 1,
-                  contextPassage: passage,
-                  autoAction: 'explain',
-                  autoRunSeq: prev.autoRunSeq + 1,
-                }));
-                setAiOpen(true);
-              }}
-              aria-label="Open Reading Companion"
-              className={`i2-pressable sm:hidden fixed bottom-16 ${uiRtl ? 'left-4' : 'right-4'} z-30 w-11 h-11 rounded-full shadow-lg flex items-center justify-center border cursor-pointer`}
-              style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border, color: '#9B5B2E' }}
-            >
-              <BookOpen className="w-4 h-4" />
-            </button>
-          )}
         </main>
       </div>
+
+      {/* Bottom-Right Translucent Circular Liquid-Glass Button (Aa / Settings) */}
+      <button
+        type="button"
+        onClick={() => setShowAppearance((v) => !v)}
+        aria-label="Typography & Appearance"
+        className={`fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] ${
+          uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
+        } z-40 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 cursor-pointer active:scale-95 ${
+          controlsActive ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none'
+        } ${showAppearance ? 'ring-2 ring-[#9B5B2E]/60 text-[#9B5B2E]' : ''}`}
+        style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+      >
+        <Type className="w-4 h-4" />
+      </button>
 
       {/* Inline Note Composer Sheet */}
       {noteComposer && (
@@ -1933,49 +2066,78 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         </div>
       )}
 
-      {/* Quiet Footer Progress Bar & Page Controls */}
-      <footer
-        className={`min-h-12 pb-[env(safe-area-inset-bottom)] px-3 sm:px-5 py-1 border-t flex items-center justify-between gap-3 shrink-0 transition-opacity duration-200 ${
-          chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
-        }`}
-        style={{ backgroundColor: tStyle.bg, borderColor: tStyle.border }}
-      >
-        <button
-          type="button"
-          onClick={bookRtl ? turnNext : turnPrev}
-          aria-label="Previous page"
-          className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5"
+      {/* Minimal Apple Books Bottom Progress: centered "本章还剩 X 页" + quiet page number + ultra-thin hairline track */}
+      <div className="fixed bottom-0 inset-x-0 z-30 pointer-events-none">
+        {/* Expanded floating circular scrubber bar when controls are visible */}
+        <div
+          className={`max-w-md mx-auto mb-3 px-3 pointer-events-auto transition-all duration-300 ${
+            controlsActive && layoutMode === 'paged' ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+          }`}
         >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
+          <div
+            className="h-10 rounded-full px-2.5 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-2.5"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            <button
+              type="button"
+              onClick={bookRtl ? turnNext : turnPrev}
+              aria-label="Previous page"
+              className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <NotchSlider
+              min={0}
+              max={Math.max(0, chapterPages.length - 1)}
+              value={safePageIndex}
+              onChange={(e) => setCurrentPageInChapter(Number(e.target.value))}
+              className="flex-1 cursor-pointer"
+              style={{ flex: 1 }}
+            />
+            <button
+              type="button"
+              onClick={bookRtl ? turnPrev : turnNext}
+              aria-label="Next page"
+              className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
 
-        <div className="flex-1 max-w-lg mx-auto flex items-center gap-3 text-[11.5px]" style={{ color: tStyle.muted }}>
-          <span className="tabular-nums shrink-0">{currentPct}%</span>
-          {/* Interactions 36 · 11 Notch Slider：页进度刻度滑杆 */}
-          <NotchSlider
-            min={0}
-            max={Math.max(0, chapterPages.length - 1)}
-            value={safePageIndex}
-            onChange={(e) => setCurrentPageInChapter(Number(e.target.value))}
-            className="flex-1 cursor-pointer"
-            style={{ flex: 1 }}
-          />
-          <span className="tabular-nums shrink-0">
+        {/* Always-quiet centered micro-caption ("本章还剩 X 页" + page number) */}
+        <div
+          className="px-4 pb-[max(6px,env(safe-area-inset-bottom))] flex items-center justify-center gap-3 text-[11px] tracking-wide"
+          style={{ color: tStyle.muted }}
+        >
+          <span className="opacity-70">
+            {layoutMode === 'paged' && chapterPages.length > 0
+              ? locale === 'en'
+                ? remainingPagesInChapter === 0
+                  ? 'Last page in chapter'
+                  : `${remainingPagesInChapter} left in chapter`
+                : locale === 'ar'
+                  ? `متبقي ${remainingPagesInChapter} في الفصل`
+                  : remainingPagesInChapter === 0
+                    ? '本章末页'
+                    : `本章还剩 ${remainingPagesInChapter} 页`
+              : currentChapterOutline?.title || ''}
+          </span>
+          <span className="opacity-45 tabular-nums">
             {layoutMode === 'paged' && chapterPages.length > 0
               ? `${safePageIndex + 1} / ${chapterPages.length}`
-              : `${currentChapterIndex + 1} / ${Math.max(1, outline.length)}`}
+              : `${currentPct}%`}
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={bookRtl ? turnPrev : turnNext}
-          aria-label="Next page"
-          className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      </footer>
+        {/* Ultra-thin edge-to-edge bottom hairline progress indicator */}
+        <div className="w-full h-[2px] bg-black/[0.06] dark:bg-white/[0.08]">
+          <div
+            className="h-full bg-[#9B5B2E]/65 transition-[width] duration-300"
+            style={{ width: `${Math.min(100, Math.max(2, currentPct))}%` }}
+          />
+        </div>
+      </div>
 
       {/* ONE AI Reading Assistant (Hidden by default; contextual) */}
       <AiReadingAssistant

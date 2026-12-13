@@ -458,3 +458,59 @@ export function findDuplicateBookMatch(
   }
   return null;
 }
+
+// ---- Daily Reading Goal Persistence (Account-Scoped) ----
+
+const DAILY_GOAL_KEY = 'one_library_v2_daily_goal';
+
+export interface DailyReadingGoalState {
+  dateKey: string;
+  secondsToday: number;
+  goalMinutes: number;
+}
+
+export function getLocalDateKey(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function loadDailyReadingGoalState(ownerId = 'guest'): DailyReadingGoalState {
+  const today = getLocalDateKey();
+  const key = accountStorageKey(DAILY_GOAL_KEY, ownerId);
+  const saved = safeReadJson<Partial<DailyReadingGoalState>>(key, {});
+  const goalMinutes =
+    typeof saved.goalMinutes === 'number' && saved.goalMinutes >= 1 && saved.goalMinutes <= 240
+      ? Math.round(saved.goalMinutes)
+      : 5;
+  const secondsToday =
+    saved.dateKey === today && typeof saved.secondsToday === 'number' && saved.secondsToday >= 0
+      ? Math.round(saved.secondsToday)
+      : 0;
+  return { dateKey: today, secondsToday, goalMinutes };
+}
+
+export function addDailyReadingSeconds(ownerId = 'guest', deltaSeconds: number): DailyReadingGoalState {
+  const current = loadDailyReadingGoalState(ownerId);
+  const delta = Math.max(0, Math.round(deltaSeconds));
+  const next: DailyReadingGoalState = {
+    dateKey: current.dateKey,
+    secondsToday: Math.min(86_400, current.secondsToday + delta),
+    goalMinutes: current.goalMinutes,
+  };
+  safeWriteJson(accountStorageKey(DAILY_GOAL_KEY, ownerId), next);
+  return next;
+}
+
+export function saveDailyReadingGoalMinutes(ownerId = 'guest', goalMinutes: number): DailyReadingGoalState {
+  const current = loadDailyReadingGoalState(ownerId);
+  const next: DailyReadingGoalState = {
+    dateKey: current.dateKey,
+    secondsToday: current.secondsToday,
+    goalMinutes: Math.max(1, Math.min(240, Math.round(goalMinutes))),
+  };
+  safeWriteJson(accountStorageKey(DAILY_GOAL_KEY, ownerId), next);
+  return next;
+}
+

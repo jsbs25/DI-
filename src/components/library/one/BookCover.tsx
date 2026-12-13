@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Heart } from 'lucide-react';
+import { Heart, MoreHorizontal } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import { formatBookFormat, isBookRtl } from './libraryTypes.ts';
 
@@ -159,21 +159,27 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
     <div
       role="button"
       tabIndex={0}
-      onClick={onSelect}
-      onDoubleClick={onQuickRead}
+      title={`${book.title}${book.author ? ` · ${book.author}` : ''}`}
+      aria-label={`${book.title}${book.author ? ` — ${book.author}` : ''}`}
+      onClick={() => (onQuickRead ? onQuickRead() : onSelect())}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onSelect();
+      }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          onSelect();
+          if (onQuickRead) onQuickRead();
+          else onSelect();
         }
       }}
-      className={`group flex flex-col text-left cursor-pointer rounded-xl p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-seal)]/50 ${
+      className={`group flex flex-col text-left cursor-pointer rounded-2xl p-1.5 -m-1.5 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-seal)]/50 ${
         isSelected
-          ? 'bg-[var(--i2-fill-secondary)] dark:bg-[var(--i2-fill-secondary)]'
-          : 'hover:bg-[var(--i2-surface-elevated)]/80 dark:hover:bg-[var(--i2-surface-elevated)]'
+          ? 'bg-[var(--i2-fill-secondary)]/70 dark:bg-[var(--i2-fill-secondary)]'
+          : 'hover:bg-[var(--i2-surface-elevated)]/60 dark:hover:bg-[var(--i2-surface-elevated)]/60'
       }`}
     >
-      <div className="relative w-full aspect-[2/3] mb-2.5">
+      <div className="relative w-full aspect-[2/3]">
         <BookCover
           src={book.coverImage}
           title={book.title}
@@ -187,10 +193,10 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
             type="button"
             onClick={onToggleFavorite}
             aria-label={isFavorite ? 'Remove favorite' : 'Add favorite'}
-            className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center transition-opacity ${
+            className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center backdrop-blur-md transition-opacity ${
               isFavorite
-                ? 'opacity-100 bg-black/55 text-[var(--i2-warning)]'
-                : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-black/45 text-white/90 hover:bg-black/65'
+                ? 'opacity-100 bg-black/45 text-[var(--i2-warning)]'
+                : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-black/38 text-white/90 hover:bg-black/60'
             }`}
           >
             <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-current' : ''}`} />
@@ -198,21 +204,25 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
         )}
       </div>
 
-      <div dir={rtl ? 'rtl' : 'ltr'} className="min-w-0">
-        <h3
-          className="text-[13.5px] font-medium leading-snug text-[var(--i2-text)] line-clamp-2"
-          style={rtl ? { fontFamily: '"Amiri", "Noto Naskh Arabic", serif', fontSize: '15px' } : undefined}
+      {/* Minimal Apple Books footer row: quiet status / progress + subtle detail trigger (no multi-line text clutter) */}
+      <div dir={rtl ? 'rtl' : 'ltr'} className="mt-1.5 flex items-center justify-between gap-2 px-0.5 min-h-[20px]">
+        <span className="text-[11px] font-medium tabular-nums text-[var(--i2-text-tertiary)] truncate">
+          {pct > 0 ? `${pct}%` : fmt === 'PDF' ? 'PDF' : ''}
+          {isOfflineCached ? (pct > 0 || fmt === 'PDF' ? ' · 离线' : '离线') : ''}
+        </span>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect();
+          }}
+          aria-label={`${book.title} 详情`}
+          className="w-6 h-5 rounded-full flex items-center justify-center text-[var(--i2-text-tertiary)] opacity-60 hover:opacity-100 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-opacity"
         >
-          {book.title}
-        </h3>
-        <p className="mt-0.5 text-[12px] text-[var(--i2-text-secondary)] truncate">
-          {book.author || '—'}
-        </p>
-        <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[var(--i2-text-tertiary)]">
-          <span>{pct > 0 ? `${pct}%` : fmt}</span>
-          {isOfflineCached && <span className="text-[var(--i2-text-tertiary)] dark:text-[var(--i2-seal)]">• Offline</span>}
-        </div>
+          <MoreHorizontal className="w-3.5 h-3.5" />
+        </button>
       </div>
     </div>
   );
 };
+
