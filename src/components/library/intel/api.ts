@@ -597,7 +597,7 @@ export function formatDateTime(iso?: string): string {
 
 export function errorMessage(err: unknown): string {
   if (err instanceof LibraryIntelApiError) {
-    if (err.status === 401) return '请先登录后使用图书馆智能功能。';
+    if (err.status === 401) return '这项要保存到你的档案，登录后才能用；讲解、问答、摘要不用登录。';
     if (err.status === 404) return '未找到该内容，或你无权查看。';
     return err.message;
   }

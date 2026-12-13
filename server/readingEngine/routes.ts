@@ -3,10 +3,13 @@
  *
  * 模式与 server/libraryIntel/routes.ts 一致：
  * - 开关 ONE_READING_ENGINE 关时全部 404 { error: 'disabled' }（零行为变化）；
- * - 未登录 401；写操作走 verifyMutationOrigin；越权一律 404 语义。
+ * - 2026-12-13 AI 完全开放：讲解/翻译/分析/问答/摘要/生词提取/出题/下一步
+ *   对游客开放（guest:<ip> 每日 1000 次桶，私书仍 404 隔离，游客不写对话档案）；
+ *   知识记忆与学习缺口是个人档案，仍须登录。写操作走 verifyMutationOrigin。
  */
 import type { Express, Request, Response } from 'express';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
+import { checkUserQuota } from '../oneAi/quotaAndSecurity.ts';
 import type { LibResult } from '../libraryIntel/readingAi.ts';
 import type { ReadingEngineCore } from './core.ts';
 import type { ReadingMemory } from './memory.ts';
@@ -40,6 +43,19 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
       return null;
     }
     return user;
+  };
+
+  // 游客或登录用户：AI 生成类接口免登录，游客走每日 1000 次桶防刷。
+  const requireGuestOrUser = (req: Request, res: Response): { id: string } | null => {
+    const user = deps.getSessionUser(req);
+    if (user) return user;
+    const ip = req.ip || 'unknown';
+    const quota = checkUserQuota(null, ip);
+    if (!quota.allowed) {
+      res.status(429).json({ success: false, error: quota.reason || '今天 AI 使用次数已用完，明天再来。' });
+      return null;
+    }
+    return { id: `guest:${ip}` };
   };
 
   const checkOrigin = (req: Request, res: Response): boolean => {
@@ -86,7 +102,7 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
 
   app.post('/api/reading-engine/documents/:id/explain', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -103,7 +119,7 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
 
   app.post('/api/reading-engine/translate', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -122,7 +138,7 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
 
   app.post('/api/reading-engine/arabic-analyze', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -138,7 +154,7 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
 
   app.post('/api/reading-engine/documents/:id/ask', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -155,7 +171,7 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
 
   app.post('/api/reading-engine/documents/:id/summarize', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -174,7 +190,7 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
 
   app.post('/api/reading-engine/documents/:id/vocab', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -188,7 +204,7 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
 
   app.post('/api/reading-engine/documents/:id/learn/questions', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -210,7 +226,7 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
 
   app.get('/api/reading-engine/documents/:id/next-steps', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     const r = await core.nextSteps(user.id, String(req.params.id || ''), {
       lang: str(req.query.lang, 10) || undefined,

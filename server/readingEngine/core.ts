@@ -390,7 +390,9 @@ export function createReadingEngineCore(deps: ReadingEngineDeps) {
   ): Promise<LibResult<AskAnswer>> {
     const question = String(input.question || '').trim().slice(0, 2000);
     if (!question) return libFail(400, 'QUESTION_REQUIRED', '问题不能为空。');
-    const storedHistory = memory.getConversation(userId, docId, 6);
+    // 游客无档案：不读不写对话记忆（2026-12-13 AI 完全开放）。
+    const isGuest = userId.startsWith('guest:');
+    const storedHistory = isGuest ? [] : memory.getConversation(userId, docId, 6);
     const ctxRes = buildReadingContext(db, userId, docId, {
       selection: input.selection,
       position: input.position,
@@ -419,7 +421,7 @@ export function createReadingEngineCore(deps: ReadingEngineDeps) {
       hits = [...selHits, ...hits.filter((h) => !seen.has(h.chunk.id))].slice(0, 8);
     }
     const r = await groundedAnswer(hits, question, input.lang, renderContextBlock(ctx));
-    if (r.ok) {
+    if (r.ok && !isGuest) {
       memory.appendConversation(userId, ctx.doc.id, 'user', question);
       memory.appendConversation(userId, ctx.doc.id, 'assistant', r.value.answer.slice(0, 2000));
     }

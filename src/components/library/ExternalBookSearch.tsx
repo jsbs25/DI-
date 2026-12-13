@@ -57,7 +57,7 @@ export const EXTERNAL_COPY = {
     imported: '已导入，去书架看',
     viewOfficial: '在原站查看',
     noResults: '没有搜到，换个关键词试试',
-    loginHint: '请先登录后再搜索外部书源',
+    loginHint: '搜索暂时不可用，请稍后再试',
     failed: '搜索失败，稍后再试',
     rights: {
       PUBLIC_DOMAIN: '公版',
@@ -87,7 +87,7 @@ export const EXTERNAL_COPY = {
     imported: 'Imported — find it on your shelf',
     viewOfficial: 'View at source',
     noResults: 'No results — try other keywords',
-    loginHint: 'Please sign in to search external sources',
+    loginHint: 'Search is temporarily unavailable, please retry',
     failed: 'Search failed — try again later',
     rights: {
       PUBLIC_DOMAIN: 'Public domain',
@@ -117,7 +117,7 @@ export const EXTERNAL_COPY = {
     imported: 'تم الاستيراد',
     viewOfficial: 'عرض في المصدر',
     noResults: 'لا نتائج — جرّب كلمات أخرى',
-    loginHint: 'سجّل الدخول أولاً للبحث في المصادر الخارجية',
+    loginHint: 'البحث غير متاح مؤقتاً، حاول مرة أخرى',
     failed: 'فشل البحث — حاول لاحقاً',
     rights: {
       PUBLIC_DOMAIN: 'ملكية عامة',

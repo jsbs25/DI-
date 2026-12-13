@@ -1356,10 +1356,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           return {
             error:
               localeRef.current === 'en'
-                ? 'Please sign in to convert scanned pages into interactive text.'
+                ? 'Text extraction is temporarily unavailable for this scanned page.'
                 : localeRef.current === 'ar'
-                  ? 'يرجى تسجيل الدخول لتحويل الصفحات المصورة إلى نص تفاعلي.'
-                  : '请先登录后即可将扫描页自动转为可点词精读文字（也可直接查看原版页面）。',
+                  ? 'تعذر تحويل هذه الصفحة المصورة حالياً.'
+                  : '当前扫描页暂未能识别出文字，可切换“原版”查看原图或重试。',
           };
         }
       } catch (err: any) {
