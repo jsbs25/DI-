@@ -24,7 +24,14 @@ import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
 import { AgentWorkspacePanel } from './AgentWorkspacePanel.tsx';
 import { AiCenterStudioDrawer, type AiStudioTab } from './AiCenterStudioDrawer.tsx';
 import { AiSlashCommandMenu, filterSlashCommands, type SlashCommandItem } from './AiSlashCommandMenu.tsx';
-import { AiMessageRenderer } from './AiMessageRenderer.tsx';
+import {
+  AiChatMessageRow,
+  generateContextualFollowUps,
+  parseThoughtAndAnswerRich,
+  sanitizeAiRichReply,
+  type AiChatMessage,
+  type AiMessageVersion,
+} from './AiChatMessageRow.tsx';
 import { MuseSidebarDrawer } from './MuseSidebarDrawer.tsx';
 import { MuseFeedIdeasSurface } from './MuseFeedIdeasSurface.tsx';
 import { MuseGoalsSurface } from './MuseGoalsSurface.tsx';
@@ -71,7 +78,7 @@ import {
 } from './AiWorkspaceDock.tsx';
 import { apiUrl, wsUrl } from '../../apiBase.ts';
 import { WorkingDots } from './WorkingDots.tsx';
-import { TaskTimeline, TaskTimelineCollapsible, type TimelineStep, type TimelinePlanItem } from './TaskTimeline.tsx';
+import { TaskTimeline, type TimelineStep, type TimelinePlanItem } from './TaskTimeline.tsx';
 import { LIVE_ACTION_EVENT, emitLiveAction, liveActionLabelForTool } from './liveAction.ts';
 import { useConsistentCompanionEdition } from './companionEditions.ts';
 import { FixedCompanionPicker } from './FixedCompanionPicker.tsx';
@@ -83,6 +90,7 @@ import { uploadAndCalibratePortrait } from './customAvatarStore.ts';
 import { collectLivePageContext } from '../../utils/pageContextEngine.ts';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
+  ArrowDown,
   ArrowUp,
   Bot,
   Brain,
@@ -141,28 +149,10 @@ interface AIHubProps {
 }
 
 type AiCapabilityMode = 'general' | 'deep' | 'research' | 'code' | 'translate' | 'browser';
+type Message = AiChatMessage;
 
-interface Message {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  images?: string[];
-  files?: Array<{ name: string; size: number }>;
-  model?: string;
-  mode?: AiCapabilityMode;
-  timestamp: string;
-  tokens?: number;
-  recalledMemories?: AIRecalledMemorySummary[];
-  sources?: AIResearchSource[];
-  createdFile?: { name: string; downloadUrl: string; size?: number };
-  savedCount?: number;
-  movies?: import('../../types/index.ts').MovieCardItem[];
-  /** ONE NEXT §6.3：本轮真实执行时间线（来自 agent_step 事件），完成后折叠展示 */
-  timeline?: TimelineStep[];
-  timelinePlan?: TimelinePlanItem[];
-  /** Multi-Agent Contemplating subtasks from /api/agent-orchestrator/run */
-  orchestratorSubtasks?: MuseSubtaskInfo[];
-}
+const AI_EDITORIAL_FONT =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
 
 interface MemoryItem {
   id: string;
@@ -683,6 +673,29 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef(true);
+  const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  const streamRafRef = useRef<number | null>(null);
+  const streamPendingRef = useRef<{ id: string; content: string; thinkingMs?: number } | null>(null);
+  const thinkingStartRef = useRef<number | null>(null);
+  const [streamingThinkingSec, setStreamingThinkingSec] = useState(0);
+
+  const handleChatScroll = useCallback(() => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const near = distanceFromBottom <= 96;
+    isNearBottomRef.current = near;
+    setShowScrollToBottom((prev) => (prev === !near ? prev : !near));
+  }, []);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    isNearBottomRef.current = true;
+    setShowScrollToBottom(false);
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  }, []);
   // 键盘贴合（2026-12-01 用户截图实证：输入框与键盘间缝隙大、聊天区被占满）：
   // 以 visualViewport 为准判键盘开合；开时去安全区底边占位、收头像区、
   // 聊天区滚到最新消息，输入框贴键盘上方无缝。站内键盘已下线（2026-12-01），
@@ -1079,8 +1092,38 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   }, []);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isLoading]);
+    if (!isNearBottomRef.current) return;
+    const el = chatScrollRef.current;
+    if (!el) return;
+    if (streamingMessageId) {
+      el.scrollTop = el.scrollHeight;
+    } else {
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    }
+  }, [messages, isLoading, streamingMessageId]);
+
+  useEffect(() => {
+    if (!isLoading || !streamingMessageId) {
+      setStreamingThinkingSec(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const started = thinkingStartRef.current;
+      if (started) {
+        setStreamingThinkingSec(Math.max(0, (Date.now() - started) / 1000));
+      }
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [isLoading, streamingMessageId]);
+
+  useEffect(() => {
+    return () => {
+      if (streamRafRef.current !== null) {
+        window.cancelAnimationFrame(streamRafRef.current);
+        streamRafRef.current = null;
+      }
+    };
+  }, []);
 
   const speakText = (text: string): Promise<void> => {
     unlockSteadyVoiceAudio();
@@ -1190,14 +1233,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     });
   };
 
-  const handleCopy = (id: string, text: string) => {
+  const handleCopy = useCallback((id: string, text: string) => {
     try {
-      const clean = stripAiTags(text).replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      const clean = parseThoughtAndAnswerRich(text).answer || sanitizeAiRichReply(text).trim();
       void navigator.clipboard.writeText(clean);
       setCopiedId(id);
       setTimeout(() => setCopiedId(null), 1800);
     } catch {}
-  };
+  }, []);
 
   const handleAbort = () => {
     requestAbortRef.current?.abort();
@@ -1642,7 +1685,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     overrideText?: string,
     overrideMode?: AiCapabilityMode,
     // proactive（第 3 批）：兜底语音沉默主动问候——系统指令只发给模型，不冒充用户气泡
-    options?: { forceSpeak?: boolean; displayText?: string; proactive?: boolean }
+    options?: {
+      forceSpeak?: boolean;
+      displayText?: string;
+      proactive?: boolean;
+      skipAppendUserMsg?: boolean;
+      replaceAssistantId?: string;
+      historyOverride?: Message[];
+    }
   ): Promise<string> => {
     const textToSend = (overrideText ?? promptInput).trim();
     const imagesToSend = overrideText ? [] : attachedImages;
@@ -1725,9 +1775,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       void navigateMiniBrowser(urlInText || autoQuery, true);
     }
 
-    const priorMessages = messages.slice(-16);
-    if (!options?.proactive) {
+    const priorMessages = (options?.historyOverride ?? messages).slice(-16);
+    if (!options?.proactive && !options?.skipAppendUserMsg) {
+      isNearBottomRef.current = true;
+      setShowScrollToBottom(false);
       setMessages((prev) => [...prev, userMsg]);
+    } else if (!options?.proactive) {
+      isNearBottomRef.current = true;
+      setShowScrollToBottom(false);
     }
     setIsLoading(true);
     let activeStreamId: string | null = null;
@@ -1778,16 +1833,77 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         attachments: imagesToSend.map((img) => ({ type: 'image_url', imageUrl: img })),
         stream: true,
       };
-      activeStreamId = `ai_${Date.now()}`;
+      const requestStartMs = Date.now();
+      thinkingStartRef.current = requestStartMs;
+      setStreamingThinkingSec(0);
+      let measuredThinkingMs: number | undefined;
+
+      const streamTimeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       // ONE NEXT §6.3：每轮发送前清空结构化时间线
       liveTimelineRef.current = [];
       livePlanRef.current = undefined;
       setLiveTimeline([]);
       setLivePlan(undefined);
-      setMessages((prev) => [
-        ...prev,
-        { id: activeStreamId!, role: 'assistant', content: '', model: 'ONE AI', mode: activeMode, timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) },
-      ]);
+
+      const isRegenerating = Boolean(options?.replaceAssistantId);
+      if (isRegenerating && options?.replaceAssistantId) {
+        activeStreamId = options.replaceAssistantId;
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== activeStreamId) return m;
+            const existingVersions: AiMessageVersion[] =
+              Array.isArray(m.versions) && m.versions.length > 0
+                ? [...m.versions]
+                : [
+                    {
+                      content: m.content,
+                      model: m.model,
+                      timestamp: m.timestamp,
+                      tokens: m.tokens,
+                      recalledMemories: m.recalledMemories,
+                      sources: m.sources,
+                      createdFile: m.createdFile,
+                      savedCount: m.savedCount,
+                      movies: m.movies,
+                      images: m.images,
+                      timeline: m.timeline,
+                      timelinePlan: m.timelinePlan,
+                      orchestratorSubtasks: m.orchestratorSubtasks,
+                      thinkingMs: m.thinkingMs,
+                      followUps: m.followUps,
+                    },
+                  ];
+            const draftVersion: AiMessageVersion = {
+              content: '',
+              model: 'ONE AI',
+              timestamp: streamTimeLabel,
+            };
+            const nextVersions = [...existingVersions, draftVersion];
+            return {
+              ...m,
+              content: '',
+              sources: undefined,
+              createdFile: undefined,
+              movies: undefined,
+              images: undefined,
+              timeline: undefined,
+              timelinePlan: undefined,
+              orchestratorSubtasks: undefined,
+              thinkingMs: undefined,
+              followUps: undefined,
+              timestamp: streamTimeLabel,
+              versions: nextVersions,
+              activeVersionIndex: nextVersions.length - 1,
+            };
+          })
+        );
+      } else {
+        activeStreamId = `ai_${Date.now()}`;
+        setMessages((prev) => [
+          ...prev,
+          { id: activeStreamId!, role: 'assistant', content: '', model: 'ONE AI', mode: activeMode, timestamp: streamTimeLabel },
+        ]);
+      }
       // 占位气泡建好就立刻标记为流式目标（2026-12-02 双气泡根因修复）：
       // 此前只在首个 delta 到达时才 setStreamingMessageId，首字等待期间
       // 占位气泡与独立状态卡同时渲染，用户看到两个「正在思考…」。
@@ -1866,19 +1982,40 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 : undefined,
             error: typeof st?.error === 'string' ? st.error : undefined,
           }));
-          const finalReport = sanitizeAiPlainReply(String(orchRes.data.report));
+          const finalReport = sanitizeAiRichReply(String(orchRes.data.report)).trim();
+          const orchThinkingMs = Math.max(100, Date.now() - requestStartMs);
+          thinkingStartRef.current = null;
+          const orchFollowUps = generateContextualFollowUps(textToSend, finalReport, undefined, 'deep', isZh);
+          const orchModel = isZh ? 'ONE AI · 多智能体协同' : 'ONE AI · Multi-Agent';
           setMessages((prev) =>
-            prev.map((m) =>
-              m.id === activeStreamId
-                ? {
-                    ...m,
-                    content: finalReport,
-                    mode: 'deep',
-                    model: isZh ? 'ONE AI · 多智能体协同' : 'ONE AI · Multi-Agent',
-                    orchestratorSubtasks: normalizedSubtasks,
-                  }
-                : m
-            )
+            prev.map((m) => {
+              if (m.id !== activeStreamId) return m;
+              const nextVersions =
+                Array.isArray(m.versions) && m.versions.length > 0
+                  ? m.versions.map((v, vIdx) =>
+                      vIdx === (m.activeVersionIndex ?? m.versions!.length - 1)
+                        ? {
+                            ...v,
+                            content: finalReport,
+                            model: orchModel,
+                            orchestratorSubtasks: normalizedSubtasks,
+                            thinkingMs: orchThinkingMs,
+                            followUps: orchFollowUps,
+                          }
+                        : v
+                    )
+                  : m.versions;
+              return {
+                ...m,
+                content: finalReport,
+                mode: 'deep',
+                model: orchModel,
+                orchestratorSubtasks: normalizedSubtasks,
+                thinkingMs: orchThinkingMs,
+                followUps: orchFollowUps,
+                versions: nextVersions,
+              };
+            })
           );
           return finalReport;
         }
@@ -2040,13 +2177,54 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             body: JSON.stringify(payload),
             signal: abortCtrl.signal,
           });
+          const flushStreamFrame = () => {
+            streamRafRef.current = null;
+            const pending = streamPendingRef.current;
+            if (!pending) return;
+            streamPendingRef.current = null;
+            setMessages((prev) =>
+              prev.map((m) => {
+                if (m.id !== pending.id) return m;
+                const nextVersions =
+                  Array.isArray(m.versions) && m.versions.length > 0
+                    ? m.versions.map((v, vIdx) =>
+                        vIdx === (m.activeVersionIndex ?? m.versions!.length - 1)
+                          ? { ...v, content: pending.content, thinkingMs: pending.thinkingMs ?? v.thinkingMs }
+                          : v
+                      )
+                    : m.versions;
+                return {
+                  ...m,
+                  content: pending.content,
+                  thinkingMs: pending.thinkingMs ?? m.thinkingMs,
+                  versions: nextVersions,
+                };
+              })
+            );
+          };
+
           streamResult = await readAIStream(res, (delta) => {
             setStreamingMessageId(activeStreamId);
             replyContent += delta;
-            const display = stripAiTags(replyContent, true);
-            setMessages((prev) => prev.map((m) => (m.id === activeStreamId ? { ...m, content: display } : m)));
+            const display = sanitizeAiRichReply(replyContent);
+            if (!measuredThinkingMs) {
+              const parsedNow = parseThoughtAndAnswerRich(display);
+              if (parsedNow.answer.length > 0) {
+                measuredThinkingMs = Math.max(100, Date.now() - requestStartMs);
+                thinkingStartRef.current = null;
+              }
+            }
+            streamPendingRef.current = { id: activeStreamId!, content: display, thinkingMs: measuredThinkingMs };
+            if (streamRafRef.current === null) {
+              streamRafRef.current = window.requestAnimationFrame(flushStreamFrame);
+            }
             tryFlushSpokenSentences();
           }, handleResearchProgress, handleAgentStep);
+          if (streamRafRef.current !== null) {
+            window.cancelAnimationFrame(streamRafRef.current);
+            streamRafRef.current = null;
+            streamPendingRef.current = null;
+          }
           lastSendError = null;
           break;
         } catch (err: any) {
@@ -2063,7 +2241,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         }
       }
       if (!streamResult) throw lastSendError || new Error(isZh ? '没发成功，再试一次。' : 'Failed to send. Please try again.');
-      replyContent = stripAiTags(streamResult.reply || replyContent, true).trim();
+      replyContent = sanitizeAiRichReply(streamResult.reply || replyContent).trim();
       // 空回复绝不静默吞掉（2026-12-01 实证：服务端回空时气泡渲染为 null，
       // 用户连发三遍只看见自己的消息）：如实给一条可重试提示气泡。
       if (!replyContent) {
@@ -2115,25 +2293,65 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
 
       const serverImages = (streamResult.generatedImages || []).map((g) => g.url).filter(Boolean);
+      const finalThinkingMs =
+        measuredThinkingMs ??
+        (thinkingStartRef.current ? Math.max(100, Date.now() - thinkingStartRef.current) : undefined);
+      thinkingStartRef.current = null;
+      const finalFollowUps = generateContextualFollowUps(
+        textToSend,
+        replyContent,
+        sources.length > 0 ? sources : undefined,
+        activeMode,
+        isZh
+      );
+      const finalTimeline = liveTimelineRef.current.length ? [...liveTimelineRef.current] : undefined;
+      const finalPlan = livePlanRef.current;
+      const finalMovies = streamResult.movieResults?.length ? streamResult.movieResults : undefined;
       setMessages((prev) =>
-        prev.map((m) =>
-          m.id === activeStreamId
-            ? {
-                ...m,
-                content: replyContent,
-                model: 'ONE AI',
-                tokens: streamResult.tokens,
-                recalledMemories: streamResult.recalledMemories,
-                sources: sources.length > 0 ? sources : undefined,
-                createdFile: createdFile || undefined,
-                savedCount: streamResult.savedMemories?.length || 0,
-                movies: streamResult.movieResults?.length ? streamResult.movieResults : undefined,
-                images: serverImages.length > 0 ? serverImages : m.images,
-                timeline: liveTimelineRef.current.length ? [...liveTimelineRef.current] : undefined,
-                timelinePlan: livePlanRef.current,
-              }
-            : m
-        )
+        prev.map((m) => {
+          if (m.id !== activeStreamId) return m;
+          const finalImages = serverImages.length > 0 ? serverImages : m.images;
+          const nextVersions =
+            Array.isArray(m.versions) && m.versions.length > 0
+              ? m.versions.map((v, vIdx) =>
+                  vIdx === (m.activeVersionIndex ?? m.versions!.length - 1)
+                    ? {
+                        ...v,
+                        content: replyContent,
+                        model: 'ONE AI',
+                        tokens: streamResult!.tokens,
+                        recalledMemories: streamResult!.recalledMemories,
+                        sources: sources.length > 0 ? sources : undefined,
+                        createdFile: createdFile || undefined,
+                        savedCount: streamResult!.savedMemories?.length || 0,
+                        movies: finalMovies,
+                        images: finalImages,
+                        timeline: finalTimeline,
+                        timelinePlan: finalPlan,
+                        thinkingMs: finalThinkingMs,
+                        followUps: finalFollowUps,
+                      }
+                    : v
+                )
+              : m.versions;
+          return {
+            ...m,
+            content: replyContent,
+            model: 'ONE AI',
+            tokens: streamResult!.tokens,
+            recalledMemories: streamResult!.recalledMemories,
+            sources: sources.length > 0 ? sources : undefined,
+            createdFile: createdFile || undefined,
+            savedCount: streamResult!.savedMemories?.length || 0,
+            movies: finalMovies,
+            images: finalImages,
+            timeline: finalTimeline,
+            timelinePlan: finalPlan,
+            thinkingMs: finalThinkingMs,
+            followUps: finalFollowUps,
+            versions: nextVersions,
+          };
+        })
       );
       // 客户端工具真执行：服务端下发的 clientToolCalls（放音乐/画图/导航等）必须在本页跑起来，
       // 不能只下发不执行（此前 AI 中心文字聊天里音乐不响、图不出现就是因为没人执行）。
@@ -2176,7 +2394,35 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       if (error?.name === 'AbortError' || abortCtrl.signal.aborted) {
         if (activeStreamId) {
           const removeId = activeStreamId;
-          setMessages((prev) => prev.filter((m) => !(m.id === removeId && !m.content.trim())));
+          setMessages((prev) =>
+            prev
+              .map((m) => {
+                if (m.id !== removeId || m.content.trim()) return m;
+                if (Array.isArray(m.versions) && m.versions.length > 1) {
+                  const trimmed = m.versions.slice(0, -1);
+                  const prevVer = trimmed[trimmed.length - 1];
+                  return {
+                    ...m,
+                    content: prevVer.content,
+                    model: prevVer.model,
+                    timestamp: prevVer.timestamp,
+                    sources: prevVer.sources,
+                    createdFile: prevVer.createdFile,
+                    movies: prevVer.movies,
+                    images: prevVer.images,
+                    timeline: prevVer.timeline,
+                    timelinePlan: prevVer.timelinePlan,
+                    orchestratorSubtasks: prevVer.orchestratorSubtasks,
+                    thinkingMs: prevVer.thinkingMs,
+                    followUps: prevVer.followUps,
+                    versions: trimmed.length > 1 ? trimmed : undefined,
+                    activeVersionIndex: trimmed.length > 1 ? trimmed.length - 1 : undefined,
+                  };
+                }
+                return m;
+              })
+              .filter((m) => !(m.id === removeId && !m.content.trim()))
+          );
         }
         return '';
       }
@@ -2195,6 +2441,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
       return '';
     } finally {
+      if (streamRafRef.current !== null) {
+        window.cancelAnimationFrame(streamRafRef.current);
+        streamRafRef.current = null;
+      }
+      streamPendingRef.current = null;
+      thinkingStartRef.current = null;
       sendingRef.current = false;
       requestAbortRef.current = null;
       setIsLoading(false);
@@ -3577,13 +3829,107 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       if (idx <= 0) return;
       for (let i = idx - 1; i >= 0; i -= 1) {
         if (messages[i].role === 'user' && messages[i].content.trim()) {
-          void handleSend(messages[i].content.trim());
+          const priorHistory = messages.slice(0, i);
+          void handleSendRef.current(messages[i].content.trim(), messages[i].mode, {
+            skipAppendUserMsg: true,
+            replaceAssistantId: assistantMsgId,
+            historyOverride: priorHistory,
+          });
           return;
         }
       }
     },
-    [handleSend, isLoading, messages]
+    [isLoading, messages]
   );
+
+  const handleSwitchVersion = useCallback((assistantMsgId: string, nextIndex: number) => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== assistantMsgId || !Array.isArray(m.versions) || m.versions.length === 0) return m;
+        const clamped = Math.min(Math.max(0, nextIndex), m.versions.length - 1);
+        const ver = m.versions[clamped];
+        if (!ver) return m;
+        return {
+          ...m,
+          activeVersionIndex: clamped,
+          content: ver.content,
+          model: ver.model ?? m.model,
+          timestamp: ver.timestamp ?? m.timestamp,
+          tokens: ver.tokens,
+          recalledMemories: ver.recalledMemories,
+          sources: ver.sources,
+          createdFile: ver.createdFile,
+          savedCount: ver.savedCount,
+          movies: ver.movies,
+          images: ver.images,
+          timeline: ver.timeline,
+          timelinePlan: ver.timelinePlan,
+          orchestratorSubtasks: ver.orchestratorSubtasks,
+          thinkingMs: ver.thinkingMs,
+          followUps: ver.followUps,
+        };
+      })
+    );
+  }, []);
+
+  const handleEditUserMessage = useCallback(
+    (userMsgId: string, nextText: string) => {
+      if (isLoading) return;
+      const trimmed = nextText.trim();
+      if (!trimmed) return;
+      const idx = messages.findIndex((m) => m.id === userMsgId && m.role === 'user');
+      if (idx < 0) return;
+      const targetUserMsg = messages[idx];
+      const priorHistory = messages.slice(0, idx);
+      const updatedUserMsg: Message = {
+        ...targetUserMsg,
+        content: trimmed,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages([...priorHistory, updatedUserMsg]);
+      void handleSendRef.current(trimmed, targetUserMsg.mode, {
+        skipAppendUserMsg: true,
+        historyOverride: priorHistory,
+      });
+    },
+    [isLoading, messages]
+  );
+
+  const handleSelectFollowUp = useCallback((promptText: string) => {
+    if (!promptText.trim()) return;
+    void handleSendRef.current(promptText.trim());
+  }, []);
+
+  const handleRowSpeak = useCallback((text: string) => {
+    void speakText(text);
+  }, []);
+
+  const handleRowSaveCode = useCallback(
+    (code: string, codeLang: string) => {
+      void handleSaveCodeBlockToComputer(code, codeLang);
+    },
+    [handleSaveCodeBlockToComputer]
+  );
+
+  const handleRowOpenUrl = useCallback(
+    (url: string) => {
+      void navigateMiniBrowser(url, true);
+    },
+    [navigateMiniBrowser]
+  );
+
+  const handleRowOpenCreatedFile = useCallback((fileName: string) => {
+    setActiveFileName(fileName);
+    setFileRefreshTick((t) => t + 1);
+    setWorkspaceOpen(true);
+    setWorkspaceTab('computer');
+  }, []);
+
+  const handleRowInspectTrace = useCallback(() => {
+    openStudio('traces');
+  }, [openStudio]);
+
+  const resolveRowAssetUrl = useCallback((src: string) => (src.startsWith('/') ? apiUrl(src) : src), []);
 
   useEffect(() => {
     const onGlobalKeyDown = (e: KeyboardEvent) => {
@@ -4124,8 +4470,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
           {/* Clean Airy Conversation Canvas — 透明覆盖层下：顶部留白等于活体形态区高度，
               首条消息不被挡，滚动时消息从活体形态下面滑过（抽屉打开时抽屉已占位，留白收小）。 */}
-          <div ref={chatScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5">
-            <div className={`mx-auto flex w-full max-w-[620px] flex-col pb-3 sm:pb-5 ${showMemoryDrawer ? 'pt-3 sm:pt-5' : sysKbOpen ? (liveVoiceActive ? 'pt-[152px]' : 'pt-[112px]') : liveVoiceActive ? 'pt-[248px] sm:pt-[256px]' : 'pt-[208px] sm:pt-[216px]'}`}>
+          <div
+            ref={chatScrollRef}
+            onScroll={handleChatScroll}
+            style={{ fontFamily: AI_EDITORIAL_FONT }}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
+          >
+            <div className={`mx-auto flex w-full max-w-[760px] flex-col pb-4 sm:pb-6 ${showMemoryDrawer ? 'pt-3 sm:pt-5' : sysKbOpen ? (liveVoiceActive ? 'pt-[152px]' : 'pt-[112px]') : liveVoiceActive ? 'pt-[248px] sm:pt-[256px]' : 'pt-[208px] sm:pt-[216px]'}`}>
               {messages.length === 0 && (() => {
                 const hr = new Date().getHours();
                 const greeting = isZh
@@ -4187,278 +4538,44 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   </div>
                 );
               })()}
-              {messages.length > 0 && (
-                <div className="space-y-4 pb-4">
+              {messages.length > 0 && (() => {
+                let latestAssistantId: string | null = null;
+                for (let i = messages.length - 1; i >= 0; i -= 1) {
+                  if (messages[i].role === 'assistant') {
+                    latestAssistantId = messages[i].id;
+                    break;
+                  }
+                }
+                return (
+                <div className="space-y-5 pb-4">
                   {messages.map((msg) => {
-                    const isUser = msg.role === 'user';
-                    const { thought, answer } = parseThoughtAndAnswer(msg.content);
-                    const isThoughtOpen = expandedThoughts[msg.id] ?? false;
-
-                    if (isUser) {
-                      return (
-                        <div key={msg.id} className="flex justify-end">
-                          <div className="max-w-[84%] rounded-[22px] bg-[var(--i2-gray-900)] px-4 py-3 text-[15px] leading-[1.65] text-[var(--i2-gray-50)] shadow-[var(--i2-shadow-xs)]">
-                            {Array.isArray(msg.images) && msg.images.length > 0 && (
-                              <div className="mb-2 flex flex-wrap gap-2">
-                                {msg.images.map((src, i) => (
-                                  <img key={i} src={src} alt="attachment" className="max-h-40 rounded-xl object-cover" />
-                                ))}
-                              </div>
-                            )}
-                            {Array.isArray(msg.files) && msg.files.length > 0 && (
-                              <div className="mb-2 space-y-1">
-                                {msg.files.map((f, i) => (
-                                  <div key={i} className="flex items-center gap-1.5 text-[12px] text-white/80">
-                                    <FileText className="h-3.5 w-3.5 shrink-0 opacity-80" />
-                                    <span className="truncate font-mono">{f.name}</span>
-                                    <span className="shrink-0 font-mono text-[11px] opacity-60 tabular-nums">
-                                      {Math.max(1, Math.round(f.size / 1024))}KB
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            <div className="whitespace-pre-wrap break-words">{msg.content}</div>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    const hasAssistantBody =
-                      Boolean(thought) ||
-                      Boolean(answer.trim()) ||
-                      (Array.isArray(msg.images) && msg.images.length > 0) ||
-                      Boolean(msg.createdFile) ||
-                      (Array.isArray(msg.movies) && msg.movies.length > 0) ||
-                      (Array.isArray(msg.sources) && msg.sources.length > 0);
-                    if (!hasAssistantBody) {
-                      // 正在生成的空占位不能渲染成空气（2026-12-01 实证：回复没到时
-                      // 气泡 return null，用户只看见自己的消息、以为 AI 没反应）：
-                      // 流式中的那条显示思考点气泡，其余空占位才隐藏。
-                      if (msg.id === streamingMessageId || (isLoading && msg.id === messages[messages.length - 1]?.id)) {
-                        return (
-                          <div key={msg.id} className="flex flex-col items-start">
-                            <div className="i2-glass inline-flex items-center gap-2 rounded-[26px] px-5 py-4 text-[15px] text-[var(--i2-text-secondary)]">
-                              <WorkingDots className="text-[var(--i2-text)]" />
-                              <span>{liveActionText || (isZh ? '正在思考…' : 'Thinking…')}</span>
-                            </div>
-                          </div>
-                        );
-                      }
-                      return null;
-                    }
-
+                    const rowIsStreaming =
+                      msg.id === streamingMessageId ||
+                      (isLoading && msg.role === 'assistant' && msg.id === messages[messages.length - 1]?.id && !String(msg.content || '').trim());
                     return (
-                      <div key={msg.id} className="group flex flex-col items-start space-y-2">
-                        {thought && (
-                          <div className="i2-glass w-full max-w-[92%] overflow-hidden rounded-2xl">
-                            <button
-                              type="button"
-                              onClick={() => setExpandedThoughts((prev) => ({ ...prev, [msg.id]: !isThoughtOpen }))}
-                              className="flex w-full items-center justify-between px-4 py-2 text-left text-xs text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                            >
-                              <span>{isZh ? '思考过程' : 'Reasoning trace'}</span>
-                              {isThoughtOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                            </button>
-                            {isThoughtOpen && (
-                              <div className="max-h-52 overflow-y-auto border-t border-[var(--i2-separator)] px-4 py-2.5 font-mono text-xs leading-6 text-[var(--i2-text-secondary)] whitespace-pre-wrap">
-                                {thought}
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="i2-glass w-fit max-w-[92%] rounded-[26px] px-5 py-4 text-[15px] text-[var(--i2-text)]">
-                          {Array.isArray(msg.orchestratorSubtasks) && msg.orchestratorSubtasks.length > 0 && (() => {
-                            const isOpen = expandedOrchCards[msg.id] ?? true;
-                            const doneCount = msg.orchestratorSubtasks.filter(
-                              (s) => s.status === 'completed' || s.status === 'done'
-                            ).length;
-                            return (
-                              <div className="mb-3 overflow-hidden rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]/85">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpandedOrchCards((prev) => ({ ...prev, [msg.id]: !isOpen }))
-                                  }
-                                  className="flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left text-[12px] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                                >
-                                  <span className="inline-flex items-center gap-1.5 font-medium text-[var(--i2-text)]">
-                                    <Cpu className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
-                                    <span>
-                                      {isZh
-                                        ? `多智能体并行协作 · ${doneCount}/${msg.orchestratorSubtasks.length} 项子任务完成`
-                                        : `Multi-Agent Contemplating · ${doneCount}/${msg.orchestratorSubtasks.length} subtasks done`}
-                                    </span>
-                                  </span>
-                                  {isOpen ? (
-                                    <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-                                  ) : (
-                                    <ChevronRight className="h-3.5 w-3.5 shrink-0" />
-                                  )}
-                                </button>
-                                {isOpen && (
-                                  <div className="space-y-1.5 border-t border-[var(--i2-border)] px-3.5 py-2.5">
-                                    {msg.orchestratorSubtasks.map((st) => (
-                                      <div
-                                        key={st.id}
-                                        className="rounded-xl bg-[var(--i2-bg)]/80 px-2.5 py-2 text-[12px]"
-                                      >
-                                        <div className="flex items-center justify-between gap-2">
-                                          <span className="font-medium text-[var(--i2-text)]">
-                                            <span className="mr-1.5 font-mono text-[10.5px] uppercase text-[var(--i2-brand)]">
-                                              [{st.role}]
-                                            </span>
-                                            {st.title}
-                                          </span>
-                                          <span className="shrink-0 font-mono text-[10.5px] text-[var(--i2-text-tertiary)]">
-                                            {st.status}
-                                          </span>
-                                        </div>
-                                        {(st.summary || st.error) && (
-                                          <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-[var(--i2-text-secondary)]">
-                                            {st.error || st.summary}
-                                          </p>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                            );
-                          })()}
-                          <AiMessageRenderer
-                            text={answer}
-                            isZh={isZh}
-                            onSaveCodeToComputer={(code, codeLang) => void handleSaveCodeBlockToComputer(code, codeLang)}
-                            onPinAsSpace={handlePinHtmlArtifactAsSpace}
-                            onOpenUrl={(url) => void navigateMiniBrowser(url, true)}
-                          />
-
-                          {/* Generated Images -> shown inline in chat */}
-                          {Array.isArray(msg.images) && msg.images.length > 0 && (
-                            <div className="mt-3 flex flex-wrap gap-2">
-                              {msg.images.map((src, i) => (
-                                <img
-                                  key={i}
-                                  src={src.startsWith('/') ? apiUrl(src) : src}
-                                  alt={isZh ? '生成的图片' : 'Generated image'}
-                                  className="max-h-64 w-auto max-w-full rounded-2xl object-contain ring-1 ring-[var(--i2-border)]"
-                                  loading="lazy"
-                                />
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Created File Card */}
-                          {msg.createdFile && (
-                            <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-[var(--i2-surface-elevated)] px-3.5 py-2.5 text-xs ring-1 ring-[var(--i2-border)]">
-                              <div className="flex min-w-0 items-center gap-2">
-                                <FileCode2 className="h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
-                                <span className="truncate font-mono font-medium text-[var(--i2-text)]">
-                                  {msg.createdFile.name}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveFileName(msg.createdFile!.name);
-                                  setFileRefreshTick((t) => t + 1);
-                                  setWorkspaceOpen(true);
-                                  setWorkspaceTab('computer');
-                                }}
-                                className="shrink-0 rounded-full bg-[var(--i2-gray-900)] px-3 py-1 text-[11px] font-medium text-white hover:bg-[var(--i2-gray-800)] cursor-pointer"
-                              >
-                                {isZh ? '小电脑打开' : 'Open'}
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Movie Search Cards -> Click opens video centre detail */}
-                          {Array.isArray(msg.movies) && msg.movies.length > 0 && (
-                            <div className="mt-3 flex gap-2.5 overflow-x-auto pb-1">
-                              {msg.movies.map((m) => (
-                                <button
-                                  key={`${m.mediaType}-${m.id}`}
-                                  type="button"
-                                  onClick={() =>
-                                    window.dispatchEvent(
-                                      new CustomEvent('one-open-movie-detail', {
-                                        detail: { mediaType: m.mediaType, id: m.id, title: m.title },
-                                      })
-                                    )
-                                  }
-                                  className="w-24 shrink-0 overflow-hidden rounded-2xl bg-[var(--i2-surface-elevated)] text-left ring-1 ring-[var(--i2-border)] hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
-                                >
-                                  {m.posterUrl ? (
-                                    <img src={m.posterUrl} alt={m.title} loading="lazy" className="aspect-[2/3] w-full object-cover" />
-                                  ) : (
-                                    <div className="flex aspect-[2/3] w-full items-center justify-center bg-[var(--i2-gray-800)] text-[10px] text-[var(--i2-gray-400)]">
-                                      {m.mediaType === 'tv' ? 'TV' : 'FILM'}
-                                    </div>
-                                  )}
-                                  <div className="p-2">
-                                    <p className="line-clamp-1 text-[11px] font-semibold text-[var(--i2-text)]">{m.title}</p>
-                                    <p className="text-[10px] text-[var(--i2-text-secondary)]">
-                                      {m.year || '—'}{m.rating > 0 ? <> · <Star className="inline h-3 w-3 -mt-0.5" aria-hidden="true" />{m.rating.toFixed(1)}</> : ''}
-                                    </p>
-                                  </div>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Research Sources -> Click opens inside Mini Browser */}
-                          {Array.isArray(msg.sources) && msg.sources.length > 0 && (
-                            <div className="mt-3 space-y-1.5">
-                              {msg.sources.map((src, idx) => (
-                                <button
-                                  key={`${src.url}_${idx}`}
-                                  type="button"
-                                  onClick={() => void navigateMiniBrowser(src.url, true)}
-                                  className="flex w-full items-center gap-2 rounded-xl bg-[var(--i2-surface-elevated)] px-3 py-2 text-left text-xs text-[var(--i2-text)] ring-1 ring-[var(--i2-border)] hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
-                                >
-                                  <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--i2-brand)]" />
-                                  <span className="min-w-0 flex-1 truncate">{src.title || src.url}</span>
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                          {/* Muse 三层执行状态：Layer 1 极简汇总 -> Layer 2 步骤详情 -> Layer 3 底层追踪 */}
-                          {Array.isArray(msg.timeline) && msg.timeline.length > 0 && (
-                            <TaskTimelineCollapsible
-                              steps={msg.timeline}
-                              plan={msg.timelinePlan}
-                              isZh={isZh}
-                              onInspectTrace={() => openStudio('traces')}
-                            />
-                          )}
-                        </div>
-
-                        {/* Subtle Quiet Micro-Actions */}
-                        <div className="flex items-center gap-3 pl-2 text-[11px] text-[var(--i2-text-tertiary)] opacity-80 transition-opacity group-hover:opacity-100">
-                          <button type="button" onClick={() => handleCopy(msg.id, msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--i2-text)] cursor-pointer">
-                            {copiedId === msg.id ? <Check className="h-3 w-3 text-[var(--i2-brand)]" /> : <Copy className="h-3 w-3" />}
-                            <span>{copiedId === msg.id ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy')}</span>
-                          </button>
-                          <button type="button" onClick={() => void speakText(msg.content)} className="inline-flex items-center gap-1 hover:text-[var(--i2-text)] cursor-pointer">
-                            <Volume2 className="h-3 w-3" />
-                            <span>{isZh ? '朗读' : 'Speak'}</span>
-                          </button>
-                          {!isLoading && (
-                            <button type="button" onClick={() => handleRetryMessage(msg.id)} className="inline-flex items-center gap-1 hover:text-[var(--i2-text)] cursor-pointer">
-                              <RefreshCw className="h-3 w-3" />
-                              <span>{isZh ? '重试' : 'Retry'}</span>
-                            </button>
-                          )}
-                          {Array.isArray(msg.timeline) && msg.timeline.length > 0 && (
-                            <button type="button" onClick={() => openStudio('traces')} className="inline-flex items-center gap-1 hover:text-[var(--i2-text)] cursor-pointer">
-                              <Cpu className="h-3 w-3" />
-                              <span>{isZh ? '追踪' : 'Trace'}</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                      <AiChatMessageRow
+                        key={msg.id}
+                        msg={msg}
+                        isZh={isZh}
+                        isStreaming={rowIsStreaming}
+                        isLoading={isLoading}
+                        isLatestAssistant={msg.id === latestAssistantId}
+                        copiedId={copiedId}
+                        liveActionText={rowIsStreaming ? liveActionText : ''}
+                        streamingThinkingSec={rowIsStreaming ? streamingThinkingSec : 0}
+                        resolveAssetUrl={resolveRowAssetUrl}
+                        onCopy={handleCopy}
+                        onSpeak={handleRowSpeak}
+                        onRetry={handleRetryMessage}
+                        onSwitchVersion={handleSwitchVersion}
+                        onEditUserMessage={handleEditUserMessage}
+                        onSelectFollowUp={handleSelectFollowUp}
+                        onSaveCodeToComputer={handleRowSaveCode}
+                        onPinAsSpace={handlePinHtmlArtifactAsSpace}
+                        onOpenUrl={handleRowOpenUrl}
+                        onOpenCreatedFile={handleRowOpenCreatedFile}
+                        onInspectTrace={handleRowInspectTrace}
+                      />
                     );
                   })}
 
@@ -4554,12 +4671,28 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   )}
                   <div ref={chatEndRef} />
                 </div>
-              )}
+                );
+              })()}
             </div>
           </div>
 
-          {/* ONE 专属输入框 · 方案 C 银环朱砂点（用户选定）：银环+玻璃+环心朱砂点，与主界面一体（平板单独放宽，不拉伸） */}
-          <div className={`mx-auto w-full max-w-[620px] shrink-0 px-5 pt-2 sm:px-6 md:max-w-[680px] lg:max-w-[620px] ${sysKbOpen ? 'pb-2' : 'pb-4'}`}>
+          {/* ONE 专属输入框 · 方案 C 银环朱砂点（用户选定）：银环+玻璃+环心朱砂点，与主界面一体（与 760px 旗舰阅读栏对齐） */}
+          <div
+            style={{ fontFamily: AI_EDITORIAL_FONT }}
+            className={`relative mx-auto w-full max-w-[760px] shrink-0 px-4 pt-2 sm:px-6 ${sysKbOpen ? 'pb-2' : 'pb-4'}`}
+          >
+            {showScrollToBottom && messages.length > 0 && (
+              <div className="pointer-events-none absolute -top-11 left-0 right-0 z-20 flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => scrollToBottom('smooth')}
+                  className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-[var(--i2-border-strong)] bg-[var(--i2-surface)]/95 px-3 py-1.5 text-[12px] font-medium text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] backdrop-blur-md transition-transform hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <ArrowDown className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
+                  <span>{isZh ? '回到底部' : 'Jump to latest'}</span>
+                </button>
+              </div>
+            )}
             {/* Muse Action-Approval Card：敏感或外部动作先征得用户授权 */}
             {pendingTaskConfirm && (
               <div className="i2-glass-strong mb-2.5 rounded-2xl border border-[var(--i2-border-strong)] p-3.5 shadow-[var(--i2-shadow-md)]">
