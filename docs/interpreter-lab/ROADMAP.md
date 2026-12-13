@@ -56,3 +56,11 @@ The work is ordered by user-visible quality and risk. A candidate does not enter
 10. Update the research register, benchmark history, and next experiment.
 
 **Never claim world-leading quality without external, current, language-specific, real-device measurements.**
+
+
+## 2026-12-13 experiment — uplink packetization refresh
+- Rebased the isolated packetization benchmark onto the current main revision after the original PR #418 became merge-conflicted against main; the older PR remains open for review but is not the validation target.
+- Added byte-preserving V2 PCM16 batcher tests including sequence wraparound, channel/flag changes, sequence gaps, and tail flush. The helper remains disconnected from production capture.
+- Google Gemini 4 Live Translate currently recommends 100 ms audio chunks; OpenAI Realtime Translation currently documents 200 ms engine frames for WebSocket transport at 24 kHz PCM16. These are provider-specific transport contracts, not interchangeable defaults.
+- Deterministic 16 kHz PCM16 profile: 20/40/60/100 ms = 50/25/16.7/10 packets/s, 640/1,280/1,920/3,200 payload bytes, and 0/20/40/80 ms maximum added batching delay. These are calculated transport values, not live provider latency.
+- Decision remains unchanged: preserve 20 ms production behavior until same-recording provider A/B runs and real-device results show improved end-to-end latency without accuracy or stability regression.
