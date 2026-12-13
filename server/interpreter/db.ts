@@ -1334,6 +1334,53 @@ class InterpreterDatabase {
     return this.getSegmentById(cleanSeg);
   }
 
+  /** Silent background AI polish update: refines punctuation, ASR typos, detected language, and idiomatic translation in-place. */
+  public updateSegmentText(
+    sessionId: string,
+    segmentId: string,
+    patch: {
+      sourceLanguage?: string;
+      sourceText?: string;
+      translatedText?: string;
+      provider?: string;
+    },
+  ): InterpreterTranscriptSegmentRow | null {
+    const cleanSession = assertSafeId(sessionId, 'sessionId');
+    const cleanSeg = assertSafeId(segmentId, 'segmentId');
+    if (this.guestSessions.has(cleanSession)) {
+      const list = this.guestSegments.get(cleanSession) || [];
+      const segIdx = list.findIndex((s) => s.id === cleanSeg);
+      if (segIdx === -1) return null;
+      list[segIdx] = {
+        ...list[segIdx],
+        sourceLanguage: patch.sourceLanguage ? String(patch.sourceLanguage).slice(0, 16) : list[segIdx].sourceLanguage,
+        sourceText: patch.sourceText !== undefined ? String(patch.sourceText).slice(0, 6000) : list[segIdx].sourceText,
+        translatedText: patch.translatedText !== undefined ? String(patch.translatedText).slice(0, 6000) : list[segIdx].translatedText,
+        provider: patch.provider ? String(patch.provider).slice(0, 80) : list[segIdx].provider,
+      };
+      this.guestSegments.set(cleanSession, list);
+      return { ...list[segIdx] };
+    }
+    const existing = this.getSegmentById(cleanSeg);
+    if (!existing || existing.sessionId !== cleanSession) return null;
+    const info = this.db
+      .prepare(
+        `UPDATE interpreter_transcript_segments
+         SET source_language = ?, source_text = ?, translated_text = ?, provider = ?
+         WHERE id = ? AND session_id = ?`
+      )
+      .run(
+        patch.sourceLanguage ? String(patch.sourceLanguage).slice(0, 16) : existing.sourceLanguage,
+        patch.sourceText !== undefined ? String(patch.sourceText).slice(0, 6000) : existing.sourceText,
+        patch.translatedText !== undefined ? String(patch.translatedText).slice(0, 6000) : existing.translatedText,
+        patch.provider ? String(patch.provider).slice(0, 80) : existing.provider,
+        cleanSeg,
+        cleanSession,
+      );
+    if (!info.changes) return null;
+    return this.getSegmentById(cleanSeg);
+  }
+
   public saveRefinementResults(input: {
     sessionId: string;
     provider: string;

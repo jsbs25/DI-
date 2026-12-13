@@ -11,6 +11,8 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Copy,
+  Keyboard,
   Download,
   ExternalLink,
   FileText,
@@ -59,6 +61,7 @@ import {
   applyFinalizedSegment,
   applyPartialUpdate,
   createInitialTranscriptStore,
+  groupConversationBubbles,
   hydrateFromHistorySegments,
   toInterpreterSegment,
   updateSegmentSpeaker,
@@ -66,7 +69,7 @@ import {
 } from '../../services/interpreter/transcriptStore';
 import { ChunkedRecordingUploader, InterpreterAudioEngine } from '../../services/interpreter/audioEngine';
 import { LiveKitInterpreterSidecar, type LiveKitParticipantTrackState } from '../../services/interpreter/livekitBridge';
-import { BreathRings, ElasticSlider, SegmentedControl, WaveBars, oneToast } from '../ui/interactions.tsx';
+import { ElasticSlider, SegmentedControl, WaveBars, oneToast } from '../ui/interactions.tsx';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
 import LiveIntelligence, { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
 
@@ -585,6 +588,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     () => reconciledSegments.filter((s) => !s.isFinalized).length,
     [reconciledSegments],
   );
+  const conversationBubbles = useMemo(
+    () => groupConversationBubbles(reconciledSegments, myLanguage, otherLanguage),
+    [reconciledSegments, myLanguage, otherLanguage],
+  );
+  const [showQuickInput, setShowQuickInput] = useState<boolean>(false);
+  const [copiedBubbleId, setCopiedBubbleId] = useState<string | null>(null);
   const [refinedSegments, setRefinedSegments] = useState<InterpreterRefinedSegment[]>([]);
   const [refinementBundle, setRefinementBundle] = useState<InterpreterRefinementBundle | null>(null);
   const [refining, setRefining] = useState<boolean>(false);
@@ -1587,99 +1596,171 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     );
   }
 
+  const handleCopyBubble = async (bubbleId: string, src: string, tgt: string) => {
+    const combined = [src, tgt].filter(Boolean).join('\n');
+    try {
+      await navigator.clipboard.writeText(combined);
+      setCopiedBubbleId(bubbleId);
+      setTimeout(() => setCopiedBubbleId((cur) => (cur === bubbleId ? null : cur)), 1600);
+    } catch {}
+  };
+
   return (
     <div
-      className="mx-auto flex w-full max-w-[720px] md:max-w-[860px] lg:max-w-[920px] flex-col gap-6 px-4 pt-3 pb-10 sm:px-6"
+      className="mx-auto flex h-[calc(100dvh-var(--one-topbar-h)-var(--one-safe-top)-4.75rem)] lg:h-[calc(100dvh-var(--one-topbar-h)-var(--one-safe-top)-0.5rem)] w-full max-w-[900px] flex-col px-3 pt-2 pb-1 sm:px-5"
       dir={isAr ? 'rtl' : 'ltr'}
     >
-      {/* ── Quiet Heritage Top Header (matching OneHome.tsx) ── */}
-      <section className="i2-enter flex flex-col gap-3">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="qh-meta">{t.eyebrow}</p>
-            <h1 className="qh-serif mt-1 text-2xl sm:text-[26px] font-medium tracking-[0.04em] text-[var(--i2-text)]">
-              {t.heroTitle}
-            </h1>
-            <p className="mt-1 text-xs sm:text-[13px]" style={{ color: mutedText }}>
-              {t.heroSub}
-            </p>
-          </div>
+      {/* ── Minimalist Compact Top Bar: Language Pair + Essential Tools Only ── */}
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-border)] pb-2.5">
+        {/* Compact Bilingual Selector Pill (Auto-detects who is speaking) */}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-[440px]">
+          <button
+            type="button"
+            onClick={() => setLangModalTarget('my')}
+            className="flex min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
+          >
+            <span className="truncate text-[13px] font-semibold text-[var(--i2-text)]">
+              {displayLangName(myLanguage)}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-tertiary)]" />
+          </button>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowAudioMixer((v) => !v)}
-              className="i2-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-transparent px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
-              style={showAudioMixer ? { borderColor: accent, color: accent } : undefined}
-            >
-              {audioControls.muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
-              <span>{t.audioBtn}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowArchive(true);
-                void fetchArchive();
-              }}
-              className="i2-pressable inline-flex items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-transparent px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
-            >
-              <History className="h-3.5 w-3.5" />
-              <span>{t.archiveBtn}</span>
-              {archiveSessions.length > 0 && (
-                <span className="tabular-nums opacity-65">{archiveSessions.length}</span>
-              )}
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleSwapLanguages}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] cursor-pointer"
+            title={t.swapLang}
+            aria-label={t.swapLang}
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLangModalTarget('other')}
+            className="flex min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
+          >
+            <span className="truncate text-[13px] font-semibold text-[var(--i2-text)]">
+              {displayLangName(otherLanguage)}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-tertiary)]" />
+          </button>
         </div>
 
-        {/* Scene Modes — Architectural Editorial Underline Tabs */}
-        <div className="flex items-center gap-5 overflow-x-auto border-b border-[var(--i2-separator)]">
-          {MODES.map((m) => {
-            const active = mode === m.id;
-            return (
+        {/* Minimal Secondary Controls: View Tabs + Audio/Settings + History */}
+        <div className="flex items-center gap-1.5">
+          {activeTab !== 'stream' ? (
+            <button
+              type="button"
+              onClick={() => setActiveTab('stream')}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+            >
+              <Languages className="h-3.5 w-3.5" style={{ color: accent }} />
+              <span>{t.tabStream}</span>
+            </button>
+          ) : (
+            <div className="hidden sm:flex items-center gap-1">
               <button
-                key={m.id}
                 type="button"
-                onClick={() => {
-                  setMode(m.id);
-                  if (m.id === 'live_call') setActiveTab('livekit');
-                  else if (activeTab === 'livekit') setActiveTab('stream');
-                }}
-                className="relative whitespace-nowrap pb-2.5 pt-1 text-[13px] transition-colors cursor-pointer"
-                style={{
-                  color: active ? 'var(--i2-text)' : 'var(--i2-text-secondary)',
-                  fontWeight: active ? 600 : 400,
-                  borderBottom: active ? `2px solid ${accent}` : '2px solid transparent',
-                }}
+                onClick={() => setActiveTab('refined')}
+                className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                title={t.tabRefined}
               >
-                {modeLabel(m)}
+                <Feather className="h-3.5 w-3.5" />
+                <span>{t.tabRefined}</span>
               </button>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* iOS Safari quiet tip */}
-      {isMobileSafari && (
-        <div
-          className="i2-glass flex items-center gap-2.5 px-4 py-2.5 text-xs"
-          style={{ borderRadius: '16px', color: mutedText }}
-        >
-          <Headphones className="h-4 w-4 shrink-0" style={{ color: accent }} />
-          <span>{t.iosHint}</span>
-        </div>
-      )}
-
-      {/* Collapsible Voice & Mixer Drawer */}
-      {showAudioMixer && (
-        <section className="i2-glass i2-enter p-5" style={{ borderRadius: '24px' }}>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <SlidersHorizontal className="h-4 w-4" style={{ color: accent }} />
-              <span>{t.audioPanelTitle}</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('pdf')}
+                className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                title={t.tabPdf}
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>PDF</span>
+              </button>
             </div>
-            <div className="flex items-center gap-3 text-xs">
-              <label className="flex cursor-pointer items-center gap-1.5">
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowAudioMixer((v) => !v)}
+            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            style={showAudioMixer ? { borderColor: accent, color: accent } : undefined}
+            title={t.audioBtn}
+            aria-label={t.audioBtn}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowArchive(true);
+              void fetchArchive();
+            }}
+            className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            title={t.archiveBtn}
+            aria-label={t.archiveBtn}
+          >
+            <History className="h-3.5 w-3.5" />
+            {archiveSessions.length > 0 && (
+              <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--i2-brand)] px-1 font-mono text-[9px] font-semibold text-white">
+                {archiveSessions.length > 99 ? '99' : archiveSessions.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Collapsible Audio, Mode & Settings Drawer (hidden by default to keep screen minimalist) */}
+      {showAudioMixer && (
+        <section className="mt-2.5 shrink-0 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 shadow-[var(--i2-shadow-sm)]">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-separator)] pb-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {MODES.map((m) => {
+                const active = mode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setMode(m.id);
+                      if (m.id === 'live_call') setActiveTab('livekit');
+                      else if (activeTab === 'livekit') setActiveTab('stream');
+                    }}
+                    className="rounded-md px-2.5 py-1 text-xs font-medium transition cursor-pointer"
+                    style={
+                      active
+                        ? { background: accentSoft, color: accent }
+                        : { color: mutedText }
+                    }
+                  >
+                    {modeLabel(m)}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-2 sm:hidden">
+              <button
+                type="button"
+                onClick={() => { setActiveTab('refined'); setShowAudioMixer(false); }}
+                className="rounded-md border border-[var(--i2-border)] px-2 py-1 text-xs text-[var(--i2-text)]"
+              >
+                {t.tabRefined}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setActiveTab('pdf'); setShowAudioMixer(false); }}
+                className="rounded-md border border-[var(--i2-border)] px-2 py-1 text-xs text-[var(--i2-text)]"
+              >
+                PDF
+              </button>
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3 text-xs">
+            <div className="space-y-2">
+              <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
                   checked={audioControls.autoPlay}
@@ -1687,26 +1768,22 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 />
                 <span>{t.autoPlay}</span>
               </label>
-              <button
-                type="button"
-                onClick={() => setAudioControls((c) => ({ ...c, muted: !c.muted }))}
-                className="rounded-xl border border-[var(--i2-border)] px-3 py-1 text-xs font-medium cursor-pointer"
-              >
-                {audioControls.muted ? t.unmute : t.mute}
-              </button>
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div>
-              <div className="mb-1.5 text-xs font-medium" style={{ color: mutedText }}>
-                {t.audioMode}
-              </div>
-              <div className="flex flex-col gap-1.5">
+              {capabilities?.quota?.unlimited !== true && (
+                <label className="flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={recordEnabled}
+                    disabled={isLive}
+                    onChange={(e) => setRecordEnabled(e.target.checked)}
+                  />
+                  <span>{t.recordToggle}</span>
+                </label>
+              )}
+              <div className="flex gap-1.5 pt-1">
                 <button
                   type="button"
                   onClick={() => setAudioControls((c) => ({ ...c, playbackMode: 'translated_only' }))}
-                  className="rounded-xl border px-3 py-2 text-left text-xs font-medium transition cursor-pointer"
+                  className="flex-1 rounded-lg border px-2 py-1 text-[11px] cursor-pointer"
                   style={
                     audioControls.playbackMode === 'translated_only'
                       ? { borderColor: accent, background: accentSoft, color: 'var(--i2-text)' }
@@ -1718,7 +1795,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <button
                   type="button"
                   onClick={() => setAudioControls((c) => ({ ...c, playbackMode: 'ducking' }))}
-                  className="rounded-xl border px-3 py-2 text-left text-xs font-medium transition cursor-pointer"
+                  className="flex-1 rounded-lg border px-2 py-1 text-[11px] cursor-pointer"
                   style={
                     audioControls.playbackMode === 'ducking'
                       ? { borderColor: accent, background: accentSoft, color: 'var(--i2-text)' }
@@ -1730,11 +1807,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               </div>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2">
               <div>
-                <div className="mb-1 flex justify-between text-xs">
+                <div className="mb-1 flex justify-between">
                   <span>{t.translatedVol}</span>
-                  <span className="tabular-nums" style={{ color: mutedText }}>
+                  <span className="font-mono tabular-nums" style={{ color: mutedText }}>
                     {Math.round(audioControls.translatedVolume * 100)}%
                   </span>
                 </div>
@@ -1748,9 +1825,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 />
               </div>
               <div>
-                <div className="mb-1 flex justify-between text-xs">
+                <div className="mb-1 flex justify-between">
                   <span>{t.originalVol}</span>
-                  <span className="tabular-nums" style={{ color: mutedText }}>
+                  <span className="font-mono tabular-nums" style={{ color: mutedText }}>
                     {Math.round(audioControls.originalVolume * 100)}%
                   </span>
                 </div>
@@ -1765,15 +1842,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               </div>
             </div>
 
-            <div>
-              <div className="mb-1.5 text-xs font-medium" style={{ color: mutedText }}>
-                {t.outputDevice}
-              </div>
-              {outputDevices.length > 0 ? (
+            <div className="space-y-2">
+              {outputDevices.length > 0 && (
                 <select
                   value={audioControls.outputDeviceId}
                   onChange={(e) => setAudioControls((c) => ({ ...c, outputDeviceId: e.target.value }))}
-                  className="mb-2 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-2 text-xs"
+                  className="w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-1.5 text-xs"
                 >
                   <option value="">{t.sysDefault}</option>
                   {outputDevices.map((d) => (
@@ -1782,578 +1856,252 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     </option>
                   ))}
                 </select>
-              ) : (
-                <div className="mb-2 text-[11px]" style={{ color: mutedText }}>
-                  {t.sysDefaultHint}
-                </div>
               )}
               <select
                 value={preferProvider}
                 onChange={(e) => setPreferProvider(e.target.value as any)}
-                className="w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-2 text-xs"
+                className="w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-1.5 text-xs"
               >
                 <option value="auto">{t.engineAuto}</option>
                 <option value="gemini">{t.engineGemini}</option>
                 <option value="openai">{t.engineOpenai}</option>
                 <option value="fallback">{t.engineFallback}</option>
               </select>
-              <label className="mt-2.5 block text-[11px]" style={{ color: mutedText }}>
-                {t.pipelineLabel}
-              </label>
-              <select
-                value={pipelineVersion}
-                disabled={isLive}
-                onChange={(e) => setPipelineVersion(e.target.value as PipelineVersion)}
-                className="mt-1 w-full rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-2 text-xs disabled:opacity-60"
-              >
-                <option value="v2">{t.pipelineV2}</option>
-                <option value="legacy">{t.pipelineLegacy}</option>
-              </select>
             </div>
           </div>
         </section>
       )}
 
-      {/* ── Section 01: Languages & Live Interpreter Deck ── */}
-      <section className="i2-enter" style={{ animationDelay: '60ms' }}>
-        <div className="mb-2.5 flex items-baseline gap-2.5">
-          <span className="qh-index-no">01</span>
-          <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>
-            {t.secControl}
-          </h2>
-          <span className="qh-en-label ml-auto">{t.secControlEn}</span>
+      {/* Quiet Inline Notices (Degraded / Consent / Playback) */}
+      {(degradedNotice || textOnlyMode) && (
+        <div className="mt-2 shrink-0 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+          {degradedNotice || (isZh ? '当前为文本翻译模式，请点击左下角键盘图标输入内容。' : 'Text translation mode active.')}
         </div>
-        <hr className="qh-brush-rule mb-3.5" style={{ color: accent }} aria-hidden="true" />
+      )}
 
-        <div className="i2-panel p-5 sm:p-6" style={{ borderRadius: '24px' }}>
-          {/* Language Pair Row */}
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 sm:gap-3.5">
+      {showConsentPrompt && (
+        <div className="mt-2 shrink-0 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-3.5 text-xs">
+          <div className="font-semibold text-[var(--i2-text)]">{t.consentTitle}</div>
+          <p className="mt-1 leading-relaxed" style={{ color: mutedText }}>{t.consentBody}</p>
+          <div className="mt-2.5 flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setLangModalTarget('my')}
-              className="i2-pressable flex min-h-[56px] flex-col items-start justify-center rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/65 px-3.5 py-3.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
+              onClick={() => {
+                setConsentConfirmed(true);
+                setShowConsentPrompt(false);
+                setTimeout(() => void handleStartInterpreter(), 20);
+              }}
+              className="rounded-lg px-3.5 py-1.5 text-xs font-medium text-white cursor-pointer"
+              style={{ background: accent }}
             >
-              <span className="text-[11px]" style={{ color: mutedText }}>
-                {t.myLang}
-              </span>
-              <div className="mt-0.5 flex w-full items-center justify-between gap-1.5">
-                <span className="truncate text-base sm:text-[17px] font-semibold text-[var(--i2-text)]">
-                  {displayLangName(myLanguage)}
-                </span>
-                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--i2-text-tertiary)]" />
-              </div>
-              <span className="mt-0.5 truncate text-[11px]" style={{ color: mutedText }}>
-                {displayLangSub(myLanguage)}
-              </span>
+              {t.consentConfirm}
             </button>
-
             <button
               type="button"
-              onClick={handleSwapLanguages}
-              className="i2-pressable flex h-11 w-11 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-bg)]/80 text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
-              title={t.swapLang}
-              aria-label={t.swapLang}
+              onClick={() => {
+                setRecordEnabled(false);
+                setShowConsentPrompt(false);
+              }}
+              className="rounded-lg border border-[var(--i2-border)] px-3.5 py-1.5 text-xs font-medium cursor-pointer"
             >
-              <ArrowLeftRight className="h-4 w-4" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setLangModalTarget('other')}
-              className="i2-pressable flex min-h-[56px] flex-col items-start justify-center rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/65 px-3.5 py-3.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
-            >
-              <span className="text-[11px]" style={{ color: mutedText }}>
-                {t.otherLang}
-              </span>
-              <div className="mt-0.5 flex w-full items-center justify-between gap-1.5">
-                <span className="truncate text-base sm:text-[17px] font-semibold text-[var(--i2-text)]">
-                  {displayLangName(otherLanguage)}
-                </span>
-                <ChevronDown className="h-4 w-4 shrink-0 text-[var(--i2-text-tertiary)]" />
-              </div>
-              <span className="mt-0.5 truncate text-[11px]" style={{ color: mutedText }}>
-                {displayLangSub(otherLanguage)}
-              </span>
+              {t.consentCancel}
             </button>
           </div>
-
-          {/* Primary Action Bar + Live Voice Meter */}
-          <div className="mt-5 flex flex-col items-stretch justify-between gap-4 border-t border-[var(--i2-separator)] pt-5 sm:flex-row sm:items-center">
-            <div className="flex flex-wrap items-center gap-3">
-              {/* F2：纯文本降级——不显示“开始实时翻译”麦克风按钮，改放明确提示，打字翻译仍可用。 */}
-              {textOnlyMode && !isLive ? (
-                <div
-                  className="i2-panel flex min-h-[52px] max-w-lg items-center gap-2.5 px-4 py-3"
-                  style={{ borderRadius: '16px' }}
-                >
-                  <MicOff className="h-4 w-4 shrink-0" style={{ color: accent }} />
-                  <div className="text-left">
-                    <div className="text-sm font-semibold text-[var(--i2-text)]">
-                      {degradedNotice ? '已切换到免费文字翻译' : t.textOnlyTitle}
-                    </div>
-                    <div className="mt-0.5 text-xs leading-relaxed" style={{ color: mutedText }}>
-                      {degradedNotice || t.textOnlyDesc}
-                    </div>
-                    {degradedNotice && (
-                      <button
-                        type="button"
-                        onClick={() => void handleRecheckGuestBreaker()}
-                        className="mt-1.5 text-xs font-medium underline cursor-pointer"
-                        style={{ color: accent }}
-                      >
-                        重新检测语音额度
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ) : !isLive ? (
-                <button
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => void handleStartInterpreter()}
-                  className="i2-pressable inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-sm transition disabled:opacity-60 cursor-pointer"
-                  style={{ background: accent }}
-                >
-                  {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
-                  <span>{isBusy ? t.connectingBtn : t.startBtn}</span>
-                </button>
-              ) : (
-                <BreathRings>
-                  <button
-                    type="button"
-                    onClick={() => void handleStopInterpreter()}
-                    className="i2-pressable inline-flex min-h-[52px] items-center justify-center gap-2.5 rounded-full bg-[var(--i2-text)] px-7 py-3.5 text-base font-semibold text-[var(--i2-bg)] shadow-sm transition cursor-pointer"
-                  >
-                    <Square className="h-3.5 w-3.5 fill-current" />
-                    <span>{t.stopBtn}</span>
-                  </button>
-                </BreathRings>
-              )}
-
-              {/* Live Timer & Voice Level Bars */}
-              {isLive && (
-                <div className="flex items-center gap-2.5">
-                  <WaveBars live={audioLevel > 0.03} bars={5} />
-                  <div className="text-xs font-medium tabular-nums">
-                    <span style={{ color: accent }}>
-                      {engineStatus === 'reconnecting' ? t.reconnectingBtn : t.liveStatus}
-                    </span>
-                    <span className="ml-2 text-[var(--i2-text-secondary)]">{formatTimer(elapsedSec)}</span>
-                    {firstSourceMs !== null && (
-                      <span
-                        className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5"
-                        style={{ color: accent }}
-                        title="最近一次 ASR 首个源语言转写的响应时间；不代表整句翻译完成时间"
-                      >
-                        {lang === 'zh' ? '识别' : lang === 'ar' ? 'التعرّف' : 'ASR'} {firstSourceMs}ms
-                      </span>
-                    )}
-                    {firstTokenMs !== null && (
-                      <span
-                        className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5"
-                        style={{ color: accent }}
-                        title="最近一次译文首响应的翻译服务耗时；不代表端到端通话延迟"
-                      >
-                        {lang === 'zh' ? '首译' : lang === 'ar' ? 'أول ترجمة' : 'First translation'} {firstTokenMs}ms
-                      </span>
-                    )}
-                    {finalTranslationMs !== null && (
-                      <span
-                        className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5"
-                        style={{ color: accent }}
-                        title="最近一次定稿翻译请求的服务响应耗时；不包含说话停顿与断句等待"
-                      >
-                        {lang === 'zh' ? '定稿' : lang === 'ar' ? 'نهائي' : 'Final'} {finalTranslationMs}ms
-                      </span>
-                    )}
-                    {Object.entries(voiceSpeakers).map(([ch, sp]) => (
-                      <span key={ch} className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5" title="声纹识别：按声音分清说话人">
-                        声纹：{sp.label}
-                      </span>
-                    ))}
-                    {pipelineStatus && pipelineStatus.pipeline !== 'legacy' && (
-                      <span className="ml-2 rounded-full border border-[var(--i2-border)] px-2 py-0.5" title="当前同传链路与识别提供方">
-                        {pipelineStatus.pipeline === 'live-new' ? '新链路' : '影子链路'}
-                        {pipelineStatus.asrProvider ? ` · ${pipelineStatus.asrProvider}` : ''}
-                        {pipelineStatus.asrLocality ? `（${pipelineStatus.asrLocality === 'local' ? '本地' : pipelineStatus.asrLocality}）` : ''}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* A4：健康状态条（丢帧/积压/链路不稳定必须可见，不静默） */}
-              {isLive && liveHealth && liveHealth.status !== 'healthy' && (
-                <div className="w-full text-xs" style={{ color: accent }} role="status">
-                  {liveHealth.message}
-                  {liveHealth.droppedFrames > 0 ? `（已丢 ${liveHealth.droppedFrames} 帧）` : ''}
-                </div>
-              )}
-              {isLive && uplinkDropped > 0 && (
-                <div className="w-full text-xs" style={{ color: accent }} role="status">
-                  网络跟不上，正在缓冲（上行已丢 {uplinkDropped} 帧）
-                </div>
-              )}
-              {/* A4：学习卡片（定稿后异步到达，与实时字幕分离） */}
-              {learningCard && Array.isArray(learningCard.words) && learningCard.words.length > 0 && (
-                <div className="w-full rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/70 px-4 py-3 text-xs">
-                  <div className="font-semibold text-[var(--i2-text)]">学习卡片</div>
-                  <div className="mt-1 flex flex-wrap gap-1.5" style={{ color: mutedText }}>
-                    {learningCard.words.slice(0, 8).map((w: any, i: number) => (
-                      <span key={i} className="rounded-full border border-[var(--i2-border)] px-2 py-0.5">
-                        {w.word}
-                        {w.meaning ? ` · ${w.meaning}` : ''}
-                        {w.root ? ` · 词根 ${w.root}` : ''}
-                      </span>
-                    ))}
-                  </div>
-                  {learningCard.register?.daily && (
-                    <div className="mt-1.5" style={{ color: mutedText }}>
-                      日常说法：{learningCard.register.daily}
-                      {learningCard.register.formal ? `　正式说法：${learningCard.register.formal}` : ''}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {recState === 'recording' && (
-                <span
-                  className="rounded-md px-2 py-0.5 text-[11px] font-medium text-white"
-                  style={{ background: accent }}
-                >
-                  {t.recBadge}
-                </span>
-              )}
-            </div>
-
-            {/* Direction & Recording Controls */}
-            <div className="flex flex-wrap items-center gap-3">
-              <SegmentedControl
-                value={activeSpeakerDir}
-                onChange={(v) => handleSwitchDirection(v as 'AUTO' | 'A' | 'B')}
-                options={[
-                  { value: 'AUTO', label: t.dirAuto },
-                  { value: 'A', label: t.dirA },
-                  { value: 'B', label: t.dirB },
-                ]}
-              />
-
-              {/* 2026-12-11 23:51：游客不限次使用实时翻译，但不保存录音，故不显示录音开关。 */}
-              {capabilities?.quota?.unlimited !== true && (
-                <label className="flex cursor-pointer items-center gap-1.5 text-xs" style={{ color: mutedText }}>
-                  <input
-                    type="checkbox"
-                    checked={recordEnabled}
-                    disabled={isLive}
-                    onChange={(e) => setRecordEnabled(e.target.checked)}
-                  />
-                  <span>{t.recordToggle}</span>
-                </label>
-              )}
-            </div>
-          </div>
-
-          {/* A4：新链路字幕界面（live-new 时挂载；legacy/shadow 不出现） */}
-          {pipelineStatus?.pipeline === 'live-new' && activeSession && (
-            <div className="mt-4">
-              <LiveIntelligence
-                ref={liveIntelligenceRef}
-                sessionId={activeSession.id}
-                kind="interpretation"
-                mode="AUTO"
-                myLanguage={myLanguage}
-                otherLanguage={otherLanguage}
-              />
-            </div>
-          )}
-
-          {/* Recording Consent Prompt */}
-          {showConsentPrompt && (
-            <div className="mt-4 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/85 p-4 text-xs">
-              <div className="font-semibold text-[var(--i2-text)]">{t.consentTitle}</div>
-              <p className="mt-1 leading-relaxed" style={{ color: mutedText }}>
-                {t.consentBody}
-              </p>
-              <div className="mt-3 flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConsentConfirmed(true);
-                    setShowConsentPrompt(false);
-                    setTimeout(() => void handleStartInterpreter(), 20);
-                  }}
-                  className="rounded-full px-4 py-1.5 text-xs font-medium text-white cursor-pointer"
-                  style={{ background: accent }}
-                >
-                  {t.consentConfirm}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRecordEnabled(false);
-                    setShowConsentPrompt(false);
-                  }}
-                  className="rounded-full border border-[var(--i2-border)] px-4 py-1.5 text-xs font-medium cursor-pointer"
-                >
-                  {t.consentCancel}
-                </button>
-              </div>
-            </div>
-          )}
         </div>
-      </section>
+      )}
 
-      {/* Saved Recording Playback Bar */}
       {activeAudioUrl && (
-        <section className="i2-glass flex flex-col gap-2 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between" style={{ borderRadius: '20px' }}>
-          <div className="flex items-center gap-2 text-xs font-medium">
+        <div className="mt-2 flex shrink-0 items-center justify-between gap-2 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2">
+          <div className="flex items-center gap-1.5 text-xs font-medium">
             <Play className="h-3.5 w-3.5" style={{ color: accent }} />
             <span>{t.recordingBar}</span>
           </div>
-          <audio ref={audioPlayerRef} src={activeAudioUrl} controls className="h-8 w-full sm:w-72" />
-        </section>
+          <audio ref={audioPlayerRef} src={activeAudioUrl} controls className="h-7 w-52 sm:w-64" />
+        </div>
       )}
 
-      {/* ── Section 02: Bilingual Workspace (Live Stream / AI Notes / PDF / Remote) ── */}
-      <section className="i2-enter flex flex-col gap-4" style={{ animationDelay: '120ms' }}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-baseline gap-2.5">
-            <span className="qh-index-no">02</span>
-            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.12em' }}>
-              {t.secStage}
-            </h2>
-          </div>
-
-          <SegmentedControl
-            value={activeTab}
-            onChange={(v) => setActiveTab(v as any)}
-            options={[
-              { value: 'stream', label: `${t.tabStream}${segments.length > 0 ? ` (${segments.length})` : ''}` },
-              { value: 'refined', label: t.tabRefined },
-              { value: 'pdf', label: t.tabPdf },
-              ...(mode === 'live_call' ? [{ value: 'livekit', label: t.tabRemote }] : []),
-            ]}
+      {/* A4：新链路字幕界面（live-new 时挂载） */}
+      {pipelineStatus?.pipeline === 'live-new' && activeSession && (
+        <div className="mt-2 shrink-0">
+          <LiveIntelligence
+            ref={liveIntelligenceRef}
+            sessionId={activeSession.id}
+            kind="interpretation"
+            mode="AUTO"
+            myLanguage={myLanguage}
+            otherLanguage={otherLanguage}
           />
         </div>
-        <hr className="qh-brush-rule -mt-1.5" style={{ color: accent }} aria-hidden="true" />
+      )}
 
-        {/* TAB 1: Live Simultaneous Subtitles & Quick Text Input */}
+      {/* ── Main Content Stage (80%+ of screen dedicated to live bilingual dialogue) ── */}
+      <section className="flex min-h-0 flex-1 flex-col pt-2">
         {activeTab === 'stream' && (
-          <div className="flex flex-col gap-3.5">
-            {/* 2026-12-12 LecSync 对标：直播结构化小结（每 8 句自动更新，也可手动更新） */}
-            {refinementBundle?.executiveSummary && (
-              <div className="i2-panel p-4 sm:p-5" style={{ borderRadius: '20px' }}>
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold" style={{ color: accent }}>
-                    实时小结
-                  </span>
-                  <button
-                    type="button"
-                    disabled={refining || segments.length === 0}
-                    onClick={() => void handleOptimizeTranscript()}
-                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--i2-border)] px-2.5 py-1 text-[11px] font-medium cursor-pointer disabled:opacity-40"
-                  >
-                    {refining ? '更新中…' : '更新小结'}
-                  </button>
-                </div>
-                <p className="text-sm leading-relaxed text-[var(--i2-text)]">{refinementBundle.executiveSummary}</p>
-                {keyVocabulary.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {keyVocabulary.slice(0, 4).map((kv) => (
-                      <span
-                        key={kv.term}
-                        className="rounded-full border border-[var(--i2-border)] px-2 py-0.5 text-[11px]"
-                        style={{ color: mutedText }}
-                      >
-                        {kv.term} · {kv.translation}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="i2-panel flex min-h-[280px] flex-col p-4 sm:p-5" style={{ borderRadius: '24px' }}>
-              {reconciledSegments.length === 0 && !isLive ? (
-                <div className="my-auto flex flex-col items-center justify-center py-10 text-center">
+          <div className="flex min-h-0 flex-1 flex-col">
+            {/* Scrollable Continuous Chat Canvas */}
+            <div className="flex-1 overflow-y-auto overscroll-contain px-1 py-2">
+              {conversationBubbles.length === 0 && !isLive ? (
+                <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-4 text-center">
                   <div
-                    className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl"
-                    style={{ background: accentSoft, color: accent }}
+                    className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]"
+                    style={{ color: accent }}
                   >
                     <Languages className="h-5 w-5" />
                   </div>
-                  <h3 className="text-sm font-medium text-[var(--i2-text)]">{t.emptyTitle}</h3>
-                  <p className="mt-1.5 max-w-md text-xs leading-relaxed" style={{ color: mutedText }}>
-                    {t.emptyDesc}
+                  <h2 className="text-base font-semibold text-[var(--i2-text)]">
+                    {isZh ? '随时开口，自动识别双方语言' : isAr ? 'تحدث بحرية — نتعرف على اللغة تلقائياً' : 'Speak naturally — languages detected automatically'}
+                  </h2>
+                  <p className="mt-1.5 max-w-sm text-xs leading-relaxed" style={{ color: mutedText }}>
+                    {isZh
+                      ? '我方对话靠右，对方对话靠左；原文与地道译文合并在同一气泡，边说边译，后台自动精校文字。'
+                      : isAr
+                        ? 'كلامك على اليمين والطرف الآخر على اليسار، مع دمج الأصل والترجمة الفورية في فقاعة واحدة.'
+                        : 'Your speech appears on the right, the other person on the left. Original and idiomatic translation stream live inside one clean bubble.'}
                   </p>
                 </div>
               ) : (
-                <div className="divide-y divide-[var(--i2-separator)]/80">
-                  {reconciledSegments.map((rec) => {
-                    const seg = toInterpreterSegment(rec, activeSession?.id || '');
-                    const srcRtl = langByCode.get(rec.sourceLanguage)?.rtl;
-                    const tgtRtl = langByCode.get(rec.targetLanguage)?.rtl;
-                    const isFinal = rec.isFinalized;
-                    const stateLabel =
-                      rec.state === 'recognizing'
-                        ? t.stateRecognizing
-                        : rec.state === 'translating'
-                          ? t.stateTranslating
-                          : rec.state === 'listening'
-                            ? t.stateListening
-                            : rec.isRevision
-                              ? t.stateRevised
-                              : t.stateFinalized;
-                    const stateToneClass =
-                      rec.state === 'recognizing'
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : rec.state === 'translating'
-                          ? 'text-sky-600 dark:text-sky-400'
-                          : rec.state === 'listening'
-                            ? 'text-zinc-500 dark:text-zinc-400'
-                            : 'text-emerald-600 dark:text-emerald-400';
+                <div className="flex flex-col gap-3.5 pb-4">
+                  {conversationBubbles.map((bubble) => {
+                    const isRight = bubble.side === 'right';
+                    const srcRtl = langByCode.get(bubble.sourceLanguage)?.rtl;
+                    const tgtRtl = langByCode.get(bubble.targetLanguage)?.rtl;
+                    const lastFinalSeg = [...bubble.segments].reverse().find((s) => s.isFinalized);
+                    const lastSegObj = lastFinalSeg ? toInterpreterSegment(lastFinalSeg, activeSession?.id || '') : null;
+
                     return (
-                      <article
-                        key={rec.segmentId}
-                        className={`py-3.5 first:pt-1 last:pb-1 transition-opacity ${!isFinal ? 'pl-3 border-l-2' : ''}`}
-                        style={!isFinal ? { borderLeftColor: accent } : undefined}
+                      <div
+                        key={bubble.bubbleId}
+                        className={`flex w-full ${isRight ? 'justify-end' : 'justify-start'}`}
                       >
-                        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs" style={{ color: mutedText }}>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleSeekRecording(rec.startMs)}
-                              className="font-mono text-[11px] tabular-nums hover:underline cursor-pointer"
-                              style={{ color: accent }}
-                            >
-                              {formatMs(rec.startMs)}
-                              {rec.endMs > rec.startMs ? `–${formatMs(rec.endMs)}` : ''}
-                            </button>
-
-                            {isFinal && editingSpeakerSegId === rec.segmentId ? (
-                              <div className="flex items-center gap-1.5">
-                                <input
-                                  type="text"
-                                  value={editingSpeakerName}
-                                  onChange={(e) => setEditingSpeakerName(e.target.value)}
-                                  className="w-28 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-0.5 text-xs text-[var(--i2-text)]"
-                                  autoFocus
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => void handleCorrectSpeaker(rec.segmentId)}
-                                  className="rounded-lg px-2 py-0.5 text-[11px] font-medium text-white cursor-pointer"
-                                  style={{ background: accent }}
-                                >
-                                  {t.save}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingSpeakerSegId(null)}
-                                  className="text-[11px] cursor-pointer"
-                                >
-                                  {t.cancel}
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={!isFinal}
-                                onClick={() => {
-                                  if (!isFinal) return;
-                                  setEditingSpeakerSegId(rec.segmentId);
-                                  setEditingSpeakerName(rec.speakerLabel);
-                                }}
-                                className="inline-flex items-center gap-1 font-medium text-[var(--i2-text)] enabled:hover:underline enabled:cursor-pointer"
-                              >
-                                <UserCheck className="h-3 w-3 opacity-60" />
-                                <span>{rec.speakerLabel}</span>
-                                {rec.speakerUncertain && (
-                                  <span className="text-[10px] text-amber-600 dark:text-amber-400">
-                                    ({t.speakerUncertain})
-                                  </span>
-                                )}
-                              </button>
-                            )}
-
-                            <span className="text-[11px] opacity-70">
-                              {displayLangName(rec.sourceLanguage)} → {displayLangName(rec.targetLanguage)}
-                            </span>
-
-                            <span className={`inline-flex items-center gap-1 text-[10px] font-medium ${stateToneClass}`}>
-                              {!isFinal && <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />}
-                              {stateLabel}
-                            </span>
-                          </div>
-
-                          {isFinal && (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => void handleReplaySegment(seg)}
-                                disabled={replayingSegId === rec.segmentId}
-                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                              >
-                                {replayingSegId === rec.segmentId ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <Volume2 className="h-3 w-3" />
-                                )}
-                                <span>{t.replay}</span>
-                              </button>
-                              {mode === 'language_learning' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleSaveToLanguageCenter(
-                                      rec.sourceText.slice(0, 80),
-                                      rec.translatedText.slice(0, 140),
-                                      rec.sourceLanguage,
-                                      rec.sourceText,
-                                    )
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                                >
-                                  <BookOpen className="h-3 w-3" />
-                                  <span>{t.savePhrase}</span>
-                                </button>
-                              )}
+                        <article
+                          className={`group relative w-fit max-w-[90%] sm:max-w-[78%] rounded-2xl border px-4 py-3 transition-colors ${
+                            isRight
+                              ? 'rounded-br-sm border-[var(--i2-brand)]/25 bg-[var(--i2-brand)]/[0.07] dark:bg-[var(--i2-brand)]/[0.15]'
+                              : 'rounded-bl-sm border-[var(--i2-border)] bg-[var(--i2-surface)]'
+                          }`}
+                        >
+                          {/* Subtle Turn Header: Direction + Live Status + Hover Actions */}
+                          <div className="mb-1.5 flex items-center justify-between gap-3 text-[11px]" style={{ color: mutedText }}>
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-medium text-[var(--i2-text)]">
+                                {isRight ? (isZh ? '我方' : isAr ? 'أنا' : 'Me') : (isZh ? '对方' : isAr ? 'الطرف الآخر' : 'Other')}
+                              </span>
+                              <span className="opacity-70">
+                                {displayLangName(bubble.sourceLanguage)} → {displayLangName(bubble.targetLanguage)}
+                              </span>
+                              {bubble.isLive ? (
+                                <span className="inline-flex items-center gap-1 font-medium" style={{ color: accent }}>
+                                  <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" />
+                                  {bubble.liveState === 'translating' ? t.stateTranslating : t.stateRecognizing}
+                                </span>
+                              ) : bubble.isRefined ? (
+                                <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-600 dark:text-emerald-400">
+                                  <Check className="h-2.5 w-2.5" />
+                                  {isZh ? '已精校' : 'Polished'}
+                                </span>
+                              ) : null}
                             </div>
-                          )}
-                        </div>
 
-                        {rec.sourceText && (
-                          <div
-                            dir={srcRtl ? 'rtl' : 'ltr'}
-                            className={`text-[15px] leading-relaxed ${!isFinal ? 'italic opacity-90' : ''}`}
-                            style={{ color: mutedText }}
-                          >
-                            {rec.sourceText}
+                            {!bubble.isLive && (
+                              <div className="flex items-center gap-1 opacity-75 transition group-hover:opacity-100">
+                                {lastSegObj && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleReplaySegment(lastSegObj)}
+                                    disabled={replayingSegId === lastSegObj.id}
+                                    className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                                    title={t.replay}
+                                  >
+                                    {replayingSegId === lastSegObj.id ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Volume2 className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => void handleCopyBubble(bubble.bubbleId, bubble.sourceText, bubble.translatedText)}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                                  title={isZh ? '复制双语' : 'Copy'}
+                                >
+                                  {copiedBubbleId === bubble.bubbleId ? (
+                                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                  ) : (
+                                    <Copy className="h-3 w-3" />
+                                  )}
+                                </button>
+                                {mode === 'language_learning' && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleSaveToLanguageCenter(
+                                        bubble.sourceText.slice(0, 80),
+                                        bubble.translatedText.slice(0, 140),
+                                        bubble.sourceLanguage,
+                                        bubble.sourceText,
+                                      )
+                                    }
+                                    className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                                    title={t.savePhrase}
+                                  >
+                                    <BookOpen className="h-3 w-3" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
                           </div>
-                        )}
-                        {rec.translatedText ? (
-                          <div
-                            dir={tgtRtl ? 'rtl' : 'ltr'}
-                            className={`mt-1 text-[18px] leading-relaxed text-[var(--i2-text)] ${isFinal ? 'font-medium' : 'font-normal opacity-85'}`}
-                          >
-                            {rec.translatedText}
-                          </div>
-                        ) : !isFinal ? (
-                          <div className="mt-1 text-xs italic opacity-60" style={{ color: mutedText }}>
-                            {rec.state === 'translating' ? `${t.stateTranslating}…` : `${t.stateRecognizing}…`}
-                          </div>
-                        ) : null}
-                      </article>
+
+                          {/* Merged Bilingual Body: Original on top, Idiomatic Translation below */}
+                          {bubble.sourceText && (
+                            <p
+                              dir={srcRtl ? 'rtl' : 'ltr'}
+                              className="text-[14.5px] leading-[1.7] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
+                            >
+                              {bubble.sourceText}
+                              {bubble.isLive && !bubble.translatedText && (
+                                <span className="ml-1 inline-block h-3.5 w-0.5 align-middle bg-current animate-pulse" />
+                              )}
+                            </p>
+                          )}
+
+                          {bubble.sourceText && (bubble.translatedText || bubble.isLive) && (
+                            <div className="my-2 border-t border-[var(--i2-border)]/70" />
+                          )}
+
+                          {bubble.translatedText ? (
+                            <p
+                              dir={tgtRtl ? 'rtl' : 'ltr'}
+                              className="text-[17px] sm:text-[18px] font-medium leading-[1.75] text-[var(--i2-text)] whitespace-pre-wrap break-words"
+                            >
+                              {bubble.translatedText}
+                              {bubble.isLive && (
+                                <span
+                                  className="ml-1 inline-block h-4 w-0.5 align-middle animate-pulse"
+                                  style={{ background: accent }}
+                                />
+                              )}
+                            </p>
+                          ) : bubble.isLive ? (
+                            <p className="text-xs text-[var(--i2-text-tertiary)]">
+                              {bubble.liveState === 'translating' ? `${t.stateTranslating}…` : `${t.stateRecognizing}…`}
+                            </p>
+                          ) : null}
+                        </article>
+                      </div>
                     );
                   })}
 
-                  {/* Listening state row when mic is live and waiting for next utterance */}
+                  {/* Quiet Listening Indicator when mic is live and waiting for speech */}
                   {isLive && activeProvisionalCount === 0 && (
-                    <div className="flex items-center gap-2.5 py-3 text-xs" style={{ color: mutedText }}>
-                      <span
-                        className="h-2 w-2 rounded-full animate-pulse"
-                        style={{ background: audioLevel > 0.08 ? accent : 'currentColor' }}
-                      />
-                      <span>{t.stateListening}</span>
+                    <div className="flex justify-center pt-1">
+                      <div className="inline-flex items-center gap-2 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3.5 py-1.5 text-xs" style={{ color: mutedText }}>
+                        <span
+                          className="h-2 w-2 rounded-full animate-pulse"
+                          style={{ background: audioLevel > 0.06 ? accent : 'currentColor' }}
+                        />
+                        <span>{t.stateListening}</span>
+                      </div>
                     </div>
                   )}
                   <div ref={streamEndRef} />
@@ -2361,29 +2109,117 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               )}
             </div>
 
-            {/* Quick Text Input Bar (always ready for silent instant translation) */}
-            <form
-              onSubmit={(e) => void handleSendQuickText(e)}
-              className="i2-panel flex min-h-[52px] items-center gap-2 px-3.5 py-3"
-              style={{ borderRadius: '20px' }}
-            >
-              <input
-                type="text"
-                value={quickText}
-                onChange={(e) => setQuickText(e.target.value)}
-                placeholder={t.quickPlaceholder}
-                className="min-w-0 flex-1 bg-transparent px-1.5 text-base text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
-              />
-              <button
-                type="submit"
-                disabled={sendingQuickText || !quickText.trim()}
-                className="i2-pressable inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-5 py-2.5 text-sm font-medium text-white transition disabled:opacity-40 cursor-pointer"
-                style={{ background: accent }}
+            {/* Optional Expandable Quick Text Input (hidden by default for minimalist screen) */}
+            {showQuickInput && (
+              <form
+                onSubmit={(e) => void handleSendQuickText(e)}
+                className="mb-2 flex shrink-0 items-center gap-2 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2"
               >
-                {sendingQuickText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                <span>{t.quickSend}</span>
-              </button>
-            </form>
+                <input
+                  type="text"
+                  autoFocus
+                  value={quickText}
+                  onChange={(e) => setQuickText(e.target.value)}
+                  placeholder={t.quickPlaceholder}
+                  className="min-w-0 flex-1 bg-transparent text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
+                />
+                <button
+                  type="submit"
+                  disabled={sendingQuickText || !quickText.trim()}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium text-white transition disabled:opacity-40 cursor-pointer"
+                  style={{ background: accent }}
+                >
+                  {sendingQuickText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                  <span>{t.quickSend}</span>
+                </button>
+              </form>
+            )}
+
+            {/* ── Minimalist Docked Bottom Bar: Microphone + Essential Controls Only ── */}
+            <div className="shrink-0 border-t border-[var(--i2-border)] pt-2.5 pb-1">
+              <div className="flex items-center justify-between gap-2">
+                {/* Left: Auto-Direction Selector + Keyboard Input Toggle */}
+                <div className="flex items-center gap-1.5">
+                  <div className="inline-flex items-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-0.5 text-[11px] font-medium">
+                    {(
+                      [
+                        { v: 'AUTO' as const, label: isZh ? '自动' : isAr ? 'تلقائي' : 'Auto' },
+                        { v: 'A' as const, label: isZh ? '我方' : isAr ? 'أنا' : 'Me' },
+                        { v: 'B' as const, label: isZh ? '对方' : isAr ? 'الآخر' : 'Other' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = activeSpeakerDir === opt.v;
+                      return (
+                        <button
+                          key={opt.v}
+                          type="button"
+                          onClick={() => handleSwitchDirection(opt.v)}
+                          className="rounded-md px-2 py-1 transition cursor-pointer"
+                          style={
+                            active
+                              ? { background: accent, color: '#FFFFFF' }
+                              : { color: mutedText }
+                          }
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowQuickInput((v) => !v)}
+                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                    style={showQuickInput ? { borderColor: accent, color: accent } : undefined}
+                    title={isZh ? '打字翻译' : 'Type to translate'}
+                    aria-label={isZh ? '打字翻译' : 'Type to translate'}
+                  >
+                    <Keyboard className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {/* Center: Hero Microphone Start / Stop Button */}
+                <div className="flex items-center gap-2.5">
+                  {!isLive ? (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleStartInterpreter()}
+                      className="inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-sm font-medium text-white shadow-sm transition hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                      style={{ background: accent }}
+                    >
+                      {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
+                      <span>{isBusy ? t.connectingBtn : (isZh ? '开始对话' : isAr ? 'ابدأ' : 'Speak')}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleStopInterpreter()}
+                      className="inline-flex h-11 items-center justify-center gap-2.5 rounded-full bg-red-600 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 cursor-pointer"
+                    >
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                      <WaveBars live={audioLevel > 0.03} bars={4} />
+                      <span className="font-mono text-xs tabular-nums">{formatTimer(elapsedSec)}</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Right: Quick Mute / Speaker Toggle */}
+                <div className="flex items-center justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setAudioControls((c) => ({ ...c, muted: !c.muted }))}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                    style={audioControls.muted ? { color: '#DC2626', borderColor: 'rgba(220,38,38,0.35)' } : undefined}
+                    title={audioControls.muted ? t.unmute : t.mute}
+                    aria-label={audioControls.muted ? t.unmute : t.mute}
+                  >
+                    {audioControls.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 

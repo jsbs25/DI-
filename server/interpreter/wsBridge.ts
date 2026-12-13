@@ -38,11 +38,13 @@ import {
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
 import { resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
+import { detectSpokenLanguage, isOppositeChannelEcho, resolveBidirectionalRoute } from './languageDetector.ts';
 import {
   getInterpreterLiveAiClient,
   getInterpreterProviderAvailability,
   resolveSessionRoute,
   synthesizeInterpreterSpeech,
+  polishFinalizedTurn,
   translateSpeculativePhraseStream,
   translateTextUniversal,
 } from './translationEngine.ts';
@@ -276,6 +278,98 @@ export function attachInterpreterWs(
     let boundSessionId: string | null = null;
     let sessionOriginMs = Date.now();
     let speculativeSeq = 0;
+    const recentTurns: Array<{ dir: 'A' | 'B'; sourceLanguage: string; targetLanguage: string; sourceText: string; translatedText: string }> = [];
+    const recentFinalizedFingerprints: Array<{ norm: string; at: number }> = [];
+
+    const formatRecentContext = (): string =>
+      recentTurns
+        .slice(-4)
+        .map((t) => `[${t.dir === 'A' ? 'Me' : 'Other'} ${t.sourceLanguage}->${t.targetLanguage}] ${t.sourceText} => ${t.translatedText}`)
+        .join('\n');
+
+    const normalizeFingerprint = (s: string): string =>
+      String(s || '')
+        .toLowerCase()
+        .replace(/[\s.,!?;:，。！？；：、؟،"'«»()[\]{}\-—…]+/gu, '');
+
+    const isRecentDuplicate = (srcText: string, tgtText: string): boolean => {
+      const now = Date.now();
+      while (recentFinalizedFingerprints.length > 0 && now - recentFinalizedFingerprints[0].at > 4500) {
+        recentFinalizedFingerprints.shift();
+      }
+      const a = normalizeFingerprint(srcText);
+      const b = normalizeFingerprint(tgtText);
+      if (!a && !b) return true;
+      for (const fp of recentFinalizedFingerprints) {
+        if ((a && a.length >= 4 && fp.norm === a) || (b && b.length >= 4 && fp.norm === b)) {
+          return true;
+        }
+      }
+      if (a.length >= 4) recentFinalizedFingerprints.push({ norm: a, at: now });
+      if (b.length >= 4) recentFinalizedFingerprints.push({ norm: b, at: now });
+      return false;
+    };
+
+    const scheduleBackgroundPolish = (saved: {
+      id: string;
+      sessionId: string;
+      direction: 'A' | 'B';
+      speakerId: string;
+      speakerLabel: string;
+      sourceLanguage: string;
+      targetLanguage: string;
+      sourceText: string;
+      translatedText: string;
+      startMs: number;
+      endMs: number;
+    }) => {
+      const contextSnapshot = formatRecentContext();
+      void (async () => {
+        try {
+          const polished = await polishFinalizedTurn({
+            sourceText: saved.sourceText,
+            translatedText: saved.translatedText,
+            sourceLanguage: saved.sourceLanguage,
+            targetLanguage: saved.targetLanguage,
+            recentContext: contextSnapshot,
+          });
+          if (socketClosed || !polished.ok || !polished.changed) return;
+          const updated = interpreterDb.updateSegmentText(saved.sessionId, saved.id, {
+            sourceLanguage: polished.detectedSourceLanguage,
+            sourceText: polished.sourceText,
+            translatedText: polished.translatedText,
+            provider: polished.provider,
+          });
+          if (socketClosed) return;
+          // Also keep rolling context up to date with the polished version
+          const lastTurn = recentTurns[recentTurns.length - 1];
+          if (lastTurn && lastTurn.sourceText === saved.sourceText) {
+            lastTurn.sourceLanguage = polished.detectedSourceLanguage;
+            lastTurn.sourceText = polished.sourceText;
+            lastTurn.translatedText = polished.translatedText;
+          }
+          safeSend(ws, {
+            type: 'session.segment.update',
+            channel: saved.direction,
+            segmentId: saved.id,
+            speakerId: saved.speakerId,
+            speakerLabel: saved.speakerLabel,
+            sourceLanguage: updated?.sourceLanguage || polished.detectedSourceLanguage,
+            targetLanguage: saved.targetLanguage,
+            sourceText: updated?.sourceText || polished.sourceText,
+            translatedText: updated?.translatedText || polished.translatedText,
+            startMs: saved.startMs,
+            endMs: saved.endMs,
+            state: 'finalized',
+            isFinalized: true,
+            isRevision: true,
+            provider: polished.provider,
+          });
+        } catch {
+          // Silent background enhancement: never disrupt live stream on failure
+        }
+      })();
+    };
     let preferBinaryAudio = false;
     let isAlive = true;
     let socketClosed = false;
@@ -516,6 +610,32 @@ export function attachInterpreterWs(
         return;
       }
 
+      // Suppress opposite-channel echoes in dual-channel AUTO mode and prevent duplicate records
+      if (isAutoDual && isOppositeChannelEcho(src, tgt, ch.targetLanguage)) {
+        ch.inputBuffer = '';
+        ch.outputBuffer = '';
+        ch.activeTurnFirstAudioAt = 0;
+        return;
+      }
+      if (isRecentDuplicate(src, tgt)) {
+        ch.inputBuffer = '';
+        ch.outputBuffer = '';
+        ch.activeTurnFirstAudioAt = 0;
+        return;
+      }
+
+      const chA = channels.get('A');
+      const chB = channels.get('B');
+      const detSrc = detectSpokenLanguage(src || tgt, chA?.sourceLanguage || chB?.targetLanguage, chA?.targetLanguage);
+      const resolvedSourceLanguage =
+        detSrc.code !== 'auto' && detSrc.confidence >= 0.72
+          ? detSrc.code
+          : ch.sourceLanguage !== 'auto'
+            ? ch.sourceLanguage
+            : ch.channel === 'B'
+              ? (chA?.targetLanguage || 'auto')
+              : (chB?.targetLanguage || 'auto');
+
       const endMs = Math.max(0, Date.now() - sessionOriginMs);
       const startMs = ch.activeTurnFirstAudioAt > 0
         ? Math.max(0, Math.min(endMs, ch.activeTurnFirstAudioAt - sessionOriginMs))
@@ -530,7 +650,7 @@ export function attachInterpreterWs(
             direction: ch.channel,
             speakerId: ch.speakerId,
             speakerLabel: ch.speakerLabel,
-            sourceLanguage: ch.sourceLanguage,
+            sourceLanguage: resolvedSourceLanguage,
             targetLanguage: ch.targetLanguage,
             sourceText: src || tgt,
             translatedText: tgt || src,
@@ -540,12 +660,26 @@ export function attachInterpreterWs(
             provider: ch.providerLabel,
           });
 
+          recentTurns.push({
+            dir: ch.channel,
+            sourceLanguage: resolvedSourceLanguage,
+            targetLanguage: ch.targetLanguage,
+            sourceText: saved.sourceText,
+            translatedText: saved.translatedText,
+          });
+          if (recentTurns.length > 8) recentTurns.shift();
+
           safeSend(ws, {
             type: 'session.segment.finalized',
             channel: ch.channel,
             segment: saved,
             reason,
           });
+
+          // Automatically polish punctuation, ASR accuracy, and idiomatic phrasing silently in background
+          if (reason !== 'close') {
+            scheduleBackgroundPolish(saved);
+          }
         } catch {
           // Session may have been deleted concurrently before WS teardown
         }
@@ -766,6 +900,7 @@ export function attachInterpreterWs(
                     segmentId: ch.activeSegmentId,
                     delta: rawDelta,
                     fullText: ch.inputBuffer,
+                    sourceLanguage: detectSpokenLanguage(ch.inputBuffer, ch.sourceLanguage, ch.targetLanguage).code,
                     speakerId: ch.speakerId,
                     speakerLabel: ch.speakerLabel,
                   });
@@ -814,6 +949,7 @@ export function attachInterpreterWs(
                   delta: rawDelta,
                   fullText: ch.outputBuffer,
                   sourceText: ch.inputBuffer,
+                  sourceLanguage: detectSpokenLanguage(ch.inputBuffer, ch.sourceLanguage, ch.targetLanguage).code,
                   targetLanguage: ch.targetLanguage,
                   speakerId: ch.speakerId,
                   speakerLabel: ch.speakerLabel,
@@ -1588,26 +1724,36 @@ export function attachInterpreterWs(
         const chB = channels.get('B');
         const langA = normalizeLangCode(chB?.targetLanguage || chA?.sourceLanguage || 'zh');
         const langB = normalizeLangCode(chA?.targetLanguage || 'en');
-        const outDir: 'A' | 'B' = lockedDir || 'A';
+        const route = resolveBidirectionalRoute({
+          text: cleanText,
+          langA,
+          langB,
+          lockedDir,
+        });
+        const resolvedDir: 'A' | 'B' = lockedDir || route.dir;
 
         void translateSpeculativePhraseStream({
           text: cleanText,
           langA,
           langB,
-          lockedTarget: lockedCh?.targetLanguage,
+          lockedDir,
+          lockedTarget: lockedCh?.targetLanguage || route.targetLanguage,
+          contextHint: formatRecentContext(),
           shouldAbort: () => socketClosed || seq !== speculativeSeq || isLiveRecentlyActive(),
-          onPartial: (translatedSoFar, latencyMs) => {
+          onPartial: (translatedSoFar, latencyMs, meta) => {
             if (socketClosed || seq !== speculativeSeq || isLiveRecentlyActive()) return;
-            const outCh = channels.get(outDir) || chA;
+            const finalDir = meta?.dir || resolvedDir;
+            const outCh = channels.get(finalDir) || (finalDir === 'B' ? chB : chA) || chA;
             safeSend(ws, {
               type: 'session.speculative.delta',
-              channel: outDir,
+              channel: finalDir,
               segmentId: 'spec_live',
               sourceText: cleanText,
               translatedText: translatedSoFar,
-              targetLanguage: lockedCh?.targetLanguage || langB,
-              speakerId: outCh?.speakerId || 'spk_a',
-              speakerLabel: outCh?.speakerLabel || 'Me',
+              sourceLanguage: meta?.sourceLanguage || route.sourceLanguage,
+              targetLanguage: meta?.targetLanguage || lockedCh?.targetLanguage || route.targetLanguage,
+              speakerId: outCh?.speakerId || (finalDir === 'B' ? 'spk_b' : 'spk_a'),
+              speakerLabel: outCh?.speakerLabel || (finalDir === 'B' ? 'Other' : 'Me'),
               latencyMs,
             });
           },
@@ -1627,6 +1773,7 @@ export function attachInterpreterWs(
             text: cleanText,
             sourceLanguage: sourceLang,
             targetLanguage: targetLang,
+            contextHint: formatRecentContext(),
           });
           if (!tr.ok) {
             safeSend(ws, { type: 'session.error', channel: dir, message: tr.error || 'Translation failed' });

@@ -1075,25 +1075,35 @@ export class InterpreterAudioEngine {
             }
           }
         } else if (msg.type === 'session.input_transcript.delta') {
+          const chDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           this.callbacks.onPartial({
             segmentId: msg.segmentId,
-            channel: msg.channel === 'B' ? 'B' : 'A',
-            speakerId: msg.speakerId || 'spk_a',
-            speakerLabel: msg.speakerLabel || 'Speaker',
+            channel: chDir,
+            speakerId: msg.speakerId || this.channelTargets[chDir].speakerId,
+            speakerLabel: msg.speakerLabel || this.channelTargets[chDir].speakerLabel,
+            sourceLanguage:
+              msg.sourceLanguage && msg.sourceLanguage !== 'auto'
+                ? msg.sourceLanguage
+                : this.channelTargets[chDir].sourceLanguage,
             sourceText: msg.fullText || msg.delta || '',
             translatedText: '',
-            targetLanguage: this.channelTargets[msg.channel === 'B' ? 'B' : 'A'].targetLanguage,
+            targetLanguage: this.channelTargets[chDir].targetLanguage,
           });
         } else if (msg.type === 'session.output_transcript.delta') {
           this.lastAuthoritativeDeltaAt = Date.now();
+          const chDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           this.callbacks.onPartial({
             segmentId: msg.segmentId,
-            channel: msg.channel === 'B' ? 'B' : 'A',
-            speakerId: msg.speakerId || 'spk_a',
-            speakerLabel: msg.speakerLabel || 'Speaker',
+            channel: chDir,
+            speakerId: msg.speakerId || this.channelTargets[chDir].speakerId,
+            speakerLabel: msg.speakerLabel || this.channelTargets[chDir].speakerLabel,
+            sourceLanguage:
+              msg.sourceLanguage && msg.sourceLanguage !== 'auto'
+                ? msg.sourceLanguage
+                : this.channelTargets[chDir].sourceLanguage,
             sourceText: msg.sourceText || '',
             translatedText: msg.fullText || msg.delta || '',
-            targetLanguage: msg.targetLanguage || this.channelTargets[msg.channel === 'B' ? 'B' : 'A'].targetLanguage,
+            targetLanguage: msg.targetLanguage || this.channelTargets[chDir].targetLanguage,
           });
         } else if (msg.type === 'session.output_audio.delta' && msg.audio) {
           this.playPcm16Base64(msg.audio, msg.sampleRate || 24000, msg.channel === 'B' ? 'B' : 'A');
@@ -1550,11 +1560,11 @@ export class InterpreterAudioEngine {
       const ws = this.ws;
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
 
-      // AUTO uses the A-side source locale for this browser recognizer; lock the
-      // preview to that channel so its target language is unambiguous.
-      const dir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
+      // Send actual activeChannel ('AUTO' | 'A' | 'B') so server resolves exact spoken language & direction!
+      const previewChannel: 'AUTO' | 'A' | 'B' =
+        this.activeChannel === 'A' || this.activeChannel === 'B' ? this.activeChannel : 'AUTO';
       try {
-        ws.send(JSON.stringify({ type: 'interim.preview', channel: dir, text: clean }));
+        ws.send(JSON.stringify({ type: 'interim.preview', channel: previewChannel, text: clean }));
         this.lastSpeculativeSentText = clean;
         this.lastSpeculativeSentAt = Date.now();
       } catch {}

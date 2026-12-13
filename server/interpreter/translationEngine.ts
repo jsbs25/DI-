@@ -27,6 +27,7 @@ import {
   retranslateChineseOnly,
   sanitizeChineseOutput,
 } from './transcriptClean.ts';
+import { detectSpokenLanguage, resolveBidirectionalRoute } from './languageDetector.ts';
 
 /**
  * 目标中文守门：译文混入别的语言时清理；整段翻错语种时用免费 AI 路重翻一次。
@@ -307,13 +308,14 @@ export async function translateTextUniversal(opts: {
 
   const targetName = targetSpec ? `${targetSpec.nameEn} (${targetSpec.nameNative})` : target;
   const sysInstruction = [
-    `You are a simultaneous conference interpreter translating speech accurately into ${targetName}.`,
-    `First understand what the speaker really means: fix obvious speech-recognition mistakes, mispronunciations and slips of the tongue from context before translating; never translate a misheard word literally into something else.`,
-    `If the target language is Chinese, output ONLY Simplified Chinese characters — never mix Arabic, Latin or any other script.`,
-    `Preserve names, numbers, dates, currency, religious, academic, medical, and legal terms faithfully.`,
-    `Do NOT add commentary, quotes, explanations, or extra sentences.`,
-    `If the input is already entirely in ${targetName}, return it cleanly with proper punctuation.`,
-    `Return ONLY valid JSON: {"detectedSourceLanguage":"<iso-639-1>","translatedText":"<translation>"}`,
+    `You are an elite human simultaneous interpreter translating live spoken dialogue naturally and idiomatically into ${targetName}.`,
+    `1) First silently understand the speaker's true intent: fix obvious speech-recognition typos, homophones, stutters, and missing punctuation from context before translating — never translate a misheard word literally.`,
+    `2) Understand regional dialects accurately (including Levantine, Egyptian, Gulf, and Modern Standard Arabic; colloquial Chinese; conversational English) and render natural, idiomatic expressions that a native speaker of ${targetName} would actually say.`,
+    `3) Preserve exact names, numbers, dates, prices, religious, academic, medical, and technical terms faithfully.`,
+    `4) If the target language is Chinese, output ONLY clean Simplified Chinese with standard Chinese punctuation (，。？！) — never mix foreign scripts unless a proper brand/code name requires it.`,
+    `5) Do NOT add commentary, quotes, explanations, or extra sentences.`,
+    `6) If the input is already entirely in ${targetName}, return it cleanly corrected with neat punctuation.`,
+    `Return ONLY valid JSON: {"detectedSourceLanguage":"<iso-639-1>","translatedText":"<idiomatic translation>"}`,
   ].join(' ');
 
   // 0. 翻译前先理清说话人到底想说什么（2026-12-12 追加定版）：
@@ -324,31 +326,11 @@ export async function translateTextUniversal(opts: {
   });
   const textToTranslate = cleaned.text;
 
-  // 0. 免费无钥匙双通道竞速做主路（gtx + dict-chrome-ex 并行，先出者胜；单路实测约 1.3–1.9 秒，
-  //    预算给到 2500ms 让两路都有公平胜出机会；超时/失败即落到 Gemini 质量路兜底）。
-  const freeWinner = await Promise.race([
-    translateViaFreeGoogleRace(textToTranslate, source, target),
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
-  ]);
-  if (freeWinner) {
-    const guarded = await guardChineseTarget(freeWinner.translatedText, target, textToTranslate, source);
-    if (!guarded.ok) {
-      // 整段翻错语种且重翻失败：不返回错语种译文，落到下一路
-    } else {
-      return {
-        ok: true,
-        translatedText: guarded.text,
-        detectedSourceLanguage: freeWinner.detectedSourceLanguage,
-        provider: guarded.retranslated ? `${freeWinner.provider} + 中文重翻` : freeWinner.provider,
-        latencyMs: Date.now() - started,
-      };
-    }
-  }
-
   // 1. Google Gemini ultra-low-latency direct translation (gemini-3.5-flash-lite MINIMAL ~350ms -> gemini-4-hydrogen LOW)
   const ai = getInterpreterGeminiClient();
   if (ai) {
-    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
+    const modelCandidates: ReadonlyArray<'gemini-4-hydrogen' | 'gemini-3.5-flash-lite'> = opts.skipAiClean ? ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] : ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
+    for (const modelName of modelCandidates) {
       try {
         const resp = await ai.models.generateContent({
           model: modelName,
@@ -387,6 +369,27 @@ export async function translateTextUniversal(opts: {
       } catch {
         // try next model or fall through to unified router
       }
+    }
+  }
+
+  // 0. 免费无钥匙双通道竞速做主路（gtx + dict-chrome-ex 并行，先出者胜；单路实测约 1.3–1.9 秒，
+  //    预算给到 2500ms 让两路都有公平胜出机会；超时/失败即落到 Gemini 质量路兜底）。
+  const freeWinner = await Promise.race([
+    translateViaFreeGoogleRace(textToTranslate, source, target),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+  ]);
+  if (freeWinner) {
+    const guarded = await guardChineseTarget(freeWinner.translatedText, target, textToTranslate, source);
+    if (!guarded.ok) {
+      // 整段翻错语种且重翻失败：不返回错语种译文，落到下一路
+    } else {
+      return {
+        ok: true,
+        translatedText: guarded.text,
+        detectedSourceLanguage: freeWinner.detectedSourceLanguage,
+        provider: guarded.retranslated ? `${freeWinner.provider} + 中文重翻` : freeWinner.provider,
+        latencyMs: Date.now() - started,
+      };
     }
   }
 
@@ -933,26 +936,53 @@ export async function translateSpeculativePhraseStream(opts: {
   langA: string;
   langB: string;
   lockedTarget?: string;
+  lockedDir?: 'A' | 'B' | null;
+  contextHint?: string;
   shouldAbort?: () => boolean;
-  onPartial: (translatedSoFar: string, latencyMs: number) => void;
-}): Promise<{ ok: boolean; translatedText: string; targetLanguage: string; latencyMs: number }> {
+  onPartial: (
+    translatedSoFar: string,
+    latencyMs: number,
+    meta?: { dir: 'A' | 'B'; sourceLanguage: string; targetLanguage: string },
+  ) => void;
+}): Promise<{
+  ok: boolean;
+  translatedText: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  dir: 'A' | 'B';
+  latencyMs: number;
+}> {
   const started = Date.now();
-  const rawClean = String(opts.text || '').trim().slice(0, 320);
-  const targetLang = opts.lockedTarget || opts.langB;
-  if (rawClean.length < 2) return { ok: false, translatedText: '', targetLanguage: targetLang, latencyMs: 0 };
-  // 规则纠错（同步、0 延迟）；AI 层不跑，避免拖慢首字。
-  const clean = cleanTranscriptRules(rawClean, opts.langA).text;
-  if (clean.length < 2) return { ok: false, translatedText: '', targetLanguage: targetLang, latencyMs: 0 };
+  const rawClean = String(opts.text || '').trim().slice(0, 360);
+  const route = resolveBidirectionalRoute({
+    text: rawClean,
+    langA: opts.langA,
+    langB: opts.langB,
+    lockedDir: opts.lockedDir ?? null,
+  });
+  const targetLang = opts.lockedTarget ? normalizeLangCode(opts.lockedTarget) : route.targetLanguage;
+  const sourceLang = route.sourceLanguage;
+  const dir: 'A' | 'B' = opts.lockedDir || route.dir;
 
-  const specA = getLanguageSpec(opts.langA);
-  const specB = getLanguageSpec(opts.langB);
-  const nameA = specA ? `${specA.nameEn} (${specA.nameNative})` : opts.langA;
-  const nameB = specB ? `${specB.nameEn} (${specB.nameNative})` : opts.langB;
-  const zhOnly = targetLang === 'zh' ? ' Output ONLY Simplified Chinese characters.' : '';
+  if (rawClean.length < 2) {
+    return { ok: false, translatedText: '', sourceLanguage: sourceLang, targetLanguage: targetLang, dir, latencyMs: 0 };
+  }
+  const clean = cleanTranscriptRules(rawClean, sourceLang).text;
+  if (clean.length < 2) {
+    return { ok: false, translatedText: '', sourceLanguage: sourceLang, targetLanguage: targetLang, dir, latencyMs: 0 };
+  }
 
-  const prompt = opts.lockedTarget
-    ? `Translate naturally into ${getLanguageSpec(opts.lockedTarget)?.nameEn || opts.lockedTarget}.${zhOnly} Output ONLY the translation, nothing else:\n${clean}`
-    : `Simultaneous interpreter between ${nameA} and ${nameB}. If input is ${nameA}, translate to ${nameB}; if input is ${nameB}, translate to ${nameA}.${zhOnly} Output ONLY the translation, nothing else:\n${clean}`;
+  const targetSpec = getLanguageSpec(targetLang);
+  const sourceSpec = getLanguageSpec(sourceLang);
+  const targetName = targetSpec ? `${targetSpec.nameEn} (${targetSpec.nameNative})` : targetLang;
+  const sourceName = sourceSpec ? `${sourceSpec.nameEn} (${sourceSpec.nameNative})` : sourceLang;
+  const dialectNote = route.dialectHint && route.dialectHint !== 'ar-MSA'
+    ? ` Source includes spoken Arabic dialect (${route.dialectHint}); translate the natural spoken meaning idiomatically.`
+    : '';
+  const zhOnly = targetLang === 'zh' ? ' Output ONLY natural Simplified Chinese.' : '';
+  const ctxBlock = opts.contextHint ? `Recent conversation context:\n${opts.contextHint.slice(0, 600)}\n\n` : '';
+
+  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech naturally and idiomatically into ${targetName} (fix obvious speech-recognition slips silently, keep phrasing fluent and native-sounding).${dialectNote}${zhOnly} Output ONLY the translation, no quotes or notes:\n${clean}`;
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
@@ -967,36 +997,174 @@ export async function translateSpeculativePhraseStream(opts: {
       let acc = '';
       for await (const chunk of stream) {
         if (opts.shouldAbort?.()) {
-          return { ok: false, translatedText: '', targetLanguage: targetLang, latencyMs: Date.now() - started };
+          return { ok: false, translatedText: '', sourceLanguage: sourceLang, targetLanguage: targetLang, dir, latencyMs: Date.now() - started };
         }
         const piece = chunk.text || '';
         if (piece) {
           acc += piece;
           const cleaned = acc.trim().replace(/^["「『]+|["」』]+$/g, '');
-          if (cleaned) {
-            const guarded = targetLang === 'zh' ? sanitizeChineseOutput(cleaned).text : cleaned;
-            if (guarded) {
-              opts.onPartial(guarded, Date.now() - started);
-            }
+          const safeOut = targetLang === 'zh' ? sanitizeChineseOutput(cleaned).text : cleaned;
+          if (safeOut) {
+            opts.onPartial(safeOut, Date.now() - started, { dir, sourceLanguage: sourceLang, targetLanguage: targetLang });
           }
         }
       }
-      const finalOut = acc.trim().replace(/^["「『]+|["」』]+$/g, '');
+      const finalOut = targetLang === 'zh'
+        ? sanitizeChineseOutput(acc.trim().replace(/^["「『]+|["」』]+$/g, '')).text
+        : acc.trim().replace(/^["「『]+|["」』]+$/g, '');
       if (finalOut) {
-        const guarded = targetLang === 'zh' ? sanitizeChineseOutput(finalOut).text : finalOut;
-        if (guarded) {
-          return { ok: true, translatedText: guarded, targetLanguage: targetLang, latencyMs: Date.now() - started };
-        }
-        return { ok: false, translatedText: '', targetLanguage: targetLang, latencyMs: Date.now() - started };
+        return { ok: true, translatedText: finalOut, sourceLanguage: sourceLang, targetLanguage: targetLang, dir, latencyMs: Date.now() - started };
       }
     } catch {
-      // fall back to non-streaming speculative helper
+      // fall through cleanly
     }
   }
 
-  const fb = await translateSpeculativePhrase(opts);
-  if (fb.ok && !opts.shouldAbort?.()) {
-    opts.onPartial(fb.translatedText, fb.latencyMs);
+  const fb = await translateSpeculativePhrase({
+    text: clean,
+    langA: opts.langA,
+    langB: opts.langB,
+    lockedTarget: targetLang,
+  });
+  if (fb.ok && fb.translatedText && !opts.shouldAbort?.()) {
+    opts.onPartial(fb.translatedText, Date.now() - started, { dir, sourceLanguage: sourceLang, targetLanguage: targetLang });
+    return {
+      ok: true,
+      translatedText: fb.translatedText,
+      sourceLanguage: sourceLang,
+      targetLanguage: targetLang,
+      dir,
+      latencyMs: Date.now() - started,
+    };
   }
-  return fb;
+  return { ok: false, translatedText: '', sourceLanguage: sourceLang, targetLanguage: targetLang, dir, latencyMs: Date.now() - started };
+}
+
+/**
+ * Silent background AI refinement for finalized live turns ("AI自动精确文字 + 地道精确翻译 + 后台自己去弄").
+ * Fixes ASR homophones/typos, restores clean punctuation in sourceText, and upgrades translatedText
+ * into idiomatic, context-coherent prose without adding any latency to the live caption path.
+ */
+export async function polishFinalizedTurn(opts: {
+  sourceText: string;
+  translatedText: string;
+  sourceLanguage: string;
+  targetLanguage: string;
+  recentContext?: string;
+}): Promise<{
+  ok: boolean;
+  changed: boolean;
+  detectedSourceLanguage: string;
+  sourceText: string;
+  translatedText: string;
+  provider: string;
+}> {
+  const rawSrc = String(opts.sourceText || '').trim();
+  const rawTgt = String(opts.translatedText || '').trim();
+  if (rawSrc.length < 2) {
+    return {
+      ok: false,
+      changed: false,
+      detectedSourceLanguage: opts.sourceLanguage,
+      sourceText: rawSrc,
+      translatedText: rawTgt,
+      provider: 'none',
+    };
+  }
+
+  const det = detectSpokenLanguage(rawSrc, opts.sourceLanguage, opts.targetLanguage);
+  const effectiveSrcLang = det.code !== 'auto' && det.confidence >= 0.72 ? det.code : normalizeLangCode(opts.sourceLanguage);
+  const targetLang = normalizeLangCode(opts.targetLanguage);
+  const srcSpec = getLanguageSpec(effectiveSrcLang);
+  const tgtSpec = getLanguageSpec(targetLang);
+  const srcName = srcSpec ? `${srcSpec.nameEn} (${srcSpec.nameNative})` : effectiveSrcLang;
+  const tgtName = tgtSpec ? `${tgtSpec.nameEn} (${tgtSpec.nameNative})` : targetLang;
+
+  const ai = getInterpreterGeminiClient();
+  if (!ai) {
+    return {
+      ok: false,
+      changed: false,
+      detectedSourceLanguage: effectiveSrcLang,
+      sourceText: rawSrc,
+      translatedText: rawTgt,
+      provider: 'none',
+    };
+  }
+
+  const dialectNote = det.dialectHint && det.dialectHint !== 'ar-MSA'
+    ? `Detected Arabic dialect: ${det.dialectHint}. Understand colloquial vocabulary accurately.`
+    : '';
+
+  const systemInstruction = [
+    `You are a senior bilingual speech editor and simultaneous interpreter polishing a just-completed live utterance from ${srcName} into ${tgtName}.`,
+    `Task 1 (polishedSourceText): Fix obvious speech-recognition errors, misheard homophones, and duplicate stutters, and add clean, standard punctuation so the transcript reads neatly and accurately. Keep the speaker's exact meaning — do NOT invent new facts.`,
+    `Task 2 (polishedTranslatedText): Produce a natural, idiomatic, accurate translation in ${tgtName} that sounds like a fluent native speaker, using the conversation context for consistency and pronouns.`,
+    dialectNote,
+    targetLang === 'zh'
+      ? `Task 3: Output ONLY clean Simplified Chinese in polishedTranslatedText with standard Chinese punctuation (，。？！).`
+      : '',
+    `Return ONLY valid JSON: {"detectedSourceLanguage":"<iso-639-1>","polishedSourceText":"<clean punctuated source>","polishedTranslatedText":"<idiomatic translation>"}`,
+  ].filter(Boolean).join(' ');
+
+  const userPrompt = [
+    opts.recentContext ? `Recent conversation context:\n${opts.recentContext.slice(0, 1200)}` : '',
+    `Raw ASR source (${effectiveSrcLang}): ${rawSrc}`,
+    rawTgt ? `Draft live translation (${targetLang}): ${rawTgt}` : '',
+  ].filter(Boolean).join('\n');
+
+  for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
+    try {
+      const resp = await ai.models.generateContent({
+        model: modelName,
+        contents: userPrompt,
+        config: {
+          systemInstruction,
+          thinkingConfig: {
+            thinkingLevel: modelName === 'gemini-4-hydrogen' ? ThinkingLevel.LOW : ThinkingLevel.MINIMAL,
+          },
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              detectedSourceLanguage: { type: Type.STRING },
+              polishedSourceText: { type: Type.STRING },
+              polishedTranslatedText: { type: Type.STRING },
+            },
+            required: ['detectedSourceLanguage', 'polishedSourceText', 'polishedTranslatedText'],
+          },
+        },
+      });
+      const parsed = JSON.parse((resp.text || '').trim());
+      const nextSrc = String(parsed?.polishedSourceText || rawSrc).trim();
+      let nextTgt = String(parsed?.polishedTranslatedText || rawTgt).trim();
+      if (targetLang === 'zh' && nextTgt) {
+        const sanitized = sanitizeChineseOutput(nextTgt).text;
+        if (sanitized) nextTgt = sanitized;
+      }
+      const finalLang = normalizeLangCode(parsed?.detectedSourceLanguage || effectiveSrcLang);
+      if (nextSrc && nextTgt) {
+        const changed = nextSrc !== rawSrc || nextTgt !== rawTgt || finalLang !== opts.sourceLanguage;
+        return {
+          ok: true,
+          changed,
+          detectedSourceLanguage: finalLang === 'auto' ? effectiveSrcLang : finalLang,
+          sourceText: nextSrc,
+          translatedText: nextTgt,
+          provider: `${modelName} · auto-polish`,
+        };
+      }
+    } catch {
+      // try next model
+    }
+  }
+
+  return {
+    ok: false,
+    changed: false,
+    detectedSourceLanguage: effectiveSrcLang,
+    sourceText: rawSrc,
+    translatedText: rawTgt,
+    provider: 'none',
+  };
 }

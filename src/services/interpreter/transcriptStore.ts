@@ -173,7 +173,7 @@ export function applyPartialUpdate(
     sequenceNumber: assignedSeq,
     version: nextVersion,
     channel: partial.channel === 'B' ? 'B' : 'A',
-    speakerId: partial.speakerId || existing?.speakerId || 'spk_a',
+    speakerId: partial.speakerId || existing?.speakerId || (partial.channel === 'B' ? 'spk_b' : 'spk_a'),
     speakerLabel: partial.speakerLabel || existing?.speakerLabel || 'Speaker',
     speakerUncertain: existing?.speakerUncertain ?? false,
     sourceLanguage: partial.sourceLanguage || existing?.sourceLanguage || defaultSourceLang,
@@ -228,6 +228,33 @@ export function applyFinalizedSegment(
       ...state,
       duplicatesBlocked: state.duplicatesBlocked + 1,
     };
+  }
+
+  // Block cross-channel duplicate records with identical normalized content within 6 seconds
+  if (!existing && !meta?.isRevision) {
+    const normStr = (v: string) =>
+      String(v || '')
+        .toLowerCase()
+        .replace(/[\s.,!?;:，。！？；：、؟،"'«»()[\]{}\-—…]+/gu, '');
+    const inSrc = normStr(seg.sourceText);
+    const inTgt = normStr(seg.translatedText);
+    const recentIds = state.orderedIds.slice(-4);
+    for (const rid of recentIds) {
+      const prev = state.byId[rid];
+      if (!prev || !prev.isFinalized) continue;
+      if (Math.abs((seg.startMs || 0) - (prev.startMs || 0)) > 6500) continue;
+      const pSrc = normStr(prev.sourceText);
+      const pTgt = normStr(prev.translatedText);
+      if (
+        (inSrc.length >= 4 && (pSrc === inSrc || pTgt === inSrc)) ||
+        (inTgt.length >= 4 && (pTgt === inTgt || pSrc === inTgt))
+      ) {
+        return {
+          ...state,
+          duplicatesBlocked: state.duplicatesBlocked + 1,
+        };
+      }
+    }
   }
 
   const nextById = { ...state.byId };
@@ -328,4 +355,164 @@ export function toInterpreterSegment(seg: ReconciledTranscriptSegment, sessionId
     recordingId: seg.recordingId,
     createdAt: seg.createdAt,
   };
+}
+
+
+export interface ConversationBubble {
+  bubbleId: string;
+  /** 'right' = Me (myLanguage / channel A); 'left' = Other speaker (otherLanguage / channel B) */
+  side: 'right' | 'left';
+  channel: 'A' | 'B';
+  speakerId: string;
+  speakerLabel: string;
+  speakerUncertain: boolean;
+  sourceLanguage: string;
+  targetLanguage: string;
+  /** Cleanly merged original speech text for this continuous turn */
+  sourceText: string;
+  /** Cleanly merged idiomatic translated text for this continuous turn */
+  translatedText: string;
+  /** True while the active tail utterance in this bubble is still recognizing or streaming translation */
+  isLive: boolean;
+  liveState: SegmentProcessingState;
+  /** True if background AI auto-refinement has polished text in this turn */
+  isRefined: boolean;
+  startMs: number;
+  endMs: number;
+  segments: ReconciledTranscriptSegment[];
+  lastSegmentId: string;
+}
+
+function baseLang(code: string | undefined | null): string {
+  const s = String(code || '').trim().toLowerCase();
+  if (!s || s === 'auto') return 'auto';
+  return s.split(/[-_]/)[0];
+}
+
+function isCjkText(text: string): boolean {
+  return /[\u4E00-\u9FFF\u3040-\u30FF]/.test(text);
+}
+
+/**
+ * Joins consecutive phrases in the same continuous speaking turn cleanly without choppy line breaks
+ * or redundant overlapping prefixes.
+ */
+function joinTurnPhrases(parts: string[]): string {
+  let out = '';
+  for (const raw of parts) {
+    const piece = String(raw || '').trim();
+    if (!piece) continue;
+    if (!out) {
+      out = piece;
+      continue;
+    }
+    // Avoid duplicating if the new piece already contains or repeats the previous tail
+    if (out.endsWith(piece)) continue;
+    if (piece.startsWith(out)) {
+      out = piece;
+      continue;
+    }
+    const lastChar = out[out.length - 1] || '';
+    const firstChar = piece[0] || '';
+    const bothCjk = isCjkText(out.slice(-4)) && isCjkText(piece.slice(0, 4));
+    const hasTerminal = /[.!?。！？؟،,;；:：]$/.test(lastChar);
+    if (bothCjk) {
+      out = hasTerminal ? `${out}${piece}` : `${out}，${piece}`;
+    } else {
+      out = `${out} ${piece}`;
+    }
+  }
+  return out;
+}
+
+/**
+ * Groups consecutive reconciled segments from the same speaker/direction into ONE unified,
+ * well-typeset bilingual chat bubble (Google Translate / Apple Translate conversation style):
+ *  - Right side = Me (channel A / speaking myLanguage)
+ *  - Left side  = Other (channel B / speaking otherLanguage)
+ *  - While speaking, live partials update the active bubble in-place rather than spawning new rows!
+ */
+export function groupConversationBubbles(
+  segments: ReconciledTranscriptSegment[],
+  myLanguage: string,
+  otherLanguage: string,
+): ConversationBubble[] {
+  const myBase = baseLang(myLanguage);
+  const otherBase = baseLang(otherLanguage);
+  const bubbles: ConversationBubble[] = [];
+
+  for (const seg of segments) {
+    const srcBase = baseLang(seg.sourceLanguage);
+    const tgtBase = baseLang(seg.targetLanguage);
+
+    // Resolve side automatically from detected language first, falling back to channel
+    let side: 'right' | 'left';
+    if (srcBase !== 'auto' && myBase !== 'auto' && otherBase !== 'auto' && myBase !== otherBase) {
+      if (srcBase === myBase || tgtBase === otherBase) {
+        side = 'right';
+      } else if (srcBase === otherBase || tgtBase === myBase) {
+        side = 'left';
+      } else {
+        side = seg.channel === 'B' ? 'left' : 'right';
+      }
+    } else {
+      side = seg.channel === 'B' ? 'left' : 'right';
+    }
+
+    const prev = bubbles[bubbles.length - 1];
+    const gapMs =
+      prev && seg.startMs > 0 && prev.endMs > 0 ? Math.max(0, seg.startMs - prev.endMs) : 0;
+
+    // Merge into the same continuous chat bubble when:
+    //  - Same speaker side (right/left) AND same speakerId
+    //  - AND either currently live/streaming OR within a 28-second continuous turn window
+    const isGenericSpeaker = (id?: string) =>
+      !id || /^(spk_[ab]|speaker_[ab01]|me|other|user|guest|unknown)$/i.test(id);
+    const sameSpeaker =
+      !seg.isFinalized ||
+      prev?.speakerId === seg.speakerId ||
+      isGenericSpeaker(prev?.speakerId) ||
+      isGenericSpeaker(seg.speakerId);
+
+    const shouldMerge =
+      Boolean(prev) &&
+      prev.side === side &&
+      sameSpeaker &&
+      (!seg.isFinalized || gapMs <= 28_000);
+
+    if (shouldMerge && prev) {
+      prev.segments.push(seg);
+      prev.sourceText = joinTurnPhrases(prev.segments.map((s) => s.sourceText));
+      prev.translatedText = joinTurnPhrases(prev.segments.map((s) => s.translatedText));
+      prev.isLive = prev.isLive || !seg.isFinalized;
+      prev.liveState = !seg.isFinalized ? seg.state : prev.isLive ? prev.liveState : 'finalized';
+      prev.isRefined = prev.isRefined || seg.isRevision;
+      if (seg.endMs > prev.endMs) prev.endMs = seg.endMs;
+      if (seg.sourceLanguage && seg.sourceLanguage !== 'auto') prev.sourceLanguage = seg.sourceLanguage;
+      if (seg.targetLanguage && seg.targetLanguage !== 'auto') prev.targetLanguage = seg.targetLanguage;
+      prev.lastSegmentId = seg.segmentId;
+    } else {
+      bubbles.push({
+        bubbleId: `turn_${seg.segmentId}`,
+        side,
+        channel: side === 'left' ? 'B' : 'A',
+        speakerId: seg.speakerId,
+        speakerLabel: seg.speakerLabel,
+        speakerUncertain: seg.speakerUncertain,
+        sourceLanguage: seg.sourceLanguage,
+        targetLanguage: seg.targetLanguage,
+        sourceText: seg.sourceText.trim(),
+        translatedText: seg.translatedText.trim(),
+        isLive: !seg.isFinalized,
+        liveState: seg.state,
+        isRefined: seg.isRevision,
+        startMs: seg.startMs,
+        endMs: seg.endMs,
+        segments: [seg],
+        lastSegmentId: seg.segmentId,
+      });
+    }
+  }
+
+  return bubbles;
 }
