@@ -3,7 +3,9 @@
  *
  * 前缀 /api/library-intel/*，模式与 server/agentRuntime/routes.ts 一致：
  * - 开关 ONE_LIBRARY_INTEL 关时全部 404 { error: 'disabled' }（零行为变化）；
- * - 未登录 401；写操作走 deps.verifyMutationOrigin（与现有写接口一致）；
+ * - 2026-12-13 AI 完全开放：公开/共享书的只读与 AI 问答/摘要/解释/检索对游客
+ *   开放（guest:<ip> 每日 1000 次桶，私书仍 404）；上传/进度/批注/知识/卡片/
+ *   测验/计划/研究等个人档案仍须登录。写操作走 deps.verifyMutationOrigin；
  * - 所有资源强制 owner/user 校验，越权一律 404（不泄露存在性）；
  * - 私人文档（visibility=private）只有 owner 可见可改，修审计差距①⑤；
  * - 批注只本人可见可删（修审计 E 项「遗留批注全员可见可删」）；
@@ -34,6 +36,7 @@ import {
   type LibProgress,
 } from './db.ts';
 import { recordReadingEvent } from '../learningLoop/db.ts';
+import { checkUserQuota } from '../oneAi/quotaAndSecurity.ts';
 /** 入库契约（与 A 的 ingest.ts IngestInput/IngestResult 对齐，index.ts 做适配） */
 export interface LibraryIngestInput {
   userId: string;
@@ -111,6 +114,19 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
     return user;
   };
 
+  // 游客或登录用户：AI 生成/公开只读接口免登录，游客走每日 1000 次桶防刷。
+  const requireGuestOrUser = (req: Request, res: Response): { id: string } | null => {
+    const user = deps.getSessionUser(req);
+    if (user) return user;
+    const ip = req.ip || 'unknown';
+    const quota = checkUserQuota(null, ip);
+    if (!quota.allowed) {
+      res.status(429).json({ success: false, error: quota.reason || '今天 AI 使用次数已用完，明天再来。' });
+      return null;
+    }
+    return { id: `guest:${ip}` };
+  };
+
   const checkOrigin = (req: Request, res: Response): boolean => {
     if (deps.verifyMutationOrigin) return deps.verifyMutationOrigin(req, res);
     return true;
@@ -133,7 +149,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
 
   app.get('/api/library-intel/documents', (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     const where: string[] = ["(owner_id = ? OR visibility IN ('shared','public'))"];
     const params: Array<string | number> = [user.id];
@@ -254,7 +270,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
 
   app.get('/api/library-intel/documents/:id', (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     const r = loadReadableDocument(db, user.id, String(req.params.id || ''));
     if (!r.ok) {
@@ -366,7 +382,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
 
   app.get('/api/library-intel/documents/:id/chapters', (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     const r = loadReadableDocument(db, user.id, String(req.params.id || ''));
     if (!r.ok) {
@@ -385,7 +401,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
    */
   app.get('/api/library-intel/documents/:id/reader-content', (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     const r = loadReadableDocument(db, user.id, String(req.params.id || ''));
     if (!r.ok) {
@@ -553,7 +569,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
 
   app.get('/api/library-intel/search', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     const q = str(req.query.q, 500);
     if (!q) {
@@ -587,7 +603,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
 
   app.post('/api/library-intel/ask', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -605,7 +621,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
 
   app.post('/api/library-intel/documents/:id/summary', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -1207,7 +1223,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
 
   app.post('/api/library-intel/documents/:id/ask', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -1219,7 +1235,7 @@ export function registerLibraryIntelRoutes(app: Express, deps: LibraryIntelRoute
 
   app.post('/api/library-intel/documents/:id/explain', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireGuestOrUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);

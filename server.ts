@@ -11236,12 +11236,9 @@ app.get('/api/library/books/:id', (req, res) => {
 // Grounded reading uses only server-stored, source-verified text. Client-supplied
 // book metadata is never used to construct the citation or the AI evidence.
 app.post('/api/library/books/:id/ai-reading', async (req, res) => {
-  // 图书馆 AI 接口安全补全（2026-11-30）：此前无登录门、无额度校验，访客可
-  // 白嫖 AI 并绕过日额度。补登录 + 日额度，与 noor 其余图书馆 AI 接口同口径。
+  // 2026-12-13 Boss 定版：AI 完全开放，伴读精讲不需登录。游客走
+  // guest:<ip> 每日 1000 次桶防刷；私书仍由 requireVisibleBook 隔离。
   const reqUser = getSessionUser(req);
-  if (!reqUser) {
-    return res.status(401).json({ success: false, error: '请先登录。' });
-  }
   const quota = checkUserQuota(reqUser, req.ip || 'unknown');
   if (!quota.allowed) {
     return res.status(429).json({ success: false, error: quota.reason || '今天的免费次数用完了，明天会自动恢复。' });
@@ -11334,7 +11331,7 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
           speed: 'fast',
           mode: 'library-reading',
           maxTokens: 2048,
-          subjectKey: `user:${reqUser.id}`,
+          subjectKey: reqUser ? `user:${reqUser.id}` : `guest:${req.ip || 'unknown'}`,
           signal: controller.signal,
         },
         (delta: string) => {
@@ -11387,7 +11384,7 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
     speed: 'fast',
     mode: 'library-reading',
     maxTokens: 2048,
-    subjectKey: `user:${reqUser.id}`,
+    subjectKey: reqUser ? `user:${reqUser.id}` : `guest:${req.ip || 'unknown'}`,
   });
   let replyContent = raced.success ? raced.content.trim() : '';
 
