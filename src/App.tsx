@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspens
 import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, CreatorArticle, Community, Language } from './types/index.ts';
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
-import { EntranceSplash } from './components/home/EntranceSplash.tsx';
+// 入场动画已撤（2026-12-13 用户下令「入场动画不要」）：组件代码保留在 components/home/EntranceSplash.tsx，不再渲染入口，打开直接进庭院。
 import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
@@ -1165,8 +1165,6 @@ export default function App() {
   return (
     <PlayerProvider>
     <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
-      {/* 入场动画（2026-12-11）：首开 / 更新后首开播一遍约 2 秒，点一下跳过 */}
-      <EntranceSplash />
       {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
