@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "server/interpreter/v2/**"
+      - "server/interpreter/evaluation/**"
       - "src/components/interpreter/OneInterpreter.tsx"
       - "src/services/interpreter/**"
       - ".github/workflows/one-interpreter-v2-quality.yml"
