@@ -12,6 +12,11 @@ export type InterpreterMode =
 export type PdfLayoutType = 'vertical' | 'reverse_vertical' | 'parallel' | 'multilingual';
 
 export type AudioPlaybackMode = 'translated_only' | 'ducking';
+export type InterpreterTone = 'natural' | 'formal' | 'casual';
+export interface InterpreterGlossaryEntry {
+  source: string;
+  target: string;
+}
 
 export interface InterpreterLanguageSpec {
   code: string;
@@ -192,6 +197,7 @@ export interface AudioControlState {
   autoPlay: boolean;
   muted: boolean;
   outputDeviceId: string;
+  playbackRate?: number; // 0.75 | 1 | 1.15
 }
 
 export type PipelineVersion = 'legacy' | 'v2';
@@ -230,6 +236,8 @@ export interface ReconciledTranscriptSegment {
   targetLanguage: string;
   sourceText: string;
   translatedText: string;
+  stableSourcePrefix?: string;
+  stableTranslatedPrefix?: string;
   state: SegmentProcessingState;
   startMs: number;
   endMs: number;

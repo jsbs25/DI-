@@ -47,6 +47,10 @@ import {
   polishFinalizedTurn,
   translateSpeculativePhraseStream,
   translateTextUniversal,
+  sanitizeGlossaryEntries,
+  buildStyleAndGlossaryHint,
+  type InterpreterTone,
+  type InterpreterGlossaryEntry,
 } from './translationEngine.ts';
 import { sanitizeChineseOutput } from './transcriptClean.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
@@ -147,6 +151,8 @@ interface IncomingWsPacket {
   speakerLabel?: string;
   voiceName?: string;
   preferProvider?: 'auto' | 'openai' | 'gemini' | 'fallback';
+  tone?: InterpreterTone;
+  glossary?: InterpreterGlossaryEntry[];
   binaryAudio?: boolean;
   /** Base64 16kHz PCM16 mono little-endian audio (legacy JSON uplink) */
   audio?: string;
@@ -278,6 +284,8 @@ export function attachInterpreterWs(
     let boundSessionId: string | null = null;
     let sessionOriginMs = Date.now();
     let speculativeSeq = 0;
+    let sessionTone: InterpreterTone = 'natural';
+    let sessionGlossary: InterpreterGlossaryEntry[] = [];
     const recentTurns: Array<{ dir: 'A' | 'B'; sourceLanguage: string; targetLanguage: string; sourceText: string; translatedText: string }> = [];
     const recentFinalizedFingerprints: Array<{ norm: string; at: number }> = [];
 
@@ -332,6 +340,8 @@ export function attachInterpreterWs(
             sourceLanguage: saved.sourceLanguage,
             targetLanguage: saved.targetLanguage,
             recentContext: contextSnapshot,
+            tone: sessionTone,
+            glossary: sessionGlossary,
           });
           if (socketClosed || !polished.ok || !polished.changed) return;
           const updated = interpreterDb.updateSegmentText(saved.sessionId, saved.id, {
@@ -1685,12 +1695,24 @@ export function attachInterpreterWs(
       if (++controlMsgCount > 40) return;
 
       if (pkt.type === 'session.init') {
+        if (pkt.tone === 'formal' || pkt.tone === 'casual' || pkt.tone === 'natural') {
+          sessionTone = pkt.tone;
+        }
+        if (Array.isArray(pkt.glossary)) {
+          sessionGlossary = sanitizeGlossaryEntries(pkt.glossary);
+        }
         sessionOriginMs = Date.now();
         void openChannel(pkt);
         return;
       }
 
       if (pkt.type === 'session.update') {
+        if (pkt.tone === 'formal' || pkt.tone === 'casual' || pkt.tone === 'natural') {
+          sessionTone = pkt.tone;
+        }
+        if (Array.isArray(pkt.glossary)) {
+          sessionGlossary = sanitizeGlossaryEntries(pkt.glossary);
+        }
         const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
         const ch = channels.get(dir);
         const nextTarget = pkt.targetLanguage ? normalizeLangCode(pkt.targetLanguage) : ch?.targetLanguage;
@@ -1739,6 +1761,8 @@ export function attachInterpreterWs(
           lockedDir,
           lockedTarget: lockedCh?.targetLanguage || route.targetLanguage,
           contextHint: formatRecentContext(),
+          tone: sessionTone,
+          glossary: sessionGlossary,
           shouldAbort: () => socketClosed || seq !== speculativeSeq || isLiveRecentlyActive(),
           onPartial: (translatedSoFar, latencyMs, meta) => {
             if (socketClosed || seq !== speculativeSeq || isLiveRecentlyActive()) return;

@@ -18,6 +18,7 @@ import type {
   ReconciledTranscriptSegment,
   SegmentProcessingState,
 } from './types';
+import { advanceLocalAgreement } from './localAgreement.ts';
 
 export interface TranscriptStoreState {
   byId: Record<string, ReconciledTranscriptSegment>;
@@ -168,6 +169,25 @@ export function applyPartialUpdate(
       ? Math.max(partial.version, existing?.version ?? 0)
       : (existing?.version ?? 0) + 1;
 
+  const nextSourceText = partial.sourceText || existing?.sourceText || '';
+  const nextTranslatedText =
+    partial.translatedText !== undefined && partial.translatedText !== ''
+      ? partial.translatedText
+      : existing?.translatedText || '';
+
+  const stabilizedSrc = advanceLocalAgreement(
+    existing?.sourceText || '',
+    existing?.stableSourcePrefix || '',
+    nextSourceText,
+    incomingIsFinal,
+  );
+  const stabilizedTr = advanceLocalAgreement(
+    existing?.translatedText || '',
+    existing?.stableTranslatedPrefix || '',
+    nextTranslatedText,
+    incomingIsFinal,
+  );
+
   nextById[segId] = {
     segmentId: segId,
     sequenceNumber: assignedSeq,
@@ -178,11 +198,10 @@ export function applyPartialUpdate(
     speakerUncertain: existing?.speakerUncertain ?? false,
     sourceLanguage: partial.sourceLanguage || existing?.sourceLanguage || defaultSourceLang,
     targetLanguage: partial.targetLanguage || existing?.targetLanguage || 'zh',
-    sourceText: partial.sourceText || existing?.sourceText || '',
-    translatedText:
-      partial.translatedText !== undefined && partial.translatedText !== ''
-        ? partial.translatedText
-        : existing?.translatedText || '',
+    sourceText: nextSourceText,
+    translatedText: nextTranslatedText,
+    stableSourcePrefix: stabilizedSrc.stable,
+    stableTranslatedPrefix: stabilizedTr.stable,
     state: incomingState,
     startMs: typeof partial.startMs === 'number' ? partial.startMs : existing?.startMs ?? 0,
     endMs: typeof partial.endMs === 'number' ? partial.endMs : existing?.endMs ?? 0,
@@ -287,6 +306,8 @@ export function applyFinalizedSegment(
     targetLanguage: seg.targetLanguage,
     sourceText: seg.sourceText,
     translatedText: seg.translatedText,
+    stableSourcePrefix: seg.sourceText,
+    stableTranslatedPrefix: seg.translatedText,
     state: 'finalized',
     startMs: seg.startMs,
     endMs: seg.endMs,
@@ -372,6 +393,14 @@ export interface ConversationBubble {
   sourceText: string;
   /** Cleanly merged idiomatic translated text for this continuous turn */
   translatedText: string;
+  /** Committed Local Agreement-2 stable prefix (never flickers) */
+  stableSourceText: string;
+  /** Trailing mutable live ASR draft suffix */
+  draftSourceText: string;
+  /** Committed Local Agreement-2 stable translation prefix */
+  stableTranslatedText: string;
+  /** Trailing mutable live translation draft suffix */
+  draftTranslatedText: string;
   /** True while the active tail utterance in this bubble is still recognizing or streaming translation */
   isLive: boolean;
   liveState: SegmentProcessingState;
@@ -432,6 +461,40 @@ function joinTurnPhrases(parts: string[]): string {
  *  - Left side  = Other (channel B / speaking otherLanguage)
  *  - While speaking, live partials update the active bubble in-place rather than spawning new rows!
  */
+
+function computeBubbleSplit(
+  segs: ReconciledTranscriptSegment[],
+  field: 'sourceText' | 'translatedText',
+): { full: string; stable: string; draft: string } {
+  const allParts = segs.map((s) => s[field]);
+  const full = joinTurnPhrases(allParts);
+  const last = segs[segs.length - 1];
+  if (!last || last.isFinalized) {
+    return { full, stable: full, draft: '' };
+  }
+  const finalizedPrefix = joinTurnPhrases(segs.slice(0, -1).map((s) => s[field]));
+  const lastStable =
+    field === 'sourceText'
+      ? (last.stableSourcePrefix || '')
+      : (last.stableTranslatedPrefix || '');
+  const stableCombined = joinTurnPhrases([finalizedPrefix, lastStable].filter(Boolean));
+  if (stableCombined && full.startsWith(stableCombined)) {
+    return {
+      full,
+      stable: stableCombined,
+      draft: full.slice(stableCombined.length),
+    };
+  }
+  if (finalizedPrefix && full.startsWith(finalizedPrefix)) {
+    return {
+      full,
+      stable: finalizedPrefix,
+      draft: full.slice(finalizedPrefix.length),
+    };
+  }
+  return { full, stable: '', draft: full };
+}
+
 export function groupConversationBubbles(
   segments: ReconciledTranscriptSegment[],
   myLanguage: string,
@@ -482,8 +545,14 @@ export function groupConversationBubbles(
 
     if (shouldMerge && prev) {
       prev.segments.push(seg);
-      prev.sourceText = joinTurnPhrases(prev.segments.map((s) => s.sourceText));
-      prev.translatedText = joinTurnPhrases(prev.segments.map((s) => s.translatedText));
+      const srcSplit = computeBubbleSplit(prev.segments, 'sourceText');
+      const trSplit = computeBubbleSplit(prev.segments, 'translatedText');
+      prev.sourceText = srcSplit.full;
+      prev.stableSourceText = srcSplit.stable;
+      prev.draftSourceText = srcSplit.draft;
+      prev.translatedText = trSplit.full;
+      prev.stableTranslatedText = trSplit.stable;
+      prev.draftTranslatedText = trSplit.draft;
       prev.isLive = prev.isLive || !seg.isFinalized;
       prev.liveState = !seg.isFinalized ? seg.state : prev.isLive ? prev.liveState : 'finalized';
       prev.isRefined = prev.isRefined || seg.isRevision;
@@ -492,6 +561,8 @@ export function groupConversationBubbles(
       if (seg.targetLanguage && seg.targetLanguage !== 'auto') prev.targetLanguage = seg.targetLanguage;
       prev.lastSegmentId = seg.segmentId;
     } else {
+      const srcSplit = computeBubbleSplit([seg], 'sourceText');
+      const trSplit = computeBubbleSplit([seg], 'translatedText');
       bubbles.push({
         bubbleId: `turn_${seg.segmentId}`,
         side,
@@ -501,8 +572,12 @@ export function groupConversationBubbles(
         speakerUncertain: seg.speakerUncertain,
         sourceLanguage: seg.sourceLanguage,
         targetLanguage: seg.targetLanguage,
-        sourceText: seg.sourceText.trim(),
-        translatedText: seg.translatedText.trim(),
+        sourceText: srcSplit.full,
+        stableSourceText: srcSplit.stable,
+        draftSourceText: srcSplit.draft,
+        translatedText: trSplit.full,
+        stableTranslatedText: trSplit.stable,
+        draftTranslatedText: trSplit.draft,
         isLive: !seg.isFinalized,
         liveState: seg.state,
         isRefined: seg.isRevision,

@@ -16,16 +16,19 @@ import {
   Download,
   ExternalLink,
   FileText,
+  FlipVertical2,
   GraduationCap,
   Headphones,
   History,
   Languages,
   Loader2,
+  Maximize2,
   Mic,
   MicOff,
   Pause,
   PhoneCall,
   Play,
+  Plus,
   Printer,
   RefreshCw,
   Search,
@@ -45,7 +48,9 @@ import type {
   AudioControlState,
   InterpreterCapabilitiesResponse,
   InterpreterDocument,
+  InterpreterGlossaryEntry,
   InterpreterLanguageSpec,
+  InterpreterTone,
   InterpreterMode,
   InterpreterRecording,
   InterpreterRefinementBundle,
@@ -673,7 +678,41 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     autoPlay: true,
     muted: false,
     outputDeviceId: '',
+    playbackRate: 1,
   });
+
+  // Flagship translator features (DeepL Voice tone/glossary + Apple Face-to-Face 180° split & Attention card)
+  const [translationTone, setTranslationTone] = useState<InterpreterTone>(() => {
+    try {
+      const saved = localStorage.getItem('one_interpreter_tone_v1');
+      if (saved === 'formal' || saved === 'casual' || saved === 'natural') return saved;
+    } catch {}
+    return 'natural';
+  });
+  const [customGlossary, setCustomGlossary] = useState<InterpreterGlossaryEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem('one_interpreter_glossary_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter((x) => x && typeof x.source === 'string' && typeof x.target === 'string')
+            .slice(0, 24);
+        }
+      }
+    } catch {}
+    return [];
+  });
+  const [glossarySourceInput, setGlossarySourceInput] = useState<string>('');
+  const [glossaryTargetInput, setGlossaryTargetInput] = useState<string>('');
+  const [splitView, setSplitView] = useState<boolean>(false);
+  const [attentionCard, setAttentionCard] = useState<{
+    sourceText: string;
+    translatedText: string;
+    sourceLanguage: string;
+    targetLanguage: string;
+    segment?: InterpreterSegment;
+  } | null>(null);
 
   // Recording controls
   const [recordEnabled, setRecordEnabled] = useState<boolean>(false);
@@ -811,6 +850,26 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       audioControls.playbackMode === 'translated_only' ? 0 : audioControls.originalVolume,
     );
   }, [audioControls]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('one_interpreter_tone_v1', translationTone);
+      localStorage.setItem('one_interpreter_glossary_v1', JSON.stringify(customGlossary));
+    } catch {}
+    engineRef.current?.updateTranslationPreferences({
+      tone: translationTone,
+      glossary: customGlossary,
+    });
+  }, [translationTone, customGlossary]);
+
+  useEffect(() => {
+    if (!attentionCard) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAttentionCard(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [attentionCard]);
 
   const langByCode = useMemo(() => {
     const map = new Map<string, InterpreterLanguageSpec>();
@@ -1068,6 +1127,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         return;
       }
 
+      engine.updateTranslationPreferences({ tone: translationTone, glossary: customGlossary });
       engineRef.current = engine;
       engine.setActiveChannel(bidirectional ? activeSpeakerDir : 'A');
 
@@ -1188,7 +1248,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     }
   };
 
-  const handleReplaySegment = async (seg: InterpreterSegment) => {
+  const handleReplaySegment = async (seg: InterpreterSegment, rateOverride?: number) => {
     stopActiveReplay();
     setReplayingSegId(seg.id);
     try {
@@ -1210,6 +1270,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         audio.volume = audioControls.muted ? 0 : audioControls.translatedVolume;
+        audio.playbackRate = Math.min(1.5, Math.max(0.65, rateOverride ?? audioControls.playbackRate ?? 1));
         replayAudioRef.current = { el: audio, url };
         audio.onended = () => {
           if (replayAudioRef.current?.url === url) replayAudioRef.current = null;
@@ -1681,6 +1742,19 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             </div>
           )}
 
+          {activeTab === 'stream' && (
+            <button
+              type="button"
+              onClick={() => setSplitView((v) => !v)}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+              style={splitView ? { borderColor: accent, color: accent, background: accentSoft } : undefined}
+              title={isZh ? '面对面双屏 (180°)' : isAr ? 'شاشة مقسمة وجهاً لوجه' : 'Face-to-Face 180° Split View'}
+              aria-label={isZh ? '面对面双屏' : 'Face-to-Face Split View'}
+            >
+              <FlipVertical2 className="h-3.5 w-3.5" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowAudioMixer((v) => !v)}
@@ -1867,6 +1941,128 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <option value="openai">{t.engineOpenai}</option>
                 <option value="fallback">{t.engineFallback}</option>
               </select>
+
+              {/* Speech Replay Speed (Apple / Google Translate 0.75x slow-clear mode) */}
+              <div className="flex items-center justify-between gap-1.5 pt-1">
+                <span className="text-[11px]" style={{ color: mutedText }}>
+                  {isZh ? '朗读语速' : isAr ? 'سرعة النطق' : 'Voice speed'}
+                </span>
+                <div className="inline-flex rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] p-0.5 text-[11px] font-mono">
+                  {([0.75, 1, 1.15] as const).map((rate) => {
+                    const active = (audioControls.playbackRate ?? 1) === rate;
+                    return (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => setAudioControls((c) => ({ ...c, playbackRate: rate }))}
+                        className="rounded-md px-2 py-0.5 transition cursor-pointer"
+                        style={active ? { background: accent, color: '#FFFFFF' } : { color: mutedText }}
+                      >
+                        {rate}x
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* DeepL Voice Style Controls: Tone/Formality + Custom Terminology Glossary */}
+          <div className="mt-3 grid gap-3 border-t border-[var(--i2-separator)] pt-3 sm:grid-cols-2 text-xs">
+            <div className="space-y-1.5">
+              <div className="font-medium text-[var(--i2-text)]">
+                {isZh ? '译文语气风格' : isAr ? 'أسلوب الترجمة' : 'Translation Tone'}
+              </div>
+              <div className="flex gap-1.5">
+                {(
+                  [
+                    { id: 'natural' as const, label: isZh ? '自然准确' : isAr ? 'طبيعي' : 'Natural' },
+                    { id: 'formal' as const, label: isZh ? '正式商务' : isAr ? 'رسمي' : 'Formal' },
+                    { id: 'casual' as const, label: isZh ? '日常口语' : isAr ? 'ودي' : 'Casual' },
+                  ] as const
+                ).map((item) => {
+                  const active = translationTone === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTranslationTone(item.id)}
+                      className="flex-1 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition cursor-pointer"
+                      style={
+                        active
+                          ? { borderColor: accent, background: accentSoft, color: accent }
+                          : { borderColor: 'var(--i2-border)', color: mutedText }
+                      }
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-[var(--i2-text)]">
+                  {isZh ? '专属术语锁定' : isAr ? 'مسرد المصطلحات الثابتة' : 'Custom Glossary'}
+                </span>
+                <span className="font-mono text-[10px]" style={{ color: mutedText }}>
+                  {customGlossary.length}/24
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={glossarySourceInput}
+                  onChange={(e) => setGlossarySourceInput(e.target.value)}
+                  placeholder={isZh ? '原文术语' : 'Source term'}
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-1 text-xs text-[var(--i2-text)] outline-none"
+                />
+                <span className="text-[11px]" style={{ color: mutedText }}>→</span>
+                <input
+                  type="text"
+                  value={glossaryTargetInput}
+                  onChange={(e) => setGlossaryTargetInput(e.target.value)}
+                  placeholder={isZh ? '指定译法' : 'Fixed translation'}
+                  className="min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-1 text-xs text-[var(--i2-text)] outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const s = glossarySourceInput.trim();
+                    const tg = glossaryTargetInput.trim();
+                    if (!s || !tg || customGlossary.length >= 24) return;
+                    setCustomGlossary((prev) => [...prev.filter((g) => g.source !== s), { source: s, target: tg }]);
+                    setGlossarySourceInput('');
+                    setGlossaryTargetInput('');
+                  }}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white cursor-pointer"
+                  style={{ background: accent }}
+                  title={isZh ? '添加术语' : 'Add term'}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {customGlossary.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {customGlossary.map((entry) => (
+                    <span
+                      key={entry.source}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-bg)] px-1.5 py-0.5 text-[11px] text-[var(--i2-text)]"
+                    >
+                      <span>{entry.source} → {entry.target}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCustomGlossary((prev) => prev.filter((g) => g.source !== entry.source))}
+                        className="text-[var(--i2-text-tertiary)] hover:text-red-500 cursor-pointer"
+                        aria-label="Remove"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -1938,7 +2134,137 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       <section className="flex min-h-0 flex-1 flex-col pt-2">
         {activeTab === 'stream' && (
           <div className="flex min-h-0 flex-1 flex-col">
-            {/* Scrollable Continuous Chat Canvas */}
+            {/* Apple Translate Face-to-Face 180° Split View OR Standard Bilingual Chat Canvas */}
+            {splitView ? (
+              (() => {
+                const latestBubble = conversationBubbles[conversationBubbles.length - 1] || null;
+                const latestForOther =
+                  [...conversationBubbles].reverse().find((b) => b.side === 'right') || latestBubble;
+                const latestForMe =
+                  [...conversationBubbles].reverse().find((b) => b.side === 'left') || latestBubble;
+                const otherPanelText = latestForOther
+                  ? latestForOther.side === 'right'
+                    ? latestForOther.translatedText || latestForOther.sourceText
+                    : latestForOther.sourceText
+                  : '';
+                const mePanelText = latestForMe
+                  ? latestForMe.side === 'left'
+                    ? latestForMe.translatedText || latestForMe.sourceText
+                    : latestForMe.sourceText
+                  : '';
+                const otherIsRtl = Boolean(langByCode.get(otherLanguage)?.rtl);
+                const meIsRtl = Boolean(langByCode.get(myLanguage)?.rtl);
+
+                const triggerHalfMic = (dir: 'A' | 'B') => {
+                  if (isLive && activeSpeakerDir === dir) {
+                    void handleStopInterpreter();
+                    return;
+                  }
+                  handleSwitchDirection(dir);
+                  if (!isLive && !isBusy) {
+                    void handleStartInterpreter();
+                  }
+                };
+
+                return (
+                  <div className="min-h-0 flex-1 flex flex-col py-2 gap-2">
+                    {/* Top Half — Rotated 180° facing the person sitting across from you */}
+                    <div className="min-h-0 flex-1 rotate-180 flex flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+                      <div className="flex items-center justify-between gap-2 text-xs" style={{ color: mutedText }}>
+                        <span className="font-semibold text-[var(--i2-text)]">{displayLangName(otherLanguage)}</span>
+                        <button
+                          type="button"
+                          onClick={() => triggerHalfMic('B')}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white cursor-pointer"
+                          style={{
+                            background: isLive && activeSpeakerDir === 'B' ? '#DC2626' : accent,
+                          }}
+                        >
+                          {isLive && activeSpeakerDir === 'B' ? (
+                            <>
+                              <Square className="h-3 w-3 fill-current" />
+                              <span>{isZh ? '停止' : isAr ? 'إيقاف' : 'Stop'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Mic className="h-3.5 w-3.5" />
+                              <span>{isZh ? '对方说话' : isAr ? 'تحدث' : 'Speak'}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <div className="my-auto overflow-y-auto py-3">
+                        {otherPanelText ? (
+                          <p
+                            dir={otherIsRtl ? 'rtl' : 'ltr'}
+                            className="text-2xl sm:text-3xl font-semibold leading-snug text-[var(--i2-text)] break-words"
+                          >
+                            {otherPanelText}
+                          </p>
+                        ) : (
+                          <p className="text-sm" style={{ color: mutedText }}>
+                            {isZh ? '等待译文显示…' : isAr ? 'بانتظار الترجمة…' : 'Waiting for translation…'}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Center Divider Bar */}
+                    <div className="flex shrink-0 items-center justify-between px-1 text-[11px]" style={{ color: mutedText }}>
+                      <span>{displayLangName(otherLanguage)} ⇅ {displayLangName(myLanguage)}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSplitView(false)}
+                        className="rounded-md border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                      >
+                        {isZh ? '返回对话气泡' : isAr ? 'عرض المحادثة' : 'Chat View'}
+                      </button>
+                    </div>
+
+                    {/* Bottom Half — Right-side up facing you */}
+                    <div className="min-h-0 flex-1 flex flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+                      <div className="my-auto overflow-y-auto py-3">
+                        {mePanelText ? (
+                          <p
+                            dir={meIsRtl ? 'rtl' : 'ltr'}
+                            className="text-2xl sm:text-3xl font-semibold leading-snug text-[var(--i2-text)] break-words"
+                          >
+                            {mePanelText}
+                          </p>
+                        ) : (
+                          <p className="text-sm" style={{ color: mutedText }}>
+                            {isZh ? '点击下方麦克风开始对话' : isAr ? 'اضغط للتحدث' : 'Tap Speak to start'}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 text-xs" style={{ color: mutedText }}>
+                        <span className="font-semibold text-[var(--i2-text)]">{displayLangName(myLanguage)}</span>
+                        <button
+                          type="button"
+                          onClick={() => triggerHalfMic('A')}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white cursor-pointer"
+                          style={{
+                            background: isLive && activeSpeakerDir === 'A' ? '#DC2626' : accent,
+                          }}
+                        >
+                          {isLive && activeSpeakerDir === 'A' ? (
+                            <>
+                              <Square className="h-3 w-3 fill-current" />
+                              <span>{isZh ? '停止' : isAr ? 'إيقاف' : 'Stop'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Mic className="h-3.5 w-3.5" />
+                              <span>{isZh ? '我方说话' : isAr ? 'تحدث' : 'Speak'}</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
             <div className="flex-1 overflow-y-auto overscroll-contain px-1 py-2">
               {conversationBubbles.length === 0 && !isLive ? (
                 <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-4 text-center">
@@ -2031,6 +2357,22 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                                     <Copy className="h-3 w-3" />
                                   )}
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setAttentionCard({
+                                      sourceText: bubble.sourceText,
+                                      translatedText: bubble.translatedText,
+                                      sourceLanguage: bubble.sourceLanguage,
+                                      targetLanguage: bubble.targetLanguage,
+                                      segment: lastSegObj ?? undefined,
+                                    })
+                                  }
+                                  className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                                  title={isZh ? '全屏放大展示' : isAr ? 'عرض بملء الشاشة' : 'Fullscreen Attention Card'}
+                                >
+                                  <Maximize2 className="h-3 w-3" />
+                                </button>
                                 {mode === 'language_learning' && (
                                   <button
                                     type="button"
@@ -2052,13 +2394,20 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                             )}
                           </div>
 
-                          {/* Merged Bilingual Body: Original on top, Idiomatic Translation below */}
+                          {/* Merged Bilingual Body with Local Agreement-2 Anti-Flicker (Stable Solid + Live Soft Draft) */}
                           {bubble.sourceText && (
                             <p
                               dir={srcRtl ? 'rtl' : 'ltr'}
                               className="text-[14.5px] leading-[1.7] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
                             >
-                              {bubble.sourceText}
+                              {bubble.isLive && bubble.draftSourceText ? (
+                                <>
+                                  <span>{bubble.stableSourceText}</span>
+                                  <span className="opacity-55">{bubble.draftSourceText}</span>
+                                </>
+                              ) : (
+                                bubble.sourceText
+                              )}
                               {bubble.isLive && !bubble.translatedText && (
                                 <span className="ml-1 inline-block h-3.5 w-0.5 align-middle bg-current animate-pulse" />
                               )}
@@ -2074,7 +2423,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                               dir={tgtRtl ? 'rtl' : 'ltr'}
                               className="text-[17px] sm:text-[18px] font-medium leading-[1.75] text-[var(--i2-text)] whitespace-pre-wrap break-words"
                             >
-                              {bubble.translatedText}
+                              {bubble.isLive && bubble.draftTranslatedText ? (
+                                <>
+                                  <span>{bubble.stableTranslatedText}</span>
+                                  <span className="opacity-60">{bubble.draftTranslatedText}</span>
+                                </>
+                              ) : (
+                                bubble.translatedText
+                              )}
                               {bubble.isLive && (
                                 <span
                                   className="ml-1 inline-block h-4 w-0.5 align-middle animate-pulse"
@@ -2108,6 +2464,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 </div>
               )}
             </div>
+            )}
 
             {/* Optional Expandable Quick Text Input (hidden by default for minimalist screen) */}
             {showQuickInput && (
@@ -2780,6 +3137,70 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       )}
 
       {/* Searchable 74-Language Selector Modal */}
+      {/* Apple Translate Attention Mode — Fullscreen High-Contrast Card */}
+      {attentionCard && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-between bg-[var(--i2-bg)] p-6 sm:p-10"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xs font-medium text-[var(--i2-text-secondary)]">
+              {displayLangName(attentionCard.sourceLanguage)} → {displayLangName(attentionCard.targetLanguage)}
+            </span>
+            <button
+              type="button"
+              onClick={() => setAttentionCard(null)}
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+              aria-label="Close"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="my-auto mx-auto w-full max-w-4xl overflow-y-auto py-6">
+            <p
+              dir={Boolean(langByCode.get(attentionCard.targetLanguage)?.rtl) ? 'rtl' : 'ltr'}
+              className="text-3xl sm:text-5xl font-semibold leading-[1.4] tracking-tight text-[var(--i2-text)] whitespace-pre-wrap break-words"
+            >
+              {attentionCard.translatedText || attentionCard.sourceText}
+            </p>
+            {attentionCard.sourceText && attentionCard.translatedText && (
+              <p
+                dir={Boolean(langByCode.get(attentionCard.sourceLanguage)?.rtl) ? 'rtl' : 'ltr'}
+                className="mt-6 border-t border-[var(--i2-border)] pt-4 text-base sm:text-xl leading-relaxed text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
+              >
+                {attentionCard.sourceText}
+              </p>
+            )}
+          </div>
+
+          <div className="flex items-center justify-center gap-3">
+            {attentionCard.segment && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => void handleReplaySegment(attentionCard.segment!, 1)}
+                  className="inline-flex h-11 items-center gap-2 rounded-full px-6 text-sm font-medium text-white cursor-pointer"
+                  style={{ background: accent }}
+                >
+                  <Volume2 className="h-4 w-4" />
+                  <span>{isZh ? '正常朗读' : isAr ? 'استماع' : 'Speak'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleReplaySegment(attentionCard.segment!, 0.75)}
+                  className="inline-flex h-11 items-center gap-2 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-5 text-sm font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                >
+                  <span className="font-mono text-xs">0.75x</span>
+                  <span>{isZh ? '慢速清晰' : isAr ? 'بطيء' : 'Slow'}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       <LanguageSelectorModal
         open={langModalTarget !== null}
         lang={lang}

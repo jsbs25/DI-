@@ -17,7 +17,9 @@
  */
 import type {
   AudioControlState,
+  InterpreterGlossaryEntry,
   InterpreterRecording,
+  InterpreterTone,
   InterpreterSegment,
   LivePartialState,
   PipelineVersion,
@@ -310,6 +312,8 @@ export class InterpreterAudioEngine {
   };
   private preferProvider: 'auto' | 'openai' | 'gemini' | 'fallback' = 'auto';
   private pipelineVersion: PipelineVersion = 'v2';
+  private translationTone: InterpreterTone = 'natural';
+  private translationGlossary: InterpreterGlossaryEntry[] = [];
   private uplinkSeq = 0;
   private sessionStartMs = 0;
   private isBidirectional = true;
@@ -335,6 +339,27 @@ export class InterpreterAudioEngine {
   constructor(callbacks: InterpreterEngineCallbacks, initialControls: AudioControlState) {
     this.callbacks = callbacks;
     this.audioControls = { ...initialControls };
+  }
+
+  public updateTranslationPreferences(prefs: {
+    tone?: InterpreterTone;
+    glossary?: InterpreterGlossaryEntry[];
+  }) {
+    if (prefs.tone) this.translationTone = prefs.tone;
+    if (Array.isArray(prefs.glossary)) this.translationGlossary = prefs.glossary;
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && this.sessionId) {
+      try {
+        this.ws.send(
+          JSON.stringify({
+            type: 'session.update',
+            sessionId: this.sessionId,
+            channel: 'A',
+            tone: this.translationTone,
+            glossary: this.translationGlossary,
+          }),
+        );
+      } catch {}
+    }
   }
 
   public updateAudioControls(next: AudioControlState) {
@@ -519,7 +544,7 @@ export class InterpreterAudioEngine {
     }
     const utterance = new SpeechSynthesisUtterance(msg.text);
     utterance.lang = BCP47_MAP[String(msg.language || 'zh').toLowerCase()] || msg.language || 'zh-CN';
-    utterance.rate = Math.min(2, Math.max(0.5, msg.rate || 1));
+    utterance.rate = Math.min(2, Math.max(0.5, msg.rate || this.audioControls.playbackRate || 1));
     utterance.volume = Math.min(1, Math.max(0, msg.volume ?? 1));
     utterance.onstart = () => {
       this.callbacks.onTranslatedSpeechActive?.(true);
@@ -552,6 +577,7 @@ export class InterpreterAudioEngine {
     try {
       const audio = new Audio(url);
       audio.volume = this.audioControls.translatedVolume;
+      audio.playbackRate = Math.min(1.5, Math.max(0.65, this.audioControls.playbackRate || 1));
       this.activeEncodedAudio = { el: audio, url };
       if (this.audioControls.outputDeviceId && typeof (audio as any).setSinkId === 'function') {
         await (audio as any).setSinkId(this.audioControls.outputDeviceId).catch(() => {});
@@ -922,6 +948,8 @@ export class InterpreterAudioEngine {
             speakerLabel: chA.speakerLabel,
             preferProvider: this.preferProvider,
             pipelineVersion: this.pipelineVersion,
+            tone: this.translationTone,
+            glossary: this.translationGlossary,
             binaryAudio: true,
           }),
         );
@@ -938,7 +966,9 @@ export class InterpreterAudioEngine {
               speakerLabel: chB.speakerLabel,
               preferProvider: this.preferProvider,
               pipelineVersion: this.pipelineVersion,
-              binaryAudio: true,
+            tone: this.translationTone,
+            glossary: this.translationGlossary,
+            binaryAudio: true,
             }),
           );
         }
@@ -1210,7 +1240,9 @@ export class InterpreterAudioEngine {
                     speakerLabel: cfg.speakerLabel,
                     preferProvider: this.preferProvider,
                     pipelineVersion: this.pipelineVersion,
-                    binaryAudio: true,
+            tone: this.translationTone,
+            glossary: this.translationGlossary,
+            binaryAudio: true,
                   }),
                 );
               }

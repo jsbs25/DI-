@@ -29,6 +29,43 @@ import {
 } from './transcriptClean.ts';
 import { detectSpokenLanguage, resolveBidirectionalRoute } from './languageDetector.ts';
 
+export type InterpreterTone = 'natural' | 'formal' | 'casual';
+export interface InterpreterGlossaryEntry {
+  source: string;
+  target: string;
+}
+
+export function sanitizeGlossaryEntries(raw?: unknown): InterpreterGlossaryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const out: InterpreterGlossaryEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const source = String((item as any).source || '').trim().slice(0, 80);
+    const target = String((item as any).target || '').trim().slice(0, 80);
+    if (source && target) out.push({ source, target });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
+export function buildStyleAndGlossaryHint(
+  tone?: InterpreterTone,
+  glossary?: InterpreterGlossaryEntry[],
+): string {
+  const parts: string[] = [];
+  if (tone === 'formal') {
+    parts.push('Register: Formal / Executive Business (use polite, diplomatic, professional honorifics and crisp formal phrasing).');
+  } else if (tone === 'casual') {
+    parts.push('Register: Casual / Everyday Spoken (use warm, relaxed, natural conversational phrasing).');
+  }
+  const cleanGlossary = sanitizeGlossaryEntries(glossary);
+  if (cleanGlossary.length > 0) {
+    const pairs = cleanGlossary.map((g) => `"${g.source}" => "${g.target}"`).join('; ');
+    parts.push(`Mandatory Terminology Glossary (always enforce these exact translations when mentioned): ${pairs}.`);
+  }
+  return parts.join(' ');
+}
+
 /**
  * 目标中文守门：译文混入别的语言时清理；整段翻错语种时用免费 AI 路重翻一次。
  * 非中文目标原样返回。
@@ -282,6 +319,8 @@ export async function translateTextUniversal(opts: {
   sourceLanguage?: string;
   targetLanguage: string;
   contextHint?: string;
+  tone?: InterpreterTone;
+  glossary?: InterpreterGlossaryEntry[];
   /**
    * 跳过翻译前 AI 纠错（只跑规则层）：实时字幕兜底路用——AI 纠错串行
    * 最多等 4.5 秒才开始翻免费路，是首翻延迟大头；实时路主路 Router
@@ -307,6 +346,7 @@ export async function translateTextUniversal(opts: {
   }
 
   const targetName = targetSpec ? `${targetSpec.nameEn} (${targetSpec.nameNative})` : target;
+  const styleGlossaryHint = buildStyleAndGlossaryHint(opts.tone, opts.glossary);
   const sysInstruction = [
     `You are an elite human simultaneous interpreter translating live spoken dialogue naturally and idiomatically into ${targetName}.`,
     `1) First silently understand the speaker's true intent: fix obvious speech-recognition typos, homophones, stutters, and missing punctuation from context before translating — never translate a misheard word literally.`,
@@ -315,6 +355,7 @@ export async function translateTextUniversal(opts: {
     `4) If the target language is Chinese, output ONLY clean Simplified Chinese with standard Chinese punctuation (，。？！) — never mix foreign scripts unless a proper brand/code name requires it.`,
     `5) Do NOT add commentary, quotes, explanations, or extra sentences.`,
     `6) If the input is already entirely in ${targetName}, return it cleanly corrected with neat punctuation.`,
+    ...(styleGlossaryHint ? [`7) ${styleGlossaryHint}`] : []),
     `Return ONLY valid JSON: {"detectedSourceLanguage":"<iso-639-1>","translatedText":"<idiomatic translation>"}`,
   ].join(' ');
 
@@ -938,6 +979,8 @@ export async function translateSpeculativePhraseStream(opts: {
   lockedTarget?: string;
   lockedDir?: 'A' | 'B' | null;
   contextHint?: string;
+  tone?: InterpreterTone;
+  glossary?: InterpreterGlossaryEntry[];
   shouldAbort?: () => boolean;
   onPartial: (
     translatedSoFar: string,
@@ -980,9 +1023,11 @@ export async function translateSpeculativePhraseStream(opts: {
     ? ` Source includes spoken Arabic dialect (${route.dialectHint}); translate the natural spoken meaning idiomatically.`
     : '';
   const zhOnly = targetLang === 'zh' ? ' Output ONLY natural Simplified Chinese.' : '';
+  const styleNote = buildStyleAndGlossaryHint(opts.tone, opts.glossary);
+  const styleBlock = styleNote ? ` ${styleNote}` : '';
   const ctxBlock = opts.contextHint ? `Recent conversation context:\n${opts.contextHint.slice(0, 600)}\n\n` : '';
 
-  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech naturally and idiomatically into ${targetName} (fix obvious speech-recognition slips silently, keep phrasing fluent and native-sounding).${dialectNote}${zhOnly} Output ONLY the translation, no quotes or notes:\n${clean}`;
+  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech naturally and idiomatically into ${targetName} (fix obvious speech-recognition slips silently, keep phrasing fluent and native-sounding).${dialectNote}${styleBlock}${zhOnly} Output ONLY the translation, no quotes or notes:\n${clean}`;
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
@@ -1051,6 +1096,8 @@ export async function polishFinalizedTurn(opts: {
   sourceLanguage: string;
   targetLanguage: string;
   recentContext?: string;
+  tone?: InterpreterTone;
+  glossary?: InterpreterGlossaryEntry[];
 }): Promise<{
   ok: boolean;
   changed: boolean;
@@ -1092,6 +1139,8 @@ export async function polishFinalizedTurn(opts: {
     };
   }
 
+  const styleNote = buildStyleAndGlossaryHint(opts.tone, opts.glossary);
+  const polishStyleLine = styleNote ? ` ${styleNote}` : '';
   const dialectNote = det.dialectHint && det.dialectHint !== 'ar-MSA'
     ? `Detected Arabic dialect: ${det.dialectHint}. Understand colloquial vocabulary accurately.`
     : '';
