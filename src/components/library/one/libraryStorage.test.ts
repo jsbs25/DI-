@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Book } from '../../../types/index.ts';
-import { filterLocalImportedBooksByOwner, filterPendingLocalImportSyncs } from './libraryStorage.ts';
+import { canDeleteUserBook, filterLocalImportedBooksByOwner, filterPendingLocalImportSyncs } from './libraryStorage.ts';
 
 const books = [
   { id: 'book-a', ownerId: 'account-a', title: 'A' },
@@ -43,4 +43,11 @@ test('pending cloud imports are retried only by their owning account', () => {
   assert.deepEqual(filterPendingLocalImportSyncs(pending, 'account-a').map((item) => item.bookId), ['book-a']);
   assert.deepEqual(filterPendingLocalImportSyncs(pending, 'account-b').map((item) => item.bookId), ['book-b']);
   assert.deepEqual(filterPendingLocalImportSyncs(pending, '').length, 0);
+});
+
+test('canDeleteUserBook permits deleting only user-owned or local books', () => {
+  assert.equal(canDeleteUserBook({ id: 'book-a', ownerId: 'account-a' }, 'account-a'), true);
+  assert.equal(canDeleteUserBook({ id: 'book-b', ownerId: 'account-b' }, 'account-a'), false);
+  assert.equal(canDeleteUserBook({ id: 'public-catalog' }, 'account-a'), false);
+  assert.equal(canDeleteUserBook({ id: 'local_123' }, 'guest'), true);
 });

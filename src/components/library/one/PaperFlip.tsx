@@ -207,6 +207,7 @@ export function captureStageSnapshotCanvas(
   paperBg: string,
   options?: {
     canvases?: HTMLCanvasElement[];
+    canvasFilter?: string;
     documentBody?: HTMLElement | null;
     documentOffset?: { left: number; top: number };
   },
@@ -235,6 +236,9 @@ export function captureStageSnapshotCanvas(
       if (r.width < 2 || r.height < 2) continue;
       try {
         ctx.save();
+        if (options.canvasFilter && 'filter' in ctx) {
+          (ctx as CanvasRenderingContext2D).filter = options.canvasFilter;
+        }
         ctx.shadowColor = 'rgba(0,0,0,0.09)';
         ctx.shadowBlur = 14;
         ctx.shadowOffsetY = 2;

@@ -10851,8 +10851,21 @@ app.put('/api/library/books/:id', (req, res) => {
 
 app.delete('/api/library/books/:id', (req, res) => {
   if (!verifyMutationOrigin(req, res)) return;
-  const boss = requireBossUser(req, res);
-  if (!boss) return;
+  const user = requireShelfUser(req, res);
+  if (!user) return;
+  const book = store.books.find((b) => b.id === req.params.id);
+  if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
+  const sessionUser = getSessionUser(req);
+  let isBoss = false;
+  try {
+    isBoss = Boolean(sessionUser && isOneAiAdmin(sessionUser as any));
+  } catch {}
+  const ownsBook =
+    Boolean(book.ownerId) &&
+    (book.ownerId === user.id || (isGuestTempUserId(user.id) && book.ownerId === 'guest'));
+  if (!isBoss && !ownsBook) {
+    return res.status(403).json({ success: false, error: 'Permission denied' });
+  }
   const removed = store.deleteBook(req.params.id);
   res.json({ success: removed });
 });

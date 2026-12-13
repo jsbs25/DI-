@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Upload, X, Check, AlertCircle, RotateCcw, BookOpen, Copy, FileText, Loader2 } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import type { CustomCollection, LibraryLocale } from './libraryTypes.ts';
@@ -38,6 +38,8 @@ export interface BookImportModalProps {
   ownerId: string;
   existingBooks: Book[];
   collections: CustomCollection[];
+  initialFiles?: File[] | null;
+  onInitialFilesConsumed?: () => void;
   onClose: () => void;
   onBookImported: (book: Book, collectionId?: string) => void;
   onOpenExistingBook: (book: Book) => void;
@@ -126,6 +128,8 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
   ownerId,
   existingBooks,
   collections,
+  initialFiles,
+  onInitialFilesConsumed,
   onClose,
   onBookImported,
   onOpenExistingBook,
@@ -331,6 +335,12 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
     },
     [processFile]
   );
+
+  useEffect(() => {
+    if (!open || !initialFiles || initialFiles.length === 0) return;
+    enqueueFiles(initialFiles);
+    onInitialFilesConsumed?.();
+  }, [enqueueFiles, initialFiles, onInitialFilesConsumed, open]);
 
   if (!open) return null;
 

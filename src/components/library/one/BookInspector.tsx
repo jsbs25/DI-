@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { StarRating, LikeButton } from '../../ui/interactions.tsx';
 import {
   BookOpen,
-  Heart,
   Share2,
   Check,
   Download,
@@ -13,6 +12,7 @@ import {
   Loader2,
   ChevronRight,
   ChevronLeft,
+  Trash2,
 } from 'lucide-react';
 import type { Book, BookChapterOutline, BookShelfItem } from '../../../types/index.ts';
 import {
@@ -44,6 +44,8 @@ export interface BookInspectorProps {
   onToggleCollection: (book: Book, collectionId: string) => void;
   onToggleOfflineCache: (book: Book) => void;
   onShareBook: (book: Book, progress: number) => void;
+  canDeleteBook?: boolean;
+  onDeleteBook?: (book: Book) => void | Promise<void>;
 }
 
 export const BookInspector: React.FC<BookInspectorProps> = ({
@@ -63,6 +65,8 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
   onToggleCollection,
   onToggleOfflineCache,
   onShareBook,
+  canDeleteBook = false,
+  onDeleteBook,
 }) => {
   const t = LIBRARY_COPY[locale];
   const uiRtl = locale === 'ar';
@@ -70,11 +74,15 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
   const [loadingOutline, setLoadingOutline] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showCollectionsPicker, setShowCollectionsPicker] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   // Interactions 36 · 23 Star Rating：我的评分（本地存，按书 id）
   const [myRating, setMyRating] = useState<number>(() => {
     try { return Number(localStorage.getItem(`one-book-rating-${book?.id}`) || 0); } catch { return 0; }
   });
   useEffect(() => {
+    setConfirmingDelete(false);
+    setDeleting(false);
     try { setMyRating(Number(localStorage.getItem(`one-book-rating-${book?.id}`) || 0)); } catch { setMyRating(0); }
   }, [book?.id]);
 
@@ -221,21 +229,8 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
             <StarRating value={myRating} onChange={(v) => { setMyRating(v); try { localStorage.setItem(`one-book-rating-${book.id}`, String(v)); } catch { /* ignore */ } }} className="text-[var(--i2-text-quaternary)]" />
           </div>
 
-          {/* Secondary quiet actions */}
+          {/* Secondary quiet actions (no duplicate favorite control alongside LikeButton) */}
           <div className="mt-3 flex items-center justify-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={() => onToggleFavorite(book)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border transition-colors min-h-[36px] ${
-                isFavorite
-                  ? 'border-[var(--i2-seal)]/60 bg-[var(--i2-surface-elevated)] text-[var(--i2-seal)] dark:bg-[var(--i2-surface-elevated)] dark:text-[var(--i2-seal)]'
-                  : 'border-[var(--i2-border)] dark:border-[var(--i2-border)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] hover:bg-[var(--i2-surface-elevated)] dark:hover:bg-[var(--i2-fill-secondary)]'
-              }`}
-            >
-              <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-current' : ''}`} />
-              {isFavorite ? t.favoriteRemove : t.favoriteAdd}
-            </button>
-
             <button
               type="button"
               onClick={() => onToggleOfflineCache(book)}
@@ -272,6 +267,37 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
                 <Download className="w-3.5 h-3.5" />
                 {t.downloadOriginal}
               </a>
+            )}
+
+            {canDeleteBook && onDeleteBook && (
+              confirmingDelete ? (
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={async () => {
+                    setDeleting(true);
+                    try {
+                      await onDeleteBook(book);
+                    } finally {
+                      setDeleting(false);
+                      setConfirmingDelete(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-medium border border-[#A8382B] bg-[#A8382B] text-white min-h-[36px]"
+                >
+                  {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                  {locale === 'en' ? 'Confirm Delete' : locale === 'ar' ? 'تأكيد الحذف' : '确认删除'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-[var(--i2-border)] text-[var(--i2-text-secondary)] hover:text-[#A8382B] hover:border-[#A8382B]/40 min-h-[36px]"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  {locale === 'en' ? 'Delete' : locale === 'ar' ? 'حذف' : '删除本书'}
+                </button>
+              )
             )}
           </div>
         </div>
@@ -354,7 +380,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
         <div className="pt-4 border-t border-[var(--i2-border)]">
           <p
             dir={bookRtl ? 'rtl' : 'ltr'}
-            className="text-[13px] leading-[1.7] text-[var(--i2-text-secondary)] dark:text-[var(--i2-border-strong)]"
+            className="text-[13px] leading-[1.7] text-[var(--i2-text-secondary)]"
           >
             {book.description?.trim() || t.noSynopsis}
           </p>
@@ -384,7 +410,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
                       type="button"
                       dir={bookRtl ? 'rtl' : 'ltr'}
                       onClick={() => onStartReading(book, ch.id, ch.startSegmentIndex)}
-                      className="w-full py-2.5 flex items-center justify-between gap-2 text-start text-[13px] text-[var(--i2-border)] hover:text-[var(--i2-seal)] transition-colors"
+                      className="w-full py-2.5 flex items-center justify-between gap-2 text-start text-[13px] text-[var(--i2-text)] hover:text-[var(--i2-seal)] transition-colors"
                     >
                       <span className="truncate">{ch.title}</span>
                       {uiRtl ? (

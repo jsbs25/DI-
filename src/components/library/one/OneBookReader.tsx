@@ -92,6 +92,7 @@ export interface ReadingProgressDetail {
   totalPages?: number;
   scrollRatio?: number;
   segmentIndex?: number;
+  cfi?: string;
   keepalive?: boolean;
 }
 
@@ -102,6 +103,7 @@ export interface OneBookReaderProps {
   initialSegmentIndex?: number;
   initialScrollRatio?: number;
   initialPageNumber?: number;
+  initialEpubCfi?: string;
   initialAnnotations?: BookAnnotation[];
   segmentOutline?: BookChapterOutline[];
   initialSegments?: BookSegmentItem[];
@@ -188,6 +190,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   initialChapterIndex = 0,
   initialSegmentIndex,
   initialPageNumber = 1,
+  initialEpubCfi,
   initialAnnotations = [],
   segmentOutline,
   initialSegments,
@@ -643,6 +646,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     return () => window.clearTimeout(timer);
   }, [activePage, book.id, book.title, chapterPages.length, currentChapterIndex, currentChapterOutline, pdfMode, safePageIndex, totalSegments]);
 
+  const jumpToLastPageRef = useRef(false);
+
   const goToChapter = useCallback(
     async (chIdx: number, pageIdx = 0) => {
       const clamped = Math.min(Math.max(0, chIdx), Math.max(0, outline.length - 1));
@@ -653,6 +658,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     },
     [ensureChapterLoaded, outline.length]
   );
+
+  useLayoutEffect(() => {
+    if (!jumpToLastPageRef.current || chapterPages.length === 0) return;
+    jumpToLastPageRef.current = false;
+    setCurrentPageInChapter(chapterPages.length - 1);
+  }, [chapterPages.length, currentChapterIndex]);
 
   // Prefetch the next chapter in the background so crossing a chapter boundary is instant
   useEffect(() => {
@@ -679,7 +690,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         spread: isSpread,
         paper: ts.bg,
         paperBack: ts.surface,
-        cornerRelY,
+        cornerRelY: Math.min(0.9, Math.max(0.1, cornerRelY)),
         snapshotCanvas,
         snapshotNode,
         snapshotMaxWidth: contentMaxWidth,
@@ -690,31 +701,39 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     [bookRtl, contentMaxWidth, horizontalPad, isSpread, layoutMode, themeKey, triggerFlip],
   );
 
-  const turnNext = useCallback(() => {
-    setChromeVisible(false);
-    setShowAppearance(false);
-    if (safePageIndex < chapterPages.length - 1) {
-      flipFromCurrentPage('next');
-      setCurrentPageInChapter(safePageIndex + 1);
-    } else if (currentChapterIndex < outline.length - 1) {
-      flipFromCurrentPage('next');
-      void goToChapter(currentChapterIndex + 1, 0);
-    }
-  }, [chapterPages.length, currentChapterIndex, flipFromCurrentPage, goToChapter, outline.length, safePageIndex]);
+  const turnNext = useCallback(
+    (cornerRelY = 0.84) => {
+      setChromeVisible(false);
+      setShowAppearance(false);
+      if (safePageIndex < chapterPages.length - 1) {
+        flipFromCurrentPage('next', cornerRelY);
+        setCurrentPageInChapter(safePageIndex + 1);
+      } else if (currentChapterIndex < outline.length - 1) {
+        flipFromCurrentPage('next', cornerRelY);
+        jumpToLastPageRef.current = false;
+        void goToChapter(currentChapterIndex + 1, 0);
+      }
+    },
+    [chapterPages.length, currentChapterIndex, flipFromCurrentPage, goToChapter, outline.length, safePageIndex]
+  );
 
-  const turnPrev = useCallback(() => {
-    setChromeVisible(false);
-    setShowAppearance(false);
-    if (safePageIndex > 0) {
-      flipFromCurrentPage('prev');
-      setCurrentPageInChapter(safePageIndex - 1);
-    } else if (currentChapterIndex > 0) {
-      flipFromCurrentPage('prev');
-      void goToChapter(currentChapterIndex - 1, 0);
-    }
-  }, [currentChapterIndex, flipFromCurrentPage, goToChapter, safePageIndex]);
+  const turnPrev = useCallback(
+    (cornerRelY = 0.84) => {
+      setChromeVisible(false);
+      setShowAppearance(false);
+      if (safePageIndex > 0) {
+        flipFromCurrentPage('prev', cornerRelY);
+        setCurrentPageInChapter(safePageIndex - 1);
+      } else if (currentChapterIndex > 0) {
+        flipFromCurrentPage('prev', cornerRelY);
+        jumpToLastPageRef.current = true;
+        void goToChapter(currentChapterIndex - 1, 0);
+      }
+    },
+    [currentChapterIndex, flipFromCurrentPage, goToChapter, safePageIndex]
+  );
 
-  // Keyboard shortcuts (RTL-mirrored arrows!)
+  // Keyboard shortcuts (RTL-mirrored arrows + Space / PageUp / PageDown)
   useEffect(() => {
     if (pdfMode === 'pdf' && isPdfBook(book)) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -725,6 +744,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         else if (drawerTab) setDrawerTab(null);
         else if (showAppearance) setShowAppearance(false);
         else if (selectionState) setSelectionState(null);
+        else if (chromeVisible) setChromeVisible(false);
       } else if (e.key === '/') {
         e.preventDefault();
         setDrawerTab('search');
@@ -734,11 +754,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       } else if (layoutMode === 'paged' && e.key === 'ArrowLeft') {
         if (bookRtl) turnNext();
         else turnPrev();
+      } else if (layoutMode === 'paged' && (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey))) {
+        e.preventDefault();
+        turnNext();
+      } else if (layoutMode === 'paged' && (e.key === 'PageUp' || (e.key === ' ' && e.shiftKey))) {
+        e.preventDefault();
+        turnPrev();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aiOpen, book, bookRtl, drawerTab, layoutMode, pdfMode, selectionState, showAppearance, turnNext, turnPrev]);
+  }, [aiOpen, book, bookRtl, chromeVisible, drawerTab, layoutMode, pdfMode, selectionState, showAppearance, tappedWord, turnNext, turnPrev]);
 
   // Stop TTS on unmount
   useEffect(() => {
@@ -1046,9 +1072,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           book={book}
           epubUrl={epubSourceUrl}
           locale={locale}
+          initialCfi={initialEpubCfi}
           onClose={onClose}
-          onCfiChange={(_cfi, pct) => {
-            onSaveProgress(pct, 'epub_cfi', book.title);
+          onCfiChange={(cfi, pct) => {
+            onSaveProgress(pct, 'epub_cfi', book.title, { cfi: cfi || undefined });
           }}
           onFallback={() => setFoliateFailed(true)}
         />
@@ -1059,9 +1086,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         book={book}
         epubUrl={epubSourceUrl}
         locale={locale}
+        initialCfi={initialEpubCfi}
         onClose={onClose}
-        onCfiChange={(_cfi, pct) => {
-          onSaveProgress(pct, 'epub_cfi', book.title);
+        onCfiChange={(cfi, pct) => {
+          onSaveProgress(pct, 'epub_cfi', book.title, { cfi: cfi || undefined });
         }}
       />
     );
@@ -1662,10 +1690,16 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               setTappedWord(null);
               if (st.dir === 'next') {
                 if (safePageIndex < chapterPages.length - 1) setCurrentPageInChapter(safePageIndex + 1);
-                else if (currentChapterIndex < outline.length - 1) void goToChapter(currentChapterIndex + 1, 0);
+                else if (currentChapterIndex < outline.length - 1) {
+                  jumpToLastPageRef.current = false;
+                  void goToChapter(currentChapterIndex + 1, 0);
+                }
               } else {
                 if (safePageIndex > 0) setCurrentPageInChapter(safePageIndex - 1);
-                else if (currentChapterIndex > 0) void goToChapter(currentChapterIndex - 1, 0);
+                else if (currentChapterIndex > 0) {
+                  jumpToLastPageRef.current = true;
+                  void goToChapter(currentChapterIndex - 1, 0);
+                }
               }
               beginInteractive(
                 {
@@ -1697,6 +1731,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const complete = st.lastProgress >= 0.24;
             settleInteractive(complete, (ok) => {
               if (!ok) {
+                jumpToLastPageRef.current = false;
                 if (st.prevChapter !== currentChapterIndex) {
                   void goToChapter(st.prevChapter, st.prevPage);
                 } else {
@@ -1711,6 +1746,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             dragFlipRef.current = null;
             if (!st.activated) return;
             settleInteractive(false, () => {
+              jumpToLastPageRef.current = false;
               if (st.prevChapter !== currentChapterIndex) {
                 void goToChapter(st.prevChapter, st.prevPage);
               } else {
@@ -1762,16 +1798,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const rect = stageRef.current?.getBoundingClientRect();
             if (!rect) return;
             const relX = (e.clientX - rect.left) / rect.width;
+            const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
             if (layoutMode === 'paged' && relX < 0.14) {
               setTappedWord(null);
-              if (bookRtl) turnNext();
-              else turnPrev();
+              if (bookRtl) turnNext(relY);
+              else turnPrev(relY);
               return;
             }
             if (layoutMode === 'paged' && relX > 0.86) {
               setTappedWord(null);
-              if (bookRtl) turnPrev();
-              else turnNext();
+              if (bookRtl) turnPrev(relY);
+              else turnNext(relY);
               return;
             }
             // Tap any word inside prose -> instant dictionary + translation + deep-dive card!
@@ -2106,7 +2143,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         >
           <button
             type="button"
-            onClick={bookRtl ? turnNext : turnPrev}
+            onClick={() => (bookRtl ? turnNext() : turnPrev())}
             aria-label="Previous page"
             className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
           >
@@ -2122,7 +2159,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           />
           <button
             type="button"
-            onClick={bookRtl ? turnPrev : turnNext}
+            onClick={() => (bookRtl ? turnPrev() : turnNext())}
             aria-label="Next page"
             className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
           >

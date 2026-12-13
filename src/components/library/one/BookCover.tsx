@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Heart, MoreHorizontal } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import { formatBookFormat, isBookRtl } from './libraryTypes.ts';
@@ -54,6 +54,9 @@ export const BookCover: React.FC<BookCoverProps> = ({
   className = '',
 }) => {
   const [imgError, setImgError] = useState(false);
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
   const hasRealCover = Boolean(src && src.trim() && !imgError);
   const palette = CLOTH_PALETTES[hashTitle(title || 'ONE') % CLOTH_PALETTES.length];
   const rtl = isBookRtl({ language: language || '', title, description: '' });

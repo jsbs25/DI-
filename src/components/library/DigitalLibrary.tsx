@@ -23,6 +23,7 @@ import {
   Plus,
   Search,
   Sun,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -47,6 +48,7 @@ import { Skeleton } from '../ui/interactions.tsx';
 import {
   addDailyReadingSeconds,
   buildOfflineCachePayload,
+  canDeleteUserBook,
   listOfflineCachedBookIds,
   loadDailyReadingGoalState,
   loadLibraryCollections,
@@ -55,6 +57,7 @@ import {
   loadShelfMetaFallbackMap,
   listPendingLocalImportSyncs,
   loadLocalBookBinary,
+  removeLocalImportedBook,
   removePendingLocalImportSync,
   removeOfflineBookCache,
   saveDailyReadingGoalMinutes,
@@ -221,6 +224,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState<boolean>(false);
   const [importModalOpen, setImportModalOpen] = useState<boolean>(false);
+  const [pendingImportFiles, setPendingImportFiles] = useState<File[] | null>(null);
+  const [libraryDropActive, setLibraryDropActive] = useState<boolean>(false);
+  const dragDepthRef = useRef(0);
 
   // Active reader state
   const [readingSession, setReadingSession] = useState<{
@@ -228,6 +234,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     initialChapterIndex?: number;
     initialSegmentIndex?: number;
     initialPageNumber?: number;
+    initialEpubCfi?: string;
   } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -476,6 +483,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         initialChapterIndex,
         initialSegmentIndex: segmentIndex ?? shelf?.lastReadSegmentIndex,
         initialPageNumber: shelf?.lastReadPage || local?.pageNumber || 1,
+        initialEpubCfi: shelf?.lastReadEpubCfi,
       });
       setSelectedBookId(book.id);
       setMobileInspectorOpen(false);
@@ -628,6 +636,47 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     setShelfFilter(`col:${item.id}`);
   };
 
+  const handleDeleteCollection = useCallback(
+    (collectionId: string) => {
+      const next = collections.filter((c) => c.id !== collectionId);
+      setCollections(next);
+      saveLibraryCollections(next, storageOwnerId);
+      if (shelfFilter === `col:${collectionId}`) {
+        setShelfFilter('all');
+      }
+    },
+    [collections, shelfFilter, storageOwnerId]
+  );
+
+  const handleDeleteBook = useCallback(
+    async (targetBook: Book) => {
+      await removeLocalImportedBook(targetBook.id, storageOwnerId);
+      if (!targetBook.id.startsWith('local_')) {
+        try {
+          await fetch(`/api/library/books/${encodeURIComponent(targetBook.id)}`, {
+            method: 'DELETE',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'include',
+          });
+        } catch {}
+      }
+      setBooks((prev) => {
+        const remaining = prev.filter((b) => b.id !== targetBook.id);
+        setSelectedBookId((cur) => (cur === targetBook.id ? remaining[0]?.id ?? null : cur));
+        return remaining;
+      });
+      setShelfItems((prev) => prev.filter((s) => s.bookId !== targetBook.id));
+      setOfflineIds((prev) => {
+        if (!prev.has(targetBook.id)) return prev;
+        const next = new Set(prev);
+        next.delete(targetBook.id);
+        return next;
+      });
+      setMobileInspectorOpen(false);
+    },
+    [storageOwnerId]
+  );
+
   // Toggle offline cache from BookInspector
   const handleToggleOfflineCache = useCallback(
     async (book: Book) => {
@@ -711,6 +760,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   lastReadChapterId: chapterId || s.lastReadChapterId,
                   lastReadPage: detail?.pageNumber ?? s.lastReadPage,
                   lastReadSegmentIndex: detail?.segmentIndex ?? s.lastReadSegmentIndex,
+                  lastReadEpubCfi: detail?.cfi ?? s.lastReadEpubCfi,
                   updatedAt: now,
                 }
               : s
@@ -726,6 +776,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             lastReadChapterId: chapterId,
             lastReadPage: detail?.pageNumber,
             lastReadSegmentIndex: detail?.segmentIndex,
+            lastReadEpubCfi: detail?.cfi,
             savedAt: now,
             updatedAt: now,
           },
@@ -741,6 +792,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         totalPages: detail?.totalPages,
         scrollRatio: detail?.scrollRatio,
         segmentIndex: detail?.segmentIndex,
+        cfi: detail?.cfi,
         clientUpdatedAt: now,
       };
       const endpoint = `/api/library/books/${encodeURIComponent(book.id)}/reading-progress`;
@@ -900,6 +952,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         initialChapterIndex={readingSession.initialChapterIndex}
         initialSegmentIndex={readingSession.initialSegmentIndex}
         initialPageNumber={readingSession.initialPageNumber}
+        initialEpubCfi={readingSession.initialEpubCfi}
         onClose={() => setReadingSession(null)}
         onSaveProgress={(pct, chId, chTitle, detail) =>
           handleSaveReadingProgress(readingSession.book, pct, chId, chTitle, detail)
@@ -1097,23 +1150,35 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             const key: ShelfFilterKey = `col:${col.id}`;
             const active = navSection === 'library' && shelfFilter === key;
             return (
-              <button
+              <div
                 key={col.id}
-                type="button"
-                onClick={() => {
-                  setNavSection('library');
-                  setShelfFilter(key);
-                  setTabletSidebarOpen(false);
-                }}
-                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[13px] transition-colors ${
+                className={`group flex items-center gap-1 rounded-lg transition-colors ${
                   active
                     ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] dark:text-[var(--i2-text)] font-medium'
                     : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] dark:hover:bg-[var(--i2-fill-secondary)]'
                 }`}
               >
-                <FolderPlus className="w-3.5 h-3.5 opacity-60 shrink-0" />
-                <span className="truncate">{col.name}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavSection('library');
+                    setShelfFilter(key);
+                    setTabletSidebarOpen(false);
+                  }}
+                  className="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 text-[13px] text-start"
+                >
+                  <FolderPlus className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                  <span className="truncate">{col.name}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteCollection(col.id)}
+                  aria-label={locale === 'en' ? `Delete collection ${col.name}` : `删除书单 ${col.name}`}
+                  className="w-6 h-6 mr-1 rounded flex items-center justify-center opacity-0 group-hover:opacity-70 focus:opacity-100 hover:!opacity-100 hover:text-[#A8382B] transition-opacity shrink-0"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
             );
           })}
         </div>
@@ -1142,7 +1207,37 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className={`h-full w-full flex overflow-hidden ${
+      onDragEnter={(e) => {
+        if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+        e.preventDefault();
+        dragDepthRef.current += 1;
+        setLibraryDropActive(true);
+      }}
+      onDragOver={(e) => {
+        if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
+        e.preventDefault();
+      }}
+      onDragLeave={() => {
+        if (dragDepthRef.current > 0) dragDepthRef.current -= 1;
+        if (dragDepthRef.current <= 0) {
+          dragDepthRef.current = 0;
+          setLibraryDropActive(false);
+        }
+      }}
+      onDrop={(e) => {
+        dragDepthRef.current = 0;
+        setLibraryDropActive(false);
+        const files = e.dataTransfer?.files;
+        if (!files || files.length === 0) return;
+        const supported = Array.from(files).filter((f) =>
+          /\.(pdf|epub|txt|md|markdown)$/i.test(f.name)
+        );
+        if (supported.length === 0) return;
+        e.preventDefault();
+        setPendingImportFiles(supported);
+        setImportModalOpen(true);
+      }}
+      className={`relative h-full w-full flex overflow-hidden ${
         isDark ? 'dark bg-[var(--i2-bg)] text-[var(--i2-text)]' : 'bg-[var(--i2-bg)] text-[var(--i2-text)]'
       }`}
     >
@@ -1594,25 +1689,37 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 {/* My Bookshelf Header & Quiet Filter/Sort Controls */}
                 <section aria-label={t.myBookshelf} className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <h2 className="text-[24px] sm:text-[26px] font-bold tracking-tight">
-                      {shelfFilter === 'all'
-                        ? t.allBooks
-                        : shelfFilter === 'want_to_read'
-                          ? t.wantToRead
-                          : shelfFilter === 'books_only'
-                            ? t.booksOnly
-                            : shelfFilter === 'pdf_only'
-                              ? t.pdfOnly
-                              : shelfFilter === 'recent_read'
-                                ? t.recentlyRead
-                                : shelfFilter === 'recent_added'
-                                  ? t.recentlyAdded
-                                  : shelfFilter === 'favorites'
-                                    ? t.favorites
-                                    : shelfFilter === 'finished'
-                                      ? t.finished
-                                      : collections.find((c) => `col:${c.id}` === shelfFilter)?.name || t.myBookshelf}
-                    </h2>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-[24px] sm:text-[26px] font-bold tracking-tight">
+                        {shelfFilter === 'all'
+                          ? t.allBooks
+                          : shelfFilter === 'want_to_read'
+                            ? t.wantToRead
+                            : shelfFilter === 'books_only'
+                              ? t.booksOnly
+                              : shelfFilter === 'pdf_only'
+                                ? t.pdfOnly
+                                : shelfFilter === 'recent_read'
+                                  ? t.recentlyRead
+                                  : shelfFilter === 'recent_added'
+                                    ? t.recentlyAdded
+                                    : shelfFilter === 'favorites'
+                                      ? t.favorites
+                                      : shelfFilter === 'finished'
+                                        ? t.finished
+                                        : collections.find((c) => `col:${c.id}` === shelfFilter)?.name || t.myBookshelf}
+                      </h2>
+                      {shelfFilter.startsWith('col:') && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCollection(shelfFilter.slice(4))}
+                          aria-label={locale === 'en' ? 'Delete collection' : '删除当前书单'}
+                          className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--i2-text-tertiary)] hover:text-[#A8382B] hover:bg-black/5 dark:hover:bg-white/10"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
 
                     <div className="flex flex-wrap items-center gap-2">
                       <button
@@ -2017,6 +2124,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           onToggleCollection={handleToggleCollection}
           onToggleOfflineCache={handleToggleOfflineCache}
           onShareBook={handleShareBook}
+          canDeleteBook={canDeleteUserBook(selectedBook, storageOwnerId)}
+          onDeleteBook={handleDeleteBook}
         />
       </aside>
 
@@ -2047,7 +2156,25 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               onToggleCollection={handleToggleCollection}
               onToggleOfflineCache={handleToggleOfflineCache}
               onShareBook={handleShareBook}
+              canDeleteBook={canDeleteUserBook(selectedBook, storageOwnerId)}
+              onDeleteBook={handleDeleteBook}
             />
+          </div>
+        </div>
+      )}
+
+      {/* Drag-and-drop PDF / EPUB overlay across the library */}
+      {libraryDropActive && (
+        <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center bg-black/35 backdrop-blur-sm p-6">
+          <div className="rounded-3xl border-2 border-dashed border-[#9B5B2E] bg-[var(--i2-surface-elevated)]/95 px-10 py-8 text-center shadow-2xl">
+            <Upload className="w-8 h-8 mx-auto text-[#9B5B2E]" />
+            <p className="mt-3 text-[16px] font-semibold text-[var(--i2-text)]">
+              {locale === 'en'
+                ? 'Drop PDF or EPUB files to add to your library'
+                : locale === 'ar'
+                  ? 'أسقط ملفات PDF أو EPUB لإضافتها إلى مكتبتك'
+                  : '松开即可导入外部 PDF / EPUB 到书架'}
+            </p>
           </div>
         </div>
       )}
@@ -2059,6 +2186,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         ownerId={currentUser?.id || 'guest'}
         existingBooks={books}
         collections={collections}
+        initialFiles={pendingImportFiles}
+        onInitialFilesConsumed={() => setPendingImportFiles(null)}
         onClose={() => setImportModalOpen(false)}
         onBookImported={(newBook, collectionId) => {
           setBooks((prev) => [newBook, ...prev.filter((b) => b.id !== newBook.id)]);

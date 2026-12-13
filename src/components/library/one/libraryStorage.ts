@@ -219,6 +219,48 @@ export async function loadLocalImportedBooks(ownerId: string): Promise<Book[]> {
   }
 }
 
+export function canDeleteUserBook(book: Pick<Book, 'id' | 'ownerId'> | null | undefined, ownerId = 'guest'): boolean {
+  if (!book) return false;
+  if (book.id.startsWith('local_')) return true;
+  if (!book.ownerId) return false;
+  return book.ownerId === ownerId || (ownerId === 'guest' && book.ownerId === 'guest');
+}
+
+export async function removeLocalImportedBook(bookId: string, ownerId?: string): Promise<boolean> {
+  if (!bookId) return false;
+  memoryBinaries.delete(bookId);
+  if (!canUseIndexedDb()) return true;
+  try {
+    const db = await openLibraryDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(
+        [STORE_LOCAL_IMPORTS, STORE_LOCAL_BINARIES, STORE_OFFLINE_CACHE, STORE_PENDING_IMPORTS],
+        'readwrite'
+      );
+      const importsStore = tx.objectStore(STORE_LOCAL_IMPORTS);
+      if (ownerId) {
+        const getReq = importsStore.get(bookId);
+        getReq.onsuccess = () => {
+          const rec = getReq.result as Book | undefined;
+          if (!rec || !rec.ownerId || rec.ownerId === ownerId) {
+            importsStore.delete(bookId);
+          }
+        };
+      } else {
+        importsStore.delete(bookId);
+      }
+      tx.objectStore(STORE_LOCAL_BINARIES).delete(bookId);
+      tx.objectStore(STORE_OFFLINE_CACHE).delete(bookId);
+      tx.objectStore(STORE_PENDING_IMPORTS).delete(bookId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function saveLocalBookBinary(bookId: string, data: ArrayBuffer, mimeType: string): Promise<boolean> {
   if (!bookId) return false;
   putMemoryBookBinary(bookId, data, mimeType);

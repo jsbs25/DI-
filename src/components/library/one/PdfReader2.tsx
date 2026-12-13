@@ -1723,6 +1723,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       }
       return pageImagePreviewMap[pg];
     };
+    const nightFilter = theme === 'night' ? 'invert(0.88) hue-rotate(180deg) contrast(0.94)' : undefined;
     if (isSpreadActive) {
       const p1 = spreadBasePage;
       const p2 = p1 + 1 <= numPages ? p1 + 1 : undefined;
@@ -1731,7 +1732,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       ) as HTMLCanvasElement[];
       return {
         spread: true,
-        snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg, { canvases }),
+        snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg, {
+          canvases,
+          canvasFilter: nightFilter,
+        }),
         snapshotNode: null,
         snapshotImages: [grabCanvasImg(p1), p2 ? grabCanvasImg(p2) : undefined],
       };
@@ -1741,6 +1745,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       spread: false,
       snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg, {
         canvases: singleCanvas ? [singleCanvas] : [],
+        canvasFilter: nightFilter,
       }),
       snapshotNode: null,
       snapshotImages: [grabCanvasImg(currentPage)],
@@ -1748,7 +1753,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   }, [currentPage, displayMode, isSpreadActive, numPages, pageImagePreviewMap, spreadBasePage, theme]);
 
   const goToPage = useCallback(
-    (p: number) => {
+    (p: number, cornerRelY = 0.84) => {
       if (numPages <= 0) return;
       const clamped = Math.min(numPages, Math.max(1, Math.floor(p)));
       const step = Math.abs(clamped - currentPage);
@@ -1768,7 +1773,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           spread: snap.spread,
           paper: ts.bg,
           paperBack: ts.surface,
-          cornerRelY: 0.84,
+          cornerRelY: Math.min(0.9, Math.max(0.1, cornerRelY)),
           snapshotCanvas: snap.snapshotCanvas,
           snapshotNode: snap.snapshotNode,
           snapshotPadX: 28,
@@ -1800,15 +1805,28 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         else if (showToc) setShowToc(false);
         else if (showReaderSettings) setShowReaderSettings(false);
         else if (selectedSnippet) setSelectedSnippet(null);
+        else if (chromeVisible) setChromeVisible(false);
       } else if (e.key === 'ArrowRight') {
         goToPage(rtl ? currentPage - pageStep : currentPage + pageStep);
       } else if (e.key === 'ArrowLeft') {
         goToPage(rtl ? currentPage + pageStep : currentPage - pageStep);
+      } else if (
+        (displayMode === 'reader' || viewMode !== 'scroll') &&
+        (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey))
+      ) {
+        e.preventDefault();
+        goToPage(currentPage + pageStep);
+      } else if (
+        (displayMode === 'reader' || viewMode !== 'scroll') &&
+        (e.key === 'PageUp' || (e.key === ' ' && e.shiftKey))
+      ) {
+        e.preventDefault();
+        goToPage(currentPage - pageStep);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPage, goToPage, isSpreadActive, rtl, selectedSnippet, showReaderSettings, showSearch, showToc, tappedWord]);
+  }, [chromeVisible, currentPage, displayMode, goToPage, isSpreadActive, rtl, selectedSnippet, showReaderSettings, showSearch, showToc, tappedWord, viewMode]);
 
   // In-PDF full-text search
   const runPdfSearch = useCallback(async () => {
@@ -2521,13 +2539,14 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const isPagedPdf = displayMode === 'reader' || viewMode !== 'scroll';
             if (rect && isPagedPdf) {
               const relX = (e.clientX - rect.left) / rect.width;
+              const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
               const pageStep = isSpreadActive ? 2 : 1;
               if (relX < 0.14) {
-                goToPage(rtl ? currentPage + pageStep : currentPage - pageStep);
+                goToPage(rtl ? currentPage + pageStep : currentPage - pageStep, relY);
                 return;
               }
               if (relX > 0.86) {
-                goToPage(rtl ? currentPage - pageStep : currentPage + pageStep);
+                goToPage(rtl ? currentPage - pageStep : currentPage + pageStep, relY);
                 return;
               }
             }

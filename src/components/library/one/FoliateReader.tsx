@@ -186,6 +186,10 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const [flow, setFlow] = useState<'paginated' | 'scrolled'>(
     prefsRef.current.layoutMode === 'scroll' ? 'scrolled' : 'paginated',
   );
+  const flowRef = useRef<'paginated' | 'scrolled'>(flow);
+  useEffect(() => {
+    flowRef.current = flow;
+  }, [flow]);
   const [prefs, setPrefs] = useState<ReaderPreferences>(prefsRef.current);
   const [tappedWord, setTappedWord] = useState<{ word: string; contextSentence: string } | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
@@ -288,14 +292,16 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
             const sel = doc.getSelection?.();
             if (sel && !sel.isCollapsed) return; // 选区交给 selectionchange
             const winW = doc.defaultView?.innerWidth || 0;
-            if (winW > 0 && flow === 'paginated') {
+            const winH = doc.defaultView?.innerHeight || 1;
+            if (winW > 0 && flowRef.current === 'paginated') {
               const relX = ev.clientX / winW;
+              const relY = ev.clientY / Math.max(1, winH);
               if (relX < 0.14) {
-                turnWithFlip(rtl ? 'next' : 'prev');
+                turnWithFlip(rtl ? 'next' : 'prev', relY);
                 return;
               }
               if (relX > 0.86) {
-                turnWithFlip(rtl ? 'prev' : 'next');
+                turnWithFlip(rtl ? 'prev' : 'next', relY);
                 return;
               }
             }
@@ -377,11 +383,11 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
   // WebGL 3D 纸张斜角卷曲翻页：优先捕获 foliate iframe 实时快照，叠在舞台之上平滑翻过
   const turnWithFlip = useCallback(
-    (dir: 'next' | 'prev') => {
+    (dir: 'next' | 'prev', cornerRelY = 0.84) => {
       setChromeVisible(false);
       setShowSettings(false);
       const el = mountRef.current;
-      const spread = !!el && el.clientWidth > el.clientHeight && flow === 'paginated';
+      const spread = !!el && el.clientWidth > el.clientHeight && flowRef.current === 'paginated';
       let snapshotCanvas: HTMLCanvasElement | null = null;
       try {
         const viewEl = el?.querySelector('foliate-view') as any;
@@ -402,7 +408,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         spread,
         paper: palette.paper,
         paperBack: palette.surface,
-        cornerRelY: 0.84,
+        cornerRelY: Math.min(0.9, Math.max(0.1, cornerRelY)),
         snapshotCanvas,
         snapshot: null,
       });
@@ -411,15 +417,26 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         else void viewRef.current?.prev?.();
       }, 95);
     },
-    [flow, palette.paper, palette.surface, rtl, triggerFlip],
+    [palette.paper, palette.surface, rtl, triggerFlip],
   );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft') {
+      if (e.key === 'Escape') {
+        setShowToc(false);
+        setShowSettings(false);
+        setChromeVisible(false);
+        setTappedWord(null);
+      } else if (e.key === 'ArrowLeft') {
         turnWithFlip(rtl ? 'next' : 'prev');
       } else if (e.key === 'ArrowRight') {
         turnWithFlip(rtl ? 'prev' : 'next');
+      } else if (flowRef.current === 'paginated' && (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey))) {
+        e.preventDefault();
+        turnWithFlip('next');
+      } else if (flowRef.current === 'paginated' && (e.key === 'PageUp' || (e.key === ' ' && e.shiftKey))) {
+        e.preventDefault();
+        turnWithFlip('prev');
       }
     };
     window.addEventListener('keydown', onKey);
@@ -427,8 +444,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   }, [rtl, turnWithFlip]);
 
   // 底栏左右按钮按视觉方向：RTL 书里左侧是「下一页」
-  const prevPage = () => turnWithFlip(rtl ? 'next' : 'prev');
-  const nextPage = () => turnWithFlip(rtl ? 'prev' : 'next');
+  const prevPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'next' : 'prev', cornerRelY);
+  const nextPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'prev' : 'next', cornerRelY);
 
   const persistNote = useCallback(
     async (p: { selectedText: string; note: string; aiExplanation: string }) => {
@@ -569,12 +586,13 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
             }
             const rect = e.currentTarget.getBoundingClientRect();
             const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+            const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
             if (flow === 'paginated' && relX < 0.14) {
-              prevPage();
+              prevPage(relY);
               return;
             }
             if (flow === 'paginated' && relX > 0.86) {
-              nextPage();
+              nextPage(relY);
               return;
             }
             setChromeVisible((v) => !v);
@@ -755,11 +773,11 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           className="pointer-events-auto h-10 px-3 rounded-full backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-3"
           style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
         >
-          <button type="button" onClick={prevPage} aria-label="Previous" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5">
+          <button type="button" onClick={() => prevPage()} aria-label="Previous" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5">
             <ChevronLeft className="w-4 h-4" />
           </button>
           <span className="text-[11.5px] opacity-75 tabular-nums min-w-[40px] text-center">{progressPct}%</span>
-          <button type="button" onClick={nextPage} aria-label="Next" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5">
+          <button type="button" onClick={() => nextPage()} aria-label="Next" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5">
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
