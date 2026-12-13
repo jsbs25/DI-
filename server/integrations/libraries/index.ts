@@ -1491,10 +1491,11 @@ function parseArxivEntries(feed: string): ExternalLibraryRecord[] {
       providerFullTextUrl,
       pdfUrl: providerFullTextUrl,
       rights: providerFullTextUrl ? RightsCategory.OPEN_ACCESS : RightsCategory.METADATA_ONLY,
-      rightsNote: 'arXiv provides free access to this preprint and its official PDF; the item-specific license controls reuse. In-site import keeps a personal reading copy of the official arXiv PDF.',
-      availability: providerFullTextUrl ? 'provider-download' : 'metadata-only',
-      canImport: !!providerFullTextUrl,
-      downloadLinks: providerFullTextUrl ? [providerFullTextUrl] : [],
+      rightsNote: 'arXiv provides free reading access to this preprint and its official PDF. Reading access does not establish a reuse licence; item-level permissions must be verified before importing or redistributing a copy.',
+      availability: providerFullTextUrl ? 'provider-full-text' : 'metadata-only',
+      // An accessible provider PDF is not, by itself, an item-level reuse licence.
+      canImport: false,
+      downloadLinks: [],
       metadata: { categories: [...new Set(categories)], journalReference: xmlTextByLocalName(entry, 'journal_ref'), updated: xmlTextByLocalName(entry, 'updated'), fullText: providerFullTextUrl ? 'official-provider-link' : 'unsupported' }
     })];
   });
