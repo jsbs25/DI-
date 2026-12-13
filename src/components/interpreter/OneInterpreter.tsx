@@ -68,6 +68,7 @@ import {
   applyFinalizedSegment,
   applyPartialUpdate,
   createInitialTranscriptStore,
+  finalizeStalePartials,
   groupConversationBubbles,
   hydrateFromHistorySegments,
   toInterpreterSegment,
@@ -703,6 +704,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [retranslatingBubbleId, setRetranslatingBubbleId] = useState<string | null>(null);
   const [qrShareModal, setQrShareModal] = useState<{ url: string; expiresAt: number; copied: boolean } | null>(null);
   const [creatingQrShare, setCreatingQrShare] = useState<boolean>(false);
+  const [audioOutputMode, setAudioOutputMode] = useState<'speaker' | 'headphones'>('speaker');
 
   // Flagship translator features (DeepL Voice tone/glossary + Apple Face-to-Face 180° split & Attention card)
   const [translationTone, setTranslationTone] = useState<InterpreterTone>(() => {
@@ -894,6 +896,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [attentionCard]);
 
+  // 3-second stale-partial watchdog: guarantees no chat bubble can stay stuck on "Translating..."
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setTranscriptStore((prev) => finalizeStalePartials(prev, Date.now(), 3200));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   const langByCode = useMemo(() => {
     const map = new Map<string, InterpreterLanguageSpec>();
     for (const l of capabilities?.languages || []) map.set(l.code, l);
@@ -1049,6 +1059,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             setEngineStatus(status);
           },
           onRouteResolved: () => {},
+          onOutputModeChange: (m) => setAudioOutputMode(m),
           onPartial: (partial) => {
             feedLiveIntelligence({
               segmentId: partial.segmentId,
@@ -1784,7 +1795,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   return (
     <div
-      className="mx-auto flex h-[calc(100dvh-var(--one-topbar-h)-var(--one-safe-top)-4.75rem)] lg:h-[calc(100dvh-var(--one-topbar-h)-var(--one-safe-top)-0.5rem)] w-full max-w-[900px] flex-col px-3 pt-2 pb-1 sm:px-5"
+      className="mx-auto flex h-[calc(100dvh-var(--one-topbar-h,56px)-var(--one-safe-top,0px)-6.25rem-var(--one-safe-bottom,0px))] lg:h-[calc(100dvh-var(--one-topbar-h,56px)-var(--one-safe-top,0px)-var(--one-safe-bottom,0px)-1rem)] w-full max-w-[900px] flex-col overflow-hidden px-3 pt-2 pb-1 sm:px-5 font-sans"
       dir={isAr ? 'rtl' : 'ltr'}
     >
       {/* ── Minimalist Compact Top Bar: Language Pair + Essential Tools Only ── */}
@@ -1987,6 +1998,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 />
                 <span>{isZh ? '开口自动打断播报' : isAr ? 'إيقاف النطق عند التحدث' : 'Auto barge-in on speech'}</span>
               </label>
+              <div className="flex items-center gap-1.5 pt-0.5 text-[11px]" style={{ color: mutedText }}>
+                <Headphones className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {audioOutputMode === 'headphones'
+                    ? (isZh ? '已检测到耳机 · 免提全双工已启用' : 'Headphones detected · Full-duplex active')
+                    : (isZh ? '扬声器外放 · 播报期自动防回声静音' : 'Speaker mode · Auto anti-echo mute during playback')}
+                </span>
+              </div>
               <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
@@ -2481,10 +2500,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                         className={`flex w-full ${isRight ? 'justify-end' : 'justify-start'}`}
                       >
                         <article
-                          className={`group relative w-fit max-w-[90%] sm:max-w-[78%] rounded-2xl border px-4 py-3 transition-colors ${
+                          className={`group relative w-fit max-w-[90%] sm:max-w-[78%] rounded-2xl border px-4 py-3 shadow-[0_1px_4px_rgba(0,0,0,0.06)] transition-colors ${
                             isRight
-                              ? 'rounded-br-sm border-[var(--i2-brand)]/25 bg-[var(--i2-brand)]/[0.07] dark:bg-[var(--i2-brand)]/[0.15]'
-                              : 'rounded-bl-sm border-[var(--i2-border)] bg-[var(--i2-surface)]'
+                              ? 'rounded-br-sm border-[var(--i2-brand)]/35 bg-white/95 dark:bg-zinc-900/95'
+                              : 'rounded-bl-sm border-[var(--i2-border)] bg-white/95 dark:bg-zinc-900/95'
                           }`}
                         >
                           {/* Subtle Turn Header: Direction + Live Status + Hover Actions */}
@@ -2721,8 +2740,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               </form>
             )}
 
-            {/* ── Minimalist Docked Bottom Bar: Microphone + Essential Controls Only ── */}
-            <div className="shrink-0 border-t border-[var(--i2-border)] pt-2.5 pb-1">
+            {/* ── Minimalist Docked Bottom Bar: Always-Visible Microphone + Essential Controls ── */}
+            <div className="shrink-0 sticky bottom-0 z-20 border-t border-[var(--i2-border)] bg-[var(--i2-bg)]/95 backdrop-blur-sm pt-2.5 pb-1.5">
               <div className="flex items-center justify-between gap-2">
                 {/* Left: Auto-Direction Selector + Keyboard Input Toggle */}
                 <div className="flex items-center gap-1.5">

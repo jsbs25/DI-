@@ -36,6 +36,8 @@ const BIN_V2_UP_A = 0x22;
 const BIN_V2_UP_B = 0x23;
 const BIN_DOWN_A_PCM24K = 0x10;
 const BIN_DOWN_B_PCM24K = 0x11;
+const HEADPHONE_DEVICE_RE = /headphone|headset|earbud|earphone|airpods|earpods|buds|pods|bluetooth|hands-free|handsfree|bose|sony wh|sony wf|jabra|beats|sennheiser|shokz|耳机|蓝牙/i;
+const SPEAKER_POST_PLAYBACK_TAIL_MS = 380;
 
 const BCP47_MAP: Record<string, string> = {
   zh: 'zh-CN',
@@ -243,6 +245,7 @@ export interface InterpreterEngineCallbacks {
   onLatencyMetric: (metric: string, latencyMs: number) => void;
   onError: (message: string) => void;
   onTranslatedSpeechActive?: (active: boolean) => void;
+  onOutputModeChange?: (mode: 'speaker' | 'headphones') => void;
   /** 声纹识别切换说话人时触发（2026-12-12 追加） */
   onSpeakerChanged?: (info: { channel: 'A' | 'B'; speakerId: string; speakerLabel: string; confidence: number }) => void;
   /** F2：服务端无语音 Key、通道降级为纯文本翻译模式时触发（不再假装已连接） */
@@ -294,6 +297,8 @@ export class InterpreterAudioEngine {
   private lastPlayedUntil = 0;
   private noiseFloorRms = 0.006;
   private noiseGate = new AdaptiveNoiseGate();
+  private audioOutputMode: 'speaker' | 'headphones' = 'speaker';
+  private deviceChangeHandler: (() => void) | null = null;
 
   // Client-side 400ms pre-roll ring buffer (20 frames * 20ms) while WS connects/reconnects
   private preRollQueue: Uint8Array<ArrayBuffer>[] = [];
@@ -376,6 +381,7 @@ export class InterpreterAudioEngine {
       noisyRoomMode: Boolean(next.noisyRoomMode),
       bargeInEnabled: next.bargeInEnabled !== false,
     });
+    void this.refreshAudioOutputMode();
     const effectiveVol = next.muted || !next.autoPlay ? 0 : next.translatedVolume;
     if (this.gainNode && this.playbackCtx) {
       this.gainNode.gain.setTargetAtTime(effectiveVol, this.playbackCtx.currentTime, 0.03);
@@ -446,6 +452,60 @@ export class InterpreterAudioEngine {
     }
   }
 
+  public getAudioOutputMode(): 'speaker' | 'headphones' {
+    return this.audioOutputMode;
+  }
+
+  /**
+   * Automatically detects whether audio output is going to external headphones/Bluetooth headset
+   * (enabling full-duplex barge-in) vs device loudspeaker (enabling strict half-duplex anti-echo mute).
+   */
+  public async refreshAudioOutputMode(): Promise<'speaker' | 'headphones'> {
+    let detected: 'speaker' | 'headphones' = 'speaker';
+    try {
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices?.enumerateDevices) {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const outputs = devices.filter((d) => d.kind === 'audiooutput');
+        const chosenId = this.audioControls.outputDeviceId;
+        if (chosenId) {
+          const chosen = outputs.find((d) => d.deviceId === chosenId);
+          if (chosen && HEADPHONE_DEVICE_RE.test(chosen.label || '')) {
+            detected = 'headphones';
+          }
+        } else {
+          // Check default/communications output first, then any connected headset label
+          const defOut = outputs.find((d) => d.deviceId === 'default' || d.deviceId === 'communications');
+          if (defOut && HEADPHONE_DEVICE_RE.test(defOut.label || '')) {
+            detected = 'headphones';
+          } else if (!defOut && outputs.some((d) => HEADPHONE_DEVICE_RE.test(d.label || ''))) {
+            detected = 'headphones';
+          }
+        }
+      }
+    } catch {}
+    if (detected !== this.audioOutputMode) {
+      this.audioOutputMode = detected;
+      this.callbacks.onOutputModeChange?.(detected);
+    }
+    return detected;
+  }
+
+  private bindDeviceChangeWatcher() {
+    if (this.deviceChangeHandler || typeof navigator === 'undefined' || !navigator.mediaDevices?.addEventListener) return;
+    this.deviceChangeHandler = () => {
+      void this.refreshAudioOutputMode();
+    };
+    navigator.mediaDevices.addEventListener('devicechange', this.deviceChangeHandler);
+    void this.refreshAudioOutputMode();
+  }
+
+  private unbindDeviceChangeWatcher() {
+    if (this.deviceChangeHandler && typeof navigator !== 'undefined' && navigator.mediaDevices?.removeEventListener) {
+      navigator.mediaDevices.removeEventListener('devicechange', this.deviceChangeHandler);
+    }
+    this.deviceChangeHandler = null;
+  }
+
   private ensurePlaybackContext() {
     if (!this.playbackCtx) {
       const Ctx = window.AudioContext || (window as any).webkitAudioContext;
@@ -498,7 +558,7 @@ export class InterpreterAudioEngine {
     this.nextStartTime = startAt + buffer.duration;
 
     // Record echo-guard window for the speaking channel so opposite channel ignores speaker bleed
-    const playEndMs = Date.now() + Math.max(0, (this.nextStartTime - now) * 1000) + 180;
+    const playEndMs = Date.now() + Math.max(0, (this.nextStartTime - now) * 1000) + SPEAKER_POST_PLAYBACK_TAIL_MS;
     this.lastPlayedChannel = channel;
     if (playEndMs > this.lastPlayedUntil) {
       this.lastPlayedUntil = playEndMs;
@@ -563,6 +623,7 @@ export class InterpreterAudioEngine {
       this.sendPlaybackEvent('playback.started', segmentId, channel);
     };
     utterance.onend = () => {
+      this.lastPlayedUntil = Math.max(this.lastPlayedUntil, Date.now() + SPEAKER_POST_PLAYBACK_TAIL_MS);
       this.callbacks.onTranslatedSpeechActive?.(false);
       this.sendPlaybackEvent('playback.ended', segmentId, channel);
     };
@@ -600,6 +661,7 @@ export class InterpreterAudioEngine {
         if (this.activeEncodedAudio?.url === url) {
           this.activeEncodedAudio = null;
         }
+        this.lastPlayedUntil = Math.max(this.lastPlayedUntil, Date.now() + SPEAKER_POST_PLAYBACK_TAIL_MS);
         URL.revokeObjectURL(url);
         this.callbacks.onTranslatedSpeechActive?.(false);
         this.sendPlaybackEvent('playback.ended', segmentId, channel);
@@ -696,6 +758,7 @@ export class InterpreterAudioEngine {
     this.textOnlyChannels.clear();
     this.noiseFloorRms = 0.006;
     this.noiseGate.reset();
+    this.bindDeviceChangeWatcher();
 
     if (opts.bidirectional && opts.channelB && this.activeChannel !== 'A' && this.activeChannel !== 'B') {
       this.activeChannel = 'AUTO';
@@ -1100,11 +1163,11 @@ export class InterpreterAudioEngine {
             provider: msg.provider,
           });
         } else if (msg.type === 'session.speculative.delta') {
-          // Speculative captions are independent of the PCM frame protocol. Keep them
-          // visible until the authoritative live translation stream takes over.
-          if (Date.now() - this.lastAuthoritativeDeltaAt > 1200) {
+          const targetSegId = String(msg.segmentId || '');
+          // Only accept speculative deltas tied to a real backend segmentId (never ghost 'spec_live')
+          if (targetSegId && targetSegId !== 'spec_live' && targetSegId !== 'speculative_live') {
             this.callbacks.onPartial({
-              segmentId: String(msg.segmentId || 'spec_live'),
+              segmentId: targetSegId,
               channel: msg.channel === 'B' ? 'B' : 'A',
               speakerId: msg.speakerId || 'spk_a',
               speakerLabel: msg.speakerLabel || 'Speaker',
@@ -1161,7 +1224,7 @@ export class InterpreterAudioEngine {
           const finalizedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
           if (finalizedDir === speculativeDir) {
-            this.lastAuthoritativeDeltaAt = 0;
+            this.lastAuthoritativeDeltaAt = Date.now();
             this.lastSpeculativeText = '';
             this.lastSpeculativeSentText = '';
             this.lastSpeculativeSentAt = 0;
@@ -1307,10 +1370,16 @@ export class InterpreterAudioEngine {
       !this.audioControls.muted &&
       (this.isPlayingTranslated || Boolean(this.activeEncodedAudio) || synthSpeaking || now < this.lastPlayedUntil);
 
-    const gate = this.noiseGate.evaluateFrame(rawRms, now, isPlayingNow);
+    // Speaker mode: strictly mute mic uplink during translated audio playback + 380ms room reverb tail
+    // to guarantee ZERO acoustic echo feedback ("day of our lives..." leaking back into ASR).
+    // Headphone mode: stay full-duplex and allow instant human Barge-In!
+    const speakerHalfDuplexMute =
+      this.audioOutputMode === 'speaker' && isPlayingNow && this.audioControls.autoPlay;
+
+    const gate = this.noiseGate.evaluateFrame(speakerHalfDuplexMute ? 0 : rawRms, now, isPlayingNow);
     this.noiseFloorRms = gate.noiseFloorRms;
 
-    if (gate.shouldBargeIn) {
+    if (!speakerHalfDuplexMute && gate.shouldBargeIn) {
       this.stopPlayback();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try { window.speechSynthesis.cancel(); } catch {}
@@ -1318,8 +1387,18 @@ export class InterpreterAudioEngine {
       this.callbacks.onTranslatedSpeechActive?.(false);
     }
 
-    const outboundPcm = gate.shouldAttenuate ? attenuatePcm16Frame(pcmBytes, 0.14) : pcmBytes;
-    const effectiveRms = gate.shouldAttenuate ? rawRms * 0.14 : rawRms;
+    let outboundPcm: Uint8Array;
+    let effectiveRms: number;
+    if (speakerHalfDuplexMute) {
+      outboundPcm = new Uint8Array(pcmBytes.byteLength); // Clean PCM16 zero-silence keeps WS/VAD clock synced with zero echo
+      effectiveRms = 0;
+    } else if (gate.shouldAttenuate) {
+      outboundPcm = attenuatePcm16Frame(pcmBytes, 0.14);
+      effectiveRms = rawRms * 0.14;
+    } else {
+      outboundPcm = pcmBytes;
+      effectiveRms = rawRms;
+    }
     const level = Math.min(1, effectiveRms * 3.8);
     this.callbacks.onAudioLevel(level);
 
@@ -1632,6 +1711,9 @@ export class InterpreterAudioEngine {
    * translator for provisional target text. Gemini Live deltas supersede it.
    */
   private startSpeculativeSpeechHint() {
+    // Disabled by architecture decision: rely exclusively on the single authoritative backend stream
+    // so browser SpeechRecognition never races, duplicates finalized sentences, or leaves stale cursors.
+    return;
     try {
       if (this.textOnlyChannels.size > 0) return;
       const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -1739,6 +1821,7 @@ export class InterpreterAudioEngine {
   }
 
   public stop() {
+    this.unbindDeviceChangeWatcher();
     this.intentionalStop = true;
     this.stopSpeculativeSpeechHint();
     this.clearKeepalive();

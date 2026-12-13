@@ -1147,9 +1147,10 @@ export async function polishFinalizedTurn(opts: {
 
   const systemInstruction = [
     `You are a senior bilingual speech editor and simultaneous interpreter polishing a just-completed live utterance from ${srcName} into ${tgtName}.`,
-    `Task 1 (polishedSourceText): Fix obvious speech-recognition errors, misheard homophones, and duplicate stutters, and add clean, standard punctuation so the transcript reads neatly and accurately. Keep the speaker's exact meaning — do NOT invent new facts.`,
+    `Task 1 (polishedSourceText): Fix obvious speech-recognition errors, cross-script glitches (e.g. stray Japanese kana like お inside Chinese speech -> 我), misheard homophones, stray speaker-echo words, and choppy mid-clause periods; restore clean natural punctuation while keeping the speaker's exact meaning — do NOT invent new facts.`,
     `Task 2 (polishedTranslatedText): Produce a natural, idiomatic, accurate translation in ${tgtName} that sounds like a fluent native speaker, using the conversation context for consistency and pronouns.`,
     dialectNote,
+    polishStyleLine,
     targetLang === 'zh'
       ? `Task 3: Output ONLY clean Simplified Chinese in polishedTranslatedText with standard Chinese punctuation (，。？！).`
       : '',
@@ -1162,7 +1163,7 @@ export async function polishFinalizedTurn(opts: {
     rawTgt ? `Draft live translation (${targetLang}): ${rawTgt}` : '',
   ].filter(Boolean).join('\n');
 
-  for (const modelName of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const) {
+  for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
     try {
       const resp = await ai.models.generateContent({
         model: modelName,

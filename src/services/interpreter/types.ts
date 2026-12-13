@@ -139,6 +139,7 @@ export interface InterpreterSegment {
   confidence: number | null;
   recordingId: string | null;
   createdAt: string;
+  lastUpdatedMs?: number;
 }
 
 export interface InterpreterRefinedSegment {
@@ -252,6 +253,7 @@ export interface ReconciledTranscriptSegment {
   provider: string;
   recordingId: string | null;
   createdAt: string;
+  lastUpdatedMs?: number;
 }
 
 export interface LiveKitCaptionEvent {

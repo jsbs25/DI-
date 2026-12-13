@@ -299,3 +299,83 @@ export function isOppositeChannelEcho(
   const ratio = shorter.length > 1 ? shared / (shorter.length - 1) : 0;
   return ratio >= 0.72;
 }
+
+
+function normalizeEchoText(v: string): string {
+  return String(v || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[\s.,!?;:，。！？；：、؟،"'«»()[\]{}\-—…]+/gu, '');
+}
+
+/**
+ * Checks whether newly recognized microphone ASR text is actually an acoustic speaker echo
+ * of a translation this socket recently spoke aloud (e.g. "day of our lives, We should live it."
+ * leaking back into the mic from the loudspeaker).
+ */
+export function isRecentEmittedTranslationEcho(
+  incomingText: string,
+  recentOutputs: ReadonlyArray<{ text: string; at: number }>,
+  nowMs = Date.now(),
+  windowMs = 11_000,
+): boolean {
+  const inc = normalizeEchoText(incomingText);
+  if (inc.length < 5) return false;
+
+  for (let i = recentOutputs.length - 1; i >= 0; i--) {
+    const item = recentOutputs[i];
+    if (nowMs - item.at > windowMs) continue;
+    const out = normalizeEchoText(item.text);
+    if (out.length < 5) continue;
+
+    // Exact or substring match (catches tail fragments like "day of our lives we should live it")
+    if (out.includes(inc) || (inc.length >= 10 && inc.includes(out))) {
+      return true;
+    }
+
+    // Character-bigram containment ratio (catches slight ASR mishearings of speaker output)
+    const shorter = inc.length <= out.length ? inc : out;
+    const longer = inc.length > out.length ? inc : out;
+    if (shorter.length >= 6) {
+      let hits = 0;
+      const total = shorter.length - 1;
+      for (let k = 0; k < total; k++) {
+        if (longer.includes(shorter.slice(k, k + 2))) hits++;
+      }
+      if (hits / total >= 0.65) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Cleans common cross-script ASR glitches (such as Gemini Live outputting Japanese hiragana
+ * "お" for Chinese "我" or "の" for "的" inside Mandarin speech) and collapses choppy duplicate punctuation.
+ */
+export function sanitizeAsrScriptArtifacts(rawText: string, sourceLang?: string): string {
+  let text = String(rawText || '').trim();
+  if (!text) return '';
+
+  const base = baseCode(sourceLang);
+  const hanCount = countMatches(text, HAN_RE);
+  const kanaCount = countMatches(text, KANA_RE);
+
+  // If spoken language is Chinese (or overwhelmingly Han with 1-3 stray kana glitches)
+  if (base === 'zh' || (hanCount >= 3 && kanaCount > 0 && kanaCount <= 3 && hanCount >= kanaCount * 2)) {
+    text = text
+      .replace(/お(?=[\u4E00-\u9FFF])/g, '我')
+      .replace(/(?<=[\u4E00-\u9FFF])の(?=[\u4E00-\u9FFF])/g, '的')
+      .replace(/[ぁ-んァ-ヶ]/g, (ch) => (ch === 'お' ? '我' : ch === 'の' ? '的' : ''));
+  }
+
+  // Collapse awkward repeated or mid-clause broken punctuation
+  text = text
+    .replace(/([，。！？；：,.!?])\s*([，。！？；：,.!?])+/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  return text;
+}

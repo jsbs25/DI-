@@ -38,7 +38,7 @@ import {
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
 import { resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
-import { detectSpokenLanguage, isOppositeChannelEcho, resolveBidirectionalRoute } from './languageDetector.ts';
+import { detectSpokenLanguage, isOppositeChannelEcho, isRecentEmittedTranslationEcho, resolveBidirectionalRoute, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
 import {
   getInterpreterLiveAiClient,
   getInterpreterProviderAvailability,
@@ -290,6 +290,16 @@ export function attachInterpreterWs(
     let sessionGlossary: InterpreterGlossaryEntry[] = [];
     const recentTurns: Array<{ dir: 'A' | 'B'; sourceLanguage: string; targetLanguage: string; sourceText: string; translatedText: string }> = [];
     const recentFinalizedFingerprints: Array<{ norm: string; at: number }> = [];
+    const recentEmittedOutputs: Array<{ text: string; at: number }> = [];
+    const recordEmittedOutput = (text: string) => {
+      const clean = String(text || '').trim();
+      if (clean.length < 3) return;
+      const now = Date.now();
+      recentEmittedOutputs.push({ text: clean, at: now });
+      while (recentEmittedOutputs.length > 24 || (recentEmittedOutputs.length > 0 && now - recentEmittedOutputs[0].at > 12_000)) {
+        recentEmittedOutputs.shift();
+      }
+    };
 
     const formatRecentContext = (): string =>
       recentTurns
@@ -623,14 +633,22 @@ export function attachInterpreterWs(
         return;
       }
 
-      // Suppress opposite-channel echoes in dual-channel AUTO mode and prevent duplicate records
-      if (isAutoDual && isOppositeChannelEcho(src, tgt, ch.targetLanguage)) {
+      // Sanitize cross-script ASR glitches (e.g. stray Japanese kana inside Chinese speech) before evaluation
+      const cleanSrc = sanitizeAsrScriptArtifacts(src, ch.sourceLanguage);
+      const cleanTgt = sanitizeAsrScriptArtifacts(tgt, ch.targetLanguage);
+
+      // Suppress acoustic speaker echoes (matches ANY translation this socket emitted in last 11s)
+      // AND suppress opposite-channel echoes unconditionally (even on single-channel sessions)
+      if (
+        isRecentEmittedTranslationEcho(cleanSrc, recentEmittedOutputs) ||
+        isOppositeChannelEcho(cleanSrc, cleanTgt, ch.targetLanguage)
+      ) {
         ch.inputBuffer = '';
         ch.outputBuffer = '';
         ch.activeTurnFirstAudioAt = 0;
         return;
       }
-      if (isRecentDuplicate(src, tgt)) {
+      if (isRecentDuplicate(cleanSrc, cleanTgt)) {
         ch.inputBuffer = '';
         ch.outputBuffer = '';
         ch.activeTurnFirstAudioAt = 0;
@@ -639,7 +657,7 @@ export function attachInterpreterWs(
 
       const chA = channels.get('A');
       const chB = channels.get('B');
-      const detSrc = detectSpokenLanguage(src || tgt, chA?.sourceLanguage || chB?.targetLanguage, chA?.targetLanguage);
+      const detSrc = detectSpokenLanguage(cleanSrc || cleanTgt, chA?.sourceLanguage || chB?.targetLanguage, chA?.targetLanguage);
       const resolvedSourceLanguage =
         detSrc.code !== 'auto' && detSrc.confidence >= 0.72
           ? detSrc.code
@@ -665,8 +683,8 @@ export function attachInterpreterWs(
             speakerLabel: ch.speakerLabel,
             sourceLanguage: resolvedSourceLanguage,
             targetLanguage: ch.targetLanguage,
-            sourceText: src || tgt,
-            translatedText: tgt || src,
+            sourceText: cleanSrc || cleanTgt,
+            translatedText: cleanTgt || cleanSrc,
             startMs,
             endMs,
             status: 'finalized',
@@ -681,6 +699,7 @@ export function attachInterpreterWs(
             translatedText: saved.translatedText,
           });
           if (recentTurns.length > 8) recentTurns.shift();
+          recordEmittedOutput(saved.translatedText);
 
           safeSend(ws, {
             type: 'session.segment.finalized',

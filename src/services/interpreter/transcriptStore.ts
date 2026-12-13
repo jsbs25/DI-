@@ -212,6 +212,7 @@ export function applyPartialUpdate(
     provider: partial.provider || existing?.provider || '',
     recordingId: existing?.recordingId ?? null,
     createdAt: existing?.createdAt || new Date().toISOString(),
+    lastUpdatedMs: Date.now(),
   };
 
   return {
@@ -249,7 +250,7 @@ export function applyFinalizedSegment(
     };
   }
 
-  // Block cross-channel duplicate records with identical normalized content within 6 seconds
+  // Block same-channel and cross-channel exact or near-duplicate finalized records within 8.5s
   if (!existing && !meta?.isRevision) {
     const normStr = (v: string) =>
       String(v || '')
@@ -257,17 +258,25 @@ export function applyFinalizedSegment(
         .replace(/[\s.,!?;:，。！？；：、؟،"'«»()[\]{}\-—…]+/gu, '');
     const inSrc = normStr(seg.sourceText);
     const inTgt = normStr(seg.translatedText);
-    const recentIds = state.orderedIds.slice(-4);
+    const recentIds = state.orderedIds.slice(-5);
     for (const rid of recentIds) {
       const prev = state.byId[rid];
       if (!prev || !prev.isFinalized) continue;
-      if (Math.abs((seg.startMs || 0) - (prev.startMs || 0)) > 6500) continue;
+      if (Math.abs((seg.startMs || 0) - (prev.startMs || 0)) > 8500) continue;
       const pSrc = normStr(prev.sourceText);
       const pTgt = normStr(prev.translatedText);
-      if (
+      const exactDup =
         (inSrc.length >= 4 && (pSrc === inSrc || pTgt === inSrc)) ||
-        (inTgt.length >= 4 && (pTgt === inTgt || pSrc === inTgt))
-      ) {
+        (inTgt.length >= 4 && (pTgt === inTgt || pSrc === inTgt));
+      const nearDupSrc =
+        inSrc.length >= 5 &&
+        ((pSrc.length >= 5 && bigramContainmentRatio(prev.sourceText, seg.sourceText) >= 0.72) ||
+          (pTgt.length >= 5 && bigramContainmentRatio(prev.translatedText, seg.sourceText) >= 0.72));
+      const nearDupTgt =
+        inTgt.length >= 8 &&
+        ((pTgt.length >= 8 && bigramContainmentRatio(prev.translatedText, seg.translatedText) >= 0.78) ||
+          (pSrc.length >= 8 && bigramContainmentRatio(prev.sourceText, seg.translatedText) >= 0.78));
+      if (exactDup || nearDupSrc || nearDupTgt) {
         return {
           ...state,
           duplicatesBlocked: state.duplicatesBlocked + 1,
@@ -317,6 +326,7 @@ export function applyFinalizedSegment(
     provider: seg.provider || existing?.provider || '',
     recordingId: seg.recordingId ?? existing?.recordingId ?? null,
     createdAt: seg.createdAt || existing?.createdAt || new Date().toISOString(),
+    lastUpdatedMs: Date.now(),
   };
 
   return {
@@ -426,6 +436,76 @@ function isCjkText(text: string): boolean {
  * Joins consecutive phrases in the same continuous speaking turn cleanly without choppy line breaks
  * or redundant overlapping prefixes.
  */
+function normalizeForSimilarity(v: string): string {
+  return String(v || '')
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/[\s.,!?;:，。！？；：、؟،"'«»()[\]{}\-—…]+/gu, '');
+}
+
+/**
+ * Computes character-bigram containment ratio between two normalized strings (0..1).
+ * Catches near-duplicate re-transcriptions with minor punctuation or 1-2 character differences.
+ */
+export function bigramContainmentRatio(aRaw: string, bRaw: string): number {
+  const a = normalizeForSimilarity(aRaw);
+  const b = normalizeForSimilarity(bRaw);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  const shorter = a.length <= b.length ? a : b;
+  const longer = a.length > b.length ? a : b;
+  if (shorter.length < 4) return longer.includes(shorter) ? 1 : 0;
+  if (longer.includes(shorter)) return 1;
+  let hits = 0;
+  const total = shorter.length - 1;
+  for (let i = 0; i < total; i++) {
+    if (longer.includes(shorter.slice(i, i + 2))) hits++;
+  }
+  return total > 0 ? hits / total : 0;
+}
+
+/**
+ * 3-second stale-partial watchdog: automatically settles any unfinalized segment that
+ * stopped receiving updates so no chat bubble can ever get stuck in "Translating..." state.
+ */
+export function finalizeStalePartials(
+  state: TranscriptStoreState,
+  nowMs = Date.now(),
+  staleMs = 3000,
+): TranscriptStoreState {
+  let changed = false;
+  const nextById: Record<string, ReconciledTranscriptSegment> = { ...state.byId };
+  for (const id of state.orderedIds) {
+    const seg = nextById[id];
+    if (!seg || seg.isFinalized) continue;
+    const updatedAt = seg.lastUpdatedMs ?? Date.parse(seg.createdAt || '');
+    if (Number.isFinite(updatedAt) && nowMs - updatedAt >= staleMs) {
+      if (!seg.sourceText.trim() && !seg.translatedText.trim()) {
+        delete nextById[id];
+      } else {
+        nextById[id] = {
+          ...seg,
+          isFinalized: true,
+          state: 'finalized',
+          stableSourcePrefix: seg.sourceText,
+          stableTranslatedPrefix: seg.translatedText,
+          lastUpdatedMs: nowMs,
+        };
+      }
+      changed = true;
+    }
+  }
+  if (!changed) return state;
+  return {
+    ...state,
+    byId: nextById,
+    orderedIds: sortIds(nextById),
+  };
+}
+
 function joinTurnPhrases(parts: string[]): string {
   let out = '';
   for (const raw of parts) {
@@ -435,14 +515,23 @@ function joinTurnPhrases(parts: string[]): string {
       out = piece;
       continue;
     }
-    // Avoid duplicating if the new piece already contains or repeats the previous tail
+    // Exact prefix/suffix guard
     if (out.endsWith(piece)) continue;
     if (piece.startsWith(out)) {
       out = piece;
       continue;
     }
+    // Fuzzy overlap guard: prevent near-duplicate re-transcriptions from concatenating side-by-side
+    const normOut = normalizeForSimilarity(out);
+    const normPiece = normalizeForSimilarity(piece);
+    if (normPiece.length >= 6 && bigramContainmentRatio(out, piece) >= 0.65) {
+      // Keep the richer/longer cleaned phrase instead of duplicating both
+      if (normPiece.length > normOut.length + 3) {
+        out = piece;
+      }
+      continue;
+    }
     const lastChar = out[out.length - 1] || '';
-    const firstChar = piece[0] || '';
     const bothCjk = isCjkText(out.slice(-4)) && isCjkText(piece.slice(0, 4));
     const hasTerminal = /[.!?。！？؟،,;；:：]$/.test(lastChar);
     if (bothCjk) {
