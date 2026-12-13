@@ -6,11 +6,11 @@ import {
   V2Pcm16UplinkBatcher,
 } from './audioPacketization.ts';
 
-function makeFrame(tag: number, sequence: number, rms: number, seed: number, payloadBytes = 640): Uint8Array {
+function makeFrame(tag: number, sequence: number, rms: number, seed: number, payloadBytes = 640, flags = 0): Uint8Array {
   const frame = new Uint8Array(V2_AUDIO_FRAME_HEADER_BYTES + payloadBytes);
   const view = new DataView(frame.buffer);
   view.setUint8(0, tag);
-  view.setUint8(1, 0);
+  view.setUint8(1, flags);
   view.setUint32(2, sequence >>> 0, true);
   view.setUint16(6, Math.round(rms * 32767), true);
   for (let i = V2_AUDIO_FRAME_HEADER_BYTES; i < frame.length; i++) frame[i] = (seed + i) & 0xff;
@@ -55,6 +55,19 @@ test('channel and flag changes flush the old batch instead of mixing streams', (
   const tail = batcher.flush();
   assert.ok(tail);
   assert.equal(header(tail).tag, 0x23);
+});
+
+test('flag changes flush the prior batch and preserve each frame group', () => {
+  const batcher = new V2Pcm16UplinkBatcher(3);
+  batcher.push(makeFrame(0x21, 20, 0.3, 1, 640, 0));
+  const emitted = batcher.push(makeFrame(0x21, 21, 0.3, 2, 640, 1));
+  assert.equal(emitted.length, 1);
+  assert.equal(header(emitted[0]).flags, 0);
+  assert.equal(header(emitted[0]).sequence, 20);
+  const tail = batcher.flush();
+  assert.ok(tail);
+  assert.equal(header(tail).flags, 1);
+  assert.equal(header(tail).sequence, 21);
 });
 
 test('sequence gaps flush the prior batch and never hide dropped frames', () => {
