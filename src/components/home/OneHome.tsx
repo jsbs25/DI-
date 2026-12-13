@@ -489,36 +489,7 @@ export const OneHome: React.FC<Props> = ({
         </button>
         )}
 
-        {/* 首页常用空间：核心功能必须真实可见，不依赖隐藏的旧卡片区 */}
-        <section className="i2-enter mt-6" style={{ animationDelay: '300ms' }} aria-label={isZh ? '常用空间' : 'Core spaces'}>
-          <div className="mb-3 flex items-baseline gap-2.5">
-            <span className="qh-index-no">01</span>
-            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.1em' }}>{isZh ? '常用空间' : lang === 'ar' ? 'المساحات' : 'Your Spaces'}</h2>
-            <span className="qh-en-label ml-auto">{isZh ? 'SPACES' : 'ONE'}</span>
-          </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {features.map((feature) => {
-              const Icon = feature.icon;
-              return (
-                <button
-                  key={feature.id}
-                  type="button"
-                  onClick={feature.action}
-                  className="i2-card i2-pressable group flex min-h-[124px] flex-col items-start justify-between gap-3 rounded-[22px] p-3.5 text-left cursor-pointer transition-colors hover:bg-[var(--i2-fill-secondary)] sm:min-h-[136px] sm:p-4"
-                  style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}
-                >
-                  <span className="i2-glass flex h-9 w-9 items-center justify-center rounded-xl" style={{ color: accent }}>
-                    <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
-                  </span>
-                  <span className="block min-w-0 w-full">
-                    <span className="i2-text-body block truncate font-semibold">{feature.title}</span>
-                    <span className="i2-text-caption1 mt-1 block truncate" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>{feature.sub}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        {/* 常用空间已撤（2026-12-13 用户下令去掉）：板块代码保留在 git 历史，features 数据仍在上方，不再渲染。 */}
 
         {/* 天气仅在真实数据可用时显示，不留下空版块 */}
         {weatherDaily.length > 0 && (
