@@ -201,6 +201,8 @@ export interface AudioControlState {
   muted: boolean;
   outputDeviceId: string;
   playbackRate?: number; // 0.75 | 1 | 1.15
+  noisyRoomMode?: boolean;
+  bargeInEnabled?: boolean;
 }
 
 export type PipelineVersion = 'legacy' | 'v2';

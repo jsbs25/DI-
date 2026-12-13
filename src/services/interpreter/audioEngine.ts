@@ -26,6 +26,7 @@ import type {
   ResolvedTranslationRoute,
 } from './types';
 import { resolveSpeculativePreviewDelay } from './speculativePreview.ts';
+import { AdaptiveNoiseGate, attenuatePcm16Frame } from './adaptiveNoiseGate.ts';
 
 const BIN_UP_AUTO = 0x01;
 const BIN_UP_A = 0x02;
@@ -292,6 +293,7 @@ export class InterpreterAudioEngine {
   private lastPlayedChannel: 'A' | 'B' | null = null;
   private lastPlayedUntil = 0;
   private noiseFloorRms = 0.006;
+  private noiseGate = new AdaptiveNoiseGate();
 
   // Client-side 400ms pre-roll ring buffer (20 frames * 20ms) while WS connects/reconnects
   private preRollQueue: Uint8Array<ArrayBuffer>[] = [];
@@ -370,6 +372,10 @@ export class InterpreterAudioEngine {
 
   public updateAudioControls(next: AudioControlState) {
     this.audioControls = { ...next };
+    this.noiseGate.configure({
+      noisyRoomMode: Boolean(next.noisyRoomMode),
+      bargeInEnabled: next.bargeInEnabled !== false,
+    });
     const effectiveVol = next.muted || !next.autoPlay ? 0 : next.translatedVolume;
     if (this.gainNode && this.playbackCtx) {
       this.gainNode.gain.setTargetAtTime(effectiveVol, this.playbackCtx.currentTime, 0.03);
@@ -689,6 +695,7 @@ export class InterpreterAudioEngine {
     this.preRollQueue = [];
     this.textOnlyChannels.clear();
     this.noiseFloorRms = 0.006;
+    this.noiseGate.reset();
 
     if (opts.bidirectional && opts.channelB && this.activeChannel !== 'A' && this.activeChannel !== 'B') {
       this.activeChannel = 'AUTO';
@@ -1294,26 +1301,36 @@ export class InterpreterAudioEngine {
   private emitCapturedPcm16Frame(pcmBytes: Uint8Array, rawRms: number) {
     if (this.intentionalStop) return;
 
-    // Track slow ambient noise floor when playback is silent and mic level is low
     const now = Date.now();
-    if (now > this.lastPlayedUntil && rawRms < 0.04) {
-      this.noiseFloorRms = this.noiseFloorRms * 0.96 + rawRms * 0.04;
+    const synthSpeaking = typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking;
+    const isPlayingNow =
+      !this.audioControls.muted &&
+      (this.isPlayingTranslated || Boolean(this.activeEncodedAudio) || synthSpeaking || now < this.lastPlayedUntil);
+
+    const gate = this.noiseGate.evaluateFrame(rawRms, now, isPlayingNow);
+    this.noiseFloorRms = gate.noiseFloorRms;
+
+    if (gate.shouldBargeIn) {
+      this.stopPlayback();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch {}
+      }
+      this.callbacks.onTranslatedSpeechActive?.(false);
     }
 
-    const level = Math.min(1, rawRms * 3.8);
+    const outboundPcm = gate.shouldAttenuate ? attenuatePcm16Frame(pcmBytes, 0.14) : pcmBytes;
+    const effectiveRms = gate.shouldAttenuate ? rawRms * 0.14 : rawRms;
+    const level = Math.min(1, effectiveRms * 3.8);
     this.callbacks.onAudioLevel(level);
 
-    // Determine target uplink channel byte
     let channelByte = BIN_UP_A;
     if (this.isBidirectional && this.activeChannel === 'AUTO') {
-      // Smart echo guard: while translated audio from Channel X is playing out loud,
-      // prevent faint speaker bleed from triggering the OPPOSITE channel, while allowing
-      // the active speaker to keep talking continuously AND full barge-in on strong human speech!
       const isSpeakerEchoWindow =
         !this.audioControls.muted &&
         this.audioControls.autoPlay &&
         this.lastPlayedChannel !== null &&
-        now < this.lastPlayedUntil;
+        now < this.lastPlayedUntil &&
+        !gate.shouldBargeIn;
       const bargeInThreshold = Math.max(0.052, this.noiseFloorRms * 4.5);
 
       if (isSpeakerEchoWindow && rawRms < bargeInThreshold) {

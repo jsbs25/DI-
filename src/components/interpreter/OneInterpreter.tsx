@@ -26,10 +26,12 @@ import {
   Mic,
   MicOff,
   Pause,
+  Pencil,
   PhoneCall,
   Play,
   Plus,
   Printer,
+  QrCode,
   RefreshCw,
   Search,
   Send,
@@ -76,6 +78,9 @@ import { ChunkedRecordingUploader, InterpreterAudioEngine } from '../../services
 import { LiveKitInterpreterSidecar, type LiveKitParticipantTrackState } from '../../services/interpreter/livekitBridge';
 import { ElasticSlider, SegmentedControl, WaveBars, oneToast } from '../ui/interactions.tsx';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
+import { CompanionViewer } from './CompanionViewer.tsx';
+import { QrCodeSvg } from './QrCodeSvg.tsx';
+import { INTERPRETER_SCENE_PRESETS, type InterpreterScenePreset } from '../../services/interpreter/scenePresets.ts';
 import LiveIntelligence, { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
 
 export interface OneInterpreterProps {
@@ -679,7 +684,25 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     muted: false,
     outputDeviceId: '',
     playbackRate: 1,
+    noisyRoomMode: false,
+    bargeInEnabled: true,
   });
+
+  const [companionToken, setCompanionToken] = useState<string | null>(() => {
+    try {
+      const q = new URLSearchParams(window.location.search).get('companion');
+      return q && q.trim() ? q.trim() : null;
+    } catch {
+      return null;
+    }
+  });
+  const [activeScenePresetId, setActiveScenePresetId] = useState<string>('everyday');
+  const [editingBubbleId, setEditingBubbleId] = useState<string | null>(null);
+  const [editingSegId, setEditingSegId] = useState<string | null>(null);
+  const [editingSourceText, setEditingSourceText] = useState<string>('');
+  const [retranslatingBubbleId, setRetranslatingBubbleId] = useState<string | null>(null);
+  const [qrShareModal, setQrShareModal] = useState<{ url: string; expiresAt: number; copied: boolean } | null>(null);
+  const [creatingQrShare, setCreatingQrShare] = useState<boolean>(false);
 
   // Flagship translator features (DeepL Voice tone/glossary + Apple Face-to-Face 180° split & Attention card)
   const [translationTone, setTranslationTone] = useState<InterpreterTone>(() => {
@@ -1643,6 +1666,99 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const isLive = engineStatus === 'live' || engineStatus === 'reconnecting';
   const isBusy = engineStatus === 'connecting';
 
+  const handleApplyScenePreset = (preset: InterpreterScenePreset) => {
+    setActiveScenePresetId(preset.id);
+    setTranslationTone(preset.tone);
+    if (typeof preset.noisyRoomRecommended === 'boolean') {
+      setAudioControls((c) => ({ ...c, noisyRoomMode: preset.noisyRoomRecommended }));
+    }
+    if (preset.glossary.length > 0) {
+      setCustomGlossary((prev) => {
+        const merged = new Map<string, InterpreterGlossaryEntry>();
+        for (const item of preset.glossary) merged.set(item.source, item);
+        for (const item of prev) merged.set(item.source, item);
+        return [...merged.values()].slice(0, 24);
+      });
+    }
+    showToast(isZh ? `已切换到「${preset.zh}」场景预设` : `Applied preset: ${preset.en}`);
+  };
+
+  const handleOpenQrShare = async () => {
+    if (creatingQrShare) return;
+    setCreatingQrShare(true);
+    try {
+      const sess = await ensureSession();
+      if (!sess) return;
+      const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(sess.id)}/companion-token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.sharePath) {
+        showToast(data?.error || (isZh ? '生成同传二维码失败' : 'Failed to create companion link'));
+        return;
+      }
+      setQrShareModal({
+        url: `${window.location.origin}${data.sharePath}`,
+        expiresAt: Number(data.expiresAt || 0),
+        copied: false,
+      });
+    } catch {
+      showToast(isZh ? '网络异常，生成二维码失败' : 'Network error generating QR code');
+    } finally {
+      setCreatingQrShare(false);
+    }
+  };
+
+  const handleSubmitInlineEdit = async (bubbleId: string, segId: string) => {
+    const cleanText = editingSourceText.trim();
+    if (!cleanText || !activeSession) return;
+    setRetranslatingBubbleId(bubbleId);
+    try {
+      const res = await fetch(
+        `/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/segments/${encodeURIComponent(segId)}/retranslate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ sourceText: cleanText, tone: translationTone, glossary: customGlossary }),
+        },
+      );
+      const data = await res.json();
+      if (!res.ok || !data?.segment) {
+        showToast(data?.error || (isZh ? '重新翻译失败，请稍后重试' : 'Re-translation failed'));
+        return;
+      }
+      setTranscriptStore((prev) => applyFinalizedSegment(prev, data.segment, { isRevision: true }));
+      setEditingBubbleId(null);
+      setEditingSegId(null);
+      setEditingSourceText('');
+      showToast(isZh ? '已更新原文并重新地道翻译' : 'Updated and re-translated');
+    } catch {
+      showToast(isZh ? '网络异常，重新翻译失败' : 'Network error');
+    } finally {
+      setRetranslatingBubbleId(null);
+    }
+  };
+
+  if (companionToken) {
+    return (
+      <CompanionViewer
+        token={companionToken}
+        onExit={() => {
+          setCompanionToken(null);
+          try {
+            const u = new URL(window.location.href);
+            u.searchParams.delete('companion');
+            window.history.replaceState({}, '', u.toString());
+          } catch {}
+        }}
+      />
+    );
+  }
+
   if (loadError) {
     return (
       <div className="mx-auto flex min-h-[65vh] w-full max-w-[540px] items-center justify-center px-4 py-12">
@@ -1745,6 +1861,19 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           {activeTab === 'stream' && (
             <button
               type="button"
+              disabled={creatingQrShare}
+              onClick={() => void handleOpenQrShare()}
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer disabled:opacity-50"
+              title={isZh ? '扫码同传（对方手机看字幕）' : isAr ? 'مشاركة الشاشة عبر QR' : 'QR Companion Share'}
+              aria-label={isZh ? '扫码同传' : 'QR Share'}
+            >
+              {creatingQrShare ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <QrCode className="h-3.5 w-3.5" />}
+            </button>
+          )}
+
+          {activeTab === 'stream' && (
+            <button
+              type="button"
               onClick={() => setSplitView((v) => !v)}
               className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
               style={splitView ? { borderColor: accent, color: accent, background: accentSoft } : undefined}
@@ -1841,6 +1970,22 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   onChange={(e) => setAudioControls((c) => ({ ...c, autoPlay: e.target.checked }))}
                 />
                 <span>{t.autoPlay}</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={Boolean(audioControls.noisyRoomMode)}
+                  onChange={(e) => setAudioControls((c) => ({ ...c, noisyRoomMode: e.target.checked }))}
+                />
+                <span>{isZh ? '嘈杂环境降噪门限' : isAr ? 'عزل الضوضاء التكيفي' : 'Noisy-room noise gate'}</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={audioControls.bargeInEnabled !== false}
+                  onChange={(e) => setAudioControls((c) => ({ ...c, bargeInEnabled: e.target.checked }))}
+                />
+                <span>{isZh ? '开口自动打断播报' : isAr ? 'إيقاف النطق عند التحدث' : 'Auto barge-in on speech'}</span>
               </label>
               <label className="flex cursor-pointer items-center gap-2">
                 <input
@@ -1967,6 +2112,39 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   })}
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* One-Tap Scene Presets (Tone + Domain Glossary + Noise Profile) */}
+          <div className="mt-3 border-t border-[var(--i2-separator)] pt-3 text-xs">
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="font-medium text-[var(--i2-text)]">
+                {isZh ? '一键场景预设' : isAr ? 'أوضاع المشاهد السريعة' : 'Scene Presets'}
+              </span>
+              <span className="text-[11px]" style={{ color: mutedText }}>
+                {isZh ? '自动匹配语气与行业术语' : 'Auto-applies tone & glossary'}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {INTERPRETER_SCENE_PRESETS.map((preset) => {
+                const active = activeScenePresetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleApplyScenePreset(preset)}
+                    className="rounded-lg border px-2.5 py-1 text-[11px] font-medium transition cursor-pointer"
+                    style={
+                      active
+                        ? { borderColor: accent, background: accentSoft, color: accent }
+                        : { borderColor: 'var(--i2-border)', color: mutedText }
+                    }
+                    title={isZh ? preset.descZh : preset.descEn}
+                  >
+                    {isZh ? preset.zh : isAr ? preset.ar : preset.en}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -2376,6 +2554,20 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                                 >
                                   <Maximize2 className="h-3 w-3" />
                                 </button>
+                                {lastSegObj && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingBubbleId(bubble.bubbleId);
+                                      setEditingSegId(lastSegObj.id);
+                                      setEditingSourceText(lastSegObj.sourceText);
+                                    }}
+                                    className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                                    title={isZh ? '修改原文并重译' : isAr ? 'تعديل النص وإعادة الترجمة' : 'Edit & Re-translate'}
+                                  >
+                                    <Pencil className="h-3 w-3" />
+                                  </button>
+                                )}
                                 {mode === 'language_learning' && (
                                   <button
                                     type="button"
@@ -2396,6 +2588,40 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                               </div>
                             )}
                           </div>
+
+                          {editingBubbleId === bubble.bubbleId && editingSegId ? (
+                            <div className="mb-2 space-y-2">
+                              <textarea
+                                autoFocus
+                                rows={2}
+                                value={editingSourceText}
+                                onChange={(e) => setEditingSourceText(e.target.value)}
+                                className="w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-1.5 text-sm text-[var(--i2-text)] outline-none focus:border-[var(--i2-brand)]"
+                              />
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingBubbleId(null);
+                                    setEditingSegId(null);
+                                  }}
+                                  className="rounded-md border border-[var(--i2-border)] px-2.5 py-1 text-xs text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                                >
+                                  {isZh ? '取消' : 'Cancel'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={retranslatingBubbleId === bubble.bubbleId || !editingSourceText.trim()}
+                                  onClick={() => void handleSubmitInlineEdit(bubble.bubbleId, editingSegId)}
+                                  className="inline-flex items-center gap-1 rounded-md px-3 py-1 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
+                                  style={{ background: accent }}
+                                >
+                                  {retranslatingBubbleId === bubble.bubbleId && <Loader2 className="h-3 w-3 animate-spin" />}
+                                  <span>{isZh ? '重新翻译' : 'Re-translate'}</span>
+                                </button>
+                              </div>
+                            </div>
+                          ) : null}
 
                           {/* Merged Bilingual Body with Local Agreement-2 Anti-Flicker (Stable Solid + Live Soft Draft) */}
                           {bubble.sourceText && (
@@ -3200,6 +3426,68 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 </button>
               </>
             )}
+          </div>
+        </div>
+      )}
+
+      {qrShareModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setQrShareModal(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--i2-separator)]">
+              <div className="flex items-center gap-2">
+                <QrCode className="h-4 w-4" style={{ color: accent }} />
+                <h3 className="text-sm font-semibold text-[var(--i2-text)]">
+                  {isZh ? '跨设备扫码同传' : isAr ? 'مشاركة الترجمة عبر رمز QR' : 'QR Companion Live Share'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrShareModal(null)}
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="my-4 flex flex-col items-center">
+              <div className="rounded-xl border border-[var(--i2-border)] bg-white p-3">
+                <QrCodeSvg value={qrShareModal.url} size={208} />
+              </div>
+              <p className="mt-3 text-center text-xs leading-relaxed" style={{ color: mutedText }}>
+                {isZh
+                  ? '对方用手机扫码即可免登录同步观看双语实时字幕，可选开启语音播报。链接 2 小时内有效。'
+                  : 'Scan with another phone to view live synchronized subtitles with no sign-in required. Valid for 2 hours.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                readOnly
+                value={qrShareModal.url}
+                className="min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--i2-text-secondary)]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  void navigator.clipboard.writeText(qrShareModal.url).then(() => {
+                    setQrShareModal((cur) => (cur ? { ...cur, copied: true } : null));
+                    setTimeout(() => setQrShareModal((cur) => (cur ? { ...cur, copied: false } : null)), 1800);
+                  });
+                }}
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-3 text-xs font-medium text-white cursor-pointer"
+                style={{ background: accent }}
+              >
+                {qrShareModal.copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{qrShareModal.copied ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制链接' : 'Copy')}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

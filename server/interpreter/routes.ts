@@ -14,8 +14,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import express, { type Express, type Request, type Response } from 'express';
 import {
+  createCompanionShareToken,
   createSignedDownloadToken,
   interpreterDb,
+  verifyCompanionShareToken,
   isGuestInterpreterUser,
   verifySignedDownloadToken,
   type InterpreterMode,
@@ -32,7 +34,9 @@ import {
   optimizeSessionTranscript,
   resolveSessionRoute,
   synthesizeInterpreterSpeech,
+  sanitizeGlossaryEntries,
   translateTextUniversal,
+  type InterpreterTone,
 } from './translationEngine.ts';
 import { generateBilingualPdf, renderBilingualDocumentHtml } from './pdfEngine.ts';
 import { guestBreaker } from './guestBreaker.ts';
@@ -505,6 +509,103 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     );
     if (!updated) return res.status(404).json({ error: 'Segment not found.' });
     res.json({ segment: updated });
+  });
+
+  // 9b. Inline edit recognized source text & instant context-aware re-translation
+  app.post('/api/interpreter/sessions/:id/segments/:segId/retranslate', async (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireInterpreterGuest(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+
+    const segId = String(req.params.segId || '').trim();
+    const newSourceText = String(req.body?.sourceText || '').trim().slice(0, 3000);
+    if (!segId || !newSourceText) {
+      return res.status(400).json({ error: 'sourceText is required.' });
+    }
+
+    const allSegs = interpreterDb.listSegments(session.id);
+    const idx = allSegs.findIndex((s) => s.id === segId);
+    if (idx < 0) return res.status(404).json({ error: 'Segment not found.' });
+    const targetSeg = allSegs[idx];
+
+    const contextWindow = allSegs
+      .slice(Math.max(0, idx - 3), idx)
+      .map((s) => `[${s.direction === 'A' ? 'Me' : 'Other'}] ${s.sourceText} => ${s.translatedText}`)
+      .join('\n');
+
+    const rawTone = String(req.body?.tone || 'natural');
+    const tone: InterpreterTone =
+      rawTone === 'formal' || rawTone === 'casual' ? rawTone : 'natural';
+    const glossary = sanitizeGlossaryEntries(req.body?.glossary);
+
+    const tr = await translateTextUniversal({
+      text: newSourceText,
+      sourceLanguage: targetSeg.sourceLanguage,
+      targetLanguage: targetSeg.targetLanguage,
+      contextHint: contextWindow,
+      tone,
+      glossary,
+    });
+
+    if (!tr.ok || !tr.translatedText) {
+      return res.status(502).json({ error: tr.error || 'Re-translation failed.' });
+    }
+
+    const updated = interpreterDb.updateSegmentText(session.id, segId, {
+      sourceLanguage: tr.detectedSourceLanguage || targetSeg.sourceLanguage,
+      sourceText: newSourceText,
+      translatedText: tr.translatedText,
+    });
+    if (!updated) return res.status(404).json({ error: 'Segment not found.' });
+    res.json({ segment: updated, provider: tr.provider, latencyMs: tr.latencyMs });
+  });
+
+  // 9c. Cross-Device QR Companion Share — issue read-only HMAC companion token
+  app.post('/api/interpreter/sessions/:id/companion-token', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireInterpreterGuest(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+
+    const { token, expiresAt } = createCompanionShareToken({
+      sessionId: session.id,
+      userId: user.id,
+      ttlSec: 7200,
+    });
+    res.json({
+      token,
+      expiresAt,
+      sessionId: session.id,
+      sharePath: `/?module=interpreter&companion=${encodeURIComponent(token)}`,
+    });
+  });
+
+  // 9d. Cross-Device QR Companion Live Feed (zero-login, strictly read-only, HMAC-verified)
+  app.get('/api/interpreter/companion/:token/stream', (req, res) => {
+    const token = String(req.params.token || '').trim();
+    const verified = verifyCompanionShareToken(token);
+    if (!verified.valid || !verified.sessionId) {
+      return res.status(401).json({ error: 'Companion share link expired or invalid.' });
+    }
+    const session = interpreterDb.getSessionById(verified.sessionId);
+    if (!session) {
+      return res.status(404).json({ error: 'Session ended or unavailable.' });
+    }
+    const segments = interpreterDb.listSegments(session.id);
+    res.json({
+      session: {
+        id: session.id,
+        title: session.title,
+        myLanguage: session.myLanguage,
+        otherLanguage: session.otherLanguage,
+        status: session.status,
+      },
+      segments,
+      expiresAt: verified.expiresAt,
+    });
   });
 
   // 10. Idempotent chunked audio recording upload (Part 6.3)

@@ -177,6 +177,58 @@ export function resolveSafeStoragePath(rootDir: string, ...parts: string[]): str
   return resolved;
 }
 
+export function createCompanionShareToken(opts: {
+  sessionId: string;
+  userId: string;
+  ttlSec?: number;
+}): { token: string; expiresAt: number } {
+  const expiresAt = Math.floor(Date.now() / 1000) + Math.min(14400, Math.max(300, opts.ttlSec ?? 7200));
+  const payload = JSON.stringify({
+    t: 'companion',
+    id: opts.sessionId,
+    u: opts.userId,
+    exp: expiresAt,
+  });
+  const sig = crypto.createHmac('sha256', DOWNLOAD_SIGNING_SECRET).update(payload).digest('base64url');
+  return {
+    token: `${Buffer.from(payload, 'utf8').toString('base64url')}.${sig}`,
+    expiresAt,
+  };
+}
+
+export function verifyCompanionShareToken(token: string): {
+  valid: boolean;
+  sessionId?: string;
+  userId?: string;
+  expiresAt?: number;
+} {
+  try {
+    const [b64, sig] = String(token || '').split('.');
+    if (!b64 || !sig) return { valid: false };
+    const payload = Buffer.from(b64, 'base64url').toString('utf8');
+    const expectedSig = crypto
+      .createHmac('sha256', DOWNLOAD_SIGNING_SECRET)
+      .update(payload)
+      .digest('base64url');
+    const a = Buffer.from(sig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return { valid: false };
+    const parsed = JSON.parse(payload) as { t?: string; id?: string; u?: string; exp?: number };
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (parsed.t !== 'companion' || !parsed.id || !Number.isFinite(parsed.exp) || Number(parsed.exp) < nowSec) {
+      return { valid: false };
+    }
+    return {
+      valid: true,
+      sessionId: String(parsed.id),
+      userId: String(parsed.u || ''),
+      expiresAt: Number(parsed.exp),
+    };
+  } catch {
+    return { valid: false };
+  }
+}
+
 export function createSignedDownloadToken(opts: {
   resourceType: 'recording' | 'document';
   resourceId: string;
