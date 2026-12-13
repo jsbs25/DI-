@@ -17,6 +17,17 @@
  */
 import { signVpsRequest } from '../agentWorkspace/remoteContainerRunner.ts';
 
+export type TesseractLanguage = 'ara' | 'eng' | 'ara+eng' | 'chi_sim';
+
+export function resolveTesseractLanguage(language: unknown): TesseractLanguage | null {
+  const value = String(language || '').toLowerCase().trim();
+  if (value.startsWith('ar')) return 'ara';
+  if (value.startsWith('en')) return 'eng';
+  if (/^(zh|chi|chinese|中文|汉语)/.test(value)) return 'chi_sim';
+  if (!value || value === 'auto') return 'ara+eng';
+  return null;
+}
+
 export interface TesseractOcrResult {
   text: string;
   avgConf: number; // 0..100 平均词置信
@@ -69,7 +80,7 @@ export function tesseractOcrUrl(vpsAgentUrl: string): string {
  */
 export async function ocrPageViaTesseract(opts: {
   imageBase64: string;
-  lang: 'ara' | 'eng' | 'ara+eng';
+  lang: TesseractLanguage;
   vpsAgentUrl: string;
   secret: string;
   timeoutMs?: number;

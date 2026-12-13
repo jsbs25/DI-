@@ -24,6 +24,7 @@ import hmac
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -35,7 +36,38 @@ SECRET = os.environ.get("ONE_VPS_AGENT_SECRET", "").strip()
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 RECOGNIZE_TIMEOUT_SEC = 30
 QUEUE_WAIT_SEC = 25
-ALLOWED_LANGS = {"ara", "eng", "ara+eng"}
+ALLOWED_LANGS = {"ara", "eng", "ara+eng", "chi_sim"}
+
+
+def _installed_languages():
+    """Read installed traineddata once; never assume a package exists."""
+    binary = shutil.which("tesseract")
+    if not binary:
+        return set()
+    try:
+        proc = subprocess.run(
+            [binary, "--list-langs"], capture_output=True, text=True,
+            timeout=3, env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+        )
+        if proc.returncode != 0:
+            return set()
+        return {
+            line.strip() for line in (proc.stdout or "").splitlines()
+            if line.strip() and not line.lower().startswith("list of")
+        }
+    except Exception:
+        return set()
+
+
+_INSTALLED_LANGUAGES = _installed_languages()
+
+
+def language_is_available(lang, installed=None):
+    """Return false quickly when a requested traineddata pack is not installed."""
+    available = _INSTALLED_LANGUAGES if installed is None else set(installed)
+    requested = lang.split("+")
+    return all(part in available for part in requested)
+
 
 _lock = threading.Lock()
 _state = {"requests": 0, "errors": 0, "busy": 0, "last_ms": 0}
@@ -130,6 +162,7 @@ class Handler(BaseHTTPRequestHandler):
                 "errors": _state["errors"],
                 "busy": _state["busy"],
                 "lastMs": _state["last_ms"],
+                "installedLanguages": sorted(_INSTALLED_LANGUAGES),
             })
         else:
             self._send_json(404, {"ok": False, "error": "not found"})
@@ -154,6 +187,14 @@ class Handler(BaseHTTPRequestHandler):
         lang = str(payload.get("lang") or "ara").strip()
         if lang not in ALLOWED_LANGS:
             self._send_json(400, {"ok": False, "error": "unsupported lang"})
+            return
+        if not language_is_available(lang):
+            self._send_json(422, {
+                "ok": False,
+                "error": "language pack not installed",
+                "requestedLanguage": lang,
+                "installedLanguages": sorted(_INSTALLED_LANGUAGES),
+            })
             return
         b64 = str(payload.get("imageBase64") or "")
         if "," in b64[:64]:  # data URL 前缀

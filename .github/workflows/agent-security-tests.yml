@@ -51,7 +51,10 @@ jobs:
         run: node --import tsx --test server/ai/resultVerifier.test.ts
       - name: Test Browser and Live Interpreter reliability
         run: node --import tsx --test src/components/browser/previewRequest.test.ts src/components/browser/browserViewPolicy.test.ts server/remoteBrowser/sealskinClient.test.ts server/interpreter/test/liveVadConfig.test.ts src/features/search/services/translationChunks.test.ts src/components/learning/intel/reviewCounts.test.ts src/components/library/one/libraryStorage.test.ts src/services/interpreter/speculativePreview.test.ts server/interpreter/fallbackLivePreview.test.ts server/interpreter/liveLatency.test.ts
+      - name: Test Tesseract OCR service language capability gate
+        run: python3 scripts/test-tesseract-service.py
       - name: Test Library and Language Center regression suites
         run: |
           node --import tsx scripts/test-library-2.0.ts
+          node --import tsx scripts/test-library-progress-sync.ts
           node --import tsx scripts/test-language-intel-core.ts
