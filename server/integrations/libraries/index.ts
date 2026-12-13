@@ -1985,13 +1985,9 @@ export class InternetArchiveConnector implements LibraryConnector {
       const response = JSON.parse(await requestText(this.source, `https://archive.org/advancedsearch.php?${params.toString()}`));
       return ok((response.response?.docs || []).slice(0, cap(limit)).filter((doc: any) => typeof doc.identifier === 'string' && validIaIdentifier(doc.identifier)).map((doc: any) => {
         const isRestricted = doc.restricted === true || doc.restricted === 'true' || doc['access-restricted-item'] === 'true';
-        const rawRights = iaRights(doc);
+        const rights = isRestricted ? RightsCategory.UNKNOWN : iaRights(doc);
         const formats = textList(doc.format);
         const hasTextFile = formats.some(value => /dju?vu\s*txt|ocr|plain.?text|(^|\b)text(\b|$)/i.test(value));
-        const rights =
-          !isRestricted && rawRights === RightsCategory.UNKNOWN && hasTextFile
-            ? RightsCategory.OPEN_LICENSE
-            : rawRights;
         return baseRecord(this.source, {
           id: `archive_${doc.identifier}`,
           externalId: doc.identifier,
@@ -2007,7 +2003,7 @@ export class InternetArchiveConnector implements LibraryConnector {
           licenseUrl: typeof doc.licenseurl === 'string' ? doc.licenseurl : undefined,
           rightsNote: String(doc.licenseurl || doc.rights || 'Internet Archive public-domain / open OCR archive.'),
           availability: hasTextFile ? 'provider-item-page' : 'official-item-page-only',
-          canImport: !isRestricted && rights !== RightsCategory.COPYRIGHT_RESTRICTED && hasTextFile,
+          canImport: !isRestricted && rightsPermitLocalCopy(rights) && hasTextFile,
           metadata: { formats, restricted: doc.restricted }
         });
       }));
@@ -2043,10 +2039,7 @@ export class InternetArchiveConnector implements LibraryConnector {
       const pdfUrl = chosenPdfPool[0]
         ? `https://archive.org/download/${encodeURIComponent(id)}/${encodeURIComponent(String(chosenPdfPool[0].name))}`
         : undefined;
-      const rights =
-        !isRestricted && rawRights === RightsCategory.UNKNOWN && (hasOcr || pdfUrl)
-          ? RightsCategory.OPEN_LICENSE
-          : rawRights;
+      const rights = isRestricted ? RightsCategory.UNKNOWN : rawRights;
       return ok(baseRecord(this.source, {
         id: `archive_${id}`,
         externalId: id,
@@ -2062,7 +2055,7 @@ export class InternetArchiveConnector implements LibraryConnector {
         licenseUrl: typeof metadata.licenseurl === 'string' ? metadata.licenseurl : undefined,
         rightsNote: String(metadata.licenseurl || metadata.rights || 'Internet Archive public-domain / open archive.'),
         availability: hasOcr ? 'ocr-file-listed' : pdfUrl ? 'provider-download' : 'official-item-page-only',
-        canImport: !isRestricted && rights !== RightsCategory.COPYRIGHT_RESTRICTED && (hasOcr || !!pdfUrl),
+        canImport: !isRestricted && rightsPermitLocalCopy(rights) && (hasOcr || !!pdfUrl),
         metadata: json
       }));
     } catch (error) {
