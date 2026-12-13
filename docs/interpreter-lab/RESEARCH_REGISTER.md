@@ -1,6 +1,6 @@
 # Research register
 
-Last reviewed: 2026-12-12. Re-check vendor documentation and repository activity before adopting any component. A repository being useful for research does not mean its weights, datasets, or hosted APIs are licensed or priced suitably for production.
+Last reviewed: 2026-12-13. Re-check vendor documentation and repository activity before adopting any component. A repository being useful for research does not mean its weights, datasets, or hosted APIs are licensed or priced suitably for production.
 
 ## Primary live-translation systems
 
@@ -64,3 +64,18 @@ Last reviewed: 2026-12-12. Re-check vendor documentation and repository activity
 3. Keep the current primary route and a tested fallback available during experiments.
 4. No paid provider, cloud GPU, hosted API, or increased production usage is enabled without a clear cost estimate and approval.
 5. Record rejected options and the evidence for rejection; do not silently substitute a weaker or non-commercial model.
+
+
+## Fresh review — 2026-12-13
+
+### Provider transport contracts (do not mix)
+- Google Gemini 4 Live Translate guide (reviewed 2026-12-13): https://docs.cloud.google.com/gemini/platform/models/gemini/4-live-translate — 16 kHz mono little-endian PCM16 input, 24 kHz PCM16 output, recommends 100 ms input chunks. Arabic and Chinese are supported. This is the current primary route; retain 20 ms capture but evaluate 40/60/100 ms transport aggregation separately.
+- OpenAI Realtime Translation guide and API reference (reviewed 2026-12-13): https://developers.openai.com/api/docs/guides/realtime-translation and https://developers.openai.com/api/reference/cli/resources/realtime — dedicated translation endpoint streams transcript/audio deltas while source audio arrives. WebSocket input is 24 kHz mono PCM16 and the current reference says the engine consumes 200 ms frames; smaller chunks are buffered by the service. The model page lists $0.034/min and the Free tier is unsupported. Comparator only; no key, paid call, or routing change is authorized.
+
+### Streaming ASR candidates
+- Qwen3-ASR repository/model docs: https://github.com/QwenLM/Qwen3-ASR and https://huggingface.co/docs/transformers/main/model_doc/qwen3_asr — Apache-2.0 repository/package license; 0.6B and 1.7B checkpoints list Arabic, Chinese, and English among 30 supported languages, with offline and streaming inference. Official language list does not identify Levantine Arabic as a separately validated dialect. Model card does not provide a production-ready VRAM floor in the cited docs; do not estimate one. Keep it as an offline isolated candidate, not a VPS dependency.
+- WhisperLiveKit latest reviewed release: https://github.com/QuentinFuxa/WhisperLiveKit/releases — v0.2.28 dated 2026-11-22; Apache-2.0 project code. Release notes include streaming ASR and Apple Silicon MLX backend work. Individual backend packages and model weights have separate terms and hardware requirements; check before use. Its Qwen3 causal streaming notes previously described the causal streaming mode as English-only, so do not infer Arabic streaming parity from offline Qwen3-ASR coverage.
+- Meta SeamlessStreaming model card: https://huggingface.co/facebook/seamless-streaming — 2.5B parameter streaming model; supports 96-language streaming ASR, 101 source languages and 96 text target languages, but only 36 speech-output targets. The checkpoint is CC-BY-NC-4.0 and approximately 8 GB of model files in the repository listing; reject for commercial production use unless licensing changes or permission is obtained.
+- sherpa-onnx: https://github.com/k2-fsa/sherpa-onnx and https://k2-fsa.github.io/sherpa/onnx/ — useful deployment/runtime framework for streaming ASR, VAD and endpointing across Node/WASM/mobile. Model coverage is model-specific; the framework alone is not proof of a robust Arabic/Levantine model. No new dependency is added.
+
+**Adoption decision:** retain Gemini Live as current production route; continue transport-only experiments without changing the default. Qwen3-ASR is the strongest low-cost research candidate to test on the user's Apple Silicon laptop first, but actual real-time factor, memory, Arabic/Levantine error rate, and streaming revision quality must be measured before any deployment decision.
