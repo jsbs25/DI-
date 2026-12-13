@@ -19,7 +19,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -66,6 +66,7 @@ export interface ExternalLibraryRecord {
 
 export interface BookLocator {
   id?: string;
+  externalId?: string;
   identifier?: string;
   isbn?: string;
   doi?: string;
@@ -184,7 +185,8 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   core: 'CORE',
   hindawi: 'Hindawi Foundation',
   turath: 'Turath.io',
-  islamhouse: 'IslamHouse'
+  islamhouse: 'IslamHouse',
+  standardebooks: 'Standard Ebooks'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -207,11 +209,12 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   core: { env: 'EARTH_ONE_LIBRARY_CORE_ENABLED', website: 'https://core.ac.uk', api: 'https://api.core.ac.uk/v3' },
   hindawi: { env: 'EARTH_ONE_LIBRARY_HINDAWI_ENABLED', website: 'https://www.hindawi.org', api: 'https://www.hindawi.org/search/' },
   turath: { env: 'EARTH_ONE_LIBRARY_TURATH_ENABLED', website: 'https://turath.io', api: 'https://api.turath.io' },
-  islamhouse: { env: 'EARTH_ONE_LIBRARY_ISLAMHOUSE_ENABLED', website: 'https://islamhouse.com', api: 'https://api3.islamhouse.com/v3/paV29H2gm56kvLPy/main' }
+  islamhouse: { env: 'EARTH_ONE_LIBRARY_ISLAMHOUSE_ENABLED', website: 'https://islamhouse.com', api: 'https://api3.islamhouse.com/v3/paV29H2gm56kvLPy/main' },
+  standardebooks: { env: 'EARTH_ONE_LIBRARY_STANDARDEBOOKS_ENABLED', website: 'https://standardebooks.org', api: 'https://standardebooks.org/ebooks' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
-const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500 };
+const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500, standardebooks: 2_000 };
 const cache = new Map<string, { expiresAt: number; value: string }>();
 const LIBRARY_CACHE_MAX = 200;
 const LIBRARY_CACHE_MAX_VALUE_CHARS = 256 * 1024;
@@ -3046,6 +3049,92 @@ export class IslamHouseConnector implements LibraryConnector {
   }
 }
 
+
+// Standard Ebooks: OPDS feed requires Patrons Circle login (401, verified
+// 2026-12-14), so search uses the public website search; downloads are the
+// official free EPUB files. Works are public domain; SE production is CC0.
+function standardEbooksRecord(slug: string, title: string, author: string, coverImage?: string): ExternalLibraryRecord {
+  const file = slug.replace(/\//g, '_');
+  return baseRecord('standardebooks', {
+    id: `standardebooks:${slug}`,
+    externalId: slug,
+    title,
+    author: author || 'Unknown Author',
+    language: 'en',
+    sourceUrl: `https://standardebooks.org/ebooks/${slug}`,
+    coverImage,
+    epubUrl: `https://standardebooks.org/ebooks/${slug}/downloads/${file}.epub`,
+    downloadLinks: [`https://standardebooks.org/ebooks/${slug}/downloads/${file}.epub`],
+    rights: RightsCategory.PUBLIC_DOMAIN,
+    rightsNote: 'Standard Ebooks editions of public-domain works; production released under CC0. Official free EPUB download.',
+    availability: 'provider-download',
+    canImport: true,
+    description: ''
+  });
+}
+
+export class StandardEbooksConnector implements LibraryConnector {
+  readonly source = 'standardebooks' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    if (!query.trim()) return ok([]);
+    try {
+      const html = await requestText(this.source, `https://standardebooks.org/ebooks?query=${encodeURIComponent(query.trim())}`);
+      const records: ExternalLibraryRecord[] = [];
+      const seen = new Set<string>();
+      for (const li of html.matchAll(/<li typeof="schema:Book" about="\/ebooks\/([^"]+)">([\s\S]*?)<\/li>/g)) {
+        const slug = li[1];
+        if (seen.has(slug) || slug.split('/').length < 2) continue;
+        seen.add(slug);
+        const body = li[2];
+        const title = decodeXml((body.match(/property="schema:name">([^<]+)<\/span>/)?.[1] || '').trim());
+        if (!title) continue;
+        const author = decodeXml((body.match(/class="author"[\s\S]*?property="schema:name">([^<]+)<\/span>/)?.[1] || '').trim());
+        const cover = body.match(/<img src="([^"]+cover@2x\.jpg)"/)?.[1];
+        records.push(standardEbooksRecord(slug, title, author, cover ? `https://standardebooks.org${cover}` : undefined));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const slug = String(locator.externalId || locator.identifier || locator.id || locator.record?.externalId || '').replace(/^standardebooks:/, '');
+    if (!/^[a-z0-9-]+\/[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(slug)) return failed(new Error('Standard Ebooks requires an author/title slug'));
+    try {
+      const html = await requestText(this.source, `https://standardebooks.org/ebooks/${slug}`);
+      const title = decodeXml((html.match(/property="schema:name">([^<]+)<\/span>/)?.[1] || locator.record?.title || '').trim());
+      if (!title) return failed(new Error('Standard Ebooks record was not found'));
+      const author = decodeXml((html.match(/class="author"[\s\S]*?property="schema:name">([^<]+)<\/span>/)?.[1] || locator.record?.author || '').trim());
+      const cover = html.match(/<img[^>]+src="([^"]+cover@2x\.jpg)"/)?.[1] || locator.record?.coverImage;
+      return ok(standardEbooksRecord(slug, title, author, cover && cover.startsWith('/') ? `https://standardebooks.org${cover}` : cover));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok') return result;
+    return ok({ read: 'provider-download', borrow: 'not-required-for-public-domain-items' });
+  }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('Standard Ebooks full text is the official free EPUB; use the in-site EPUB import.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Standard Ebooks record.');
+    return ok(result.data.downloadLinks || []);
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Public website search (the OPDS feed requires a paid Patrons Circle login, so it is not used).',
+      'Public-domain works, CC0 production, official free EPUB downloads with high-quality covers.'
+    ]);
+  }
+}
+
 export function createLibraryConnectors(): Record<LibrarySource, LibraryConnector> {
   return {
     openlibrary: new OpenLibraryConnector(),
@@ -3068,7 +3157,8 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     core: new CoreConnector(),
     hindawi: new HindawiConnector(),
     turath: new TurathConnector(),
-    islamhouse: new IslamHouseConnector()
+    islamhouse: new IslamHouseConnector(),
+    standardebooks: new StandardEbooksConnector()
   };
 }
 
@@ -3171,7 +3261,7 @@ function dedupeByExactIdentifier(records: ExternalLibraryRecord[]): ExternalLibr
 }
 
 export async function searchLibrary(query: string, options: LibrarySearchOptions = {}): Promise<{ results: ExternalLibraryRecord[]; sources: SourceSearchStatus[] }> {
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));

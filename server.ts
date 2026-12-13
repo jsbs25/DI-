@@ -10529,7 +10529,7 @@ app.get('/api/library/search', async (req, res) => {
   }
   if (q.trim().length > 200) return res.status(400).json({ success: false, error: 'Search query must be 200 characters or fewer' });
   try {
-    const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse'];
+    const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks'];
     let selectedSources: LibrarySource[] | undefined;
     const sourceParam = req.query.sources ?? req.query.source;
     if (typeof sourceParam === 'string' && sourceParam.trim()) {
@@ -10546,6 +10546,57 @@ app.get('/api/library/search', async (req, res) => {
   } catch (err: any) {
     console.error('Library connector search failed:', err);
     res.status(502).json({ success: false, error: 'Library search failed; retry later.' });
+  }
+});
+
+// 全部书籍轮换（Boss 2026-12-14）：每 5 分钟换一组，中文+阿文+英文组合。
+// 服务端缓存轮换池 6 小时，页面只取当前组，不狂打外部接口。
+let rotatingPoolCache: { at: number; zh: ExternalLibraryRecord[]; ar: ExternalLibraryRecord[]; en: ExternalLibraryRecord[] } | null = null;
+let rotatingPoolInflight: Promise<void> | null = null;
+async function refreshRotatingPool(): Promise<void> {
+  if (rotatingPoolInflight) return rotatingPoolInflight;
+  rotatingPoolInflight = (async () => {
+    const pick = (records: ExternalLibraryRecord[]) => {
+      const seen = new Set<string>();
+      return records
+        .filter(r => r.title && r.title.trim().length > 1 && !seen.has(r.id) && seen.add(r.id))
+        .sort((a, b) => Number(Boolean(b.coverImage)) - Number(Boolean(a.coverImage)) || Number(b.canImport) - Number(a.canImport))
+        .slice(0, 60);
+    };
+    const [zh1, zh2, ar1, ar2, en1, en2] = await Promise.all([
+      searchLibrary('文学', { sources: ['wikisource', 'openlibrary'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('历史', { sources: ['wikisource', 'archive'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('الأدب', { sources: ['hindawi', 'ar_wikisource'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('التاريخ', { sources: ['hindawi', 'turath'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('classic literature', { sources: ['gutenberg', 'standardebooks'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('philosophy', { sources: ['gutenberg', 'standardebooks', 'openlibrary'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+    ]);
+    const next = {
+      at: Date.now(),
+      zh: pick([...zh1.results, ...zh2.results]),
+      ar: pick([...ar1.results, ...ar2.results]),
+      en: pick([...en1.results, ...en2.results]),
+    };
+    if (next.zh.length + next.ar.length + next.en.length > 0) rotatingPoolCache = next;
+  })().finally(() => { rotatingPoolInflight = null; });
+  return rotatingPoolInflight;
+}
+app.get('/api/library/rotating-books', async (_req, res) => {
+  try {
+    if (!rotatingPoolCache || Date.now() - rotatingPoolCache.at > 6 * 60 * 60 * 1000) {
+      await refreshRotatingPool();
+    }
+    const pool = rotatingPoolCache || { at: 0, zh: [], ar: [], en: [] };
+    const slot = Math.floor(Date.now() / (5 * 60 * 1000));
+    const take = (list: ExternalLibraryRecord[], n: number, offset: number) => {
+      if (!list.length) return [];
+      const start = (slot * n + offset) % list.length;
+      return Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(start + i) % list.length]);
+    };
+    const group = [...take(pool.zh, 3, 0), ...take(pool.ar, 3, 1), ...take(pool.en, 2, 2)];
+    res.json({ success: true, slot, nextAt: (slot + 1) * 5 * 60 * 1000, poolSizes: { zh: pool.zh.length, ar: pool.ar.length, en: pool.en.length }, books: group });
+  } catch (err: any) {
+    res.status(502).json({ success: false, error: 'Rotating books unavailable', books: [] });
   }
 });
 
@@ -10698,7 +10749,7 @@ app.post('/api/library/ingest', async (req, res) => {
   const sessionUser = requireSessionUser(req, res);
   if (!sessionUser) return;
   const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = req.body;
-  const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse'];
+  const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks'];
   if (typeof rawSource !== 'string' || !knownSources.includes(rawSource as LibrarySource)) {
     return res.status(400).json({ success: false, error: 'A supported source is required' });
   }
@@ -10804,7 +10855,7 @@ app.post('/api/library/ingest', async (req, res) => {
         });
       }
       fullText = textResult.data;
-    } else if (source === 'gutenberg' && record.epubUrl) {
+    } else if ((source === 'gutenberg' || source === 'standardebooks') && record.epubUrl) {
       fullText = { title: record.title, author: record.author, chapters: [] };
     } else {
       return res.status(403).json({ success: false, error: 'This record has no supported readable full-text file; use the official source page.' });

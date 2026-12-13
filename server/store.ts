@@ -719,6 +719,9 @@ class DataStore {
 
   // Digital Library & Ingestion collections
   books: Book[] = [];
+  libraryClearVersion: string = '';
+  libraryClearBackup: string = '';
+  libraryClearCount: number = 0;
   bookAnnotations: BookAnnotation[] = [];
   bookShelf: BookShelfItem[] = [];
   crawlerTasks: CrawlerTask[] = [];
@@ -790,8 +793,8 @@ class DataStore {
       this.ensureBossPasswordRevision();
       this.saveToDisk();
     }
-    // If for any reason books are empty, always seed them
-    if (this.books.length === 0) {
+    // 2026-12-14 Boss 下令书库清空重来：清空后不再回填种子书。
+    if (this.books.length === 0 && !this.libraryClearVersion) {
       this.books = [...SEED_BOOKS];
       this.saveToDisk();
     }
@@ -937,6 +940,9 @@ class DataStore {
       ads: this.ads,
       countries: this.countries,
       books: booksMeta,
+      libraryClearVersion: this.libraryClearVersion,
+      libraryClearBackup: this.libraryClearBackup,
+      libraryClearCount: this.libraryClearCount,
       bookAnnotations: this.bookAnnotations,
       bookShelf: this.bookShelf,
       crawlerTasks: this.crawlerTasks,
@@ -1010,7 +1016,10 @@ class DataStore {
       this.gameRooms = data.gameRooms || [];
       this.ads = data.ads || [];
       this.countries = data.countries || [...SEED_COUNTRIES];
-      this.books = data.books && data.books.length > 0 ? data.books : [...SEED_BOOKS];
+      this.libraryClearVersion = typeof data.libraryClearVersion === 'string' ? data.libraryClearVersion : '';
+      this.libraryClearBackup = typeof data.libraryClearBackup === 'string' ? data.libraryClearBackup : '';
+      this.libraryClearCount = Number(data.libraryClearCount) || 0;
+      this.books = Array.isArray(data.books) ? data.books : (this.libraryClearVersion ? [] : [...SEED_BOOKS]);
       this.bookAnnotations = data.bookAnnotations || [];
       this.bookShelf = data.bookShelf || [];
 
@@ -1067,7 +1076,7 @@ class DataStore {
         }
       }
 
-      for (const seed of SEED_BOOKS) {
+      for (const seed of (this.libraryClearVersion ? [] : SEED_BOOKS)) {
         const existing = byId.get(seed.id);
         if (!existing) {
           this.writeBookContent(seed);
@@ -1240,6 +1249,46 @@ class DataStore {
       }
       // Boss 登录标识必须在 purge/密码播种之前解析（它们都依赖标识值）
       const bossIdentitySeeded = this.resolveBossIdentityFromSources();
+
+      // 2026-12-14 Boss 下令「全删，书库清空重来」：一次性迁移。
+      // 先把主数据文件 + 书正文目录 + PDF/EPUB 库完整备份到
+      // server_data/backups/library-clear-2026-12-14/（可恢复），再清空
+      // 书籍/书架/笔记与书文件。账号、会话、其它数据不动。
+      const LIBRARY_CLEAR_VERSION = '2026-12-14-clear-v1';
+      if (this.libraryClearVersion !== LIBRARY_CLEAR_VERSION) {
+        try {
+          const backupDir = path.join(DATA_DIR, 'backups', 'library-clear-2026-12-14');
+          fs.mkdirSync(backupDir, { recursive: true });
+          if (fs.existsSync(DATA_FILE)) fs.copyFileSync(DATA_FILE, path.join(backupDir, 'server_data.json'));
+          for (const [srcDir, name] of [[BOOKS_DIR, 'books'], [path.resolve(process.cwd(), 'data', 'pdfs'), 'pdfs'], [path.resolve(process.cwd(), 'data', 'epubs'), 'epubs']] as const) {
+            if (fs.existsSync(srcDir)) fs.cpSync(srcDir, path.join(backupDir, name), { recursive: true });
+          }
+          const clearedCount = this.books.length;
+          fs.writeFileSync(path.join(backupDir, 'MANIFEST.json'), JSON.stringify({
+            clearedAt: new Date().toISOString(),
+            version: LIBRARY_CLEAR_VERSION,
+            booksCleared: clearedCount,
+            shelfItemsCleared: this.bookShelf.length,
+            annotationsCleared: this.bookAnnotations.length,
+            bookIds: this.books.map(b => b.id),
+          }, null, 2), 'utf-8');
+          this.books = [];
+          this.bookShelf = [];
+          this.bookAnnotations = [];
+          for (const dir of [BOOKS_DIR, path.resolve(process.cwd(), 'data', 'pdfs'), path.resolve(process.cwd(), 'data', 'epubs')]) {
+            try {
+              if (fs.existsSync(dir)) for (const f of fs.readdirSync(dir)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+            } catch (e) { console.warn('Library clear file cleanup failed for', dir, e); }
+          }
+          this.libraryClearVersion = LIBRARY_CLEAR_VERSION;
+          this.libraryClearBackup = backupDir;
+          this.libraryClearCount = clearedCount;
+          migrated = true;
+          console.log(`[library-clear] backed up and cleared ${clearedCount} books; backup at ${backupDir}`);
+        } catch (e) {
+          console.error('[library-clear] FAILED, books NOT cleared:', e);
+        }
+      }
 
       const purged = this.purgeVirtualAndTestAccounts();
       const bossPwdMigrated = this.ensureBossPasswordRevision();

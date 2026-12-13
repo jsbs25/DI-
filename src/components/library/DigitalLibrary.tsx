@@ -40,7 +40,7 @@ import {
   saveBookProgress,
 } from '../../utils/readerPreferences.ts';
 import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
-import { ExternalBookSearch } from './ExternalBookSearch.tsx';
+import { ExternalBookSearch, importExternalRecord, type ExternalRecord } from './ExternalBookSearch.tsx';
 import { OpenCatalogResults } from './OpenCatalogResults.tsx';
 import { BookCover, CLOTH_PALETTES, hashTitle, LibraryBookCard } from './one/BookCover.tsx';
 import { Bookshelf, type BookshelfBook } from './one/OneBookshelf.tsx';
@@ -207,6 +207,20 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   // Navigation & view state (defaults to Apple Books Home)
   const [navSection, setNavSection] = useState<LibraryNavSection>('home');
+  // 全部书籍每 5 分钟换一组（中文+阿文+英文，服务端缓存池）
+  const [rotatingBooks, setRotatingBooks] = useState<ExternalRecord[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      fetch('/api/library/rotating-books', { credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (alive && Array.isArray(d?.books)) setRotatingBooks(d.books); })
+        .catch(() => {});
+    };
+    load();
+    const timer = window.setInterval(load, 5 * 60 * 1000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
   const [shelfFilter, setShelfFilter] = useState<ShelfFilterKey>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
@@ -1512,16 +1526,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               );
             })()}
 
-            {/* Mobile search toggle */}
-            <button
-              type="button"
-              onClick={() => setMobileSearchOpen((v) => !v)}
-              aria-label={t.searchPlaceholder}
-              className="md:hidden w-10 h-10 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)]"
-            >
-              <Search className="w-4 h-4" />
-            </button>
-
             {/* Prominent Import External PDF / EPUB Button (visible across Desktop, iPad, and Mobile) */}
             <button
               type="button"
@@ -1533,18 +1537,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <span className="sm:hidden">{locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}</span>
               <span className="hidden sm:inline">{locale === 'en' ? 'Import PDF / EPUB' : locale === 'ar' ? 'استيراد PDF / EPUB' : '导入 PDF / EPUB'}</span>
             </button>
-
-            {/* Mobile theme toggle */}
-            {onToggleTheme && (
-              <button
-                type="button"
-                onClick={onToggleTheme}
-                aria-label={t.appearance}
-                className="lg:hidden w-10 h-10 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)]"
-              >
-                {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </button>
-            )}
 
             {headerCommSlot}
           </div>
@@ -1576,8 +1568,33 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           </div>
         )}
 
+        {/* 手机端分区入口（2026-12-14 Boss 下令去掉书库底部整行，入口挪到页面内，只留全站胶囊导航） */}
+        <nav aria-label="Library sections" className="md:hidden px-4 pt-3 flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {([
+            { id: 'home' as LibraryNavSection, label: t.home },
+            { id: 'library' as LibraryNavSection, label: t.myLibrary },
+            { id: 'notes' as LibraryNavSection, label: locale === 'en' ? 'Notes' : locale === 'ar' ? 'ملاحظات' : '笔记' },
+            { id: 'explore' as LibraryNavSection, label: t.explore },
+            { id: 'external' as LibraryNavSection, label: t.externalSources },
+          ] as const).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={navSection === item.id}
+              onClick={() => setNavSection(item.id)}
+              className={`shrink-0 min-h-[38px] rounded-full px-4 text-[13px] border transition-colors ${
+                navSection === item.id
+                  ? 'bg-[var(--i2-seal)] text-white border-transparent font-medium'
+                  : 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text-secondary)] border-[var(--i2-card-border)]'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
         {/* Main Scrollable Library Canvas */}
-        <main className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 pb-44 md:pb-10">
+        <main className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 pb-28 md:pb-10">
           <div className="max-w-5xl mx-auto space-y-8">
             {/* ---- VIEW 0: APPLE BOOKS HOME (Previously Read + Reading Goal Ring + Clean Shelf) ---- */}
             {navSection === 'home' && !searchQuery.trim() && (
@@ -2142,7 +2159,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </div>
                 ))}
               </div>
-            ) : filteredBooks.length === 0 ? (
+            ) : filteredBooks.length === 0 && !(navSection === 'home' && !searchQuery.trim() && rotatingBooks.length > 0) ? (
               <div className="py-16 text-center max-w-sm mx-auto space-y-3">
                 <BookOpen className="w-8 h-8 mx-auto text-[var(--i2-text-quaternary)] dark:text-[var(--i2-text-secondary)]" />
                 <h3 className="text-[16px] font-medium">
@@ -2267,6 +2284,36 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 })}
               </div>
             ) : (
+              navSection === 'home' && !searchQuery.trim() && rotatingBooks.length > 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-x-6 gap-y-8">
+                {rotatingBooks.map((record) => (
+                  <button
+                    key={record.id}
+                    type="button"
+                    title={`${record.title}${record.author ? ` · ${record.author}` : ''}`}
+                    onClick={() => {
+                      if (record.canImport) {
+                        void importExternalRecord(record).then((r) => {
+                          if (r.ok) void fetchLibraryData();
+                          else window.open(record.sourceUrl, '_blank', 'noopener,noreferrer');
+                        });
+                      } else {
+                        window.open(record.sourceUrl, '_blank', 'noopener,noreferrer');
+                      }
+                    }}
+                    className="group flex flex-col text-left cursor-pointer rounded-2xl p-1.5 -m-1.5 transition-colors hover:bg-[var(--i2-surface-elevated)]/60"
+                  >
+                    <div className="relative w-full aspect-[2/3]">
+                      <BookCover src={record.coverImage} title={record.title} author={record.author} language={record.language} className="!w-full !h-full !rounded-[7px] transition-transform duration-200 group-hover:-translate-y-0.5" />
+                    </div>
+                    <div dir={record.language === 'ar' ? 'rtl' : 'ltr'} className="mt-2 px-0.5 min-w-0 w-full">
+                      <div className="text-[13px] font-medium leading-snug line-clamp-2 text-[var(--i2-text)]">{record.title}</div>
+                      <div className="mt-0.5 text-[11.5px] truncate text-[var(--i2-text-tertiary)]">{record.author}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+              ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-x-6 gap-y-8">
                 {(navSection === 'home' && !searchQuery.trim() ? filteredBooks.slice(0, 8) : filteredBooks).map((book) => (
                   <LibraryBookCard
@@ -2290,6 +2337,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   />
                 ))}
               </div>
+              )
             )}
 
             {/* ---- UNIFIED SEARCH: OPEN CATALOGS (main search box searches local shelf + all external sources) ---- */}
@@ -2303,39 +2351,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           </div>
         </main>
 
-        {/* MOBILE (<768px): Safe-Area Bottom Navigation (Home / Bookshelf / Explore / External) */}
-        <nav
-          aria-label="Library navigation"
-          className="md:hidden fixed inset-x-3 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-30 rounded-2xl border overflow-hidden border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]/95 backdrop-blur-md "
-        >
-          <div className="grid grid-cols-5 h-14">
-            {(
-              [
-                { id: 'home' as LibraryNavSection, label: t.home, icon: Home },
-                { id: 'library' as LibraryNavSection, label: t.myLibrary, icon: Library },
-                { id: 'notes' as LibraryNavSection, label: locale === 'en' ? 'Notes' : locale === 'ar' ? 'ملاحظات' : '笔记', icon: Highlighter },
-                { id: 'explore' as LibraryNavSection, label: t.explore, icon: Compass },
-                { id: 'external' as LibraryNavSection, label: t.externalSources, icon: Globe },
-              ] as const
-            ).map((item) => {
-              const Icon = item.icon;
-              const active = navSection === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setNavSection(item.id)}
-                  className={`flex flex-col items-center justify-center gap-0.5 text-xs min-h-[44px] ${
-                    active ? 'text-[var(--i2-seal)] dark:text-[var(--i2-seal)] font-medium' : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-tertiary)]'
-                  }`}
-                >
-                  <Icon className="w-5 h-5" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
       </div>
 
       {/* DESKTOP (>=1280px): Dedicated Right Book Inspector Pane */}

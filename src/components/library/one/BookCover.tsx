@@ -15,7 +15,21 @@ export const CLOTH_PALETTES = [
   { bg: '#2D3140', accent: '#C4B79C', ink: '#F2EFE8' }, // Archival Navy
   { bg: '#4A4338', accent: '#D8C7A6', ink: '#F8F5ED' }, // Warm Walnut
   { bg: '#333C35', accent: '#C7B89A', ink: '#F4F1E9' }, // Sage Folio
+  { bg: '#175C46', accent: '#C9A96A', ink: '#EAF4EE' }, // Malachite
+  { bg: '#1B3560', accent: '#C9A96A', ink: '#EDF1F6' }, // Porcelain Blue
+  { bg: '#5C2418', accent: '#E8B87A', ink: '#F6ECE2' }, // Cinnabar Umber
+  { bg: '#472E36', accent: '#E3B7C2', ink: '#FAF2F3' }, // Sakura Dusk
 ];
+
+/** 文件名不当标题：去掉扩展名/下划线/连字符堆叠，排版成书名样子。 */
+export function cleanCoverTitle(raw: string): string {
+  const cleaned = (raw || '')
+    .replace(/\.(pdf|epub|txt|md|mobi|azw3)$/i, '')
+    .replace(/[_]+/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned || 'ONE';
+}
 
 export function hashTitle(title: string): number {
   let h = 0;
@@ -58,7 +72,8 @@ export const BookCover: React.FC<BookCoverProps> = ({
     setImgError(false);
   }, [src]);
   const hasRealCover = Boolean(src && src.trim() && !imgError);
-  const palette = CLOTH_PALETTES[hashTitle(title || 'ONE') % CLOTH_PALETTES.length];
+  const displayTitle = cleanCoverTitle(title);
+  const palette = CLOTH_PALETTES[hashTitle(displayTitle) % CLOTH_PALETTES.length];
   const rtl = isBookRtl({ language: language || '', title, description: '' });
   const pct = typeof progress === 'number' && progress > 0 ? Math.min(100, Math.max(0, Math.round(progress))) : 0;
 
