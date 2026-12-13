@@ -65,6 +65,8 @@ export interface InterpreterWsUser {
   id: string;
   name?: string;
   isBoss?: boolean;
+  /** 游客临时科目时带真实 IP，付费熔断仍按 IP 计（2026-12-13）。 */
+  guestIp?: string;
 }
 
 // Binary wire protocol headers (single-byte prefix for zero-copy framing)
@@ -469,6 +471,7 @@ export function attachInterpreterWs(
             rateUsdPerMin: ch.rateUsdPerMin,
             sourceLanguage: ch.sourceLanguage,
             targetLanguage: ch.targetLanguage,
+            guestIp: user.guestIp,
           });
         } catch {
           // Session may have been deleted concurrently before disconnect
@@ -485,7 +488,7 @@ export function attachInterpreterWs(
       }
       if (!user.isBoss) {
         try {
-          const quota = interpreterDb.getUserUsageSummary(user.id, false);
+          const quota = interpreterDb.getUserUsageSummary(user.id, false, user.guestIp);
           if (!quota.allowed) {
             safeSend(ws, {
               type: 'session.error',
@@ -1509,7 +1512,7 @@ export function attachInterpreterWs(
         return;
       }
 
-      const quota = interpreterDb.getUserUsageSummary(user.id, Boolean(user.isBoss));
+      const quota = interpreterDb.getUserUsageSummary(user.id, Boolean(user.isBoss), user.guestIp);
       if (!quota.allowed) {
         safeSend(ws, {
           type: 'session.error',

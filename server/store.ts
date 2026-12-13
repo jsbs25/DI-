@@ -4684,6 +4684,17 @@ class DataStore {
     return this.bookShelf.filter(s => s.userId === userId);
   }
 
+  /** 游客临时书架 3 天清空（2026-12-13）：只删 guesttemp: 前缀且 updatedAt 早于截止时间的项，真删落盘。 */
+  purgeExpiredGuestShelf(cutoffIso: string): number {
+    const before = this.bookShelf.length;
+    this.bookShelf = this.bookShelf.filter(
+      s => !(s.userId.startsWith('guesttemp:') && String(s.updatedAt || s.savedAt || '') < cutoffIso),
+    );
+    const removed = before - this.bookShelf.length;
+    if (removed > 0) this.saveToDisk();
+    return removed;
+  }
+
   addToBookShelf(userId: string, bookId: string, status: BookshelfStatus = 'want_to_read'): BookShelfItem {
     const existing = this.bookShelf.find(s => s.userId === userId && s.bookId === bookId);
     if (existing) {

@@ -18,6 +18,7 @@
  */
 import type { Express, Request, Response } from 'express';
 import { checkUserQuota } from '../oneAi/quotaAndSecurity.ts';
+import { GUEST_TEMP_NOTICE_ZH, guestTempUserId, isGuestTempUserId } from '../guestTemp.ts';
 import { isLanguageIntelEnabled } from './db.ts';
 import type { BookPracticePack, LangResult } from './libraryBridge.ts';
 
@@ -222,6 +223,17 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
       return null;
     }
     return { id: `guest:${ip}` };
+  };
+
+  // 2026-12-13 游客临时生词本：登录走真实账号；游客走 guesttemp:<前端游客ID>，
+  // 数据 3 天后清空。无合法游客 ID 时明说，不回落 IP（共享 IP 会串人）。
+  const requireVocabUser = (req: Request, res: Response): { id: string } | null => {
+    const user = deps.getSessionUser(req);
+    if (user) return user;
+    const guestId = guestTempUserId(req);
+    if (guestId) return { id: guestId };
+    res.status(401).json({ success: false, error: '游客标识缺失，刷新页面后再试；或登录后使用生词本。' });
+    return null;
   };
 
   const checkOrigin = (req: Request, res: Response): boolean => {
@@ -725,7 +737,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/vocabulary/save', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireVocabUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -752,7 +764,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.get('/api/language-intel/vocabulary/list', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireVocabUser(req, res);
     if (!user) return;
     // lang 可空（全部语言）；给了才校验
     const langRaw = str(req.query.lang, 10);
@@ -763,7 +775,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
       const cards = services.vocabulary.listCards
         ? await services.vocabulary.listCards(user.id, lang ?? undefined, limit)
         : [];
-      res.json({ success: true, cards: cards ?? [] });
+      res.json({ success: true, cards: cards ?? [], guestTemp: isGuestTempUserId(user.id), guestTempNotice: isGuestTempUserId(user.id) ? GUEST_TEMP_NOTICE_ZH : undefined });
     } catch (err) {
       serverError(res, err, '读取生词列表');
     }
@@ -771,14 +783,14 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.get('/api/language-intel/vocabulary/due', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireVocabUser(req, res);
     if (!user) return;
     const lang = pickLang(req.query.lang, res);
     if (!lang) return;
     const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30));
     try {
       const cards = await services.vocabulary.listDue(user.id, lang, limit);
-      res.json({ success: true, cards: cards ?? [] });
+      res.json({ success: true, cards: cards ?? [], guestTemp: isGuestTempUserId(user.id), guestTempNotice: isGuestTempUserId(user.id) ? GUEST_TEMP_NOTICE_ZH : undefined });
     } catch (err) {
       serverError(res, err, '读取待复习生词');
     }
@@ -786,7 +798,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.delete('/api/language-intel/vocabulary/:cardId', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireVocabUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const cardId = str(req.params.cardId, 100);
@@ -807,7 +819,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.post('/api/language-intel/vocabulary/review', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireVocabUser(req, res);
     if (!user) return;
     if (!checkOrigin(req, res)) return;
     const b = body(req);
@@ -828,7 +840,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.get('/api/language-intel/review/today', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireVocabUser(req, res);
     if (!user) return;
     const langRaw = req.query.lang;
     const lang = langRaw ? pickLang(langRaw, res) : undefined;
@@ -846,7 +858,7 @@ export function registerLanguageIntelRoutes(app: Express, deps: LanguageIntelRou
 
   app.get('/api/language-intel/review/counts', async (req, res) => {
     if (!guardEnabled(req, res)) return;
-    const user = requireUser(req, res);
+    const user = requireVocabUser(req, res);
     if (!user) return;
     const langRaw = req.query.lang;
     const lang = langRaw ? pickLang(langRaw, res) : undefined;

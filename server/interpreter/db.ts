@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { guestBreaker, type GuestBreakerSnapshot } from './guestBreaker.ts';
+import { GUEST_TEMP_RECORDING_CAP_BYTES, isGuestTempUserId } from '../guestTemp.ts';
 
 export type InterpreterMode =
   | 'face_to_face'
@@ -1857,13 +1858,15 @@ class InterpreterDatabase {
     rateUsdPerMin: number;
     sourceLanguage: string;
     targetLanguage: string;
+    /** 游客临时科目时带真实 IP，付费熔断仍按 IP 计（2026-12-13）。 */
+    guestIp?: string;
   }): void {
     // 2026-12-12 F6：游客仍不写 interpreter_usage、不建档案，但付费音频
     // 分钟必须进当日聚合熔断计数（此前直接 return，Boss 对游客消费失明）。
     // WS 桥每 60 秒 flush 与关闭时都走这里，计量覆盖真实付费路用量。
-    if (isGuestInterpreterUser(input.userId)) {
+    if (isGuestInterpreterUser(input.userId) || isGuestTempUserId(input.userId)) {
       guestBreaker.recordPaidUsage({
-        ip: input.userId.slice('guest:'.length),
+        ip: isGuestTempUserId(input.userId) ? String(input.guestIp || '') : input.userId.slice('guest:'.length),
         sessionId: input.sessionId,
         minutes: Number(input.audioMinutes || 0),
         rateUsdPerMin: Number(input.rateUsdPerMin || 0),
@@ -1903,7 +1906,7 @@ class InterpreterDatabase {
     detail?: Record<string, unknown>;
   }): void {
     // 2026-12-11 23:51：游客事件不记遥测（游客无档案）。
-    if (isGuestInterpreterUser(input.userId)) return;
+    if (isGuestInterpreterUser(input.userId) || isGuestTempUserId(input.userId)) return;
     const id = `evt_${crypto.randomBytes(5).toString('hex')}`;
     const now = new Date().toISOString();
     this.db
@@ -1925,7 +1928,38 @@ class InterpreterDatabase {
       );
   }
 
-  public getUserUsageSummary(userId: string, isBoss = false): {
+  /** 游客临时录音已用字节（录音+文档）。 */
+  public guestTempStorageBytes(userId: string): number {
+    try {
+      const row = this.db
+        .prepare(
+          `SELECT
+            (SELECT COALESCE(SUM(total_bytes), 0) FROM interpreter_recordings WHERE owner_user_id = ?) +
+            (SELECT COALESCE(SUM(byte_size), 0) FROM interpreter_documents WHERE owner_user_id = ?) AS bytes`,
+        )
+        .get(userId, userId) as any;
+      return Number(row?.bytes || 0);
+    } catch {
+      return 0;
+    }
+  }
+
+  /** 游客临时同传 3 天清空（2026-12-13）：删 guesttemp: 会话及录音/文档文件，真删。 */
+  public purgeExpiredGuestTempSessions(cutoffIso: string): number {
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM interpreter_sessions
+         WHERE owner_user_id LIKE 'guesttemp:%' AND updated_at < ?`,
+      )
+      .all(cutoffIso) as Array<{ id: string }>;
+    let deleted = 0;
+    for (const row of rows) {
+      if (this.deleteSessionWithRelations(row.id)) deleted++;
+    }
+    return deleted;
+  }
+
+  public getUserUsageSummary(userId: string, isBoss = false, guestIp?: string): {
     todayMinutes: number;
     monthMinutes: number;
     monthEstimatedCostUsd: number;
@@ -1944,8 +1978,8 @@ class InterpreterDatabase {
     // 打字/免费文字翻译永远不限次；付费音频路受每日总额/单会话/单 IP
     // 上限约束，超限 allowed=false，WS 桥据此拒绝开付费通道并把中文
     // 降级文案发给前端，前端切免费文字翻译并常驻明示。
-    if (isGuestInterpreterUser(userId)) {
-      const ip = userId.slice('guest:'.length);
+    if (isGuestInterpreterUser(userId) || isGuestTempUserId(userId)) {
+      const ip = isGuestTempUserId(userId) ? String(guestIp || '') : userId.slice('guest:'.length);
       const check = guestBreaker.checkGuest(ip);
       return {
         todayMinutes: guestBreaker.ipMinutesToday(ip),
@@ -1953,8 +1987,8 @@ class InterpreterDatabase {
         monthEstimatedCostUsd: 0,
         dailyLimitMinutes: guestBreaker.ipDailyMinutesLimit,
         monthlyLimitMinutes: Number(process.env.INTERPRETER_MONTHLY_FREE_MINUTES || 1200),
-        storageUsedBytes: 0,
-        storageQuotaBytes: 0,
+        storageUsedBytes: isGuestTempUserId(userId) ? this.guestTempStorageBytes(userId) : 0,
+        storageQuotaBytes: isGuestTempUserId(userId) ? GUEST_TEMP_RECORDING_CAP_BYTES : 0,
         allowed: check.allowed,
         unlimited: true,
         warning: check.message,
@@ -2027,7 +2061,7 @@ class InterpreterDatabase {
     const acc = Math.min(5, Math.max(1, Math.round(input.accuracyScore)));
     const flu = Math.min(5, Math.max(1, Math.round(input.fluencyScore)));
     // 2026-12-11 23:51：游客质量反馈不存库，只返回回执。
-    if (isGuestInterpreterUser(input.reviewerUserId)) {
+    if (isGuestInterpreterUser(input.reviewerUserId) || isGuestTempUserId(input.reviewerUserId)) {
       return {
         id,
         sessionId: cleanSession,

@@ -106,6 +106,21 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function' && !(win
         const nextInit: RequestInit = { ...(init || {}) };
         if (!nextInit.credentials) nextInit.credentials = 'include';
         try {
+          // 2026-12-13 游客临时档案：前端游客 ID 存 localStorage，随 /api/ 请求带上，
+          // 服务端按此隔离游客书架/生词/录音（3 天清空）；登录后服务端忽略它。
+          let guestId = window.localStorage.getItem('one_guest_id');
+          if (!guestId) {
+            guestId =
+              typeof crypto !== 'undefined' && 'randomUUID' in crypto
+                ? crypto.randomUUID()
+                : `g-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 14)}`;
+            window.localStorage.setItem('one_guest_id', guestId);
+          }
+          const guestHeaders = new Headers(nextInit.headers || (input instanceof Request ? input.headers : undefined));
+          if (!guestHeaders.has('x-one-guest-id')) guestHeaders.set('x-one-guest-id', guestId);
+          nextInit.headers = guestHeaders;
+        } catch {}
+        try {
           const storedToken = window.localStorage.getItem('earth_one_token');
           if (storedToken) {
             const headers = new Headers(nextInit.headers || (input instanceof Request ? input.headers : undefined));
