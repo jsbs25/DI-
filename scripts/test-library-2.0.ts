@@ -35,6 +35,7 @@ import {
 } from '../server/libraryReadingAi.ts';
 import type { Book } from '../src/types/index.ts';
 import { buildOfficialCatalogPortalLinks } from '../src/components/library/catalogPortalLinks.ts';
+import { filterPendingProgressSyncItems, shouldDiscardPendingProgressSyncResponse } from '../src/utils/readerPreferences.ts';
 
 let passed = 0;
 let failed = 0;
@@ -51,6 +52,25 @@ function test(name: string, fn: () => void) {
 }
 
 console.log('ONE Library 2.0 Test Suite\n');
+
+test('offline reading progress retry queue is isolated by account', () => {
+  const pending = [
+    { bookId: 'book-a', accountId: 'account-a', kind: 'book', endpoint: '/api/a', body: {}, clientUpdatedAt: '2026-12-12T10:00:00.000Z' },
+    { bookId: 'book-a', accountId: 'account-b', kind: 'book', endpoint: '/api/a', body: {}, clientUpdatedAt: '2026-12-12T11:00:00.000Z' },
+    { bookId: 'legacy', kind: 'book', endpoint: '/api/legacy', body: {}, clientUpdatedAt: '2026-12-12T09:00:00.000Z' },
+  ] as any[];
+  assert.deepEqual(filterPendingProgressSyncItems(pending, 'account-a').map((x) => x.accountId), ['account-a']);
+  assert.deepEqual(filterPendingProgressSyncItems(pending, 'account-b').map((x) => x.accountId), ['account-b']);
+  assert.deepEqual(filterPendingProgressSyncItems(pending).map((x) => x.bookId), ['legacy']);
+  assert.equal(shouldDiscardPendingProgressSyncResponse(200), true);
+  assert.equal(shouldDiscardPendingProgressSyncResponse(404), true, 'permanent missing-resource errors may be dropped');
+  assert.equal(shouldDiscardPendingProgressSyncResponse(401), false, 'auth failures remain queued');
+  assert.equal(shouldDiscardPendingProgressSyncResponse(403), false, 'account-switch mismatches remain queued');
+  assert.equal(shouldDiscardPendingProgressSyncResponse(408), false, 'timeouts remain queued');
+  assert.equal(shouldDiscardPendingProgressSyncResponse(429), false, 'throttling remains queued');
+  assert.equal(shouldDiscardPendingProgressSyncResponse(500), false, 'server errors remain queued');
+});
+
 
 test('official Arabic catalog search links preserve the user query safely', () => {
   const portals = buildOfficialCatalogPortalLinks('  مقدمة ابن خلدون & تاريخ  ', 'zh');
