@@ -9,7 +9,8 @@ import {
   Wifi, WifiOff, RefreshCw, Info, Crown, Shield, LogOut, UserMinus,
   Download, ChevronLeft, ChevronRight, FileText, AlertTriangle, Eye, Copy,
   Bell, CheckCheck, User as UserIcon, Settings, Volume2, Phone, PhoneOff, Video, Mic, MicOff, VideoOff, Monitor, MonitorOff,
-  Minimize2, Maximize2, ShieldCheck, Play, Pause, SlidersHorizontal, PictureInPicture2, Camera, ArrowLeftRight
+  Minimize2, Maximize2, ShieldCheck, Play, Pause, SlidersHorizontal, PictureInPicture2, Camera, ArrowLeftRight,
+  RotateCcw, ChevronDown
 } from 'lucide-react';
 import { callApi } from '../../services/calls/api.ts';
 import {
@@ -399,6 +400,7 @@ interface GlobalMessengerProps {
   workspaceClassName?: string;
   quickAction?: MessengerQuickAction | null;
   onBackToHome?: () => void;
+  onOpenInterpreter?: () => void;
   onMobileChatChange?: (open: boolean) => void;
   onIncomingAlert?: (alert: IncomingMessengerAlert) => void;
   onUnreadSummaryChange?: (summary: MessengerUnreadSummary) => void;
@@ -427,6 +429,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   workspaceClassName,
   quickAction = null,
   onBackToHome,
+  onOpenInterpreter,
   onMobileChatChange,
   onIncomingAlert,
   onUnreadSummaryChange,
@@ -456,6 +459,10 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   }, []);
   const [autoTranslate, setAutoTranslate] = useState(true);
   const [targetTranslateLang, setTargetTranslateLang] = useState('English');
+  const [translateRegister, setTranslateRegister] = useState<'natural' | 'formal' | 'colloquial'>('natural');
+  const [translatingMsgIds, setTranslatingMsgIds] = useState<Record<string, boolean>>({});
+  const [bubbleTranslateErrors, setBubbleTranslateErrors] = useState<Record<string, string>>({});
+  const [dialectDetailMap, setDialectDetailMap] = useState<Record<string, boolean>>({});
   const [isSending, setIsSending] = useState(false);
   const [showOriginalMap, setShowOriginalMap] = useState<Record<string, boolean>>({});
   const [convQuery, setConvQuery] = useState('');
@@ -1349,6 +1356,13 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           void onRefreshConversations?.();
           return;
         }
+        if (type === 'message_translated' && msg.message && (msg.messageId || msg.message.id)) {
+          const mid = msg.messageId || msg.message.id;
+          setMessages(prev => prev.map(m => (m.id === mid ? { ...m, ...msg.message } : m)));
+          setTranslatingMsgIds(prev => { const n = { ...prev }; delete n[mid]; return n; });
+          setBubbleTranslateErrors(prev => { const n = { ...prev }; delete n[mid]; return n; });
+          return;
+        }
         if (type === 'message_reaction' && msg.messageId) {
           setMessages(prev => prev.map(m => m.id === msg.messageId ? { ...m, reactions: msg.reactions && Object.keys(msg.reactions).length ? msg.reactions : undefined } : m));
           return;
@@ -1669,14 +1683,35 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     sendTyping(false);
     try {
       if (wsRef.current?.readyState === 1) {
-        wsRef.current.send(JSON.stringify({ type: 'send', conversationId: activeConv.id, content: text, clientMsgId: clientId, replyToId: optimistic.replyToId, autoTranslate, targetLanguage: targetTranslateLang }));
+        wsRef.current.send(JSON.stringify({
+          type: 'send',
+          conversationId: activeConv.id,
+          content: text,
+          clientMsgId: clientId,
+          replyToId: optimistic.replyToId,
+          autoTranslate,
+          targetLanguage: targetTranslateLang,
+          dialectProfile: targetTranslateLang,
+          register: translateRegister,
+        }));
         // ack handled by ws; fallback timeout
         setTimeout(() => {
           if (pendingClientIds.current.has(clientId)) {
             // fallback to HTTP if no ack
             (async () => {
               try {
-                const data = await api(`/api/conversations/${activeConv.id}/messages`, { method: 'POST', body: JSON.stringify({ content: text, replyToId: optimistic.replyToId, targetLanguage: targetTranslateLang, autoTranslate, clientMsgId: clientId }) });
+                const data = await api(`/api/conversations/${activeConv.id}/messages`, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    content: text,
+                    replyToId: optimistic.replyToId,
+                    targetLanguage: targetTranslateLang,
+                    dialectProfile: targetTranslateLang,
+                    register: translateRegister,
+                    autoTranslate,
+                    clientMsgId: clientId,
+                  }),
+                });
                 pendingClientIds.current.delete(clientId);
                 if (data.success && data.message) setMessages(prev => replaceOptimisticMessage(prev, clientId, data.message));
               } catch { pendingClientIds.current.delete(clientId); setMessages(prev => prev.map(m => m.id === clientId ? { ...m, status: 'failed' } : m)); }
@@ -1684,7 +1719,18 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           }
         }, 5000);
       } else {
-        const data = await api(`/api/conversations/${activeConv.id}/messages`, { method: 'POST', body: JSON.stringify({ content: text, replyToId: optimistic.replyToId, targetLanguage: targetTranslateLang, autoTranslate, clientMsgId: clientId }) });
+        const data = await api(`/api/conversations/${activeConv.id}/messages`, {
+          method: 'POST',
+          body: JSON.stringify({
+            content: text,
+            replyToId: optimistic.replyToId,
+            targetLanguage: targetTranslateLang,
+            dialectProfile: targetTranslateLang,
+            register: translateRegister,
+            autoTranslate,
+            clientMsgId: clientId,
+          }),
+        });
         pendingClientIds.current.delete(clientId);
         if (data.success && data.message) setMessages(prev => replaceOptimisticMessage(prev, clientId, data.message));
         await onRefreshConversations?.();
@@ -1698,6 +1744,58 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
       setIsSending(false);
     }
     if (pendingUploads.length > 0) void sendPendingUploads();
+  };
+
+  const translateSingleMessage = async (msg: ChatMessage, overrideTarget?: string, overrideRegister?: 'natural' | 'formal' | 'colloquial') => {
+    if (!activeConv || !msg?.id || !msg.content?.trim()) return;
+    const target = overrideTarget || targetTranslateLang;
+    const reg = overrideRegister || translateRegister;
+    setTranslatingMsgIds(prev => ({ ...prev, [msg.id]: true }));
+    setBubbleTranslateErrors(prev => { const n = { ...prev }; delete n[msg.id]; return n; });
+    try {
+      const data = await api(`/api/conversations/${activeConv.id}/messages/${msg.id}/translate`, {
+        method: 'POST',
+        body: JSON.stringify({ targetLanguage: target, dialectProfile: target, register: reg }),
+      });
+      if (data.success && data.message) {
+        setMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, ...data.message } : m)));
+        setShowOriginalMap(prev => ({ ...prev, [msg.id]: false }));
+      } else {
+        setBubbleTranslateErrors(prev => ({ ...prev, [msg.id]: data.error || '翻译暂不可用，请重试。' }));
+      }
+    } catch (err: any) {
+      setBubbleTranslateErrors(prev => ({ ...prev, [msg.id]: err?.message || '翻译请求失败，请检查网络或引擎密钥。' }));
+    } finally {
+      setTranslatingMsgIds(prev => { const n = { ...prev }; delete n[msg.id]; return n; });
+    }
+  };
+
+  const speakBubbleText = (text: string, hint?: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const clean = text.trim();
+    if (!clean) return;
+    try {
+      window.speechSynthesis.cancel();
+      const utt = new SpeechSynthesisUtterance(clean);
+      const lower = (hint || '').toLowerCase();
+      if (/[\u0600-\u06FF]/.test(clean) || lower.includes('ar') || lower.includes('arabic')) {
+        utt.lang = lower.includes('egypt') ? 'ar-EG' : lower.includes('gulf') ? 'ar-AE' : lower.includes('msa') ? 'ar-SA' : 'ar-JO';
+      } else if (/[\u3040-\u30ff]/.test(clean) || lower.includes('ja')) {
+        utt.lang = 'ja-JP';
+      } else if (/[\u4e00-\u9fff]/.test(clean)) {
+        utt.lang = lower.includes('yue') ? 'zh-HK' : 'zh-CN';
+      } else if (lower.includes('fr')) {
+        utt.lang = 'fr-FR';
+      } else if (lower.includes('es')) {
+        utt.lang = 'es-ES';
+      } else if (lower.includes('ru')) {
+        utt.lang = 'ru-RU';
+      } else {
+        utt.lang = 'en-US';
+      }
+      utt.rate = 0.96;
+      window.speechSynthesis.speak(utt);
+    } catch {}
   };
 
   const uploadOne = (file: File, convId: string, onProgress: (p: number) => void): Promise<any> => new Promise((resolve, reject) => {
@@ -3649,8 +3747,40 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             <button type="button" onClick={()=>setShowTranslateBar(v=>!v)} className={`sm:hidden min-h-[36px] min-w-[36px] rounded-xl inline-flex items-center justify-center cursor-pointer ${autoTranslate ? 'bg-sky-500/14 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)]'}`} title="实时翻译"><Languages className="w-4 h-4"/></button>
             <div className="hidden sm:flex items-center gap-1.5 pl-1">
               <Languages className="w-3.5 h-3.5 text-[var(--color-one-text-dim)]" />
-              <select value={targetTranslateLang} onChange={e=>setTargetTranslateLang(e.target.value)} className="bg-transparent border border-[var(--color-one-border)] rounded-lg px-2 py-1 text-[var(--color-one-text)] text-xs outline-none"><option value="Chinese">中文</option><option value="English">English</option><option value="Arabic">العربية</option><option value="Spanish">Español</option><option value="French">Français</option><option value="Russian">Русский</option></select>
-              <button type="button" onClick={()=>setAutoTranslate(v=>!v)} className={`px-2 py-1 rounded-lg text-[11px] border font-semibold cursor-pointer ${autoTranslate ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] border-sky-400/50' : 'border-[var(--color-one-border)] text-[var(--color-one-text-muted)]'}`}>{autoTranslate ? '自动译' : '关闭'}</button>
+              <select value={targetTranslateLang} onChange={e=>setTargetTranslateLang(e.target.value)} className="bg-transparent border border-[var(--color-one-border)] rounded-lg px-2 py-1 text-[var(--color-one-text)] text-xs outline-none max-w-[148px]">
+                <option value="English">English</option>
+                <option value="Chinese">中文 · 普通话</option>
+                <option value="zh-yue">中文 · 粤语</option>
+                <option value="ar-levant">阿语 · 约旦/黎凡特</option>
+                <option value="ar-msa">阿语 · 标准语</option>
+                <option value="ar-egypt">阿语 · 埃及方言</option>
+                <option value="ar-gulf">阿语 · 海湾方言</option>
+                <option value="ar-maghreb">阿语 · 马格里布</option>
+                <option value="ja-polite">日语 · 礼貌敬语</option>
+                <option value="ja-casual">日语 · 口语</option>
+                <option value="Spanish">Español</option>
+                <option value="French">Français</option>
+                <option value="Russian">Русский</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setTranslateRegister(r => r === 'natural' ? 'formal' : r === 'formal' ? 'colloquial' : 'natural')}
+                title="切换翻译语域（自然 / 正式 / 街头口语）"
+                className="px-2 py-1 rounded-lg text-[11px] border border-[var(--color-one-border)] text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)] cursor-pointer whitespace-nowrap"
+              >
+                {translateRegister === 'formal' ? '正式' : translateRegister === 'colloquial' ? '口语' : '自然'}
+              </button>
+              <button type="button" onClick={()=>setAutoTranslate(v=>!v)} className={`px-2 py-1 rounded-lg text-[11px] border font-semibold cursor-pointer whitespace-nowrap ${autoTranslate ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] border-sky-400/50' : 'border-[var(--color-one-border)] text-[var(--color-one-text-muted)]'}`}>{autoTranslate ? '自动译' : '关闭'}</button>
+              {onOpenInterpreter && (
+                <button
+                  type="button"
+                  onClick={onOpenInterpreter}
+                  title="进入面对面实时同声传译台"
+                  className="px-2 py-1 rounded-lg text-[11px] border border-[#C84630]/35 text-[#C84630] dark:text-[#E07A5F] hover:bg-[#C84630]/10 font-medium cursor-pointer whitespace-nowrap"
+                >
+                  同声传译
+                </button>
+              )}
             </div>
             <button type="button" onClick={()=>void fetchMessages(false)} className="min-h-[36px] min-w-[36px] rounded-xl text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] inline-flex items-center justify-center cursor-pointer" title="刷新"><RefreshCw className="w-4 h-4"/></button>
           </div>
@@ -3683,13 +3813,38 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         )}
 
         {showTranslateBar && (
-          <div className="sm:hidden px-3 py-2 bg-[var(--i2-surface-sunken)] border-b border-[var(--i2-border)] flex items-center justify-between gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <Languages className="w-4 h-4 text-sky-600 dark:text-sky-300" />
-              <span className="text-slate-700 dark:text-slate-300">目标语言</span>
-              <select value={targetTranslateLang} onChange={e=>setTargetTranslateLang(e.target.value)} className="bg-[var(--i2-fill-secondary)] border border-[var(--i2-border)] rounded-lg px-2 py-1 text-slate-800 dark:text-slate-200 text-xs"><option value="Chinese">中文</option><option value="English">English</option><option value="Arabic">العربية</option><option value="Spanish">Español</option><option value="French">Français</option><option value="Russian">Русский</option></select>
+          <div className="sm:hidden px-3 py-2 bg-[var(--i2-surface-sunken)] border-b border-[var(--i2-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Languages className="w-4 h-4 text-sky-600 dark:text-sky-300 shrink-0" />
+              <select value={targetTranslateLang} onChange={e=>setTargetTranslateLang(e.target.value)} className="bg-[var(--i2-fill-secondary)] border border-[var(--i2-border)] rounded-lg px-2 py-1 text-slate-800 dark:text-slate-200 text-xs max-w-[140px]">
+                <option value="English">English</option>
+                <option value="Chinese">中文 · 普通话</option>
+                <option value="zh-yue">中文 · 粤语</option>
+                <option value="ar-levant">阿语 · 约旦/黎凡特</option>
+                <option value="ar-msa">阿语 · 标准语</option>
+                <option value="ar-egypt">阿语 · 埃及方言</option>
+                <option value="ar-gulf">阿语 · 海湾方言</option>
+                <option value="ar-maghreb">阿语 · 马格里布</option>
+                <option value="ja-polite">日语 · 礼貌敬语</option>
+                <option value="ja-casual">日语 · 口语</option>
+                <option value="Spanish">Español</option>
+                <option value="French">Français</option>
+                <option value="Russian">Русский</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setTranslateRegister(r => r === 'natural' ? 'formal' : r === 'formal' ? 'colloquial' : 'natural')}
+                className="px-2 py-1 rounded-lg border border-[var(--i2-border)] text-[var(--color-one-text-muted)] text-[11px]"
+              >
+                {translateRegister === 'formal' ? '正式' : translateRegister === 'colloquial' ? '口语' : '自然'}
+              </button>
             </div>
-            <button type="button" onClick={()=>setAutoTranslate(v=>!v)} className={`px-2.5 py-1 rounded-lg text-xs border font-medium ${autoTranslate?'bg-sky-600 text-white border-sky-600':'bg-slate-100 text-slate-500 border-slate-200 dark:bg-white/[0.06] dark:text-slate-400 dark:border-white/10'}`}>{autoTranslate?'自动翻译开':'已关闭'}</button>
+            <div className="flex items-center gap-1.5">
+              <button type="button" onClick={()=>setAutoTranslate(v=>!v)} className={`px-2.5 py-1 rounded-lg text-xs border font-medium ${autoTranslate?'bg-sky-600 text-white border-sky-600':'bg-slate-100 text-slate-500 border-slate-200 dark:bg-white/[0.06] dark:text-slate-400 dark:border-white/10'}`}>{autoTranslate?'自动翻译开':'已关闭'}</button>
+              {onOpenInterpreter && (
+                <button type="button" onClick={onOpenInterpreter} className="px-2.5 py-1 rounded-lg text-xs border border-[#C84630]/40 text-[#C84630] dark:text-[#E07A5F] font-medium">同声传译</button>
+              )}
+            </div>
           </div>
         )}
 
@@ -3764,9 +3919,85 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                       );
                     })()}
                     {msg.translatedContent && !showOrig ? (
-                      <div><p className="whitespace-pre-wrap break-words">{msg.translatedContent}</p><div className="mt-1 text-[10px] opacity-80 flex items-center justify-between"><span className="inline-flex items-center gap-1"><Sparkles className="w-3 h-3"/>译文</span><button onClick={()=>setShowOriginalMap(p=>({...p,[msg.id]:!p[msg.id]}))} className="underline">原文</button></div></div>
+                      <div>
+                        <p
+                          dir={/[\u0600-\u06FF]/.test(msg.translatedContent) ? 'rtl' : 'ltr'}
+                          className={`whitespace-pre-wrap break-words ${/[\u0600-\u06FF]/.test(msg.translatedContent) ? 'font-[Amiri] text-[15px] leading-[1.75]' : ''}`}
+                        >
+                          {msg.translatedContent}
+                        </p>
+                        {(msg.translatedPhonetic || msg.translatedStandard || msg.translatedDialectNote || msg.detectedDialect) && dialectDetailMap[msg.id] && (
+                          <div className="mt-1.5 rounded-lg border border-current/15 bg-black/10 dark:bg-black/25 px-2.5 py-1.5 text-[11px] space-y-1">
+                            {msg.detectedDialect && (
+                              <p className="opacity-85">识别语种/方言：{msg.detectedDialect}</p>
+                            )}
+                            {msg.translatedPhonetic && (
+                              <p className="font-mono text-[10px] opacity-85">读音：{msg.translatedPhonetic}</p>
+                            )}
+                            {msg.translatedStandard && (
+                              <p dir={/[\u0600-\u06FF]/.test(msg.translatedStandard) ? 'rtl' : 'ltr'} className="opacity-90">
+                                标准语对照：{msg.translatedStandard}
+                              </p>
+                            )}
+                            {msg.translatedDialectNote && (
+                              <p className="opacity-80">{msg.translatedDialectNote}</p>
+                            )}
+                          </div>
+                        )}
+                        <div className="mt-1 text-[10px] opacity-85 flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1">
+                            <Sparkles className="w-3 h-3"/>
+                            <span>{msg.translatedTo ? `译 · ${msg.translatedTo}` : '译文'}</span>
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {(msg.translatedPhonetic || msg.translatedStandard || msg.translatedDialectNote || msg.detectedDialect) && (
+                              <button
+                                type="button"
+                                onClick={() => setDialectDetailMap(p => ({ ...p, [msg.id]: !p[msg.id] }))}
+                                className="inline-flex items-center gap-0.5 underline cursor-pointer"
+                              >
+                                <ChevronDown className={`w-3 h-3 transition-transform ${dialectDetailMap[msg.id] ? 'rotate-180' : ''}`} />
+                                <span>方言/音标</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => speakBubbleText(msg.translatedContent || '', msg.translatedTo)}
+                              className="inline-flex items-center gap-0.5 underline cursor-pointer"
+                            >
+                              <Volume2 className="w-3 h-3" />
+                              <span>朗读</span>
+                            </button>
+                            <button type="button" onClick={()=>setShowOriginalMap(p=>({...p,[msg.id]:!p[msg.id]}))} className="underline cursor-pointer">原文</button>
+                          </div>
+                        </div>
+                      </div>
                     ) : (
-                      <div><p className="whitespace-pre-wrap break-words">{msg.content || (msg.attachments?.length?'':'')}</p>{msg.translatedContent && <div className="mt-1 text-[10px] opacity-80 text-right"><button onClick={()=>setShowOriginalMap(p=>({...p,[msg.id]:!p[msg.id]}))} className="underline">译文</button></div>}</div>
+                      <div>
+                        <p
+                          dir={/[\u0600-\u06FF]/.test(msg.content || '') ? 'rtl' : 'ltr'}
+                          className="whitespace-pre-wrap break-words"
+                        >
+                          {msg.content || (msg.attachments?.length?'':'')}
+                        </p>
+                        {msg.translatedContent && (
+                          <div className="mt-1 text-[10px] opacity-80 text-right">
+                            <button type="button" onClick={()=>setShowOriginalMap(p=>({...p,[msg.id]:!p[msg.id]}))} className="underline cursor-pointer">译文</button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {(bubbleTranslateErrors[msg.id] || msg.translationError) && !msg.translatedContent && (
+                      <div className="mt-1 rounded-lg border border-amber-400/40 bg-amber-950/20 px-2 py-1 text-[10px] flex items-center justify-between gap-2">
+                        <span className="truncate">{bubbleTranslateErrors[msg.id] || msg.translationError}</span>
+                        <button
+                          type="button"
+                          onClick={() => void translateSingleMessage(msg)}
+                          className="underline font-semibold shrink-0 cursor-pointer"
+                        >
+                          重试翻译
+                        </button>
+                      </div>
                     )}
                     {reactionEntries.length > 0 && (
                       <div className="flex flex-wrap gap-1 pt-0.5">
@@ -3789,6 +4020,17 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     <div className={`relative flex items-center gap-2 text-[10px] opacity-80 ${isMe?'justify-end':''}`}>
                       {isMe && <span>{msg.status==='read'?'已读':msg.status==='delivered'?'已送达':msg.status==='failed'?<button onClick={()=>void retrySend(msg)} className="underline text-amber-200 hover:text-amber-100">失败·重试</button>:msg.status==='sending'?'发送中':'已发送'}</span>}
                       <button type="button" onClick={()=>setReactionPickerMsgId(cur => cur === msg.id ? null : msg.id)} className="hover:underline inline-flex items-center gap-0.5" title="表情回应" aria-label="表情回应"><Smile className="w-3 h-3"/>回应</button>
+                      {msg.content?.trim() && (
+                        <button
+                          type="button"
+                          disabled={!!translatingMsgIds[msg.id]}
+                          onClick={() => void translateSingleMessage(msg)}
+                          className="hover:underline inline-flex items-center gap-0.5 disabled:opacity-50 cursor-pointer"
+                        >
+                          <RotateCcw className={`w-3 h-3 ${translatingMsgIds[msg.id] ? 'animate-spin' : ''}`} />
+                          <span>{translatingMsgIds[msg.id] ? '翻译中' : msg.translatedContent ? '重译' : '翻译'}</span>
+                        </button>
+                      )}
                       <button type="button" onClick={()=>setReplyTo(msg)} className="hover:underline inline-flex items-center gap-0.5"><Reply className="w-3 h-3"/>回复</button>
                       {isMe && !msg.recalled && <button type="button" onClick={()=>void recallMessage(msg)} className="hover:underline inline-flex items-center gap-0.5"><Undo2 className="w-3 h-3"/>撤回</button>}
                       <button type="button" onClick={()=>void deleteForMe(msg)} className="hover:underline inline-flex items-center gap-0.5"><Trash2 className="w-3 h-3"/>删除</button>

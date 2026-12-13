@@ -1356,6 +1356,10 @@ export default function App() {
               goBack();
             }
           }}
+          onOpenInterpreter={() => {
+            if (agentSnap.commDrawerOpen) uiStateManager.setCommDrawerOpen(false);
+            setCurrentTab('interpreter');
+          }}
           onMobileChatChange={handleMobileChatChange}
           onIncomingAlert={handleIncomingAlert}
           onUnreadSummaryChange={setUnreadSummary}

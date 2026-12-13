@@ -32,6 +32,7 @@ import {
 } from './server/urlSafety.ts';
 import { Modality, ThinkingLevel } from '@google/genai';
 import { aiGateway } from './server/aiGateway.ts';
+import { DIALECT_PROFILES, normalizeRegister, translateStructured } from './server/translationEngine.ts';
 import { createOneAiAdminRouter } from './server/oneAi/adminRoutes.ts';
 import { createOneSearchRouter } from './server/search/index.ts';
 import { createOneAiAgentRouter } from './server/oneAi/agentOrchestrator.ts';
@@ -5031,7 +5032,7 @@ app.get('/api/conversations/:id/messages', (req, res) => {
 });
 
 app.post('/api/conversations/:id/messages', async (req, res) => {
-  const { content, targetLanguage, autoTranslate, attachments, replyToId, clientMsgId } = req.body || {};
+  const { content, targetLanguage, dialectProfile, register, autoTranslate, attachments, replyToId, clientMsgId } = req.body || {};
   const id = req.params.id;
   const authUser = requireSessionUser(req, res);
   if (!authUser) return;
@@ -5052,22 +5053,43 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
 
   let translatedContent: string | undefined;
   let translatedTo: string | undefined;
+  let trMeta: {
+    originalLanguage?: string;
+    translatedPhonetic?: string;
+    translatedStandard?: string;
+    translatedDialectNote?: string;
+    detectedDialect?: string;
+    translationError?: string;
+  } = {};
   if (autoTranslate && targetLanguage && text) {
     try {
-      const dsRes = await aiGateway.generateContent(
-        aiGateway.getChatModelId(),
-        `Translate the following chat message to ${targetLanguage}. Maintain conversational nuance, warmth, and friendly tone. Return ONLY the translated string without commentary:\n"${text}"`
-      );
-      if (dsRes.success && dsRes.content?.trim()) {
-        translatedContent = dsRes.content.trim();
-        translatedTo = targetLanguage;
+      const recentContext = store.messages
+        .filter(m => m.conversationId === id && !m.recalled && m.content)
+        .slice(-4)
+        .map(m => ({ sender: m.senderName, text: m.content }));
+      const tr = await translateStructured({
+        text,
+        targetLang: String(targetLanguage),
+        dialectProfile: typeof dialectProfile === 'string' && dialectProfile ? dialectProfile : String(targetLanguage),
+        register: normalizeRegister(register),
+        contextMessages: recentContext,
+      });
+      if (tr.success && tr.translation) {
+        translatedContent = tr.translation;
+        translatedTo = String(targetLanguage);
+        trMeta = {
+          originalLanguage: tr.detectedSourceLang || undefined,
+          translatedPhonetic: tr.phonetic || undefined,
+          translatedStandard: tr.standardEquivalent || undefined,
+          translatedDialectNote: [tr.dialectVariant, tr.nuanceNote].filter(Boolean).join(' · ') || undefined,
+          detectedDialect: tr.detectedDialect || undefined,
+        };
       } else {
-        translatedContent = `[Translated to ${targetLanguage}]: ${text}`;
-        translatedTo = targetLanguage;
+        trMeta.translationError = tr.error || '翻译暂不可用，请重试。';
       }
-    } catch (err) {
-      console.warn('DeepSeek translation fallback:', err);
-      translatedContent = text;
+    } catch (err: any) {
+      console.warn('HTTP chat translation error:', err);
+      trMeta.translationError = err?.message || '翻译暂不可用，请重试。';
     }
   }
 
@@ -5077,6 +5099,9 @@ app.post('/api/conversations/:id/messages', async (req, res) => {
     const cmid = typeof clientMsgId === 'string' && clientMsgId ? clientMsgId : undefined;
     await store.mutate(async () => {
       msg = store.sendMessage(id, text, authUser, translatedContent, translatedTo, { attachments: atts, replyToId: typeof replyToId === 'string' ? replyToId : undefined, clientMsgId: cmid });
+      if (trMeta.originalLanguage || trMeta.translatedPhonetic || trMeta.translatedStandard || trMeta.translatedDialectNote || trMeta.detectedDialect || trMeta.translationError) {
+        msg = store.updateMessageTranslation(id, msg.id, trMeta) || msg;
+      }
       senderMarkedNotifs = store.markConversationNotificationsRead(authUser.id, id);
       const convNow = store.conversations.find(c => c.id === id);
       const preview = (text || (atts?.length ? '[attachment]' : '')).slice(0, 80);
@@ -5124,6 +5149,62 @@ app.post('/api/conversations/:id/read', async (req, res) => {
     try { wsBroadcastToUser(user.id, { ...readEvt, selfOnly: true }); } catch {}
   }
   res.json({ success: true, readReceiptSent: allowReceipt, unreadNotificationCount: unreadNotifCount, markedNotifs });
+});
+
+app.post('/api/conversations/:id/messages/:messageId/translate', async (req, res) => {
+  const authUser = requireSessionUser(req, res);
+  if (!authUser) return;
+  const id = req.params.id;
+  const messageId = req.params.messageId;
+  const conv = store.conversations.find(c => c.id === id);
+  if (!conv) return res.status(404).json({ success: false, error: 'Conversation not found' });
+  if (!store.canAccessConversation(authUser.id, conv)) return res.status(403).json({ success: false, error: 'Forbidden' });
+  const targetMsg = store.messages.find(m => m.id === messageId && m.conversationId === id);
+  if (!targetMsg || targetMsg.recalled || !targetMsg.content?.trim()) {
+    return res.status(404).json({ success: false, error: 'Message text not found' });
+  }
+  const { targetLanguage = 'English', dialectProfile, register } = req.body || {};
+  const idx = store.messages.findIndex(m => m.id === messageId);
+  const contextMessages = store.messages
+    .slice(Math.max(0, idx - 4), Math.max(0, idx))
+    .filter(m => m.conversationId === id && !m.recalled && m.content)
+    .map(m => ({ sender: m.senderName, text: m.content }));
+  const tr = await translateStructured({
+    text: targetMsg.content,
+    targetLang: String(targetLanguage),
+    dialectProfile: typeof dialectProfile === 'string' && dialectProfile ? dialectProfile : String(targetLanguage),
+    register: normalizeRegister(register),
+    contextMessages,
+  });
+  if (!tr.success || !tr.translation) {
+    await store.mutate(async () => {
+      store.updateMessageTranslation(id, messageId, { translationError: tr.error || '翻译服务暂不可用' });
+      store.persist();
+    });
+    return res.status(tr.code === 'unconfigured' ? 503 : 502).json({
+      success: false,
+      code: tr.code || 'upstream_error',
+      error: tr.error || '翻译服务暂不可用，请稍后重试。',
+    });
+  }
+  let updated: any = null;
+  await store.mutate(async () => {
+    updated = store.updateMessageTranslation(id, messageId, {
+      translatedContent: tr.translation,
+      translatedTo: String(targetLanguage),
+      originalLanguage: tr.detectedSourceLang || undefined,
+      translatedPhonetic: tr.phonetic || undefined,
+      translatedStandard: tr.standardEquivalent || undefined,
+      translatedDialectNote: [tr.dialectVariant, tr.nuanceNote].filter(Boolean).join(' · ') || undefined,
+      detectedDialect: tr.detectedDialect || undefined,
+      translationError: undefined,
+    });
+    store.persist();
+  });
+  if (updated) {
+    wsBroadcastConversationEvent(id, { type: 'message_translated', conversationId: id, messageId, message: updated });
+  }
+  res.json({ success: true, message: updated, meta: tr });
 });
 
 app.post('/api/conversations/:id/messages/:messageId/recall', async (req, res) => {
@@ -7267,18 +7348,40 @@ Allowed actions:
   return res.json({ success: true, action: { type: 'none' } });
 });
 
+app.get(['/api/ai/dialects', '/api/one-ai/dialects'], (_req, res) => {
+  res.json({ success: true, profiles: DIALECT_PROFILES });
+});
+
 app.post(['/api/ai/translate', '/api/one-ai/translate'], async (req, res) => {
-  const { text, targetLang = 'English' } = req.body;
-  if (!text) return res.status(400).json({ success: false, error: 'Text required' });
-
-  const prompt = `Translate the following text to ${targetLang}. Return ONLY the direct natural translation:\n"${text}"`;
-  const result = await aiGateway.generateContent(aiGateway.getChatModelId(), prompt, undefined, undefined, undefined, undefined, { mode: 'translate' });
-
-  if (result.success) {
-    res.json({ success: true, translation: result.content.trim() });
+  const { text, targetLang = 'English', sourceLang = 'auto', dialectProfile, register, context, explanationLang } = req.body || {};
+  if (!text || !String(text).trim()) return res.status(400).json({ success: false, error: 'Text required' });
+  const tr = await translateStructured({
+    text: String(text),
+    targetLang: String(targetLang),
+    sourceLang: typeof sourceLang === 'string' ? sourceLang : 'auto',
+    dialectProfile: typeof dialectProfile === 'string' ? dialectProfile : undefined,
+    register: normalizeRegister(register),
+    contextMessages: Array.isArray(context) ? context : undefined,
+    explanationLang: explanationLang === 'en' || explanationLang === 'ar' ? explanationLang : 'zh',
+  });
+  if (tr.success) {
+    res.json({
+      success: true,
+      translation: tr.translation,
+      detectedSourceLang: tr.detectedSourceLang,
+      detectedDialect: tr.detectedDialect || '',
+      standardEquivalent: tr.standardEquivalent || '',
+      dialectVariant: tr.dialectVariant || '',
+      phonetic: tr.phonetic || '',
+      nuanceNote: tr.nuanceNote || '',
+      registerUsed: tr.registerUsed,
+    });
   } else {
-    // 身份锁/保密锁：不把底层错误原文露给用户，只回 ONE AI 口径提示
-    res.json({ success: false, error: 'ONE AI 翻译这会儿没出来，你再点一次试试。' });
+    res.status(tr.code === 'unconfigured' ? 503 : 502).json({
+      success: false,
+      code: tr.code || 'upstream_error',
+      error: 'ONE AI 翻译这会儿没出来，你再点一次试试。',
+    });
   }
 });
 

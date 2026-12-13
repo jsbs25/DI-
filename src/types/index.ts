@@ -190,6 +190,11 @@ export interface ChatMessage {
   originalLanguage?: string;
   translatedContent?: string;
   translatedTo?: string;
+  translatedPhonetic?: string;
+  translatedStandard?: string;
+  translatedDialectNote?: string;
+  detectedDialect?: string;
+  translationError?: string;
   createdAt: string;
   updatedAt?: string;
   mediaUrl?: string;

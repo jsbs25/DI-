@@ -2,6 +2,7 @@
 import type { WebSocket, WebSocketServer } from 'ws';
 import type { IncomingMessage } from 'http';
 import { store } from './store.ts';
+import { normalizeRegister, translateStructured } from './translationEngine.ts';
 import { decideNotification } from './notificationPolicy.ts';
 import { getCallById } from './calls/index.ts';
 import { isActiveCallStatus } from './calls/service.ts';
@@ -257,13 +258,22 @@ export function attachMessengerWs(wss: WebSocketServer) {
             return;
           }
         }
+        const autoTranslate = Boolean(msg.autoTranslate);
+        const targetLanguage = typeof msg.targetLanguage === 'string' && msg.targetLanguage.trim() ? msg.targetLanguage.trim() : '';
+        const dialectProfile = typeof msg.dialectProfile === 'string' && msg.dialectProfile.trim() ? msg.dialectProfile.trim() : targetLanguage;
+        const register = normalizeRegister(msg.register);
+        const trimmedContent = content.trim();
+        const recentContext = store.messages
+          .filter(m => m.conversationId === convId && !m.recalled && m.content)
+          .slice(-4)
+          .map(m => ({ sender: m.senderName, text: m.content }));
         try {
           let saved: any;
           let senderMarkedNotifs = 0;
           await store.mutate(async () => {
-            saved = store.sendMessage(convId, content.trim(), user, undefined, undefined, { attachments, replyToId: msg.replyToId, clientMsgId });
+            saved = store.sendMessage(convId, trimmedContent, user, undefined, undefined, { attachments, replyToId: msg.replyToId, clientMsgId });
             senderMarkedNotifs = store.markConversationNotificationsRead(user.id, convId);
-            const preview = (content.trim() || (attachments?.length ? '[attachment]' : '')).slice(0, 80);
+            const preview = (trimmedContent || (attachments?.length ? '[attachment]' : '')).slice(0, 80);
             const notifyTargets = (conv.type === 'global_channel' || conv.type === 'country_room')
               ? getConversationTargetUserIds(conv, user.id)
               : (conv.participantIds || []);
@@ -287,13 +297,57 @@ export function attachMessengerWs(wss: WebSocketServer) {
           }
           // ack to sender device and sync to sender's other devices
           broadcastToUsers([user.id], { type: 'send_ack', clientMsgId, ok: true, message: saved, fromDeviceId: deviceId });
-          broadcastToUsers(getConversationTargetUserIds(conv, user.id), {
+          const recipients = getConversationTargetUserIds(conv, user.id);
+          broadcastToUsers(recipients, {
             type: 'message',
             conversationId: convId,
             conversationName: conv.name,
             conversationType: conv.type,
             message: saved,
           });
+          if (autoTranslate && targetLanguage && trimmedContent && saved?.id) {
+            void (async () => {
+              try {
+                const tr = await translateStructured({
+                  text: trimmedContent,
+                  targetLang: targetLanguage,
+                  dialectProfile,
+                  register,
+                  contextMessages: recentContext,
+                });
+                let updated: any = null;
+                await store.mutate(async () => {
+                  if (tr.success && tr.translation) {
+                    updated = store.updateMessageTranslation(convId, saved.id, {
+                      translatedContent: tr.translation,
+                      translatedTo: targetLanguage,
+                      originalLanguage: tr.detectedSourceLang || undefined,
+                      translatedPhonetic: tr.phonetic || undefined,
+                      translatedStandard: tr.standardEquivalent || undefined,
+                      translatedDialectNote: [tr.dialectVariant, tr.nuanceNote].filter(Boolean).join(' · ') || undefined,
+                      detectedDialect: tr.detectedDialect || undefined,
+                      translationError: undefined,
+                    });
+                  } else {
+                    updated = store.updateMessageTranslation(convId, saved.id, {
+                      translationError: tr.error || '实时翻译暂不可用，请点击重试。',
+                    });
+                  }
+                  store.persist();
+                });
+                if (updated) {
+                  broadcastToUsers([user.id, ...recipients], {
+                    type: 'message_translated',
+                    conversationId: convId,
+                    messageId: saved.id,
+                    message: updated,
+                  });
+                }
+              } catch (trErr) {
+                console.warn('[MessengerWS] async translation error:', trErr);
+              }
+            })();
+          }
         } catch (e: any) {
           safeSend(ws, { type: 'send_ack', clientMsgId, ok: false, error: e?.message || 'failed' });
         }

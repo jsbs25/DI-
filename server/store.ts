@@ -1708,6 +1708,35 @@ class DataStore {
     return msg;
   }
 
+  updateMessageTranslation(
+    conversationId: string,
+    messageId: string,
+    patch: {
+      translatedContent?: string;
+      translatedTo?: string;
+      originalLanguage?: string;
+      translatedPhonetic?: string;
+      translatedStandard?: string;
+      translatedDialectNote?: string;
+      detectedDialect?: string;
+      translationError?: string;
+    }
+  ): ChatMessage | null {
+    const msg = this.messages.find(m => m.id === messageId && m.conversationId === conversationId);
+    if (!msg) return null;
+    if (patch.translatedContent !== undefined) msg.translatedContent = patch.translatedContent;
+    if (patch.translatedTo !== undefined) msg.translatedTo = patch.translatedTo;
+    if (patch.originalLanguage !== undefined) msg.originalLanguage = patch.originalLanguage;
+    if (patch.translatedPhonetic !== undefined) msg.translatedPhonetic = patch.translatedPhonetic;
+    if (patch.translatedStandard !== undefined) msg.translatedStandard = patch.translatedStandard;
+    if (patch.translatedDialectNote !== undefined) msg.translatedDialectNote = patch.translatedDialectNote;
+    if (patch.detectedDialect !== undefined) msg.detectedDialect = patch.detectedDialect;
+    msg.translationError = patch.translationError;
+    msg.updatedAt = new Date().toISOString();
+    this.saveToDisk();
+    return msg;
+  }
+
   static DEFAULT_AVATAR = '/earth-one-icon.png';
 
   validateUsername(raw: string): { ok: true; username: string } | { ok: false; error: string } {

@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 
-// 赞赏横幅：庭院主页顶部、顶栏下方，全站唯一一处。
-// 文案滚动展示，点横幅或点“赞赏”弹出赞赏码大图。
+// 赞赏横幅：庭院主页顶部、顶栏下方，静止居中精简呈现，点击打开赞赏码大图。
 const TEXT = '网站一直免费开放 · 维护需要成本 · 愿行善者可扫码赞赏，支持燃灯同学';
 
 export function DonationBanner() {
@@ -14,89 +13,32 @@ export function DonationBanner() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open ]);
+  }, [open]);
 
   return (
-    <div style={{ marginBottom: '0.75rem' }}>
-      <style>{`
-        @keyframes one-donation-scroll {
-          from { transform: translateX(0); }
-          to { transform: translateX(-50%); }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .one-donation-track { animation: none !important; }
-        }
-      `}</style>
+    <div className="mb-3">
       <div
         role="region"
         aria-label="赞赏横幅"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.5rem',
-          background: '#f4f3f0',
-          border: '1px solid #d9d7d2',
-          borderRadius: '12px',
-          padding: '0.5rem 0.625rem',
-        }}
+        className="mx-auto flex max-w-[680px] items-center justify-center gap-2.5 rounded-xl border border-stone-900/10 bg-[#f4f3f0]/90 px-3.5 py-2 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.04]"
       >
         <span
           aria-hidden="true"
-          style={{
-            flexShrink: 0,
-            width: '8px',
-            height: '8px',
-            borderRadius: '50%',
-            background: '#B8381F',
-          }}
+          className="h-2 w-2 shrink-0 rounded-full bg-[#B8381F]"
         />
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="打开赞赏码"
-          style={{
-            flex: 1,
-            minWidth: 0,
-            overflow: 'hidden',
-            whiteSpace: 'nowrap',
-            textAlign: 'left',
-            background: 'transparent',
-            border: 0,
-            padding: 0,
-            cursor: 'pointer',
-          }}
+          className="min-w-0 truncate text-center text-[13px] sm:text-[14px] leading-snug text-[#2b2a28] dark:text-[#e7e5e0] hover:opacity-80 transition-opacity cursor-pointer"
         >
-          <span
-            className="one-donation-track"
-            style={{
-              display: 'inline-flex',
-              animation: 'one-donation-scroll 30s linear infinite',
-              fontSize: '0.9375rem',
-              lineHeight: 1.5,
-              color: '#2b2a28',
-              letterSpacing: '0.02em',
-            }}
-          >
-            <span style={{ paddingRight: '2.5rem' }}>{TEXT}</span>
-            <span style={{ paddingRight: '2.5rem' }} aria-hidden="true">{TEXT}</span>
-          </span>
+          {TEXT}
         </button>
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label="赞赏：打开赞赏码"
-          style={{
-            flexShrink: 0,
-            background: 'transparent',
-            border: '1px solid #B8381F',
-            borderRadius: '999px',
-            padding: '0.2rem 0.6rem',
-            fontSize: '0.75rem',
-            lineHeight: 1.5,
-            fontWeight: 600,
-            color: '#B8381F',
-            cursor: 'pointer',
-          }}
+          className="shrink-0 rounded-full border border-[#B8381F] px-2.5 py-0.5 text-xs font-semibold text-[#B8381F] hover:bg-[#B8381F]/10 transition-colors cursor-pointer"
         >
           赞赏
         </button>

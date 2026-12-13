@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Volume2, GraduationCap } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { dailyThemeFor, type DailyWordLang } from './dailyWordsData.ts';
 import { StepTrack } from '../ui/interactions.tsx';
@@ -29,9 +30,10 @@ const FADE_MS = 350;
 type Props = {
   pinkTheme: boolean;
   lang: Language;
+  onPracticeLanguage?: () => void;
 };
 
-export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
+export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang, onPracticeLanguage }) => {
   const isZh = lang !== 'en' && lang !== 'ar';
   const textColor = pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)';
   const subColor = pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)';
@@ -294,13 +296,6 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
               </div>
             </div>
           </div>
-          <div
-            className="qh-nums i2-text-caption1 text-left"
-            style={{ color: subColor }}
-            aria-hidden="true"
-          >
-            {sentenceIdx + 1} / {sentences.length}
-          </div>
         </button>
 
         {/* 分隔线 */}
@@ -359,16 +354,52 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang }) => {
               </div>
             </div>
           </div>
-          <div
-            className="qh-nums i2-text-caption1 text-right"
-            style={{ color: subColor }}
-            aria-hidden="true"
-          >
-            {wordIdx + 1} / {words.length}
-          </div>
-          {/* Interactions 36 · 21 Step Track：20 词步进轨道 */}
-          <StepTrack total={words.length} current={wordIdx} className="mt-1.5 w-full" />
         </button>
+      </div>
+
+      {/* 底部统一进度与操作栏：单一进度 + 一键朗读 + 进入口语练兵场 */}
+      <div className="mt-2 flex items-center justify-between gap-3 pt-1.5 border-t border-[var(--i2-separator)]">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+          <span className="qh-nums i2-text-caption1 shrink-0" style={{ color: subColor }}>
+            {wordIdx + 1} / {words.length}
+          </span>
+          <StepTrack total={words.length} current={wordIdx} className="max-w-[160px] flex-1" />
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+              try {
+                window.speechSynthesis.cancel();
+                const phrase = wordLang === 'ar'
+                  ? `${currentSentence.ar} . ${currentWord.ar}`
+                  : `${currentSentence.en}. ${currentWord.en}`;
+                const utt = new SpeechSynthesisUtterance(phrase);
+                utt.lang = wordLang === 'ar' ? 'ar-JO' : 'en-US';
+                utt.rate = 0.94;
+                window.speechSynthesis.speak(utt);
+              } catch {}
+            }}
+            aria-label={isZh ? '朗读今日句子与单词' : 'Speak sentence and word'}
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--i2-border)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--i2-fill-secondary)] transition-colors cursor-pointer"
+            style={{ color: textColor }}
+          >
+            <Volume2 className="h-3.5 w-3.5" style={{ color: accent }} />
+            <span>{isZh ? '朗读' : lang === 'ar' ? 'نطق' : 'Speak'}</span>
+          </button>
+          {onPracticeLanguage && (
+            <button
+              type="button"
+              onClick={onPracticeLanguage}
+              className="inline-flex items-center gap-1 rounded-full border border-[var(--i2-border)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--i2-fill-secondary)] transition-colors cursor-pointer"
+              style={{ color: textColor }}
+            >
+              <GraduationCap className="h-3.5 w-3.5" style={{ color: accent }} />
+              <span>{isZh ? '练口语' : lang === 'ar' ? 'تدريب' : 'Practice'}</span>
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -26,7 +26,7 @@ const DailyWordsStage = lazy(() =>
   import('./DailyWordsStage.tsx').then((m) => ({ default: m.DailyWordsStage })),
 );
 import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
-import { TextReveal, SegmentedControl, BreathOrb, TiltCard } from '../ui/interactions.tsx';
+import { TextReveal, BreathOrb, TiltCard } from '../ui/interactions.tsx';
 import { useConsistentCompanionEdition } from '../ai/companionEditions.ts';
 
 // One Interface 2.0 阶段 2：主页去 3D（不再挂载 ParadiseWorld3D），
@@ -373,21 +373,14 @@ export const OneHome: React.FC<Props> = ({
               <span style={{ position: 'absolute', right: 2, bottom: 2 }}><BreathOrb size={11} /></span>
             </button>
             <Suspense fallback={<div className="min-w-0 flex-1" style={{ minHeight: 118 }} aria-hidden="true" />}>
-              <DailyWordsStage pinkTheme={pinkTheme} lang={lang} />
+              <DailyWordsStage
+                pinkTheme={pinkTheme}
+                lang={lang}
+                onPracticeLanguage={() => onSelectTab('arabic-learning')}
+              />
             </Suspense>
           </div>
-          {/* 笔锋分隔线 + 语言切换三颗药丸（切语言整套字体随之切换） */}
           <div className="qh-brushline" aria-hidden="true" />
-          {onSelectLang && (
-            /* Interactions 36 · 09 Segmented：语言切换滑移胶囊（切语言整套字体随之切换） */
-            <div role="group" aria-label={isZh ? '语言切换' : 'Language'} style={{ display: 'flex', justifyContent: 'center' }}>
-              <SegmentedControl
-                value={lang}
-                onChange={(v) => onSelectLang(v as typeof lang)}
-                options={[{ value: 'zh', label: '中文' }, { value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }]}
-              />
-            </div>
-          )}
           {/* 唯一指令输入框（定版预览）：一点/一打字就顺滑变成 AI 中心聊天框，内容带过去 */}
           {/* 2026-12-03 Boss 定版：主页指令输入卡摘渲染（代码保留不删，AI 中心自己的输入框不受影响） */}
           {false && (

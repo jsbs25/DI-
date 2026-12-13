@@ -91,10 +91,10 @@ export const DesktopSidebar: React.FC<Props> = ({
       <button
         key={item.id}
         type="button"
-        title={collapsed ? label : undefined}
+        aria-label={label}
         aria-current={active ? 'page' : undefined}
         onClick={() => onSelectTab(item.tab)}
-        className={`group flex w-full items-center ${collapsed ? 'justify-center' : 'gap-3'} rounded-xl px-3 py-2.5 text-[13px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
+        className={`group relative flex w-full items-center ${collapsed ? 'justify-center' : 'gap-3'} rounded-xl px-3 py-2.5 text-[13px] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
           active
             ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-text)] border border-[var(--i2-border)]'
             : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] border border-transparent'
@@ -103,6 +103,14 @@ export const DesktopSidebar: React.FC<Props> = ({
         <Icon className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-[var(--i2-brand)]' : 'text-[var(--i2-text-tertiary)] group-hover:text-[var(--i2-text-secondary)]'}`} />
         {!collapsed && <span className="truncate">{label}</span>}
         {active && !collapsed && <span aria-hidden="true" className="qh-seal ml-auto" />}
+        {collapsed && (
+          <span
+            role="tooltip"
+            className="pointer-events-none absolute left-full ml-2.5 z-50 whitespace-nowrap rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1 text-xs font-medium text-[var(--i2-text)] shadow-md opacity-0 translate-x-[-4px] transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0"
+          >
+            {label}
+          </span>
+        )}
       </button>
     );
   };
