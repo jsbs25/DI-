@@ -155,6 +155,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const t = LIBRARY_COPY[locale];
   const uiRtl = locale === 'ar';
 
+  // Namespaces browser-local reading history and retry queues by the signed-in account.
+  const storageOwnerId = currentUser?.id || 'guest';
+
   // Core data state (existing server books + user shelf + local offline imports)
   const [books, setBooks] = useState<Book[]>([]);
   const [shelfItems, setShelfItems] = useState<BookShelfItem[]>([]);
@@ -222,10 +225,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     saveLibraryViewPrefs({ viewMode, sortBy });
   }, [sortBy, viewMode]);
 
-  // Offline progress sync listener & idle PDF Web Worker pre-warm
+  // Keep offline progress records and retry requests inside the active account.
   useEffect(() => {
-    ensureOfflineProgressSyncListener();
-    void flushPendingProgressSync();
+    ensureOfflineProgressSyncListener(storageOwnerId);
+    void flushPendingProgressSync(storageOwnerId);
+  }, [storageOwnerId]);
+
+  // Warm the PDF worker once without coupling it to account changes.
+  useEffect(() => {
     const idle = (window as unknown as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
     if (typeof idle === 'function') {
       idle(() => prewarmPdfWorker());
@@ -381,7 +388,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const localHistoryByBookId = useMemo(() => {
     const map = new Map<string, { progressPct: number; updatedAt: string; pageNumber: number }>();
     try {
-      listRecentReadingHistory(80).forEach((rec) => {
+      listRecentReadingHistory(80, storageOwnerId).forEach((rec) => {
         map.set(rec.bookKey, {
           progressPct: rec.progressPct,
           updatedAt: rec.updatedAt,
@@ -390,15 +397,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       });
     } catch {}
     return map;
-  }, [books, readingSession]);
+  }, [books, readingSession, storageOwnerId]);
 
   const getProgress = useCallback(
     (book: Book) => {
       const shelf = shelfByBookId.get(book.id);
-      const local = localHistoryByBookId.get(book.id) || loadBookProgress(book.id);
+      const local = localHistoryByBookId.get(book.id) || loadBookProgress(book.id, storageOwnerId);
       return resolveEffectiveProgress(book, shelf, local?.progressPct);
     },
-    [localHistoryByBookId, shelfByBookId]
+    [localHistoryByBookId, shelfByBookId, storageOwnerId]
   );
 
   const getLastUpdatedTs = useCallback(
@@ -436,7 +443,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const openReader = useCallback(
     (book: Book, chapterId?: string, segmentIndex?: number) => {
       const shelf = shelfByBookId.get(book.id);
-      const local = loadBookProgress(book.id);
+      const local = loadBookProgress(book.id, storageOwnerId);
       const initialChapterIndex = chapterId
         ? Math.max(0, (book.chapters || []).findIndex((c) => c.id === chapterId))
         : 0;
@@ -449,7 +456,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       setSelectedBookId(book.id);
       setMobileInspectorOpen(false);
     },
-    [shelfByBookId]
+    [shelfByBookId, storageOwnerId]
   );
 
   // Handle focusBookId / quickAction external navigation from App.tsx
@@ -655,6 +662,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       const now = new Date().toISOString();
       saveBookProgress({
         bookKey: book.id,
+        accountId: storageOwnerId,
         title: book.title,
         sourceUrl: book.externalReadUrl,
         pageNumber: detail?.pageNumber || 1,
@@ -663,7 +671,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         chapterTitle,
         scrollRatio: detail?.scrollRatio || 0,
         progressPct: pct,
-        bookmarks: loadBookProgress(book.id)?.bookmarks || [],
+        bookmarks: loadBookProgress(book.id, storageOwnerId)?.bookmarks || [],
         updatedAt: now,
       });
 
@@ -702,6 +710,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       });
 
       const body = {
+        expectedOwnerId: storageOwnerId,
         progress: pct,
         chapterId,
         pageNumber: detail?.pageNumber,
@@ -719,6 +728,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       }).catch(() => {
         queuePendingProgressSync({
           bookId: book.id,
+          accountId: storageOwnerId,
           kind: 'book',
           endpoint,
           body,
@@ -726,7 +736,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         });
       });
     },
-    [currentUser?.id]
+    [storageOwnerId]
   );
 
   // Single Featured Continue Reading Book (Apple Books discipline: ONLY ONE active book highlighted!)
