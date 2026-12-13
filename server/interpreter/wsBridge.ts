@@ -55,6 +55,7 @@ import {
 import { sanitizeChineseOutput } from './transcriptClean.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
 import { parseV2AudioFrame } from './v2/types.ts';
+import { endsWithIncompleteConnector, hasClauseBoundary, hasStrongTerminal } from './v2/semanticSegmenter.ts';
 import {
   resolveLivePipelineMode,
   type LivePipelineMode,
@@ -109,6 +110,11 @@ interface ChannelState {
   outputBuffer: string;
   /** Set true when current turn is detected as opposite-channel same-language echo or out-of-pair hallucination */
   suppressedTurn: boolean;
+  /** DeepL-style context-aware live subtitle refiner state (strictly bound to activeSegmentId) */
+  liveRefineTimer: ReturnType<typeof setTimeout> | null;
+  liveRefineSeq: number;
+  liveRefineLastSource: string;
+  liveRefineLastAt: number;
   closing: boolean;
   finalizeTimer: ReturnType<typeof setTimeout> | null;
   fallbackFlushTimer: ReturnType<typeof setTimeout> | null;
@@ -301,6 +307,55 @@ export function attachInterpreterWs(
       while (recentEmittedOutputs.length > 24 || (recentEmittedOutputs.length > 0 && now - recentEmittedOutputs[0].at > 12_000)) {
         recentEmittedOutputs.shift();
       }
+    };
+
+    // Apple Translate-style Single-Active-Turn Arbiter:
+    // Guarantees at most ONE channel owns the live turn at any instant in bidirectional AUTO mode,
+    // eliminating dual-channel race conditions, simultaneous live bubbles, and opposite-channel noise.
+    let activeTurnChannel: 'A' | 'B' | null = null;
+    let activeTurnLockUntil = 0;
+
+    const isTurnLockedByOther = (dir: 'A' | 'B'): boolean => {
+      if (channels.size <= 1) return false;
+      return activeTurnChannel !== null && activeTurnChannel !== dir && Date.now() < activeTurnLockUntil;
+    };
+
+    const acquireActiveTurn = (dir: 'A' | 'B', holdMs = 2600) => {
+      if (channels.size <= 1) return;
+      const prevOwner = activeTurnChannel;
+      activeTurnChannel = dir;
+      activeTurnLockUntil = Date.now() + holdMs;
+      if (prevOwner !== dir) {
+        const otherDir: 'A' | 'B' = dir === 'A' ? 'B' : 'A';
+        const otherCh = channels.get(otherDir);
+        if (otherCh && !otherCh.closing && (otherCh.inputBuffer || otherCh.outputBuffer)) {
+          otherCh.suppressedTurn = true;
+          if (otherCh.firstInputTranscriptEmitted || otherCh.firstOutputTranscriptEmitted) {
+            safeSend(ws, {
+              type: 'session.segment.cancelled',
+              channel: otherDir,
+              segmentId: otherCh.activeSegmentId,
+              reason: 'arbiter_yield',
+            });
+          }
+        }
+      }
+    };
+
+    const releaseActiveTurn = (dir: 'A' | 'B') => {
+      if (activeTurnChannel === dir) {
+        activeTurnChannel = null;
+        activeTurnLockUntil = 0;
+      }
+    };
+
+    const cancelLiveRefine = (ch: ChannelState) => {
+      ch.liveRefineSeq += 1;
+      if (ch.liveRefineTimer) {
+        clearTimeout(ch.liveRefineTimer);
+        ch.liveRefineTimer = null;
+      }
+      ch.liveRefineLastSource = '';
     };
 
     const formatRecentContext = (): string =>
@@ -643,6 +698,10 @@ export function attachInterpreterWs(
       ch.firstOutputTranscriptEmitted = false;
       ch.firstOutputAudioEmitted = false;
       ch.suppressedTurn = false;
+      cancelLiveRefine(ch);
+      releaseActiveTurn(ch.channel);
+      cancelLiveRefine(ch);
+      releaseActiveTurn(ch.channel);
     };
 
     const finalizeChannelSegment = (
@@ -771,19 +830,133 @@ export function attachInterpreterWs(
       ch.suppressedTurn = false;
     };
 
+    /**
+     * SimulStreaming / DeepL-style Semantic Endpointing:
+     * Uses linguistic completeness (strong punctuation vs trailing incomplete conjunctions)
+     * rather than a blind fixed silence timer, so natural mid-sentence thinking pauses never
+     * chop a thought in half while finished sentences settle crisply.
+     */
+    const computeSemanticFinalizeDelayMs = (sourceLang: string, srcText: string, outText: string): number => {
+      const langBase = String(sourceLang || '').trim().toLowerCase().split(/[-_]/)[0];
+      const isAr = langBase === 'ar';
+      const primary = (srcText || outText || '').trim();
+      const secondary = (outText || '').trim();
+      if (!primary) return resolveFallbackTranslationFlushDelay(sourceLang, secondary);
+
+      // Incomplete discourse connector ("我们应该", "因为", "但是", "and", "because", "we should") -> wait patiently
+      if (endsWithIncompleteConnector(primary) || endsWithIncompleteConnector(secondary)) {
+        return isAr ? 2100 : 1650;
+      }
+      // Strong sentence-final punctuation ("。", "？", "!", ".") -> crisp finalization
+      if (hasStrongTerminal(primary) || hasStrongTerminal(secondary)) {
+        return isAr ? 650 : 440;
+      }
+      // Clause pause (",", "，", "；") -> balanced clause-boundary window
+      if (hasClauseBoundary(primary)) {
+        return isAr ? 1300 : 980;
+      }
+      return isAr ? 1500 : 1150;
+    };
+
     const scheduleAutoFinalize = (ch: ChannelState) => {
       if (ch.finalizeTimer) clearTimeout(ch.finalizeTimer);
-      const trimmedOut = ch.outputBuffer.trim();
-      // Match the live speech turn's language: Arabic keeps longer breath/clause pauses,
-      // while punctuation and short CJK pauses still flush quickly.
-      // A provider turnComplete event can still finalize earlier when authoritative.
-      const delayMs = resolveFallbackTranslationFlushDelay(ch.sourceLanguage, trimmedOut);
+      const delayMs = computeSemanticFinalizeDelayMs(ch.sourceLanguage, ch.inputBuffer, ch.outputBuffer);
       ch.finalizeTimer = setTimeout(() => {
         ch.finalizeTimer = null;
-        if (!ch.closing && ch.outputBuffer.trim()) {
+        if (!ch.closing && !ch.suppressedTurn && ch.outputBuffer.trim()) {
           finalizeChannelSegment(ch, 'pause_flush');
         }
       }, delayMs);
+    };
+
+    /**
+     * DeepL Voice-style Context-Aware Live Subtitle Refiner:
+     * Runs an abortable ~140ms streaming Gemini Flash Lite pass with conversation context,
+     * user glossary, and tone STRICTLY bound to ch.activeSegmentId so live bubbles read
+     * idiomatically even before the speaker finishes talking (never spawns a duplicate segment).
+     */
+    const scheduleLiveContextRefine = (ch: ChannelState, emittedSrcLang: string) => {
+      if (ch.closing || ch.suppressedTurn || isTurnLockedByOther(ch.channel)) return;
+      const srcSnapshot = ch.inputBuffer.trim();
+      const isCjk = /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(srcSnapshot);
+      const minChars = isCjk ? 5 : 14;
+      if (srcSnapshot.length < minChars) return;
+      if (srcSnapshot === ch.liveRefineLastSource) return;
+
+      const elapsed = Date.now() - ch.liveRefineLastAt;
+      const debounceMs = elapsed >= 1100 ? 180 : 520;
+      if (ch.liveRefineTimer) clearTimeout(ch.liveRefineTimer);
+
+      const segIdAtSchedule = ch.activeSegmentId;
+      const myEpoch = ch.epoch;
+      ch.liveRefineTimer = setTimeout(() => {
+        ch.liveRefineTimer = null;
+        if (
+          socketClosed ||
+          ch.closing ||
+          ch.suppressedTurn ||
+          channelEpoch[ch.channel] !== myEpoch ||
+          ch.activeSegmentId !== segIdAtSchedule ||
+          isTurnLockedByOther(ch.channel)
+        ) {
+          return;
+        }
+        const liveSrc = ch.inputBuffer.trim();
+        if (liveSrc.length < minChars || liveSrc === ch.liveRefineLastSource) return;
+
+        ch.liveRefineLastSource = liveSrc;
+        ch.liveRefineLastAt = Date.now();
+        const seq = ++ch.liveRefineSeq;
+        const [pairA, pairB] = getSessionLanguagePair();
+
+        void translateSpeculativePhraseStream({
+          text: liveSrc,
+          langA: normalizeLangCode(pairA === 'auto' ? emittedSrcLang : pairA),
+          langB: normalizeLangCode(pairB === 'auto' ? ch.targetLanguage : pairB),
+          lockedDir: ch.channel,
+          lockedTarget: ch.targetLanguage,
+          contextHint: formatRecentContext(),
+          tone: sessionTone,
+          glossary: sessionGlossary,
+          shouldAbort: () =>
+            socketClosed ||
+            ch.closing ||
+            ch.suppressedTurn ||
+            seq !== ch.liveRefineSeq ||
+            ch.activeSegmentId !== segIdAtSchedule,
+          onPartial: (refinedSoFar) => {
+            if (
+              socketClosed ||
+              ch.closing ||
+              ch.suppressedTurn ||
+              seq !== ch.liveRefineSeq ||
+              ch.activeSegmentId !== segIdAtSchedule
+            ) {
+              return;
+            }
+            const cleaned =
+              ch.targetLanguage === 'zh'
+                ? sanitizeChineseOutput(refinedSoFar).text.trim()
+                : String(refinedSoFar || '').trim();
+            if (!cleaned) return;
+            ch.outputBuffer = cleaned;
+            ch.lastOutputAt = Date.now();
+            recordEmittedOutput(cleaned);
+            safeSend(ws, {
+              type: 'session.output_transcript.delta',
+              channel: ch.channel,
+              segmentId: segIdAtSchedule,
+              delta: cleaned,
+              fullText: cleaned,
+              sourceText: ch.inputBuffer,
+              sourceLanguage: emittedSrcLang,
+              targetLanguage: ch.targetLanguage,
+              speakerId: ch.speakerId,
+              speakerLabel: ch.speakerLabel,
+            });
+          },
+        }).catch(() => {});
+      }, debounceMs);
     };
 
     const closeChannel = async (dir: 'A' | 'B', drainMs = 350) => {
@@ -970,6 +1143,7 @@ export function attachInterpreterWs(
                   detIn.confidence >= 0.65 &&
                   isSameBaseLanguage(detIn.code, ch.targetLanguage);
                 if (
+                  isTurnLockedByOther(dir) ||
                   sameAsTarget ||
                   isOutOfPairHallucination(next, pairA, pairB) ||
                   isRecentEmittedTranslationEcho(next, recentEmittedOutputs)
@@ -1023,6 +1197,7 @@ export function attachInterpreterWs(
                   detSrc.confidence >= 0.65 &&
                   isSameBaseLanguage(detSrc.code, ch.targetLanguage);
                 if (
+                  isTurnLockedByOther(dir) ||
                   sameAsTarget ||
                   isOutOfPairHallucination(ch.inputBuffer, pairA, pairB) ||
                   isRecentEmittedTranslationEcho(ch.inputBuffer, recentEmittedOutputs) ||
@@ -1038,6 +1213,7 @@ export function attachInterpreterWs(
                     });
                   }
                 } else {
+                  acquireActiveTurn(dir, 2600);
                   ch.lastOutputAt = Date.now();
                   ch.outputBuffer = next;
                   recordEmittedOutput(next);
@@ -1086,12 +1262,13 @@ export function attachInterpreterWs(
                     speakerLabel: ch.speakerLabel,
                   });
                   scheduleAutoFinalize(ch);
+                  scheduleLiveContextRefine(ch, emittedSrcLang);
                 }
               }
             }
 
             for (const part of sc.modelTurn?.parts ?? []) {
-              if (ch.suppressedTurn) break;
+              if (ch.suppressedTurn || isTurnLockedByOther(dir)) break;
               if (part?.inlineData?.data) {
                 const b64 = String(part.inlineData.data);
                 const pcmBuf = Buffer.from(b64, 'base64');
@@ -1520,6 +1697,8 @@ export function attachInterpreterWs(
                   if (ch.fallbackFlushTimer) clearTimeout(ch.fallbackFlushTimer);
                   ch.fallbackFlushTimer = setTimeout(() => {
                     invalidateFallbackPreview(ch);
+      cancelLiveRefine(ch);
+      releaseActiveTurn(ch.channel);
                     const phrase = ch.inputBuffer.trim();
                     if (!phrase || ch.closing) return;
                     void (async () => {
@@ -1703,6 +1882,10 @@ export function attachInterpreterWs(
         inputBuffer: '',
         outputBuffer: '',
         suppressedTurn: false,
+        liveRefineTimer: null,
+        liveRefineSeq: 0,
+        liveRefineLastSource: '',
+        liveRefineLastAt: 0,
         closing: false,
         finalizeTimer: null,
         fallbackFlushTimer: null,

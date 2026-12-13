@@ -26,7 +26,7 @@ import type {
   ResolvedTranslationRoute,
 } from './types';
 import { resolveSpeculativePreviewDelay } from './speculativePreview.ts';
-import { AdaptiveNoiseGate, attenuatePcm16Frame } from './adaptiveNoiseGate.ts';
+import { AdaptiveNoiseGate, attenuatePcm16Frame, computePcm16Zcr, type AudioGateState } from './adaptiveNoiseGate.ts';
 
 const BIN_UP_AUTO = 0x01;
 const BIN_UP_A = 0x02;
@@ -247,6 +247,7 @@ export interface InterpreterEngineCallbacks {
   onTranslatedSpeechActive?: (active: boolean) => void;
   onOutputModeChange?: (mode: 'speaker' | 'headphones') => void;
   onSegmentCancelled?: (segmentId: string) => void;
+  onAudioStateChange?: (state: AudioGateState) => void;
   /** 声纹识别切换说话人时触发（2026-12-12 追加） */
   onSpeakerChanged?: (info: { channel: 'A' | 'B'; speakerId: string; speakerLabel: string; confidence: number }) => void;
   /** F2：服务端无语音 Key、通道降级为纯文本翻译模式时触发（不再假装已连接） */
@@ -299,6 +300,9 @@ export class InterpreterAudioEngine {
   private noiseFloorRms = 0.006;
   private noiseGate = new AdaptiveNoiseGate();
   private audioOutputMode: 'speaker' | 'headphones' = 'speaker';
+  private audioGateState: AudioGateState = 'LISTENING';
+  /** 280ms (14 x 20ms) pre-roll ring buffer so speech-band VAD never clips opening consonants */
+  private speechPreRollFrames: Uint8Array[] = [];
   private deviceChangeHandler: (() => void) | null = null;
 
   // Client-side 400ms pre-roll ring buffer (20 frames * 20ms) while WS connects/reconnects
@@ -1364,86 +1368,38 @@ export class InterpreterAudioEngine {
   /**
    * Routes a 20ms Int16 16kHz PCM frame over binary WS with smart opposite-channel speaker-bleed protection.
    */
-  private emitCapturedPcm16Frame(pcmBytes: Uint8Array, rawRms: number) {
-    if (this.intentionalStop) return;
-
-    const now = Date.now();
-    const synthSpeaking = typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking;
-    const isPlayingNow =
-      !this.audioControls.muted &&
-      (this.isPlayingTranslated || Boolean(this.activeEncodedAudio) || synthSpeaking || now < this.lastPlayedUntil);
-
-    // Speaker mode: strictly mute mic uplink during translated audio playback + 380ms room reverb tail
-    // to guarantee ZERO acoustic echo feedback ("day of our lives..." leaking back into ASR).
-    // Headphone mode: stay full-duplex and allow instant human Barge-In!
-    const speakerHalfDuplexMute =
-      this.audioOutputMode === 'speaker' && isPlayingNow && this.audioControls.autoPlay;
-
-    const gate = this.noiseGate.evaluateFrame(speakerHalfDuplexMute ? 0 : rawRms, now, isPlayingNow);
-    this.noiseFloorRms = gate.noiseFloorRms;
-
-    if (!speakerHalfDuplexMute && gate.shouldBargeIn) {
-      this.stopPlayback();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try { window.speechSynthesis.cancel(); } catch {}
-      }
-      this.callbacks.onTranslatedSpeechActive?.(false);
+  private setAudioGateState(next: AudioGateState) {
+    if (next !== this.audioGateState) {
+      this.audioGateState = next;
+      this.callbacks.onAudioStateChange?.(next);
     }
+  }
 
-    let outboundPcm: Uint8Array;
-    let effectiveRms: number;
-    if (speakerHalfDuplexMute) {
-      outboundPcm = new Uint8Array(pcmBytes.byteLength); // Clean PCM16 zero-silence keeps WS/VAD clock synced with zero echo
-      effectiveRms = 0;
-    } else if (gate.shouldAttenuate) {
-      outboundPcm = attenuatePcm16Frame(pcmBytes, 0.14);
-      effectiveRms = rawRms * 0.14;
-    } else {
-      outboundPcm = pcmBytes;
-      effectiveRms = rawRms;
-    }
-    const level = Math.min(1, effectiveRms * 3.8);
-    this.callbacks.onAudioLevel(level);
-
-    let channelByte = BIN_UP_A;
-    if (this.isBidirectional && this.activeChannel === 'AUTO') {
-      const isSpeakerEchoWindow =
-        !this.audioControls.muted &&
-        this.audioControls.autoPlay &&
-        this.lastPlayedChannel !== null &&
-        now < this.lastPlayedUntil &&
-        !gate.shouldBargeIn;
-      const bargeInThreshold = Math.max(0.052, this.noiseFloorRms * 4.5);
-
-      if (isSpeakerEchoWindow && rawRms < bargeInThreshold) {
-        channelByte = this.lastPlayedChannel === 'A' ? BIN_UP_A : BIN_UP_B;
-      } else {
-        channelByte = BIN_UP_AUTO;
-      }
-    } else if (this.activeChannel === 'B') {
-      channelByte = BIN_UP_B;
-    }
-
+  private sendSinglePcmFrameOverWs(
+    outboundPcm: Uint8Array,
+    effectiveRms: number,
+    channelByte: number,
+    now: number,
+  ) {
     let frame: Uint8Array<ArrayBuffer>;
     if (this.pipelineVersion === 'v2') {
       const v2Ch =
         channelByte === BIN_UP_AUTO ? BIN_V2_UP_AUTO : channelByte === BIN_UP_B ? BIN_V2_UP_B : BIN_V2_UP_A;
       const seq = (++this.uplinkSeq) >>> 0;
-      const rmsQ15 = Math.max(0, Math.min(32767, Math.round(rawRms * 32767)));
-      frame = new Uint8Array(new ArrayBuffer(8 + pcmBytes.byteLength));
+      const rmsQ15 = Math.max(0, Math.min(32767, Math.round(effectiveRms * 32767)));
+      frame = new Uint8Array(new ArrayBuffer(8 + outboundPcm.byteLength));
       const view = new DataView(frame.buffer);
       frame[0] = v2Ch;
       frame[1] = 0;
       view.setUint32(2, seq, true);
       view.setUint16(6, rmsQ15, true);
-      frame.set(pcmBytes, 8);
+      frame.set(outboundPcm, 8);
     } else {
-      frame = new Uint8Array(new ArrayBuffer(1 + pcmBytes.byteLength));
+      frame = new Uint8Array(new ArrayBuffer(1 + outboundPcm.byteLength));
       frame[0] = channelByte;
-      frame.set(pcmBytes, 1);
+      frame.set(outboundPcm, 1);
     }
 
-    // F2：目标通道全部已降级为纯文本模式时，不再上行音频（服务端会直接丢弃）。
     const targetCh: 'A' | 'B' | 'AUTO' = channelByte === BIN_UP_B ? 'B' : channelByte === BIN_UP_A ? 'A' : 'AUTO';
     if (
       targetCh === 'AUTO'
@@ -1454,8 +1410,6 @@ export class InterpreterAudioEngine {
     }
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      // A4/C7：背压时进有界队列（50 帧），恢复后按序补发；
-      // 队列满才丢最旧并计数上报，界面显示“网络跟不上”。
       while (this.uplinkQueue.length > 0 && this.ws.bufferedAmount < 128 * 1024) {
         const queued = this.uplinkQueue.shift()!;
         try {
@@ -1478,10 +1432,97 @@ export class InterpreterAudioEngine {
         }
       }
     } else {
-      // Buffer up to 400ms (20 x 20ms frames) during WS handshake/reconnect so opening words are never dropped
       this.preRollQueue.push(frame);
       if (this.preRollQueue.length > 30) this.preRollQueue.shift();
     }
+  }
+
+  private emitCapturedPcm16Frame(pcmBytes: Uint8Array, rawRms: number) {
+    if (this.intentionalStop) return;
+
+    const now = Date.now();
+    const synthSpeaking = typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking;
+    const isActivelyPlayingAudio =
+      !this.audioControls.muted &&
+      this.audioControls.autoPlay &&
+      (this.isPlayingTranslated || Boolean(this.activeEncodedAudio) || synthSpeaking);
+    const isInCooldown =
+      !isActivelyPlayingAudio &&
+      !this.audioControls.muted &&
+      this.audioControls.autoPlay &&
+      now < this.lastPlayedUntil;
+    const isPlayingOrCooldown = isActivelyPlayingAudio || isInCooldown;
+
+    // Explicit 4-State Audio FSM (Apple Translate / LiveKit pattern)
+    if (this.audioOutputMode === 'headphones') {
+      this.setAudioGateState('FULL_DUPLEX');
+    } else if (isActivelyPlayingAudio) {
+      this.setAudioGateState('SPEAKING_TTS');
+    } else if (isInCooldown) {
+      this.setAudioGateState('COOLDOWN');
+    } else {
+      this.setAudioGateState('LISTENING');
+    }
+
+    const speakerHalfDuplexMute =
+      this.audioOutputMode === 'speaker' && isPlayingOrCooldown;
+
+    const zcr = speakerHalfDuplexMute ? 0 : computePcm16Zcr(pcmBytes);
+    const gate = this.noiseGate.evaluateFrame(
+      speakerHalfDuplexMute ? 0 : rawRms,
+      now,
+      isPlayingOrCooldown,
+      zcr,
+    );
+    this.noiseFloorRms = gate.noiseFloorRms;
+
+    if (speakerHalfDuplexMute) {
+      this.noiseGate.resetSpeechHangover();
+      this.speechPreRollFrames.length = 0;
+    } else if (gate.shouldBargeIn) {
+      this.stopPlayback();
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch {}
+      }
+      this.callbacks.onTranslatedSpeechActive?.(false);
+    }
+
+    let channelByte = BIN_UP_A;
+    if (this.isBidirectional && this.activeChannel === 'AUTO') {
+      channelByte = BIN_UP_AUTO;
+    } else if (this.activeChannel === 'B') {
+      channelByte = BIN_UP_B;
+    }
+
+    // 1. Speaker half-duplex mute (SPEAKING_TTS / COOLDOWN): send spotless zero-silence PCM16
+    if (speakerHalfDuplexMute) {
+      this.callbacks.onAudioLevel(0);
+      this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
+      return;
+    }
+
+    // 2. Speech-band VAD gating with 280ms pre-roll ring buffer
+    if (!gate.isSpeechActive) {
+      this.speechPreRollFrames.push(new Uint8Array(pcmBytes));
+      if (this.speechPreRollFrames.length > 14) {
+        this.speechPreRollFrames.shift();
+      }
+      this.callbacks.onAudioLevel(Math.min(0.12, rawRms * 1.4));
+      this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
+      return;
+    }
+
+    if (gate.justOpenedSpeech && this.speechPreRollFrames.length > 0) {
+      const preRoll = this.speechPreRollFrames.splice(0, this.speechPreRollFrames.length);
+      for (const preFrame of preRoll) {
+        this.sendSinglePcmFrameOverWs(preFrame, rawRms * 0.5, channelByte, now);
+      }
+    }
+
+    const outboundPcm = gate.shouldAttenuate ? attenuatePcm16Frame(pcmBytes, 0.14) : pcmBytes;
+    const effectiveRms = gate.shouldAttenuate ? rawRms * 0.14 : rawRms;
+    this.callbacks.onAudioLevel(Math.min(1, effectiveRms * 3.8));
+    this.sendSinglePcmFrameOverWs(outboundPcm, effectiveRms, channelByte, now);
   }
 
   /**

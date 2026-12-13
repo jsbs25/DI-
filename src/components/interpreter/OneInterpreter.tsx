@@ -706,6 +706,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [qrShareModal, setQrShareModal] = useState<{ url: string; expiresAt: number; copied: boolean } | null>(null);
   const [creatingQrShare, setCreatingQrShare] = useState<boolean>(false);
   const [audioOutputMode, setAudioOutputMode] = useState<'speaker' | 'headphones'>('speaker');
+  const [audioGateState, setAudioGateState] = useState<'LISTENING' | 'SPEAKING_TTS' | 'COOLDOWN' | 'FULL_DUPLEX'>('LISTENING');
+  const isNearBottomRef = useRef<boolean>(true);
 
   // Flagship translator features (DeepL Voice tone/glossary + Apple Face-to-Face 180° split & Attention card)
   const [translationTone, setTranslationTone] = useState<InterpreterTone>(() => {
@@ -1061,6 +1063,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           },
           onRouteResolved: () => {},
           onOutputModeChange: (m) => setAudioOutputMode(m),
+          onAudioStateChange: (s) => setAudioGateState(s),
           onSegmentCancelled: (segmentId) => {
             setTranscriptStore((prev) => cancelPartialSegment(prev, segmentId));
           },
@@ -1087,7 +1090,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               targetLanguage: seg.targetLanguage,
             });
             setTranscriptStore((prev) => applyFinalizedSegment(prev, seg, meta));
-            setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
+            if (isNearBottomRef.current) {
+              setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
+            }
           },
           onAudioLevel: (lvl) => setAudioLevel(lvl),
           // V2 emits measured per-segment ASR / translation provider timings.
@@ -2477,7 +2482,13 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 );
               })()
             ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-2">
+            <div
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-2"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
+              }}
+            >
               {conversationBubbles.length === 0 && !isLive ? (
                 <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-4 text-center">
                   <div
@@ -2816,8 +2827,13 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                       className="inline-flex h-11 items-center justify-center gap-2.5 rounded-full bg-red-600 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 cursor-pointer"
                     >
                       <Square className="h-3.5 w-3.5 fill-current" />
-                      <WaveBars live={audioLevel > 0.03} bars={4} />
+                      <WaveBars live={audioLevel > 0.03 && audioGateState !== 'SPEAKING_TTS' && audioGateState !== 'COOLDOWN'} bars={4} />
                       <span className="font-mono text-xs tabular-nums">{formatTimer(elapsedSec)}</span>
+                      {(audioGateState === 'SPEAKING_TTS' || audioGateState === 'COOLDOWN') && (
+                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-normal">
+                          {isZh ? '播报防回声' : isAr ? 'حماية الصدى' : 'Speaking'}
+                        </span>
+                      )}
                     </button>
                   )}
                 </div>
