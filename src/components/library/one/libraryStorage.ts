@@ -453,6 +453,31 @@ export function loadLocalAnnotations(bookId: string, ownerId = 'shared'): BookAn
   return Array.isArray(list) ? list : [];
 }
 
+export function loadAllLocalAnnotations(ownerId = 'shared'): Record<string, BookAnnotation[]> {
+  const merged: Record<string, BookAnnotation[]> = {};
+  const sources: Array<Record<string, BookAnnotation[]>> = [];
+  if (ownerId && ownerId !== 'shared') {
+    sources.push(safeReadJson<Record<string, BookAnnotation[]>>(annotationStorageKey(ownerId), {}));
+  }
+  sources.push(safeReadJson<Record<string, BookAnnotation[]>>(annotationStorageKey('shared'), {}));
+  sources.push(safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {}));
+  for (const map of sources) {
+    if (!map || typeof map !== 'object') continue;
+    for (const [bookId, list] of Object.entries(map)) {
+      if (!Array.isArray(list) || list.length === 0) continue;
+      const existing = merged[bookId] || [];
+      const seen = new Set(existing.map((a) => a.id));
+      for (const ann of list) {
+        if (!ann || !ann.id || seen.has(ann.id)) continue;
+        seen.add(ann.id);
+        existing.push(ann);
+      }
+      merged[bookId] = existing;
+    }
+  }
+  return merged;
+}
+
 export function saveLocalAnnotation(bookId: string, ann: BookAnnotation, ownerId = 'shared'): BookAnnotation[] {
   const key = annotationStorageKey(ownerId);
   const all = safeReadJson<Record<string, BookAnnotation[]>>(
@@ -518,8 +543,17 @@ export function getLocalDateKey(now = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
-export function loadDailyReadingGoalState(ownerId = 'guest'): DailyReadingGoalState {
-  const today = getLocalDateKey();
+const DAILY_READING_LOG_KEY = 'one_library_v2_daily_log';
+
+export interface ReadingHistorySummary {
+  streakDays: number;
+  weeklyMinutes: number;
+  todayMinutes: number;
+  dailyLog: Record<string, number>;
+}
+
+export function loadDailyReadingGoalState(ownerId = 'guest', now = new Date()): DailyReadingGoalState {
+  const today = getLocalDateKey(now);
   const key = accountStorageKey(DAILY_GOAL_KEY, ownerId);
   const saved = safeReadJson<Partial<DailyReadingGoalState>>(key, {});
   const goalMinutes =
@@ -533,8 +567,12 @@ export function loadDailyReadingGoalState(ownerId = 'guest'): DailyReadingGoalSt
   return { dateKey: today, secondsToday, goalMinutes };
 }
 
-export function addDailyReadingSeconds(ownerId = 'guest', deltaSeconds: number): DailyReadingGoalState {
-  const current = loadDailyReadingGoalState(ownerId);
+export function addDailyReadingSeconds(
+  ownerId = 'guest',
+  deltaSeconds: number,
+  now = new Date()
+): DailyReadingGoalState {
+  const current = loadDailyReadingGoalState(ownerId, now);
   const delta = Math.max(0, Math.round(deltaSeconds));
   const next: DailyReadingGoalState = {
     dateKey: current.dateKey,
@@ -542,7 +580,55 @@ export function addDailyReadingSeconds(ownerId = 'guest', deltaSeconds: number):
     goalMinutes: current.goalMinutes,
   };
   safeWriteJson(accountStorageKey(DAILY_GOAL_KEY, ownerId), next);
+
+  // Maintain a rolling 45-day daily reading seconds log for streak & weekly stats
+  const logKey = accountStorageKey(DAILY_READING_LOG_KEY, ownerId);
+  const log = safeReadJson<Record<string, number>>(logKey, {});
+  const prevSecs = typeof log[current.dateKey] === 'number' ? log[current.dateKey] : 0;
+  log[current.dateKey] = Math.min(86_400, Math.max(prevSecs + delta, next.secondsToday));
+  const sortedKeys = Object.keys(log).sort();
+  if (sortedKeys.length > 45) {
+    for (const k of sortedKeys.slice(0, sortedKeys.length - 45)) delete log[k];
+  }
+  safeWriteJson(logKey, log);
   return next;
+}
+
+export function loadReadingHistorySummary(ownerId = 'guest', now = new Date()): ReadingHistorySummary {
+  const goal = loadDailyReadingGoalState(ownerId, now);
+  const logKey = accountStorageKey(DAILY_READING_LOG_KEY, ownerId);
+  const rawLog = safeReadJson<Record<string, number>>(logKey, {});
+  const dailyLog: Record<string, number> = { ...rawLog };
+  const todayKey = getLocalDateKey(now);
+  if (goal.secondsToday > (dailyLog[todayKey] || 0)) {
+    dailyLog[todayKey] = goal.secondsToday;
+  }
+
+  // Weekly minutes (last 7 local calendar days including today)
+  let weeklySeconds = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    weeklySeconds += Math.max(0, Number(dailyLog[getLocalDateKey(d)] || 0));
+  }
+
+  // Streak days: consecutive days with >= 60s reading ending today (or yesterday if today not started yet)
+  let streakDays = 0;
+  const startOffset = (dailyLog[todayKey] || 0) >= 60 ? 0 : 1;
+  for (let i = startOffset; i < 45; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+    if ((dailyLog[getLocalDateKey(d)] || 0) >= 60) {
+      streakDays += 1;
+    } else {
+      break;
+    }
+  }
+
+  return {
+    streakDays,
+    weeklyMinutes: Math.round(weeklySeconds / 60),
+    todayMinutes: Math.round((dailyLog[todayKey] || 0) / 60),
+    dailyLog,
+  };
 }
 
 export function saveDailyReadingGoalMinutes(ownerId = 'guest', goalMinutes: number): DailyReadingGoalState {

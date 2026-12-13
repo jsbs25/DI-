@@ -3,7 +3,7 @@ import { isRtlBook } from './readerCore.ts';
 
 export type LibraryLocale = 'zh' | 'en' | 'ar';
 
-export type LibraryNavSection = 'home' | 'library' | 'explore' | 'history' | 'external';
+export type LibraryNavSection = 'home' | 'library' | 'notes' | 'explore' | 'history' | 'external';
 export type ShelfFilterKey =
   | 'all'
   | 'want_to_read'

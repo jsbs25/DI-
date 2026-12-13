@@ -24,9 +24,15 @@ import {
   Plus,
   Type,
   Columns2,
+  Highlighter,
+  StickyNote,
+  Trash2,
 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import type { Book } from '../../../types/index.ts';
+import type { Book, BookAnnotation } from '../../../types/index.ts';
+
+const PDF_UI_SANS_FONT =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import { containsArabic, normalizeArabicProse } from '../../../utils/arabicTextNormalize.ts';
 import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
@@ -103,6 +109,9 @@ export interface PdfReader2Props {
   onOpenAiWithSelection: (selectedText: string, pageNumber: number, options?: PdfAiSelectionOptions) => void;
   onTogglePageBookmark?: (pageNumber: number, excerpt: string) => void;
   bookmarkedPages?: number[];
+  annotations?: BookAnnotation[];
+  onSaveHighlight?: (text: string, pageNumber: number) => void;
+  onDeleteAnnotation?: (annotationId: string) => void;
 }
 
 interface CachedPageBitmap {
@@ -731,6 +740,9 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   onOpenAiWithSelection,
   onTogglePageBookmark,
   bookmarkedPages = [],
+  annotations = [],
+  onSaveHighlight,
+  onDeleteAnnotation,
 }) => {
   const rtl = isBookRtl(book);
   const uiRtl = locale === 'ar';
@@ -810,6 +822,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const [outline, setOutline] = useState<PdfOutlineNode[]>([]);
   const [showToc, setShowToc] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [showNotes, setShowNotes] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchHits, setSearchHits] = useState<PdfSearchHit[]>([]);
   const [searching, setSearching] = useState(false);
@@ -1887,7 +1900,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     return [currentPage];
   }, [currentPage, isSpreadActive, numPages, rtl, spreadBasePage, viewMode]);
 
-  const controlsActive = chromeVisible || showToc || showSearch || showReaderSettings;
+  const controlsActive = chromeVisible || showToc || showSearch || showNotes || showReaderSettings;
   const glassSurfaceBg = theme === 'night' ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
   const glassBorder = theme === 'night' ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
   const remainingPdfPages = Math.max(0, numPages - (isSpreadActive && spreadBasePage + 1 <= numPages ? spreadBasePage + 1 : currentPage));
@@ -1988,7 +2001,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
-      style={{ backgroundColor: tStyle.bg, color: tStyle.ink }}
+      style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: PDF_UI_SANS_FONT }}
     >
       {/* Floating Apple-Books Circular Liquid-Glass Top Controls (auto-hidden while reading) */}
       <header
@@ -2080,8 +2093,23 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             <button
               type="button"
               onClick={() => {
+                setShowNotes((v) => !v);
+                setShowToc(false);
+                setShowSearch(false);
+              }}
+              aria-label={locale === 'en' ? 'Bookmarks & Notes' : '书签与划线'}
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                showNotes ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+            >
+              <StickyNote className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 setShowSearch((v) => !v);
                 setShowToc(false);
+                setShowNotes(false);
               }}
               aria-label="Search PDF"
               className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
@@ -2103,6 +2131,16 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         </div>
 
         <div className="pointer-events-auto flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setTheme((prev) => (prev === 'night' ? 'paper' : 'night'))}
+            title={theme === 'night' ? (locale === 'en' ? 'Switch to Warm Paper' : '切换护眼纸张') : (locale === 'en' ? 'Switch to Night Ink' : '切换夜间墨黑')}
+            aria-label="Toggle Night Ink"
+            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            {theme === 'night' ? <Sun className="w-4 h-4 text-[#E3B783]" /> : <Moon className="w-4 h-4" />}
+          </button>
           <button
             type="button"
             onClick={() => void openAiForCurrentPage('explain')}
@@ -2304,8 +2342,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
       {/* Main Content Area (100% Full-Canvas Protagonist) */}
       <div className="relative flex-1 flex overflow-hidden">
-        {/* Frosted Translucent Floating TOC / Search Popover */}
-        {(showToc || showSearch) && (
+        {/* Frosted Translucent Floating TOC / Notes / Search Popover */}
+        {(showToc || showSearch || showNotes) && (
           <aside
             className={`fixed top-[max(60px,calc(env(safe-area-inset-top)+52px))] bottom-16 ${
               uiRtl ? 'right-3.5 sm:right-6' : 'left-3.5 sm:left-6'
@@ -2320,24 +2358,90 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                     : locale === 'ar'
                       ? 'البحث في المستند'
                       : 'PDF 全文搜索'
-                  : locale === 'en'
-                    ? 'Contents'
-                    : locale === 'ar'
-                      ? 'الفهرس'
-                      : '目录'}
+                  : showNotes
+                    ? locale === 'en'
+                      ? `Bookmarks & Notes (${annotations.length})`
+                      : locale === 'ar'
+                        ? `الإشارات والملاحظات (${annotations.length})`
+                        : `书签与划线 (${annotations.length})`
+                    : locale === 'en'
+                      ? 'Contents'
+                      : locale === 'ar'
+                        ? 'الفهرس'
+                        : '目录'}
               </span>
               <button
                 type="button"
                 onClick={() => {
                   setShowSearch(false);
                   setShowToc(false);
+                  setShowNotes(false);
                 }}
                 className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {showSearch ? (
+            {showNotes ? (
+              <div className="flex-1 overflow-y-auto p-3 space-y-2">
+                {annotations.length === 0 ? (
+                  <p className="py-8 px-2 text-center text-[12.5px] opacity-65 leading-relaxed">
+                    {locale === 'en'
+                      ? 'Highlight passages or bookmark pages — they will appear here.'
+                      : '在正文划选划线或点击右上角书签，记录都会显示在这里。'}
+                  </p>
+                ) : (
+                  annotations.map((ann) => (
+                    <div
+                      key={ann.id}
+                      className="rounded-xl p-2.5 border hover:border-[#9B5B2E]/50 transition-colors flex items-start justify-between gap-2"
+                      style={{ borderColor: glassBorder }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof ann.pageIndex === 'number' && ann.pageIndex >= 1) {
+                            goToPage(ann.pageIndex);
+                          }
+                          setShowNotes(false);
+                        }}
+                        className="flex-1 text-start min-w-0"
+                      >
+                        <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#9B5B2E] mb-0.5">
+                          {ann.kind === 'bookmark' ? <Bookmark className="w-3 h-3" /> : <Highlighter className="w-3 h-3" />}
+                          <span>
+                            {ann.kind === 'bookmark'
+                              ? locale === 'en' ? 'Bookmark' : '书签'
+                              : ann.note
+                                ? locale === 'en' ? 'Note' : '批注'
+                                : locale === 'en' ? 'Highlight' : '划线'}
+                          </span>
+                          {typeof ann.pageIndex === 'number' && ann.pageIndex > 0 && (
+                            <span className="tabular-nums">· P.{ann.pageIndex}</span>
+                          )}
+                        </div>
+                        {ann.selectedText && (
+                          <p className="text-[12.5px] line-clamp-3 opacity-85 leading-relaxed">{ann.selectedText}</p>
+                        )}
+                        {ann.note && (
+                          <p className="mt-1 text-[11.5px] opacity-70 line-clamp-2">{ann.note}</p>
+                        )}
+                      </button>
+                      {onDeleteAnnotation && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteAnnotation(ann.id)}
+                          aria-label="Delete"
+                          className="w-6 h-6 rounded-lg flex items-center justify-center opacity-50 hover:opacity-100 hover:text-[#A8382B] shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : showSearch ? (
               <div className="flex-1 flex flex-col overflow-hidden p-3 gap-3">
                 <form
                   onSubmit={(e) => {
@@ -2828,9 +2932,22 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           ) : null}
         </div>
 
-        {/* Contextual multi-word selection bar (Direct Translate / Deep Explain) */}
+        {/* Contextual multi-word selection bar (Highlight / Direct Translate / Deep Explain) */}
         {selectedSnippet && !tappedWord && (
           <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1E1D1B] text-[#FAF8F4] shadow-xl">
+            {onSaveHighlight && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveHighlight(selectedSnippet.text, selectedSnippet.page);
+                  setSelectedSnippet(null);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] font-medium hover:bg-white/10"
+              >
+                <Highlighter className="w-3.5 h-3.5 text-[#F0C84B]" />
+                {locale === 'en' ? 'Highlight' : locale === 'ar' ? 'تظليل' : '划线'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

@@ -27,6 +27,9 @@ import {
 } from './libraryTypes.ts';
 import { BookCover } from './BookCover.tsx';
 
+const INSPECTOR_UI_SANS_FONT =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
+
 export interface BookInspectorProps {
   book: Book | null;
   shelfItem?: BookShelfItem;
@@ -133,6 +136,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
     return (
       <div
         dir={uiRtl ? 'rtl' : 'ltr'}
+        style={{ fontFamily: INSPECTOR_UI_SANS_FONT }}
         className="h-full flex flex-col items-center justify-center text-center px-8 text-[var(--i2-text-tertiary)]"
       >
         <BookOpen className="w-7 h-7 opacity-40 mb-3" />
@@ -155,6 +159,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
+      style={{ fontFamily: INSPECTOR_UI_SANS_FONT }}
       className="h-full flex flex-col bg-[var(--i2-surface-elevated)] dark:bg-[var(--i2-on-brand)] text-[var(--i2-text)]"
     >
       {/* Top header */}

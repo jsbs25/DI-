@@ -1,19 +1,41 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bookmark,
   ChevronLeft,
   ChevronRight,
+  Highlighter,
+  Languages,
   ListTree,
   Loader2,
   Minus,
+  Moon,
   Plus,
+  Search,
+  Sparkles,
+  StickyNote,
+  Trash2,
   Type,
   X,
 } from 'lucide-react';
-import type { Book } from '../../../types/index.ts';
+import type { Book, BookAnnotation } from '../../../types/index.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
-import { loadLocalBookBinary, saveLocalAnnotation } from './libraryStorage.ts';
+import {
+  deleteLocalAnnotation,
+  loadLocalAnnotations,
+  loadLocalBookBinary,
+  saveLocalAnnotation,
+} from './libraryStorage.ts';
+
+const FOLIATE_UI_SANS_FONT =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
+
+interface EpubSearchHit {
+  cfi: string;
+  excerpt: string;
+  sectionLabel?: string;
+}
 import { InstantWordCard } from './InstantWordCard.tsx';
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
 import {
@@ -179,10 +201,48 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const isEn = locale === 'en';
+  const isAr = locale === 'ar';
   const [toc, setToc] = useState<FlatTocItem[]>([]);
   const [showToc, setShowToc] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'toc' | 'notes' | 'search'>('toc');
   const [showSettings, setShowSettings] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(false);
+  const [currentCfi, setCurrentCfi] = useState<string>('');
+  const [currentChapterLabel, setCurrentChapterLabel] = useState<string>('');
+  const [annotations, setAnnotations] = useState<BookAnnotation[]>(() => loadLocalAnnotations(book.id));
+  const [selectedPassage, setSelectedPassage] = useState<string | null>(null);
+  const [noteComposerOpen, setNoteComposerOpen] = useState(false);
+  const [noteDraft, setNoteDraft] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchHits, setSearchHits] = useState<EpubSearchHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const searchRunIdRef = useRef(0);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 1800);
+  }, []);
+
+  useEffect(() => {
+    setAnnotations(loadLocalAnnotations(book.id));
+    if (book.id.startsWith('local_')) return;
+    let cancelled = false;
+    fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (cancelled || !Array.isArray(data?.annotations)) return;
+        const local = loadLocalAnnotations(book.id);
+        const merged = new Map<string, BookAnnotation>();
+        for (const a of data.annotations) merged.set(a.id, a);
+        for (const a of local) merged.set(a.id, a);
+        setAnnotations(Array.from(merged.values()));
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id]);
   const [flow, setFlow] = useState<'paginated' | 'scrolled'>(
     prefsRef.current.layoutMode === 'scroll' ? 'scrolled' : 'paginated',
   );
@@ -271,9 +331,13 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           const cfi = typeof detail.cfi === 'string' ? detail.cfi : '';
           const pct = Math.round((Number(detail.fraction) || 0) * 100);
           if (cfi) {
+            setCurrentCfi(cfi);
             try {
               localStorage.setItem(CFI_STORAGE_PREFIX + book.id, cfi);
             } catch {}
+          }
+          if (detail.tocItem?.label) {
+            setCurrentChapterLabel(String(detail.tocItem.label));
           }
           if (pct !== lastPctRef.current) {
             lastPctRef.current = pct;
@@ -318,10 +382,17 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
             selTimer = window.setTimeout(() => {
               const sel = doc.getSelection?.();
               const text = sel && !sel.isCollapsed ? sel.toString().trim() : '';
-              if (text && text.length <= 60 && text.split(/\s+/).length <= 4) {
+              if (!text) return;
+              const isShortWord = text.length <= 36 && text.split(/\s+/).length <= 3 && !/[。！？.!?]/.test(text);
+              if (isShortWord) {
+                setSelectedPassage(null);
                 setTappedWord({ word: text, contextSentence: text });
+              } else {
+                setTappedWord(null);
+                setSelectedPassage(text.slice(0, 1200));
+                setNoteComposerOpen(false);
               }
-            }, 350);
+            }, 320);
           });
         });
 
@@ -447,39 +518,173 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const prevPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'next' : 'prev', cornerRelY);
   const nextPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'prev' : 'next', cornerRelY);
 
+  const saveAnnotationRecord = useCallback(
+    async (payload: {
+      kind: 'highlight' | 'note' | 'bookmark';
+      selectedText?: string;
+      note?: string;
+      aiExplanation?: string;
+      color?: BookAnnotation['color'];
+      chapterId?: string;
+    }) => {
+      const body = {
+        chapterId: payload.chapterId || currentCfi || '',
+        selectedText: payload.selectedText || '',
+        note: payload.note || '',
+        aiExplanation: payload.aiExplanation || '',
+        kind: payload.kind,
+        color: payload.color || (payload.kind === 'highlight' ? 'yellow' : undefined),
+        pageIndex: Math.max(1, progressPct),
+      };
+      let saved: BookAnnotation = {
+        id: `ann_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        bookId: book.id,
+        createdAt: new Date().toISOString(),
+        ...body,
+      };
+      try {
+        if (!book.id.startsWith('local_')) {
+          const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify(body),
+          });
+          const data = await res.json().catch(() => null);
+          if (res.ok && data?.annotation) saved = data.annotation;
+        }
+      } catch {}
+      const updated = saveLocalAnnotation(book.id, saved);
+      setAnnotations((prev) => [saved, ...prev.filter((a) => a.id !== saved.id)]);
+      return updated;
+    },
+    [book.id, currentCfi, progressPct],
+  );
+
   const persistNote = useCallback(
     async (p: { selectedText: string; note: string; aiExplanation: string }) => {
-      const payload = {
-        chapterId: '',
+      await saveAnnotationRecord({
+        kind: 'note',
         selectedText: p.selectedText,
         note: p.note,
         aiExplanation: p.aiExplanation,
-        kind: 'note' as const,
-        pageIndex: 1,
-      };
-      try {
-        const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+      });
+    },
+    [saveAnnotationRecord],
+  );
+
+  const deleteAnnotationById = useCallback(
+    (annId: string) => {
+      deleteLocalAnnotation(book.id, annId);
+      setAnnotations((prev) => prev.filter((a) => a.id !== annId));
+      if (!book.id.startsWith('local_')) {
+        fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations/${encodeURIComponent(annId)}`, {
+          method: 'DELETE',
           credentials: 'include',
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json().catch(() => null);
-        const saved = res.ok && data?.annotation
-          ? data.annotation
-          : { id: `ann_local_${Date.now()}`, bookId: book.id, createdAt: new Date().toISOString(), ...payload };
-        saveLocalAnnotation(book.id, saved);
-      } catch {
-        saveLocalAnnotation(book.id, {
-          id: `ann_local_${Date.now()}`,
-          bookId: book.id,
-          createdAt: new Date().toISOString(),
-          ...payload,
-        } as any);
+        }).catch(() => {});
       }
     },
     [book.id],
   );
+
+  const activeBookmark = useMemo(
+    () =>
+      annotations.find(
+        (a) => a.kind === 'bookmark' && currentCfi && a.chapterId === currentCfi
+      ) || null,
+    [annotations, currentCfi],
+  );
+
+  const handleToggleBookmark = useCallback(async () => {
+    if (activeBookmark) {
+      deleteAnnotationById(activeBookmark.id);
+      showToast(isEn ? 'Bookmark removed' : isAr ? 'تم حذف الإشارة' : '已移除书签');
+      return;
+    }
+    await saveAnnotationRecord({
+      kind: 'bookmark',
+      selectedText: currentChapterLabel || `${book.title} (${progressPct}%)`,
+      chapterId: currentCfi || `pct:${progressPct}`,
+    });
+    showToast(isEn ? 'Bookmark added' : isAr ? 'تمت إضافة إشارة' : '已添加书签');
+  }, [activeBookmark, book.title, currentCfi, currentChapterLabel, deleteAnnotationById, isAr, isEn, progressPct, saveAnnotationRecord, showToast]);
+
+  const extractVisiblePageText = useCallback((): string => {
+    try {
+      const contents = viewRef.current?.renderer?.getContents?.();
+      const firstDoc: Document | undefined = Array.isArray(contents) ? contents[0]?.doc : undefined;
+      const raw = firstDoc?.body?.innerText || firstDoc?.body?.textContent || '';
+      return raw.replace(/\s+/g, ' ').trim().slice(0, 1400);
+    } catch {
+      return '';
+    }
+  }, []);
+
+  const openAiWithText = useCallback(
+    (action: ReadingAiAction = 'explain', customText?: string) => {
+      const passage = customText || extractVisiblePageText() || book.title;
+      setAiPayload((prev) => ({
+        text: passage,
+        contextPassage: passage,
+        autoAction: action,
+        autoRunSeq: prev.autoRunSeq + 1,
+      }));
+      setAiOpen(true);
+      setSelectedPassage(null);
+      setNoteComposerOpen(false);
+    },
+    [book.title, extractVisiblePageText],
+  );
+
+  const runBookSearch = useCallback(async (q: string) => {
+    const trimmed = q.trim();
+    const runId = ++searchRunIdRef.current;
+    if (!trimmed || !viewRef.current?.search) {
+      setSearchHits([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    setSearchHits([]);
+    const found: EpubSearchHit[] = [];
+    try {
+      for await (const result of viewRef.current.search({ query: trimmed })) {
+        if (searchRunIdRef.current !== runId) return;
+        if (result === 'done') break;
+        if (Array.isArray(result?.subitems)) {
+          for (const sub of result.subitems) {
+            if (!sub?.cfi) continue;
+            const excerpt = typeof sub.excerpt === 'string'
+              ? sub.excerpt
+              : `${sub.excerpt?.pre || ''}${sub.excerpt?.match || trimmed}${sub.excerpt?.post || ''}`;
+            found.push({
+              cfi: String(sub.cfi),
+              excerpt: excerpt.replace(/\s+/g, ' ').trim(),
+              sectionLabel: result.label ? String(result.label) : undefined,
+            });
+            if (found.length >= 60) break;
+          }
+        } else if (result?.cfi) {
+          const excerpt = typeof result.excerpt === 'string'
+            ? result.excerpt
+            : `${result.excerpt?.pre || ''}${result.excerpt?.match || trimmed}${result.excerpt?.post || ''}`;
+          found.push({
+            cfi: String(result.cfi),
+            excerpt: excerpt.replace(/\s+/g, ' ').trim(),
+            sectionLabel: result.label ? String(result.label) : undefined,
+          });
+        }
+        if (found.length > 0 && found.length % 6 === 0) {
+          setSearchHits([...found]);
+        }
+        if (found.length >= 60) break;
+      }
+    } catch {}
+    if (searchRunIdRef.current === runId) {
+      setSearchHits(found);
+      setSearching(false);
+    }
+  }, []);
 
   const fontGroups = useMemo(() => {
     const groups: Array<{ key: string; label: string; fonts: typeof READER_FONT_FAMILIES }> = [
@@ -499,7 +704,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none"
-      style={{ backgroundColor: palette.paper, color: palette.ink }}
+      style={{ backgroundColor: palette.paper, color: palette.ink, fontFamily: FOLIATE_UI_SANS_FONT }}
     >
       {/* Floating Apple-Books Liquid-Glass Top Controls (auto-hidden while reading) */}
       <header
@@ -525,54 +730,222 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           </span>
         </div>
 
-        <div className="pointer-events-auto flex items-center gap-2">
-          {toc.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowToc((v) => !v);
-                setShowSettings(false);
-              }}
-              aria-label="Contents"
-              className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
-              style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-            >
-              <ListTree className="w-4 h-4" />
-            </button>
-          )}
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerTab('toc');
+              setShowToc((v) => !v);
+              setShowSettings(false);
+            }}
+            aria-label={isEn ? 'Contents & Notes' : '目录与笔记'}
+            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            <ListTree className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerTab('search');
+              setShowToc(true);
+              setShowSettings(false);
+            }}
+            aria-label={isEn ? 'Search book' : '书内搜索'}
+            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            <Search className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleToggleBookmark()}
+            aria-label={isEn ? 'Bookmark' : '书签'}
+            className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95 ${activeBookmark ? 'text-[#9B5B2E]' : ''}`}
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            <Bookmark className={`w-4 h-4 ${activeBookmark ? 'fill-current' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => openAiWithText('summarize')}
+            aria-label={isEn ? 'AI Reading Companion' : 'AI 伴读'}
+            className="h-10 px-3 rounded-full flex items-center gap-1.5 backdrop-blur-2xl border text-[12px] font-medium shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95 text-[#9B5B2E]"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isEn ? 'AI' : 'AI 伴读'}</span>
+          </button>
         </div>
       </header>
 
       <div className="relative flex-1 min-h-0 flex overflow-hidden">
         {showToc && (
           <aside
-            className="fixed top-[max(62px,calc(env(safe-area-inset-top)+52px))] bottom-20 start-3.5 sm:start-6 z-40 w-80 max-w-[86vw] rounded-3xl p-4 overflow-y-auto backdrop-blur-2xl border shadow-[0_20px_50px_rgba(0,0,0,0.16)]"
+            onClick={(e) => e.stopPropagation()}
+            className="fixed top-[max(62px,calc(env(safe-area-inset-top)+52px))] bottom-20 start-3.5 sm:start-6 z-40 w-84 max-w-[88vw] rounded-3xl p-3.5 flex flex-col backdrop-blur-2xl border shadow-[0_20px_50px_rgba(0,0,0,0.16)]"
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
-            <div className="flex items-center justify-between mb-3 px-1">
-              <span className="text-[13px] font-semibold tracking-tight">目录</span>
+            <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+              <div className="flex items-center gap-1 p-0.5 rounded-full border" style={{ borderColor: glassBorder }}>
+                {([
+                  { id: 'toc' as const, label: isEn ? 'Contents' : isAr ? 'الفهرس' : '目录' },
+                  { id: 'notes' as const, label: isEn ? `Notes (${annotations.length})` : `笔记 (${annotations.length})` },
+                  { id: 'search' as const, label: isEn ? 'Search' : isAr ? 'بحث' : '搜索' },
+                ]).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setDrawerTab(tab.id)}
+                    className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors ${
+                      drawerTab === tab.id ? 'bg-[#9B5B2E] text-white' : 'opacity-70 hover:opacity-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
                 onClick={() => setShowToc(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+                className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {toc.map((item, i) => (
-              <button
-                key={i}
-                type="button"
-                onClick={() => {
-                  void viewRef.current?.goTo?.(item.href);
-                  setShowToc(false);
-                }}
-                className="w-full text-start px-2.5 py-2 rounded-xl text-[13px] hover:bg-black/5 dark:hover:bg-white/10 truncate"
-                style={{ paddingInlineStart: `${10 + item.depth * 14}px` }}
-              >
-                {item.label}
-              </button>
-            ))}
+
+            <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
+              {drawerTab === 'toc' && (
+                toc.length === 0 ? (
+                  <p className="py-8 text-center text-[12.5px] opacity-60">
+                    {isEn ? 'No table of contents' : '本书暂无目录'}
+                  </p>
+                ) : (
+                  toc.map((item, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => {
+                        void viewRef.current?.goTo?.(item.href);
+                        setShowToc(false);
+                      }}
+                      className="w-full text-start px-2.5 py-2 rounded-xl text-[13px] hover:bg-black/5 dark:hover:bg-white/10 truncate"
+                      style={{ paddingInlineStart: `${10 + item.depth * 14}px` }}
+                    >
+                      {item.label}
+                    </button>
+                  ))
+                )
+              )}
+
+              {drawerTab === 'notes' && (
+                annotations.length === 0 ? (
+                  <p className="py-8 px-3 text-center text-[12.5px] opacity-60 leading-relaxed">
+                    {isEn
+                      ? 'Select text to highlight or tap Bookmark in the top bar.'
+                      : '划选段落即可划线/批注，或点击右上角书签标记本页。'}
+                  </p>
+                ) : (
+                  annotations.map((ann) => (
+                    <div
+                      key={ann.id}
+                      className="group rounded-2xl p-2.5 border hover:border-[#9B5B2E]/50 transition-colors"
+                      style={{ borderColor: glassBorder }}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (ann.chapterId && ann.chapterId.startsWith('epubcfi')) {
+                              void viewRef.current?.goTo?.(ann.chapterId);
+                            } else if (typeof ann.pageIndex === 'number' && ann.pageIndex > 0) {
+                              void viewRef.current?.goToFraction?.(Math.min(0.999, ann.pageIndex / 100));
+                            }
+                            setShowToc(false);
+                          }}
+                          className="flex-1 text-start min-w-0"
+                        >
+                          <div className="flex items-center gap-1.5 text-[11px] opacity-65 mb-1">
+                            {ann.kind === 'bookmark' ? <Bookmark className="w-3 h-3 text-[#9B5B2E]" /> : <Highlighter className="w-3 h-3 text-[#9B5B2E]" />}
+                            <span>{ann.kind === 'bookmark' ? (isEn ? 'Bookmark' : '书签') : ann.note ? (isEn ? 'Note' : '批注') : (isEn ? 'Highlight' : '划线')}</span>
+                            {typeof ann.pageIndex === 'number' && <span>· {ann.pageIndex}%</span>}
+                          </div>
+                          {ann.selectedText && (
+                            <p className="text-[12.5px] line-clamp-3 leading-relaxed">{ann.selectedText}</p>
+                          )}
+                          {ann.note && (
+                            <p className="mt-1 text-[12px] opacity-75 line-clamp-2">{ann.note}</p>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteAnnotationById(ann.id)}
+                          aria-label="Delete"
+                          className="w-6 h-6 rounded-lg flex items-center justify-center opacity-50 hover:opacity-100 hover:text-[#A8382B] shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )
+              )}
+
+              {drawerTab === 'search' && (
+                <div className="space-y-2.5">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void runBookSearch(searchQuery);
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={isEn ? 'Search inside this book...' : '输入关键词书内搜索...'}
+                      className="flex-1 h-9 px-3 rounded-xl border bg-transparent text-[13px] focus:outline-none focus:border-[#9B5B2E]"
+                      style={{ borderColor: glassBorder }}
+                    />
+                    <button
+                      type="submit"
+                      className="h-9 px-3 rounded-xl bg-[#9B5B2E] text-white text-[12px] font-medium shrink-0"
+                    >
+                      {isEn ? 'Go' : '搜索'}
+                    </button>
+                  </form>
+                  {searching && (
+                    <div className="py-6 flex items-center justify-center gap-2 text-[12px] opacity-70">
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>{isEn ? 'Searching...' : '正在全文检索...'}</span>
+                    </div>
+                  )}
+                  {!searching && searchQuery.trim() && searchHits.length === 0 && (
+                    <p className="py-6 text-center text-[12.5px] opacity-60">
+                      {isEn ? 'No matches found' : '未找到匹配内容'}
+                    </p>
+                  )}
+                  {searchHits.map((hit, idx) => (
+                    <button
+                      key={`${hit.cfi}_${idx}`}
+                      type="button"
+                      onClick={() => {
+                        void viewRef.current?.goTo?.(hit.cfi);
+                        setShowToc(false);
+                      }}
+                      className="w-full text-start p-2.5 rounded-2xl border hover:border-[#9B5B2E]/50 transition-colors"
+                      style={{ borderColor: glassBorder }}
+                    >
+                      {hit.sectionLabel && (
+                        <div className="text-[11px] font-medium text-[#9B5B2E] truncate mb-0.5">{hit.sectionLabel}</div>
+                      )}
+                      <p className="text-[12.5px] leading-relaxed line-clamp-3 opacity-90">{hit.excerpt}</p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </aside>
         )}
 
@@ -674,7 +1047,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
               <div className="flex items-center justify-between py-2">
                 <span className="text-[13px]">底色</span>
                 <div className="flex gap-1.5">
-                  {(Object.keys(READER_BG_PRESETS) as Array<Exclude<ReaderBgPresetId, 'custom' | 'night'>>).map((id) => {
+                  {(Object.keys(READER_BG_PRESETS) as Array<keyof typeof READER_BG_PRESETS>).map((id) => {
                     const p = READER_BG_PRESETS[id];
                     const active = prefs.bgPreset === id;
                     return (
@@ -683,13 +1056,15 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                         type="button"
                         title={p.label}
                         onClick={() => updatePrefs({ bgPreset: id })}
-                        className="w-7 h-7 rounded-full border"
+                        className="w-7 h-7 rounded-full border flex items-center justify-center"
                         style={{
                           backgroundColor: p.paper,
                           borderColor: active ? '#9B5B2E' : glassBorder,
                           boxShadow: active ? '0 0 0 1.5px #9B5B2E' : undefined,
                         }}
-                      />
+                      >
+                        {(id === 'dark' || id === 'black') && <Moon className="w-3 h-3 text-white/80" />}
+                      </button>
                     );
                   })}
                 </div>
@@ -763,21 +1138,136 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         <Type className="w-4 h-4" />
       </button>
 
-      {/* Auto-hiding prev/next pill */}
+      {/* Passage Selection Action Bar (Highlight / Note / Translate / AI Explain) */}
+      {selectedPassage && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4 pointer-events-none"
+        >
+          <div
+            className="pointer-events-auto max-w-md w-full sm:w-auto rounded-2xl backdrop-blur-2xl border shadow-[0_18px_48px_rgba(0,0,0,0.22)] p-2 space-y-2"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            <div className="flex items-center gap-1 flex-wrap justify-center">
+              <button
+                type="button"
+                onClick={async () => {
+                  await saveAnnotationRecord({ kind: 'highlight', selectedText: selectedPassage, color: 'yellow' });
+                  setSelectedPassage(null);
+                  showToast(isEn ? 'Highlighted' : '已划线保存');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <Highlighter className="w-3.5 h-3.5 text-[#C99A00]" />
+                <span>{isEn ? 'Highlight' : '划线'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setNoteComposerOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <StickyNote className="w-3.5 h-3.5 text-[#9B5B2E]" />
+                <span>{isEn ? 'Note' : '批注'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openAiWithText('translate', selectedPassage)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <Languages className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Translate' : '翻译'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openAiWithText('explain', selectedPassage)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium text-[#9B5B2E] hover:bg-black/5 dark:hover:bg-white/10"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{isEn ? 'AI Explain' : 'AI 精讲'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedPassage(null);
+                  setNoteComposerOpen(false);
+                }}
+                aria-label="Close"
+                className="w-7 h-7 rounded-xl flex items-center justify-center opacity-60 hover:opacity-100"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {noteComposerOpen && (
+              <div className="flex items-center gap-1.5 pt-1 border-t" style={{ borderColor: glassBorder }}>
+                <input
+                  type="text"
+                  value={noteDraft}
+                  onChange={(e) => setNoteDraft(e.target.value)}
+                  placeholder={isEn ? 'Write a thought...' : '写下你的批注想法...'}
+                  className="flex-1 h-8 px-2.5 rounded-xl border bg-transparent text-[12.5px] focus:outline-none focus:border-[#9B5B2E]"
+                  style={{ borderColor: glassBorder }}
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await saveAnnotationRecord({
+                      kind: 'note',
+                      selectedText: selectedPassage,
+                      note: noteDraft.trim(),
+                    });
+                    setNoteDraft('');
+                    setNoteComposerOpen(false);
+                    setSelectedPassage(null);
+                    showToast(isEn ? 'Note saved' : '批注已保存');
+                  }}
+                  className="h-8 px-3 rounded-xl bg-[#9B5B2E] text-white text-[12px] font-medium shrink-0"
+                >
+                  {isEn ? 'Save' : '保存'}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Subtle status toast */}
+      {toastMsg && (
+        <div className="fixed top-16 inset-x-0 z-50 flex justify-center pointer-events-none">
+          <div className="px-3.5 py-1.5 rounded-full bg-[#1E1D1B]/90 text-white text-[12px] font-medium shadow-lg">
+            {toastMsg}
+          </div>
+        </div>
+      )}
+
+      {/* Auto-hiding prev/next + interactive progress scrubber pill */}
       <div
-        className={`fixed bottom-9 inset-x-0 z-30 flex justify-center pointer-events-none transition-all duration-300 ${
+        className={`fixed bottom-9 inset-x-0 z-30 flex justify-center px-4 pointer-events-none transition-all duration-300 ${
           controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
         }`}
       >
         <div
-          className="pointer-events-auto h-10 px-3 rounded-full backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-3"
+          onClick={(e) => e.stopPropagation()}
+          className="pointer-events-auto h-10 px-3 rounded-full backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-2.5 max-w-md w-full sm:w-auto"
           style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
         >
-          <button type="button" onClick={() => prevPage()} aria-label="Previous" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5">
+          <button type="button" onClick={() => prevPage()} aria-label="Previous" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 shrink-0">
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="text-[11.5px] opacity-75 tabular-nums min-w-[40px] text-center">{progressPct}%</span>
-          <button type="button" onClick={() => nextPage()} aria-label="Next" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5">
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={progressPct}
+            aria-label={isEn ? 'Reading progress' : '阅读进度'}
+            onChange={(e) => {
+              const nextPct = Number(e.target.value);
+              setProgressPct(nextPct);
+              void viewRef.current?.goToFraction?.(Math.min(0.999, Math.max(0, nextPct / 100)));
+            }}
+            className="w-32 sm:w-44 accent-[#9B5B2E] cursor-pointer"
+          />
+          <span className="text-[11.5px] opacity-75 tabular-nums min-w-[36px] text-center shrink-0">{progressPct}%</span>
+          <button type="button" onClick={() => nextPage()} aria-label="Next" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 shrink-0">
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>

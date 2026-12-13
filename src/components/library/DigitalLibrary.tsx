@@ -10,9 +10,11 @@ import {
   Compass,
   ExternalLink,
   FileText,
+  Flame,
   FolderPlus,
   Globe,
   Heart,
+  Highlighter,
   Home,
   LayoutGrid,
   Library,
@@ -27,7 +29,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { Book, BookShelfItem, Language, User } from '../../types/index.ts';
+import type { Book, BookAnnotation, BookShelfItem, Language, User } from '../../types/index.ts';
 import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
 import {
   ensureOfflineProgressSyncListener,
@@ -44,13 +46,17 @@ import { BookCover, CLOTH_PALETTES, hashTitle, LibraryBookCard } from './one/Boo
 import { Bookshelf, type BookshelfBook } from './one/OneBookshelf.tsx';
 import { BookImportModal } from './one/BookImportModal.tsx';
 import { BookInspector } from './one/BookInspector.tsx';
+import { LibraryNotesHub, type HydratedLibraryNote } from './one/LibraryNotesHub.tsx';
 import { Skeleton } from '../ui/interactions.tsx';
 import {
   addDailyReadingSeconds,
   buildOfflineCachePayload,
   canDeleteUserBook,
+  deleteLocalAnnotation,
   listOfflineCachedBookIds,
+  loadAllLocalAnnotations,
   loadDailyReadingGoalState,
+  loadReadingHistorySummary,
   loadLibraryCollections,
   loadLibraryViewPrefs,
   loadLocalImportedBooks,
@@ -86,6 +92,9 @@ import {
 import { buildLocalSegments } from './one/readerCore.ts';
 import { prewarmPdfWorker } from './one/pdfWorkerClient.ts';
 import { arrayBufferToBase64Async } from './one/epubPdfImporter.ts';
+
+const LIBRARY_UI_SANS_FONT =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
 
 export interface DigitalLibraryProps {
   lang: Language;
@@ -208,6 +217,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [dailyGoal, setDailyGoal] = useState<DailyReadingGoalState>(() => loadDailyReadingGoalState(storageOwnerId));
   const [goalPickerOpen, setGoalPickerOpen] = useState(false);
   const prevReadStripRef = useRef<HTMLDivElement>(null);
+  const [notesVersion, setNotesVersion] = useState(0);
+  const [remoteNotesByBook, setRemoteNotesByBook] = useState<Record<string, BookAnnotation[]>>({});
+  const [notesLoading, setNotesLoading] = useState(false);
 
   useEffect(() => {
     setDailyGoal(loadDailyReadingGoalState(storageOwnerId));
@@ -489,6 +501,125 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       setMobileInspectorOpen(false);
     },
     [shelfByBookId, storageOwnerId]
+  );
+
+  // Open a specific note, highlight, or bookmark directly inside the reader
+  const handleOpenNoteInReader = useCallback(
+    (book: Book, ann: BookAnnotation) => {
+      const shelf = shelfByBookId.get(book.id);
+      const local = loadBookProgress(book.id, storageOwnerId);
+      const isCfi = Boolean(ann.chapterId && ann.chapterId.startsWith('epubcfi'));
+      const initialChapterIndex =
+        ann.chapterId && !isCfi
+          ? Math.max(0, (book.chapters || []).findIndex((c) => c.id === ann.chapterId))
+          : 0;
+      setReadingSession({
+        book,
+        initialChapterIndex,
+        initialSegmentIndex: shelf?.lastReadSegmentIndex,
+        initialPageNumber:
+          typeof ann.pageIndex === 'number' && ann.pageIndex >= 1
+            ? ann.pageIndex
+            : shelf?.lastReadPage || local?.pageNumber || 1,
+        initialEpubCfi: isCfi ? ann.chapterId : shelf?.lastReadEpubCfi,
+      });
+      setSelectedBookId(book.id);
+      setMobileInspectorOpen(false);
+    },
+    [shelfByBookId, storageOwnerId]
+  );
+
+  // Softly hydrate remote annotations for recently touched books when entering Notes Hub
+  useEffect(() => {
+    if (navSection !== 'notes' || books.length === 0) return;
+    let cancelled = false;
+    const candidateIds = books
+      .filter((b) => !b.id.startsWith('local_'))
+      .slice(0, 12)
+      .map((b) => b.id);
+    if (candidateIds.length === 0) return;
+    setNotesLoading(true);
+    Promise.all(
+      candidateIds.map(async (bid) => {
+        try {
+          const r = await fetch(`/api/library/books/${encodeURIComponent(bid)}/annotations`, {
+            credentials: 'include',
+          });
+          if (!r.ok) return [bid, [] as BookAnnotation[]] as const;
+          const data = await r.json();
+          const list: BookAnnotation[] = Array.isArray(data?.annotations) ? data.annotations : [];
+          return [bid, list] as const;
+        } catch {
+          return [bid, [] as BookAnnotation[]] as const;
+        }
+      })
+    )
+      .then((pairs) => {
+        if (cancelled) return;
+        const next: Record<string, BookAnnotation[]> = {};
+        for (const [bid, list] of pairs) {
+          if (list.length > 0) next[bid] = list;
+        }
+        setRemoteNotesByBook(next);
+      })
+      .finally(() => {
+        if (!cancelled) setNotesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [books, navSection, notesVersion]);
+
+  // Merged all-books notes & highlights (local + remote, deduped by id, newest first)
+  const hydratedNotes = useMemo<HydratedLibraryNote[]>(() => {
+    void notesVersion;
+    const localMap = loadAllLocalAnnotations(storageOwnerId);
+    const bookById = new Map<string, Book>(books.map((b) => [b.id, b]));
+    const merged = new Map<string, BookAnnotation>();
+    for (const list of Object.values(remoteNotesByBook)) {
+      for (const ann of list) merged.set(ann.id, ann);
+    }
+    for (const list of Object.values(localMap)) {
+      for (const ann of list) merged.set(ann.id, ann);
+    }
+    return Array.from(merged.values())
+      .sort((a, b) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''))
+      .map((annotation) => ({ annotation, book: bookById.get(annotation.bookId) }));
+  }, [books, notesVersion, remoteNotesByBook, storageOwnerId]);
+
+  const handleDeleteLibraryNote = useCallback(
+    async (bookId: string, annotationId: string) => {
+      deleteLocalAnnotation(bookId, annotationId, storageOwnerId);
+      if (storageOwnerId !== 'shared') {
+        deleteLocalAnnotation(bookId, annotationId, 'shared');
+      }
+      setRemoteNotesByBook((prev) => {
+        const list = prev[bookId];
+        if (!list) return prev;
+        return { ...prev, [bookId]: list.filter((a) => a.id !== annotationId) };
+      });
+      setNotesVersion((v) => v + 1);
+      if (!bookId.startsWith('local_')) {
+        fetch(`/api/library/books/${encodeURIComponent(bookId)}/annotations/${encodeURIComponent(annotationId)}`, {
+          method: 'DELETE',
+          credentials: 'include',
+        }).catch(() => {});
+      }
+    },
+    [storageOwnerId]
+  );
+
+  const readingHistory = useMemo(
+    () => loadReadingHistorySummary(storageOwnerId),
+    [storageOwnerId, dailyGoal]
+  );
+
+  const finishedBooksCount = useMemo(
+    () =>
+      books.filter(
+        (b) => (shelfByBookId.get(b.id)?.status === 'finished') || (shelfByBookId.get(b.id)?.progress || 0) >= 99
+      ).length,
+    [books, shelfByBookId]
   );
 
   // Handle focusBookId / quickAction external navigation from App.tsx
@@ -953,7 +1084,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         initialSegmentIndex={readingSession.initialSegmentIndex}
         initialPageNumber={readingSession.initialPageNumber}
         initialEpubCfi={readingSession.initialEpubCfi}
-        onClose={() => setReadingSession(null)}
+        onClose={() => {
+          setReadingSession(null);
+          setNotesVersion((v) => v + 1);
+        }}
         onSaveProgress={(pct, chId, chTitle, detail) =>
           handleSaveReadingProgress(readingSession.book, pct, chId, chTitle, detail)
         }
@@ -1052,8 +1186,36 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         })}
       </nav>
 
-      {/* Discover & History */}
+      {/* Notes, Discover & History */}
       <div className="mt-5 pt-4 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] space-y-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            setNavSection('notes');
+            setTabletSidebarOpen(false);
+          }}
+          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
+            navSection === 'notes'
+              ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
+              : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
+          }`}
+        >
+          <Highlighter className="w-4 h-4 opacity-80 shrink-0" />
+          <span className="truncate flex-1 text-start">
+            {locale === 'en' ? 'Notes & Highlights' : locale === 'ar' ? 'الملاحظات والتظليلات' : '笔记与划线'}
+          </span>
+          {hydratedNotes.length > 0 && (
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10.5px] tabular-nums font-medium ${
+                navSection === 'notes'
+                  ? 'bg-white/20 text-current dark:bg-black/15'
+                  : 'bg-[var(--i2-fill-secondary)] text-[var(--i2-text-tertiary)]'
+              }`}
+            >
+              {hydratedNotes.length}
+            </span>
+          )}
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -1207,6 +1369,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
+      style={{ fontFamily: LIBRARY_UI_SANS_FONT }}
       onDragEnter={(e) => {
         if (!Array.from(e.dataTransfer?.types || []).includes('Files')) return;
         e.preventDefault();
@@ -1661,6 +1824,62 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       </div>
                     );
                   })()}
+
+                  {/* Quiet Apple Books Reading Stats Strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+                    <div className="rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-4 py-3 flex flex-col gap-0.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
+                        <Flame className="w-3.5 h-3.5 text-[#C26A3A]" />
+                        {locale === 'en' ? 'Streak' : locale === 'ar' ? 'السلسلة' : '连续阅读'}
+                      </span>
+                      <span className="text-[20px] font-bold tracking-tight tabular-nums text-[var(--i2-text)]">
+                        {readingHistory.streakDays}
+                        <span className="ms-1 text-[11.5px] font-normal text-[var(--i2-text-tertiary)]">
+                          {locale === 'en' ? 'days' : locale === 'ar' ? 'أيام' : '天'}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-4 py-3 flex flex-col gap-0.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
+                        <Clock className="w-3.5 h-3.5 opacity-70" />
+                        {locale === 'en' ? 'This Week' : locale === 'ar' ? 'هذا الأسبوع' : '本周阅读'}
+                      </span>
+                      <span className="text-[20px] font-bold tracking-tight tabular-nums text-[var(--i2-text)]">
+                        {readingHistory.weeklyMinutes}
+                        <span className="ms-1 text-[11.5px] font-normal text-[var(--i2-text-tertiary)]">
+                          {locale === 'en' ? 'min' : locale === 'ar' ? 'دقيقة' : '分钟'}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-4 py-3 flex flex-col gap-0.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
+                        <CheckCircle2 className="w-3.5 h-3.5 opacity-70" />
+                        {locale === 'en' ? 'Finished' : locale === 'ar' ? 'مكتملة' : '已读完'}
+                      </span>
+                      <span className="text-[20px] font-bold tracking-tight tabular-nums text-[var(--i2-text)]">
+                        {finishedBooksCount}
+                        <span className="ms-1 text-[11.5px] font-normal text-[var(--i2-text-tertiary)]">
+                          {locale === 'en' ? 'books' : locale === 'ar' ? 'كتب' : '本'}
+                        </span>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setNavSection('notes')}
+                      className="text-start rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-4 py-3 flex flex-col gap-0.5 hover:border-[var(--i2-seal)]/50 transition-colors"
+                    >
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
+                        <Highlighter className="w-3.5 h-3.5 text-[#9B5B2E]" />
+                        {locale === 'en' ? 'Highlights & Notes' : locale === 'ar' ? 'الملاحظات' : '划线与笔记'}
+                      </span>
+                      <span className="text-[20px] font-bold tracking-tight tabular-nums text-[var(--i2-text)]">
+                        {hydratedNotes.length}
+                        <span className="ms-1 text-[11.5px] font-normal text-[var(--i2-text-tertiary)]">
+                          {locale === 'en' ? 'saved' : locale === 'ar' ? 'محفوظة' : '条'}
+                        </span>
+                      </span>
+                    </button>
+                  </div>
                 </section>
 
                 {/* Quiet Home Bookshelf Section Header */}
@@ -1890,6 +2109,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               </section>
             )}
 
+            {/* ---- VIEW 3.5: ALL-BOOKS NOTES & HIGHLIGHTS HUB ---- */}
+            {navSection === 'notes' && (
+              <LibraryNotesHub
+                entries={hydratedNotes}
+                books={books}
+                locale={locale}
+                loading={notesLoading}
+                onOpenNoteInReader={handleOpenNoteInReader}
+                onDeleteNote={handleDeleteLibraryNote}
+              />
+            )}
+
             {/* ---- VIEW 4: EXTERNAL LEGAL SOURCES ---- */}
             {navSection === 'external' && (
               <ExternalBookSearch
@@ -1901,7 +2132,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             )}
 
             {/* ---- BOOK COLLECTION RENDERER (Grid / List / History Timeline) ---- */}
-            {navSection === 'external' ? null : loading ? (
+            {navSection === 'external' || navSection === 'notes' ? null : loading ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2.5">
@@ -2062,7 +2293,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             )}
 
             {/* ---- UNIFIED SEARCH: OPEN CATALOGS (main search box searches local shelf + all external sources) ---- */}
-            {navSection !== 'external' && searchQuery.trim() && (
+            {navSection !== 'external' && navSection !== 'notes' && searchQuery.trim() && (
               <OpenCatalogResults
                 query={searchQuery}
                 locale={locale}
@@ -2077,11 +2308,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           aria-label="Library navigation"
           className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-4 h-14">
+          <div className="grid grid-cols-5 h-14">
             {(
               [
                 { id: 'home' as LibraryNavSection, label: t.home, icon: Home },
                 { id: 'library' as LibraryNavSection, label: t.myLibrary, icon: Library },
+                { id: 'notes' as LibraryNavSection, label: locale === 'en' ? 'Notes' : locale === 'ar' ? 'ملاحظات' : '笔记', icon: Highlighter },
                 { id: 'explore' as LibraryNavSection, label: t.explore, icon: Compass },
                 { id: 'external' as LibraryNavSection, label: t.externalSources, icon: Globe },
               ] as const

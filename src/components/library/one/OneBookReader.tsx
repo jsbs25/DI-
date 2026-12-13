@@ -22,9 +22,17 @@ import {
   Volume2,
   WifiOff,
   X,
+  Clock,
   FileText,
   Languages,
+  SkipBack,
+  SkipForward,
 } from 'lucide-react';
+
+const READER_UI_SANS_FONT =
+  "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
+const TTS_RATE_OPTIONS = [0.8, 1.0, 1.25, 1.5, 2.0] as const;
+const TTS_SLEEP_OPTIONS = [0, 15, 30, 60] as const;
 import type {
   Book,
   BookAnnotation,
@@ -294,10 +302,28 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     autoRunSeq: 0,
   });
 
-  // TTS Read-Aloud state (wired to expressiveSpeech.ts)
+  // Immersive TTS Read-Aloud controller state (speed, chunk navigation, sleep timer, spoken highlight)
   const [ttsPlaying, setTtsPlaying] = useState<boolean>(false);
-  const [ttsRate, setTtsRate] = useState<number>(1.0);
+  const [ttsBarOpen, setTtsBarOpen] = useState<boolean>(false);
+  const [ttsRate, setTtsRate] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('one_reader_tts_rate'));
+      if (Number.isFinite(saved) && saved >= 0.7 && saved <= 2.2) return saved;
+    } catch {}
+    return 1.0;
+  });
+  const [ttsChunkIndex, setTtsChunkIndex] = useState<number>(0);
+  const [ttsTotalChunks, setTtsTotalChunks] = useState<number>(0);
+  const [ttsActiveSnippet, setTtsActiveSnippet] = useState<string>('');
+  const [ttsSleepMinutes, setTtsSleepMinutes] = useState<number>(0);
+  const [ttsSleepRemainingSec, setTtsSleepRemainingSec] = useState<number>(0);
   const ttsActiveRef = useRef<boolean>(false);
+  const ttsChunksRef = useRef<string[]>([]);
+  const ttsRateRef = useRef<number>(ttsRate);
+  useEffect(() => {
+    ttsRateRef.current = ttsRate;
+    try { window.localStorage.setItem('one_reader_tts_rate', String(ttsRate)); } catch {}
+  }, [ttsRate]);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const articleRef = useRef<HTMLElement>(null);
@@ -774,55 +800,124 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     };
   }, []);
 
-  // Gapless TTS Read-Aloud powered by expressiveSpeech.ts
+  const stopReadAloud = useCallback((closeBar = false) => {
+    ttsActiveRef.current = false;
+    stopExpressiveSpeech();
+    setTtsPlaying(false);
+    setTtsActiveSnippet('');
+    if (closeBar) {
+      setTtsBarOpen(false);
+      setTtsSleepMinutes(0);
+      setTtsSleepRemainingSec(0);
+    }
+  }, []);
+
+  const speakChunkAt = useCallback(
+    (chunks: string[], startIdx: number) => {
+      if (!chunks.length || startIdx < 0 || startIdx >= chunks.length) {
+        stopReadAloud(false);
+        return;
+      }
+      stopExpressiveSpeech();
+      ttsChunksRef.current = chunks;
+      setTtsTotalChunks(chunks.length);
+      ttsActiveRef.current = true;
+      setTtsPlaying(true);
+      setTtsBarOpen(true);
+
+      const runIdx = (idx: number) => {
+        if (!ttsActiveRef.current || idx >= chunks.length) {
+          ttsActiveRef.current = false;
+          setTtsPlaying(false);
+          setTtsActiveSnippet('');
+          return;
+        }
+        setTtsChunkIndex(idx);
+        setTtsActiveSnippet(chunks[idx]);
+        if (idx + 1 < chunks.length) {
+          void prefetchExpressiveSpeech({
+            text: chunks[idx + 1],
+            lang: book.language || locale,
+            module: 'library',
+            emotion: 'storyteller',
+          });
+        }
+        void speakExpressively({
+          text: chunks[idx],
+          lang: book.language || locale,
+          module: 'library',
+          emotion: 'storyteller',
+          rate: ttsRateRef.current,
+          onEnd: () => {
+            if (ttsActiveRef.current) runIdx(idx + 1);
+          },
+          onError: () => {
+            ttsActiveRef.current = false;
+            setTtsPlaying(false);
+          },
+        });
+      };
+      runIdx(startIdx);
+    },
+    [book.language, locale, stopReadAloud]
+  );
+
   const toggleReadAloud = useCallback(() => {
     if (ttsPlaying) {
-      ttsActiveRef.current = false;
-      stopExpressiveSpeech();
-      setTtsPlaying(false);
+      stopReadAloud(false);
       return;
     }
     const rawPageText =
       layoutMode === 'paged' && activePage
         ? activePage.blocks.map((b) => b.text).join('\n')
-        : currentChapterSegments.slice(0, 12).map((s) => s.text).join('\n');
+        : currentChapterSegments.slice(0, 16).map((s) => s.text).join('\n');
     const chunks = splitTextForExpressiveSpeech(rawPageText);
     if (chunks.length === 0) return;
+    const resumeIdx = ttsChunksRef.current.length === chunks.length && ttsChunkIndex < chunks.length ? ttsChunkIndex : 0;
+    speakChunkAt(chunks, resumeIdx);
+  }, [activePage, currentChapterSegments, layoutMode, speakChunkAt, stopReadAloud, ttsChunkIndex, ttsPlaying]);
 
-    ttsActiveRef.current = true;
-    setTtsPlaying(true);
+  const stepReadAloud = useCallback(
+    (delta: number) => {
+      const chunks = ttsChunksRef.current;
+      if (!chunks.length) return;
+      const nextIdx = Math.max(0, Math.min(chunks.length - 1, ttsChunkIndex + delta));
+      speakChunkAt(chunks, nextIdx);
+    },
+    [speakChunkAt, ttsChunkIndex]
+  );
 
-    const speakIdx = (idx: number) => {
-      if (!ttsActiveRef.current || idx >= chunks.length) {
-        ttsActiveRef.current = false;
-        setTtsPlaying(false);
-        return;
-      }
-      if (idx + 1 < chunks.length) {
-        void prefetchExpressiveSpeech({
-          text: chunks[idx + 1],
-          lang: book.language || locale,
-          module: 'library',
-          emotion: 'storyteller',
-        });
-      }
-      void speakExpressively({
-        text: chunks[idx],
-        lang: book.language || locale,
-        module: 'library',
-        emotion: 'storyteller',
-        rate: ttsRate,
-        onEnd: () => {
-          if (ttsActiveRef.current) speakIdx(idx + 1);
-        },
-        onError: () => {
-          ttsActiveRef.current = false;
-          setTtsPlaying(false);
-        },
+  const cycleTtsRate = useCallback(() => {
+    const idx = TTS_RATE_OPTIONS.findIndex((r) => Math.abs(r - ttsRate) < 0.05);
+    const next = TTS_RATE_OPTIONS[(idx + 1) % TTS_RATE_OPTIONS.length];
+    setTtsRate(next);
+    ttsRateRef.current = next;
+    if (ttsPlaying && ttsChunksRef.current.length > 0) {
+      speakChunkAt(ttsChunksRef.current, ttsChunkIndex);
+    }
+  }, [speakChunkAt, ttsChunkIndex, ttsPlaying, ttsRate]);
+
+  const cycleTtsSleepTimer = useCallback(() => {
+    const idx = TTS_SLEEP_OPTIONS.indexOf(ttsSleepMinutes as (typeof TTS_SLEEP_OPTIONS)[number]);
+    const nextMins = TTS_SLEEP_OPTIONS[(idx + 1) % TTS_SLEEP_OPTIONS.length];
+    setTtsSleepMinutes(nextMins);
+    setTtsSleepRemainingSec(nextMins * 60);
+  }, [ttsSleepMinutes]);
+
+  useEffect(() => {
+    if (!ttsPlaying || ttsSleepRemainingSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setTtsSleepRemainingSec((prev) => {
+        if (prev <= 1) {
+          stopReadAloud(false);
+          setTtsSleepMinutes(0);
+          return 0;
+        }
+        return prev - 1;
       });
-    };
-    speakIdx(0);
-  }, [activePage, book.language, currentChapterSegments, layoutMode, locale, ttsPlaying, ttsRate]);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [stopReadAloud, ttsPlaying, ttsSleepRemainingSec]);
 
   // Save annotation helper (Bookmark / Highlight / Note / AI Note)
   const persistAnnotation = useCallback(
@@ -1005,6 +1100,20 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const pct = Math.min(100, Math.max(1, Math.round((page / Math.max(1, total)) * 100)));
             onSaveProgress(pct, `page_${page}`, `Page ${page}`, { pageNumber: page, totalPages: total });
           }}
+          annotations={annotations}
+          onSaveHighlight={(text, page) => {
+            void persistAnnotation({
+              chapterId: `page_${page}`,
+              selectedText: text,
+              note: '',
+              kind: 'highlight',
+              color: 'yellow',
+              pageIndex: page,
+            });
+          }}
+          onDeleteAnnotation={(annId) => {
+            void removeAnnotation(annId);
+          }}
           onTogglePageBookmark={(page, excerpt) => {
             const existing = annotations.find((a) => a.kind === 'bookmark' && a.pageIndex === page);
             if (existing) {
@@ -1112,7 +1221,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
-      style={{ backgroundColor: tStyle.bg, color: tStyle.ink }}
+      style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: READER_UI_SANS_FONT }}
     >
       {/* Floating Apple-Books Liquid-Glass Top Controls (auto-hidden while reading) */}
       <header
@@ -1877,11 +1986,22 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                   </h2>
                 )}
                 <div className="space-y-4">
-                  {(activePage?.blocks || []).map((blk, i) => (
-                    <p key={`${blk.segIndex}_${i}`} className="text-pretty">
-                      {renderProseWithHighlights(blk.text)}
-                    </p>
-                  ))}
+                  {(activePage?.blocks || []).map((blk, i) => {
+                    const spokenMatch =
+                      ttsPlaying &&
+                      ttsActiveSnippet.length >= 6 &&
+                      blk.text.includes(ttsActiveSnippet.slice(0, Math.min(24, ttsActiveSnippet.length)));
+                    return (
+                      <p
+                        key={`${blk.segIndex}_${i}`}
+                        className={`text-pretty rounded-xl transition-colors duration-300 ${
+                          spokenMatch ? 'bg-[#9B5B2E]/10 px-2.5 py-1 -mx-2.5' : ''
+                        }`}
+                      >
+                        {renderProseWithHighlights(blk.text)}
+                      </p>
+                    );
+                  })}
                 </div>
               </article>
             </div>
@@ -2054,6 +2174,84 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
         </main>
       </div>
+
+      {/* Immersive Floating Read-Aloud Controller Bar (Play/Pause, Prev/Next, Speed, Sleep Timer) */}
+      {ttsBarOpen && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed bottom-16 inset-x-0 z-40 flex justify-center px-3 pointer-events-none"
+        >
+          <div
+            className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-full backdrop-blur-2xl border shadow-[0_14px_38px_rgba(0,0,0,0.20)] max-w-full"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            <button
+              type="button"
+              onClick={() => stepReadAloud(-1)}
+              disabled={ttsChunkIndex <= 0}
+              aria-label={locale === 'en' ? 'Previous sentence' : '上一句'}
+              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35"
+            >
+              <SkipBack className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleReadAloud}
+              aria-label={ttsPlaying ? 'Pause' : 'Play'}
+              className="w-9 h-9 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white shadow-sm active:scale-95 transition-transform"
+            >
+              {ttsPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ms-0.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => stepReadAloud(1)}
+              disabled={ttsTotalChunks === 0 || ttsChunkIndex >= ttsTotalChunks - 1}
+              aria-label={locale === 'en' ? 'Next sentence' : '下一句'}
+              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-35"
+            >
+              <SkipForward className="w-3.5 h-3.5" />
+            </button>
+            {ttsTotalChunks > 0 && (
+              <span className="px-1.5 text-[11.5px] opacity-70 tabular-nums">
+                {ttsChunkIndex + 1}/{ttsTotalChunks}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={cycleTtsRate}
+              title={locale === 'en' ? 'Playback speed' : '朗读倍速'}
+              className="px-2.5 h-7 rounded-full text-[11.5px] font-medium tabular-nums border hover:bg-black/5 dark:hover:bg-white/10"
+              style={{ borderColor: glassBorder }}
+            >
+              {ttsRate.toFixed(ttsRate % 1 === 0 ? 1 : 2).replace(/0$/, '')}x
+            </button>
+            <button
+              type="button"
+              onClick={cycleTtsSleepTimer}
+              title={locale === 'en' ? 'Sleep timer' : '定时关闭'}
+              className={`inline-flex items-center gap-1 px-2.5 h-7 rounded-full text-[11.5px] tabular-nums border hover:bg-black/5 dark:hover:bg-white/10 ${
+                ttsSleepRemainingSec > 0 ? 'text-[#9B5B2E] font-medium' : 'opacity-80'
+              }`}
+              style={{ borderColor: glassBorder }}
+            >
+              <Clock className="w-3 h-3" />
+              <span>
+                {ttsSleepRemainingSec > 0
+                  ? `${Math.floor(ttsSleepRemainingSec / 60)}:${String(ttsSleepRemainingSec % 60).padStart(2, '0')}`
+                  : locale === 'en' ? 'Timer' : '定时'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => stopReadAloud(true)}
+              aria-label="Close Read Aloud"
+              className="w-7 h-7 rounded-full flex items-center justify-center opacity-65 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Bottom-Right Translucent Circular Liquid-Glass Button (Aa / Settings) */}
       <button
