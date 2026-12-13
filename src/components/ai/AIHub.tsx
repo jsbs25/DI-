@@ -2169,7 +2169,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       // 服务端已处理过的会直接回缓存结果，不会重复执行；已有部分回复时不重试，避免重复内容。
       let streamResult: Awaited<ReturnType<typeof readAIStream>> | null = null;
       let lastSendError: any = null;
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const res = await fetch('/api/one-ai/chat', {
             method: 'POST',
@@ -2231,12 +2231,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           if (err?.name === 'AbortError' || abortCtrl.signal.aborted) throw err;
           lastSendError = err;
           const retryable = err?.retryable === true || err instanceof TypeError;
-          if (!retryable || replyContent.trim() || attempt >= 2) throw err;
+          if (!retryable || replyContent.trim() || attempt >= 1) throw err;
           // 重试提示放进临时思考状态条，不写死进聊天气泡
           emitLiveAction(isZh ? '网络有点不稳，正在自动重试…' : 'Connection hiccup, retrying…');
           // 退避拉长（1.2/2.5s→3/6s）：给服务端把首发请求跑完并缓存幂等结果的时间，
           // 否则重试会撞 409「正在处理中」白白烧掉尝试次数
-          await new Promise((r) => setTimeout(r, attempt === 0 ? 3000 : 6000));
+          await new Promise((r) => setTimeout(r, 1500));
           if (abortCtrl.signal.aborted) throw err;
         }
       }

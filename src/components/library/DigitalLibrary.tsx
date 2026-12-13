@@ -1577,7 +1577,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         )}
 
         {/* Main Scrollable Library Canvas */}
-        <main className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 pb-24 md:pb-10">
+        <main className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 pb-44 md:pb-10">
           <div className="max-w-5xl mx-auto space-y-8">
             {/* ---- VIEW 0: APPLE BOOKS HOME (Previously Read + Reading Goal Ring + Clean Shelf) ---- */}
             {navSection === 'home' && !searchQuery.trim() && (
@@ -2306,7 +2306,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         {/* MOBILE (<768px): Safe-Area Bottom Navigation (Home / Bookshelf / Explore / External) */}
         <nav
           aria-label="Library navigation"
-          className="md:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+          className="md:hidden fixed inset-x-3 bottom-[calc(5.4rem+env(safe-area-inset-bottom))] z-30 rounded-2xl border overflow-hidden border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]/95 backdrop-blur-md "
         >
           <div className="grid grid-cols-5 h-14">
             {(

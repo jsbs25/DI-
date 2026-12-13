@@ -796,7 +796,7 @@ export class InterpreterAudioEngine {
     } catch (err: any) {
       const msg =
         err?.name === 'NotAllowedError'
-          ? 'Microphone permission denied'
+          ? '麦克风被拒绝了。请在浏览器地址栏的锁图标里允许麦克风，再点开始。'
           : String(err?.message || err);
       this.callbacks.onStatusChange('error', msg);
       this.callbacks.onError(msg);

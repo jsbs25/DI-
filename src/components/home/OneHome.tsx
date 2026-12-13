@@ -430,7 +430,7 @@ export const OneHome: React.FC<Props> = ({
               type="search"
               value={webSearchQuery}
               onChange={(e) => setWebSearchQuery(e.target.value)}
-              placeholder={isZh ? '搜索互联网，或输入网址…' : lang === 'ar' ? 'ابحث في الإنترنت أو أدخل عنوان موقع…' : 'Search the web or enter a website…'}
+              placeholder={isZh ? '在浏览器里搜，或输入网址…' : lang === 'ar' ? 'ابحث في الإنترنت أو أدخل عنوان موقع…' : 'Search the web or enter a website…'}
               aria-label={isZh ? '搜索互联网或输入网址' : 'Search the web or enter a website'}
               className="i2-text-body min-w-0 flex-1 bg-transparent outline-none"
               style={{ color: 'var(--i2-text)', minHeight: 42 }}
@@ -446,18 +446,6 @@ export const OneHome: React.FC<Props> = ({
               {isZh ? '搜索' : lang === 'ar' ? 'بحث' : 'Search'}
             </button>
           </form>
-          <div className="mt-2 flex justify-end">
-            <button
-              type="button"
-              onClick={openOneWeb}
-              className="i2-pressable inline-flex min-h-9 items-center gap-2 rounded-full px-3 text-xs font-medium"
-              style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}
-            >
-              <Globe className="h-4 w-4" aria-hidden="true" />
-              {isZh ? '打开 ONE 浏览器' : lang === 'ar' ? 'افتح متصفح ONE' : 'Open ONE Browser'}
-              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-          </div>
         </section>
         )}
 
@@ -659,7 +647,7 @@ export const OneHome: React.FC<Props> = ({
           ) : (
             <div className="i2-card p-5 text-center" style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}>
               <p className="i2-text-subheadline" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
-                {isZh ? '还没有最近活动，去读一本书、学一课、听首歌吧。' : lang === 'ar' ? 'لا يوجد نشاط أخير بعد.' : 'No recent activity yet — read a book, take a lesson, or play a song.'}
+                {isZh ? '还没有最近活动，去读一本书，或学一课吧。' : lang === 'ar' ? 'لا يوجد نشاط أخير بعد.' : 'No recent activity yet — read a book or take a lesson.'}
               </p>
             </div>
           )}
