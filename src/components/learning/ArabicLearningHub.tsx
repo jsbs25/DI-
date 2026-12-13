@@ -414,11 +414,6 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
         <header className="flex flex-col gap-4 border-b border-[var(--color-one-border)] pb-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
-                <span>{lang === 'zh' ? '语言中心' : 'Language Studio'}</span>
-                <span aria-hidden="true">·</span>
-                <span>EN / AR / 中文 / ES / FR</span>
-              </div>
               <h1 className="qh-serif i2-text-title1 mt-1 text-2xl font-semibold tracking-tight text-[color:var(--color-one-text)] text-balance sm:text-[30px]">
                 {t.title}
               </h1>

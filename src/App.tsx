@@ -5,6 +5,7 @@ import { Navbar } from './components/layout/Navbar.tsx';
 // 入场动画已撤（2026-12-13 用户下令「入场动画不要」）：组件代码保留在 components/home/EntranceSplash.tsx，不再渲染入口，打开直接进庭院。
 import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
+import { applyOneBackground, getOneBackground } from './utils/oneBackground.ts';
 import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 // 悬浮 AI 已下线（2026-12-01 用户定版）：组件代码保留在 components/ai/HolographicAICompanion.tsx，不再渲染入口。
@@ -195,6 +196,8 @@ export default function App() {
     try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v2', theme); } catch {}
   }, [theme]);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
+  // 背景选择（默认黄河水墨，六种可选）：刷新后恢复上次选择
+  useEffect(() => { applyOneBackground(getOneBackground(), false); }, []);
 
   const t = translations[lang] || translations.zh;
   // 网站保留五大核心：AI中心、音乐、语言中心、图书馆、通讯中心（视频中心 2026-12-11 已下线，代码保留）。
