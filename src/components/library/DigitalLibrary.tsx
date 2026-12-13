@@ -1049,6 +1049,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         </div>
       </div>
 
+      {!currentUser?.id && (
+        <p className="px-2.5 pb-2 text-[11.5px] leading-relaxed text-[var(--i2-text-tertiary)]">
+          游客书架临时保存，3天后清空；登录后永久保存。
+        </p>
+      )}
+
       {/* Quiet Import CTA */}
       <div className="pt-3 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)]">
         <button

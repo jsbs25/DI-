@@ -219,12 +219,18 @@ async function sha256Hex(buffer: ArrayBuffer): Promise<string | undefined> {
 }
 
 export function buildWsUrl(wsPath = '/ws/interpreter'): string {
+  // 2026-12-13 游客临时档案：WS 带游客 ID，与 REST 同科目，录音才能保存（3 天清空）。
+  let guestQuery = '';
+  try {
+    const guestId = window.localStorage.getItem('one_guest_id');
+    if (guestId) guestQuery = `?guestId=${encodeURIComponent(guestId)}`;
+  } catch {}
   const apiBase = (import.meta as any).env?.VITE_API_BASE as string | undefined;
   if (apiBase && /^https?:\/\//i.test(apiBase)) {
-    return apiBase.replace(/^http/i, 'ws').replace(/\/+$/, '') + wsPath;
+    return apiBase.replace(/^http/i, 'ws').replace(/\/+$/, '') + wsPath + guestQuery;
   }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}${wsPath}`;
+  return `${proto}//${window.location.host}${wsPath}${guestQuery}`;
 }
 
 export interface InterpreterEngineCallbacks {

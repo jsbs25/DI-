@@ -25,6 +25,7 @@ import {
   type FsrsPreview,
 } from './fsrs.ts';
 import { callLanguageAiJson, invalidInput, type AiFail } from './aiJson.ts';
+import { GUEST_TEMP_VOCAB_CAP, isGuestTempUserId } from '../guestTemp.ts';
 
 export type MasteryState = 'new' | 'learning' | 'mastered' | 'forgetting' | 'error_prone' | 'stale';
 
@@ -269,6 +270,16 @@ export async function saveWord(
     return { ok: true, card: rowToCard(existing), enriched: Boolean(existing.definition), existed: true };
   }
 
+  // 游客临时生词本上限（2026-12-13）：超限明说，不静默丢。
+  if (isGuestTempUserId(userId)) {
+    const countRow = db
+      .prepare('SELECT COUNT(*) AS c FROM lang_vocab_card WHERE user_id = ?')
+      .get(userId) as { c: number };
+    if (Number(countRow?.c) >= GUEST_TEMP_VOCAB_CAP) {
+      return invalidInput(`游客临时生词本最多存 ${GUEST_TEMP_VOCAB_CAP} 个词，已满；登录后可永久保存更多。`);
+    }
+  }
+
   const providedDefinition = String(opts?.definition || '').trim().slice(0, 1000);
   const enrichment = providedDefinition
     ? {
@@ -320,7 +331,8 @@ export async function saveWord(
   }
 
   const row = db.prepare('SELECT * FROM lang_vocab_card WHERE id = ? AND user_id = ?').get(cardId, userId) as any;
-  await safeProfileWrite(() =>
+  // 游客临时生词不进正式学习档案（2026-12-13）
+  if (!isGuestTempUserId(userId)) await safeProfileWrite(() =>
     logStudyEvent({
       userId,
       targetLang,
@@ -499,7 +511,8 @@ export async function reviewCard(
   }
 
   const updated = db.prepare('SELECT * FROM lang_vocab_card WHERE id = ? AND user_id = ?').get(card.id, userId) as any;
-  await safeProfileWrite(() =>
+  // 游客临时生词不进正式学习档案（2026-12-13）
+  if (!isGuestTempUserId(userId)) await safeProfileWrite(() =>
     logStudyEvent({
       userId,
       targetLang: card.lang,
@@ -567,4 +580,17 @@ export function listCards(userId: string, lang?: string, state?: string, limit =
     .prepare(`SELECT * FROM lang_vocab_card WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT ?`)
     .all(...params, cap) as any[];
   return rows.map(rowToCard);
+}
+
+/** 游客临时生词本 3 天清空（2026-12-13）：只删 guesttemp: 前缀且 3 天未复习/未新建的卡，真删。 */
+export function purgeExpiredGuestVocab(cutoffIso: string): number {
+  const db = getLanguageDb();
+  const res = db
+    .prepare(
+      `DELETE FROM lang_vocab_card
+       WHERE user_id LIKE 'guesttemp:%'
+         AND COALESCE(last_reviewed_at, created_at) < ?`,
+    )
+    .run(cutoffIso);
+  return Number(res.changes) || 0;
 }

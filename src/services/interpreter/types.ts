@@ -58,7 +58,7 @@ export interface InterpreterQuotaSummary {
   storageUsedBytes: number;
   storageQuotaBytes: number;
   allowed: boolean;
-  /** 2026-12-11 23:51：游客不限次（免登录）；为 true 时不显示录音开关（游客不保存录音）。 */
+  /** 游客不限次（免登录）；2026-12-13 起游客录音临时保存 3 天，开关照常显示。 */
   unlimited?: boolean;
   warning?: string;
   /** F6：游客付费路已熔断降级（免费文字翻译仍不限次）。 */
@@ -81,6 +81,9 @@ export interface InterpreterCapabilitiesResponse {
     sessionMinutesLimit: number;
     ipDailyMinutesLimit: number;
   };
+  /** 2026-12-13 游客临时档案：录音临时保存，3 天后清空，登录后永久保存。 */
+  guestTemp?: boolean;
+  guestTempNotice?: string;
   pricingReferenceUsdPerMin: {
     openaiRealtimeTranslate: number;
     geminiLiveTranslate: number;

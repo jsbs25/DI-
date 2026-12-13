@@ -299,6 +299,17 @@ import { mountMuseState } from './server/museState/index.ts';
 // ONE INTERPRETER：实时多语言同声传译系统（WebRTC OpenAI Realtime + Gemini 4 Live Translate + 录音归档 + 双语 PDF）
 import { mountInterpreterRoutes } from './server/interpreter/routes.ts';
 import { attachInterpreterWs } from './server/interpreter/wsBridge.ts';
+import { interpreterDb } from './server/interpreter/db.ts';
+import { purgeExpiredGuestVocab } from './server/languageIntel/vocabulary.ts';
+import {
+  GUEST_TEMP_NOTICE_ZH,
+  GUEST_TEMP_SHELF_CAP,
+  guestTempCutoffIso,
+  guestTempUserId,
+  guestTempUserIdFromRaw,
+  isGuestTempUserId,
+  startGuestTempSweep,
+} from './server/guestTemp.ts';
 // 同传冷启动预热+空闲保活（免费路，ONE_LIVE_WARMUP=0 可关）
 import { startLiveTranslationWarmup } from './server/live-audio/warmup.ts';
 // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程，开关 ONE_LANGUAGE_BASICS 控制
@@ -666,6 +677,20 @@ function requireSessionUser(req: express.Request, res: express.Response) {
     return null;
   }
   return user;
+}
+
+// 2026-12-13 游客临时书架：登录走真实账号；游客走 guesttemp:<前端游客ID>，3 天清空。
+// 无合法游客 ID 时明说，不回落 IP（共享 IP 会串人）。
+function shelfUserId(req: express.Request): string | null {
+  return getSessionUser(req)?.id || guestTempUserId(req);
+}
+function requireShelfUser(req: express.Request, res: express.Response): { id: string } | null {
+  const id = shelfUserId(req);
+  if (!id) {
+    res.status(401).json({ success: false, error: '游客标识缺失，刷新页面后再试；或登录后使用书架。' });
+    return null;
+  }
+  return { id };
 }
 
 function verifyMutationOrigin(req: express.Request, res: express.Response): boolean {
@@ -10858,8 +10883,8 @@ function requireVisibleBook(req: express.Request, res: express.Response, bookId:
 }
 
 app.get('/api/library/shelf', (req, res) => {
-  // 未登录不读共享 guest 书架桶（与其他访客串话）；登录用户读自己的。
-  const userId = getSessionUser(req)?.id;
+  // 2026-12-13 游客临时书架：按前端游客 ID 隔离（不读共享 guest 桶，不串人），3 天清空。
+  const userId = shelfUserId(req);
   const items = userId ? store.getBookShelf(userId) : [];
   const books = items
     .map(item => {
@@ -10867,27 +10892,40 @@ app.get('/api/library/shelf', (req, res) => {
       return book ? { ...item, book: stripBookContent(book) } : null;
     })
     .filter(Boolean);
-  res.json({ success: true, items: books });
+  res.json({
+    success: true,
+    items: books,
+    guestTemp: isGuestTempUserId(userId),
+    guestTempNotice: isGuestTempUserId(userId) ? GUEST_TEMP_NOTICE_ZH : undefined,
+  });
 });
 
 app.post('/api/library/shelf', (req, res) => {
-  const user = requireSessionUser(req, res);
+  const user = requireShelfUser(req, res);
   if (!user) return;
   const { bookId, status } = req.body;
   if (!bookId) return res.status(400).json({ success: false, error: 'bookId required' });
+  if (!requireVisibleBook(req, res, bookId)) return;
+  if (
+    isGuestTempUserId(user.id) &&
+    !store.getBookShelfItem(user.id, bookId) &&
+    store.getBookShelf(user.id).length >= GUEST_TEMP_SHELF_CAP
+  ) {
+    return res.status(413).json({ success: false, error: `游客临时书架最多放 ${GUEST_TEMP_SHELF_CAP} 本，已满；登录后可永久保存更多。` });
+  }
   const item = store.addToBookShelf(user.id, bookId, status || 'want_to_read');
   res.json({ success: true, item });
 });
 
 app.delete('/api/library/shelf/:bookId', (req, res) => {
-  const user = requireSessionUser(req, res);
+  const user = requireShelfUser(req, res);
   if (!user) return;
   const removed = store.removeFromBookShelf(user.id, req.params.bookId);
   res.json({ success: removed });
 });
 
 app.post('/api/library/shelf/:bookId/progress', (req, res) => {
-  const user = requireSessionUser(req, res);
+  const user = requireShelfUser(req, res);
   if (!user) return;
   const { progress } = req.body;
   const item = store.updateBookShelfProgress(user.id, req.params.bookId, Number(progress) || 0);
@@ -10895,7 +10933,7 @@ app.post('/api/library/shelf/:bookId/progress', (req, res) => {
 });
 
 app.post('/api/library/shelf/:bookId/meta', (req, res) => {
-  const user = requireSessionUser(req, res);
+  const user = requireShelfUser(req, res);
   if (!user) return;
   const { isFavorite, collections, status } = req.body || {};
   const item = store.updateBookShelfMeta(user.id, req.params.bookId, {
@@ -10907,7 +10945,7 @@ app.post('/api/library/shelf/:bookId/meta', (req, res) => {
 });
 
 app.post('/api/library/shelf/:bookId/reading-state', (req, res) => {
-  const user = requireSessionUser(req, res);
+  const user = requireShelfUser(req, res);
   if (!user) return;
   const book = store.books.find(b => b.id === req.params.bookId);
   if (!book) return res.status(404).json({ success: false, error: 'Book not found' });
@@ -10925,9 +10963,9 @@ app.post('/api/library/shelf/:bookId/reading-state', (req, res) => {
 });
 
 app.post('/api/library/shelf/:bookId/epub-reading-state', (req, res) => {
-  const user = getSessionUser(req);
-  if (!user) return res.status(401).json({ success: false, error: 'Unauthorized.' });
-  if (req.body.ownerId !== user.id) {
+  const user = requireShelfUser(req, res);
+  if (!user) return;
+  if (req.body.ownerId !== user.id && !(isGuestTempUserId(user.id) && req.body.ownerId === 'guest')) {
     return res.status(403).json({ success: false, error: 'Reading state account does not match the active session' });
   }
   const book = store.books.find(b => b.id === req.params.bookId);
@@ -11153,7 +11191,7 @@ app.get('/api/library/books/:id/segments', (req, res) => {
 });
 
 app.get('/api/library/books/:id/reading-progress', (req, res) => {
-  const userId = getSessionUser(req)?.id;
+  const userId = shelfUserId(req);
   const bookId = req.params.id;
   const book = store.books.find(b => b.id === bookId);
   if (book && !isBookVisibleToViewer(book, getSessionUser(req))) {
@@ -11169,7 +11207,7 @@ app.get('/api/library/books/:id/reading-progress', (req, res) => {
 });
 
 app.post('/api/library/books/:id/reading-progress', (req, res) => {
-  const user = requireSessionUser(req, res);
+  const user = requireShelfUser(req, res);
   if (!user) return;
   if (!requireVisibleBook(req, res, req.params.id)) return;
   const userId = user.id;
@@ -11178,7 +11216,8 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
   if (
     typeof body.expectedOwnerId === 'string' &&
     body.expectedOwnerId.trim() &&
-    body.expectedOwnerId.trim() !== userId
+    body.expectedOwnerId.trim() !== userId &&
+    !(isGuestTempUserId(userId) && body.expectedOwnerId.trim() === 'guest')
   ) {
     return res.status(403).json({ success: false, error: 'Account changed before reading progress could be saved.' });
   }
@@ -11208,7 +11247,7 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
         ? book.chapters.find((c) => c.id === body.chapterId)
         : undefined;
     if (book) {
-      recordReadingEvent({
+      if (!isGuestTempUserId(userId)) recordReadingEvent({
         userId,
         bookId: book.id,
         bookTitle: book.title,
@@ -11436,7 +11475,7 @@ app.post('/api/library/books/:id/knowledge-notes', (req, res) => {
     evidenceResult.evidence.citation
   );
   try {
-    recordReadingEvent({
+    if (!isGuestTempUserId(user.id)) recordReadingEvent({
       userId: user.id,
       bookId: book.id,
       bookTitle: book.title,
@@ -11451,7 +11490,7 @@ app.post('/api/library/books/:id/knowledge-notes', (req, res) => {
 });
 
 app.post('/api/library/books/:id/progress', (req, res) => {
-  const user = requireSessionUser(req, res);
+  const user = requireShelfUser(req, res);
   if (!user) return;
   const { progress } = req.body;
   const book = requireVisibleBook(req, res, req.params.id);
@@ -11461,7 +11500,7 @@ app.post('/api/library/books/:id/progress', (req, res) => {
     progress: Number(progress),
   });
   try {
-    recordReadingEvent({
+    if (!isGuestTempUserId(user.id)) recordReadingEvent({
       userId: user.id,
       bookId: book.id,
       bookTitle: book.title,
@@ -11504,7 +11543,7 @@ app.post('/api/library/books/:id/annotations', (req, res) => {
   try {
     const book = store.books.find((b) => b.id === req.params.id);
     const ch = book?.chapters?.find((c) => c.id === String(chapterId || 'ch1'));
-    recordReadingEvent({
+    if (!isGuestTempUserId(user.id)) recordReadingEvent({
       userId: user.id,
       bookId: req.params.id,
       bookTitle: book?.title || '图书馆书籍',
@@ -12875,6 +12914,12 @@ async function startServer() {
   } catch (err) {
     console.warn('[ONE Interpreter] 挂载失败（不影响主服务）:', err);
   }
+  // 2026-12-13 游客临时档案 3 天清空：书架/生词/同传录音，每小时真删过期 guesttemp 数据。
+  startGuestTempSweep([
+    () => store.purgeExpiredGuestShelf(guestTempCutoffIso()),
+    () => purgeExpiredGuestVocab(guestTempCutoffIso()),
+    () => interpreterDb.purgeExpiredGuestTempSessions(guestTempCutoffIso()),
+  ]);
   const wss = new WebSocketServer({ noServer: true });
   attachMessengerWs(wss as any);
   const aiLiveWss = new WebSocketServer({ noServer: true });
@@ -12895,7 +12940,13 @@ async function startServer() {
         ? fwd.split(',').map((s) => s.trim()).filter(Boolean)
         : [];
     const ip = fwdParts[fwdParts.length - 1] || (wsReq as any).socket?.remoteAddress || '';
-    return { id: `guest:${ip}`, name: 'Guest', isBoss: false };
+    // 2026-12-13 游客临时档案：WS 带 ?guestId= 时与 REST 同科目 guesttemp:<id>（录音可保存，3 天清空）。
+    try {
+      const q = new URL((wsReq as any).url || '', 'http://localhost').searchParams;
+      const tempId = guestTempUserIdFromRaw(q.get('guestId'));
+      if (tempId) return { id: tempId, name: 'Guest', isBoss: false, guestIp: ip };
+    } catch {}
+    return { id: `guest:${ip}`, name: 'Guest', isBoss: false, guestIp: ip };
   });
 
   httpServer.on('upgrade', (request, socket, head) => {

@@ -603,12 +603,13 @@ export const languageIntelApi = {
     const r = await get<Record<string, unknown>>(`/vocabulary/list?${qs.toString()}`);
     return camelizeList<VocabCard>(pick(r, 'cards', 'items'));
   },
-  getDueVocabulary: async (lang?: string): Promise<{ cards: VocabCard[]; stats?: VocabularyStats }> => {
+  getDueVocabulary: async (lang?: string): Promise<{ cards: VocabCard[]; stats?: VocabularyStats; guestTemp?: boolean }> => {
     const qs = lang ? `?lang=${encodeURIComponent(lang)}` : '';
     const r = await get<Record<string, unknown>>(`/vocabulary/due${qs}`);
     return {
       cards: camelizeList<VocabCard>(pick(r, 'cards', 'items')),
       stats: (r.stats as VocabularyStats) ?? undefined,
+      guestTemp: r.guestTemp === true,
     };
   },
   reviewVocabulary: async (input: { cardId: string; quality: number }): Promise<VocabCard> => {

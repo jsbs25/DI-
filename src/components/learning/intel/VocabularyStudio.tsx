@@ -48,6 +48,7 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
   const [saving, setSaving] = useState(false);
   const [savedCard, setSavedCard] = useState<VocabCard | null>(null);
   const [error, setError] = useState('');
+  const [guestTemp, setGuestTemp] = useState(false);
   const [libraryWords, setLibraryWords] = useState<
     Array<{
       id: string;
@@ -102,6 +103,7 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
       setFlipped(false);
       setReviewed(0);
       setStats(due.stats ?? ov?.vocabularyStats ?? null);
+      setGuestTemp(due.guestTemp === true);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -227,7 +229,9 @@ export const VocabularyStudio: React.FC<VocabularyStudioProps> = ({ lang, target
         </h2>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
           {zh
-            ? '按记忆曲线安排复习：看词想意思，翻卡自评，答得越熟下次隔得越久。卡片存在你的账号里，换设备也不丢。'
+            ? guestTemp
+              ? '按记忆曲线安排复习：看词想意思，翻卡自评。游客生词临时保存，3天后清空；登录后永久保存。'
+              : '按记忆曲线安排复习：看词想意思，翻卡自评，答得越熟下次隔得越久。卡片存在你的账号里，换设备也不丢。'
             : 'Spaced repetition on the server: recall, flip, self-rate — the better you know it, the later it comes back.'}
         </p>
       </header>

@@ -1842,16 +1842,19 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 />
                 <span>{t.autoPlay}</span>
               </label>
-              {capabilities?.quota?.unlimited !== true && (
-                <label className="flex cursor-pointer items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={recordEnabled}
-                    disabled={isLive}
-                    onChange={(e) => setRecordEnabled(e.target.checked)}
-                  />
-                  <span>{t.recordToggle}</span>
-                </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={recordEnabled}
+                  disabled={isLive}
+                  onChange={(e) => setRecordEnabled(e.target.checked)}
+                />
+                <span>{t.recordToggle}</span>
+              </label>
+              {capabilities?.guestTemp && (
+                <p className="text-[11px] leading-relaxed" style={{ color: mutedText }}>
+                  游客录音临时保存，3天后清空；登录后永久保存。
+                </p>
               )}
               <div className="flex gap-1.5 pt-1">
                 <button
