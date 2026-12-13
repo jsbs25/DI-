@@ -1095,6 +1095,15 @@ export default function App() {
         };
   const mobileSubpageTitle = mobileSubpageTitleMap[currentTab] || currentTab;
 
+  // 2026-12-13 浏览器只供 001/002：普通人直达 /web 回庭院，不显示入口。
+  // 必须放在 brand/Boss 条件 return 之前：hooks 顺序不能随登录态变化，
+  // 否则 Boss 登录瞬间 hook 数量变化，整页进错误边界（2026-12-13 截图）。
+  useEffect(() => {
+    if (currentTab === 'one-web' && authChecked && !(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')) {
+      setCurrentTab('globe');
+    }
+  }, [currentTab, authChecked, currentUser]);
+
   // 2026-12-11 全开放定版：取消钥匙码门禁，未登录也能浏览全站；登录只在点 logo 后
   // 的私人空间入口（AuthModal 薄层）发生。brand 页例外保留。
   if (!currentUser && currentTab === 'brand') {
@@ -1147,12 +1156,6 @@ export default function App() {
   }
 
   // 阶段 3：桌面左侧导航常驻（含主页；AI 中心是全屏聊天工作区，保持无侧栏）
-  // 2026-12-13 浏览器只供 001/002：普通人直达 /web 回庭院，不显示入口
-  useEffect(() => {
-    if (currentTab === 'one-web' && authChecked && !(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')) {
-      setCurrentTab('globe');
-    }
-  }, [currentTab, authChecked, currentUser]);
   const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub';
   // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
   // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
