@@ -43,6 +43,7 @@ Record timestamps on a monotonic clock and associate every measurement with a se
 | Translation adequacy | Human-rated meaning preservation, omissions, additions, terminology, grammar, and naturalness |
 | Simultaneous lag | Average Lagging / Average Proportion / Differentiable Average Lagging where the benchmark setup supports them |
 | Reliability | Reconnect success, packet loss tolerance, duplicate/missing segment rate, crash rate, and recovery time |
+| Uplink packetization | Capture frame size, provider packet size, packets/s, payload bytes, max/mean buffering delay, and dropped/reordered frames |
 
 Report p50, p90, and p95. Do not use the most recent 20 ms microphone packet as the start time for latency.
 
@@ -81,3 +82,6 @@ A change is eligible for production only after:
 - Stale-preview, reconnection, session-epoch, and transcript-persistence tests pass.
 - The deployment preserves protected user data and secrets.
 - A health check verifies the app; an interpreter-specific smoke test verifies the new backend path is actually serving.
+
+
+Packetization measurements must distinguish transport arithmetic from provider-observed performance. For each profile, replay the exact same PCM recording and record provider/model version, source direction, first source/target text/audio timestamps, p50/p95, partial revision cadence, final transcript quality, and dropped frames. Never use a calculated batching delay as a substitute for measured translation latency.
