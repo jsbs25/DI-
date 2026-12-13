@@ -1629,9 +1629,9 @@ export class EuropePmcConnector implements LibraryConnector {
   }
 
   async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
-    const raw = locator.record?.externalId || locator.doi || locator.identifier || locator.id || '';
+    const raw = String(locator.record?.externalId || locator.doi || locator.identifier || locator.id || '');
     const doi = normalizeAcademicDoi(locator.record?.doi || locator.doi || raw);
-    const id = raw.replace(/^(?:PMC|PMID|MED|PPR):/i, '');
+    const id = raw.replace(/^(?:PMCID|PMC|PMID|MED|PPR)\s*:\s*/i, '').trim();
     const query = doi ? `DOI:${doi}` : /^PMC\d+$/i.test(id) || /^\d+$/.test(id) ? `EXT_ID:${id}` : undefined;
     if (!query) return failed(new Error('Europe PMC requires a DOI, PMID, or PMCID.'));
     try {
