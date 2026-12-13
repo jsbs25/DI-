@@ -36,6 +36,7 @@ The latest deployment copied 1,632 files using the protected SFTP workflow and t
 - [Research register](./RESEARCH_REGISTER.md): official APIs, papers, and open-source implementations worth evaluating.
 - [Acceptance standard](./ACCEPTANCE_STANDARD.md): latency, streaming, accuracy, and reliability gates.
 - [Roadmap](./ROADMAP.md): ordered engineering experiments and release gates.
+- [Experiment log](./EXPERIMENT_LOG.md): dated hypotheses, reproducible measurements, decisions, and limitations.
 
 ## Definition of success
 
