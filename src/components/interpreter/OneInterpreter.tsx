@@ -182,7 +182,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       return {
         eyebrow: 'ONE 独一 · 实时翻译',
         heroTitle: '实时同声传译',
-        heroSub: '开口即出双语字幕与自然语音 · 支持 74 种语言与高清双语 PDF 导出',
+        heroSub: '开口即出双语字幕与自然语音 · 开口即译 · 双语字幕与 PDF 导出',
         audioBtn: '语音设置',
         archiveBtn: '历史记录',
         secControl: '语种与同传',
@@ -1912,6 +1912,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             </button>
           )}
 
+          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs text-[var(--i2-text)]" title={capabilities?.guestTemp ? '游客录音临时保存，3天后清空；登录后永久保存。' : t.recordToggle}>
+            <input type="checkbox" checked={recordEnabled} disabled={isLive} onChange={(e) => setRecordEnabled(e.target.checked)} />
+            <span>{t.recordToggle}</span>
+          </label>
           <button
             type="button"
             onClick={() => setShowAudioMixer((v) => !v)}

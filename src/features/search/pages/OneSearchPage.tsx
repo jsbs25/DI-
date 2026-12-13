@@ -147,7 +147,7 @@ export function OneSearchPage({ lang, onNavigateTab, canUseBrowser }: OneSearchP
             onChange={(event) => setQuery(event.target.value)}
             placeholder={
               uiLang === 'zh'
-                ? '搜索互联网，或输入网址…'
+                ? '搜 ONE 书库与学习资料…'
                 : uiLang === 'ar'
                   ? 'ابحث في الإنترنت أو أدخل عنوان موقع…'
                   : 'Search the web or enter a website…'

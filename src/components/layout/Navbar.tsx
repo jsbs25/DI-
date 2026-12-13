@@ -214,13 +214,13 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, []);
 
-  const languages: { code: Language; label: string; flag: string }[] = [
-    { code: 'zh', label: '中文', flag: '🇨🇳' },
-    { code: 'en', label: 'English', flag: '🇺🇸' },
-    { code: 'ar', label: 'العربية', flag: '🇯🇴' },
-    { code: 'es', label: 'Español', flag: '🇪🇸' },
-    { code: 'fr', label: 'Français', flag: '🇫🇷' },
-    { code: 'ru', label: 'Русский', flag: '🇷🇺' },
+  const languages: { code: Language; label: string }[] = [
+    { code: 'zh', label: '中文' },
+    { code: 'en', label: 'English' },
+    { code: 'ar', label: 'العربية' },
+    { code: 'es', label: 'Español' },
+    { code: 'fr', label: 'Français' },
+    { code: 'ru', label: 'Русский' },
   ];
 
   if (isGardenHome && immersive) {
@@ -305,32 +305,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Column 3 (Right): Clean Integrated Utilities & Profile Avatar */}
           <div className="flex shrink-0 items-center justify-self-end gap-1 sm:gap-1.5">
-            {batteryState && (
-              <div
-                title={
-                  batteryState.charging
-                    ? lang === 'zh'
-                      ? `正在充电 · ${batteryState.level}%`
-                      : `Charging · ${batteryState.level}%`
-                    : lang === 'zh'
-                      ? `设备电量 ${batteryState.level}%`
-                      : `Battery ${batteryState.level}%`
-                }
-                aria-label={`Battery ${batteryState.level}%${batteryState.charging ? ' charging' : ''}`}
-                className={`${isGardenHome ? 'hidden lg:flex' : 'hidden sm:flex'} h-8 items-center gap-1 px-2 text-[11px] font-medium tabular-nums opacity-85`}
-              >
-                {batteryState.charging ? (
-                  <BatteryCharging className="h-4 w-4 text-[var(--i2-success)]" />
-                ) : batteryState.level >= 70 ? (
-                  <BatteryFull className="h-4 w-4 text-[var(--i2-text-secondary)]" />
-                ) : batteryState.level >= 25 ? (
-                  <BatteryMedium className="h-4 w-4 opacity-80" />
-                ) : (
-                  <BatteryLow className="h-4 w-4 text-[var(--i2-danger)]" />
-                )}
-                <span className="hidden md:inline">{batteryState.level}%</span>
-              </div>
-            )}
 
             {currentUser?.isBoss && onOpenBossKeys && (
               <button
@@ -369,7 +343,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <button
                 type="button"
                 onClick={onToggleTheme}
-                title={theme === 'dark' ? (lang === 'zh' ? '切换冰晶亮色玻璃' : 'Switch to Arctic Light Glass') : (lang === 'zh' ? '切换深空暗色玻璃' : 'Switch to Obsidian Glass')}
+                title={theme === 'dark' ? (lang === 'zh' ? '切换浅色' : 'Switch to light') : (lang === 'zh' ? '切换深色' : 'Switch to dark')}
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
                 className={`${isGardenHome ? 'hidden md:flex' : 'flex'} h-9 w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
@@ -401,7 +375,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                           : 'text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)]'
                       }`}
                     >
-                      <span>{l.flag}</span>
                       <span>{l.label}</span>
                     </button>
                   ))}
@@ -480,7 +453,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {onToggleTheme && (
                       <button type="button" onClick={() => { onToggleTheme(); setUserDropdownOpen(false); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">
                         {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
-                        <span>{theme === 'dark' ? (lang === 'zh' ? '切换冰晶亮色玻璃' : 'Arctic Light Glass') : (lang === 'zh' ? '切换深空暗色玻璃' : 'Obsidian Dark Glass')}</span>
+                        <span>{theme === 'dark' ? (lang === 'zh' ? '切换浅色' : 'Arctic Light Glass') : (lang === 'zh' ? '切换深色' : 'Obsidian Dark Glass')}</span>
                       </button>
                     )}
                     <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer">

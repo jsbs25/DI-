@@ -151,9 +151,9 @@ export async function readAIStream(
   let result: AIStreamResult = {};
   // 首个真实内容（delta/progress/agent_step）的截止时间：服务端每 3.5s 发 ping 保活，
   // 若模型链路整段卡死（多模型依次超时），ping 会一直来、前端空等无上限。
-  // 120s 内没有任何真实内容就判定链路假死，取消读取交调用方重试/报错；
+  // 30s 内没有任何真实内容就判定链路假死，取消读取交调用方重试/报错；
   // 收到第一个真实内容后解除（长任务靠 agent_step/progress 持续报活，不误杀）。
-  const FIRST_CONTENT_TIMEOUT_MS = 120_000;
+  const FIRST_CONTENT_TIMEOUT_MS = 30_000;
   let sawContent = false;
   const firstContentDeadline = Date.now() + FIRST_CONTENT_TIMEOUT_MS;
 
