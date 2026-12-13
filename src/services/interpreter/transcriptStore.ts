@@ -109,6 +109,18 @@ export function applyPartialUpdate(
   if (!segId) return state;
 
   const isSpeculative = segId === 'spec_live' || segId === 'speculative_live';
+
+  // Reject same-language mirror partials (e.g. zh -> zh "你好。" -> "你好。")
+  const baseIso = (c?: string) => String(c || '').trim().toLowerCase().split(/[-_]/)[0];
+  const srcIso = baseIso(partial.sourceLanguage);
+  const tgtIso = baseIso(partial.targetLanguage);
+  if (srcIso && tgtIso && srcIso !== 'auto' && tgtIso !== 'auto' && srcIso === tgtIso && !partial.isRevision) {
+    return {
+      ...state,
+      duplicatesBlocked: state.duplicatesBlocked + 1,
+    };
+  }
+
   const existing = state.byId[segId];
   const incomingState = inferStateFromPartial(partial);
   const incomingIsFinal = Boolean(partial.isFinalized || incomingState === 'finalized');
@@ -149,6 +161,29 @@ export function applyPartialUpdate(
 
   const nextById = { ...state.byId };
   let nextLocalSeq = state.nextLocalSeq;
+
+  // When a brand-new live segment starts streaming, settle any older stale unfinalized partials
+  // so two bubbles can never remain stuck in "Translating..." simultaneously.
+  if (!existing && !incomingIsFinal && ((partial.sourceText || '').trim() || (partial.translatedText || '').trim())) {
+    const nowMs = Date.now();
+    for (const [oid, oseg] of Object.entries(nextById)) {
+      if (oid === segId || oseg.isFinalized) continue;
+      const oUpdated = oseg.lastUpdatedMs ?? Date.parse(oseg.createdAt || '');
+      if (!Number.isFinite(oUpdated) || nowMs - oUpdated >= 1500) {
+        if (!oseg.sourceText.trim() && !oseg.translatedText.trim()) {
+          delete nextById[oid];
+        } else {
+          nextById[oid] = {
+            ...oseg,
+            isFinalized: true,
+            state: 'finalized',
+            stableSourcePrefix: oseg.sourceText,
+            stableTranslatedPrefix: oseg.translatedText,
+          };
+        }
+      }
+    }
+  }
 
   // When an authoritative non-speculative segment arrives, cleanly drop any legacy spec_live placeholder
   if (!isSpeculative) {
@@ -679,4 +714,25 @@ export function groupConversationBubbles(
   }
 
   return bubbles;
+}
+
+/**
+ * Immediately removes an unfinalized provisional segment cancelled by the server
+ * (e.g. opposite-channel same-language mirror, acoustic echo, or out-of-pair hallucination).
+ */
+export function cancelPartialSegment(
+  state: TranscriptStoreState,
+  segmentId: string,
+): TranscriptStoreState {
+  const segId = String(segmentId || '').trim();
+  if (!segId) return state;
+  const existing = state.byId[segId];
+  if (!existing || existing.isFinalized) return state;
+  const nextById = { ...state.byId };
+  delete nextById[segId];
+  return {
+    ...state,
+    byId: nextById,
+    orderedIds: sortIds(nextById),
+  };
 }

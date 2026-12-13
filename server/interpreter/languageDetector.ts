@@ -379,3 +379,109 @@ export function sanitizeAsrScriptArtifacts(rawText: string, sourceLang?: string)
 
   return text;
 }
+
+/**
+ * Returns true when two language codes refer to the same explicit base language (e.g. zh-CN and zh).
+ */
+export function isSameBaseLanguage(a?: string | null, b?: string | null): boolean {
+  const ba = baseCode(a);
+  const bb = baseCode(b);
+  return ba !== 'auto' && bb !== 'auto' && ba === bb;
+}
+
+const VIETNAMESE_STRICT_DIACRITICS_RE = /[ăđơưĂĐƠƯằắẳẵặầấẩẫậềếểễệồốổỗộờớởỡợừứửữựảãạẻẽẹỉĩịỏõọủũụỷỹỵ]/u;
+const VIETNAMESE_CIRCUMFLEX_RE = /[âêôÂÊÔàáèéìíòóùúỳý]/gu;
+const LATIN_PAIR_LANGS = new Set(['en', 'fr', 'es', 'de', 'it', 'pt', 'tr', 'id', 'ms', 'vi', 'nl', 'pl', 'sv', 'no', 'da', 'fi', 'cs', 'ro', 'hu', 'tl']);
+
+/**
+ * Detects obvious third-language ASR hallucinations when the user locked an explicit
+ * two-language conversation pair (e.g. Chinese <-> English producing Vietnamese "Nhiều hôm").
+ */
+export function isOutOfPairHallucination(
+  rawText: string,
+  langA?: string | null,
+  langB?: string | null,
+): boolean {
+  const cA = baseCode(langA);
+  const cB = baseCode(langB);
+  if (cA === 'auto' || cB === 'auto') return false;
+  const pair = new Set([cA, cB]);
+
+  const text = String(rawText || '').trim();
+  if (!text) return false;
+
+  const ar = countMatches(text, ARABIC_RE);
+  const han = countMatches(text, HAN_RE);
+  const kana = countMatches(text, KANA_RE);
+  const hangul = countMatches(text, HANGUL_RE);
+  const cyrillic = countMatches(text, CYRILLIC_RE);
+  const thai = countMatches(text, THAI_RE);
+  const deva = countMatches(text, DEVANAGARI_RE);
+  const hebrew = countMatches(text, HEBREW_RE);
+  const greek = countMatches(text, GREEK_RE);
+  const latin = countMatches(text, LATIN_RE);
+  const total = ar + han + kana + hangul + cyrillic + thai + deva + hebrew + greek + latin;
+  if (total === 0) return false;
+
+  // Vietnamese diacritics hallucination (e.g. "Nhiều hôm" for Chinese "你好") when neither side is Vietnamese
+  if (!pair.has('vi') && latin >= 2) {
+    const hasStrictVi = VIETNAMESE_STRICT_DIACRITICS_RE.test(text);
+    const circumflexCount = countMatches(text, VIETNAMESE_CIRCUMFLEX_RE);
+    const wordCount = text.split(/s+/).filter(Boolean).length;
+    if (hasStrictVi || (circumflexCount >= 2 && wordCount <= 5 && !pair.has('fr') && !pair.has('pt') && !pair.has('es') && !pair.has('it'))) {
+      return true;
+    }
+  }
+
+  // Turkish-only letters hallucination when neither side is Turkish
+  if (!pair.has('tr') && /[ğşıİ]/u.test(text) && text.length <= 40) return true;
+
+  // Non-Latin foreign script hallucinations (allow single stray kana inside Chinese to be sanitized instead)
+  if (!pair.has('ja') && kana >= 2 && kana >= total * 0.35) return true;
+  if (!pair.has('ko') && hangul >= 2 && hangul >= total * 0.35) return true;
+  if (!pair.has('ar') && !pair.has('fa') && !pair.has('ur') && ar >= 2 && ar >= total * 0.35) return true;
+  if (!pair.has('ru') && !pair.has('uk') && !pair.has('bg') && !pair.has('sr') && cyrillic >= 3 && cyrillic >= total * 0.35) return true;
+  if (!pair.has('th') && thai >= 2 && thai >= total * 0.35) return true;
+  if (!pair.has('hi') && !pair.has('mr') && !pair.has('ne') && deva >= 2 && deva >= total * 0.35) return true;
+  if (!pair.has('he') && hebrew >= 2 && hebrew >= total * 0.35) return true;
+  if (!pair.has('el') && greek >= 2 && greek >= total * 0.35) return true;
+
+  return false;
+}
+
+/**
+ * Detects spoken language strictly constrained to the selected explicit language pair when
+ * neither side is "auto", preventing random third-language labels (like Vietnamese in a ZH<->EN session).
+ */
+export function resolveStrictPairSourceLanguage(
+  rawText: string,
+  langA?: string | null,
+  langB?: string | null,
+  fallback?: string | null,
+): SpokenLanguageDetection {
+  const cA = baseCode(langA);
+  const cB = baseCode(langB);
+  const det = detectSpokenLanguage(rawText, cA, cB);
+  if (cA === 'auto' || cB === 'auto') return det;
+
+  const pair = new Set([cA, cB]);
+  if (det.code !== 'auto' && pair.has(det.code)) return det;
+
+  // Snap to the matching script inside the locked pair
+  const text = String(rawText || '').trim();
+  const han = countMatches(text, HAN_RE);
+  const latin = countMatches(text, LATIN_RE);
+  if (han >= 1 && (pair.has('zh') || pair.has('yue'))) {
+    return { code: pair.has('zh') ? 'zh' : 'yue', confidence: 0.85 };
+  }
+  const latinInPair = [...pair].filter((c) => LATIN_PAIR_LANGS.has(c));
+  if (latin >= 2 && latinInPair.length === 1) {
+    return { code: latinInPair[0], confidence: 0.78 };
+  }
+
+  const fb = baseCode(fallback);
+  if (fb !== 'auto' && pair.has(fb)) {
+    return { code: fb, confidence: 0.6 };
+  }
+  return { code: 'auto', confidence: 0 };
+}

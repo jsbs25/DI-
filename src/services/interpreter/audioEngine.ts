@@ -37,7 +37,7 @@ const BIN_V2_UP_B = 0x23;
 const BIN_DOWN_A_PCM24K = 0x10;
 const BIN_DOWN_B_PCM24K = 0x11;
 const HEADPHONE_DEVICE_RE = /headphone|headset|earbud|earphone|airpods|earpods|buds|pods|bluetooth|hands-free|handsfree|bose|sony wh|sony wf|jabra|beats|sennheiser|shokz|耳机|蓝牙/i;
-const SPEAKER_POST_PLAYBACK_TAIL_MS = 380;
+const SPEAKER_POST_PLAYBACK_TAIL_MS = 650;
 
 const BCP47_MAP: Record<string, string> = {
   zh: 'zh-CN',
@@ -246,6 +246,7 @@ export interface InterpreterEngineCallbacks {
   onError: (message: string) => void;
   onTranslatedSpeechActive?: (active: boolean) => void;
   onOutputModeChange?: (mode: 'speaker' | 'headphones') => void;
+  onSegmentCancelled?: (segmentId: string) => void;
   /** 声纹识别切换说话人时触发（2026-12-12 追加） */
   onSpeakerChanged?: (info: { channel: 'A' | 'B'; speakerId: string; speakerLabel: string; confidence: number }) => void;
   /** F2：服务端无语音 Key、通道降级为纯文本翻译模式时触发（不再假装已连接） */
@@ -1220,6 +1221,8 @@ export class InterpreterAudioEngine {
             msg.segmentId,
             msg.channel === 'B' ? 'B' : 'A',
           );
+        } else if (msg.type === 'session.segment.cancelled' && msg.segmentId) {
+          this.callbacks.onSegmentCancelled?.(String(msg.segmentId));
         } else if (msg.type === 'session.segment.finalized' && msg.segment) {
           const finalizedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';

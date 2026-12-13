@@ -67,6 +67,7 @@ import type {
 import {
   applyFinalizedSegment,
   applyPartialUpdate,
+  cancelPartialSegment,
   createInitialTranscriptStore,
   finalizeStalePartials,
   groupConversationBubbles,
@@ -1060,6 +1061,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           },
           onRouteResolved: () => {},
           onOutputModeChange: (m) => setAudioOutputMode(m),
+          onSegmentCancelled: (segmentId) => {
+            setTranscriptStore((prev) => cancelPartialSegment(prev, segmentId));
+          },
           onPartial: (partial) => {
             feedLiveIntelligence({
               segmentId: partial.segmentId,
@@ -1795,7 +1799,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   return (
     <div
-      className="mx-auto flex h-[calc(100dvh-var(--one-topbar-h,56px)-var(--one-safe-top,0px)-6.25rem-var(--one-safe-bottom,0px))] lg:h-[calc(100dvh-var(--one-topbar-h,56px)-var(--one-safe-top,0px)-var(--one-safe-bottom,0px)-1rem)] w-full max-w-[900px] flex-col overflow-hidden px-3 pt-2 pb-1 sm:px-5 font-sans"
+      className="mx-auto flex h-[calc(100dvh-var(--one-topbar-h,62px)-var(--one-safe-top,0px)-6.25rem-var(--one-safe-bottom,0px))] lg:h-[calc(100dvh-var(--one-topbar-h,62px)-var(--one-safe-top,0px)-var(--one-safe-bottom,0px)-0.5rem)] w-full max-w-[900px] flex-col overflow-hidden px-3 pt-2 pb-1 sm:px-5 font-sans"
+      style={
+        isAr
+          ? undefined
+          : {
+              fontFamily:
+                "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
+            }
+      }
       dir={isAr ? 'rtl' : 'ltr'}
     >
       {/* ── Minimalist Compact Top Bar: Language Pair + Essential Tools Only ── */}
@@ -2465,7 +2477,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 );
               })()
             ) : (
-            <div className="flex-1 overflow-y-auto overscroll-contain px-1 py-2">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-2">
               {conversationBubbles.length === 0 && !isLive ? (
                 <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-4 text-center">
                   <div

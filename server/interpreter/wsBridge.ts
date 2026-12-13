@@ -38,7 +38,7 @@ import {
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
 import { resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
-import { detectSpokenLanguage, isOppositeChannelEcho, isRecentEmittedTranslationEcho, resolveBidirectionalRoute, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
+import { detectSpokenLanguage, isOppositeChannelEcho, isOutOfPairHallucination, isRecentEmittedTranslationEcho, isSameBaseLanguage, resolveBidirectionalRoute, resolveStrictPairSourceLanguage, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
 import {
   getInterpreterLiveAiClient,
   getInterpreterProviderAvailability,
@@ -107,6 +107,8 @@ interface ChannelState {
   firstOutputAudioEmitted: boolean;
   inputBuffer: string;
   outputBuffer: string;
+  /** Set true when current turn is detected as opposite-channel same-language echo or out-of-pair hallucination */
+  suppressedTurn: boolean;
   closing: boolean;
   finalizeTimer: ReturnType<typeof setTimeout> | null;
   fallbackFlushTimer: ReturnType<typeof setTimeout> | null;
@@ -608,6 +610,41 @@ export function attachInterpreterWs(
       );
     };
 
+    const getSessionLanguagePair = (): [string, string] => {
+      const chA = channels.get('A');
+      const chB = channels.get('B');
+      const langA = chA?.sourceLanguage && chA.sourceLanguage !== 'auto'
+        ? chA.sourceLanguage
+        : (chB?.targetLanguage || 'auto');
+      const langB = chA?.targetLanguage && chA.targetLanguage !== 'auto'
+        ? chA.targetLanguage
+        : (chB?.sourceLanguage || 'auto');
+      return [langA, langB];
+    };
+
+    const cancelAndResetChannelTurn = (ch: ChannelState, reason: string) => {
+      if (ch.finalizeTimer) {
+        clearTimeout(ch.finalizeTimer);
+        ch.finalizeTimer = null;
+      }
+      if (ch.firstInputTranscriptEmitted || ch.firstOutputTranscriptEmitted || ch.inputBuffer || ch.outputBuffer) {
+        safeSend(ws, {
+          type: 'session.segment.cancelled',
+          channel: ch.channel,
+          segmentId: ch.activeSegmentId,
+          reason,
+        });
+      }
+      ch.activeSegmentId = `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+      ch.inputBuffer = '';
+      ch.outputBuffer = '';
+      ch.activeTurnFirstAudioAt = 0;
+      ch.firstInputTranscriptEmitted = false;
+      ch.firstOutputTranscriptEmitted = false;
+      ch.firstOutputAudioEmitted = false;
+      ch.suppressedTurn = false;
+    };
+
     const finalizeChannelSegment = (
       ch: ChannelState,
       reason: 'turn_complete' | 'pause_flush' | 'close' | 'flush',
@@ -623,13 +660,10 @@ export function attachInterpreterWs(
       const tgtRaw = ch.outputBuffer.trim();
       const tgt = ch.targetLanguage === 'zh' ? sanitizeChineseOutput(tgtRaw).text : tgtRaw;
 
-      // In auto-bidirectional mode, the opposite (suppressed) channel may accumulate inputTranscription
-      // with ZERO outputTranscription. Never persist or pollute the feed with an untranslated opposite-channel echo!
+      const [pairA, pairB] = getSessionLanguagePair();
       const isAutoDual = channels.size > 1;
-      if (!tgt && (isAutoDual || !src)) {
-        ch.inputBuffer = '';
-        ch.outputBuffer = '';
-        ch.activeTurnFirstAudioAt = 0;
+      if (ch.suppressedTurn || (!tgt && (isAutoDual || !src))) {
+        cancelAndResetChannelTurn(ch, 'suppressed_or_empty');
         return;
       }
 
@@ -637,35 +671,43 @@ export function attachInterpreterWs(
       const cleanSrc = sanitizeAsrScriptArtifacts(src, ch.sourceLanguage);
       const cleanTgt = sanitizeAsrScriptArtifacts(tgt, ch.targetLanguage);
 
+      // Suppress out-of-pair third-language ASR hallucinations (e.g. Vietnamese "Nhiều hôm" in ZH<->EN session)
+      if (isOutOfPairHallucination(cleanSrc, pairA, pairB)) {
+        cancelAndResetChannelTurn(ch, 'out_of_pair_hallucination');
+        return;
+      }
+
       // Suppress acoustic speaker echoes (matches ANY translation this socket emitted in last 11s)
       // AND suppress opposite-channel echoes unconditionally (even on single-channel sessions)
       if (
         isRecentEmittedTranslationEcho(cleanSrc, recentEmittedOutputs) ||
         isOppositeChannelEcho(cleanSrc, cleanTgt, ch.targetLanguage)
       ) {
-        ch.inputBuffer = '';
-        ch.outputBuffer = '';
-        ch.activeTurnFirstAudioAt = 0;
+        cancelAndResetChannelTurn(ch, 'echo_suppressed');
         return;
       }
       if (isRecentDuplicate(cleanSrc, cleanTgt)) {
-        ch.inputBuffer = '';
-        ch.outputBuffer = '';
-        ch.activeTurnFirstAudioAt = 0;
+        cancelAndResetChannelTurn(ch, 'duplicate_suppressed');
         return;
       }
 
       const chA = channels.get('A');
       const chB = channels.get('B');
-      const detSrc = detectSpokenLanguage(cleanSrc || cleanTgt, chA?.sourceLanguage || chB?.targetLanguage, chA?.targetLanguage);
+      const detSrc = resolveStrictPairSourceLanguage(cleanSrc || cleanTgt, pairA, pairB, ch.sourceLanguage);
       const resolvedSourceLanguage =
-        detSrc.code !== 'auto' && detSrc.confidence >= 0.72
+        detSrc.code !== 'auto' && detSrc.confidence >= 0.65
           ? detSrc.code
           : ch.sourceLanguage !== 'auto'
             ? ch.sourceLanguage
             : ch.channel === 'B'
               ? (chA?.targetLanguage || 'auto')
               : (chB?.targetLanguage || 'auto');
+
+      // Never finalize a same-language mirror turn (e.g. zh -> zh "你好。" -> "你好。")
+      if (isSameBaseLanguage(resolvedSourceLanguage, ch.targetLanguage)) {
+        cancelAndResetChannelTurn(ch, 'same_language_mirror');
+        return;
+      }
 
       const endMs = Math.max(0, Date.now() - sessionOriginMs);
       const startMs = ch.activeTurnFirstAudioAt > 0
@@ -726,6 +768,7 @@ export function attachInterpreterWs(
       ch.firstInputTranscriptEmitted = false;
       ch.firstOutputTranscriptEmitted = false;
       ch.firstOutputAudioEmitted = false;
+      ch.suppressedTurn = false;
     };
 
     const scheduleAutoFinalize = (ch: ChannelState) => {
@@ -910,87 +953,145 @@ export function attachInterpreterWs(
             const sc: any = message.serverContent;
             if (!sc) return;
 
+            const [pairA, pairB] = getSessionLanguagePair();
+
             if (sc.inputTranscription?.text) {
               const rawDelta = String(sc.inputTranscription.text);
-              const { next, changed } = appendTranscriptDelta(ch.inputBuffer, rawDelta);
+              const { next: rawNext, changed } = appendTranscriptDelta(ch.inputBuffer, rawDelta);
               if (changed) {
-                if (!ch.firstInputTranscriptEmitted) {
-                  ch.firstInputTranscriptEmitted = true;
-                  ch.turnStartMs = ch.activeTurnFirstAudioAt > 0
-                    ? Math.max(0, ch.activeTurnFirstAudioAt - sessionOriginMs)
-                    : Math.max(0, Date.now() - sessionOriginMs);
-                  const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
-                  safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_source_transcript_ms', latencyMs: lat });
-                }
+                const next = sanitizeAsrScriptArtifacts(rawNext, ch.sourceLanguage);
                 ch.inputBuffer = next;
-                // In dual-channel AUTO mode, only push input partial immediately if single-channel
-                // OR once this channel has active translation output (prevents duplicate ghost bubbles!)
-                if (channels.size === 1 || ch.outputBuffer.length > 0) {
-                  safeSend(ws, {
-                    type: 'session.input_transcript.delta',
-                    channel: dir,
-                    segmentId: ch.activeSegmentId,
-                    delta: rawDelta,
-                    fullText: ch.inputBuffer,
-                    sourceLanguage: detectSpokenLanguage(ch.inputBuffer, ch.sourceLanguage, ch.targetLanguage).code,
-                    speakerId: ch.speakerId,
-                    speakerLabel: ch.speakerLabel,
-                  });
+
+                // Immediately suppress acoustic echoes, out-of-pair hallucinations (e.g. Vietnamese in ZH<->EN),
+                // and same-language opposite-channel turns (e.g. Chinese spoken on Channel B whose target is Chinese)
+                const detIn = resolveStrictPairSourceLanguage(next, pairA, pairB, ch.sourceLanguage);
+                const sameAsTarget =
+                  detIn.code !== 'auto' &&
+                  detIn.confidence >= 0.65 &&
+                  isSameBaseLanguage(detIn.code, ch.targetLanguage);
+                if (
+                  sameAsTarget ||
+                  isOutOfPairHallucination(next, pairA, pairB) ||
+                  isRecentEmittedTranslationEcho(next, recentEmittedOutputs)
+                ) {
+                  if (!ch.suppressedTurn && (ch.firstInputTranscriptEmitted || ch.firstOutputTranscriptEmitted)) {
+                    safeSend(ws, {
+                      type: 'session.segment.cancelled',
+                      channel: dir,
+                      segmentId: ch.activeSegmentId,
+                      reason: sameAsTarget ? 'same_language_mirror' : 'echo_or_hallucination',
+                    });
+                  }
+                  ch.suppressedTurn = true;
+                } else if (!ch.suppressedTurn) {
+                  if (!ch.firstInputTranscriptEmitted) {
+                    ch.firstInputTranscriptEmitted = true;
+                    ch.turnStartMs = ch.activeTurnFirstAudioAt > 0
+                      ? Math.max(0, ch.activeTurnFirstAudioAt - sessionOriginMs)
+                      : Math.max(0, Date.now() - sessionOriginMs);
+                    const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
+                    safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_source_transcript_ms', latencyMs: lat });
+                  }
+                  // In dual-channel AUTO mode, only push input partial immediately if single-channel
+                  // OR once this channel has active translation output (prevents duplicate ghost bubbles!)
+                  if (channels.size === 1 || ch.outputBuffer.length > 0) {
+                    safeSend(ws, {
+                      type: 'session.input_transcript.delta',
+                      channel: dir,
+                      segmentId: ch.activeSegmentId,
+                      delta: rawDelta,
+                      fullText: ch.inputBuffer,
+                      sourceLanguage: detIn.code !== 'auto' ? detIn.code : ch.sourceLanguage,
+                      speakerId: ch.speakerId,
+                      speakerLabel: ch.speakerLabel,
+                    });
+                  }
                 }
               }
             }
 
-            if (sc.outputTranscription?.text) {
+            if (sc.outputTranscription?.text && !ch.suppressedTurn) {
               // 目标中文时字幕只出中文：流式增量里混入的别的语言当场去掉。
               const rawDelta = ch.targetLanguage === 'zh'
                 ? sanitizeChineseOutput(String(sc.outputTranscription.text)).text
                 : String(sc.outputTranscription.text);
               const { next, changed } = appendTranscriptDelta(ch.outputBuffer, rawDelta);
               if (changed) {
-                ch.lastOutputAt = Date.now();
-                if (!ch.firstOutputTranscriptEmitted) {
-                  ch.firstOutputTranscriptEmitted = true;
-                  const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
-                  interpreterDb.recordProviderEvent({
-                    sessionId: session.id,
-                    userId: user.id,
-                    provider: ch.providerLabel,
-                    eventType: 'metric',
-                    metricName: 'first_translated_transcript_ms',
-                    latencyMs: lat,
-                  });
-                  safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_translated_transcript_ms', latencyMs: lat });
-                  // Flush buffered source input text alongside the very first translated token!
-                  if (ch.inputBuffer.trim()) {
+                const detSrc = resolveStrictPairSourceLanguage(ch.inputBuffer, pairA, pairB, ch.sourceLanguage);
+                const sameAsTarget =
+                  detSrc.code !== 'auto' &&
+                  detSrc.confidence >= 0.65 &&
+                  isSameBaseLanguage(detSrc.code, ch.targetLanguage);
+                if (
+                  sameAsTarget ||
+                  isOutOfPairHallucination(ch.inputBuffer, pairA, pairB) ||
+                  isRecentEmittedTranslationEcho(ch.inputBuffer, recentEmittedOutputs) ||
+                  isOppositeChannelEcho(ch.inputBuffer, next, ch.targetLanguage)
+                ) {
+                  ch.suppressedTurn = true;
+                  if (ch.firstInputTranscriptEmitted || ch.firstOutputTranscriptEmitted) {
                     safeSend(ws, {
-                      type: 'session.input_transcript.delta',
+                      type: 'session.segment.cancelled',
                       channel: dir,
                       segmentId: ch.activeSegmentId,
-                      delta: ch.inputBuffer,
-                      fullText: ch.inputBuffer,
-                      speakerId: ch.speakerId,
-                      speakerLabel: ch.speakerLabel,
+                      reason: 'suppressed_output',
                     });
                   }
+                } else {
+                  ch.lastOutputAt = Date.now();
+                  ch.outputBuffer = next;
+                  recordEmittedOutput(next);
+                  const emittedSrcLang =
+                    detSrc.code !== 'auto' && !isSameBaseLanguage(detSrc.code, ch.targetLanguage)
+                      ? detSrc.code
+                      : !isSameBaseLanguage(ch.sourceLanguage, ch.targetLanguage)
+                        ? ch.sourceLanguage
+                        : (pairA && !isSameBaseLanguage(pairA, ch.targetLanguage) ? pairA : pairB);
+                  if (!ch.firstOutputTranscriptEmitted) {
+                    ch.firstOutputTranscriptEmitted = true;
+                    const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
+                    interpreterDb.recordProviderEvent({
+                      sessionId: session.id,
+                      userId: user.id,
+                      provider: ch.providerLabel,
+                      eventType: 'metric',
+                      metricName: 'first_translated_transcript_ms',
+                      latencyMs: lat,
+                    });
+                    safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_translated_transcript_ms', latencyMs: lat });
+                    // Flush buffered source input text alongside the very first translated token!
+                    if (ch.inputBuffer.trim()) {
+                      safeSend(ws, {
+                        type: 'session.input_transcript.delta',
+                        channel: dir,
+                        segmentId: ch.activeSegmentId,
+                        delta: ch.inputBuffer,
+                        fullText: ch.inputBuffer,
+                        sourceLanguage: emittedSrcLang,
+                        speakerId: ch.speakerId,
+                        speakerLabel: ch.speakerLabel,
+                      });
+                    }
+                  }
+                  safeSend(ws, {
+                    type: 'session.output_transcript.delta',
+                    channel: dir,
+                    segmentId: ch.activeSegmentId,
+                    delta: rawDelta,
+                    fullText: ch.outputBuffer,
+                    sourceText: ch.inputBuffer,
+                    sourceLanguage: emittedSrcLang,
+                    targetLanguage: ch.targetLanguage,
+                    speakerId: ch.speakerId,
+                    speakerLabel: ch.speakerLabel,
+                  });
+                  scheduleAutoFinalize(ch);
                 }
-                ch.outputBuffer = next;
-                safeSend(ws, {
-                  type: 'session.output_transcript.delta',
-                  channel: dir,
-                  segmentId: ch.activeSegmentId,
-                  delta: rawDelta,
-                  fullText: ch.outputBuffer,
-                  sourceText: ch.inputBuffer,
-                  sourceLanguage: detectSpokenLanguage(ch.inputBuffer, ch.sourceLanguage, ch.targetLanguage).code,
-                  targetLanguage: ch.targetLanguage,
-                  speakerId: ch.speakerId,
-                  speakerLabel: ch.speakerLabel,
-                });
-                scheduleAutoFinalize(ch);
               }
             }
 
             for (const part of sc.modelTurn?.parts ?? []) {
+              if (ch.suppressedTurn) break;
               if (part?.inlineData?.data) {
                 const b64 = String(part.inlineData.data);
                 const pcmBuf = Buffer.from(b64, 'base64');
@@ -1601,6 +1702,7 @@ export function attachInterpreterWs(
         firstOutputAudioEmitted: false,
         inputBuffer: '',
         outputBuffer: '',
+        suppressedTurn: false,
         closing: false,
         finalizeTimer: null,
         fallbackFlushTimer: null,
@@ -1750,60 +1852,7 @@ export function attachInterpreterWs(
       }
 
       if (pkt.type === 'interim.preview' && typeof pkt.text === 'string') {
-        // Cap speculative calls at 120/min per socket
-        if (now - specWindowStart > 60_000) {
-          specWindowStart = now;
-          specMsgCount = 0;
-        }
-        if (++specMsgCount > 120) return;
-
-        const cleanText = pkt.text.trim().slice(0, 320);
-        if (cleanText.length < 2) return;
-        if (isLiveRecentlyActive()) return;
-
-        const seq = ++speculativeSeq;
-        const lockedDir = pkt.channel === 'A' || pkt.channel === 'B' ? pkt.channel : null;
-        const lockedCh = lockedDir ? channels.get(lockedDir) : null;
-        const chA = channels.get('A');
-        const chB = channels.get('B');
-        const langA = normalizeLangCode(chB?.targetLanguage || chA?.sourceLanguage || 'zh');
-        const langB = normalizeLangCode(chA?.targetLanguage || 'en');
-        const route = resolveBidirectionalRoute({
-          text: cleanText,
-          langA,
-          langB,
-          lockedDir,
-        });
-        const resolvedDir: 'A' | 'B' = lockedDir || route.dir;
-
-        void translateSpeculativePhraseStream({
-          text: cleanText,
-          langA,
-          langB,
-          lockedDir,
-          lockedTarget: lockedCh?.targetLanguage || route.targetLanguage,
-          contextHint: formatRecentContext(),
-          tone: sessionTone,
-          glossary: sessionGlossary,
-          shouldAbort: () => socketClosed || seq !== speculativeSeq || isLiveRecentlyActive(),
-          onPartial: (translatedSoFar, latencyMs, meta) => {
-            if (socketClosed || seq !== speculativeSeq || isLiveRecentlyActive()) return;
-            const finalDir = meta?.dir || resolvedDir;
-            const outCh = channels.get(finalDir) || (finalDir === 'B' ? chB : chA) || chA;
-            safeSend(ws, {
-              type: 'session.speculative.delta',
-              channel: finalDir,
-              segmentId: 'spec_live',
-              sourceText: cleanText,
-              translatedText: translatedSoFar,
-              sourceLanguage: meta?.sourceLanguage || route.sourceLanguage,
-              targetLanguage: meta?.targetLanguage || lockedCh?.targetLanguage || route.targetLanguage,
-              speakerId: outCh?.speakerId || (finalDir === 'B' ? 'spk_b' : 'spk_a'),
-              speakerLabel: outCh?.speakerLabel || (finalDir === 'B' ? 'Other' : 'Me'),
-              latencyMs,
-            });
-          },
-        });
+        // Disabled: single authoritative live stream only (prevents spec_live duplicate bubbles even for cached clients)
         return;
       }
 
