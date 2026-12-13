@@ -19,7 +19,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'waqfeya' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -178,6 +178,7 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   pmc: 'PubMed Central',
   pubmed: 'PubMed',
   shamela: 'Shamela',
+  waqfeya: 'المكتبة الوقفية · Waqfeya',
   loc: 'Library of Congress',
   doaj: 'DOAJ',
   semanticscholar: 'Semantic Scholar',
@@ -201,6 +202,7 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   pmc: { env: 'EARTH_ONE_LIBRARY_PMC_ENABLED', website: 'https://pmc.ncbi.nlm.nih.gov', api: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi' },
   pubmed: { env: 'EARTH_ONE_LIBRARY_PUBMED_ENABLED', website: 'https://pubmed.ncbi.nlm.nih.gov', api: 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi' },
   shamela: { env: 'EARTH_ONE_LIBRARY_SHAMELA_ENABLED', website: 'https://shamela.ws', api: 'https://mcp.shamela.ws' },
+  waqfeya: { env: 'EARTH_ONE_LIBRARY_WAQFEYA_ENABLED', website: 'https://waqfeya.net', api: 'https://waqfeya.net/search.php' },
   loc: { env: 'EARTH_ONE_LIBRARY_LOC_ENABLED', website: 'https://www.loc.gov', api: 'https://www.loc.gov/books/' },
   doaj: { env: 'EARTH_ONE_LIBRARY_DOAJ_ENABLED', website: 'https://doaj.org', api: 'https://doaj.org/api/search/articles' },
   semanticscholar: { env: 'EARTH_ONE_LIBRARY_SEMANTICSCHOLAR_ENABLED', website: 'https://www.semanticscholar.org', api: 'https://api.semanticscholar.org/graph/v1' },
@@ -211,7 +213,7 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
-const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500 };
+const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, waqfeya: 2_000, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500 };
 const cache = new Map<string, { expiresAt: number; value: string }>();
 const LIBRARY_CACHE_MAX = 200;
 const LIBRARY_CACHE_MAX_VALUE_CHARS = 256 * 1024;
@@ -1489,10 +1491,11 @@ function parseArxivEntries(feed: string): ExternalLibraryRecord[] {
       providerFullTextUrl,
       pdfUrl: providerFullTextUrl,
       rights: providerFullTextUrl ? RightsCategory.OPEN_ACCESS : RightsCategory.METADATA_ONLY,
-      rightsNote: 'arXiv provides free access to this preprint and its official PDF; the item-specific license controls reuse. In-site import keeps a personal reading copy of the official arXiv PDF.',
-      availability: providerFullTextUrl ? 'provider-download' : 'metadata-only',
-      canImport: !!providerFullTextUrl,
-      downloadLinks: providerFullTextUrl ? [providerFullTextUrl] : [],
+      rightsNote: 'arXiv provides free reading access to this preprint and its official PDF. Reading access does not establish a reuse licence; item-level permissions must be verified before importing or redistributing a copy.',
+      availability: providerFullTextUrl ? 'provider-full-text' : 'metadata-only',
+      // An accessible provider PDF is not, by itself, an item-level reuse licence.
+      canImport: false,
+      downloadLinks: [],
       metadata: { categories: [...new Set(categories)], journalReference: xmlTextByLocalName(entry, 'journal_ref'), updated: xmlTextByLocalName(entry, 'updated'), fullText: providerFullTextUrl ? 'official-provider-link' : 'unsupported' }
     })];
   });
@@ -1542,7 +1545,7 @@ export class ArxivConnector implements LibraryConnector {
     const result = await this.getBook(locator);
     if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the arXiv record.');
     if (!result.data.pdfUrl) return unsupported<string[]>('arXiv returned no official PDF link for this record.');
-    return ok([result.data.pdfUrl]);
+    return unsupported<string[]>('The arXiv PDF is an official reading link, not a verified reuse licence; local import/download is not enabled.');
   }
   getSourceInformation() {
     return enabledSourceInformation(this.source, [
@@ -1565,6 +1568,8 @@ function mapEuropePmcResult(result: any): ExternalLibraryRecord | undefined {
   const pdfEntry = fullTextUrls.find((entry: any) => String(entry?.availabilityCode || '').toUpperCase() === 'OA' && String(entry?.documentStyle || '').toLowerCase() === 'pdf');
   const pdfUrl = isOpenAccess ? academicHttpsUrl(pdfEntry?.url) : undefined;
   const hasCcLicense = isCcLicenseText(result.license);
+  // Open-access reading availability does not, by itself, grant a reuse licence.
+  const importPermitted = !!(pdfUrl && hasCcLicense);
   const authors = Array.isArray(result.authorList?.author)
     ? result.authorList.author.map((author: any) => author?.fullName || [author?.firstName, author?.lastName].filter(Boolean).join(' '))
       .filter((name: unknown): name is string => typeof name === 'string' && !!name.trim())
@@ -1590,11 +1595,13 @@ function mapEuropePmcResult(result: any): ExternalLibraryRecord | undefined {
     pdfUrl,
     rights: isOpenAccess ? (hasCcLicense ? RightsCategory.OPEN_LICENSE : RightsCategory.OPEN_ACCESS) : RightsCategory.METADATA_ONLY,
     rightsNote: isOpenAccess
-      ? 'Europe PMC marks this article as open access with an official PDF link. The article-level license controls reuse; in-site import keeps a personal reading copy of the official open-access PDF.'
+      ? hasCcLicense
+        ? 'Europe PMC marks this article as open access and reports an item-level Creative Commons licence with an official PDF. Import is enabled for this verified open-licensed copy.'
+        : 'Europe PMC marks this article as open access, but no item-level reuse licence was confirmed. The official reading page remains available; local import and download are not enabled.'
       : 'Europe PMC provides bibliographic metadata only for this result; full-text and reuse rights are not confirmed.',
-    availability: pdfUrl ? 'provider-download' : providerFullTextUrl ? 'provider-full-view' : isOpenAccess ? 'official-source-only' : 'metadata-only',
-    canImport: !!pdfUrl,
-    downloadLinks: pdfUrl ? [pdfUrl] : [],
+    availability: importPermitted ? 'provider-download' : providerFullTextUrl ? 'provider-full-view' : isOpenAccess ? 'official-source-only' : 'metadata-only',
+    canImport: importPermitted,
+    downloadLinks: importPermitted && pdfUrl ? [pdfUrl] : [],
     metadata: { pmid, pmcid, source, isOpenAccess, license: typeof result.license === 'string' ? result.license : undefined, journalTitle: result.journalTitle, publicationType: result.pubTypeList?.pubType, fullText: providerFullTextUrl ? 'official-provider-link' : 'not-confirmed' }
   });
 }
@@ -1622,9 +1629,9 @@ export class EuropePmcConnector implements LibraryConnector {
   }
 
   async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
-    const raw = locator.record?.externalId || locator.doi || locator.identifier || locator.id || '';
+    const raw = String(locator.record?.externalId || locator.doi || locator.identifier || locator.id || '');
     const doi = normalizeAcademicDoi(locator.record?.doi || locator.doi || raw);
-    const id = raw.replace(/^(?:PMC|PMID|MED|PPR):/i, '');
+    const id = raw.replace(/^(?:PMCID|PMC|PMID|MED|PPR)\s*:\s*/i, '').trim();
     const query = doi ? `DOI:${doi}` : /^PMC\d+$/i.test(id) || /^\d+$/.test(id) ? `EXT_ID:${id}` : undefined;
     if (!query) return failed(new Error('Europe PMC requires a DOI, PMID, or PMCID.'));
     try {
@@ -1644,6 +1651,9 @@ export class EuropePmcConnector implements LibraryConnector {
     const result = await this.getBook(locator);
     if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Europe PMC record.');
     if (!result.data.pdfUrl) return unsupported<string[]>('Europe PMC reports no official open-access PDF link for this article; use the official article page.');
+    if (!result.data.canImport || result.data.rights !== RightsCategory.OPEN_LICENSE) {
+      return unsupported<string[]>('The article is readable on Europe PMC, but no item-level reuse licence was verified; local import/download is not enabled.');
+    }
     return ok([result.data.pdfUrl]);
   }
   getSourceInformation() {
@@ -1975,13 +1985,9 @@ export class InternetArchiveConnector implements LibraryConnector {
       const response = JSON.parse(await requestText(this.source, `https://archive.org/advancedsearch.php?${params.toString()}`));
       return ok((response.response?.docs || []).slice(0, cap(limit)).filter((doc: any) => typeof doc.identifier === 'string' && validIaIdentifier(doc.identifier)).map((doc: any) => {
         const isRestricted = doc.restricted === true || doc.restricted === 'true' || doc['access-restricted-item'] === 'true';
-        const rawRights = iaRights(doc);
+        const rights = isRestricted ? RightsCategory.UNKNOWN : iaRights(doc);
         const formats = textList(doc.format);
         const hasTextFile = formats.some(value => /dju?vu\s*txt|ocr|plain.?text|(^|\b)text(\b|$)/i.test(value));
-        const rights =
-          !isRestricted && rawRights === RightsCategory.UNKNOWN && hasTextFile
-            ? RightsCategory.OPEN_LICENSE
-            : rawRights;
         return baseRecord(this.source, {
           id: `archive_${doc.identifier}`,
           externalId: doc.identifier,
@@ -1997,7 +2003,7 @@ export class InternetArchiveConnector implements LibraryConnector {
           licenseUrl: typeof doc.licenseurl === 'string' ? doc.licenseurl : undefined,
           rightsNote: String(doc.licenseurl || doc.rights || 'Internet Archive public-domain / open OCR archive.'),
           availability: hasTextFile ? 'provider-item-page' : 'official-item-page-only',
-          canImport: !isRestricted && rights !== RightsCategory.COPYRIGHT_RESTRICTED && hasTextFile,
+          canImport: !isRestricted && rightsPermitLocalCopy(rights) && hasTextFile,
           metadata: { formats, restricted: doc.restricted }
         });
       }));
@@ -2033,10 +2039,7 @@ export class InternetArchiveConnector implements LibraryConnector {
       const pdfUrl = chosenPdfPool[0]
         ? `https://archive.org/download/${encodeURIComponent(id)}/${encodeURIComponent(String(chosenPdfPool[0].name))}`
         : undefined;
-      const rights =
-        !isRestricted && rawRights === RightsCategory.UNKNOWN && (hasOcr || pdfUrl)
-          ? RightsCategory.OPEN_LICENSE
-          : rawRights;
+      const rights = isRestricted ? RightsCategory.UNKNOWN : rawRights;
       return ok(baseRecord(this.source, {
         id: `archive_${id}`,
         externalId: id,
@@ -2052,7 +2055,7 @@ export class InternetArchiveConnector implements LibraryConnector {
         licenseUrl: typeof metadata.licenseurl === 'string' ? metadata.licenseurl : undefined,
         rightsNote: String(metadata.licenseurl || metadata.rights || 'Internet Archive public-domain / open archive.'),
         availability: hasOcr ? 'ocr-file-listed' : pdfUrl ? 'provider-download' : 'official-item-page-only',
-        canImport: !isRestricted && rights !== RightsCategory.COPYRIGHT_RESTRICTED && (hasOcr || !!pdfUrl),
+        canImport: !isRestricted && rightsPermitLocalCopy(rights) && (hasOcr || !!pdfUrl),
         metadata: json
       }));
     } catch (error) {
@@ -3046,6 +3049,100 @@ export class IslamHouseConnector implements LibraryConnector {
   }
 }
 
+
+/**
+ * Waqfeya public catalogue search.
+ *
+ * This adapter returns discovery metadata only. A public listing does not
+ * establish reuse or redistribution rights, so results are never marked
+ * importable and no PDF/detail download links are extracted.
+ */
+export function parseWaqfeyaSearchResults(html: string, limit = 10): ExternalLibraryRecord[] {
+  const capLimit = cap(limit);
+  const output: ExternalLibraryRecord[] = [];
+  const seen = new Set<string>();
+  const linkPattern = /<a\b[^>]*href=["'](?:https?:\/\/(?:www\.)?waqfeya\.net)?\/book\.php\?bid=(\d+)(?:[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = linkPattern.exec(String(html || ''))) && output.length < capLimit) {
+    const bookId = String(match[1] || '').trim();
+    if (!/^\d{1,12}$/.test(bookId) || seen.has(bookId)) continue;
+    const title = decodeXml(
+      String(match[2] || '')
+        .replace(/<script\b[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style\b[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;|&#160;/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    );
+    if (title.length < 2 || title.length > 240) continue;
+    seen.add(bookId);
+    const sourceUrl = `https://waqfeya.net/book.php?bid=${bookId}`;
+    output.push(baseRecord('waqfeya', {
+      id: `waqfeya:${bookId}`,
+      externalId: bookId,
+      identifier: bookId,
+      title,
+      author: 'Unknown Author',
+      language: containsArabicScript(title) ? 'ar' : 'und',
+      description: '',
+      sourceUrl,
+      rights: RightsCategory.UNKNOWN,
+      rightsNote: 'Waqfeya catalogue metadata only. This result does not establish a licence to copy, download, or redistribute the book; use the official page and verify the item-level terms.',
+      availability: 'official-source-only',
+      canImport: false,
+      metadata: { resourceType: 'book', providerRecordId: bookId, metadataOnly: true }
+    }));
+  }
+  return output;
+}
+
+export class WaqfeyaConnector implements LibraryConnector {
+  readonly source = 'waqfeya' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const normalizedQuery = query.trim();
+    if (!normalizedQuery) return ok([]);
+    try {
+      const url = new URL(SOURCE_CONFIG[this.source].api);
+      url.searchParams.set('q', normalizedQuery);
+      url.searchParams.set('field', 'all');
+      const html = await requestText(this.source, url.toString(), 10_000);
+      return ok(parseWaqfeyaSearchResults(html, limit));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const existing = locator.record;
+    if (existing?.source === this.source && existing.sourceUrl.startsWith('https://waqfeya.net/book.php?bid=')) {
+      return ok(existing);
+    }
+    const raw = String(locator.record?.externalId || locator.identifier || locator.id || '').replace(/^waqfeya:/, '');
+    if (!/^\d{1,12}$/.test(raw)) return failed(new Error('Waqfeya requires a numeric book ID from an official result.'));
+    return failed(new Error('Waqfeya metadata lookup is limited to the public search result. Open the official book page for updated details.'));
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(_locator: BookLocator) {
+    return unsupported('Waqfeya listing metadata does not independently establish item-level download or reuse rights.');
+  }
+  async getFullText(_locator: BookLocator) {
+    return unsupported<FullText>('Waqfeya search is metadata-only; read the book on its official provider page.');
+  }
+  async getDownloadLinks(_locator: BookLocator) {
+    return unsupported<string[]>('Waqfeya search metadata does not authorize a local download or redistribution.');
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Uses the public Waqfeya search results page for limited catalogue discovery.',
+      'Returns title, provider record ID, and official book-page URL only; it does not extract PDF links or book text.',
+      'Rights remain UNKNOWN until verified for the individual edition; results are never marked importable.'
+    ]);
+  }
+}
+
 export function createLibraryConnectors(): Record<LibrarySource, LibraryConnector> {
   return {
     openlibrary: new OpenLibraryConnector(),
@@ -3062,6 +3159,7 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     pmc: new PmcConnector(),
     pubmed: new PubmedConnector(),
     shamela: new ShamelaConnector(),
+    waqfeya: new WaqfeyaConnector(),
     loc: new LocConnector(),
     doaj: new DoajConnector(),
     semanticscholar: new SemanticScholarConnector(),
@@ -3171,7 +3269,7 @@ function dedupeByExactIdentifier(records: ExternalLibraryRecord[]): ExternalLibr
 }
 
 export async function searchLibrary(query: string, options: LibrarySearchOptions = {}): Promise<{ results: ExternalLibraryRecord[]; sources: SourceSearchStatus[] }> {
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'waqfeya', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
