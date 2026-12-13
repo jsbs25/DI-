@@ -7,7 +7,7 @@ import {
   Loader2,
   Minus,
   Plus,
-  Settings2,
+  Type,
   X,
 } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
@@ -28,7 +28,7 @@ import {
   type ReaderPreferences,
   type ReaderWidthMode,
 } from '../../../utils/readerPreferences.ts';
-import { PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
+import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
 
 /**
  * FoliateReader（2026-12-01 接入 foliate-js，MIT 开源，源码 vendoring 于
@@ -182,6 +182,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const [toc, setToc] = useState<FlatTocItem[]>([]);
   const [showToc, setShowToc] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [chromeVisible, setChromeVisible] = useState(false);
   const [flow, setFlow] = useState<'paginated' | 'scrolled'>(
     prefsRef.current.layoutMode === 'scroll' ? 'scrolled' : 'paginated',
   );
@@ -189,7 +190,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const [tappedWord, setTappedWord] = useState<{ word: string; contextSentence: string } | null>(null);
   const [aiOpen, setAiOpen] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
-  const { flip, trigger: triggerFlip, done: flipDone } = usePaperFlip();
+  const { flip, metricsRef: flipMetricsRef, trigger: triggerFlip, done: flipDone } = usePaperFlip();
   const [aiPayload, setAiPayload] = useState<{
     text: string;
     contextPassage?: string;
@@ -199,6 +200,9 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
   const palette = useMemo(() => resolveReaderPalette(prefs), [prefs]);
   const dark = palette.isDark;
+  const controlsActive = chromeVisible || showToc || showSettings;
+  const glassSurfaceBg = dark ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
+  const glassBorder = dark ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
 
   const applyStyles = useCallback(() => {
     try {
@@ -283,8 +287,24 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
             if (target?.closest?.('a')) return; // 链接交给 foliate 自己处理
             const sel = doc.getSelection?.();
             if (sel && !sel.isCollapsed) return; // 选区交给 selectionchange
+            const winW = doc.defaultView?.innerWidth || 0;
+            if (winW > 0 && flow === 'paginated') {
+              const relX = ev.clientX / winW;
+              if (relX < 0.14) {
+                turnWithFlip(rtl ? 'next' : 'prev');
+                return;
+              }
+              if (relX > 0.86) {
+                turnWithFlip(rtl ? 'prev' : 'next');
+                return;
+              }
+            }
             const hit = wordAtPoint(doc, ev.clientX, ev.clientY);
-            if (hit) setTappedWord({ word: hit.word, contextSentence: hit.sentence });
+            if (hit) {
+              setTappedWord({ word: hit.word, contextSentence: hit.sentence });
+              return;
+            }
+            setChromeVisible((v) => !v);
           });
           let selTimer = 0;
           doc.addEventListener('selectionchange', () => {
@@ -355,23 +375,41 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
     applyLayoutAttrs(viewRef.current, prefs);
   }, [prefs.widthMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 真纸翻页：先起纸（PaperFlip 覆盖层），稍后让 foliate 在纸下完成平滑翻页
+  // WebGL 3D 纸张斜角卷曲翻页：优先捕获 foliate iframe 实时快照，叠在舞台之上平滑翻过
   const turnWithFlip = useCallback(
     (dir: 'next' | 'prev') => {
+      setChromeVisible(false);
+      setShowSettings(false);
       const el = mountRef.current;
       const spread = !!el && el.clientWidth > el.clientHeight && flow === 'paginated';
+      let snapshotCanvas: HTMLCanvasElement | null = null;
+      try {
+        const viewEl = el?.querySelector('foliate-view') as any;
+        const contents = viewEl?.renderer?.getContents?.();
+        const firstDoc: Document | undefined = Array.isArray(contents) ? contents[0]?.doc : undefined;
+        const iframeEl = firstDoc?.defaultView?.frameElement as HTMLElement | null;
+        const frameRect = iframeEl?.getBoundingClientRect();
+        if (el && firstDoc?.body) {
+          snapshotCanvas = captureStageSnapshotCanvas(el, palette.paper, {
+            documentBody: firstDoc.body,
+            documentOffset: frameRect ? { left: frameRect.left, top: frameRect.top } : undefined,
+          });
+        }
+      } catch {}
       triggerFlip({
         dir,
         rtl,
         spread,
         paper: palette.paper,
         paperBack: palette.surface,
+        cornerRelY: 0.84,
+        snapshotCanvas,
         snapshot: null,
       });
       window.setTimeout(() => {
         if (dir === 'next') void viewRef.current?.next?.();
         else void viewRef.current?.prev?.();
-      }, 110);
+      }, 95);
     },
     [flow, palette.paper, palette.surface, rtl, triggerFlip],
   );
@@ -443,37 +481,64 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-[120] flex flex-col"
+      className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none"
       style={{ backgroundColor: palette.paper, color: palette.ink }}
     >
+      {/* Floating Apple-Books Liquid-Glass Top Controls (auto-hidden while reading) */}
       <header
-        className="min-h-14 pt-[env(safe-area-inset-top)] px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 border-b"
-        style={{ borderColor: palette.border }}
+        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,env(safe-area-inset-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
+          controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
+        }`}
       >
-        <div className="flex items-center gap-2 min-w-0">
-          <button type="button" onClick={onClose} className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5">
+        <div className="pointer-events-auto flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Back"
+            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
             <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
           </button>
-          <span className="text-[14px] font-medium truncate">{book.title}</span>
+          <span
+            className="hidden sm:inline-flex items-center px-3.5 h-9 rounded-full backdrop-blur-2xl border text-[13px] font-medium truncate max-w-[260px] shadow-[0_6px_20px_rgba(0,0,0,0.06)]"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            {book.title}
+          </span>
         </div>
-        <div className="flex items-center gap-1">
+
+        <div className="pointer-events-auto flex items-center gap-2">
           {toc.length > 0 && (
-            <button type="button" onClick={() => setShowToc((v) => !v)} className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5">
+            <button
+              type="button"
+              onClick={() => {
+                setShowToc((v) => !v);
+                setShowSettings(false);
+              }}
+              aria-label="Contents"
+              className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
+              style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+            >
               <ListTree className="w-4 h-4" />
             </button>
           )}
-          <button type="button" onClick={() => setShowSettings((v) => !v)} className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5">
-            <Settings2 className="w-4 h-4" />
-          </button>
         </div>
       </header>
 
-      <div className="relative flex-1 flex overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex overflow-hidden">
         {showToc && (
-          <aside className="w-72 max-w-[80vw] p-3 overflow-y-auto shrink-0 border-e" style={{ borderColor: palette.border }}>
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[12.5px] font-medium opacity-70">目录</span>
-              <button type="button" onClick={() => setShowToc(false)}>
+          <aside
+            className="fixed top-[max(62px,calc(env(safe-area-inset-top)+52px))] bottom-20 start-3.5 sm:start-6 z-40 w-80 max-w-[86vw] rounded-3xl p-4 overflow-y-auto backdrop-blur-2xl border shadow-[0_20px_50px_rgba(0,0,0,0.16)]"
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          >
+            <div className="flex items-center justify-between mb-3 px-1">
+              <span className="text-[13px] font-semibold tracking-tight">目录</span>
+              <button
+                type="button"
+                onClick={() => setShowToc(false)}
+                className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -485,7 +550,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                   void viewRef.current?.goTo?.(item.href);
                   setShowToc(false);
                 }}
-                className="w-full text-start px-2.5 py-2 rounded-lg text-[13px] hover:bg-black/5 truncate"
+                className="w-full text-start px-2.5 py-2 rounded-xl text-[13px] hover:bg-black/5 dark:hover:bg-white/10 truncate"
                 style={{ paddingInlineStart: `${10 + item.depth * 14}px` }}
               >
                 {item.label}
@@ -494,9 +559,29 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           </aside>
         )}
 
-        <div className="relative flex-1 min-w-0">
+        <div
+          className="relative flex-1 min-w-0 h-full"
+          onClick={(e) => {
+            if (showToc || showSettings) {
+              setShowToc(false);
+              setShowSettings(false);
+              return;
+            }
+            const rect = e.currentTarget.getBoundingClientRect();
+            const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+            if (flow === 'paginated' && relX < 0.14) {
+              prevPage();
+              return;
+            }
+            if (flow === 'paginated' && relX > 0.86) {
+              nextPage();
+              return;
+            }
+            setChromeVisible((v) => !v);
+          }}
+        >
           <div ref={mountRef} className="w-full h-full" />
-          {flip && <PaperFlipOverlay flip={flip} onDone={flipDone} />}
+          {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
           {loading && (
             <div className="absolute inset-0 flex items-center justify-center">
               <Loader2 className="w-6 h-6 animate-spin opacity-60" />
@@ -510,24 +595,27 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
           {showSettings && (
             <div
-              className="absolute top-2 end-2 w-72 max-w-[86vw] max-h-[76%] overflow-y-auto rounded-2xl border p-3 shadow-xl z-10"
-              style={{ backgroundColor: palette.paper, borderColor: palette.border }}
+              onClick={(e) => e.stopPropagation()}
+              className={`fixed bottom-16 ${
+                uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
+              } w-72 max-w-[88vw] max-h-[74vh] overflow-y-auto rounded-3xl backdrop-blur-2xl border p-4 shadow-[0_20px_50px_rgba(0,0,0,0.18)] z-40`}
+              style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
             >
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[12.5px] font-medium opacity-70">阅读设置</span>
-                <button type="button" onClick={() => setShowSettings(false)}>
+                <span className="text-[12.5px] font-medium opacity-75">阅读外观与排版</span>
+                <button type="button" onClick={() => setShowSettings(false)} className="w-7 h-7 rounded-full flex items-center justify-center">
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="flex items-center justify-between py-2">
                 <span className="text-[13px]">翻页方式</span>
-                <div className="flex rounded-full border overflow-hidden" style={{ borderColor: palette.border }}>
+                <div className="flex rounded-full border overflow-hidden" style={{ borderColor: glassBorder }}>
                   <button
                     type="button"
                     onClick={() => setFlow('paginated')}
                     className="px-3 py-1 text-[12px]"
-                    style={flow === 'paginated' ? { backgroundColor: '#B8381F', color: '#fff' } : undefined}
+                    style={flow === 'paginated' ? { backgroundColor: '#9B5B2E', color: '#fff' } : undefined}
                   >
                     分页
                   </button>
@@ -535,7 +623,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                     type="button"
                     onClick={() => setFlow('scrolled')}
                     className="px-3 py-1 text-[12px]"
-                    style={flow === 'scrolled' ? { backgroundColor: '#B8381F', color: '#fff' } : undefined}
+                    style={flow === 'scrolled' ? { backgroundColor: '#9B5B2E', color: '#fff' } : undefined}
                   >
                     滚动
                   </button>
@@ -549,16 +637,16 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                     type="button"
                     onClick={() => updatePrefs({ fontSize: Math.max(14, prefs.fontSize - 1) })}
                     className="w-7 h-7 rounded-full border flex items-center justify-center"
-                    style={{ borderColor: palette.border }}
+                    style={{ borderColor: glassBorder }}
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
-                  <span className="text-[13px] w-8 text-center">{prefs.fontSize}</span>
+                  <span className="text-[13px] w-8 text-center tabular-nums">{prefs.fontSize}</span>
                   <button
                     type="button"
                     onClick={() => updatePrefs({ fontSize: Math.min(34, prefs.fontSize + 1) })}
                     className="w-7 h-7 rounded-full border flex items-center justify-center"
-                    style={{ borderColor: palette.border }}
+                    style={{ borderColor: glassBorder }}
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -580,8 +668,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                         className="w-7 h-7 rounded-full border"
                         style={{
                           backgroundColor: p.paper,
-                          borderColor: active ? '#B8381F' : palette.border,
-                          boxShadow: active ? '0 0 0 1.5px #B8381F' : undefined,
+                          borderColor: active ? '#9B5B2E' : glassBorder,
+                          boxShadow: active ? '0 0 0 1.5px #9B5B2E' : undefined,
                         }}
                       />
                     );
@@ -591,7 +679,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
               <div className="flex items-center justify-between py-2">
                 <span className="text-[13px]">版心</span>
-                <div className="flex rounded-full border overflow-hidden" style={{ borderColor: palette.border }}>
+                <div className="flex rounded-full border overflow-hidden" style={{ borderColor: glassBorder }}>
                   {(
                     [
                       { id: 'narrow', label: '窄' },
@@ -604,7 +692,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                       type="button"
                       onClick={() => updatePrefs({ widthMode: o.id })}
                       className="px-3 py-1 text-[12px]"
-                      style={prefs.widthMode === o.id ? { backgroundColor: '#B8381F', color: '#fff' } : undefined}
+                      style={prefs.widthMode === o.id ? { backgroundColor: '#9B5B2E', color: '#fff' } : undefined}
                     >
                       {o.label}
                     </button>
@@ -625,8 +713,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                           onClick={() => updatePrefs({ fontFamily: f.id as ReaderFontFamilyId })}
                           className="px-2.5 py-1.5 rounded-full border text-[12px]"
                           style={{
-                            borderColor: active ? '#B8381F' : palette.border,
-                            color: active ? '#B8381F' : undefined,
+                            borderColor: active ? '#9B5B2E' : glassBorder,
+                            color: active ? '#9B5B2E' : undefined,
                             fontFamily: f.css,
                           }}
                         >
@@ -642,17 +730,52 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         </div>
       </div>
 
-      <footer
-        className="h-12 px-4 border-t flex items-center justify-between shrink-0"
-        style={{ borderColor: palette.border }}
+      {/* Bottom-Right Translucent Circular Liquid-Glass Button (Aa / Settings) */}
+      <button
+        type="button"
+        onClick={() => setShowSettings((v) => !v)}
+        aria-label="阅读外观与排版"
+        className={`fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] ${
+          uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
+        } z-40 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 cursor-pointer active:scale-95 ${
+          controlsActive ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none'
+        } ${showSettings ? 'ring-2 ring-[#9B5B2E]/60 text-[#9B5B2E]' : ''}`}
+        style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
       >
-        <button type="button" onClick={prevPage} className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5">
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-        <span className="text-[12px] opacity-60 tabular-nums">{progressPct}%</span>
-        <button type="button" onClick={nextPage} className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-black/5">
-          <ChevronRight className="w-4 h-4" />
-        </button>
+        <Type className="w-4 h-4" />
+      </button>
+
+      {/* Auto-hiding prev/next pill */}
+      <div
+        className={`fixed bottom-9 inset-x-0 z-30 flex justify-center pointer-events-none transition-all duration-300 ${
+          controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
+        }`}
+      >
+        <div
+          className="pointer-events-auto h-10 px-3 rounded-full backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-3"
+          style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+        >
+          <button type="button" onClick={prevPage} aria-label="Previous" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5">
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <span className="text-[11.5px] opacity-75 tabular-nums min-w-[40px] text-center">{progressPct}%</span>
+          <button type="button" onClick={nextPage} aria-label="Next" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5">
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Minimal quiet bottom progress caption + ultra-thin hairline track */}
+      <footer className="shrink-0 z-20 pointer-events-none select-none">
+        <div className="px-4 py-1 flex items-center justify-center text-[11px] opacity-75 tabular-nums">
+          {progressPct}%
+        </div>
+        <div className="w-full h-[2px] bg-black/[0.06] dark:bg-white/[0.08]">
+          <div
+            className="h-full bg-[#9B5B2E]/75 transition-[width] duration-300"
+            style={{ width: `${Math.min(100, Math.max(2, progressPct))}%` }}
+          />
+        </div>
       </footer>
 
       {tappedWord && (

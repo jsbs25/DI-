@@ -47,7 +47,7 @@ import {
   tokenizeInteractiveWords,
 } from './wordTapUtils.ts';
 import { InstantWordCard } from './InstantWordCard.tsx';
-import { PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
+import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
 import {
   loadReaderPreferences,
   saveReaderPreferences,
@@ -1700,13 +1700,16 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
   const capturePdfCurlPayload = useCallback((): {
     spread: boolean;
+    snapshotCanvas: HTMLCanvasElement | null;
     snapshotNode: HTMLElement | null;
     snapshotImages?: (string | undefined)[];
   } => {
+    const ts = PDF_THEME_TOKENS[theme];
     if (displayMode === 'reader') {
       const article = containerRef.current?.querySelector('article');
       return {
         spread: false,
+        snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg),
         snapshotNode: article ? (article.cloneNode(true) as HTMLElement) : null,
       };
     }
@@ -1723,18 +1726,26 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     if (isSpreadActive) {
       const p1 = spreadBasePage;
       const p2 = p1 + 1 <= numPages ? p1 + 1 : undefined;
+      const canvases = [pageCanvasMapRef.current.get(p1), p2 ? pageCanvasMapRef.current.get(p2) : undefined].filter(
+        Boolean,
+      ) as HTMLCanvasElement[];
       return {
         spread: true,
+        snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg, { canvases }),
         snapshotNode: null,
         snapshotImages: [grabCanvasImg(p1), p2 ? grabCanvasImg(p2) : undefined],
       };
     }
+    const singleCanvas = pageCanvasMapRef.current.get(currentPage);
     return {
       spread: false,
+      snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg, {
+        canvases: singleCanvas ? [singleCanvas] : [],
+      }),
       snapshotNode: null,
       snapshotImages: [grabCanvasImg(currentPage)],
     };
-  }, [currentPage, displayMode, isSpreadActive, numPages, pageImagePreviewMap, spreadBasePage]);
+  }, [currentPage, displayMode, isSpreadActive, numPages, pageImagePreviewMap, spreadBasePage, theme]);
 
   const goToPage = useCallback(
     (p: number) => {
@@ -1757,6 +1768,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           spread: snap.spread,
           paper: ts.bg,
           paperBack: ts.surface,
+          cornerRelY: 0.84,
+          snapshotCanvas: snap.snapshotCanvas,
           snapshotNode: snap.snapshotNode,
           snapshotPadX: 28,
           snapshotPadY: 20,
@@ -2430,6 +2443,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const dx = e.clientX - st.startX;
             const dy = e.clientY - st.startY;
             const rawDist = Math.abs(dx);
+            const relY = Math.min(0.9, Math.max(0.1, (e.clientY - rect.top) / Math.max(1, rect.height)));
             if (!st.activated) {
               if (rawDist < 14 || rawDist < Math.abs(dy) * 1.15) return;
               const snap = capturePdfCurlPayload();
@@ -2451,17 +2465,20 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                   spread: snap.spread,
                   paper: tStyle.bg,
                   paperBack: tStyle.surface,
+                  cornerRelY: relY,
+                  snapshotCanvas: snap.snapshotCanvas,
                   snapshotNode: snap.snapshotNode,
                   snapshotPadX: 28,
                   snapshotPadY: 20,
                   snapshotImages: snap.snapshotImages,
                 },
                 0.04,
+                relY,
               );
             }
             const progress = Math.min(0.98, Math.max(0.02, rawDist / Math.max(220, rect.width * 0.68)));
             st.lastProgress = progress;
-            updateInteractive(progress);
+            updateInteractive(progress, relY);
           }}
           onPointerUp={(e) => {
             const st = dragFlipRef.current;
@@ -2936,7 +2953,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             className="px-4 pb-[max(6px,env(safe-area-inset-bottom))] flex items-center justify-center gap-3 text-[11px] tracking-wide"
             style={{ color: tStyle.muted }}
           >
-            <span className="opacity-70">
+            <span className="opacity-85">
               {locale === 'en'
                 ? remainingPdfPages === 0
                   ? 'Last page'
@@ -2947,7 +2964,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                     ? '全书末页'
                     : `本书还剩 ${remainingPdfPages} 页`}
             </span>
-            <span className="opacity-45 tabular-nums">
+            <span className="opacity-60 tabular-nums">
               {isSpreadActive && spreadBasePage + 1 <= numPages
                 ? `${spreadBasePage}–${spreadBasePage + 1} / ${numPages}`
                 : `${currentPage} / ${numPages}`}
@@ -2956,7 +2973,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
           <div className="w-full h-[2px] bg-black/[0.06] dark:bg-white/[0.08]">
             <div
-              className="h-full bg-[#9B5B2E]/65 transition-[width] duration-300"
+              className="h-full bg-[#9B5B2E]/75 transition-[width] duration-300"
               style={{ width: `${pdfProgressPct}%` }}
             />
           </div>

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ElasticSlider, NotchSlider } from '../../ui/interactions.tsx';
 import {
   ArrowLeft,
@@ -79,7 +79,7 @@ import {
   saveOfflineBookCache,
 } from './libraryStorage.ts';
 import { PdfReader2 } from './PdfReader2.tsx';
-import { PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
+import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
 import { EpubNativeFallback } from './EpubNativeFallback.tsx';
 import { FoliateReader } from './FoliateReader.tsx';
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
@@ -297,6 +297,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const ttsActiveRef = useRef<boolean>(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const articleRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const dragFlipRef = useRef<{
@@ -311,6 +312,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   } | null>(null);
   const suppressNextClickRef = useRef<boolean>(false);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 720, height: 640 });
+  const [pageCapacityFactor, setPageCapacityFactor] = useState<number>(0.985);
 
   // Notify global App shell to suppress floating back button, bottom nav, and AI launcher while reading
   useEffect(() => {
@@ -577,25 +579,42 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const columnLineWidth = isSpread ? Math.max(200, (effectiveLineWidth - spreadGap) / 2) : effectiveLineWidth;
   const effectiveLineHeight = bookRtl ? Math.max(1.95, lineHeight) : lineHeight;
 
+  // Reset auto-fit capacity factor whenever layout/font metrics change
+  useEffect(() => {
+    setPageCapacityFactor(0.985);
+  }, [stageSize.width, stageSize.height, fontSize, effectiveLineHeight, isSpread, currentChapterIndex]);
+
   const chapterPages = useMemo<ReaderPage[]>(() => {
     if (currentChapterSegments.length === 0) return [];
     const blocks = segmentsToBlocks(currentChapterSegments, 820);
-    const avgCharWidth = bookRtl ? fontSize * 0.56 : /[\u4E00-\u9FFF]/.test(sampleText) ? fontSize * 1.02 : fontSize * 0.54;
+    const avgCharWidth = bookRtl ? fontSize * 0.56 : /[\u4E00-\u9FFF]/.test(sampleText) ? fontSize * 0.99 : fontSize * 0.53;
     const charsPerLine = Math.max(16, Math.floor(columnLineWidth / avgCharWidth));
-    const paraGap = Math.round(fontSize * 0.9);
+    const paraGap = 16; // Matches Tailwind space-y-4 (16px)
     const measure = (block: ReaderBlock): number => {
       const lines = Math.max(1, Math.ceil((block.text.length || 1) / charsPerLine));
       return lines * fontSize * effectiveLineHeight;
     };
-    const usableHeight = Math.max(260, stageSize.height - 84);
-    // 双栏展开：一页容量 = 两栏之和，留安全边际防估算溢出裁切
-    const pageHeight = isSpread ? usableHeight * 2 * 0.92 : usableHeight;
-    const firstReserve = isSpread ? 168 : 84;
+    const usableHeight = Math.max(260, stageSize.height - 32);
+    // 双栏展开按 columnFill: auto 充满左栏底部再流向右栏，搭配溢出保护确保零裁切且底部不留空
+    const pageHeight = (isSpread ? usableHeight * 2 : usableHeight) * pageCapacityFactor;
+    const firstReserve = isSpread ? 72 : 48;
     return paginateBlocks(blocks, measure, pageHeight, paraGap, firstReserve);
-  }, [bookRtl, columnLineWidth, currentChapterSegments, effectiveLineHeight, fontSize, isSpread, sampleText, stageSize.height]);
+  }, [bookRtl, columnLineWidth, currentChapterSegments, effectiveLineHeight, fontSize, isSpread, pageCapacityFactor, sampleText, stageSize.height]);
 
   const safePageIndex = Math.min(Math.max(0, currentPageInChapter), Math.max(0, chapterPages.length - 1));
   const activePage = chapterPages[safePageIndex];
+
+  // Live DOM overflow guard: if CSS multi-column ever spills horizontally into a 3rd column or clips vertically, nudge capacity down slightly
+  useLayoutEffect(() => {
+    if (layoutMode !== 'paged' || loadingContent) return;
+    const el = articleRef.current;
+    if (!el || pageCapacityFactor <= 0.84) return;
+    const horizOverflow = isSpread && el.scrollWidth > el.clientWidth + 4;
+    const vertOverflow = !isSpread && el.scrollHeight > el.clientHeight + 6;
+    if (horizOverflow || vertOverflow) {
+      setPageCapacityFactor((f) => Math.max(0.84, Number((f - 0.03).toFixed(3))));
+    }
+  }, [activePage, isSpread, layoutMode, loadingContent, pageCapacityFactor]);
 
   // Auto-save reading progress
   const onSaveProgressRef = useRef(onSaveProgress);
@@ -646,23 +665,26 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     return () => window.clearTimeout(t);
   }, [currentChapterIndex, ensureChapterLoaded, outline.length]);
 
-  // 3D Curved Paper-Curl snapshot helper (used by both tap & keyboard turns)
+  // 3D Conical Paper-Curl snapshot helper (used by both tap & keyboard turns)
   const flipFromCurrentPage = useCallback(
-    (dir: 'next' | 'prev') => {
+    (dir: 'next' | 'prev', cornerRelY = 0.84) => {
       if (layoutMode !== 'paged') return;
-      const article = stageRef.current?.querySelector('article');
+      const article = articleRef.current || stageRef.current?.querySelector('article');
       const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
       const ts = THEME_STYLES[themeKey];
+      const snapshotCanvas = captureStageSnapshotCanvas(stageRef.current, ts.bg);
       triggerFlip({
         dir,
         rtl: bookRtl,
         spread: isSpread,
         paper: ts.bg,
         paperBack: ts.surface,
+        cornerRelY,
+        snapshotCanvas,
         snapshotNode,
         snapshotMaxWidth: contentMaxWidth,
         snapshotPadX: horizontalPad,
-        snapshotPadY: 16,
+        snapshotPadY: 14,
       });
     },
     [bookRtl, contentMaxWidth, horizontalPad, isSpread, layoutMode, themeKey, triggerFlip],
@@ -1626,16 +1648,18 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const dx = e.clientX - st.startX;
             const dy = e.clientY - st.startY;
             const rawDist = Math.abs(dx);
+            const relY = Math.min(0.9, Math.max(0.1, (e.clientY - rect.top) / Math.max(1, rect.height)));
             if (!st.activated) {
               if (rawDist < 14 || rawDist < Math.abs(dy) * 1.15) return;
-              const article = stageRef.current?.querySelector('article');
+              const article = articleRef.current || stageRef.current?.querySelector('article');
               const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
+              const ts = THEME_STYLES[themeKey];
+              const snapshotCanvas = captureStageSnapshotCanvas(stageRef.current, ts.bg);
               st.activated = true;
               suppressNextClickRef.current = true;
               setChromeVisible(false);
               setShowAppearance(false);
               setTappedWord(null);
-              const ts = THEME_STYLES[themeKey];
               if (st.dir === 'next') {
                 if (safePageIndex < chapterPages.length - 1) setCurrentPageInChapter(safePageIndex + 1);
                 else if (currentChapterIndex < outline.length - 1) void goToChapter(currentChapterIndex + 1, 0);
@@ -1650,17 +1674,20 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                   spread: isSpread,
                   paper: ts.bg,
                   paperBack: ts.surface,
+                  cornerRelY: relY,
+                  snapshotCanvas,
                   snapshotNode,
                   snapshotMaxWidth: contentMaxWidth,
                   snapshotPadX: horizontalPad,
-                  snapshotPadY: 16,
+                  snapshotPadY: 14,
                 },
                 0.04,
+                relY,
               );
             }
             const progress = Math.min(0.98, Math.max(0.02, rawDist / Math.max(220, rect.width * 0.68)));
             st.lastProgress = progress;
-            updateInteractive(progress);
+            updateInteractive(progress, relY);
           }}
           onPointerUp={(e) => {
             const st = dragFlipRef.current;
@@ -1779,11 +1806,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             </div>
           ) : layoutMode === 'paged' ? (
             <div
-              className="relative flex-1 flex items-center justify-center pt-5 pb-9 overflow-hidden"
+              className="relative flex-1 flex items-stretch justify-center pt-4 pb-3 overflow-hidden"
               style={{ paddingInline: horizontalPad }}
             >
               {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
               <article
+                ref={articleRef}
                 dir={bookRtl ? 'rtl' : 'ltr'}
                 lang={book.language || undefined}
                 className={`w-full h-full select-text ${isSpread ? 'overflow-hidden' : 'overflow-y-auto'}`}
@@ -1795,7 +1823,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                   letterSpacing: bookRtl ? '0' : undefined,
                   unicodeBidi: 'plaintext',
                   ...(isSpread
-                    ? { columnCount: 2, columnGap: `${spreadGap}px`, columnFill: 'balance' as const }
+                    ? { columnCount: 2, columnGap: `${spreadGap}px`, columnFill: 'auto' as const }
                     : {}),
                 }}
               >
@@ -2066,51 +2094,50 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         </div>
       )}
 
-      {/* Minimal Apple Books Bottom Progress: centered "本章还剩 X 页" + quiet page number + ultra-thin hairline track */}
-      <div className="fixed bottom-0 inset-x-0 z-30 pointer-events-none">
-        {/* Expanded floating circular scrubber bar when controls are visible */}
+      {/* Floating circular scrubber bar when controls are visible */}
+      <div
+        className={`fixed bottom-9 inset-x-0 z-30 max-w-md mx-auto px-3 pointer-events-auto transition-all duration-300 ${
+          controlsActive && layoutMode === 'paged' ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+        }`}
+      >
         <div
-          className={`max-w-md mx-auto mb-3 px-3 pointer-events-auto transition-all duration-300 ${
-            controlsActive && layoutMode === 'paged' ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
-          }`}
+          className="h-10 rounded-full px-2.5 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-2.5"
+          style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
         >
-          <div
-            className="h-10 rounded-full px-2.5 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-2.5"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
+          <button
+            type="button"
+            onClick={bookRtl ? turnNext : turnPrev}
+            aria-label="Previous page"
+            className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
           >
-            <button
-              type="button"
-              onClick={bookRtl ? turnNext : turnPrev}
-              aria-label="Previous page"
-              className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <NotchSlider
-              min={0}
-              max={Math.max(0, chapterPages.length - 1)}
-              value={safePageIndex}
-              onChange={(e) => setCurrentPageInChapter(Number(e.target.value))}
-              className="flex-1 cursor-pointer"
-              style={{ flex: 1 }}
-            />
-            <button
-              type="button"
-              onClick={bookRtl ? turnPrev : turnNext}
-              aria-label="Next page"
-              className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <NotchSlider
+            min={0}
+            max={Math.max(0, chapterPages.length - 1)}
+            value={safePageIndex}
+            onChange={(e) => setCurrentPageInChapter(Number(e.target.value))}
+            className="flex-1 cursor-pointer"
+            style={{ flex: 1 }}
+          />
+          <button
+            type="button"
+            onClick={bookRtl ? turnPrev : turnNext}
+            aria-label="Next page"
+            className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
+      </div>
 
-        {/* Always-quiet centered micro-caption ("本章还剩 X 页" + page number) */}
+      {/* Minimal Apple Books Bottom Progress Bar (dedicated compact strip — zero text overlap or bottom gap) */}
+      <footer className="shrink-0 z-20 pointer-events-none select-none">
         <div
-          className="px-4 pb-[max(6px,env(safe-area-inset-bottom))] flex items-center justify-center gap-3 text-[11px] tracking-wide"
+          className="px-4 py-1 flex items-center justify-center gap-3 text-[11px] tracking-wide"
           style={{ color: tStyle.muted }}
         >
-          <span className="opacity-70">
+          <span className="opacity-85">
             {layoutMode === 'paged' && chapterPages.length > 0
               ? locale === 'en'
                 ? remainingPagesInChapter === 0
@@ -2123,7 +2150,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                     : `本章还剩 ${remainingPagesInChapter} 页`
               : currentChapterOutline?.title || ''}
           </span>
-          <span className="opacity-45 tabular-nums">
+          <span className="opacity-60 tabular-nums">
             {layoutMode === 'paged' && chapterPages.length > 0
               ? `${safePageIndex + 1} / ${chapterPages.length}`
               : `${currentPct}%`}
@@ -2133,11 +2160,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         {/* Ultra-thin edge-to-edge bottom hairline progress indicator */}
         <div className="w-full h-[2px] bg-black/[0.06] dark:bg-white/[0.08]">
           <div
-            className="h-full bg-[#9B5B2E]/65 transition-[width] duration-300"
+            className="h-full bg-[#9B5B2E]/75 transition-[width] duration-300"
             style={{ width: `${Math.min(100, Math.max(2, currentPct))}%` }}
           />
         </div>
-      </div>
+      </footer>
 
       {/* ONE AI Reading Assistant (Hidden by default; contextual) */}
       <AiReadingAssistant

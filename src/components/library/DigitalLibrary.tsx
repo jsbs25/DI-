@@ -1125,15 +1125,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         </p>
       )}
 
-      {/* Quiet Import CTA */}
+      {/* Prominent PDF / EPUB Import CTA */}
       <div className="pt-3 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)]">
         <button
           type="button"
           onClick={() => setImportModalOpen(true)}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)] hover:opacity-90 transition-opacity min-h-[40px]"
+          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium bg-[#9B5B2E] text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all min-h-[42px]"
         >
-          <Upload className="w-3.5 h-3.5" />
-          {t.importBooks}
+          <Upload className="w-4 h-4 shrink-0" />
+          <span>{locale === 'en' ? 'Import PDF / EPUB' : locale === 'ar' ? 'استيراد PDF / EPUB' : '导入 PDF / EPUB'}</span>
         </button>
       </div>
     </div>
@@ -1264,15 +1264,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <Search className="w-4 h-4" />
             </button>
 
-            {/* Mobile/Tablet Import button */}
+            {/* Prominent Import External PDF / EPUB Button (visible across Desktop, iPad, and Mobile) */}
             <button
               type="button"
               onClick={() => setImportModalOpen(true)}
-              aria-label={t.importBooks}
-              className="lg:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-[13px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)] min-h-[38px]"
+              aria-label={locale === 'en' ? 'Import PDF or EPUB file' : locale === 'ar' ? 'استيراد ملف PDF أو EPUB' : '外部导入 PDF / EPUB 文件'}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[13px] font-medium bg-[#9B5B2E] text-white shadow-sm hover:opacity-95 active:scale-95 transition-all min-h-[38px]"
             >
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">{t.importBooks}</span>
+              <Upload className="w-4 h-4 shrink-0" />
+              <span className="sm:hidden">{locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}</span>
+              <span className="hidden sm:inline">{locale === 'en' ? 'Import PDF / EPUB' : locale === 'ar' ? 'استيراد PDF / EPUB' : '导入 PDF / EPUB'}</span>
             </button>
 
             {/* Mobile theme toggle */}
@@ -1323,18 +1324,26 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             {/* ---- VIEW 0: APPLE BOOKS HOME (Previously Read + Reading Goal Ring + Clean Shelf) ---- */}
             {navSection === 'home' && !searchQuery.trim() && (
               <div className="space-y-9">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-[var(--i2-text)]">
                     {t.home}
                   </h1>
-                  <div className="flex lg:hidden items-center gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setImportModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] shadow-sm hover:opacity-90 active:scale-95 transition-all"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{locale === 'en' ? 'Add PDF / EPUB' : locale === 'ar' ? 'إضافة PDF / EPUB' : '添加外部 PDF / EPUB'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
                         setNavSection('library');
                         setShelfFilter('pdf_only');
                       }}
-                      className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]"
+                      className="lg:hidden px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]"
                     >
                       PDF
                     </button>
@@ -1344,7 +1353,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         setNavSection('library');
                         setShelfFilter('all');
                       }}
-                      className="px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]"
+                      className="lg:hidden px-3 py-1.5 rounded-full text-[12px] font-medium bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]"
                     >
                       {t.allBooks}
                     </button>
@@ -1605,7 +1614,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                       : collections.find((c) => `col:${c.id}` === shelfFilter)?.name || t.myBookshelf}
                     </h2>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setImportModalOpen(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12.5px] font-medium bg-[#9B5B2E] text-white shadow-sm hover:opacity-95 active:scale-95 transition-all"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{locale === 'en' ? 'Add PDF / EPUB' : locale === 'ar' ? 'إضافة PDF / EPUB' : '添加 PDF / EPUB'}</span>
+                      </button>
+
                       <select
                         value={sortBy}
                         onChange={(e) => setSortBy(e.target.value as LibrarySortKey)}
