@@ -13,6 +13,7 @@ import {
   PmcConnector,
   PubmedConnector,
   ShamelaConnector,
+  WaqfeyaConnector,
   isLibraryConnectorEnabled,
   OpenLibraryConnector,
   RightsCategory,
@@ -158,7 +159,9 @@ async function testGoogleBooks() {
     assert.equal(googlePD?.rights, RightsCategory.PUBLIC_DOMAIN);
     assert.match(googlePD?.rightsNote || '', /US/);
     assert.equal(googlePD?.availability, 'provider-download');
-    assert.equal(googlePD?.canImport, false, 'Google Books data is never imported as local full text');
+    assert.equal(googlePD?.canImport, true, 'only an item-level public-domain PDF with unrestricted official download is importable');
+    assert.equal(googleResults.data?.[1].canImport, false, 'preview-only records are never importable');
+    assert.equal(googleResults.data?.[2].canImport, false, 'metadata-only records are never importable');
     assert.ok(googlePD?.coverImage?.startsWith('https://books.google.com/'), 'insecure image URLs are upgraded to HTTPS');
     assert.equal(googleResults.data?.[1].rights, RightsCategory.PREVIEW_ONLY);
     assert.equal(googleResults.data?.[1].availability, 'provider-preview');
@@ -320,7 +323,7 @@ async function testFreeAcademicConnectors() {
   const openAlexRecord = openAlexResponse.data?.[0];
   assert.equal(openAlexRecord?.title, 'Open Research Fixture');
   assert.equal(openAlexRecord?.author, 'A. Researcher');
-  assert.equal(openAlexRecord?.rights, RightsCategory.OPEN_ACCESS);
+  assert.equal(openAlexRecord?.rights, RightsCategory.OPEN_LICENSE, 'the fixture explicitly reports a CC-BY item-level license');
   assert.equal(openAlexRecord?.canImport, false, 'OpenAlex access signals never authorize local import');
   assert.equal(openAlexRecord?.providerFullTextUrl, 'https://publisher.example.org/open-paper');
   assert.equal(openAlex.getSourceInformation().data?.authentication, 'none');
@@ -505,6 +508,14 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input));
   requests.push(url.toString());
 
+  if (url.hostname === 'waqfeya.net' && url.pathname === '/search.php') {
+    assert.equal(url.searchParams.get('field'), 'all');
+    return new Response(
+      '<a href="/book.php?bid=2483">ألفية ابن مالك &amp; شرحها</a><a href="https://waqfeya.net/book.php?bid=1420">كتاب آخر</a><a href="/book.php?bid=2483">Duplicate record</a>',
+      { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+    );
+  }
+
   if (url.hostname === 'mcp.shamela.ws') {
     const body = JSON.parse(String(init?.body || '{}'));
     shamelaCalls.push(body);
@@ -677,6 +688,24 @@ async function main() {
   await testGoogleBooks();
   await testEuropeana();
   await testFreeAcademicConnectors();
+
+  const waqfeya = new WaqfeyaConnector();
+  const waqfeyaResults = await waqfeya.search('مقدمة ابن خلدون', 5);
+  assert.equal(waqfeyaResults.status, 'ok');
+  assert.equal(waqfeyaResults.data?.length, 2, 'duplicate public-catalog links collapse by provider book ID');
+  assert.equal(waqfeyaResults.data?.[0].title, 'ألفية ابن مالك & شرحها');
+  assert.equal(waqfeyaResults.data?.[0].sourceUrl, 'https://waqfeya.net/book.php?bid=2483');
+  assert.equal(waqfeyaResults.data?.[0].rights, RightsCategory.UNKNOWN);
+  assert.equal(waqfeyaResults.data?.[0].canImport, false, 'catalogue discovery never implies download permission');
+  assert.equal(waqfeyaResults.data?.[0].pdfUrl, undefined, 'connector does not extract PDFs');
+  assert.equal(waqfeyaResults.data?.[0].description, '', 'only minimal bibliographic metadata is returned');
+  const waqfeyaAggregate = await searchLibrary('مقدمة ابن خلدون', { sources: ['waqfeya'] });
+  assert.equal(waqfeyaAggregate.sources[0].status, 'ok');
+  assert.equal(waqfeyaAggregate.results.length, 2);
+  assertUnsupported(await waqfeya.getAvailability({ id: '2483' }));
+  assertUnsupported(await waqfeya.getFullText({ id: '2483' }));
+  assertUnsupported(await waqfeya.getDownloadLinks({ id: '2483' }));
+  assert.equal(waqfeya.getSourceInformation().data?.authentication, 'none');
 
   const shamela = new ShamelaConnector();
   const shamelaCallCount = shamelaCalls.length;
