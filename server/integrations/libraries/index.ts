@@ -1568,6 +1568,8 @@ function mapEuropePmcResult(result: any): ExternalLibraryRecord | undefined {
   const pdfEntry = fullTextUrls.find((entry: any) => String(entry?.availabilityCode || '').toUpperCase() === 'OA' && String(entry?.documentStyle || '').toLowerCase() === 'pdf');
   const pdfUrl = isOpenAccess ? academicHttpsUrl(pdfEntry?.url) : undefined;
   const hasCcLicense = isCcLicenseText(result.license);
+  // Open-access reading availability does not, by itself, grant a reuse licence.
+  const importPermitted = !!(pdfUrl && hasCcLicense);
   const authors = Array.isArray(result.authorList?.author)
     ? result.authorList.author.map((author: any) => author?.fullName || [author?.firstName, author?.lastName].filter(Boolean).join(' '))
       .filter((name: unknown): name is string => typeof name === 'string' && !!name.trim())
@@ -1593,11 +1595,13 @@ function mapEuropePmcResult(result: any): ExternalLibraryRecord | undefined {
     pdfUrl,
     rights: isOpenAccess ? (hasCcLicense ? RightsCategory.OPEN_LICENSE : RightsCategory.OPEN_ACCESS) : RightsCategory.METADATA_ONLY,
     rightsNote: isOpenAccess
-      ? 'Europe PMC marks this article as open access with an official PDF link. The article-level license controls reuse; in-site import keeps a personal reading copy of the official open-access PDF.'
+      ? hasCcLicense
+        ? 'Europe PMC marks this article as open access and reports an item-level Creative Commons licence with an official PDF. Import is enabled for this verified open-licensed copy.'
+        : 'Europe PMC marks this article as open access, but no item-level reuse licence was confirmed. The official reading page remains available; local import and download are not enabled.'
       : 'Europe PMC provides bibliographic metadata only for this result; full-text and reuse rights are not confirmed.',
-    availability: pdfUrl ? 'provider-download' : providerFullTextUrl ? 'provider-full-view' : isOpenAccess ? 'official-source-only' : 'metadata-only',
-    canImport: !!pdfUrl,
-    downloadLinks: pdfUrl ? [pdfUrl] : [],
+    availability: importPermitted ? 'provider-download' : providerFullTextUrl ? 'provider-full-view' : isOpenAccess ? 'official-source-only' : 'metadata-only',
+    canImport: importPermitted,
+    downloadLinks: importPermitted && pdfUrl ? [pdfUrl] : [],
     metadata: { pmid, pmcid, source, isOpenAccess, license: typeof result.license === 'string' ? result.license : undefined, journalTitle: result.journalTitle, publicationType: result.pubTypeList?.pubType, fullText: providerFullTextUrl ? 'official-provider-link' : 'not-confirmed' }
   });
 }
@@ -1647,6 +1651,9 @@ export class EuropePmcConnector implements LibraryConnector {
     const result = await this.getBook(locator);
     if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Europe PMC record.');
     if (!result.data.pdfUrl) return unsupported<string[]>('Europe PMC reports no official open-access PDF link for this article; use the official article page.');
+    if (!result.data.canImport || result.data.rights !== RightsCategory.OPEN_LICENSE) {
+      return unsupported<string[]>('The article is readable on Europe PMC, but no item-level reuse licence was verified; local import/download is not enabled.');
+    }
     return ok([result.data.pdfUrl]);
   }
   getSourceInformation() {
