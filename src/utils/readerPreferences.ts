@@ -51,6 +51,8 @@ export interface BookBookmarkItem {
 
 export interface BookProgressRecord {
   bookKey: string;
+  /** Browser-local owner namespace; server progress remains independently user-scoped. */
+  accountId?: string;
   title: string;
   sourceUrl?: string;
   pageNumber: number;
@@ -66,6 +68,8 @@ export interface BookProgressRecord {
 
 export interface PendingProgressSyncItem {
   bookId: string;
+  /** Required for account-scoped retries; absent only on legacy items. */
+  accountId?: string;
   kind: 'book' | 'epub';
   endpoint: string;
   body: Record<string, unknown>;
@@ -425,9 +429,13 @@ export function isTimestampNewer(candidateIso?: string | null, baselineIso?: str
   return cMs > bMs;
 }
 
-function readAllProgressMap(): Record<string, BookProgressRecord> {
+function progressStorageKey(accountId?: string): string {
+  return accountId ? `${PROGRESS_KEY}:${encodeURIComponent(accountId)}` : PROGRESS_KEY;
+}
+
+function readAllProgressMap(accountId?: string): Record<string, BookProgressRecord> {
   try {
-    const raw = localStorage.getItem(PROGRESS_KEY);
+    const raw = localStorage.getItem(progressStorageKey(accountId));
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -436,8 +444,8 @@ function readAllProgressMap(): Record<string, BookProgressRecord> {
   }
 }
 
-export function loadBookProgress(bookKey: string): BookProgressRecord | null {
-  const map = readAllProgressMap();
+export function loadBookProgress(bookKey: string, accountId?: string): BookProgressRecord | null {
+  const map = readAllProgressMap(accountId);
   return map[bookKey] || null;
 }
 
@@ -447,7 +455,7 @@ export function loadBookProgress(bookKey: string): BookProgressRecord | null {
  */
 export function saveBookProgress(record: BookProgressRecord): void {
   try {
-    const map = readAllProgressMap();
+    const map = readAllProgressMap(record.accountId);
     const existing = map[record.bookKey];
     if (existing?.updatedAt && record.updatedAt && !isTimestampNewer(record.updatedAt, existing.updatedAt)) {
       const existingMs = Date.parse(existing.updatedAt);
@@ -460,7 +468,7 @@ export function saveBookProgress(record: BookProgressRecord): void {
     const entries = Object.entries(map)
       .sort((a, b) => (b[1].updatedAt || '').localeCompare(a[1].updatedAt || ''))
       .slice(0, 120);
-    localStorage.setItem(PROGRESS_KEY, JSON.stringify(Object.fromEntries(entries)));
+    localStorage.setItem(progressStorageKey(record.accountId), JSON.stringify(Object.fromEntries(entries)));
     if (typeof window !== 'undefined') {
       window.setTimeout(() => {
         window.dispatchEvent(new Event('earthone:reading-progress-updated'));
@@ -471,8 +479,8 @@ export function saveBookProgress(record: BookProgressRecord): void {
   }
 }
 
-export function listRecentReadingHistory(limit = 12): BookProgressRecord[] {
-  const map = readAllProgressMap();
+export function listRecentReadingHistory(limit = 12, accountId?: string): BookProgressRecord[] {
+  const map = readAllProgressMap(accountId);
   return Object.values(map)
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
     .slice(0, limit);
@@ -501,9 +509,21 @@ function writePendingSyncMap(map: Record<string, PendingProgressSyncItem>): void
   }
 }
 
+export function filterPendingProgressSyncItems(
+  items: PendingProgressSyncItem[],
+  accountId?: string
+): PendingProgressSyncItem[] {
+  return items.filter((item) => item.accountId === accountId);
+}
+
+function pendingProgressSyncKey(item: PendingProgressSyncItem): string {
+  const owner = item.accountId ? `account:${encodeURIComponent(item.accountId)}` : 'legacy';
+  return `${owner}:${item.kind}:${item.bookId}`;
+}
+
 export function queuePendingProgressSync(item: PendingProgressSyncItem): void {
   const map = readPendingSyncMap();
-  const key = `${item.kind}:${item.bookId}`;
+  const key = pendingProgressSyncKey(item);
   const existing = map[key];
   if (existing && !isTimestampNewer(item.clientUpdatedAt, existing.clientUpdatedAt)) {
     return;
@@ -512,10 +532,18 @@ export function queuePendingProgressSync(item: PendingProgressSyncItem): void {
   writePendingSyncMap(map);
 }
 
-export async function flushPendingProgressSync(authHeaders?: Record<string, string>): Promise<number> {
+export function shouldDiscardPendingProgressSyncResponse(status: number): boolean {
+  if (status >= 200 && status < 300) return true;
+  // Keep authorization/account-switch, timeout, and throttling failures queued.
+  return status >= 400 && status < 500 && ![401, 403, 408, 429].includes(status);
+}
+
+export async function flushPendingProgressSync(accountId?: string, authHeaders?: Record<string, string>): Promise<number> {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
   const map = readPendingSyncMap();
-  const entries = Object.entries(map);
+  // Never post another account's pending progress with the currently active
+  // browser session. Legacy items are only processed by callers without an ID.
+  const entries = Object.entries(map).filter(([, item]) => item.accountId === accountId);
   if (entries.length === 0) return 0;
 
   let synced = 0;
@@ -526,7 +554,7 @@ export async function flushPendingProgressSync(authHeaders?: Record<string, stri
         headers: { 'Content-Type': 'application/json', ...(authHeaders || {}) },
         body: JSON.stringify({ ...item.body, clientUpdatedAt: item.clientUpdatedAt }),
       });
-      if (res.ok || (res.status >= 400 && res.status < 500 && res.status !== 401 && res.status !== 408 && res.status !== 429)) {
+      if (shouldDiscardPendingProgressSyncResponse(res.status)) {
         delete map[key];
         synced += 1;
       }
@@ -539,10 +567,12 @@ export async function flushPendingProgressSync(authHeaders?: Record<string, stri
 }
 
 let onlineSyncListenerBound = false;
-export function ensureOfflineProgressSyncListener(): void {
+let activeProgressSyncAccountId: string | undefined;
+export function ensureOfflineProgressSyncListener(accountId?: string): void {
+  activeProgressSyncAccountId = accountId;
   if (onlineSyncListenerBound || typeof window === 'undefined') return;
   onlineSyncListenerBound = true;
   window.addEventListener('online', () => {
-    void flushPendingProgressSync();
+    void flushPendingProgressSync(activeProgressSyncAccountId);
   });
 }
