@@ -1545,7 +1545,7 @@ export class ArxivConnector implements LibraryConnector {
     const result = await this.getBook(locator);
     if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the arXiv record.');
     if (!result.data.pdfUrl) return unsupported<string[]>('arXiv returned no official PDF link for this record.');
-    return ok([result.data.pdfUrl]);
+    return unsupported<string[]>('The arXiv PDF is an official reading link, not a verified reuse licence; local import/download is not enabled.');
   }
   getSourceInformation() {
     return enabledSourceInformation(this.source, [
