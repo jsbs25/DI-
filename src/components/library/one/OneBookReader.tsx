@@ -256,7 +256,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
   // Annotations (bookmarks, highlights, notes)
   const [annotations, setAnnotations] = useState<BookAnnotation[]>(() => {
-    const local = loadLocalAnnotations(book.id);
+    const local = loadLocalAnnotations(book.id, book.ownerId || 'shared');
     const merged = new Map<string, BookAnnotation>();
     [...initialAnnotations, ...local].forEach((a) => merged.set(a.id, a));
     return Array.from(merged.values()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
@@ -337,7 +337,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!cancelled && Array.isArray(data?.annotations)) {
-          const local = loadLocalAnnotations(book.id);
+          const local = loadLocalAnnotations(book.id, book.ownerId || 'shared');
           const merged = new Map<string, BookAnnotation>();
           [...data.annotations, ...local].forEach((a: BookAnnotation) => merged.set(a.id, a));
           setAnnotations(Array.from(merged.values()).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)));
@@ -792,14 +792,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         });
         const data = await res.json().catch(() => null);
         const saved: BookAnnotation = res.ok && data?.annotation ? data.annotation : optimistic;
-        saveLocalAnnotation(book.id, saved);
+        saveLocalAnnotation(book.id, saved, book.ownerId || 'shared');
         setAnnotations((prev) => {
           const next = [saved, ...prev.filter((a) => a.id !== saved.id)];
           onAnnotationsChange?.(next);
           return next;
         });
       } catch {
-        saveLocalAnnotation(book.id, optimistic);
+        saveLocalAnnotation(book.id, optimistic, book.ownerId || 'shared');
         setAnnotations((prev) => {
           const next = [optimistic, ...prev];
           onAnnotationsChange?.(next);
@@ -812,7 +812,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
   const removeAnnotation = useCallback(
     async (annId: string) => {
-      deleteLocalAnnotation(book.id, annId);
+      deleteLocalAnnotation(book.id, annId, book.ownerId || 'shared');
       setAnnotations((prev) => {
         const next = prev.filter((a) => a.id !== annId);
         onAnnotationsChange?.(next);

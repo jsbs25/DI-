@@ -45,6 +45,9 @@ import {
   loadLibraryViewPrefs,
   loadLocalImportedBooks,
   loadShelfMetaFallbackMap,
+  listPendingLocalImportSyncs,
+  loadLocalBookBinary,
+  removePendingLocalImportSync,
   removeOfflineBookCache,
   saveLibraryCollections,
   saveLibraryViewPrefs,
@@ -69,6 +72,7 @@ import {
 } from './one/libraryTypes.ts';
 import { buildLocalSegments } from './one/readerCore.ts';
 import { prewarmPdfWorker } from './one/pdfWorkerClient.ts';
+import { arrayBufferToBase64Async } from './one/epubPdfImporter.ts';
 
 export interface DigitalLibraryProps {
   lang: Language;
@@ -158,9 +162,24 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [offlineIds, setOfflineIds] = useState<Set<string>>(() => new Set());
   const [cachingBookId, setCachingBookId] = useState<string | null>(null);
 
-  // Collections & metadata fallbacks
-  const [collections, setCollections] = useState<CustomCollection[]>(() => loadLibraryCollections());
-  const [metaFallback, setMetaFallback] = useState<Record<string, ShelfMetaFallback>>(() => loadShelfMetaFallbackMap());
+  // Private Library metadata is namespaced by account, never shared across logins.
+  const storageOwnerId = currentUser?.id || 'guest';
+  const [collectionsState, setCollectionsState] = useState(() => ({
+    ownerId: storageOwnerId,
+    items: loadLibraryCollections(storageOwnerId),
+  }));
+  const collections = collectionsState.ownerId === storageOwnerId ? collectionsState.items : [];
+  const setCollections = (items: CustomCollection[]) => setCollectionsState({ ownerId: storageOwnerId, items });
+  const [metaFallbackState, setMetaFallbackState] = useState(() => ({
+    ownerId: storageOwnerId,
+    items: loadShelfMetaFallbackMap(storageOwnerId),
+  }));
+  const metaFallback = metaFallbackState.ownerId === storageOwnerId ? metaFallbackState.items : {};
+  const setMetaFallback = (items: Record<string, ShelfMetaFallback>) => setMetaFallbackState({ ownerId: storageOwnerId, items });
+  useEffect(() => {
+    setCollectionsState({ ownerId: storageOwnerId, items: loadLibraryCollections(storageOwnerId) });
+    setMetaFallbackState({ ownerId: storageOwnerId, items: loadShelfMetaFallbackMap(storageOwnerId) });
+  }, [storageOwnerId]);
   const [creatingCollection, setCreatingCollection] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState('');
 
@@ -282,7 +301,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         setLoading(false);
       }
     }
-  }, []);
+  }, [currentUser?.id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -292,6 +311,65 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       libraryLoadEpochRef.current += 1;
     };
   }, [currentUser?.id, fetchLibraryData]);
+
+
+  // Retry account-owned imports after a network interruption. The endpoint also
+  // verifies expectedOwnerId so a retry cannot cross an account switch.
+  const syncPendingLocalImports = useCallback(async () => {
+    const ownerId = currentUser?.id;
+    if (!ownerId || ownerId === 'guest' || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+    const pending = await listPendingLocalImportSyncs(ownerId);
+    let syncedAny = false;
+    for (const item of pending) {
+      try {
+        const binary = await loadLocalBookBinary(item.bookId);
+        if (!binary?.data?.byteLength) continue;
+        const fileBase64 = await arrayBufferToBase64Async(binary.data);
+        const response = await fetch('/api/library/upload-pdf', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            expectedOwnerId: ownerId,
+            title: item.title,
+            author: item.author,
+            language: item.language,
+            publisher: item.publisher,
+            year: item.year,
+            description: item.description,
+            filename: item.filename,
+            mimeType: item.mimeType,
+            fileBase64,
+            coverImageBase64: item.coverImageBase64,
+            pageCount: item.pageCount,
+            cleanPages: item.cleanPages,
+            chapters: item.chapters.length > 0 ? item.chapters : undefined,
+            duplicatePolicy: 'preserve_distinct',
+          }),
+        });
+        const data = await response.json().catch(() => null);
+        // Keep the metadata and original binary until the server confirms the
+        // deterministic private ID expected by this local import.
+        if (!response.ok || !data?.success || data.book?.id !== item.bookId) continue;
+        await removePendingLocalImportSync(item.bookId, ownerId);
+        syncedAny = true;
+      } catch {
+        // Retry on the next reconnect or Library open.
+      }
+    }
+    if (syncedAny) await fetchLibraryData();
+  }, [currentUser?.id, fetchLibraryData]);
+
+  useEffect(() => {
+    const retry = () => { void syncPendingLocalImports(); };
+    window.addEventListener('online', retry);
+    window.addEventListener('one-library:pending-import-sync', retry);
+    void syncPendingLocalImports();
+    return () => {
+      window.removeEventListener('online', retry);
+      window.removeEventListener('one-library:pending-import-sync', retry);
+    };
+  }, [syncPendingLocalImports]);
 
   // Quick lookup maps
   const shelfByBookId = useMemo(() => {
@@ -449,7 +527,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const handleToggleFavorite = useCallback(
     (book: Book) => {
       const nextFav = !isFavoriteBook(book.id);
-      const nextMap = saveShelfMetaFallback(book.id, { isFavorite: nextFav });
+      const nextMap = saveShelfMetaFallback(book.id, { isFavorite: nextFav }, storageOwnerId);
       setMetaFallback({ ...nextMap });
       setShelfItems((prev) => {
         const exists = prev.find((s) => s.bookId === book.id);
@@ -475,7 +553,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         body: JSON.stringify({ isFavorite: nextFav }),
       }).catch(() => {});
     },
-    [currentUser?.id, getProgress, isFavoriteBook]
+    [currentUser?.id, getProgress, isFavoriteBook, storageOwnerId]
   );
 
   const handleToggleCollection = useCallback(
@@ -484,7 +562,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       const next = current.includes(collectionId)
         ? current.filter((c) => c !== collectionId)
         : [...current, collectionId];
-      const nextMap = saveShelfMetaFallback(book.id, { collections: next });
+      const nextMap = saveShelfMetaFallback(book.id, { collections: next }, storageOwnerId);
       setMetaFallback({ ...nextMap });
       setShelfItems((prev) => {
         const exists = prev.find((s) => s.bookId === book.id);
@@ -498,7 +576,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         body: JSON.stringify({ collections: next }),
       }).catch(() => {});
     },
-    [getBookCollections]
+    [getBookCollections, storageOwnerId]
   );
 
   const handleCreateCollection = (e: React.FormEvent) => {
@@ -512,7 +590,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     };
     const next = [...collections, item];
     setCollections(next);
-    saveLibraryCollections(next);
+    saveLibraryCollections(next, storageOwnerId);
     setNewCollectionName('');
     setCreatingCollection(false);
     setNavSection('library');

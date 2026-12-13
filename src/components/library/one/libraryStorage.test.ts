@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Book } from '../../../types/index.ts';
-import { filterLocalImportedBooksByOwner } from './libraryStorage.ts';
+import { filterLocalImportedBooksByOwner, filterPendingLocalImportSyncs } from './libraryStorage.ts';
 
 const books = [
   { id: 'book-a', ownerId: 'account-a', title: 'A' },
@@ -32,4 +32,15 @@ test('guest imports are isolated from authenticated accounts', () => {
 test('legacy imports without an owner remain hidden rather than being assigned to an account', () => {
   assert.deepEqual(filterLocalImportedBooksByOwner(books, 'account-a').includes(books[3]), false);
   assert.deepEqual(filterLocalImportedBooksByOwner(books, '').length, 0);
+});
+
+
+test('pending cloud imports are retried only by their owning account', () => {
+  const pending = [
+    { bookId: 'book-a', ownerId: 'account-a', createdAt: '2026-12-12T10:00:00.000Z' },
+    { bookId: 'book-b', ownerId: 'account-b', createdAt: '2026-12-12T11:00:00.000Z' },
+  ] as any[];
+  assert.deepEqual(filterPendingLocalImportSyncs(pending, 'account-a').map((item) => item.bookId), ['book-a']);
+  assert.deepEqual(filterPendingLocalImportSyncs(pending, 'account-b').map((item) => item.bookId), ['book-b']);
+  assert.deepEqual(filterPendingLocalImportSyncs(pending, '').length, 0);
 });

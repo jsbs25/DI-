@@ -14,6 +14,7 @@ import {
   paginateBlocks,
   segmentsToBlocks,
 } from '../src/components/library/one/readerCore.ts';
+import { ownerScopedBookId, serverUploadBookBaseId } from '../src/utils/libraryBookIdentity.ts';
 import {
   formatBookFormat,
   formatCategoryLabel,
@@ -51,6 +52,16 @@ function test(name: string, fn: () => void) {
 console.log('ONE Library 2.0 Test Suite\n');
 
 // 1. Real EPUB Fixture Integrity & Pagination
+test('private uploads receive stable account-scoped IDs without cross-account collisions', () => {
+  const base = 'book_pdf_0123456789ab';
+  const accountA = ownerScopedBookId(base, 'account-a');
+  const accountB = ownerScopedBookId(base, 'account-b');
+  assert.notEqual(accountA, accountB);
+  assert.equal(ownerScopedBookId(base, 'account-a'), accountA, 'same account and file remain idempotent');
+  assert.equal(ownerScopedBookId(base, 'guest'), base, 'guest-local IDs remain unscoped');
+  assert.ok(accountA.startsWith(base + '_u'));
+});
+
 test('Real EPUB fixture unzips, contains container/OPF, and paginates with zero text loss', () => {
   const epubPath = path.resolve(process.cwd(), 'scripts/fixtures/synthetic-world-library.epub');
   assert.ok(fs.existsSync(epubPath), 'synthetic-world-library.epub must exist');
@@ -279,6 +290,16 @@ test('server_data.json is never created or modified by the Library test suite', 
   assert.ok(Array.isArray(data.books), 'Existing books collection remains readable');
   assert.ok(Array.isArray(data.users), 'Existing user accounts collection remains readable');
   assert.deepEqual(fs.readFileSync(dataFile), originalBytes, 'Existing server_data.json bytes must remain unchanged');
+});
+
+const sha1KnownVectorBytes = new TextEncoder().encode('abc');
+const sha1KnownVectorBuffer = sha1KnownVectorBytes.buffer.slice(
+  sha1KnownVectorBytes.byteOffset,
+  sha1KnownVectorBytes.byteOffset + sha1KnownVectorBytes.byteLength
+) as ArrayBuffer;
+const serverSha1PdfId = await serverUploadBookBaseId('pdf', sha1KnownVectorBuffer);
+test('offline import ID matches the server SHA-1 upload identity', () => {
+  assert.equal(serverSha1PdfId, 'book_pdf_a9993e364706');
 });
 
 console.log(`\nONE Library 2.0 Test Results: ${passed} passed, ${failed} failed`);

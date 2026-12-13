@@ -2,15 +2,40 @@ import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem } from '
 import type { CustomCollection, OfflineBookCacheRecord, ShelfMetaFallback } from './libraryTypes.ts';
 
 const DB_NAME = 'one-library-2.0-offline';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_OFFLINE_CACHE = 'books_cache';
 const STORE_LOCAL_IMPORTS = 'local_imports';
 const STORE_LOCAL_BINARIES = 'local_binaries';
+const STORE_PENDING_IMPORTS = 'pending_imports';
 
 const COLLECTIONS_KEY = 'one_library_v2_collections';
 const SHELF_META_KEY = 'one_library_v2_shelf_meta';
 const LOCAL_ANNOTATIONS_KEY = 'one_library_v2_annotations';
 const VIEW_PREFS_KEY = 'one_library_v2_view_prefs';
+
+export interface PendingLocalImportSync {
+  bookId: string;
+  ownerId: string;
+  filename: string;
+  mimeType: string;
+  title: string;
+  author: string;
+  language: string;
+  publisher?: string;
+  year?: string;
+  description?: string;
+  coverImageBase64?: string;
+  pageCount?: number;
+  cleanPages?: number;
+  chapters: Array<{ id: string; title: string; content: string }>;
+  createdAt: string;
+}
+
+export function filterPendingLocalImportSyncs(items: PendingLocalImportSync[], ownerId: string): PendingLocalImportSync[] {
+  const normalizedOwnerId = String(ownerId || '').trim();
+  if (!normalizedOwnerId) return [];
+  return items.filter((item) => item.ownerId === normalizedOwnerId);
+}
 
 function canUseIndexedDb(): boolean {
   return typeof indexedDB !== 'undefined';
@@ -37,6 +62,9 @@ function openLibraryDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_LOCAL_BINARIES)) {
         db.createObjectStore(STORE_LOCAL_BINARIES, { keyPath: 'bookId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_PENDING_IMPORTS)) {
+        db.createObjectStore(STORE_PENDING_IMPORTS, { keyPath: 'bookId' });
       }
     };
     req.onsuccess = () => {
@@ -229,6 +257,58 @@ export async function loadLocalBookBinary(bookId: string): Promise<{ data: Array
   }
 }
 
+export async function savePendingLocalImportSync(item: PendingLocalImportSync): Promise<boolean> {
+  if (!canUseIndexedDb() || !item.bookId || !item.ownerId || item.ownerId === 'guest') return false;
+  try {
+    const db = await openLibraryDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_PENDING_IMPORTS, 'readwrite');
+      tx.objectStore(STORE_PENDING_IMPORTS).put(item);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function listPendingLocalImportSyncs(ownerId: string): Promise<PendingLocalImportSync[]> {
+  if (!canUseIndexedDb() || !String(ownerId || '').trim() || ownerId === 'guest') return [];
+  try {
+    const db = await openLibraryDb();
+    const items = await new Promise<PendingLocalImportSync[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_PENDING_IMPORTS, 'readonly');
+      const req = tx.objectStore(STORE_PENDING_IMPORTS).getAll();
+      req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result as PendingLocalImportSync[] : []);
+      req.onerror = () => reject(req.error);
+    });
+    return filterPendingLocalImportSyncs(items, ownerId).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function removePendingLocalImportSync(bookId: string, ownerId: string): Promise<boolean> {
+  if (!canUseIndexedDb() || !bookId || !ownerId || ownerId === 'guest') return false;
+  try {
+    const db = await openLibraryDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_PENDING_IMPORTS, 'readwrite');
+      const store = tx.objectStore(STORE_PENDING_IMPORTS);
+      const req = store.get(bookId);
+      req.onsuccess = () => {
+        if (req.result?.ownerId === ownerId) store.delete(bookId);
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function buildOfflineCachePayload(
   book: Pick<Book, 'id' | 'title' | 'author' | 'language'>,
   outline: BookChapterOutline[],
@@ -269,29 +349,38 @@ function safeWriteJson(key: string, value: unknown): void {
   }
 }
 
-export function loadLibraryCollections(): CustomCollection[] {
-  const list = safeReadJson<CustomCollection[]>(COLLECTIONS_KEY, []);
+function accountStorageKey(baseKey: string, ownerId = 'guest'): string {
+  const owner = String(ownerId || 'guest').trim() || 'guest';
+  return `${baseKey}:${encodeURIComponent(owner)}`;
+}
+
+export function loadLibraryCollections(ownerId = 'guest'): CustomCollection[] {
+  const key = accountStorageKey(COLLECTIONS_KEY, ownerId);
+  const fallback = ownerId === 'guest' ? safeReadJson<CustomCollection[]>(COLLECTIONS_KEY, []) : [];
+  const list = safeReadJson<CustomCollection[]>(key, fallback);
   return Array.isArray(list) ? list : [];
 }
 
-export function saveLibraryCollections(collections: CustomCollection[]): void {
-  safeWriteJson(COLLECTIONS_KEY, collections.slice(0, 40));
+export function saveLibraryCollections(collections: CustomCollection[], ownerId = 'guest'): void {
+  safeWriteJson(accountStorageKey(COLLECTIONS_KEY, ownerId), collections.slice(0, 40));
 }
 
-export function loadShelfMetaFallbackMap(): Record<string, ShelfMetaFallback> {
-  const map = safeReadJson<Record<string, ShelfMetaFallback>>(SHELF_META_KEY, {});
+export function loadShelfMetaFallbackMap(ownerId = 'guest'): Record<string, ShelfMetaFallback> {
+  const key = accountStorageKey(SHELF_META_KEY, ownerId);
+  const fallback = ownerId === 'guest' ? safeReadJson<Record<string, ShelfMetaFallback>>(SHELF_META_KEY, {}) : {};
+  const map = safeReadJson<Record<string, ShelfMetaFallback>>(key, fallback);
   return map && typeof map === 'object' ? map : {};
 }
 
-export function saveShelfMetaFallback(bookId: string, patch: Partial<ShelfMetaFallback>): Record<string, ShelfMetaFallback> {
-  const map = loadShelfMetaFallbackMap();
+export function saveShelfMetaFallback(bookId: string, patch: Partial<ShelfMetaFallback>, ownerId = 'guest'): Record<string, ShelfMetaFallback> {
+  const map = loadShelfMetaFallbackMap(ownerId);
   const prev = map[bookId] || { updatedAt: new Date().toISOString() };
   map[bookId] = {
     ...prev,
     ...patch,
     updatedAt: new Date().toISOString(),
   };
-  safeWriteJson(SHELF_META_KEY, map);
+  safeWriteJson(accountStorageKey(SHELF_META_KEY, ownerId), map);
   return map;
 }
 
@@ -309,27 +398,42 @@ export function saveLibraryViewPrefs(prefs: { viewMode: 'grid' | 'list' | 'shelf
 
 // ---- Local Annotations Mirror (for offline / local-only books) ----
 
-export function loadLocalAnnotations(bookId: string): BookAnnotation[] {
-  const all = safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {});
+function annotationStorageKey(ownerId = 'shared'): string {
+  return `${LOCAL_ANNOTATIONS_KEY}:${encodeURIComponent(String(ownerId || 'shared').trim() || 'shared')}`;
+}
+
+export function loadLocalAnnotations(bookId: string, ownerId = 'shared'): BookAnnotation[] {
+  const all = safeReadJson<Record<string, BookAnnotation[]>>(
+    annotationStorageKey(ownerId),
+    ownerId === 'shared' ? safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {}) : {}
+  );
   const list = all[bookId];
   return Array.isArray(list) ? list : [];
 }
 
-export function saveLocalAnnotation(bookId: string, ann: BookAnnotation): BookAnnotation[] {
-  const all = safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {});
+export function saveLocalAnnotation(bookId: string, ann: BookAnnotation, ownerId = 'shared'): BookAnnotation[] {
+  const key = annotationStorageKey(ownerId);
+  const all = safeReadJson<Record<string, BookAnnotation[]>>(
+    key,
+    ownerId === 'shared' ? safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {}) : {}
+  );
   const existing = Array.isArray(all[bookId]) ? all[bookId] : [];
   const next = [ann, ...existing.filter((a) => a.id !== ann.id)].slice(0, 400);
   all[bookId] = next;
-  safeWriteJson(LOCAL_ANNOTATIONS_KEY, all);
+  safeWriteJson(key, all);
   return next;
 }
 
-export function deleteLocalAnnotation(bookId: string, annId: string): BookAnnotation[] {
-  const all = safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {});
+export function deleteLocalAnnotation(bookId: string, annId: string, ownerId = 'shared'): BookAnnotation[] {
+  const key = annotationStorageKey(ownerId);
+  const all = safeReadJson<Record<string, BookAnnotation[]>>(
+    key,
+    ownerId === 'shared' ? safeReadJson<Record<string, BookAnnotation[]>>(LOCAL_ANNOTATIONS_KEY, {}) : {}
+  );
   const existing = Array.isArray(all[bookId]) ? all[bookId] : [];
   const next = existing.filter((a) => a.id !== annId);
   all[bookId] = next;
-  safeWriteJson(LOCAL_ANNOTATIONS_KEY, all);
+  safeWriteJson(key, all);
   return next;
 }
 
