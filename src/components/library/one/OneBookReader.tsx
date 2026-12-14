@@ -1380,7 +1380,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     >
       <ReaderChrome
         title={book.title}
-        subtitle={currentChapterOutline?.title}
         visible={controlsActive}
         dark={tStyle.isDark}
         progress={currentPct}
@@ -2384,7 +2383,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       {ttsBarOpen && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="fixed bottom-16 inset-x-0 z-40 flex justify-center px-3 pointer-events-none"
+          className="fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.75rem)] inset-x-0 z-40 flex justify-center px-3 pointer-events-none"
         >
           <div
             className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-full backdrop-blur-2xl border shadow-[0_14px_38px_rgba(0,0,0,0.20)] max-w-full"
