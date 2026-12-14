@@ -127,20 +127,21 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
         </div>
       </footer>
 
+      {menuOpen && (
+        <button
+          type="button"
+          className="one-reader-chrome__scrim"
+          aria-label={locale === 'en' ? 'Close menu' : locale === 'ar' ? 'إغلاق القائمة' : '关闭菜单'}
+          onClick={() => setMenuOpen(false)}
+        />
+      )}
       <div
         className={`one-reader-chrome__more-anchor ${visible ? 'is-visible' : 'is-hidden'}`}
         data-dark={dark ? 'true' : 'false'}
         dir={locale === 'ar' ? 'rtl' : 'ltr'}
       >
         {menuOpen && (
-          <>
-            <button
-              type="button"
-              className="one-reader-chrome__dismiss"
-              aria-label={locale === 'en' ? 'Close menu' : locale === 'ar' ? 'إغلاق القائمة' : '关闭菜单'}
-              onClick={() => setMenuOpen(false)}
-            />
-            <div className="one-reader-chrome__menu" role="menu">
+          <div className="one-reader-chrome__menu" role="menu">
               <div className="one-reader-chrome__menu-title">
                 {locale === 'en' ? 'Reading tools' : locale === 'ar' ? 'أدوات القراءة' : '阅读工具'}
               </div>
@@ -166,8 +167,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
                   </button>
                 );
               })}
-            </div>
-          </>
+          </div>
         )}
         <button
           type="button"
