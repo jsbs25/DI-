@@ -168,6 +168,7 @@ import {
 } from './server/aiImageGenerator.ts';
 import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
+import { crawlResourceBatch, getResourceBook, loadResourceLibrary, readShamelaPage, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, startResourceCrawler } from './server/resourceLibrary.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
 import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
 import {
@@ -10593,11 +10594,50 @@ app.get('/api/library/rotating-books', async (_req, res) => {
       const start = (slot * n + offset) % list.length;
       return Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(start + i) % list.length]);
     };
-    const group = [...take(pool.zh, 3, 0), ...take(pool.ar, 3, 1), ...take(pool.en, 2, 2)];
-    res.json({ success: true, slot, nextAt: (slot + 1) * 5 * 60 * 1000, poolSizes: { zh: pool.zh.length, ar: pool.ar.length, en: pool.en.length }, books: group });
+    const resourceGroup = rotatingResourceGroup(slot);
+    const group = resourceGroup.length >= 6 ? resourceGroup : [...take(pool.zh, 3, 0), ...take(pool.ar, 3, 1), ...take(pool.en, 2, 2)];
+    res.json({ success: true, slot, nextAt: (slot + 1) * 5 * 60 * 1000, poolSizes: { zh: pool.zh.length, ar: pool.ar.length, en: pool.en.length }, resourceCounts: resourceCounts(), books: group });
   } catch (err: any) {
     res.status(502).json({ success: false, error: 'Rotating books unavailable', books: [] });
   }
+});
+
+// ONE 自有资源库：站内搜索 + 状态 + Shamela 站内读（官方无钥匙 MCP）
+app.get('/api/library/resource-status', (_req, res) => {
+  loadResourceLibrary();
+  res.json({ success: true, counts: resourceCounts(), categories: resourceCategories(), targetPerLang: 10000 });
+});
+app.get('/api/library/resource-search', (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (!q) return res.status(400).json({ success: false, error: 'Search query required' });
+  const results = searchResourceLibrary(q, 24).map(b => ({
+    ...b,
+    sourceName: b.source,
+    officialUrl: b.sourceUrl,
+    rightsClassification: b.rights,
+    availability: b.canImport ? 'provider-download' : 'in-site-read',
+  }));
+  res.json({ success: true, query: q, results, counts: resourceCounts() });
+});
+app.get('/api/library/resource-read', async (req, res) => {
+  const id = typeof req.query.id === 'string' ? req.query.id : '';
+  const book = getResourceBook(id);
+  if (!book) return res.status(404).json({ success: false, error: 'Book not in resource library' });
+  if (book.source === 'shamela') {
+    try {
+      const page = await readShamelaPage(book.externalId, book.pageId);
+      return res.json({ success: true, book, title: page.title || book.title, text: page.text, sourceUrl: page.sourceUrl });
+    } catch (err: any) {
+      return res.status(502).json({ success: false, error: err?.message || 'Shamela read failed' });
+    }
+  }
+  return res.json({ success: true, book, text: '', importable: book.canImport });
+});
+app.post('/api/library/resource-crawl', async (req, res) => {
+  const sessionUser = requireSessionUser(req, res);
+  if (!sessionUser?.isBoss) return res.status(403).json({ success: false, error: 'Boss only' });
+  const result = await crawlResourceBatch();
+  res.json({ success: true, ...result, categories: resourceCategories() });
 });
 
 // --- Official open-access PDF import (academic sources + Hindawi + Google
@@ -13265,7 +13305,7 @@ export class ErrorOverlay extends BaseHTMLElement {}
     // Defer heavy background seeding/harvesting slightly after bind so HTTP healthchecks
     // and first page requests respond immediately without event-loop starvation.
     const postBootTimer = setTimeout(() => {
-      if (process.env.EARTH_ONE_SKIP_BOOK_HARVEST !== 'true') {
+      if (process.env.EARTH_ONE_SKIP_BOOK_HARVEST !== 'true' && !store.libraryClearVersion) {
         const runHarvest = async () => {
           try {
             const log = await runBookHarvest();
@@ -13279,6 +13319,8 @@ export class ErrorOverlay extends BaseHTMLElement {}
         const harvestInterval = setInterval(runHarvest, 60 * 60 * 1000);
         harvestInterval.unref?.();
       }
+
+      startResourceCrawler();
 
       // Pre-seed Islamic Digital Library classics into Discovery engine
       try {
