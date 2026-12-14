@@ -2298,7 +2298,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               navSection === 'home' && !searchQuery.trim() ? (
               <div className="space-y-4">
                 <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="分类">
-                  {['全部', '文学', '历史', '思想', '科学', '语言学习', '哲学', '其它'].map((c) => (
+                  {['全部', '文学', '历史', '思想', '科学', '语言学习', '哲学', '传记', '艺术', '社会', '其它'].map((c) => (
                     <button key={c} type="button" aria-pressed={resourceCategory === c} onClick={() => setResourceCategory(c)}
                       className={`shrink-0 min-h-[36px] rounded-full px-4 text-[13px] border transition-colors ${resourceCategory === c ? 'bg-[var(--i2-seal)] text-white border-transparent font-medium' : 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text-secondary)] border-[var(--i2-card-border)]'}`}>
                       {c}
