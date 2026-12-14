@@ -1473,7 +1473,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       {/* Typography & Reading Mode Popover (anchored cleanly near bottom-right glass button) */}
       {showAppearance && (
         <div
-          className={`fixed bottom-18 ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-80 max-w-[92vw] max-h-[75dvh] overflow-y-auto rounded-[24px] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.22)] border backdrop-blur-2xl space-y-4`}
+          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-80 max-w-[92vw] max-h-[75dvh] overflow-y-auto rounded-[24px] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.22)] border backdrop-blur-2xl space-y-4`}
           style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
         >
           {/* Apple Books 6 Curated Themes */}
@@ -2136,7 +2136,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             </div>
           ) : layoutMode === 'paged' ? (
             <div
-              className="relative flex-1 flex items-stretch justify-center pt-[max(4.25rem,calc(var(--one-reader-safe-top)+3.25rem))] pb-[max(3.75rem,calc(var(--one-reader-safe-bottom)+2.75rem))] overflow-hidden"
+              className="relative flex-1 flex items-stretch justify-center pt-[max(4.25rem,calc(var(--one-reader-safe-top)_+_3.25rem))] pb-[max(3.75rem,calc(var(--one-reader-safe-bottom)_+_2.75rem))] overflow-hidden"
               style={{ paddingInline: horizontalPad }}
             >
               {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
@@ -2194,7 +2194,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               </article>
             </div>
           ) : (
-            <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-10 pt-[max(4.25rem,calc(var(--one-reader-safe-top)+3.25rem))] pb-[max(4.5rem,calc(var(--one-reader-safe-bottom)+3rem))]">
+            <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-10 pt-[max(4.25rem,calc(var(--one-reader-safe-top)_+_3.25rem))] pb-[max(4.5rem,calc(var(--one-reader-safe-bottom)+3rem))]">
               <article
                 dir={bookRtl ? 'rtl' : 'ltr'}
                 lang={book.language || undefined}
@@ -2521,7 +2521,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       {/* Apple Books Jump-Back Capsule ("← 返回第 X 页") */}
       {jumpHistory.length > 0 && (
         <div
-          className={`fixed bottom-[76px] left-1/2 -translate-x-1/2 z-[115] transition-all duration-200 ${
+          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_6rem)] left-1/2 -translate-x-1/2 z-[115] transition-all duration-200 ${
             controlsActive || jumpHistory.length > 0 ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
           }`}
         >
