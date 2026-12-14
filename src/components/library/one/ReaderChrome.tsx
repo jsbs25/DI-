@@ -93,7 +93,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
         </button>
 
         <div className="one-reader-chrome__heading" aria-live="polite">
-          <span className="one-reader-chrome__title">{title}</span>
+          <span className="one-reader-chrome__title" title={title}>{title}</span>
           {subtitle && subtitle !== title && (
             <span className="one-reader-chrome__subtitle">{subtitle}</span>
           )}
