@@ -50,6 +50,10 @@ const inFlightTtsFetches = new Map<string, Promise<string | null>>();
 let activeAudioEl: HTMLAudioElement | null = null;
 let activeAudioLipSync: WebAudioLipSyncAnalyzer | null = null;
 let activePcmPlayer: ExpressivePcmStreamPlayer | null = null;
+let sharedPcmContext: AudioContext | null = null;
+const PCM_PREFETCH_CACHE_LIMIT = 8;
+const pcmPrefetchCache = new Map<string, string[]>();
+const pcmPrefetchInFlight = new Map<string, Promise<string[] | null>>();
 let activeAbortController: AbortController | null = null;
 let activePlaySeq = 0;
 // 逐音口型（用户定版 2026-11-28）：记录正在读的文字与进度，头像按进度逐字对口型
@@ -78,12 +82,14 @@ class ExpressivePcmStreamPlayer {
   constructor(playbackRate: number, private readonly onStart: () => void) {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) throw new Error('Web Audio is not supported in this browser.');
-    let context: AudioContext;
-    try {
-      context = new Ctx({ sampleRate: 24000, latencyHint: 'interactive' });
-    } catch {
-      context = new Ctx();
+    if (!sharedPcmContext || sharedPcmContext.state === 'closed') {
+      try {
+        sharedPcmContext = new Ctx({ sampleRate: 24000, latencyHint: 'interactive' });
+      } catch {
+        sharedPcmContext = new Ctx();
+      }
     }
+    const context = sharedPcmContext;
     this.context = context;
     this.playbackRate = Math.max(0.65, Math.min(1.5, playbackRate || 1));
     this.gain = context.createGain();
@@ -183,9 +189,9 @@ class ExpressivePcmStreamPlayer {
     try { this.gain.disconnect(); } catch {}
     try { this.compressor.disconnect(); } catch {}
     try { this.lipSync.analyser.disconnect(); } catch {}
-    if (this.context.state !== 'closed') {
-      void this.context.close().catch(() => {});
-    }
+    // Keep the unlocked AudioContext warm between consecutive book sentences.
+    // This is important on iOS Safari, which may refuse to resume a newly-created
+    // context after the original reader play tap has passed.
   }
 
   private resolveIfDrained(): void {
@@ -255,47 +261,16 @@ async function playExpressivePcmStream(params: {
       return status;
     }
 
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let pending = '';
-    let serverReportedError = false;
-
-    const consumeLine = (line: string) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      try {
-        const frame = JSON.parse(trimmed);
-        if (frame?.type === 'audio' && typeof frame.data === 'string') {
-          player?.enqueue(frame.data);
-        } else if (frame?.type === 'error') {
-          serverReportedError = true;
-        }
-      } catch {
-        // Ignore a malformed transport line; the next complete NDJSON frame may still be valid.
-      }
-    };
-
-    for (;;) {
-      if (params.signal.aborted || params.seq !== activePlaySeq) break;
-      const { value, done } = await reader.read();
-      if (done) break;
-      pending += decoder.decode(value, { stream: true });
-      let newline = pending.indexOf('\n');
-      while (newline >= 0) {
-        consumeLine(pending.slice(0, newline));
-        pending = pending.slice(newline + 1);
-        newline = pending.indexOf('\n');
-      }
-    }
-    pending += decoder.decode();
-    if (pending.trim()) consumeLine(pending);
+    const result = await readExpressivePcmStream(response, (data) => {
+      player?.enqueue(data);
+    });
 
     if (params.signal.aborted || params.seq !== activePlaySeq) {
       player.stop();
       return 'aborted';
     }
 
-    if (player.receivedChunks === 0 && serverReportedError) {
+    if (player.receivedChunks === 0 && result.serverReportedError) {
       player.stop();
       return 'failed';
     }
@@ -449,6 +424,137 @@ export function splitTextForExpressiveSpeech(raw: string, maxChunkLen = 420): st
   return chunks.filter(Boolean);
 }
 
+function expressiveSpeechCacheKey(params: {
+  cleanText: string;
+  resolvedLang: string;
+  mod: SpeechModule;
+  emotion: SpeechEmotion;
+  voiceName?: string;
+  locale?: string;
+}): string {
+  return `${params.mod}:${params.emotion}:${params.voiceName || 'default'}:${params.locale || params.resolvedLang}:${params.cleanText}`;
+}
+
+async function readExpressivePcmStream(
+  response: Response,
+  onAudio: (base64Pcm24k: string) => void,
+): Promise<{ chunksReceived: number; serverReportedError: boolean }> {
+  if (!response.body) return { chunksReceived: 0, serverReportedError: false };
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  let chunksReceived = 0;
+  let serverReportedError = false;
+
+  const consumeLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    try {
+      const frame = JSON.parse(trimmed);
+      if (frame?.type === 'audio' && typeof frame.data === 'string') {
+        onAudio(frame.data);
+        chunksReceived += 1;
+      } else if (frame?.type === 'error') {
+        serverReportedError = true;
+      }
+    } catch {
+      // Ignore malformed frames while preserving subsequent complete NDJSON frames.
+    }
+  };
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+      let newline = pending.indexOf('\n');
+      while (newline >= 0) {
+        consumeLine(pending.slice(0, newline));
+        pending = pending.slice(newline + 1);
+        newline = pending.indexOf('\n');
+      }
+    }
+    pending += decoder.decode();
+    if (pending.trim()) consumeLine(pending);
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  return { chunksReceived, serverReportedError };
+}
+
+async function requestExpressivePcmPrefetch(params: {
+  cleanText: string;
+  resolvedLang: string;
+  mod: SpeechModule;
+  emotion: SpeechEmotion;
+  voiceName?: string;
+  locale?: string;
+}): Promise<string[] | null> {
+  try {
+    const response = await fetch('/api/ai/tts/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+      credentials: 'include',
+      body: JSON.stringify({
+        text: params.cleanText,
+        lang: params.resolvedLang,
+        module: params.mod,
+        emotion: params.emotion,
+        voiceName: params.voiceName,
+        locale: params.locale || undefined,
+      }),
+    });
+    if (!response.ok || !response.body) return null;
+    const chunks: string[] = [];
+    const result = await readExpressivePcmStream(response, (data) => chunks.push(data));
+    return result.chunksReceived > 0 ? chunks : null;
+  } catch {
+    return null;
+  }
+}
+
+function cacheExpressivePcmPrefetch(key: string, chunks: string[]): void {
+  if (pcmPrefetchCache.has(key)) pcmPrefetchCache.delete(key);
+  while (pcmPrefetchCache.size >= PCM_PREFETCH_CACHE_LIMIT) {
+    const oldest = pcmPrefetchCache.keys().next().value;
+    if (!oldest) break;
+    pcmPrefetchCache.delete(oldest);
+  }
+  pcmPrefetchCache.set(key, chunks);
+}
+
+async function playCachedExpressivePcm(params: {
+  chunks: string[];
+  rate: number;
+  cleanText: string;
+  seq: number;
+  onStart?: () => void;
+}): Promise<boolean> {
+  let player: ExpressivePcmStreamPlayer | null = null;
+  try {
+    player = new ExpressivePcmStreamPlayer(params.rate, () => {
+      if (params.seq === activePlaySeq) params.onStart?.();
+    });
+    activePcmPlayer = player;
+    activeAudioLipSync = player.lipSync;
+    activeSpeechText = params.cleanText;
+    player.resumeFromUserGesture();
+    for (const chunk of params.chunks) {
+      if (params.seq !== activePlaySeq) {
+        player.stop();
+        return false;
+      }
+      player.enqueue(chunk);
+    }
+    player.finish();
+    return await player.completion;
+  } catch {
+    return false;
+  } finally {
+    if (player) releasePcmPlayer(player);
+  }
+}
+
 async function fetchExpressiveTtsAudioUrl(params: {
   cleanText: string;
   resolvedLang: string;
@@ -460,7 +566,7 @@ async function fetchExpressiveTtsAudioUrl(params: {
   segments?: Array<{ id: string; text: string }>;
   onTimings?: ExpressiveSpeakOptions['onTimings'];
 }): Promise<string | null> {
-  const cacheKey = `${params.mod}:${params.emotion}:${params.voiceName || 'default'}:${params.locale || params.resolvedLang}:${params.cleanText}`;
+  const cacheKey = expressiveSpeechCacheKey(params);
   const cached = audioUrlCache.get(cacheKey);
   if (cached) return cached;
 
@@ -513,7 +619,7 @@ async function fetchExpressiveTtsAudioUrl(params: {
 }
 
 export async function prefetchExpressiveSpeech(
-  opts: Pick<ExpressiveSpeakOptions, 'text' | 'lang' | 'module' | 'emotion' | 'voiceName'>
+  opts: Pick<ExpressiveSpeakOptions, 'text' | 'lang' | 'module' | 'emotion' | 'voiceName' | 'locale'>
 ): Promise<void> {
   const cleanText = String(opts.text || '').trim().slice(0, 600);
   if (!cleanText) return;
@@ -521,13 +627,34 @@ export async function prefetchExpressiveSpeech(
   const mod: SpeechModule = opts.module || 'library';
   const emotion: SpeechEmotion =
     opts.emotion || (mod === 'language' ? 'warm_tutor' : mod === 'library' ? 'storyteller' : 'heartfelt');
-  await fetchExpressiveTtsAudioUrl({
+  const params = {
     cleanText,
     resolvedLang,
     mod,
     emotion,
     voiceName: opts.voiceName,
-  });
+    locale: opts.locale,
+  };
+
+  if (mod === 'library') {
+    const key = expressiveSpeechCacheKey(params);
+    if (pcmPrefetchCache.has(key) || audioUrlCache.has(key)) return;
+    let pending = pcmPrefetchInFlight.get(key);
+    if (!pending) {
+      pending = requestExpressivePcmPrefetch(params).then((chunks) => {
+        if (chunks?.length) cacheExpressivePcmPrefetch(key, chunks);
+        return chunks;
+      }).finally(() => {
+        pcmPrefetchInFlight.delete(key);
+      });
+      pcmPrefetchInFlight.set(key, pending);
+    }
+    const chunks = await pending;
+    if (chunks?.length) return;
+    // Older server deployments keep the established unary warm-up fallback.
+  }
+
+  await fetchExpressiveTtsAudioUrl(params);
 }
 
 const WORLD_BCP_MAP: Record<string, string> = {
@@ -672,22 +799,54 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
   try {
     let streamAttempt: PcmStreamAttempt | null = null;
     if (mod === 'library') {
-      streamAttempt = await playExpressivePcmStream({
+      const streamParams = {
         cleanText,
         resolvedLang,
         mod,
         emotion,
         voiceName: opts.voiceName,
         locale: locale || undefined,
-        rate,
-        signal: controller.signal,
-        seq,
-        onStart: opts.onStart,
-      });
-      if (seq !== activePlaySeq || streamAttempt === 'aborted') return false;
-      if (streamAttempt === 'played') {
-        opts.onEnd?.();
-        return true;
+      };
+      const cacheKey = expressiveSpeechCacheKey(streamParams);
+      if (!pcmPrefetchCache.has(cacheKey) && pcmPrefetchInFlight.has(cacheKey)) {
+        await pcmPrefetchInFlight.get(cacheKey);
+      }
+      if (seq !== activePlaySeq) return false;
+
+      const prewarmed = pcmPrefetchCache.get(cacheKey);
+      if (prewarmed?.length) {
+        pcmPrefetchCache.delete(cacheKey);
+        const played = await playCachedExpressivePcm({
+          chunks: prewarmed,
+          rate,
+          cleanText,
+          seq,
+          onStart: opts.onStart,
+        });
+        if (seq !== activePlaySeq) return false;
+        if (played) {
+          opts.onEnd?.();
+          return true;
+        }
+      } else {
+        const cachedUrl = audioUrlCache.get(cacheKey);
+        if (cachedUrl) {
+          const cachedOk = await playUrl(cachedUrl);
+          if (cachedOk) return true;
+        } else {
+          streamAttempt = await playExpressivePcmStream({
+            ...streamParams,
+            rate,
+            signal: controller.signal,
+            seq,
+            onStart: opts.onStart,
+          });
+          if (seq !== activePlaySeq || streamAttempt === 'aborted') return false;
+          if (streamAttempt === 'played') {
+            opts.onEnd?.();
+            return true;
+          }
+        }
       }
     }
 
