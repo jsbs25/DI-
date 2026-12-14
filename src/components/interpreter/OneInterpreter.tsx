@@ -1856,6 +1856,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       style={{
         ...(isAr ? {} : {
           fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
+          paddingLeft: "max(12px, var(--one-safe-left, 0px))",
+          paddingRight: "max(12px, var(--one-safe-right, 0px))",
         }),
         ...(theme === 'dark' ? {
           backgroundColor: '#131314',
@@ -2599,7 +2601,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                                   <summary className="flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] [&::-webkit-details-marker]:hidden" aria-label={isZh ? "更多气泡操作" : "More bubble actions"} title={isZh ? "更多操作" : "More actions"}>
                                     <MoreHorizontal className="h-4 w-4" />
                                   </summary>
-                                  <div className="absolute right-0 bottom-full z-30 mb-1 flex min-w-[184px] flex-col gap-0.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1 shadow-xl">
+                                  <div dir={isAr ? "rtl" : "ltr"} className="absolute right-0 bottom-full z-30 mb-1 flex min-w-[184px] flex-col gap-0.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1 shadow-xl">
                                     <button
                                       type="button"
                                       onClick={(event) => {
@@ -2879,7 +2881,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         )}
         {/* TAB 2: AI Polish & Study Notes */}
         {activeTab === 'refined' && (
-          <div className="space-y-4">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-4 pb-4">
             {!refinementBundle && refinedSegments.length === 0 ? (
               <div className="i2-glass px-6 py-12 text-center" style={{ borderRadius: '24px' }}>
                 <Feather className="mx-auto mb-3 h-5 w-5" style={{ color: accent }} />
@@ -3010,7 +3012,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
         {/* TAB 3: Bilingual Vector PDF Generator */}
         {activeTab === 'pdf' && (
-          <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain grid gap-5 lg:grid-cols-[1.2fr_1fr] pb-4">
             <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
               <h3 className="text-sm font-semibold">{t.pdfTitle}</h3>
               <p className="mt-1 text-xs leading-relaxed" style={{ color: mutedText }}>
@@ -3160,7 +3162,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
         {/* TAB 4: Remote Room (only visible in Remote Room mode) */}
         {activeTab === 'livekit' && (
-          <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain grid gap-5 lg:grid-cols-[1fr_1.2fr] pb-4">
             <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold">{t.remoteTitle}</h3>
