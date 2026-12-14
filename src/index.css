@@ -3068,6 +3068,11 @@ html.dark:not(.pink-theme), html.dark:not(.pink-theme) body, html.dark:not(.pink
 html.dark:not(.pink-theme) main, html.dark:not(.pink-theme) footer { background-color:transparent !important; }
 html.dark:not(.pink-theme) [class*="bg-white"] { background-color:rgba(30,30,36,.88) !important; }
 html.dark:not(.pink-theme) [class*="bg-[#F"], html.dark:not(.pink-theme) [class*="bg-[#f"] { background-color:rgba(30,30,36,.88) !important; }
-html:not(.dark):not(.pink-theme) body { background-color:#F1F2F3; color:#17181A; }
-html:not(.dark):not(.pink-theme) body::before { background-image:none !important; opacity:0 !important; }
+html:not(.dark):not(.pink-theme), html:not(.dark):not(.pink-theme) body, html:not(.dark):not(.pink-theme) #root { background-color:#ffffff !important; color:#111214; --i2-bg:#ffffff; --color-one-bg:#ffffff; --i2-text:#111214; --color-one-text:#111214; }
+html:not(.dark):not(.pink-theme):not(.one-reader-active) body::before { background:url("/one-bg-vine.webp") right center / auto 100% no-repeat !important; opacity:.16 !important; filter:invert(1) grayscale(1) !important; }
 html:not(.dark):not(.pink-theme) body::after { background:none !important; }
+
+/* 天气卡收小三档适配 */
+.one-weather-card { padding:14px 16px !important; }
+@media (min-width:768px){ .one-weather-card{ max-width:520px; } }
+@media (max-width:480px){ .one-weather-card{ padding:12px 14px !important; } }
