@@ -116,7 +116,7 @@ export const HomeWeatherCard: React.FC<{
       <div className="owc-z flex items-start justify-between gap-3">
         <div>
           <div style={{ fontSize: 16, fontWeight: 600 }}>{data.city} ↗</div>
-          <div style={{ fontSize: 52, fontWeight: 300, lineHeight: 1.08, fontVariantNumeric: 'tabular-nums' }}>{Math.round(data.tempC)}°</div>
+          <div style={{ fontSize: 40, fontWeight: 300, lineHeight: 1.08, fontVariantNumeric: 'tabular-nums' }}>{Math.round(data.tempC)}°</div>
         </div>
         <div style={{ textAlign: 'right' }}>
           <div className="flex justify-end"><Icon code={data.weatherCode} isDay={data.isDay} size={20} /></div>
@@ -130,12 +130,12 @@ export const HomeWeatherCard: React.FC<{
 
       {/* 名言名句在天气框里出来 */}
       <div className="owc-z" style={{ marginTop: 6, opacity: proverbFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
-        <p dir="rtl" lang="ar" style={{ fontFamily: 'var(--i2-font-arabic)', fontSize: '1.28rem', lineHeight: 1.9, textAlign: 'right', textShadow: '0 1px 10px rgba(0,0,0,.35)' }}>{proverbAr}</p>
+        <p dir="rtl" lang="ar" style={{ fontFamily: 'var(--i2-font-arabic)', fontSize: '1.05rem', lineHeight: 1.7, textAlign: 'right', textShadow: '0 1px 10px rgba(0,0,0,.35)' }}>{proverbAr}</p>
         {proverbSub && <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,.82)', textAlign: 'right', marginTop: 1 }}>{proverbSub}</p>}
       </div>
 
       {data.hourly.length > 0 && (
-        <div className="owc-z flex justify-between" style={{ marginTop: 12, textAlign: 'center' }}>
+        <div className="owc-z flex justify-between" style={{ marginTop: 8, textAlign: 'center' }}>
           {data.hourly.slice(0, 7).map((h, i) => (
             <div key={h.time} style={{ fontSize: 12.5, minWidth: 34 }}>
               <div style={{ color: 'rgba(255,255,255,.85)' }}>{i === 0 ? (isZh ? '现在' : 'Now') : `${Number(h.time.slice(11, 13))}${isZh ? '时' : ''}`}</div>
@@ -148,7 +148,7 @@ export const HomeWeatherCard: React.FC<{
 
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
         className="owc-z flex w-full items-center justify-center gap-1"
-        style={{ marginTop: 10, fontSize: 12.5, color: 'rgba(255,255,255,.85)', cursor: 'pointer', background: 'none', border: 'none' }}>
+        style={{ marginTop: 6, fontSize: 12, color: 'rgba(255,255,255,.85)', cursor: 'pointer', background: 'none', border: 'none' }}>
         {isZh ? '未来一周' : '7-day forecast'}
         <ChevronDown size={15} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 260ms cubic-bezier(.2,0,0,1)' }} />
       </button>
