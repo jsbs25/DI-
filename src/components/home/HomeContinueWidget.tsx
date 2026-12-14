@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Language } from '../../types/index.ts';
 import { listRecentReadingHistory } from '../../utils/readerPreferences.ts';
 import { extractBookIdFromProgressKey } from '../../utils/readingSessionSummary.ts';
@@ -9,7 +9,7 @@ import { loadDailyReadingGoalState } from '../library/one/libraryStorage.ts';
 // 真实数据：/api/library/books + /api/library/shelf + 本地阅读进度；
 // 阅读目标走书库同一份 loadDailyReadingGoalState。没数据如实空状态，不编假。
 
-type ShelfBook = { id: string; title: string; cover?: string; pct: number; updatedAt: string };
+type ShelfBook = { id: string; title: string; author?: string; cover?: string; pct: number; updatedAt: string };
 
 type Props = {
   lang: Language;
@@ -24,6 +24,12 @@ const SPINE_COLORS = ['#2e4057', '#33523f', '#8a6a48', '#7a4a3a', '#96714a', '#2
 export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, onOpenBook, onSelectTab }) => {
   const isZh = lang !== 'en' && lang !== 'ar';
   const [all, setAll] = useState<ShelfBook[] | null>(null);
+  const [order, setOrder] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(`one-bookshelf-order:${ownerId}`) || '[]'); } catch { return []; }
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [flipping, setFlipping] = useState(false);
+  const dragRef = useRef<{ id: string; x: number; moved: boolean } | null>(null);
   const [goal, setGoal] = useState(() => loadDailyReadingGoalState(ownerId));
 
   useEffect(() => {
@@ -46,6 +52,7 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
         merged.set(id, {
           id,
           title: String(book?.title || title || ''),
+          author: book?.author ? String(book.author) : undefined,
           cover: book?.coverImage || book?.coverUrl || undefined,
           pct: Math.min(100, Math.max(0, Math.round(pct || 0))),
           updatedAt,
@@ -66,9 +73,24 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
     return () => { alive = false; };
   }, [ownerId]);
 
-  const reading = (all || []).filter((b) => b.pct > 0 && b.pct < 99).slice(0, 2);
-  const readingIds = new Set(reading.map((b) => b.id));
-  const spines = (all || []).filter((b) => !readingIds.has(b.id)).slice(0, 6);
+  const ordered = [...(all || [])].sort((a, b) => {
+    const ia = order.indexOf(a.id); const ib = order.indexOf(b.id);
+    if (ia >= 0 || ib >= 0) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+    return b.updatedAt.localeCompare(a.updatedAt);
+  }).slice(0, 14);
+  const selected = ordered.find((b) => b.id === selectedId)
+    || ordered.find((b) => b.pct > 0 && b.pct < 99)
+    || ordered[0]
+    || null;
+  const reorder = (dragId: string, overId: string) => {
+    if (dragId === overId) return;
+    const ids = ordered.map((b) => b.id);
+    const from = ids.indexOf(dragId); const to = ids.indexOf(overId);
+    if (from < 0 || to < 0) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    setOrder(ids);
+    try { localStorage.setItem(`one-bookshelf-order:${ownerId}`, JSON.stringify(ids)); } catch {}
+  };
 
   const goalSecs = Math.max(60, goal.goalMinutes * 60);
   const remainMin = Math.max(0, Math.ceil((goalSecs - goal.secondsToday) / 60));
@@ -103,13 +125,28 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
             </button>
           ) : (
             <>
-              <div className="one-bookshelf-spines" aria-hidden={spines.length === 0}>
-                {spines.map((b, i) => (
+              <div className="one-bookshelf-spines">
+                {ordered.map((b, i) => (
                   <button
                     key={b.id}
                     type="button"
-                    onClick={() => open(b.id)}
-                    className="one-book-spine"
+                    data-book-id={b.id}
+                    onPointerDown={(e) => { dragRef.current = { id: b.id, x: e.clientX, moved: false }; }}
+                    onPointerMove={(e) => {
+                      const d = dragRef.current;
+                      if (!d || d.id !== b.id) return;
+                      if (Math.abs(e.clientX - d.x) > 8) d.moved = true;
+                      if (!d.moved) return;
+                      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-book-id]') as HTMLElement | null;
+                      const overId = el?.dataset?.bookId;
+                      if (overId) reorder(d.id, overId);
+                    }}
+                    onPointerUp={() => {
+                      const d = dragRef.current;
+                      dragRef.current = null;
+                      if (d && !d.moved) { setSelectedId(b.id); setFlipping(false); }
+                    }}
+                    className={`one-book-spine${selected?.id === b.id ? ' one-book-spine-active' : ''}`}
                     style={{
                       background: `linear-gradient(90deg, rgba(0,0,0,.45), rgba(255,255,255,.14) 32%, rgba(0,0,0,.28) 78%), ${SPINE_COLORS[i % SPINE_COLORS.length]}`,
                       height: 124 - (i % 3) * 8,
@@ -121,24 +158,34 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
                   </button>
                 ))}
               </div>
-              <div className="one-bookshelf-facing">
-                {reading.map((b) => (
+              {selected && (
+                <div className="one-bookshelf-facing">
                   <button
-                    key={b.id}
                     type="button"
-                    onClick={() => open(b.id)}
-                    className="one-book-facing"
-                    aria-label={`${b.title} ${b.pct}%`}
+                    onClick={() => {
+                      if (flipping) return;
+                      setFlipping(true);
+                      window.setTimeout(() => open(selected.id), 520);
+                    }}
+                    className={`one-book-facing${flipping ? ' one-book-flipping' : ''}`}
+                    aria-label={`${selected.title} ${selected.pct}%`}
                   >
-                    {b.cover ? (
-                      <img src={b.cover} alt="" loading="lazy" />
-                    ) : (
-                      <span className="one-book-facing-fallback">{b.title}</span>
-                    )}
-                    <span className="one-book-facing-tag">{b.title} · {b.pct}%</span>
+                    <span className="one-book-face-front">
+                      {selected.cover ? (
+                        <img src={selected.cover} alt="" loading="lazy" />
+                      ) : (
+                        <span className="one-book-facing-fallback">{selected.title}</span>
+                      )}
+                    </span>
+                    <span className="one-book-face-back">
+                      <span className="one-book-titlepage-title">{selected.title}</span>
+                      {selected.author && <span className="one-book-titlepage-author">{selected.author}</span>}
+                      <span className="one-book-titlepage-pct">{selected.pct}%</span>
+                    </span>
+                    <span className="one-book-facing-tag">{selected.title} · {selected.pct}%</span>
                   </button>
-                ))}
-              </div>
+                </div>
+              )}
             </>
           )}
         </div>
