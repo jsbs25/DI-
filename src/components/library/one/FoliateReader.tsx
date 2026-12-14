@@ -13,6 +13,7 @@ import {
   Plus,
   Sun,
   Search,
+  Rows3,
   Sparkles,
   StickyNote,
   Trash2,
@@ -765,7 +766,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           {
             id: 'notes',
             label: isEn ? 'Reading notes' : isAr ? 'ملاحظات القراءة' : '阅读笔记',
-            icon: NotebookPen,
+            icon: StickyNote,
             active: showToc && drawerTab === 'notes',
             onSelect: () => {
               setDrawerTab('notes');
