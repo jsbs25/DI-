@@ -21,6 +21,7 @@ import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
 import { deleteLocalAnnotation, loadLocalAnnotations, loadLocalBookBinary, saveLocalAnnotation } from './libraryStorage.ts';
 import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
 import { ReaderChrome } from './ReaderChrome.tsx';
+import { loadReaderPreferences } from '../../../utils/readerPreferences.ts';
 
 export interface EpubNativeFallbackProps {
   book: Book;
@@ -152,6 +153,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
       const spread = !!el && el.clientWidth > el.clientHeight && el.clientWidth >= 1024;
       triggerFlip({
         dir,
+        mode: loadReaderPreferences().pageTransition === 'slide' ? 'cover' : 'curl',
         rtl,
         spread,
         paper: palette.bg,

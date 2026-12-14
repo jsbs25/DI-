@@ -1807,6 +1807,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         const snap = capturePdfCurlPayload();
         triggerFlip({
           dir: clamped > currentPage ? 'next' : 'prev',
+          mode: loadReaderPreferences().pageTransition === 'slide' ? 'cover' : 'curl',
           rtl,
           spread: snap.spread,
           paper: ts.bg,
@@ -2598,6 +2599,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
               beginInteractive(
                 {
                   dir: st.dir,
+                  mode: loadReaderPreferences().pageTransition === 'slide' ? 'cover' : 'curl',
                   rtl,
                   spread: snap.spread,
                   paper: tStyle.bg,

@@ -253,3 +253,8 @@
   }
   .one-reader-chrome__menu { width: min(276px, calc(100vw - 24px)); }
 }
+
+/* Page caption cross-fades instead of hard-jumping after a turn. */
+.one-reader-chrome__caption {
+  transition: opacity 150ms ease;
+}

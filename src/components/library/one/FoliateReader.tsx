@@ -539,6 +539,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
       } catch {}
       triggerFlip({
         dir,
+        mode: loadReaderPreferences().pageTransition === 'slide' ? 'cover' : 'curl',
         rtl,
         spread,
         paper: palette.paper,
