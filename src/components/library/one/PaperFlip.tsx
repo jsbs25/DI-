@@ -293,7 +293,7 @@ export function captureStageSnapshotCanvas(
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       if ('direction' in ctx) (ctx as CanvasRenderingContext2D).direction = direction;
-      const text = (node.textContent || fallback).replace(/\\s+/g, ' ').trim();
+      const text = (node.textContent || fallback).replace(/\s+/g, ' ').trim();
       if (text) {
         ctx.fillText(
           text,
