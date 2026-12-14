@@ -2725,7 +2725,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 </div>
               ) : activeParagraphs.length > 0 ? (
                 <article
-                  dir={activeTextIsArabic ? 'rtl' : 'ltr'}
+                  dir={rtl ? 'rtl' : 'ltr'}
                   onMouseUp={() => {
                     const sel = window.getSelection?.()?.toString()?.trim();
                     if (sel && sel.length >= 2) {
@@ -2806,7 +2806,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                     return (
                       <p
                         key={pIdx}
-                        style={!activeTextIsArabic && /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(displayPara)
+                        style={!rtl && /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(displayPara)
                           ? { textAlign: 'justify', textAlignLast: 'start', textJustify: 'inter-character', unicodeBidi: 'plaintext' }
                           : undefined}
                         className="text-pretty"
