@@ -615,7 +615,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [book, epubSourceUrl, initialSegmentIndex, pdfMode]);
+  }, [book, epubSourceUrl, resolvedInitialSegmentIndex, pdfMode]);
 
   // Lazy-load chapter segments from server when jumping to an unloaded chapter
   const ensureChapterLoaded = useCallback(
@@ -655,12 +655,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const initialJumpDoneRef = useRef(false);
   useEffect(() => {
     if (initialJumpDoneRef.current || outline.length === 0) return;
-    if (typeof initialSegmentIndex === 'number' && initialSegmentIndex > 0) {
-      const ch = chapterIndexForSegment(outline, initialSegmentIndex);
+    if (typeof resolvedInitialSegmentIndex === 'number' && resolvedInitialSegmentIndex > 0) {
+      const ch = chapterIndexForSegment(outline, resolvedInitialSegmentIndex);
       setCurrentChapterIndex(ch);
       initialJumpDoneRef.current = true;
     }
-  }, [initialSegmentIndex, outline]);
+  }, [resolvedInitialSegmentIndex, outline]);
 
   // Group loaded segments by chapter
   const segmentsByChapter = useMemo(() => groupSegmentsByChapter(segmentsMap.values()), [segmentsMap]);
@@ -720,6 +720,38 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     const firstReserve = isSpread ? 72 : 48;
     return paginateBlocks(blocks, measure, pageHeight, paraGap, firstReserve);
   }, [bookRtl, columnLineWidth, currentChapterSegments, effectiveLineHeight, fontSize, isSpread, pageCapacityFactor, sampleText, stageSize.height]);
+
+  const initialOffsetAppliedRef = useRef(false);
+  useEffect(() => {
+    if (initialOffsetAppliedRef.current || !initialLocator || chapterPages.length === 0) return;
+    if (initialLocator.type !== 'segment') {
+      initialOffsetAppliedRef.current = true;
+      return;
+    }
+    const segmentIndex = initialLocator.segmentIndex;
+    if (segmentIndex === undefined) return;
+    const targetPage = chapterPages.findIndex((page) =>
+      page.blocks.some((block) => {
+        if (block.segIndex !== segmentIndex) return false;
+        const start = block.segmentOffset || 0;
+        return initialLocator.offset >= start && initialLocator.offset <= start + block.text.length;
+      })
+    );
+    if (targetPage >= 0) {
+      setCurrentPageInChapter(targetPage);
+      initialOffsetAppliedRef.current = true;
+    } else if (currentChapterSegments.length > 0 && currentChapterSegments.some((segment) => segment.index === segmentIndex)) {
+      // The position is in this loaded chapter, but no split block exactly covers it.
+      // Fall back to the first page containing the source segment; never jump to an unrelated chapter.
+      const fallbackPage = chapterPages.findIndex((page) =>
+        page.blocks.some((block) => block.segIndex === segmentIndex)
+      );
+      if (fallbackPage >= 0) {
+        setCurrentPageInChapter(fallbackPage);
+        initialOffsetAppliedRef.current = true;
+      }
+    }
+  }, [chapterPages, currentChapterSegments, initialLocator, currentChapterIndex]);
 
   const safePageIndex = Math.min(Math.max(0, currentPageInChapter), Math.max(0, chapterPages.length - 1));
   const activePage = chapterPages[safePageIndex];
