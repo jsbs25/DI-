@@ -4,9 +4,12 @@ import type { ReaderPreferences } from '../../../../utils/readerPreferences.ts';
 /** The source format is distinct from the locator used by a renderer. */
 export type ReaderFormat = 'epub' | 'pdf' | 'text';
 
+export type ReaderRendererHint = 'segmented-text' | 'segmented-epub' | 'epub-foliate' | 'epubjs-fallback' | 'pdfjs';
+
 export interface ReaderPublication {
   book: Book;
   format: ReaderFormat;
+  rendererHint?: ReaderRendererHint;
 }
 
 /** Shared domain-level locations, re-exported for engine consumers. */
@@ -41,6 +44,8 @@ export interface ReaderAdapterInstance {
   next(): Promise<void>;
   previous(): Promise<void>;
   getLocation(): ReaderLocationRecord | null;
+  /** Report a validated location through the engine's shared state pipeline. */
+  reportLocation?(location: ReaderLocationRecord): void;
   setPreferences(preferences: ReaderPreferences): void | Promise<void>;
   destroy(): void | Promise<void>;
 }
