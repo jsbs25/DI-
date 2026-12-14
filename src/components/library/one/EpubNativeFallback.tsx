@@ -201,7 +201,12 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
           const winW = iframe?.contentWindow?.innerWidth || mountRef.current?.clientWidth || 1;
           const winH = iframe?.contentWindow?.innerHeight || mountRef.current?.clientHeight || 1;
           const relX = ev.clientX / Math.max(1, winW);
-          const relY = ev.clientY / Math.max(1, winH);
+          const iframeRect = iframe?.getBoundingClientRect();
+          const rootRect = readerRootRef.current?.getBoundingClientRect();
+          const pageClientY = (iframeRect?.top || 0) + ev.clientY;
+          const relY = rootRect
+            ? (pageClientY - rootRect.top) / Math.max(1, rootRect.height)
+            : ev.clientY / Math.max(1, winH);
           if (relX < 0.14) {
             turnRef.current(rtl ? 'next' : 'prev', relY);
             return;
