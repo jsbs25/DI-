@@ -1,6 +1,6 @@
 /**
- * LiveKit / WebRTC-grade Adaptive Environment Noise Floor + Speech-Band ZCR VAD
- * + Speech Onset Pre-Roll Trigger + Barge-In Detector
+ * Lightweight local VAD used for latency diagnostics and barge-in only.
+ * It must never gate or attenuate the source PCM stream sent to the ASR provider.
  */
 
 export type AudioGateState = 'LISTENING' | 'SPEAKING_TTS' | 'COOLDOWN' | 'FULL_DUPLEX';
@@ -8,17 +8,13 @@ export type AudioGateState = 'LISTENING' | 'SPEAKING_TTS' | 'COOLDOWN' | 'FULL_D
 export interface NoiseGateDecision {
   noiseFloorRms: number;
   isSpeechActive: boolean;
-  /** True on the exact frame where speech transitions from inactive -> active (triggers pre-roll flush). */
+  /** True on the frame where speech transitions from inactive to active. */
   justOpenedSpeech: boolean;
   shouldBargeIn: boolean;
   shouldAttenuate: boolean;
 }
 
-/**
- * Computes Zero-Crossing Rate (0..1) of a 16kHz Int16 mono PCM frame.
- * Human voiced speech + consonants sit cleanly in [0.010, 0.38];
- * DC/AC hum sits < 0.008 and sharp static hiss / keyboard clicks sit > 0.44.
- */
+/** Computes the zero-crossing rate (0..1) of a 16 kHz mono PCM16 frame. */
 export function computePcm16Zcr(pcmBytes: Uint8Array): number {
   const sampleCount = pcmBytes.byteLength >> 1;
   if (sampleCount < 2) return 0;
@@ -27,16 +23,14 @@ export function computePcm16Zcr(pcmBytes: Uint8Array): number {
   let crossings = 0;
   for (let i = 1; i < sampleCount; i++) {
     const cur = view.getInt16(i * 2, true);
-    if ((prev >= 0 && cur < 0) || (prev < 0 && cur >= 0)) {
-      crossings += 1;
-    }
+    if ((prev >= 0 && cur < 0) || (prev < 0 && cur >= 0)) crossings += 1;
     prev = cur;
   }
   return crossings / (sampleCount - 1);
 }
 
 export class AdaptiveNoiseGate {
-  private noiseFloorRms = 0.006;
+  private noiseFloorRms = 0.004;
   private speechHangoverUntil = 0;
   private wasSpeechActive = false;
   private consecutiveSpeechFrames = 0;
@@ -45,12 +39,12 @@ export class AdaptiveNoiseGate {
   private bargeInEnabled = true;
 
   public configure(opts: { noisyRoomMode?: boolean; bargeInEnabled?: boolean }) {
-    if (typeof opts.noisyRoomMode === "boolean") this.noisyRoomMode = opts.noisyRoomMode;
-    if (typeof opts.bargeInEnabled === "boolean") this.bargeInEnabled = opts.bargeInEnabled;
+    if (typeof opts.noisyRoomMode === 'boolean') this.noisyRoomMode = opts.noisyRoomMode;
+    if (typeof opts.bargeInEnabled === 'boolean') this.bargeInEnabled = opts.bargeInEnabled;
   }
 
   public reset() {
-    this.noiseFloorRms = 0.006;
+    this.noiseFloorRms = 0.004;
     this.speechHangoverUntil = 0;
     this.wasSpeechActive = false;
     this.consecutiveSpeechFrames = 0;
@@ -68,37 +62,25 @@ export class AdaptiveNoiseGate {
     return this.noiseFloorRms;
   }
 
-  public evaluateFrame(
-    rawRms: number,
-    nowMs: number,
-    isPlayingTranslatedAudio: boolean,
-    zcr?: number,
-  ): NoiseGateDecision {
-    if (!isPlayingTranslatedAudio) {
-      const cap = this.noisyRoomMode ? 0.065 : 0.04;
-      if (rawRms < cap) {
-        const alpha = rawRms < this.noiseFloorRms ? 0.08 : 0.02;
-        this.noiseFloorRms = Math.max(0.002, this.noiseFloorRms * (1 - alpha) + rawRms * alpha);
-      }
+  public evaluateFrame(rawRms: number, nowMs: number, isPlayingTranslatedAudio: boolean, zcr?: number): NoiseGateDecision {
+    const finiteRms = Number.isFinite(rawRms) ? Math.max(0, rawRms) : 0;
+
+    // Learn only from near-silence. The previous 0.04 RMS ceiling classified quiet
+    // speech as room noise and slowly raised the detector threshold into the voice band.
+    if (!isPlayingTranslatedAudio && finiteRms <= Math.max(0.0045, this.noiseFloorRms * 1.2)) {
+      const alpha = finiteRms < this.noiseFloorRms ? 0.08 : 0.004;
+      this.noiseFloorRms = Math.max(0.002, Math.min(0.012, this.noiseFloorRms * (1 - alpha) + finiteRms * alpha));
     }
 
-    const speechMultiplier = this.noisyRoomMode ? 3.2 : 2.25;
-    const minSpeechThreshold = this.noisyRoomMode ? 0.026 : 0.011;
-    const speechThreshold = Math.max(minSpeechThreshold, this.noiseFloorRms * speechMultiplier);
+    const speechThreshold = Math.max(this.noisyRoomMode ? 0.012 : 0.0055, this.noiseFloorRms * 1.45);
+    // Do not reject unvoiced fricatives or sibilants solely due to a high zero-crossing rate.
+    const zcrLooksLikeSpeech = typeof zcr !== 'number' ||
+      (zcr >= 0.001 && zcr <= 0.49) || finiteRms >= speechThreshold * 1.5;
 
-    // Speech-band spectral sanity: reject pure DC/AC hum (zcr < 0.008) and pure sharp hiss/clicks (zcr > 0.46)
-    // unless energy is very strong (loud plosive or close-mic speech).
-    const zcrLooksLikeSpeech =
-      typeof zcr !== "number" ||
-      (zcr >= 0.008 && zcr <= 0.44) ||
-      rawRms >= speechThreshold * 2.2;
-
-    if (rawRms >= speechThreshold && zcrLooksLikeSpeech) {
+    if (finiteRms >= speechThreshold && zcrLooksLikeSpeech) {
       this.consecutiveSpeechFrames += 1;
-      // Require 2 consecutive speech-band frames (40ms) to open from silence (blocks single 20ms desk clicks),
-      // or refresh immediately if already inside an active speech utterance.
-      if (this.wasSpeechActive || this.consecutiveSpeechFrames >= 2 || rawRms >= speechThreshold * 1.9) {
-        this.speechHangoverUntil = nowMs + 560;
+      if (this.wasSpeechActive || this.consecutiveSpeechFrames >= 2 || finiteRms >= speechThreshold * 1.65) {
+        this.speechHangoverUntil = nowMs + 620;
       }
     } else {
       this.consecutiveSpeechFrames = 0;
@@ -110,13 +92,13 @@ export class AdaptiveNoiseGate {
 
     let shouldBargeIn = false;
     if (this.bargeInEnabled && isPlayingTranslatedAudio) {
-      const bargeThreshold = Math.max(0.075, this.noiseFloorRms * 4.4);
-      if (rawRms >= bargeThreshold && zcrLooksLikeSpeech) {
+      const bargeThreshold = Math.max(this.noisyRoomMode ? 0.02 : 0.01, this.noiseFloorRms * 2.5);
+      if (finiteRms >= bargeThreshold && zcrLooksLikeSpeech) {
         this.consecutiveBargeInFrames += 1;
         if (this.consecutiveBargeInFrames >= 3) {
           shouldBargeIn = true;
           this.consecutiveBargeInFrames = 0;
-          this.speechHangoverUntil = nowMs + 600;
+          this.speechHangoverUntil = nowMs + 620;
           this.wasSpeechActive = true;
         }
       } else {
@@ -126,13 +108,13 @@ export class AdaptiveNoiseGate {
       this.consecutiveBargeInFrames = 0;
     }
 
-    const shouldAttenuate = this.noisyRoomMode && !isSpeechActive && !isPlayingTranslatedAudio;
     return {
       noiseFloorRms: this.noiseFloorRms,
       isSpeechActive,
       justOpenedSpeech,
       shouldBargeIn,
-      shouldAttenuate,
+      // Source PCM is never attenuated by this local diagnostic detector.
+      shouldAttenuate: false,
     };
   }
 }

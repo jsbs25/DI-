@@ -201,6 +201,8 @@ export interface AudioControlState {
   autoPlay: boolean;
   muted: boolean;
   outputDeviceId: string;
+  /** Selected microphone input; empty means the browser system default. */
+  inputDeviceId?: string;
   playbackRate?: number; // 0.75 | 1 | 1.15
   noisyRoomMode?: boolean;
   bargeInEnabled?: boolean;

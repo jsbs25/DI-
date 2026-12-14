@@ -1490,47 +1490,33 @@ export class InterpreterAudioEngine {
 
   private emitCapturedPcm16Frame(pcmBytes: Uint8Array, rawRms: number) {
     if (this.intentionalStop) return;
-
+    if (pcmBytes.byteLength < 2 || pcmBytes.byteLength % 2 !== 0) return;
+    this.markCaptureFrameReceived();
     const now = Date.now();
     const synthSpeaking = typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking;
-    const isActivelyPlayingAudio =
-      !this.audioControls.muted &&
-      this.audioControls.autoPlay &&
+    const isActivelyPlayingAudio = !this.audioControls.muted && this.audioControls.autoPlay &&
       (this.isPlayingTranslated || Boolean(this.activeEncodedAudio) || synthSpeaking);
-    const isInCooldown =
-      !isActivelyPlayingAudio &&
-      !this.audioControls.muted &&
-      this.audioControls.autoPlay &&
-      now < this.lastPlayedUntil;
+    const isInCooldown = !isActivelyPlayingAudio && !this.audioControls.muted &&
+      this.audioControls.autoPlay && now < this.lastPlayedUntil;
     const isPlayingOrCooldown = isActivelyPlayingAudio || isInCooldown;
 
-    // Explicit 4-State Audio FSM (Apple Translate / LiveKit pattern)
-    if (this.audioOutputMode === 'headphones') {
-      this.setAudioGateState('FULL_DUPLEX');
-    } else if (isActivelyPlayingAudio) {
-      this.setAudioGateState('SPEAKING_TTS');
-    } else if (isInCooldown) {
-      this.setAudioGateState('COOLDOWN');
-    } else {
-      this.setAudioGateState('LISTENING');
-    }
+    if (this.audioOutputMode === 'headphones') this.setAudioGateState('FULL_DUPLEX');
+    else if (isActivelyPlayingAudio) this.setAudioGateState('SPEAKING_TTS');
+    else if (isInCooldown) this.setAudioGateState('COOLDOWN');
+    else this.setAudioGateState('LISTENING');
 
-    const speakerHalfDuplexMute =
-      this.audioOutputMode === 'speaker' && isPlayingOrCooldown;
-
-    const zcr = speakerHalfDuplexMute ? 0 : computePcm16Zcr(pcmBytes);
-    const gate = this.noiseGate.evaluateFrame(
-      speakerHalfDuplexMute ? 0 : rawRms,
-      now,
-      isPlayingOrCooldown,
-      zcr,
-    );
+    // Local VAD is diagnostic only. It must never decide whether a real microphone
+    // frame is uploaded: missing a quiet syllable here used to send zero PCM to ASR.
+    const zcr = computePcm16Zcr(pcmBytes);
+    const gate = this.noiseGate.evaluateFrame(rawRms, now, isPlayingOrCooldown, zcr);
     this.noiseFloorRms = gate.noiseFloorRms;
-
-    if (speakerHalfDuplexMute) {
-      this.noiseGate.resetSpeechHangover();
-      this.speechPreRollFrames.length = 0;
-    } else if (gate.shouldBargeIn) {
+    if (gate.justOpenedSpeech) {
+      const onsetChannel = this.isBidirectional && this.activeChannel === 'AUTO' ? 'AUTO' :
+        this.activeChannel === 'B' ? 'B' : 'A';
+      const startedAtMs = typeof performance !== 'undefined' && Number.isFinite(performance.now()) ? performance.now() : now;
+      markClientSpeechStart(this.clientLiveLatency, onsetChannel, startedAtMs);
+    }
+    if (gate.shouldBargeIn) {
       this.stopPlayback();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try { window.speechSynthesis.cancel(); } catch {}
@@ -1538,51 +1524,27 @@ export class InterpreterAudioEngine {
       this.callbacks.onTranslatedSpeechActive?.(false);
     }
 
-    let channelByte = BIN_UP_A;
-    if (this.isBidirectional && this.activeChannel === 'AUTO') {
-      channelByte = BIN_UP_AUTO;
-    } else if (this.activeChannel === 'B') {
-      channelByte = BIN_UP_B;
-    }
-
-    // 1. Speaker half-duplex mute (SPEAKING_TTS / COOLDOWN): send spotless zero-silence PCM16
-    if (speakerHalfDuplexMute) {
-      this.callbacks.onAudioLevel(0);
+    const channelByte = this.isBidirectional && this.activeChannel === 'AUTO' ? BIN_UP_AUTO :
+      this.activeChannel === 'B' ? BIN_UP_B : BIN_UP_A;
+    // Only an explicit user opt-out of barge-in may mute capture during speaker playback.
+    // Otherwise browser echo cancellation and server echo guards handle leakage.
+    const userRequestedHalfDuplex = this.audioOutputMode === 'speaker' && isPlayingOrCooldown &&
+      this.audioControls.bargeInEnabled === false;
+    if (userRequestedHalfDuplex) {
+      if (now - this.lastAudioLevelReportAt >= 80) {
+        this.lastAudioLevelReportAt = now;
+        this.callbacks.onAudioLevel(0);
+      }
       this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
       return;
     }
-
-    // 2. Speech-band VAD gating with 280ms pre-roll ring buffer
-    if (!gate.isSpeechActive) {
-      this.speechPreRollFrames.push(new Uint8Array(pcmBytes));
-      if (this.speechPreRollFrames.length > 14) {
-        this.speechPreRollFrames.shift();
-      }
-      this.callbacks.onAudioLevel(Math.min(0.12, rawRms * 1.4));
-      this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
-      return;
+    // Never locally gate or attenuate source speech. Send every actual PCM frame,
+    // including low-energy consonants and speech while translated audio is playing.
+    if (now - this.lastAudioLevelReportAt >= 80) {
+      this.lastAudioLevelReportAt = now;
+      this.callbacks.onAudioLevel(Math.min(1, rawRms * 3.8));
     }
-
-    if (gate.justOpenedSpeech) {
-      const startedAtMs =
-        typeof performance !== 'undefined' && Number.isFinite(performance.now())
-          ? performance.now()
-          : now;
-      const speechChannel = channelByte === BIN_UP_AUTO ? 'AUTO' : channelByte === BIN_UP_B ? 'B' : 'A';
-      markClientSpeechStart(this.clientLiveLatency, speechChannel, startedAtMs);
-    }
-
-    if (gate.justOpenedSpeech && this.speechPreRollFrames.length > 0) {
-      const preRoll = this.speechPreRollFrames.splice(0, this.speechPreRollFrames.length);
-      for (const preFrame of preRoll) {
-        this.sendSinglePcmFrameOverWs(preFrame, rawRms * 0.5, channelByte, now);
-      }
-    }
-
-    const outboundPcm = gate.shouldAttenuate ? attenuatePcm16Frame(pcmBytes, 0.14) : pcmBytes;
-    const effectiveRms = gate.shouldAttenuate ? rawRms * 0.14 : rawRms;
-    this.callbacks.onAudioLevel(Math.min(1, effectiveRms * 3.8));
-    this.sendSinglePcmFrameOverWs(outboundPcm, effectiveRms, channelByte, now);
+    this.sendSinglePcmFrameOverWs(pcmBytes, rawRms, channelByte, now);
   }
 
   /**
@@ -1640,11 +1602,11 @@ export class InterpreterAudioEngine {
     return comp;
   }
 
-  private startLocalLevelMeter() {
-    if (!this.micStream) return;
-    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-    const ctx = new Ctx({ latencyHint: 'interactive' });
-    this.captureCtx = ctx;
+  private async startLocalLevelMeter() {
+    if (!this.micStream || this.captureNode) return;
+    const ctx = this.ensureCaptureContext();
+    if (ctx.state !== 'running') await ctx.resume();
+    if (ctx.state !== 'running') throw new Error('浏览器音频采集仍处于暂停状态。请重新点击开始并允许音频运行。');
     const src = ctx.createMediaStreamSource(this.micStream);
     const proc = ctx.createScriptProcessor(1024, 1, 1);
     const silent = ctx.createGain();
@@ -1656,25 +1618,25 @@ export class InterpreterAudioEngine {
       let sum = 0;
       for (let i = 0; i < ch0.length; i++) sum += ch0[i] * ch0[i];
       const rms = Math.min(1, Math.sqrt(sum / ch0.length) * 3.8);
-      this.callbacks.onAudioLevel(rms);
+      this.markCaptureFrameReceived();
+      const now = Date.now();
+      if (now - this.lastAudioLevelReportAt >= 80) {
+        this.lastAudioLevelReportAt = now;
+        this.callbacks.onAudioLevel(rms);
+      }
     };
     src.connect(proc);
     proc.connect(silent);
     silent.connect(ctx.destination);
+    await this.waitForFirstCapturedFrame();
   }
 
   private async startPcm16Streaming() {
-    if (!this.micStream || this.captureCtx) return;
-    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-    let ctx: AudioContext;
-    try {
-      ctx = new Ctx({ sampleRate: 16000, latencyHint: 'interactive' });
-    } catch {
-      ctx = new Ctx({ latencyHint: 'interactive' });
-    }
-    this.captureCtx = ctx;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+    if (!this.micStream || this.captureNode) return;
+    const ctx = this.ensureCaptureContext();
+    if (ctx.state !== 'running') await ctx.resume();
+    if (ctx.state !== 'running') {
+      throw new Error('浏览器麦克风音频上下文没有启动。请重新点击开始，保持页面处于前台。');
     }
 
     const src = ctx.createMediaStreamSource(this.micStream);
@@ -1706,6 +1668,7 @@ export class InterpreterAudioEngine {
         dspOut.connect(worklet);
         worklet.connect(silentSink);
         silentSink.connect(ctx.destination);
+        await this.waitForFirstCapturedFrame();
         return;
       } catch {
         // Fall through cleanly to ScriptProcessorNode fallback
@@ -1729,6 +1692,7 @@ export class InterpreterAudioEngine {
     dspOut.connect(proc);
     proc.connect(silentSink);
     silentSink.connect(ctx.destination);
+    await this.waitForFirstCapturedFrame();
   }
 
   /**
@@ -1736,6 +1700,12 @@ export class InterpreterAudioEngine {
    * 打字翻译继续走同一条 WS（text.translate），不需要再上行音频。
    */
   private stopMicCapture() {
+    if (this.captureFrameWaiter) {
+      const waiter = this.captureFrameWaiter;
+      this.captureFrameWaiter = null;
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error('麦克风采集已停止。'));
+    }
     if (this.captureNode) {
       try {
         if ('port' in this.captureNode) {
@@ -1763,6 +1733,7 @@ export class InterpreterAudioEngine {
       } catch {}
       this.captureCtx = null;
     }
+    this.detachMicrophoneTrackHandlers();
     if (this.micStream) {
       for (const t of this.micStream.getTracks()) t.stop();
       this.micStream = null;
@@ -1966,6 +1937,7 @@ export class InterpreterAudioEngine {
       } catch {}
       this.captureCtx = null;
     }
+    this.detachMicrophoneTrackHandlers();
     if (this.micStream) {
       for (const t of this.micStream.getTracks()) t.stop();
       this.micStream = null;

@@ -599,6 +599,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   // F6：游客付费路熔断降级原因（常驻明示，不静默降级）。
   const [degradedNotice, setDegradedNotice] = useState<string | null>(null);
   const [audioLevel, setAudioLevel] = useState<number>(0);
+  const [captureStatus, setCaptureStatus] = useState<{
+    state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
+    detail?: string;
+    sampleRate?: number;
+  } | null>(null);
   const [elapsedSec, setElapsedSec] = useState<number>(0);
 
   // Unified segment-identity transcript store (prevents livePartials vs segments duplication/desync)
@@ -709,6 +714,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [showAudioMixer]);
+  const [inputDevices, setInputDevices] = useState<MediaDeviceInfo[]>([]);
   const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
   const [audioControls, setAudioControls] = useState<AudioControlState>({
     playbackMode: 'ducking',
@@ -717,6 +723,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     autoPlay: true,
     muted: false,
     outputDeviceId: '',
+    inputDeviceId: (() => {
+      try { return localStorage.getItem('one_interpreter_input_device_v1') || ''; } catch { return ''; }
+    })(),
     playbackRate: 1,
     noisyRoomMode: false,
     bargeInEnabled: true,
@@ -883,11 +892,23 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   useEffect(() => {
     if (!showAudioMixer || !navigator.mediaDevices?.enumerateDevices) return;
-    void navigator.mediaDevices
-      .enumerateDevices()
-      .then((list) => setOutputDevices(list.filter((d) => d.kind === 'audiooutput')))
-      .catch(() => {});
+    const refreshDevices = () => {
+      void navigator.mediaDevices.enumerateDevices().then((list) => {
+        setInputDevices(list.filter((device) => device.kind === 'audioinput'));
+        setOutputDevices(list.filter((device) => device.kind === 'audiooutput'));
+      }).catch(() => {});
+    };
+    refreshDevices();
+    navigator.mediaDevices.addEventListener?.('devicechange', refreshDevices);
+    return () => navigator.mediaDevices.removeEventListener?.('devicechange', refreshDevices);
   }, [showAudioMixer]);
+
+  useEffect(() => {
+    try {
+      if (audioControls.inputDeviceId) localStorage.setItem('one_interpreter_input_device_v1', audioControls.inputDeviceId);
+      else localStorage.removeItem('one_interpreter_input_device_v1');
+    } catch {}
+  }, [audioControls.inputDeviceId]);
 
   useEffect(() => {
     if (engineStatus !== 'live' && engineStatus !== 'reconnecting') return;
@@ -1137,6 +1158,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             }
           },
           onAudioLevel: (lvl) => setAudioLevel(lvl),
+          onCaptureStatus: (status) => {
+            setCaptureStatus(status);
+            if (status.state === 'capturing' && navigator.mediaDevices?.enumerateDevices) {
+              void navigator.mediaDevices.enumerateDevices().then((list) => {
+                setInputDevices(list.filter((device) => device.kind === 'audioinput'));
+                setOutputDevices(list.filter((device) => device.kind === 'audiooutput'));
+              }).catch(() => {});
+            }
+          },
           // V2 emits measured per-segment ASR / translation provider timings.
           // Keep them separate: recognition latency is not translation latency,
           // and final provider latency is not end-to-end turn latency.
@@ -1193,33 +1223,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       setFinalTranslationMs(null);
       setEngineStatus('connecting');
 
-      // Run microphone acquisition and session creation IN PARALLEL (eliminates 200-400ms cold-start waterfall!)
-      const preMicPromise: Promise<MediaStream | null> = navigator.mediaDevices
-        .getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-            channelCount: 1,
-            sampleRate: { ideal: 16000 },
-            ...({ voiceIsolation: true } as any),
-          },
-          video: false,
-        })
-        .catch(() =>
-          navigator.mediaDevices
-            .getUserMedia({
-              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-              video: false,
-            })
-            .catch(() => null),
-        );
-
-      const [session, preMic] = await Promise.all([ensureSession(), preMicPromise]);
+      // The engine owns one microphone-acquisition path for consistent device choice and validation.
+      const session = await ensureSession();
       if (!session) {
-        if (preMic) {
-          for (const tr of preMic.getTracks()) tr.stop();
-        }
         setEngineStatus('idle');
         return;
       }
@@ -1245,7 +1251,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         bidirectional,
         preferProvider,
         pipelineVersion,
-        preAcquiredStream: preMic,
       });
 
       if (started.ok && recordEnabled) {
@@ -2148,6 +2153,31 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             </div>
 
             <div className="space-y-2">
+              {inputDevices.length > 0 && (
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium" style={{ color: mutedText }}>
+                    {isZh ? '麦克风输入设备' : isAr ? 'ميكروفون الإدخال' : 'Microphone input'}
+                  </label>
+                  <select
+                    value={audioControls.inputDeviceId || ''}
+                    onChange={(e) => setAudioControls((c) => ({ ...c, inputDeviceId: e.target.value }))}
+                    disabled={isLive || isBusy}
+                    className="w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 py-1.5 text-xs disabled:opacity-60"
+                  >
+                    <option value="">{isZh ? '系统默认麦克风' : isAr ? 'الميكروفون الافتراضي' : 'System default microphone'}</option>
+                    {inputDevices.map((device) => (
+                      <option key={device.deviceId} value={device.deviceId}>
+                        {device.label || (isZh ? '麦克风' : 'Microphone') + ' (' + device.deviceId.slice(0, 4) + ')'}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[10px]" style={{ color: mutedText }}>
+                    {isLive
+                      ? (isZh ? '结束当前同传后，所选麦克风将在下次启动时使用。' : 'The selected microphone will be used the next time you start.')
+                      : (isZh ? '可切换 Mac 内置麦克风、耳机或外接麦克风。' : 'Choose the built-in, headset or external microphone.')}
+                  </p>
+                </div>
+              )}
               {outputDevices.length > 0 && (
                 <select
                   value={audioControls.outputDeviceId}
@@ -2780,7 +2810,24 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                           className="h-2 w-2 rounded-full animate-pulse"
                           style={{ background: audioLevel > 0.06 ? accent : 'currentColor' }}
                         />
-                        <span>{t.stateListening}</span>
+                        <span>
+                          {captureStatus?.state === 'requesting'
+                            ? (isZh ? '正在启动麦克风…' : isAr ? 'جارٍ تشغيل الميكروفون…' : 'Starting microphone…')
+                            : captureStatus?.state === 'muted'
+                              ? (isZh ? '麦克风输入已暂停' : isAr ? 'الميكروفون متوقف مؤقتاً' : 'Microphone input is muted')
+                              : captureStatus?.state === 'ended' || captureStatus?.state === 'error'
+                                ? (isZh ? '麦克风输入中断，请检查设备' : isAr ? 'انقطع إدخال الميكروفون' : 'Microphone input interrupted')
+                                : captureStatus?.state === 'capturing'
+                                  ? audioLevel > 0.045
+                                    ? (isZh ? '已收到你的声音' : isAr ? 'تم استلام صوتك' : 'Voice input received')
+                                    : (isZh ? '麦克风已接通，等待说话' : isAr ? 'الميكروفون متصل، بانتظار الكلام' : 'Microphone connected · listening')
+                                  : t.stateListening}
+                        </span>
+                        {captureStatus?.detail && (
+                          <span className="max-w-[150px] truncate text-[10px]" style={{ color: mutedText }}>
+                            {captureStatus.detail}
+                          </span>
+                        )}
                       </div>
                     </div>
                   )}
