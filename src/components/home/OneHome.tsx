@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookOpen,
   GraduationCap,
@@ -9,8 +9,6 @@ import {
   ChevronRight,
   Search,
   Globe,
-  Moon,
-  Sun,
 } from 'lucide-react';
 import type {
   Conversation,
@@ -23,15 +21,10 @@ import type {
 } from '../../types/index.ts';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
 import { HomeClockWidget } from './HomeClockWidget.tsx';
+import { HomeContinueWidget } from './HomeContinueWidget.tsx';
 import { HomeWeatherCard, type WeatherData } from './HomeWeatherCard.tsx';
 import { DonationBanner } from './DonationBanner.tsx';
-// 每日单词舞台（含 240 词词库）懒加载拆出首屏主包：入口包体积不增，舞台 chunk 到达后无缝替换占位
-const DailyWordsStage = lazy(() =>
-  import('./DailyWordsStage.tsx').then((m) => ({ default: m.DailyWordsStage })),
-);
-import { CompanionAvatar } from '../ai/CompanionAvatar.tsx';
-import { TextReveal, BreathOrb, TiltCard } from '../ui/interactions.tsx';
-import { useConsistentCompanionEdition } from '../ai/companionEditions.ts';
+import { TextReveal, TiltCard } from '../ui/interactions.tsx';
 
 // One Interface 2.0 阶段 2：主页去 3D（不再挂载 ParadiseWorld3D），
 // 改为二维干净界面五区：问候/欢迎 → 五大功能卡 → 最近活动 → 学习总结 → 底部导航。
@@ -91,8 +84,6 @@ export const OneHome: React.FC<Props> = ({
   onOpenCallCenter,
   unreadCommCount,
   onSelectLang,
-  theme,
-  onToggleTheme,
 }) => {
   // 粉色跟账号走（妻子 002），不跟伴侣形象走
   const pinkTheme = currentUser?.memberNumber === '00002';
@@ -116,26 +107,8 @@ export const OneHome: React.FC<Props> = ({
 
   // 主页问候区就是聊天入口（Boss 2026-11-29 定版）：活体伙伴站在问候语旁，
   // 点伙伴/点输入框/一开始打字 → 顺滑进入 AI 中心对话，输入内容带过去。
-  const [companionEdition] = useConsistentCompanionEdition(
-    currentUser?.memberNumber,
-    Boolean(currentUser?.isBoss),
-  );
   const [homeChatText, setHomeChatText] = useState('');
   const [webSearchQuery, setWebSearchQuery] = useState('');
-  const homeChatOpenedRef = React.useRef(false);
-  const openAiChat = (text: string, withVoice = false) => {
-    if (homeChatOpenedRef.current) return;
-    homeChatOpenedRef.current = true;
-    try {
-      sessionStorage.setItem('eo-aihub-prefill', text);
-    } catch {}
-    onSelectTab('aihub');
-    if (withVoice) {
-      window.setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('one-open-live-companion-voice'));
-      }, 350);
-    }
-  };
 
   // 首页搜索入口（Boss 2026-12-13 定版）：像 Chrome 一样——网址直接打开原网页，
   // 关键词在通用浏览器里打开搜索引擎结果页，点结果在同一浏览器里打开目标页。
@@ -351,7 +324,7 @@ export const OneHome: React.FC<Props> = ({
         className="mx-auto w-full max-w-[720px] md:max-w-[860px] lg:max-w-[920px] px-4 sm:px-6"
         style={{
           paddingTop: 'calc(4.25rem + var(--one-safe-top, 0px))',
-          paddingBottom: 'calc(7.5rem + var(--one-safe-bottom, 0px))',
+          paddingBottom: 'calc(10rem + var(--one-safe-bottom, 0px))',
         }}
       >
         {/* ── 赞赏横幅：顶栏下方，全站唯一一处 ── */}
@@ -361,13 +334,7 @@ export const OneHome: React.FC<Props> = ({
           <span>ONE 独一</span>
           <span>EST. 2026</span>
           <span>安曼 AMMAN</span>
-          {onToggleTheme && (
-            <button type="button" onClick={onToggleTheme} className="one-theme-toggle"
-              aria-label={theme === 'dark' ? (isZh ? '切换浅色模式' : 'Switch to light mode') : (isZh ? '切换深色模式' : 'Switch to dark mode')}
-              title={theme === 'dark' ? (isZh ? '浅色模式' : 'Light mode') : (isZh ? '深色模式' : 'Dark mode')}>
-              {theme === 'dark' ? <Sun size={19} strokeWidth={2} /> : <Moon size={19} strokeWidth={2} />}
-            </button>
-          )}
+          {/* 深浅切换只留顶栏右上角一个（2026-12-15 浏览器实测去重） */}
         </div>
         <section className="i2-enter pt-5 pb-2 one-home-final" style={{ animationDelay: '100ms' }}>
           {/* 时钟原位融入背景 + 名人名言在时钟旁边融入背景（2026-12-15 十三版定版） */}
@@ -380,27 +347,17 @@ export const OneHome: React.FC<Props> = ({
           </div>
         </section>
 
-        {/* 今日单词原位置无框直接融入背景 */}
+        {/* 今日单词已撤（2026-12-15）：原位置换苹果图书「继续」小组件，DailyWordsStage 代码保留 */}
         <section className="i2-enter pt-4 pb-6 one-home-final" style={{ animationDelay: '200ms' }}>
-          <div className="flex items-center gap-4">
-            <button type="button" onClick={() => openAiChat('', true)} aria-label={isZh ? '和 ONE AI 说话' : 'Talk to ONE AI'} className="i2-pressable shrink-0 cursor-pointer rounded-full" style={{ position: 'relative' }}>
-              <CompanionAvatar edition={companionEdition} size={88} phase="idle" livePortrait />
-              <span style={{ position: 'absolute', right: 2, bottom: 2 }}><BreathOrb size={11} /></span>
-            </button>
-            <Suspense fallback={<div className="min-w-0 flex-1" style={{ minHeight: 118 }} aria-hidden="true" />}>
-              <DailyWordsStage pinkTheme={pinkTheme} lang={lang} onPracticeLanguage={() => onSelectTab('arabic-learning')} />
-            </Suspense>
-          </div>
+          <HomeContinueWidget
+            lang={lang}
+            ownerId={currentUser?.id || 'guest'}
+            pinkTheme={pinkTheme}
+            onOpenBook={onOpenBook}
+            onSelectTab={onSelectTab}
+          />
         </section>
 
-        {/* 天气最底部实时动态卡，框往左收紧不压花纹 */}
-        {weatherData && (
-          <section className="i2-enter pt-2 pb-4 one-home-final" style={{ animationDelay: '250ms' }} aria-label={isZh ? '实时天气' : 'Live weather'}>
-            <div style={{ maxWidth: 520 }}>
-              <HomeWeatherCard data={weatherData} lang={lang} proverbAr="" proverbSub="" />
-            </div>
-          </section>
-        )}
 
         {/* ── ONE Search：主页统一互联网入口，只对 001/002 显示 ── */}
         {canUseBrowser && (
@@ -463,7 +420,7 @@ export const OneHome: React.FC<Props> = ({
         {/* 一周天气预报已并入上方天气动态卡（点开看逐日温度条），旧板块撤渲染 */}
         {/* 学习总结入口先撤了（2026-12-15 定版）：代码保留在 git 历史/DailyStudyPlaque，只摘主界面渲染 */}
         {/* ── 最近活动：最近通信（真实数据）；无数据时空状态，不编造 ── */}
-        <section className="i2-enter mt-8" style={{ animationDelay: '500ms' }} aria-label={isZh ? '最近活动' : 'Recent activity'}>
+        <section className="i2-enter mt-8 one-home-final" style={{ animationDelay: '500ms' }} aria-label={isZh ? '最近活动' : 'Recent activity'}>
           <div className="flex items-baseline gap-2.5 mb-3">
             <span className="qh-index-no">02</span>
             <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.08em' }}>{isZh ? '最近活动' : lang === 'ar' ? 'النشاط الأخير' : 'Recent Activity'}</h2>
@@ -519,6 +476,14 @@ export const OneHome: React.FC<Props> = ({
             </div>
           )}
         </section>
+        {/* 天气最底部实时动态卡，框往左收紧不压花纹 */}
+        {weatherData && (
+          <section className="i2-enter pt-2 pb-4 one-home-final" style={{ animationDelay: '250ms' }} aria-label={isZh ? '实时天气' : 'Live weather'}>
+            <div style={{ maxWidth: 520 }}>
+              <HomeWeatherCard data={weatherData} lang={lang} proverbAr="" proverbSub="" />
+            </div>
+          </section>
+        )}
       </div>
 
       <DailyStudyPlaque
