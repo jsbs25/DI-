@@ -1242,7 +1242,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       return {
         id: `preview:${inspectedExternalRecord.id}`,
         title: inspectedExternalRecord.title,
-        author: inspectedExternalRecord.author || inspectedExternalRecord.sourceName,
+        author: inspectedExternalRecord.author || '',
         coverImage: inspectedExternalRecord.coverImage || '',
         category: (inspectedExternalRecord.metadata?.category as string) || '文学',
         language: inspectedExternalRecord.language || 'zh',
@@ -2528,7 +2528,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   className="flex items-center gap-5 overflow-x-auto border-b border-[var(--i2-card-border)] dark:border-[var(--i2-border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                   aria-label="分类"
                 >
-                  {['全部', '思想', '历史', '文学', '哲学', '语言学习', '传记', '科学', '艺术', '社会'].map((c) => {
+                  {['全部', '文学', '历史', '哲学', '传记', '语言学习', '社会', '艺术', '科学'].map((c) => {
                     const active = resourceCategory === c;
                     return (
                       <button
@@ -2621,9 +2621,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                             <h2 className="text-[19px] font-bold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
                               {shelf.title[locale] || shelf.title.zh}
                             </h2>
-                            <p className="text-[12px] text-[#7A756D] dark:text-[#9A948B] mt-0.5 truncate">
-                              {shelf.subtitle[locale] || shelf.subtitle.zh}
-                            </p>
                           </div>
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">

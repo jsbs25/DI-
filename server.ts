@@ -10529,7 +10529,7 @@ function publicBookRecord(r: any): any {
   const safeOfficial = typeof r.sourceUrl === 'string' && r.sourceUrl.startsWith('https://') ? r.sourceUrl : '';
   return {
     id: token, externalId: token, source: String(r.source || 'one'),
-    sourceName: SOURCE_DISPLAY_LABELS[String(r.source || '')] || r.sourceName || 'ONE 典藏',
+    sourceName: '',
     sourceUrl: safeOfficial, officialUrl: safeOfficial,
     title: r.title, author: r.author || '', language: r.language || '', year: r.year, publisher: r.publisher,
     description: r.description || '', coverImage: cover, category: r.category,

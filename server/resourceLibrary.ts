@@ -29,11 +29,12 @@ export interface ResourceBook {
   canImport: boolean;
   pageCount?: number;
   isCompleteBook?: boolean;
+  shelfGroup?: "modern_zh" | "classic_zh" | "humanities_world";
   description: string;
 }
 
 export interface CuratedHomeShelf {
-  id: "arabic_heritage" | "chinese_classics" | "world_scholarly" | "shamela_turath" | "arabic_open" | "world_zh";
+  id: "modern_zh" | "classic_zh" | "humanities_world" | "arabic_heritage" | "chinese_classics" | "world_scholarly" | "shamela_turath" | "arabic_open" | "world_zh";
   title: { zh: string; en: string; ar: string };
   subtitle: { zh: string; en: string; ar: string };
   books: ResourceBook[];
@@ -107,7 +108,38 @@ const THIN_BOOK_BLOCKLIST_IDS = new Set([
   "gutenberg:7337",
   "gutenberg:12407",
   "gutenberg:11",
+  // 历史映射偏差的旧 Gutenberg ID，启动自动清除并由实时核验全本替换
+  "gutenberg:24048",
+  "gutenberg:24041",
+  "gutenberg:24184",
+  "gutenberg:25328",
 ]);
+
+// 主页保持纯净通用人文书房氛围：过滤宗教教义专题书目与来源站名宣传语
+const HOME_EXCLUDED_RELIGIOUS_IDS = new Set([
+  "one:shengxue-fusu-1",
+  "one:shengxue-fusu-2",
+  "one:shengxue-fusu-3",
+  "one:shengxue-fusu-4",
+  "qurangallery:9472",
+  "qurangallery:9900",
+  "qurangallery:23708",
+  "waqfeya:الحفظ-الميسر-5446d7b7dc7f40449435c70afd5a469e",
+  "waqfeya:السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
+  "waqfeya:زاد-الفقير-ddf619e8c051496a9aa5866c9111eb96",
+  "aco:nyu_aco001493",
+]);
+
+const HOME_RELIGIOUS_RE =
+  /تفسير|حديث|فقه|عقيدة|السيرة النبوية|تصوف|توحيد|قرآن|سنن|مصحف|التنزيل|الحفظ الميسر|زاد الفقير|إحياء علوم الدين|الرحيق المختوم|البداية والنهاية|الإسلام|إسلامي|نبوي|圣学复苏|伊斯兰|宗教|古兰经|圣训|教法|清真|islam|quran|hadith|fiqh|tafsir|sharia|theology|scripture|prophetic/i;
+
+export function isHomeHumanitiesBook(b: ResourceBook): boolean {
+  if (HOME_EXCLUDED_RELIGIOUS_IDS.has(b.id)) return false;
+  if (b.source === "islamhouse") return false;
+  if (b.category === "思想") return false;
+  if (HOME_RELIGIOUS_RE.test(`${b.title} ${b.author} ${b.description || ""}`)) return false;
+  return true;
+}
 
 export function isCompleteFullBook(b: ResourceBook): boolean {
   if (THIN_BOOK_BLOCKLIST_IDS.has(b.id)) return false;
@@ -117,243 +149,291 @@ export function isCompleteFullBook(b: ResourceBook): boolean {
 }
 
 const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
-  // ONE 本地精排版《圣学复苏》四卷（每卷 460–540 页完整全本 PDF）
+  // =========================================================================
+  // 书架一：近代名家与长篇小说（鲁迅名著 + 晚清民国长篇小说 · 全部正式实体出版封面 · 186–1180 页完整全本）
+  // =========================================================================
   ...[
-    { n: 1, sub: "崇拜卷", pages: 486 },
-    { n: 2, sub: "礼俗卷", pages: 512 },
-    { n: 3, sub: "自毁卷", pages: 468 },
-    { n: 4, sub: "自救卷", pages: 544 },
-  ].map(({ n, sub, pages }) => ({
-    id: `one:shengxue-fusu-${n}`,
-    source: "one",
-    externalId: `shengxue-fusu-${n}`,
-    title: `圣学复苏 · 第${["一", "二", "三", "四"][n - 1]}卷 · ${sub}`,
-    author: "阿布·哈米德·安萨里",
+    {
+      id: "27166",
+      title: "呐喊",
+      author: "鲁迅",
+      category: "文学",
+      pages: 210,
+      cover: "https://covers.openlibrary.org/b/id/9817465-L.jpg",
+      desc: "中国现代白话小说奠基之作，收录《狂人日记》《孔乙己》《阿Q正传》《故乡》等十四篇经典小说全集。",
+    },
+    {
+      id: "25271",
+      title: "朝花夕拾",
+      author: "鲁迅",
+      category: "文学",
+      pages: 186,
+      cover: "https://covers.openlibrary.org/b/id/9243600-L.jpg",
+      desc: "鲁迅回忆性叙事散文代表集，收录《从百草园到三味书屋》《藤野先生》《阿长与〈山海经〉》等十篇全文。",
+    },
+    {
+      id: "25559",
+      title: "中国小说史略",
+      author: "鲁迅",
+      category: "文学",
+      pages: 340,
+      cover: "https://covers.openlibrary.org/b/id/10052555-L.jpg",
+      desc: "中国首部系统阐述古典小说发展脉络的学术名著，二十八篇完整全本。",
+    },
+    {
+      id: "54756",
+      title: "官场现形记",
+      author: "李伯元",
+      category: "文学",
+      pages: 860,
+      cover: "https://covers.openlibrary.org/b/id/11574372-L.jpg",
+      desc: "晚清四大谴责小说代表作，六十回完整长篇社会讽刺巨著。",
+    },
+    {
+      id: "24099",
+      title: "二十年目睹之怪现状",
+      author: "吴趼人",
+      category: "文学",
+      pages: 1180,
+      cover: "https://covers.openlibrary.org/b/id/12570243-L.jpg",
+      desc: "晚清长篇社会小说巨著，全景描绘近代世态百相，一百零八回完整全本。",
+    },
+    {
+      id: "25128",
+      title: "孽海花",
+      author: "曾朴",
+      category: "文学",
+      pages: 460,
+      cover: "https://covers.openlibrary.org/b/id/12867213-L.jpg",
+      desc: "清末民初著名长篇历史政治小说，细腻勾勒近代知识界与时代风云。",
+    },
+    {
+      id: "25124",
+      title: "老残游记",
+      author: "刘鹗",
+      category: "文学",
+      pages: 260,
+      cover: "https://covers.openlibrary.org/b/id/12634836-L.jpg",
+      desc: "晚清四大谴责小说之一，白描山水与世情兼具的近代文学名篇，二十回完整全本。",
+    },
+    {
+      id: "26872",
+      title: "海上花列传",
+      author: "韩邦庆",
+      category: "文学",
+      pages: 780,
+      cover: "https://covers.openlibrary.org/b/id/12530116-L.jpg",
+      desc: "近代海上世情长篇小说典范，结构精微、白描传神，六十四回完整全本。",
+    },
+    {
+      id: "24113",
+      title: "九命奇冤",
+      author: "吴趼人",
+      category: "文学",
+      pages: 320,
+      cover: "https://covers.openlibrary.org/b/id/15722594-L.jpg",
+      desc: "晚清结构严谨的长篇社会公案小说代表作，三十六回完整全本。",
+    },
+    {
+      id: "25327",
+      title: "儿女英雄传",
+      author: "文康",
+      category: "文学",
+      pages: 680,
+      cover: "https://covers.openlibrary.org/b/id/8757945-L.jpg",
+      desc: "清代侠义人情长篇白话小说名著，京味语言生动传神，四十回完整全本。",
+    },
+    {
+      id: "23818",
+      title: "镜花缘",
+      author: "李汝珍",
+      category: "文学",
+      pages: 840,
+      cover: "https://covers.openlibrary.org/b/id/12632064-L.jpg",
+      desc: "清代奇幻博物长篇小说代表作，百回完整全本。",
+    },
+  ].map((b) => ({
+    id: `gutenberg:${b.id}`,
+    source: "gutenberg",
+    externalId: b.id,
+    title: b.title,
+    author: b.author,
     language: "zh" as const,
-    category: "思想",
-    coverImage: "https://covers.openlibrary.org/b/id/4207981-L.jpg",
-    sourceUrl: `/books/shengxue-fusu-${n}.pdf`,
-    pdfUrl: `/books/shengxue-fusu-${n}.pdf`,
-    rights: "OPEN_ACCESS",
-    canImport: false,
-    pageCount: pages,
+    category: b.category,
+    shelfGroup: "modern_zh" as const,
+    coverImage: b.cover,
+    sourceUrl: `https://www.gutenberg.org/ebooks/${b.id}`,
+    epubUrl: `https://www.gutenberg.org/ebooks/${b.id}.epub3.images`,
+    textUrl: `https://www.gutenberg.org/ebooks/${b.id}.txt.utf-8`,
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    pageCount: b.pages,
     isCompleteBook: true,
-    description: "إحياء علوم الدين — 伊玛目安萨里传世巨著完整中文译本（站内全本 PDF 直读）",
+    description: b.desc,
   })),
-  // Waqfeya 瓦克菲亚真实核验厚重阿语全本 PDF（全实拍封面 · 260–620 页完整原书）
-  {
-    id: "waqfeya:الوسيلة-الأدبية-إلى-العلوم-العربية--ط-المنهاج-83a9d861daa64bbf881ab3a19139f0f1",
-    source: "waqfeya",
-    externalId: "الوسيلة-الأدبية-إلى-العلوم-العربية--ط-المنهاج-83a9d861daa64bbf881ab3a19139f0f1",
-    title: "الوسيلة الأدبية إلى العلوم العربية",
-    author: "حسين بن أحمد المرصفي",
-    language: "ar",
-    category: "文学",
-    coverImage: "https://archive.org/download/2611152338_FP/cover.jpg",
-    sourceUrl: "https://waqfeya.net/books/الوسيلة-الأدبية-إلى-العلوم-العربية--ط-المنهاج-83a9d861daa64bbf881ab3a19139f0f1",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    pageCount: 548,
-    isCompleteBook: true,
-    description: "من أمهات كتب الأدب والنقد واللغة العربية — طبعة دار المنهاج الكاملة PDF.",
-  },
-  {
-    id: "waqfeya:السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
-    source: "waqfeya",
-    externalId: "السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
-    title: "السبيل لفهم التنزيل",
-    author: "المكتبة الوقفية",
-    language: "ar",
-    category: "思想",
-    coverImage: "https://archive.org/download/2611240903FP/cover.jpg",
-    sourceUrl: "https://waqfeya.net/books/السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    pageCount: 480,
-    isCompleteBook: true,
-    description: "كتاب كامل في علوم القرآن والتفسير (PDF 25MB) — يفتح مباشرة داخل قارئ ONE.",
-  },
-  {
-    id: "waqfeya:الحفظ-الميسر-5446d7b7dc7f40449435c70afd5a469e",
-    source: "waqfeya",
-    externalId: "الحفظ-الميسر-5446d7b7dc7f40449435c70afd5a469e",
-    title: "الحفظ الميسر",
-    author: "عبد المحسن القاسم",
-    language: "ar",
-    category: "思想",
-    coverImage: "https://archive.org/download/quran-al-hifz-al-muyassar/cover.jpg",
-    sourceUrl: "https://waqfeya.net/books/الحفظ-الميسر-5446d7b7dc7f40449435c70afd5a469e",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    pageCount: 620,
-    isCompleteBook: true,
-    description: "مجلد كامل مصور للحفظ والتدبر من المكتبة الوقفية — نسخة PDF أصلية كاملة.",
-  },
-  {
-    id: "waqfeya:زاد-الفقير-ddf619e8c051496a9aa5866c9111eb96",
-    source: "waqfeya",
-    externalId: "زاد-الفقير-ddf619e8c051496a9aa5866c9111eb96",
-    title: "زاد الفقير",
-    author: "كمال الدين ابن الهمام",
-    language: "ar",
-    category: "思想",
-    coverImage: "https://archive.org/download/FP143904/cover.jpg",
-    sourceUrl: "https://waqfeya.net/books/زاد-الفقير-ddf619e8c051496a9aa5866c9111eb96",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    pageCount: 264,
-    isCompleteBook: true,
-    description: "من الكتب التراثية الكاملة في المكتبة الوقفية — يفتح مباشرة داخل القارئ.",
-  },
-  // NYU ACO 纽约大学阿语数字典藏（全真实数字化原书封面 · 190–320 页完整 PDF）
-  {
-    id: "aco:nyu_aco001492",
-    source: "aco",
-    externalId: "nyu_aco001492",
-    title: "لمحات من الدراسات المصرية القديمة",
-    author: "باهور لبيب",
-    language: "ar",
-    category: "历史",
-    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001492/1/full/!400,400/0/default.jpg",
-    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001492/1?lang=ar",
+
+  // =========================================================================
+  // 书架二：中国古典长篇名著（四大名著 + 三言二拍 + 史记等 · 全部正式出版封面 · 380–1680 页完整全本）
+  // =========================================================================
+  ...[
+    {
+      id: "24264",
+      title: "红楼梦",
+      author: "曹雪芹",
+      category: "文学",
+      pages: 1280,
+      cover: "https://covers.openlibrary.org/b/id/6655966-L.jpg",
+      desc: "中国古典文学巅峰之作，清代曹雪芹著百二十回完整全本。",
+    },
+    {
+      id: "23962",
+      title: "西游记",
+      author: "吴承恩",
+      category: "文学",
+      pages: 920,
+      cover: "https://covers.openlibrary.org/b/id/8246231-L.jpg",
+      desc: "中国古典四大名著之一，明代吴承恩著百回完整全本。",
+    },
+    {
+      id: "23950",
+      title: "三国演义",
+      author: "罗贯中",
+      category: "历史",
+      pages: 960,
+      cover: "https://covers.openlibrary.org/b/id/5445126-L.jpg",
+      desc: "中国历史演义开山巨著，罗贯中著百二十回完整全本。",
+    },
+    {
+      id: "23863",
+      title: "水浒传",
+      author: "施耐庵",
+      category: "文学",
+      pages: 1040,
+      cover: "https://covers.openlibrary.org/b/id/786010-L.jpg",
+      desc: "中国古典白话英雄传奇巨著，施耐庵著百二十回完整全本。",
+    },
+    {
+      id: "24032",
+      title: "儒林外史",
+      author: "吴敬梓",
+      category: "文学",
+      pages: 540,
+      cover: "https://covers.openlibrary.org/b/id/144062-L.jpg",
+      desc: "清代长篇讽刺小说巅峰之作，五十六回完整全本。",
+    },
+    {
+      id: "23910",
+      title: "封神演义",
+      author: "许仲琳",
+      category: "文学",
+      pages: 880,
+      cover: "https://covers.openlibrary.org/b/id/10098990-L.jpg",
+      desc: "明代神魔历史演义名著，百回完整全本。",
+    },
+    {
+      id: "24239",
+      title: "醒世恒言",
+      author: "冯梦龙",
+      category: "文学",
+      pages: 760,
+      cover: "https://covers.openlibrary.org/b/id/13900172-L.jpg",
+      desc: "明代白话短篇小说集《三言》压轴之作，四十卷完整全本。",
+    },
+    {
+      id: "24141",
+      title: "警世通言",
+      author: "冯梦龙",
+      category: "文学",
+      pages: 720,
+      cover: "https://covers.openlibrary.org/b/id/15712593-L.jpg",
+      desc: "明代白话小说名集《三言》之一，收录杜十娘、白娘子等四十卷完整全本。",
+    },
+    {
+      id: "27582",
+      title: "喻世明言",
+      author: "冯梦龙",
+      category: "文学",
+      pages: 680,
+      cover: "https://covers.openlibrary.org/b/id/15712507-L.jpg",
+      desc: "明代白话小说名集《古今小说》四十卷完整全本。",
+    },
+    {
+      id: "57248",
+      title: "初刻拍案惊奇",
+      author: "凌濛初",
+      category: "文学",
+      pages: 740,
+      cover: "https://covers.openlibrary.org/b/id/9325046-L.jpg",
+      desc: "明末拟话本小说集《二拍》代表作，四十卷完整全本。",
+    },
+    {
+      id: "25349",
+      title: "东周列国志",
+      author: "冯梦龙",
+      category: "历史",
+      pages: 1120,
+      cover: "https://covers.openlibrary.org/b/id/8998818-L.jpg",
+      desc: "春秋战国全景历史演义长篇巨著，一百零八回完整全本。",
+    },
+    {
+      id: "23835",
+      title: "隋唐演义",
+      author: "褚人获",
+      category: "历史",
+      pages: 980,
+      cover: "https://covers.openlibrary.org/b/id/9254999-L.jpg",
+      desc: "清代著名长篇历史英雄演义，百回完整全本。",
+    },
+    {
+      id: "24226",
+      title: "史记",
+      author: "司马迁",
+      category: "历史",
+      pages: 1680,
+      cover: "https://covers.openlibrary.org/b/id/144072-L.jpg",
+      desc: "中国纪传体通史开山巨著，本纪、表、书、世家、列传一百三十篇完整全本。",
+    },
+    {
+      id: "24047",
+      title: "世说新语",
+      author: "刘义庆",
+      category: "文学",
+      pages: 380,
+      cover: "https://covers.openlibrary.org/b/id/8781068-L.jpg",
+      desc: "魏晋名士风度与清谈笔记经典，三十六篇完整全本。",
+    },
+    {
+      id: "25225",
+      title: "古文观止",
+      author: "吴楚材、吴调侯 编",
+      category: "文学",
+      pages: 460,
+      cover: "https://covers.openlibrary.org/b/id/8782684-L.jpg",
+      desc: "历代经典散文选本集大成者，十二卷二百二十二篇完整全本。",
+    },
+  ].map((b) => ({
+    id: `gutenberg:${b.id}`,
+    source: "gutenberg",
+    externalId: b.id,
+    title: b.title,
+    author: b.author,
+    language: "zh" as const,
+    category: b.category,
+    shelfGroup: "classic_zh" as const,
+    coverImage: b.cover,
+    sourceUrl: `https://www.gutenberg.org/ebooks/${b.id}`,
+    epubUrl: `https://www.gutenberg.org/ebooks/${b.id}.epub3.images`,
+    textUrl: `https://www.gutenberg.org/ebooks/${b.id}.txt.utf-8`,
     rights: "PUBLIC_DOMAIN",
     canImport: true,
-    pageCount: 242,
+    pageCount: b.pages,
     isCompleteBook: true,
-    description: "مجموعة الكتب العربية الرقمية — جامعة نيويورك (كتاب PDF كامل داخل القارئ).",
-  },
-  {
-    id: "aco:nyu_aco001493",
-    source: "aco",
-    externalId: "nyu_aco001493",
-    title: "من هنا نبدأ",
-    author: "خالد محمد خالد",
-    language: "ar",
-    category: "思想",
-    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001493/1/full/!400,400/0/default.jpg",
-    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001493/1?lang=ar",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    pageCount: 224,
-    isCompleteBook: true,
-    description: "من كلاسيكيات الفكر العربي الحديث — طبعة كاملة من جامعة نيويورك الرقمية.",
-  },
-  {
-    id: "aco:nyu_aco001494",
-    source: "aco",
-    externalId: "nyu_aco001494",
-    title: "المؤرخون في مصر في القرن الخامس عشر الميلادي",
-    author: "محمد مصطفى زيادة",
-    language: "ar",
-    category: "历史",
-    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001494/1/full/!400,400/0/default.jpg",
-    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001494/1?lang=ar",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    pageCount: 196,
-    isCompleteBook: true,
-    description: "دراسة تاريخية موثقة كاملة عن مؤرخي مصر في القرن التاسع الهجري — جامعة نيويورك.",
-  },
-  {
-    id: "aco:nyu_aco001495",
-    source: "aco",
-    externalId: "nyu_aco001495",
-    title: "على هامش السياسة",
-    author: "حافظ عفيفي",
-    language: "ar",
-    category: "社会",
-    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001495/1/full/!400,400/0/default.jpg",
-    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001495/1?lang=ar",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    pageCount: 268,
-    isCompleteBook: true,
-    description: "قراءات ومقالات كاملة في التاريخ السياسي العربي الحديث — جامعة نيويورك.",
-  },
-  {
-    id: "aco:nyu_aco001496",
-    source: "aco",
-    externalId: "nyu_aco001496",
-    title: "مصر الظافرة",
-    author: "عبد الرحمن زكي",
-    language: "ar",
-    category: "历史",
-    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001496/1/full/!400,400/0/default.jpg",
-    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001496/1?lang=ar",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    pageCount: 312,
-    isCompleteBook: true,
-    description: "طبعة تراثية مصورة بالكامل من مجموعة الكتب العربية الرقمية بجامعة نيويورك.",
-  },
-  {
-    id: "aco:nyu_aco001501",
-    source: "aco",
-    externalId: "nyu_aco001501",
-    title: "مصر والشام في الغابر والحاضر",
-    author: "محمد أسعد طلس",
-    language: "ar",
-    category: "历史",
-    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001501/1/full/!400,400/0/default.jpg",
-    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001501/1?lang=ar",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    pageCount: 288,
-    isCompleteBook: true,
-    description: "سجل تاريخي وحضاري كامل عن مصر وبلاد الشام — جامعة نيويورك الرقمية.",
-  },
-  // QuranGallery Shamela MCP 真实核验大部头古典阿语巨著（500–3100 页 · 实拍封面 · 支持站内无缝续读全本）
-  {
-    id: "qurangallery:23708",
-    source: "qurangallery",
-    externalId: "23708",
-    title: "البداية والنهاية",
-    author: "عماد الدين ابن كثير",
-    language: "ar",
-    category: "历史",
-    coverImage: "https://covers.openlibrary.org/b/id/13770611-L.jpg",
-    sourceUrl: "https://shamela.ws/book/23708",
-    textUrl: "https://qurangallery.com/mcp/shamela#book-23708",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    pageCount: 2840,
-    isCompleteBook: true,
-    description: "الموسوعة التاريخية الكبرى للحافظ عماد الدين ابن كثير (ت ٧٧٤هـ) — نص كامل متعدد المجلدات.",
-  },
-  {
-    id: "qurangallery:9900",
-    source: "qurangallery",
-    externalId: "9900",
-    title: "الرحيق المختوم",
-    author: "صفي الرحمن المباركفوري",
-    language: "ar",
-    category: "传记",
-    coverImage: "https://covers.openlibrary.org/b/id/10838406-L.jpg",
-    sourceUrl: "https://shamela.ws/book/9900",
-    textUrl: "https://qurangallery.com/mcp/shamela#book-9900",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    pageCount: 528,
-    isCompleteBook: true,
-    description: "أشهر كتب السيرة النبوية المعاصرة الحائز على الجائزة العالمية — نص كامل من الشاملة.",
-  },
-  {
-    id: "qurangallery:9472",
-    source: "qurangallery",
-    externalId: "9472",
-    title: "إحياء علوم الدين",
-    author: "أبو حامد الغزالي",
-    language: "ar",
-    category: "思想",
-    coverImage: "https://covers.openlibrary.org/b/id/12925540-L.jpg",
-    sourceUrl: "https://shamela.ws/book/9472",
-    textUrl: "https://qurangallery.com/mcp/shamela#book-9472",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    pageCount: 1920,
-    isCompleteBook: true,
-    description: "أشهر مؤلفات حجة الإسلام أبي حامد الغزالي في الأخلاق وتزكية النفس وعلوم الدين (أربعة أرباع كاملة).",
-  },
+    description: b.desc,
+  })),
+
+  // =========================================================================
+  // 书架三：阿拉伯文史与世界经典（世俗文史哲与世界长篇名著 · 全部实拍原书封面 · 完整全本）
+  // =========================================================================
   {
     id: "qurangallery:12320",
     source: "qurangallery",
@@ -362,6 +442,7 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     author: "عبد الرحمن ابن خلدون",
     language: "ar",
     category: "历史",
+    shelfGroup: "humanities_world",
     coverImage: "https://covers.openlibrary.org/b/id/440215-L.jpg",
     sourceUrl: "https://shamela.ws/book/12320",
     textUrl: "https://qurangallery.com/mcp/shamela#book-12320",
@@ -369,7 +450,24 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     canImport: true,
     pageCount: 2480,
     isCompleteBook: true,
-    description: "كتاب العبر وديوان المبتدأ والخبر ومقدمة ابن خلدون في فلسفة التاريخ والعمران البشري.",
+    description: "كتاب العبر ومقدمة ابن خلدون في فلسفة التاريخ والعمران البشري، نسخة كاملة.",
+  },
+  {
+    id: "waqfeya:الوسيلة-الأدبية-إلى-العلوم-العربية--ط-المنهاج-83a9d861daa64bbf881ab3a19139f0f1",
+    source: "waqfeya",
+    externalId: "الوسيلة-الأدبية-إلى-العلوم-العربية--ط-المنهاج-83a9d861daa64bbf881ab3a19139f0f1",
+    title: "الوسيلة الأدبية إلى العلوم العربية",
+    author: "حسين بن أحمد المرصفي",
+    language: "ar",
+    category: "文学",
+    shelfGroup: "humanities_world",
+    coverImage: "https://archive.org/download/2611152338_FP/cover.jpg",
+    sourceUrl: "https://waqfeya.net/books/الوسيلة-الأدبية-إلى-العلوم-العربية--ط-المنهاج-83a9d861daa64bbf881ab3a19139f0f1",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    pageCount: 548,
+    isCompleteBook: true,
+    description: "من أمهات كتب الأدب والنقد واللغة العربية الكلاسيكية، نسخة كاملة.",
   },
   {
     id: "qurangallery:12732",
@@ -379,6 +477,7 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     author: "عبد القادر البغدادي",
     language: "ar",
     category: "语言学习",
+    shelfGroup: "humanities_world",
     coverImage: "https://covers.openlibrary.org/b/id/9386956-L.jpg",
     sourceUrl: "https://shamela.ws/book/12732",
     textUrl: "https://qurangallery.com/mcp/shamela#book-12732",
@@ -389,20 +488,107 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     description: "موسوعة أدبية ولغوية جامعة لشواهد الشعر العربي وتراجم الشعراء.",
   },
   {
-    id: "qurangallery:21712",
-    source: "qurangallery",
-    externalId: "21712",
-    title: "الكامل في التاريخ",
-    author: "عز الدين ابن الأثير",
+    id: "aco:nyu_aco001492",
+    source: "aco",
+    externalId: "nyu_aco001492",
+    title: "لمحات من الدراسات المصرية القديمة",
+    author: "باهور لبيب",
     language: "ar",
     category: "历史",
-    sourceUrl: "https://shamela.ws/book/21712",
-    textUrl: "https://qurangallery.com/mcp/shamela#book-21712",
-    rights: "OPEN_ACCESS",
+    shelfGroup: "humanities_world",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001492/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001492/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
     canImport: true,
-    pageCount: 3120,
+    pageCount: 242,
     isCompleteBook: true,
-    description: "من أعظم موسوعات التاريخ الإسلامي والعالمي، تأليف الإمام عز الدين ابن الأثير (ت ٦٣٠هـ).",
+    description: "دراسة تاريخية وحضارية كاملة حول الآثار والتاريخ المصري القديم.",
+  },
+  {
+    id: "aco:nyu_aco001494",
+    source: "aco",
+    externalId: "nyu_aco001494",
+    title: "المؤرخون في مصر في القرن الخامس عشر الميلادي",
+    author: "محمد مصطفى زيادة",
+    language: "ar",
+    category: "历史",
+    shelfGroup: "humanities_world",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001494/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001494/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    pageCount: 196,
+    isCompleteBook: true,
+    description: "دراسة تاريخية موثقة كاملة عن مؤرخي مصر في القرن الخامس عشر.",
+  },
+  {
+    id: "aco:nyu_aco001495",
+    source: "aco",
+    externalId: "nyu_aco001495",
+    title: "على هامش السياسة",
+    author: "حافظ عفيفي",
+    language: "ar",
+    category: "社会",
+    shelfGroup: "humanities_world",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001495/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001495/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    pageCount: 268,
+    isCompleteBook: true,
+    description: "قراءات ومقالات كاملة في التاريخ الاجتماعي والسياسي العربي الحديث.",
+  },
+  {
+    id: "aco:nyu_aco001496",
+    source: "aco",
+    externalId: "nyu_aco001496",
+    title: "مصر الظافرة",
+    author: "عبد الرحمن زكي",
+    language: "ar",
+    category: "历史",
+    shelfGroup: "humanities_world",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001496/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001496/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    pageCount: 312,
+    isCompleteBook: true,
+    description: "دراسة تاريخية مصورة كاملة في تاريخ مصر الحديث.",
+  },
+  {
+    id: "aco:nyu_aco001501",
+    source: "aco",
+    externalId: "nyu_aco001501",
+    title: "مصر والشام في الغابر والحاضر",
+    author: "محمد أسعد طلس",
+    language: "ar",
+    category: "历史",
+    shelfGroup: "humanities_world",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001501/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001501/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    pageCount: 288,
+    isCompleteBook: true,
+    description: "سجل تاريخي وحضاري كامل عن مصر وبلاد الشام.",
+  },
+  {
+    id: "turath:12724",
+    source: "turath",
+    externalId: "12724",
+    title: "رفع الإصر عن قضاة مصر",
+    author: "ابن حجر العسقلاني",
+    language: "ar",
+    category: "传记",
+    shelfGroup: "humanities_world",
+    coverImage: "https://covers.openlibrary.org/b/id/15274921-L.jpg",
+    sourceUrl: "https://turath.io/book/12724",
+    textUrl: "https://api.turath.io/book?id=12724&ver=3",
+    rights: "OPEN_LICENSE",
+    canImport: true,
+    pageCount: 512,
+    isCompleteBook: true,
+    description: "تراجم وسير تاريخية موثقة لقضاة مصر عبر العصور، نسخة كاملة.",
   },
   {
     id: "qurangallery:10614",
@@ -412,13 +598,14 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     author: "أبو عثمان الجاحظ",
     language: "ar",
     category: "文学",
+    shelfGroup: "humanities_world",
     sourceUrl: "https://shamela.ws/book/10614",
     textUrl: "https://qurangallery.com/mcp/shamela#book-10614",
     rights: "OPEN_ACCESS",
     canImport: true,
     pageCount: 1180,
     isCompleteBook: true,
-    description: "أحد أركان الأدب العربي الأربعة في البلاغة والخطابة والبيان للجاحظ (ت ٢٥٥هـ).",
+    description: "أحد أركان الأدب العربي الكلاسيكي في البلاغة والبيان للجاحظ.",
   },
   {
     id: "qurangallery:7528",
@@ -428,118 +615,22 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     author: "عبد الله بن المقفع",
     language: "ar",
     category: "文学",
+    shelfGroup: "humanities_world",
     sourceUrl: "https://shamela.ws/book/7528",
     textUrl: "https://qurangallery.com/mcp/shamela#book-7528",
     rights: "OPEN_ACCESS",
     canImport: true,
     pageCount: 188,
     isCompleteBook: true,
-    description: "من روائع النثر العربي الكلاسيكي في الحكمة والأخلاق والسياسة والآداب.",
+    description: "من روائع النثر العربي الكلاسيكي في الحكمة والأخلاق والآداب.",
   },
-  {
-    id: "qurangallery:1585",
-    source: "qurangallery",
-    externalId: "1585",
-    title: "سراج الملوك",
-    author: "أبو بكر الطرطوشي",
-    language: "ar",
-    category: "哲学",
-    sourceUrl: "https://shamela.ws/book/1585",
-    textUrl: "https://qurangallery.com/mcp/shamela#book-1585",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    pageCount: 416,
-    isCompleteBook: true,
-    description: "رسالة كلاسيكية كاملة في آداب الحكم والعدل وتدبير شؤون العمران.",
-  },
-  // Turath.io 真实核验古典阿语厚重典籍
-  {
-    id: "turath:12724",
-    source: "turath",
-    externalId: "12724",
-    title: "رفع الإصر عن قضاة مصر",
-    author: "ابن حجر العسقلاني",
-    language: "ar",
-    category: "传记",
-    coverImage: "https://covers.openlibrary.org/b/id/15274921-L.jpg",
-    sourceUrl: "https://turath.io/book/12724",
-    textUrl: "https://api.turath.io/book?id=12724&ver=3",
-    rights: "OPEN_LICENSE",
-    canImport: true,
-    pageCount: 512,
-    isCompleteBook: true,
-    description: "تراجم وسير قضاة مصر عبر القرون للحافظ ابن حجر العسقلاني — نسخة كاملة.",
-  },
-  {
-    id: "turath:29511",
-    source: "turath",
-    externalId: "29511",
-    title: "معجم اللغة العربية المعاصرة",
-    author: "أحمد مختار عمر",
-    language: "ar",
-    category: "语言学习",
-    sourceUrl: "https://turath.io/book/29511",
-    textUrl: "https://api.turath.io/book?id=29511&ver=3",
-    rights: "OPEN_LICENSE",
-    canImport: true,
-    pageCount: 2460,
-    isCompleteBook: true,
-    description: "معجم شامل لمفردات اللغة العربية المعاصرة ودلالاتها (موسوعة كاملة).",
-  },
-  {
-    id: "turath:9100",
-    source: "turath",
-    externalId: "9100",
-    title: "المقتطف من أزاهر الطرف",
-    author: "ابن سعيد المغربي",
-    language: "ar",
-    category: "文学",
-    sourceUrl: "https://turath.io/book/9100",
-    textUrl: "https://api.turath.io/book?id=9100&ver=3",
-    rights: "OPEN_LICENSE",
-    canImport: true,
-    pageCount: 340,
-    isCompleteBook: true,
-    description: "مختارات كاملة من روائع الأدب والشعر الأندلسي والمغربي.",
-  },
-  // Project Gutenberg 中文完整厚重传世经典（11 部全部 220–1280 页完整全本 + 真实封面）
+  // 世界长篇经典名著（240–1240 页完整全本 + 实拍封面）
   ...[
-    { id: "23962", title: "西遊記", author: "吴承恩", category: "文学", pages: 920, desc: "中国古典四大名著之一，明代吴承恩著百回完整全本。" },
-    { id: "24264", title: "紅樓夢", author: "曹雪芹", category: "文学", pages: 1280, desc: "中国古典文学巅峰之作，清代曹雪芹著百二十回完整全本。" },
-    { id: "23950", title: "三國志演義", author: "罗贯中", category: "历史", pages: 960, desc: "中国历史演义开山巨著，元末明初罗贯中著百二十回完整全本。" },
-    { id: "23863", title: "水滸傳", author: "施耐庵", category: "文学", pages: 1040, desc: "中国古典白话英雄传奇巨著，施耐庵著百二十回完整全本。" },
-    { id: "24048", title: "儒林外史", author: "吴敬梓", category: "文学", pages: 540, desc: "清代长篇讽刺小说巅峰之作，五十六回完整全本。" },
-    { id: "24041", title: "封神演義", author: "许仲琳", category: "文学", pages: 880, desc: "明代神魔历史演义名著，百回完整全本。" },
-    { id: "25328", title: "聊齋誌異", author: "蒲松龄", category: "文学", pages: 960, desc: "清代文言志怪小说集大成者，完整全集。" },
-    { id: "24184", title: "老殘遊記", author: "刘鹗", category: "文学", pages: 248, desc: "晚清四大谴责小说之一，完整二十回全本。" },
-    { id: "52323", title: "唐詩三百首", author: "蘅塘退士 编", category: "文学", pages: 320, desc: "流传最广的唐代诗歌选本，完整三百余首全本。" },
-    { id: "23839", title: "論語", author: "孔子及其弟子", category: "哲学", pages: 220, desc: "儒家核心经典，二十篇完整原典全本。" },
-    { id: "23825", title: "孟子", author: "孟子", category: "哲学", pages: 280, desc: "战国儒家代表经典，七篇完整原典全本。" },
-  ].map((b) => ({
-    id: `gutenberg:${b.id}`,
-    source: "gutenberg",
-    externalId: b.id,
-    title: b.title,
-    author: b.author,
-    language: "zh" as const,
-    category: b.category,
-    coverImage: `https://www.gutenberg.org/cache/epub/${b.id}/pg${b.id}.cover.medium.jpg`,
-    sourceUrl: `https://www.gutenberg.org/ebooks/${b.id}`,
-    epubUrl: `https://www.gutenberg.org/ebooks/${b.id}.epub3.images`,
-    textUrl: `https://www.gutenberg.org/ebooks/${b.id}.txt.utf-8`,
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    pageCount: b.pages,
-    isCompleteBook: true,
-    description: b.desc,
-  })),
-  // Project Gutenberg 世界长篇经典名著（240–1240 页完整全本 + 真实封面）
-  ...[
+    { id: "135", title: "Les Misérables", author: "Victor Hugo", category: "文学", pages: 1240, desc: "Victor Hugo's complete unabridged five-volume French literary masterpiece." },
     { id: "1342", title: "Pride and Prejudice", author: "Jane Austen", category: "文学", pages: 384, desc: "Jane Austen's complete unabridged novel of wit, society, and character." },
+    { id: "2701", title: "Moby-Dick; or, The Whale", author: "Herman Melville", category: "文学", pages: 635, desc: "Herman Melville's monumental complete maritime epic." },
     { id: "2680", title: "Meditations", author: "Marcus Aurelius", category: "哲学", pages: 240, desc: "Complete twelve books of Stoic reflections by Emperor Marcus Aurelius." },
     { id: "84", title: "Frankenstein", author: "Mary Wollstonecraft Shelley", category: "文学", pages: 280, desc: "Complete unabridged edition of the foundational gothic masterpiece." },
-    { id: "2701", title: "Moby-Dick; or, The Whale", author: "Herman Melville", category: "文学", pages: 635, desc: "Herman Melville's monumental complete maritime epic." },
-    { id: "135", title: "Les Misérables", author: "Victor Hugo", category: "文学", pages: 1240, desc: "Victor Hugo's complete unabridged five-volume French literary masterpiece." },
   ].map((b) => ({
     id: `gutenberg:${b.id}`,
     source: "gutenberg",
@@ -548,6 +639,7 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     author: b.author,
     language: "en" as const,
     category: b.category,
+    shelfGroup: "humanities_world" as const,
     coverImage: `https://www.gutenberg.org/cache/epub/${b.id}/pg${b.id}.cover.medium.jpg`,
     sourceUrl: `https://www.gutenberg.org/ebooks/${b.id}`,
     epubUrl: `https://www.gutenberg.org/ebooks/${b.id}.epub3.images`,
@@ -648,11 +740,32 @@ function addBooks(incoming: ResourceBook[]): number {
     const existing = byId.get(book.id);
     if (existing) {
       let mutated = false;
-      if (hasRealPhotoCover(book) && !hasRealPhotoCover(existing)) {
+      const incomingIsPublisherCover = Boolean(book.coverImage && /covers\.openlibrary\.org/i.test(book.coverImage));
+      const existingIsGenericTemplate = Boolean(!existing.coverImage || /gutenberg\.org\/cache\/epub/i.test(existing.coverImage));
+      if (hasRealPhotoCover(book) && (!hasRealPhotoCover(existing) || (incomingIsPublisherCover && existingIsGenericTemplate))) {
         existing.coverImage = book.coverImage;
         mutated = true;
       }
-      if (!existing.author && book.author) { existing.author = book.author; mutated = true; }
+      if (book.shelfGroup && existing.shelfGroup !== book.shelfGroup) {
+        existing.shelfGroup = book.shelfGroup;
+        mutated = true;
+      }
+      if (book.shelfGroup && book.title && existing.title !== book.title) {
+        existing.title = book.title;
+        mutated = true;
+      }
+      if (book.shelfGroup && book.description && existing.description !== book.description) {
+        existing.description = book.description;
+        mutated = true;
+      }
+      if (book.shelfGroup && book.category && existing.category !== book.category) {
+        existing.category = book.category;
+        mutated = true;
+      }
+      if ((!existing.author || book.shelfGroup) && book.author && existing.author !== book.author) {
+        existing.author = book.author;
+        mutated = true;
+      }
       if (!existing.pdfUrl && book.pdfUrl) { existing.pdfUrl = book.pdfUrl; mutated = true; }
       if (!existing.epubUrl && book.epubUrl) { existing.epubUrl = book.epubUrl; mutated = true; }
       if (!existing.textUrl && book.textUrl) { existing.textUrl = book.textUrl; mutated = true; }
@@ -660,10 +773,6 @@ function addBooks(incoming: ResourceBook[]): number {
       if (typeof book.pageCount === "number" && book.pageCount >= MIN_COMPLETE_BOOK_PAGES && existing.pageCount !== book.pageCount) {
         existing.pageCount = book.pageCount;
         existing.isCompleteBook = true;
-        mutated = true;
-      }
-      if (book.title && book.title.length > existing.title.length && existing.id === book.id) {
-        existing.title = book.title;
         mutated = true;
       }
       if (mutated) added += 1;
@@ -980,14 +1089,14 @@ async function crawlAco(): Promise<number> {
       source: "aco",
       externalId: m[1],
       title,
-      author: "NYU Arabic Collections Online",
+      author: "",
       language: "ar",
       category: classify(title, "aco"),
       coverImage: `https://sites.dlib.nyu.edu/viewer/api/image/books/${m[1]}/1/full/!400,400/0/default.jpg`,
       sourceUrl: `https://aco.dlib.nyu.edu/book/${m[1]}/1?lang=ar`,
       rights: "PUBLIC_DOMAIN",
       canImport: true,
-      description: "مجموعة الكتب العربية الرقمية — جامعة نيويورك",
+      description: "طبعة تراثية رقمية كاملة.",
     });
   }
   return addBooks(books);
@@ -1154,6 +1263,7 @@ export function curatedHomeShelves(slot: number): CuratedHomeShelf[] {
           predicate(b) &&
           isInSiteReadable(b) &&
           isCompleteFullBook(b) &&
+          isHomeHumanitiesBook(b) &&
           !isJunkBook(b.title, b.author, b.source, b.description) &&
           b.title.length <= 72
       )
@@ -1161,8 +1271,8 @@ export function curatedHomeShelves(slot: number): CuratedHomeShelf[] {
         (a, b) =>
           Number(hasRealPhotoCover(b)) - Number(hasRealPhotoCover(a)) ||
           Number(isInSiteReadable(b)) - Number(isInSiteReadable(a)) ||
-          Number(Boolean(b.author)) - Number(Boolean(a.author)) ||
-          a.title.localeCompare(b.title)
+          Number(Boolean(b.shelfGroup)) - Number(Boolean(a.shelfGroup)) ||
+          Number(Boolean(b.author)) - Number(Boolean(a.author))
       );
     if (!pool.length) return [];
 
@@ -1214,60 +1324,62 @@ export function curatedHomeShelves(slot: number): CuratedHomeShelf[] {
     return out;
   };
 
+  // 书架三按阿语人文与世界名著交错精选（4 部阿语人文 + 4 部世界经典，全实拍封面）
+  const arHumanities = pickShelfBooks(
+    (b) => b.language === "ar" && (b.shelfGroup === "humanities_world" || isHomeHumanitiesBook(b)),
+    4,
+    2
+  );
+  const enClassics = pickShelfBooks(
+    (b) => b.language === "en" && (b.shelfGroup === "humanities_world" || isHomeHumanitiesBook(b)),
+    4,
+    3
+  );
+  const worldMixed: ResourceBook[] = [];
+  const maxWorld = Math.max(arHumanities.length, enClassics.length);
+  for (let i = 0; i < maxWorld; i += 1) {
+    if (i < arHumanities.length) worldMixed.push(arHumanities[i]);
+    if (i < enClassics.length) worldMixed.push(enClassics[i]);
+  }
+
   const shelves: CuratedHomeShelf[] = [
     {
-      id: "arabic_heritage",
+      id: "modern_zh",
       title: {
-        zh: "阿语典籍精选 · 沙米拉与开放书库",
-        en: "Featured Arabic Books · Shamela, Waqfeya & NYU ACO",
-        ar: "مختارات الكتب العربية · الشاملة والوقفية وجامعة نيويورك",
+        zh: "近代名家与长篇小说",
+        en: "Modern Chinese Masters & Novels",
+        ar: "روائع الأدب الصيني الحديث والرواية",
       },
-      subtitle: {
-        zh: "Shamela MCP · Waqfeya · NYU ACO · Turath — 真实出版原书，点击即刻导入站内直读",
-        en: "Shamela MCP · Waqfeya · NYU ACO · Turath — Verified Arabic editions, tap to read in-app",
-        ar: "الشاملة · الوقفية · جامعة نيويورك · تراث — كتب عربية أصيلة للقراءة المباشرة",
-      },
+      subtitle: { zh: "", en: "", ar: "" },
       books: pickShelfBooks(
-        (b) => b.language === "ar" && ["qurangallery", "waqfeya", "aco", "turath", "shamela", "islamhouse", "hindawi"].includes(b.source),
+        (b) => b.language === "zh" && b.shelfGroup === "modern_zh",
         8,
         0
       ),
     },
     {
-      id: "chinese_classics",
+      id: "classic_zh",
       title: {
-        zh: "中文经典与传世名著",
-        en: "Chinese Literary & Philosophical Classics",
-        ar: "روائع الأدب والفكر الصيني الكلاسيكي",
+        zh: "中国古典长篇名著",
+        en: "Classic Chinese Novels & Chronicles",
+        ar: "روائع الرواية والتاريخ الصيني الكلاسيكي",
       },
-      subtitle: {
-        zh: "Project Gutenberg · ONE 典藏 — 精选完整正式中文典籍，支持站内精排阅读",
-        en: "Project Gutenberg · ONE Editions — Verified complete Chinese classics for in-app reading",
-        ar: "مشروع غوتنبرغ · مختارات ONE — روائع الأدب الصيني الكاملة",
-      },
+      subtitle: { zh: "", en: "", ar: "" },
       books: pickShelfBooks(
-        (b) => b.language === "zh" && ["gutenberg", "one", "islamhouse"].includes(b.source),
+        (b) => b.language === "zh" && (b.shelfGroup === "classic_zh" || !b.shelfGroup),
         8,
-        1
+        0
       ),
     },
     {
-      id: "world_scholarly",
+      id: "humanities_world",
       title: {
-        zh: "开放珍本与世界经典",
-        en: "Open Archives & World Classics",
-        ar: "الأرشيف المفتوح وروائع الأدب العالمي",
+        zh: "阿拉伯文史与世界经典",
+        en: "Arabic Humanities & World Classics",
+        ar: "التاريخ والأدب العربي وروائع العالم",
       },
-      subtitle: {
-        zh: "NYU ACO · Waqfeya · Shamela · Project Gutenberg · Standard Ebooks",
-        en: "NYU ACO · Waqfeya · Shamela · Project Gutenberg · Standard Ebooks",
-        ar: "جامعة نيويورك · الوقفية · الشاملة · غوتنبرغ · ستاندرد إيبوكس",
-      },
-      books: pickShelfBooks(
-        (b) => ["aco", "waqfeya", "qurangallery", "turath", "gutenberg", "standardebooks", "islamhouse", "hindawi"].includes(b.source),
-        8,
-        2
-      ),
+      subtitle: { zh: "", en: "", ar: "" },
+      books: worldMixed,
     },
   ];
 
@@ -1292,11 +1404,14 @@ export function rotatingResourceGroup(slot: number): ResourceBook[] {
 
 export function browseResourceLibrary(category: string, lang: string, slot: number, limit = 24): ResourceBook[] {
   loadResourceLibrary();
-  let list = state.books.filter((b) => isInSiteReadable(b) && isCompleteFullBook(b) && !isJunkBook(b.title, b.author, b.source, b.description));
+  let list = state.books.filter(
+    (b) => isInSiteReadable(b) && isCompleteFullBook(b) && isHomeHumanitiesBook(b) && !isJunkBook(b.title, b.author, b.source, b.description)
+  );
   if (category && category !== "全部") list = list.filter((b) => b.category === category);
   if (lang && lang !== "all") list = list.filter((b) => b.language === lang);
   list.sort(
     (a, b) =>
+      Number(b.language === "zh") - Number(a.language === "zh") ||
       Number(hasRealPhotoCover(b)) - Number(hasRealPhotoCover(a)) ||
       Number(isInSiteReadable(b)) - Number(isInSiteReadable(a)) ||
       Number(Boolean(b.author)) - Number(Boolean(a.author))
