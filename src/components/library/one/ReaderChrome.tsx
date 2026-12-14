@@ -34,6 +34,8 @@ export interface ReaderChromeProps {
   locale?: 'zh' | 'en' | 'ar';
   /** During a page curl the title/footer are painted into the page texture. */
   curling?: boolean;
+  /** Actual active page color, available before the global theme event settles. */
+  surfaceColor?: string;
 }
 
 export const ReaderChrome: React.FC<ReaderChromeProps> = ({
@@ -52,6 +54,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
   actions,
   locale = 'zh',
   curling = false,
+  surfaceColor,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -81,6 +84,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
         className={`one-reader-chrome__top ${visible ? 'is-visible' : 'is-hidden'} ${curling ? 'is-curling' : ''}`}
         data-dark={dark ? 'true' : 'false'}
         dir={locale === 'ar' ? 'rtl' : 'ltr'}
+        style={{ backgroundColor: surfaceColor || 'var(--one-reader-bg, transparent)' }}
       >
         <button
           type="button"
