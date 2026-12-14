@@ -1,12 +1,13 @@
-import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem } from '../../../types/index.ts';
+import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem, BookReadingLocation } from '../../../types/index.ts';
 import type { CustomCollection, OfflineBookCacheRecord, ShelfMetaFallback } from './libraryTypes.ts';
 
 const DB_NAME = 'one-library-2.0-offline';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_OFFLINE_CACHE = 'books_cache';
 const STORE_LOCAL_IMPORTS = 'local_imports';
 const STORE_LOCAL_BINARIES = 'local_binaries';
 const STORE_PENDING_IMPORTS = 'pending_imports';
+const STORE_READER_LOCATIONS = 'reader_locations';
 
 const COLLECTIONS_KEY = 'one_library_v2_collections';
 const SHELF_META_KEY = 'one_library_v2_shelf_meta';
@@ -66,6 +67,10 @@ function openLibraryDb(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_PENDING_IMPORTS)) {
         db.createObjectStore(STORE_PENDING_IMPORTS, { keyPath: 'bookId' });
       }
+      // Additive v3 store: prior book/import/cache stores and their contents remain untouched.
+      if (!db.objectStoreNames.contains(STORE_READER_LOCATIONS)) {
+        db.createObjectStore(STORE_READER_LOCATIONS, { keyPath: 'key' });
+      }
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -84,6 +89,72 @@ function openLibraryDb(): Promise<IDBDatabase> {
     };
   });
   return sharedDbPromise;
+}
+
+interface StoredReaderLocation {
+  key: string;
+  ownerId: string;
+  bookId: string;
+  record: BookReadingLocation;
+}
+
+function readerLocationKey(bookId: string, ownerId = 'guest'): string {
+  return `${String(ownerId || 'guest').trim() || 'guest'}::${String(bookId || '').trim()}`;
+}
+
+/** Offline-first mirror of the current account's format-aware reading position. */
+export async function saveBookReaderLocation(
+  record: BookReadingLocation,
+  ownerId = 'guest'
+): Promise<boolean> {
+  if (!record?.bookId || !canUseIndexedDb()) return false;
+  try {
+    const db = await openLibraryDb();
+    const normalizedOwner = String(ownerId || 'guest').trim() || 'guest';
+    const key = readerLocationKey(record.bookId, normalizedOwner);
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_READER_LOCATIONS, 'readwrite');
+      const store = tx.objectStore(STORE_READER_LOCATIONS);
+      const req = store.get(key);
+      req.onsuccess = () => {
+        const existing = req.result as StoredReaderLocation | undefined;
+        const existingTime = Date.parse(existing?.record?.updatedAt || '');
+        const incomingTime = Date.parse(record.updatedAt);
+        if (!existing || !Number.isFinite(existingTime) || !Number.isFinite(incomingTime) || incomingTime >= existingTime) {
+          store.put({ key, ownerId: normalizedOwner, bookId: record.bookId, record } satisfies StoredReaderLocation);
+        }
+      };
+      req.onerror = () => reject(req.error);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Reader location transaction aborted'));
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function loadBookReaderLocation(
+  bookId: string,
+  ownerId = 'guest'
+): Promise<BookReadingLocation | null> {
+  if (!bookId || !canUseIndexedDb()) return null;
+  try {
+    const db = await openLibraryDb();
+    const key = readerLocationKey(bookId, ownerId);
+    return await new Promise<BookReadingLocation | null>((resolve, reject) => {
+      const tx = db.transaction(STORE_READER_LOCATIONS, 'readonly');
+      const req = tx.objectStore(STORE_READER_LOCATIONS).get(key);
+      req.onsuccess = () => {
+        const row = req.result as StoredReaderLocation | undefined;
+        resolve(row?.record?.bookId === bookId ? row.record : null);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
 }
 
 // Fast in-memory LRU cache for recently imported/opened PDF & EPUB binaries (0ms reopen)
