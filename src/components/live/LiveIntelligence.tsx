@@ -52,6 +52,7 @@ import {
   type SubtitleLine,
 } from '../../../server/live-audio/subtitleManager.ts';
 import './LiveIntelligence.css';
+import { buildSpeakerSideMap } from './speakerSideMap';
 
 export interface LiveIntelligenceHandle {
   ingest: (ev: SubtitleInputEvent) => ApplyResult;
@@ -219,6 +220,7 @@ const LiveIntelligence = forwardRef<LiveIntelligenceHandle, LiveIntelligenceProp
     );
 
     const lines = useMemo(() => session.timeline.getLines(), [session, tick]);
+    const speakerSides = useMemo(() => buildSpeakerSideMap(lines), [lines]);
     const activeLine = useMemo(() => session.timeline.getActiveLine(), [session, tick]);
     const listening = session.timeline.getListeningState();
     const stats = useMemo(() => session.timeline.getStats(), [session, tick]);
@@ -372,25 +374,36 @@ const LiveIntelligence = forwardRef<LiveIntelligenceHandle, LiveIntelligenceProp
             </section>
           </main>
         ) : (
-          <main className="li-stage">
-            <div className="li-active" aria-live="polite">
-              {activeLine ? (
-                <SubtitlePair line={activeLine} large />
-              ) : (
+          <main className="li-stage li-chat-stage">
+            <div className="li-chat-scroll" ref={scrollRef} onScroll={onScroll} aria-label="实时双语对话">
+              {lines.length === 0 ? (
                 <p className="li-empty">{paused ? '已暂停' : '等待说话…'}</p>
+              ) : (
+                <div className="li-chat-list">
+                  {lines.map((line) => {
+                    const side = speakerSides[line.speakerId || line.speakerLabel || 'unknown'] || 'right';
+                    const live = line.status === 'Recognizing' || line.status === 'Translating' || line.status === 'Stable';
+                    return (
+                      <div key={line.id} className={`li-chat-row li-chat-row-${side}`}>
+                        <article className={`li-chat-bubble li-chat-bubble-${side}${live ? ' li-chat-bubble-live' : ''}`}>
+                          <div className="li-chat-meta">
+                            <span className="li-chat-speaker">{line.speakerLabel || (side === 'right' ? '我方' : '对方')}</span>
+                            <span>{langName(line.sourceLanguage)} → {langName(line.targetLanguage)}</span>
+                            {live ? <span className="li-chat-live"><i />{statusText(line, micOn, paused)}</span> : null}
+                            {line.correctedCount > 0 ? <span>已修正 {line.correctedCount}</span> : null}
+                          </div>
+                          <p className="li-chat-source" dir="auto" lang={line.sourceLanguage || undefined}>{line.sourceText || '…'}</p>
+                          <div className="li-chat-divider" />
+                          <p className="li-chat-target" dir="auto" lang={line.targetLanguage || undefined}>
+                            {line.targetText || (live ? '正在等待译文…' : '—')}
+                            {live ? <span className="li-chat-caret" aria-hidden="true" /> : null}
+                          </p>
+                        </article>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
-            </div>
-            <div
-              className="li-timeline"
-              ref={scrollRef}
-              onScroll={onScroll}
-              aria-label="已完成字幕时间线"
-            >
-              {lines
-                .filter((l) => l.status === 'Completed' || l.status === 'Corrected')
-                .map((l) => (
-                  <SubtitlePair key={l.id} line={l} />
-                ))}
             </div>
           </main>
         )}
