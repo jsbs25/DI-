@@ -1890,9 +1890,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         paddingLeft: "max(12px, var(--one-safe-left, 0px))",
         paddingRight: "max(12px, var(--one-safe-right, 0px))",
         ...(theme === 'dark' ? {
-          backgroundColor: '#131314',
+          backgroundColor: '#000000',
           color: '#E8EAED',
-          '--i2-bg': '#131314',
+          '--i2-bg': '#000000',
           '--i2-surface': '#1E1F20',
           '--i2-surface-raised': '#1E1F20',
           '--i2-surface-sunken': '#1E1F20',
@@ -1902,7 +1902,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           '--i2-text': '#E8EAED',
           '--i2-text-secondary': '#BDC1C6',
           '--i2-text-tertiary': '#9AA0A6',
-        } : { backgroundColor: '#F7F7F5' }),
+        } : { backgroundColor: '#ffffff' }),
       } as React.CSSProperties}
       dir={isAr ? 'rtl' : 'ltr'}
     >

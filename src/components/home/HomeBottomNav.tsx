@@ -162,10 +162,10 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
           onClick={() => onOpenAiChat?.()}
           aria-label={lang === 'zh' ? '和 ONE AI 聊天' : 'Chat with ONE AI'}
           title={lang === 'zh' ? '和 ONE AI 聊天' : 'Chat with ONE AI'}
-          className="group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 transition-transform duration-150 ease-out cursor-pointer active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
+          className="group relative flex min-h-[58px] sm:min-h-[60px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-transform duration-150 ease-out cursor-pointer active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
         >
           <span
-            className={`relative block -mt-3 -translate-y-[5px] rounded-full transition-transform duration-200 group-hover:scale-[1.06] ${
+            className={`relative block rounded-full transition-transform duration-200 group-hover:scale-[1.06] ${
               pinkTheme ? 'ring-2 ring-rose-300' : 'ring-2 ring-[var(--i2-seal,var(--i2-brand))]'
             }`}
           >
@@ -185,7 +185,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
             )}
           </span>
           <span
-            className={`max-w-full truncate whitespace-nowrap text-[10.5px] font-semibold leading-none tracking-[0.03em] ${
+            className={`max-w-full truncate whitespace-nowrap text-[10.5px] font-semibold leading-[1.25] pb-0.5 tracking-[0.03em] ${
               pinkTheme ? 'text-rose-500' : 'text-[var(--i2-text)]'
             }`}
           >
