@@ -730,6 +730,9 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         visible={controlsActive}
         dark={dark}
         progress={progressPct}
+        pageIndex={progressPct}
+        pageCount={101}
+        onSeek={(index) => void viewRef.current?.goToFraction?.(Math.min(0.999, index / 100))}
         caption={
           locale === 'en' ? `${progressPct}% read`
             : locale === 'ar' ? `${progressPct}% مقروء`
