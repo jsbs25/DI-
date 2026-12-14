@@ -19,9 +19,20 @@
   transition: opacity 220ms ease, transform 220ms ease;
 }
 .one-reader-chrome__top.is-visible { opacity: 1; transform: translateY(0); }
-.one-reader-chrome__top.is-hidden { opacity: .56; transform: translateY(-2px); }
+.one-reader-chrome__top.is-hidden {
+  opacity: 1;
+  transform: translateY(-2px);
+  background-color: transparent !important;
+  background-image: linear-gradient(
+    to bottom,
+    var(--one-reader-chrome-surface, var(--one-reader-bg, transparent)) 0,
+    var(--one-reader-chrome-surface, var(--one-reader-bg, transparent)) var(--one-reader-safe-top),
+    transparent calc(var(--one-reader-safe-top) + 14px)
+  );
+}
 .one-reader-chrome__top.is-hidden .one-reader-chrome__round { opacity: 0; pointer-events: none; }
 .one-reader-chrome__top.is-hidden .one-reader-chrome__subtitle { display: none; }
+.one-reader-chrome__top.is-hidden .one-reader-chrome__heading { opacity: 0; }
 /* The title is included in the WebGL page bitmap while the curl is active.
    Keep the physical close/bookmark controls floating above the turning sheet. */
 .one-reader-chrome__top.is-curling .one-reader-chrome__heading {
