@@ -802,7 +802,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         ]}
       />
 
-      <div className="relative flex-1 min-h-0 flex overflow-hidden pt-[calc(var(--one-reader-safe-top)+3.5rem)] pb-[calc(var(--one-reader-safe-bottom)+3rem)]">
+      <div className="relative flex-1 min-h-0 flex overflow-hidden pt-[calc(var(--one-reader-safe-top)_+_3.5rem)] pb-[calc(var(--one-reader-safe-bottom)_+_3rem)]">
         {showToc && (
           <aside
             onClick={(e) => e.stopPropagation()}
