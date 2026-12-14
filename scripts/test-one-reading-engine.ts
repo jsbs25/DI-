@@ -170,6 +170,21 @@ check('legacy PDF page and total pages restore as a PDF locator', () => {
   }
 });
 
+check('legacy PDF page restores when total page count is unknown', () => {
+  const restored = fromLegacyShelfProgress('book-1', 'pdf', {
+    bookId: 'book-1',
+    progress: 22,
+    lastReadPage: 9,
+    savedAt: timestamp,
+    updatedAt: timestamp,
+  } as BookShelfItem);
+  assert.equal(restored?.locator.type, 'pdf-page');
+  if (restored?.locator.type === 'pdf-page') {
+    assert.equal(restored.locator.page, 9);
+    assert.equal(restored.locator.pageCount, undefined);
+  }
+});
+
 check('legacy segment locator restores and round-trips its offset', () => {
   const restored = fromLegacyShelfProgress('book-1', 'text', {
     bookId: 'book-1',
