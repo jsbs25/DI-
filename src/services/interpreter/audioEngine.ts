@@ -420,6 +420,8 @@ export class InterpreterAudioEngine {
   private uplinkSeq = 0;
   private sessionStartMs = 0;
   private isBidirectional = true;
+  /** WebSocket open only means the relay is ready; model readiness is tracked per direction. */
+  private connectedModelChannels = new Set<'A' | 'B'>();
 
   // Hybrid speculative subtitle accelerator (~140-220ms streaming captions while Gemini Live synthesizes voice)
   private speechRec: any = null;
@@ -915,6 +917,7 @@ export class InterpreterAudioEngine {
     this.uplinkSeq = 0;
     this.clientLiveLatency = createClientLiveLatencyTracker();
     this.isBidirectional = opts.bidirectional;
+    this.connectedModelChannels.clear();
     this.preRollQueue = [];
     this.textOnlyChannels.clear();
     this.noiseFloorRms = 0.006;
@@ -1232,7 +1235,7 @@ export class InterpreterAudioEngine {
           }
         }, 20_000);
 
-        this.callbacks.onStatusChange('live', 'Connected to real-time interpreter stream');
+        this.callbacks.onStatusChange('connecting', '网站连接已建立，正在连接实时语音模型…');
         resolve();
       };
 
@@ -1265,6 +1268,14 @@ export class InterpreterAudioEngine {
         if (msg.type === 'pong') return;
 
         if (msg.type === 'session.created') {
+          const readyChannel: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.connectedModelChannels.add(readyChannel);
+          const expectedChannels = this.isBidirectional && this.channelTargets.B ? 2 : 1;
+          if (this.connectedModelChannels.size >= expectedChannels) {
+            this.callbacks.onStatusChange('live', '实时翻译模型已连接，正在接收麦克风音频。');
+          } else {
+            this.callbacks.onStatusChange('connecting', `实时翻译模型已连接 ${this.connectedModelChannels.size}/${expectedChannels} 个方向…`);
+          }
           // The server fallback already has interim ASR; avoid running a second
           // browser-native recognizer against the same microphone stream.
           if (String(msg.model || '').includes('gemini-3.5-transcribe-live')) {
@@ -1476,10 +1487,20 @@ export class InterpreterAudioEngine {
             fallbackReason: String(msg.message || '已切换到免费文字翻译。打字翻译不限次，可继续使用。'),
           });
         } else if (msg.type === 'session.error') {
+          const failedChannel: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          if (msg.code !== 'live_audio_send_failed' && !this.connectedModelChannels.has(failedChannel) && this.connectedModelChannels.size === 0) {
+            this.callbacks.onStatusChange('error', String(msg.message || '实时翻译模型连接失败'));
+          }
           this.callbacks.onError(msg.message || 'Interpreter stream error');
         } else if (msg.type === 'session.channel_closed' && msg.reconnectable && !this.intentionalStop) {
           // Re-init ONLY the closed channel cleanly without tearing down the sibling channel or WS!
           const closedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.connectedModelChannels.delete(closedDir);
+          if (this.connectedModelChannels.size === 0) {
+            this.callbacks.onStatusChange('reconnecting', '实时翻译模型连接中断，正在重新连接…');
+          } else {
+            this.callbacks.onStatusChange('live', '一个翻译方向仍然连接；另一个方向正在重连…');
+          }
           const cfg = this.channelTargets[closedDir];
           if (this.ws && this.ws.readyState === WebSocket.OPEN && this.sessionId && cfg) {
             setTimeout(() => {
@@ -1515,6 +1536,7 @@ export class InterpreterAudioEngine {
       ws.onclose = () => {
         if (this.ws === ws) {
           this.clearKeepalive();
+          this.connectedModelChannels.clear();
         }
         if (!this.intentionalStop && this.ws === ws) {
           this.scheduleReconnect(bidirectional);
@@ -2079,6 +2101,7 @@ export class InterpreterAudioEngine {
     }
     this.preRollQueue = [];
     this.textOnlyChannels.clear();
+    this.connectedModelChannels.clear();
 
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
