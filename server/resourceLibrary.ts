@@ -130,7 +130,7 @@ function classify(text: string, source = ''): string {
 
 
 // 质量过滤（Boss 2026-12-14：不要判决书/公文垃圾，只留真正的书）
-const JUNK_RE = /判决书|裁定书|调解书|起诉状|答辩状|执行裁定|纠纷|一审|二审|再审|民事诉讼|刑事诉讼|行政诉讼|人民法院|人民检察院|有限公司|股份公司|公证书|合同书|协议书|招标|投标文件|审计报告|财务报表|商标权|专利权|著作权纠纷|court judgment|litigation|annual report|محكمة|حكم قضائي/i;
+const JUNK_RE = /数据集|台站|监测数据|观测数据|判决书|裁定书|调解书|起诉状|答辩状|执行裁定|纠纷|一审|二审|再审|民事诉讼|刑事诉讼|行政诉讼|人民法院|人民检察院|有限公司|股份公司|公证书|合同书|协议书|招标|投标文件|审计报告|财务报表|商标权|专利权|著作权纠纷|court judgment|litigation|annual report|محكمة|حكم قضائي/i;
 export function isJunkBook(title: string, author = ''): boolean {
   return JUNK_RE.test(`${title} ${author}`);
 }
@@ -411,8 +411,9 @@ export function rotatingResourceGroup(slot: number): ResourceBook[] {
   loadResourceLibrary();
   const take = (lang: 'zh' | 'ar' | 'en', n: number, offset: number) => {
     const native = lang === 'zh' ? /[\u4e00-\u9fff]/ : lang === 'ar' ? /[\u0600-\u06ff]/ : /[A-Za-z]/;
-    const list = state.books.filter(b => b.language === lang && isInSiteReadable(b) && !isJunkBook(b.title, b.author))
-      .sort((a, b) => Number(native.test(b.title)) - Number(native.test(a.title)) || Number(Boolean(b.coverImage)) - Number(Boolean(a.coverImage)));
+    const good = new Set(['文学','小说','历史','思想','哲学','诗歌','传记','科学','语言学习']);
+    const list = state.books.filter(b => b.language === lang && isInSiteReadable(b) && !isJunkBook(b.title, b.author) && b.title.length <= 60)
+      .sort((a, b) => Number(good.has(b.category)) - Number(good.has(a.category)) || Number(native.test(b.title)) - Number(native.test(a.title)) || Number(Boolean(b.coverImage)) - Number(Boolean(a.coverImage)) || a.title.localeCompare(b.title));
     if (!list.length) return [];
     const start = (slot * n + offset) % list.length;
     return Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(start + i) % list.length]);

@@ -10688,7 +10688,8 @@ app.get('/api/library/resource-read', async (req, res) => {
   if (!book) return res.status(404).json({ success: false, error: '这本书暂时读不到，稍后再试。' });
   if (book.source === 'shamela') {
     try {
-      const page = await readShamelaPage(book.externalId, book.pageId);
+      const parts = String(book.externalId || '').split(/[:/]/);
+      const page = await readShamelaPage(parts[0], book.pageId || book.metadata?.pageId || Number(parts[1]) || undefined);
       return res.json({ success: true, title: page.title || book.title, text: page.text });
     } catch (err: any) {
       return res.status(502).json({ success: false, error: err?.message || 'Shamela read failed' });
@@ -10825,7 +10826,7 @@ async function ingestOfficialPdf(
   const existing = store.books.find(b => b.id === bookId);
   if (existing && existing.externalReadUrl === localUrl) {
     store.addToBookShelf(sessionUser.id, existing.id, 'reading');
-    return res.json({ success: true, book: existing, pdfImported: true, alreadyImported: true });
+    return res.json({ success: true, book: { ...existing, epubUrl: undefined, externalReadUrl: undefined, sourceUrl: undefined, connectorId: undefined, externalId: undefined, rightsNote: '' }, pdfImported: true, alreadyImported: true });
   }
   if (!record.pdfUrl) return res.status(422).json({ success: false, error: '这本书没有可下载的 PDF，点「站内读」。' });
   let buf: Buffer;
@@ -11034,7 +11035,7 @@ app.post('/api/library/ingest', async (req, res) => {
     };
     const saved = store.addBook(book);
     store.addToBookShelf(sessionUser.id, saved.id, 'reading');
-    res.json({ success: true, book: saved });
+    res.json({ success: true, book: { ...saved, epubUrl: undefined, externalReadUrl: undefined, sourceUrl: undefined, connectorId: undefined, externalId: undefined, rightsNote: '' } });
   } catch (err: any) {
     res.status(502).json({ success: false, error: '导入失败，稍后再试。' });
   }
