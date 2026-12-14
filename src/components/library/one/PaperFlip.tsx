@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 /**
  * PaperFlip (2026-12-14 New-Book Spine-Fulcrum WebGL 3D Conical Page-Curl Engine):
@@ -784,6 +784,17 @@ const CssStripFallback: React.FC<{
 }> = ({ flip, metricsRef, onDone }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const stripRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const snapshotDataUrl = useMemo(() => {
+    if (!flip.snapshotCanvas || flip.snapshotCanvas.width < 2 || flip.snapshotCanvas.height < 2) return null;
+    try {
+      return flip.snapshotCanvas.toDataURL('image/png');
+    } catch {
+      return null;
+    }
+  }, [flip.id, flip.snapshotCanvas]);
+  const paperRgb = hexToRgbNorm(flip.paper);
+  const isDarkPaper = (paperRgb[0] + paperRgb[1] + paperRgb[2]) / 3 < 0.35;
+  const backfaceInkOpacity = isDarkPaper ? 0.18 : 0.12;
   const geo = geometryFor(flip);
 
   useEffect(() => {
@@ -874,17 +885,51 @@ const CssStripFallback: React.FC<{
                 className="absolute top-0 bottom-0"
                 style={{ left: `${-(idx * 100)}%`, width: `${FALLBACK_STRIP_COUNT * 100}%` }}
               >
-                {flip.snapshotNode ? (
-                  <div style={{ width: geo.side === 'full' ? '100%' : '200%', transform: `translateX(${geo.innerShift})` }} className="h-full">
-                    <ClonedDomSlice source={flip.snapshotNode} maxWidth={flip.snapshotMaxWidth} padX={flip.snapshotPadX} padY={flip.snapshotPadY} />
+                {snapshotDataUrl || flip.snapshotNode ? (
+                  <div
+                    style={{ width: geo.side === 'full' ? '100%' : '200%', transform: `translateX(${geo.innerShift})` }}
+                    className="h-full"
+                  >
+                    {snapshotDataUrl ? (
+                      <img
+                        src={snapshotDataUrl}
+                        alt=""
+                        aria-hidden="true"
+                        draggable={false}
+                        className="block h-full w-full select-none"
+                        style={{ objectFit: 'fill' }}
+                      />
+                    ) : flip.snapshotNode ? (
+                      <ClonedDomSlice
+                        source={flip.snapshotNode}
+                        maxWidth={flip.snapshotMaxWidth}
+                        padX={flip.snapshotPadX}
+                        padY={flip.snapshotPadY}
+                      />
+                    ) : null}
                   </div>
                 ) : null}
               </div>
             </div>
             <div
-              className="absolute inset-0"
+              className="absolute inset-0 overflow-hidden"
               style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)', backgroundColor: flip.paperBack }}
-            />
+            >
+              {snapshotDataUrl && (
+                <img
+                  src={snapshotDataUrl}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  className="absolute inset-0 block h-full w-full select-none"
+                  style={{
+                    objectFit: 'fill',
+                    opacity: backfaceInkOpacity,
+                    filter: 'grayscale(1) contrast(.82) brightness(.92)',
+                  }}
+                />
+              )}
+            </div>
           </div>
         ))}
       </div>
