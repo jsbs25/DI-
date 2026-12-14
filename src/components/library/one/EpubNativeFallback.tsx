@@ -16,6 +16,7 @@ import type { Book, BookAnnotation, BookReadingPosition } from '../../../types/i
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import { createReaderQuoteContext } from './engine/annotations.ts';
+import { extractWordPrefetchCandidates, prefetchWordsBatch } from '../../../utils/wordLookup.ts';
 import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
 import { deleteLocalAnnotation, loadLocalAnnotations, loadLocalBookBinary, saveLocalAnnotation } from './libraryStorage.ts';
 import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
@@ -339,6 +340,25 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
     }
   }, []);
 
+  const prefetchedFallbackCfisRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (loading) return;
+    const words = extractWordPrefetchCandidates(extractVisiblePageText(), 12);
+    if (words.length === 0) return;
+    const locationKey = currentCfi || `progress:${progressPct}`;
+    const key = `${book.id}:${locationKey}:${locale}`;
+    if (prefetchedFallbackCfisRef.current.has(key)) return;
+    prefetchedFallbackCfisRef.current.add(key);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void prefetchWordsBatch(words, { bookTitle: book.title, lang: locale, signal: controller.signal });
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [book.id, book.title, currentCfi, extractVisiblePageText, loading, locale, progressPct]);
+
   const openAiWithCurrentPage = useCallback((action: ReadingAiAction = 'explain') => {
     const text = extractVisiblePageText() || book.title;
     setAiPayload((previous) => ({ text, action, seq: previous.seq + 1 }));
@@ -553,7 +573,6 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         book={book}
         chapterId={currentCfi || 'epub-current-page'}
         chapterTitle={book.title}
-        pageNumber={Math.max(1, Math.round(progressPct || 1))}
         readerFormat="epub"
         readerLocation={currentCfi ? {
           type: 'epub-cfi',
