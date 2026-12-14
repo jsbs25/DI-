@@ -2565,81 +2565,85 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                             </div>
 
                             {!bubble.isLive && (
-                              <div className="flex items-center gap-1 opacity-75 transition group-hover:opacity-100">
+                              <div className="flex items-center gap-1">
                                 {lastSegObj && (
                                   <button
                                     type="button"
                                     onClick={() => void handleReplaySegment(lastSegObj)}
                                     disabled={replayingSegId === lastSegObj.id}
-                                    className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                                    className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
                                     title={t.replay}
+                                    aria-label={t.replay}
                                   >
-                                    {replayingSegId === lastSegObj.id ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <Volume2 className="h-3.5 w-3.5" />
-                                    )}
+                                    {replayingSegId === lastSegObj.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Volume2 className="h-4 w-4" />}
                                   </button>
                                 )}
                                 <button
                                   type="button"
                                   onClick={() => void handleCopyBubble(bubble.bubbleId, bubble.sourceText, bubble.translatedText)}
-                                  className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                                  title={isZh ? '复制双语' : 'Copy'}
+                                  className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
+                                  title={isZh ? "复制双语" : "Copy"}
+                                  aria-label={isZh ? "复制双语" : "Copy bilingual text"}
                                 >
-                                  {copiedBubbleId === bubble.bubbleId ? (
-                                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                  ) : (
-                                    <Copy className="h-3 w-3" />
-                                  )}
+                                  {copiedBubbleId === bubble.bubbleId ? <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-4 w-4" />}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setAttentionCard({
-                                      sourceText: bubble.sourceText,
-                                      translatedText: bubble.translatedText,
-                                      sourceLanguage: bubble.sourceLanguage,
-                                      targetLanguage: bubble.targetLanguage,
-                                      segment: lastSegObj ?? undefined,
-                                    })
-                                  }
-                                  className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                                  title={isZh ? '全屏放大展示' : isAr ? 'عرض بملء الشاشة' : 'Fullscreen Attention Card'}
-                                >
-                                  <Maximize2 className="h-3 w-3" />
-                                </button>
-                                {lastSegObj && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingBubbleId(bubble.bubbleId);
-                                      setEditingSegId(lastSegObj.id);
-                                      setEditingSourceText(lastSegObj.sourceText);
-                                    }}
-                                    className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                                    title={isZh ? '修改原文并重译' : isAr ? 'تعديل النص وإعادة الترجمة' : 'Edit & Re-translate'}
-                                  >
-                                    <Pencil className="h-3 w-3" />
-                                  </button>
-                                )}
-                                {mode === 'language_learning' && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void handleSaveToLanguageCenter(
-                                        bubble.sourceText.slice(0, 80),
-                                        bubble.translatedText.slice(0, 140),
-                                        bubble.sourceLanguage,
-                                        bubble.sourceText,
-                                      )
-                                    }
-                                    className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                                    title={t.savePhrase}
-                                  >
-                                    <BookOpen className="h-3 w-3" />
-                                  </button>
-                                )}
+                                <details className="relative">
+                                  <summary className="flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] [&::-webkit-details-marker]:hidden" aria-label={isZh ? "更多气泡操作" : "More bubble actions"} title={isZh ? "更多操作" : "More actions"}>
+                                    <MoreHorizontal className="h-4 w-4" />
+                                  </summary>
+                                  <div className="absolute right-0 top-full z-30 mt-1 flex min-w-[184px] flex-col gap-0.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1 shadow-xl">
+                                    <button
+                                      type="button"
+                                      onClick={(event) => {
+                                        event.currentTarget.closest('details')?.removeAttribute('open');
+                                        setAttentionCard({
+                                          sourceText: bubble.sourceText,
+                                          translatedText: bubble.translatedText,
+                                          sourceLanguage: bubble.sourceLanguage,
+                                          targetLanguage: bubble.targetLanguage,
+                                          segment: lastSegObj ?? undefined,
+                                        });
+                                      }}
+                                      className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
+                                    >
+                                      <Maximize2 className="h-4 w-4 shrink-0" />
+                                      {isZh ? "全屏放大展示" : isAr ? "عرض بملء الشاشة" : "Show full screen"}
+                                    </button>
+                                    {lastSegObj && (
+                                      <button
+                                        type="button"
+                                        onClick={(event) => {
+                                          event.currentTarget.closest('details')?.removeAttribute('open');
+                                          setEditingBubbleId(bubble.bubbleId);
+                                          setEditingSegId(lastSegObj.id);
+                                          setEditingSourceText(lastSegObj.sourceText);
+                                        }}
+                                        className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
+                                      >
+                                        <Pencil className="h-4 w-4 shrink-0" />
+                                        {isZh ? "修改原文并重译" : isAr ? "تعديل النص وإعادة الترجمة" : "Edit & re-translate"}
+                                      </button>
+                                    )}
+                                    {mode === "language_learning" && (
+                                      <button
+                                        type="button"
+                                        onClick={(event) => {
+                                          event.currentTarget.closest('details')?.removeAttribute('open');
+                                          void handleSaveToLanguageCenter(
+                                            bubble.sourceText.slice(0, 80),
+                                            bubble.translatedText.slice(0, 140),
+                                            bubble.sourceLanguage,
+                                            bubble.sourceText,
+                                          );
+                                        }}
+                                        className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
+                                      >
+                                        <BookOpen className="h-4 w-4 shrink-0" />
+                                        {t.savePhrase}
+                                      </button>
+                                    )}
+                                  </div>
+                                </details>
                               </div>
                             )}
                           </div>
