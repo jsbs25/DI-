@@ -1500,7 +1500,6 @@ export default function App() {
           <div className={`h-[var(--one-vvh,100dvh)] w-full max-w-full overflow-hidden text-[var(--color-one-text)] ${pageEnterClass}`}>
             <OneInterpreter
               lang={lang}
-              pinkTheme={currentUser?.memberNumber === '00002'}
               theme={theme}
               onToggleTheme={toggleTheme}
               onNavigateHome={() => navigateToTab('globe')}
