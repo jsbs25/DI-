@@ -234,6 +234,8 @@ async function playExpressivePcmStream(params: {
   onStart?: () => void;
 }): Promise<PcmStreamAttempt> {
   let player: ExpressivePcmStreamPlayer | null = null;
+  const receivedPcmChunks: string[] = [];
+  const cacheKey = expressiveSpeechCacheKey(params);
   try {
     player = new ExpressivePcmStreamPlayer(params.rate, () => {
       if (params.seq === activePlaySeq && !params.signal.aborted) params.onStart?.();
@@ -268,6 +270,7 @@ async function playExpressivePcmStream(params: {
     }
 
     const result = await readExpressivePcmStream(response, (data) => {
+      receivedPcmChunks.push(data);
       player?.enqueue(data);
     });
 
@@ -281,6 +284,7 @@ async function playExpressivePcmStream(params: {
       return 'failed';
     }
 
+    if (player.receivedChunks > 0) cacheExpressivePcmPrefetch(cacheKey, receivedPcmChunks);
     player.finish();
     const played = await player.completion;
     if (params.seq !== activePlaySeq || params.signal.aborted) return 'aborted';
@@ -293,6 +297,7 @@ async function playExpressivePcmStream(params: {
     // A dropped network stream must not replay a sentence whose opening PCM
     // has already been heard. Drain any chunks already scheduled before fallback.
     if (player && player.receivedChunks > 0) {
+      cacheExpressivePcmPrefetch(cacheKey, receivedPcmChunks);
       player.finish();
       const played = await player.completion;
       return played ? 'played' : 'failed';
@@ -536,6 +541,15 @@ function cacheExpressivePcmPrefetch(key: string, chunks: string[]): void {
     pcmPrefetchCache.delete(oldest);
   }
   pcmPrefetchCache.set(key, chunks);
+}
+
+function getCachedExpressivePcm(key: string): string[] | undefined {
+  const chunks = pcmPrefetchCache.get(key);
+  if (!chunks) return undefined;
+  // Touch the entry so recently replayed passages remain warm in the bounded LRU cache.
+  pcmPrefetchCache.delete(key);
+  pcmPrefetchCache.set(key, chunks);
+  return chunks;
 }
 
 async function playCachedExpressivePcm(params: {
@@ -833,9 +847,8 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
       }
       if (seq !== activePlaySeq) return false;
 
-      const prewarmed = pcmPrefetchCache.get(cacheKey);
+      const prewarmed = getCachedExpressivePcm(cacheKey);
       if (prewarmed?.length) {
-        pcmPrefetchCache.delete(cacheKey);
         const played = await playCachedExpressivePcm({
           chunks: prewarmed,
           rate,
