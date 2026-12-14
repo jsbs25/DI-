@@ -49,7 +49,7 @@ jobs:
         run: npm run test:security:browser-ssrf
       - name: Test Agent verification contracts
         run: node --import tsx --test server/ai/resultVerifier.test.ts
-      - name: Test Browser and Live Interpreter reliability
+      - name: Test Live Intelligence chat alignment
         run: node --import tsx --test src/components/live/speakerSideMap.test.ts
       - name: Test Browser and Live Interpreter reliability
         run: node --import tsx --test src/components/browser/previewRequest.test.ts src/components/browser/browserViewPolicy.test.ts server/remoteBrowser/sealskinClient.test.ts server/interpreter/test/liveVadConfig.test.ts src/features/search/services/translationChunks.test.ts src/components/learning/intel/reviewCounts.test.ts src/components/library/one/libraryStorage.test.ts src/services/interpreter/speculativePreview.test.ts server/interpreter/fallbackLivePreview.test.ts server/interpreter/liveLatency.test.ts server/interpreter/evaluation/audioPacketization.test.ts
