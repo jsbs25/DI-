@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { searchLibrary, type ExternalLibraryRecord } from './integrations/libraries/index.ts';
+import { generatedCoverUrl } from './coverEngine.ts';
 
 export interface ResourceBook {
   id: string;
@@ -53,7 +54,7 @@ export function loadResourceLibrary(): void {
   } catch (e) {
     console.warn('[resource-library] load failed', e);
   }
-  for (const b of state.books) if ((b.category as string) === '宗教') b.category = '思想';
+  for (const b of state.books) b.category = classify(`${b.title} ${b.author} ${b.description || ''}`, b.source);
   // Boss 2026-12-14 发来的《圣学复苏》四卷（安萨里），PDF 在站内 /books/ 下，站内搜站内读可下载
   const seeded = addBooks([1, 2, 3, 4].map(n => ({
     id: `one:shengxue-fusu-${n}`,
@@ -94,16 +95,23 @@ export function resourceCategories(): Record<string, number> {
 }
 
 const CATEGORY_RULES: [string, RegExp][] = [
-  ['思想', /宗教|佛|道教|基督|伊斯兰|古兰|圣经|تفسير|حديث|فقه|عقيدة|سيرة|quran|bible|islam|religion|theology/i],
-  ['历史', /历史|史记|传记|历史|تاريخ|تراجم|سير|history|biograph/i],
-  ['哲学', /哲学|思想|فلسفة|philosophy/i],
-  ['科学', /科学|数学|物理|化学|生物|医学|天文|علم|طب|رياضيات|science|math|physics|medicine/i],
-  ['语言学习', /语言|词典|语法|لغة|نحو|قاموس|dictionary|grammar|language/i],
-  ['文学', /文学|小说|诗|散文|戏剧|أدب|شعر|رواية|literature|novel|poetry|fiction/i],
+  ['传记', /传记|自传|回忆录|生平|سيرة ذاتية|تراجم|مذكرات|biograph|memoir|autobiograph/i],
+  ['思想', /宗教|佛|道教|基督|伊斯兰|古兰|圣经|经学|理学|心学|تفسير|حديث|فقه|عقيدة|سيرة|تصوف|quran|bible|islam|religion|theology|scripture/i],
+  ['历史', /历史|史记|通鉴|编年|地方志|考古|تاريخ|أخبار|history|historical|chronicle|archaeolog/i],
+  ['哲学', /哲学|思想史|伦理|逻辑|فلسفة|منطق|philosophy|ethics|logic/i],
+  ['科学', /科学|数学|物理|化学|生物|医学|天文|地理|工程|农业|علم|طب|رياضيات|فلك|هندسة|science|math|physics|chemistry|biology|medicine|astronomy|engineering/i],
+  ['语言学习', /语言|词典|字典|语法|文字|音韵|لغة|نحو|قاموس|معجم|صرف|dictionary|grammar|language|linguistic/i],
+  ['文学', /文学|小说|诗|散文|戏剧|词选|文集|أدب|شعر|رواية|ديوان|قصص|literature|novel|poetry|fiction|drama|tales|stories/i],
+  ['艺术', /艺术|绘画|书法|音乐|建筑|فن|رسم|موسيقى|art|painting|music|architecture/i],
+  ['社会', /社会|政治|经济|法律|教育|مجتمع|سياسة|اقتصاد|قانون|تعليم|society|politic|econom|law|education/i],
 ];
 
-function classify(text: string): string {
+function classify(text: string, source = ''): string {
   for (const [name, re] of CATEGORY_RULES) if (re.test(text)) return name;
+  if (source === 'shamela') return '思想';
+  if (source === 'hindawi' || source === 'standardebooks' || source === 'gutenberg') return '文学';
+  if (source === 'wikisource' || source === 'ar_wikisource') return '文学';
+  if (source === 'aco') return '历史';
   return '其它';
 }
 
@@ -157,7 +165,7 @@ async function crawlArchivePage(lang: 'zh' | 'ar' | 'en', code: string): Promise
     sourceUrl: `https://archive.org/details/${d.identifier}`,
     rights: 'PUBLIC_DOMAIN',
     canImport: true,
-    description: String(d.description || '').slice(0, 300),
+    description: `${Array.isArray(d.subject) ? d.subject.join(' ') : d.subject || ''} ${String(d.description || '')}`.slice(0, 300),
   })));
 }
 
@@ -394,6 +402,10 @@ export function browseResourceLibrary(category: string, lang: string, slot: numb
   if (!list.length) return [];
   const start = (slot * limit) % list.length;
   return Array.from({ length: Math.min(limit, list.length) }, (_, i) => list[(start + i) % list.length]);
+}
+
+export function withCover<T extends ResourceBook>(book: T): T {
+  return book.coverImage ? book : { ...book, coverImage: generatedCoverUrl(book) };
 }
 
 export function getResourceBook(id: string): ResourceBook | undefined {

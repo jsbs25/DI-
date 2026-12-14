@@ -168,7 +168,8 @@ import {
 } from './server/aiImageGenerator.ts';
 import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
-import { crawlResourceBatch, getResourceBook, loadResourceLibrary, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, startResourceCrawler } from './server/resourceLibrary.ts';
+import { coverSvg } from './server/coverEngine.ts';
+import { crawlResourceBatch, getResourceBook, loadResourceLibrary, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, startResourceCrawler, withCover } from './server/resourceLibrary.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
 import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
 import {
@@ -10594,7 +10595,7 @@ app.get('/api/library/rotating-books', async (_req, res) => {
       const start = (slot * n + offset) % list.length;
       return Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(start + i) % list.length]);
     };
-    const resourceGroup = rotatingResourceGroup(slot);
+    const resourceGroup = rotatingResourceGroup(slot).map(withCover);
     const group = resourceGroup.length >= 6 ? resourceGroup : [...take(pool.zh, 3, 0), ...take(pool.ar, 3, 1), ...take(pool.en, 2, 2)];
     res.json({ success: true, slot, nextAt: (slot + 1) * 5 * 60 * 1000, poolSizes: { zh: pool.zh.length, ar: pool.ar.length, en: pool.en.length }, resourceCounts: resourceCounts(), books: group });
   } catch (err: any) {
@@ -10622,6 +10623,15 @@ app.get('/books/shengxue-fusu-4.pdf', (_req, res) => {
     res.status(500).json({ success: false, error: err?.message || 'Book file failed' });
   }
 });
+app.get('/api/library/cover.svg', (req, res) => {
+  const title = typeof req.query.t === 'string' ? req.query.t : 'ONE';
+  const author = typeof req.query.a === 'string' ? req.query.a : '';
+  const lang = typeof req.query.l === 'string' ? req.query.l : 'en';
+  const category = typeof req.query.c === 'string' ? req.query.c : '';
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+  res.send(coverSvg(title, author, lang, category));
+});
 app.get('/api/library/resource-status', (_req, res) => {
   loadResourceLibrary();
   res.json({ success: true, counts: resourceCounts(), categories: resourceCategories(), targetPerLang: 10000 });
@@ -10629,7 +10639,7 @@ app.get('/api/library/resource-status', (_req, res) => {
 app.get('/api/library/resource-search', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) return res.status(400).json({ success: false, error: 'Search query required' });
-  const results = searchResourceLibrary(q, 24).map(b => ({
+  const results = searchResourceLibrary(q, 24).map(withCover).map(b => ({
     ...b,
     sourceName: b.source,
     officialUrl: b.sourceUrl,
@@ -10642,7 +10652,7 @@ app.get('/api/library/resource-browse', (req, res) => {
   const category = typeof req.query.category === 'string' ? req.query.category : '全部';
   const lang = typeof req.query.lang === 'string' ? req.query.lang : 'all';
   const slot = Math.floor(Date.now() / (5 * 60 * 1000));
-  const books = browseResourceLibrary(category, lang, slot, 24).map(b => ({
+  const books = browseResourceLibrary(category, lang, slot, 24).map(withCover).map(b => ({
     ...b, sourceName: b.source, officialUrl: b.sourceUrl, rightsClassification: b.rights,
     availability: b.canImport ? 'provider-download' : 'in-site-read',
   }));
