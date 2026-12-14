@@ -1365,7 +1365,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           onSaveProgress(pct, 'epub_cfi', book.title, { cfi: cfi || undefined });
         }}
       />
-      {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
     );
   }
 
@@ -1488,6 +1487,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           },
         ]}
       />
+      {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
 
       {/* Typography & Reading Mode Popover (anchored cleanly near bottom-right glass button) */}
       {showAppearance && (
