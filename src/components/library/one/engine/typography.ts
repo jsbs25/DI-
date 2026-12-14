@@ -93,7 +93,7 @@ export function buildReadingTypographyCss(): string {
     .one-reading-content p[data-script="arabic"] {
       direction: rtl;
       text-align: start;
-      line-height: max(1.95, 1.95em);
+      line-height: 1.95;
       letter-spacing: 0;
       word-break: normal;
       text-indent: 0;
