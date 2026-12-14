@@ -31,7 +31,7 @@ import {
   Upload,
   X,
   Loader2,} from 'lucide-react';
-import type { Book, BookAnnotation, Booklist, BookShelfItem, Language, User } from '../../types/index.ts';
+import type { Book, BookAnnotation, Booklist, BookShelfItem, BookReadingLocation, Language, User } from '../../types/index.ts';
 import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
 import {
   ensureOfflineProgressSyncListener,
@@ -43,6 +43,8 @@ import {
   saveBookProgress,
 } from '../../utils/readerPreferences.ts';
 import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
+import { fromLegacyShelfProgress } from './one/engine/location.ts';
+import type { ReaderFormat } from './one/engine/types.ts';
 import { importExternalRecord, type ExternalRecord } from './ExternalBookSearch.tsx';
 import { AppleSearchView } from './one/AppleSearchView.tsx';
 import { AppleGalleryBookCard, BookCover, CLOTH_PALETTES, hashTitle, LibraryBookCard } from './one/BookCover.tsx';
@@ -73,6 +75,8 @@ import {
   saveLibraryCollections,
   saveLibraryViewPrefs,
   saveOfflineBookCache,
+  saveBookReaderLocation,
+  loadBookReaderLocation,
   saveShelfMetaFallback,
   type DailyReadingGoalState,
 } from './one/libraryStorage.ts';
@@ -82,6 +86,8 @@ import {
   formatLanguageLabel,
   formatRelativeDate,
   isBookRtl,
+  isPdfBook,
+  isEpubBook,
   LIBRARY_COPY,
   resolveEffectiveProgress,
   resolveLibraryLocale,
@@ -320,6 +326,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     initialSegmentIndex?: number;
     initialPageNumber?: number;
     initialEpubCfi?: string;
+    initialReaderLocation?: BookReadingLocation | null;
   } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -405,6 +412,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             lastReadScrollRatio: it.lastReadScrollRatio,
             lastReadSegmentIndex: it.lastReadSegmentIndex,
             lastReadEpubCfi: it.lastReadEpubCfi,
+            readerLocation: it.readerLocation,
             isFavorite: it.isFavorite,
             collections: it.collections,
             savedAt: it.savedAt,
@@ -557,21 +565,39 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   // Open reader cleanly (with optional chapter/segment jump)
   const openReader = useCallback(
-    (book: Book, chapterId?: string, segmentIndex?: number) => {
+    async (book: Book, chapterId?: string, segmentIndex?: number) => {
       const shelf = shelfByBookId.get(book.id);
       const local = loadBookProgress(book.id, storageOwnerId);
+      const format: ReaderFormat = isPdfBook(book) ? 'pdf' : isEpubBook(book) ? 'epub' : 'text';
+      const legacyLocation = shelf ? fromLegacyShelfProgress(book.id, format, shelf) : null;
+      const localLocation = await loadBookReaderLocation(book.id, storageOwnerId);
+      const locationCandidates = [shelf?.readerLocation, legacyLocation, localLocation]
+        .filter((value): value is BookReadingLocation => Boolean(value))
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+      const initialReaderLocation = locationCandidates[0] || null;
+      const position = initialReaderLocation?.locator;
       const initialChapterIndex = chapterId
         ? Math.max(0, (book.chapters || []).findIndex((c) => c.id === chapterId))
         : 0;
       setReadingSession({
         book,
         initialChapterIndex,
-        initialSegmentIndex: segmentIndex ?? shelf?.lastReadSegmentIndex,
-        initialPageNumber: shelf?.lastReadPage || local?.pageNumber || 1,
-        initialEpubCfi: shelf?.lastReadEpubCfi,
+        initialSegmentIndex:
+          segmentIndex ??
+          (position?.type === 'segment' ? position.segmentIndex : undefined) ??
+          shelf?.lastReadSegmentIndex,
+        initialPageNumber:
+          (position?.type === 'pdf-page' ? position.page : undefined) ??
+          shelf?.lastReadPage ??
+          local?.pageNumber ??
+          1,
+        initialEpubCfi:
+          (position?.type === 'epub-cfi' ? position.cfi : undefined) ??
+          shelf?.lastReadEpubCfi,
+        initialReaderLocation,
       });
       setInspectedExternalRecord(null);
-                      setSelectedBookId(book.id);
+      setSelectedBookId(book.id);
       setMobileInspectorOpen(false);
     },
     [shelfByBookId, storageOwnerId]
@@ -654,6 +680,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       const shelf = shelfByBookId.get(book.id);
       const local = loadBookProgress(book.id, storageOwnerId);
       const isCfi = Boolean(ann.chapterId && ann.chapterId.startsWith('epubcfi'));
+      const format: ReaderFormat = isPdfBook(book) ? 'pdf' : isEpubBook(book) ? 'epub' : 'text';
+      const initialReaderLocation: BookReadingLocation | null =
+        ann.readerLocation
+          ? {
+              schemaVersion: 1,
+              bookId: book.id,
+              format,
+              locator: ann.readerLocation,
+              updatedAt: ann.createdAt,
+            }
+          : shelf?.readerLocation || null;
+      const position = initialReaderLocation?.locator;
       const initialChapterIndex =
         ann.chapterId && !isCfi
           ? Math.max(0, (book.chapters || []).findIndex((c) => c.id === ann.chapterId))
@@ -661,12 +699,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       setReadingSession({
         book,
         initialChapterIndex,
-        initialSegmentIndex: shelf?.lastReadSegmentIndex,
+        initialSegmentIndex: position?.type === 'segment' ? position.segmentIndex : shelf?.lastReadSegmentIndex,
         initialPageNumber:
-          typeof ann.pageIndex === 'number' && ann.pageIndex >= 1
-            ? ann.pageIndex
-            : shelf?.lastReadPage || local?.pageNumber || 1,
-        initialEpubCfi: isCfi ? ann.chapterId : shelf?.lastReadEpubCfi,
+          (position?.type === 'pdf-page' ? position.page : undefined) ??
+          (typeof ann.pageIndex === 'number' && ann.pageIndex >= 1 ? ann.pageIndex : undefined) ??
+          shelf?.lastReadPage ??
+          local?.pageNumber ??
+          1,
+        initialEpubCfi: position?.type === 'epub-cfi' ? position.cfi : isCfi ? ann.chapterId : shelf?.lastReadEpubCfi,
+        initialReaderLocation,
       });
       setInspectedExternalRecord(null);
                       setSelectedBookId(book.id);
@@ -1074,6 +1115,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   lastReadPage: detail?.pageNumber ?? s.lastReadPage,
                   lastReadSegmentIndex: detail?.segmentIndex ?? s.lastReadSegmentIndex,
                   lastReadEpubCfi: detail?.cfi ?? s.lastReadEpubCfi,
+                  readerLocation: detail?.readerLocation ?? s.readerLocation,
                   updatedAt: now,
                 }
               : s
@@ -1090,12 +1132,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             lastReadPage: detail?.pageNumber,
             lastReadSegmentIndex: detail?.segmentIndex,
             lastReadEpubCfi: detail?.cfi,
+            readerLocation: detail?.readerLocation,
             savedAt: now,
             updatedAt: now,
           },
           ...prev,
         ];
       });
+
+      if (detail?.readerLocation) {
+        void saveBookReaderLocation(detail.readerLocation, storageOwnerId);
+      }
 
       const body = {
         expectedOwnerId: storageOwnerId,
@@ -1106,6 +1153,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         scrollRatio: detail?.scrollRatio,
         segmentIndex: detail?.segmentIndex,
         cfi: detail?.cfi,
+        readerLocation: detail?.readerLocation,
         clientUpdatedAt: now,
       };
       const endpoint = `/api/library/books/${encodeURIComponent(book.id)}/reading-progress`;
@@ -1285,6 +1333,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         initialSegmentIndex={readingSession.initialSegmentIndex}
         initialPageNumber={readingSession.initialPageNumber}
         initialEpubCfi={readingSession.initialEpubCfi}
+        initialReaderLocation={readingSession.initialReaderLocation}
         onClose={() => {
           setReadingSession(null);
           setNotesVersion((v) => v + 1);

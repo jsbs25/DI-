@@ -1832,6 +1832,25 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     [capturePdfCurlPayload, currentPage, displayMode, isSpreadActive, numPages, rtl, theme, triggerFlip, viewMode]
   );
 
+  // Shared preferences are applied without replacing the authentic PDF page renderer.
+  useEffect(() => {
+    const handlePreferences = (event: Event) => {
+      const patch = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (!patch || typeof patch !== 'object') return;
+      if (typeof patch.fontSize === 'number') {
+        const size = Math.min(34, Math.max(14, patch.fontSize));
+        setReaderFontSize(size);
+        try { window.localStorage.setItem(READER_FONT_STORAGE_KEY, String(size)); } catch {}
+      }
+      const themeName = String(patch.appleTheme || patch.bgPreset || '');
+      if (/night|dark/i.test(themeName)) setTheme('night');
+      else if (/paper|sepia|calm/i.test(themeName)) setTheme('paper');
+      else if (/day|light|white/i.test(themeName)) setTheme('day');
+    };
+    window.addEventListener('one-reading-engine-preferences', handlePreferences);
+    return () => window.removeEventListener('one-reading-engine-preferences', handlePreferences);
+  }, []);
+
   // Keyboard navigation (RTL-aware, spread-step-aware)
   useEffect(() => {
     const pageStep = isSpreadActive ? 2 : 1;
@@ -1865,6 +1884,24 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [chromeVisible, currentPage, displayMode, goToPage, isSpreadActive, rtl, selectedSnippet, showReaderSettings, showSearch, showToc, tappedWord, viewMode]);
+
+  // The unified reader engine can drive the authentic PDF renderer without owning its canvas.
+  useEffect(() => {
+    const handleEngineCommand = (event: Event) => {
+      const detail = (event as CustomEvent).detail as {
+        type?: string;
+        locator?: { type?: string; page?: number };
+      } | undefined;
+      if (!detail) return;
+      if (detail.type === 'next') goToPage(currentPage + 1);
+      else if (detail.type === 'previous') goToPage(currentPage - 1);
+      else if (detail.type === 'goTo' && detail.locator?.type === 'pdf-page' && detail.locator.page) {
+        goToPage(detail.locator.page);
+      }
+    };
+    window.addEventListener('one-pdf-reader-command', handleEngineCommand);
+    return () => window.removeEventListener('one-pdf-reader-command', handleEngineCommand);
+  }, [currentPage, goToPage]);
 
   // In-PDF full-text search
   const runPdfSearch = useCallback(async () => {

@@ -16,7 +16,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { Book } from '../../../types/index.ts';
+import type { Book, BookReadingPosition } from '../../../types/index.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import type { LibraryLocale } from './libraryTypes.ts';
 import { cleanAiText } from '../../../utils/cleanAiText.ts';
@@ -30,6 +30,8 @@ export interface AiReadingAssistantProps {
   chapterId: string;
   chapterTitle: string;
   pageNumber?: number;
+  readerLocation?: BookReadingPosition;
+  readerFormat?: 'epub' | 'pdf' | 'text';
   selectedText: string;
   contextPassage?: string;
   pageImageBase64?: string;
@@ -128,6 +130,8 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   chapterId,
   chapterTitle,
   pageNumber,
+  readerLocation,
+  readerFormat,
   selectedText,
   contextPassage,
   pageImageBase64,
@@ -255,9 +259,16 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
     setSpeaking(false);
 
     const trimmedQuestion = (customQuestion || (action === 'ask' ? question.trim() : '')).trim();
+    const locationKey = !readerLocation
+      ? 'no-location'
+      : readerLocation.type === 'epub-cfi'
+        ? `cfi:${readerLocation.cfi}`
+        : readerLocation.type === 'pdf-page'
+          ? `pdf:${readerLocation.page}:${readerLocation.pageCount || 0}`
+          : `segment:${readerLocation.segmentId || readerLocation.segmentIndex || 0}:${readerLocation.offset}`;
     const cacheKey =
       !isFollowUp && !hasScanImage
-        ? `${book.id}|${chapterId}|${pageNumber || 0}|${action}|${action === 'translate' ? targetLang : locale}|${locale}|${passage.slice(0, 600)}|${trimmedQuestion}`
+        ? `${book.id}|${readerFormat || 'unknown'}|${chapterId}|${pageNumber || 0}|${locationKey}|${action}|${action === 'translate' ? targetLang : locale}|${locale}|${passage.slice(0, 600)}|${trimmedQuestion}`
         : '';
 
     if (cacheKey) {
@@ -375,6 +386,8 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
           question: trimmedQuestion || undefined,
           history: recentHistory.length > 0 ? recentHistory : undefined,
           pageNumber,
+          readerLocation,
+          readerFormat,
           stream: true,
         }),
       });

@@ -57,6 +57,8 @@ import {
 } from '../../../utils/readerPreferences.ts';
 import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
 import { ReaderChrome } from './ReaderChrome.tsx';
+import { buildReadingTypographyCss } from './engine/typography.ts';
+import { createReaderQuoteContext } from './engine/annotations.ts';
 
 /**
  * FoliateReader（2026-12-01 接入 foliate-js，MIT 开源，源码 vendoring 于
@@ -162,11 +164,22 @@ function buildReaderCss(prefs: ReaderPreferences, rtlBook: boolean): string {
       text-align: justify;
       text-align-last: start;
       text-justify: inter-character;
+      text-indent: 2em;
+      line-break: strict;
       unicode-bidi: plaintext;
     }
+    :lang(ar) p, :lang(fa) p, :lang(ur) p, [dir="rtl"] p {
+      direction: rtl;
+      text-align: start;
+      line-height: max(1.95, 1.95em);
+      letter-spacing: 0;
+      text-indent: 0;
+      unicode-bidi: plaintext;
+    }
+    bdi, [dir="auto"] { unicode-bidi: isolate; }
     a { color: inherit; }
     img, svg { max-width: 100%; height: auto; }
-  `;
+  ` + buildReadingTypographyCss();
 }
 
 const CFI_STORAGE_PREFIX = 'one_foliate_cfi_';
@@ -322,6 +335,15 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
     },
     [applyStyles],
   );
+
+  useEffect(() => {
+    const handlePreferences = (event: Event) => {
+      const patch = (event as CustomEvent<Partial<ReaderPreferences>>).detail;
+      if (patch && typeof patch === 'object') updatePrefs(patch);
+    };
+    window.addEventListener('one-reading-engine-preferences', handlePreferences);
+    return () => window.removeEventListener('one-reading-engine-preferences', handlePreferences);
+  }, [updatePrefs]);
 
   useEffect(() => {
     let cancelled = false;
@@ -557,6 +579,20 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const prevPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'next' : 'prev', cornerRelY);
   const nextPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'prev' : 'next', cornerRelY);
 
+  useEffect(() => {
+    const handleEngineCommand = (event: Event) => {
+      const detail = (event as CustomEvent).detail as { type?: string; locator?: { type?: string; cfi?: string } } | undefined;
+      if (!detail) return;
+      if (detail.type === 'next') nextPage();
+      else if (detail.type === 'previous') prevPage();
+      else if (detail.type === 'goTo' && detail.locator?.type === 'epub-cfi' && detail.locator.cfi) {
+        void viewRef.current?.goTo?.(detail.locator.cfi);
+      }
+    };
+    window.addEventListener('one-epub-reader-command', handleEngineCommand);
+    return () => window.removeEventListener('one-epub-reader-command', handleEngineCommand);
+  }, [rtl]);
+
   const saveAnnotationRecord = useCallback(
     async (payload: {
       kind: 'highlight' | 'note' | 'bookmark';
@@ -566,6 +602,9 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
       color?: BookAnnotation['color'];
       chapterId?: string;
     }) => {
+      const quoteContext = payload.selectedText
+        ? createReaderQuoteContext(extractVisiblePageText(), payload.selectedText)
+        : null;
       const body = {
         chapterId: payload.chapterId || currentCfi || '',
         selectedText: payload.selectedText || '',
@@ -574,6 +613,12 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         kind: payload.kind,
         color: payload.color || (payload.kind === 'highlight' ? 'yellow' : undefined),
         pageIndex: Math.max(1, progressPct),
+        readerLocation: currentCfi ? {
+          type: 'epub-cfi' as const,
+          cfi: currentCfi,
+          progression: progressPct / 100,
+        } : undefined,
+        quoteContext: quoteContext || undefined,
       };
       let saved: BookAnnotation = {
         id: `ann_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1222,7 +1267,9 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         book={book}
         chapterId=""
         chapterTitle={book.title}
-        pageNumber={1}
+        pageNumber={Math.max(1, Math.round(progressPct || 1))}
+        readerFormat="epub"
+        readerLocation={currentCfi ? { type: 'epub-cfi', cfi: currentCfi, progression: progressPct / 100 } : undefined}
         selectedText={aiPayload.text}
         contextPassage={aiPayload.contextPassage}
         autoAction={aiPayload.autoAction}

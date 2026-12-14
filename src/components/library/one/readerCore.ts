@@ -14,6 +14,8 @@ export interface ReaderBlock {
   chapterId: string;
   /** Segment text (may be a sentence-chunk of a longer segment). */
   text: string;
+  /** UTF-16 offset of this chunk within its source segment. */
+  segmentOffset?: number;
   isChapterStart: boolean;
   /** True when this block is a continuation chunk of a split segment. */
   isContinuation: boolean;
@@ -144,15 +146,18 @@ export function segmentsToBlocks(segments: BookSegmentItem[], maxBlockChars = 90
     const text = (seg.text || '').trim();
     if (!text) continue;
     const chunks = splitIntoSentenceChunks(text, maxBlockChars);
+    let segmentOffset = 0;
     chunks.forEach((chunk, i) => {
       blocks.push({
         segIndex: seg.index,
         chapterIndex: seg.chapterIndex,
         chapterId: seg.chapterId,
         text: chunk,
+        segmentOffset,
         isChapterStart: seg.isChapterStart && i === 0,
         isContinuation: i > 0,
       });
+      segmentOffset += chunk.length;
     });
   }
   return blocks;
@@ -211,8 +216,15 @@ export function paginateBlocks(
         flush();
         return;
       }
+      let splitOffset = block.segmentOffset || 0;
       chunks.forEach((chunk, i) => {
-        place({ ...block, text: chunk, isContinuation: block.isContinuation || i > 0 });
+        place({
+          ...block,
+          text: chunk,
+          segmentOffset: splitOffset,
+          isContinuation: block.isContinuation || i > 0,
+        });
+        splitOffset += chunk.length;
       });
       return;
     }

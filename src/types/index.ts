@@ -519,6 +519,45 @@ export interface ReadingLocator {
   deviceId: string;
 }
 
+/**
+ * Canonical cross-format reading position. It supplements, never replaces, the
+ * historical segment locator and lastRead* fields until all clients have migrated.
+ */
+export type BookReadingPosition =
+  | {
+      type: 'segment';
+      progression: number;
+      chapterId?: string;
+      segmentId?: string;
+      segmentIndex?: number;
+      /** UTF-16 code-unit offset within the segment. */
+      offset: number;
+      scrollRatio?: number;
+    }
+  | {
+      type: 'epub-cfi';
+      progression: number;
+      cfi: string;
+      href?: string;
+    }
+  | {
+      type: 'pdf-page';
+      progression: number;
+      /** 1-based original PDF page number. */
+      page: number;
+      pageCount?: number;
+      pageOffset?: number;
+    };
+
+export interface BookReadingLocation {
+  schemaVersion: 1;
+  bookId: string;
+  format: 'epub' | 'pdf' | 'text';
+  locator: BookReadingPosition;
+  updatedAt: string;
+  deviceId?: string;
+}
+
 export interface BookShelfItem {
   id: string;
   userId: string;
@@ -527,6 +566,8 @@ export interface BookShelfItem {
   progress: number; // 0-100
   /** Locator 化阅读位置（增量字段，旧客户端忽略即可）；恢复位置时优先于页码/segmentIndex 旧字段 */
   locator?: ReadingLocator;
+  /** Versioned multi-format location; legacy fields remain for older clients. */
+  readerLocation?: BookReadingLocation;
   /** Stable chapter identifier used to resume a text book for this user. */
   lastReadChapterId?: string;
   /** Last read page number (1-indexed) for PDF or paginated books. */
@@ -559,6 +600,10 @@ export interface BookAnnotation {
   color?: 'yellow' | 'green' | 'blue' | 'pink' | 'purple';
   kind?: 'highlight' | 'bookmark' | 'note';
   pageIndex?: number;
+  /** Stable EPUB/PDF/text anchor, independent of the visible page layout. */
+  readerLocation?: BookReadingPosition;
+  /** Optional quote context for robust highlight re-anchoring after repagination. */
+  quoteContext?: { exact: string; prefix?: string; suffix?: string };
   citation?: {
     title: string;
     author: string;
