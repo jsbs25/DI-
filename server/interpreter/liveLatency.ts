@@ -1,9 +1,4 @@
 /**
- * Measure latency from the first audible input frame of the active utterance,
- * not from the last 20ms microphone packet. Using lastAudioAt alone makes a
- * continuously streaming microphone report near-zero latency for every turn.
- */
-/**
  * Claims the first user-visible translated-text timestamp once per utterance.
  * Returns null for later updates so previews, native text, and audio cannot
  * accidentally overwrite the first-visible measurement.
@@ -21,6 +16,11 @@ export function claimFirstVisibleTranslationLatencyMs(
   return resolveTurnElapsedMs(state.activeTurnFirstAudioAt, now, state.lastAudioAt);
 }
 
+/**
+ * Measure latency from the first audible input frame of the active utterance,
+ * not from the last 20ms microphone packet. Using lastAudioAt alone makes a
+ * continuously streaming microphone report near-zero latency for every turn.
+ */
 export function resolveTurnElapsedMs(
   firstAudibleAt: number,
   now: number,
