@@ -2848,7 +2848,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                       </div>
                       {liveHealth && liveHealth.audioFramesReceived !== undefined && (
                         <div className="mt-1 text-center text-[10px]" style={{ color: mutedText }}>
-                          {liveHealth.providerSendErrors && liveHealth.providerSendErrors > 0
+                          {liveHealth.status === 'send_error'
                             ? (isZh ? '声音已到服务器，但发往实时模型时发生错误' : isAr ? 'وصل الصوت إلى الخادم لكن تعذّر إرساله إلى النموذج' : 'Audio reached the server, but model upload failed')
                             : (liveHealth.providerChunksSent || 0) > 0
                               ? (isZh ? `音频已送入实时模型 · ${liveHealth.providerChunksSent} 个音频块` : isAr ? 'تم إرسال الصوت إلى نموذج الترجمة' : `Audio sent to live model · ${liveHealth.providerChunksSent} chunks`)
