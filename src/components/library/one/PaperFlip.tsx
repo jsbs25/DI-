@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
- * PaperFlip (2026-12-13 Apple Books WebGL 3D Conical Page-Curl Engine):
- * - Real-time WebGL fragment shader rendering diagonal conical/cylindrical page curls (纸张斜角弯曲)
- * - Optical mirrored semi-transparent backface ink bleed-through (背面透字)
- * - Cylindrical roll crest specular sheen + sweeping dynamic drop shadow (实时阴影变化)
- * - Transparent destination reveal so the live DOM/Canvas destination page stays razor sharp
- * - Fast zero-dependency DOM/Canvas stage snapshotter (<3ms, supports CJK, Latin, RTL Arabic, PDF canvases)
+ * PaperFlip (2026-12-14 New-Book Spine-Fulcrum WebGL 3D Conical Page-Curl Engine):
+ * - True bound spine fulcrum ("支点"): conical curl radius tapers cleanly toward the spine pivot
+ * - Anti-aliased analytical sheet silhouettes + physical cut-paper edge thickness rim
+ * - Spine gutter depth + subtle book-block fore-edge stack shading + micro-fiber paper grain
+ * - Soft Gaussian mirrored backface ink bleed-through + multi-bounce dynamic cast shadows
+ * - Physics-calibrated spring-leaf ease & velocity-preserving interactive drag release
  * - Automatic multi-strip 3D fallback when WebGL is unavailable
  */
 
@@ -34,14 +34,15 @@ export interface PaperFlipState {
   interactive?: boolean;
 }
 
-export const PAPER_FLIP_MS = 540;
-const FALLBACK_STRIP_COUNT = 16;
+export const PAPER_FLIP_MS = 560;
+const FALLBACK_STRIP_COUNT = 18;
 
 interface FlipMetrics {
   progress: number;
   cornerRelY: number;
   mode: 'idle' | 'dragging' | 'settling';
   targetProgress: number;
+  releaseVelocity?: number; // progress units per second
   onSettled?: (completed: boolean) => void;
 }
 
@@ -52,6 +53,7 @@ export function usePaperFlip() {
     cornerRelY: 0.84,
     mode: 'idle',
     targetProgress: 1,
+    releaseVelocity: 0,
   });
 
   const trigger = useCallback((f: Omit<PaperFlipState, 'id' | 'interactive'>) => {
@@ -60,6 +62,7 @@ export function usePaperFlip() {
       cornerRelY: typeof f.cornerRelY === 'number' ? f.cornerRelY : 0.84,
       mode: 'settling',
       targetProgress: 1,
+      releaseVelocity: 0,
     };
     setFlip({ ...f, id: Date.now() + Math.random(), interactive: false });
   }, []);
@@ -68,9 +71,10 @@ export function usePaperFlip() {
     (f: Omit<PaperFlipState, 'id' | 'interactive'>, initialProgress = 0.02, cornerRelY = 0.84) => {
       metricsRef.current = {
         progress: Math.min(0.98, Math.max(0.01, initialProgress)),
-        cornerRelY: Math.min(0.9, Math.max(0.1, cornerRelY)),
+        cornerRelY: Math.min(0.92, Math.max(0.08, cornerRelY)),
         mode: 'dragging',
         targetProgress: 1,
+        releaseVelocity: 0,
       };
       setFlip({ ...f, cornerRelY, id: Date.now() + Math.random(), interactive: true });
     },
@@ -81,15 +85,19 @@ export function usePaperFlip() {
     if (metricsRef.current.mode !== 'dragging') return;
     metricsRef.current.progress = Math.min(0.99, Math.max(0.01, progress));
     if (typeof cornerRelY === 'number') {
-      metricsRef.current.cornerRelY = Math.min(0.9, Math.max(0.1, cornerRelY));
+      metricsRef.current.cornerRelY = Math.min(0.92, Math.max(0.08, cornerRelY));
     }
   }, []);
 
-  const settleInteractive = useCallback((complete: boolean, onSettled?: (completed: boolean) => void) => {
-    metricsRef.current.mode = 'settling';
-    metricsRef.current.targetProgress = complete ? 1 : 0;
-    metricsRef.current.onSettled = onSettled;
-  }, []);
+  const settleInteractive = useCallback(
+    (complete: boolean, onSettled?: (completed: boolean) => void, releaseVelocityProgressPerSec = 0) => {
+      metricsRef.current.mode = 'settling';
+      metricsRef.current.targetProgress = complete ? 1 : 0;
+      metricsRef.current.releaseVelocity = Math.max(0, releaseVelocityProgressPerSec);
+      metricsRef.current.onSettled = onSettled;
+    },
+    [],
+  );
 
   const done = useCallback(() => {
     metricsRef.current.mode = 'idle';
@@ -105,6 +113,17 @@ export function usePaperFlip() {
     settleInteractive,
     done,
   };
+}
+
+/**
+ * Asymmetric new-book leaf timing: brisk corner peel off the stack,
+ * buoyant arc around the spine fulcrum, and cushioned aerodynamic settle.
+ */
+function bookLeafEase(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  const fastLift = 1 - Math.pow(1 - x, 2.35);
+  const springArc = x < 0.48 ? 2.15 * x * x : 1 - Math.pow(-2 * x + 2, 2.75) / 2;
+  return 0.36 * fastLift + 0.64 * springArc;
 }
 
 /**
@@ -144,7 +163,7 @@ function hexToRgbNorm(hex: string): [number, number, number] {
  * (works across multi-column CSS, CJK, English hyphenation, and Arabic RTL).
  */
 function splitTextNodeByVisualLines(
-  doc: Document,
+  _doc: Document,
   node: Text,
   range: Range,
 ): Array<{ text: string; rect: DOMRect }> {
@@ -160,7 +179,6 @@ function splitTextNodeByVisualLines(
   const lines: Array<{ text: string; rect: DOMRect }> = [];
   let start = 0;
   const len = text.length;
-  // Walk line breaks via binary search on getClientRects() height steps
   let safety = 0;
   while (start < len && safety < 160) {
     safety += 1;
@@ -224,6 +242,8 @@ export function captureStageSnapshotCanvas(
   if (!ctx) return null;
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = paperBg || '#FAF6EE';
   ctx.fillRect(0, 0, stageRect.width, stageRect.height);
 
@@ -333,7 +353,7 @@ export function captureStageSnapshotCanvas(
 }
 
 // =============================================================================
-// WEBGL 1.0 CONICAL / DIAGONAL PAGE-CURL SHADER
+// WEBGL 1.0 CONICAL SPINE-FULCRUM PAGE-CURL SHADER
 // =============================================================================
 
 const VERT_SRC = `
@@ -373,31 +393,56 @@ vec2 texFromQ(vec2 Q, float aspect) {
   return vec2(tx, Q.y);
 }
 
-bool insideSheet(vec2 Q, float sheetW) {
-  return Q.x >= 0.0 && Q.x <= sheetW && Q.y >= 0.0 && Q.y <= 1.0;
+// Signed distance inside sheet bounds [0..sheetW] x [0..1]
+float sheetEdgeDist(vec2 Q, float sheetW) {
+  float dx = min(Q.x, sheetW - Q.x);
+  float dy = min(Q.y, 1.0 - Q.y);
+  return min(dx, dy);
 }
 
+// Fine cotton/linen paper micro-fiber grain on curled stock
+float paperFiberGrain(vec2 uv) {
+  vec2 cell = floor(uv * uRes * 0.65);
+  float h = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+  return (h - 0.5) * (uIsDark > 0.5 ? 0.008 : 0.015);
+}
+
+// Smooth optical mirrored ink show-through on freshly printed paper stock
 vec3 sampleBackface(vec2 Q, float aspect) {
   vec2 buv = texFromQ(Q, aspect);
-  float d = 0.0024;
+  float d = 0.0018;
   vec3 f0 = texture2D(uFrontTex, clamp(buv, 0.001, 0.999)).rgb;
-  vec3 f1 = texture2D(uFrontTex, clamp(buv + vec2(d, 0.0), 0.001, 0.999)).rgb;
-  vec3 f2 = texture2D(uFrontTex, clamp(buv - vec2(d, 0.0), 0.001, 0.999)).rgb;
-  vec3 f3 = texture2D(uFrontTex, clamp(buv + vec2(0.0, d), 0.001, 0.999)).rgb;
-  vec3 f4 = texture2D(uFrontTex, clamp(buv - vec2(0.0, d), 0.001, 0.999)).rgb;
-  vec3 avgFront = (f0 * 2.0 + f1 + f2 + f3 + f4) / 6.0;
-  // Optical mirrored ink bleed-through (背面透字)
-  float bleedWeight = uIsDark > 0.5 ? 0.17 : 0.25;
-  return mix(uPaperBack, avgFront, bleedWeight);
+  vec3 f1 = texture2D(uFrontTex, clamp(buv + vec2(d, d * 0.4), 0.001, 0.999)).rgb;
+  vec3 f2 = texture2D(uFrontTex, clamp(buv - vec2(d, d * 0.4), 0.001, 0.999)).rgb;
+  vec3 f3 = texture2D(uFrontTex, clamp(buv + vec2(-d * 0.4, d), 0.001, 0.999)).rgb;
+  vec3 f4 = texture2D(uFrontTex, clamp(buv - vec2(-d * 0.4, d), 0.001, 0.999)).rgb;
+  vec3 avgFront = (f0 * 2.4 + f1 + f2 + f3 + f4) / 6.4;
+  float bleedWeight = uIsDark > 0.5 ? 0.14 : 0.21;
+  return mix(uPaperBack, avgFront, bleedWeight) + vec3(paperFiberGrain(buv));
+}
+
+// Subtle cut-paper edge highlight rim so the turning sheet shows real stock thickness
+vec3 applyPaperEdgeRim(vec3 col, float dEdge, float px, float arc) {
+  float rimBand = smoothstep(px * 2.2, 0.0, abs(dEdge)) * step(-px * 0.8, dEdge);
+  vec3 rimTint = uIsDark > 0.5 ? vec3(0.055, 0.048, 0.040) : vec3(0.068, 0.058, 0.044);
+  return col + rimTint * rimBand * (0.45 + 0.55 * arc);
+}
+
+// Premultiplied alpha over blend: top over bottom
+vec4 overPremul(vec4 topCol, vec4 botCol) {
+  float a = topCol.a + botCol.a * (1.0 - topCol.a);
+  if (a < 0.0001) return vec4(0.0);
+  vec3 rgb = (topCol.rgb * topCol.a + botCol.rgb * botCol.a * (1.0 - topCol.a)) / a;
+  return vec4(rgb, a);
 }
 
 void main() {
   float aspect = max(0.3, uRes.x / max(1.0, uRes.y));
   float sheetW = uSpread > 0.5 ? 0.5 * aspect : aspect;
   float dirSign = uHingeLeft > 0.5 ? 1.0 : -1.0;
+  float px = 1.65 / max(1.0, uRes.y);
 
-  // Map screen vUv into sheet-aligned coordinates:
-  // Active turning sheet spans q.x in [0, sheetW], opposite spread half is q.x in [-sheetW, 0]
+  // Sheet-aligned space: active sheet is [0 .. sheetW], opposite spread half is [-sheetW .. 0]
   vec2 q;
   if (uSpread > 0.5) {
     q = vec2((vUv.x - 0.5) * dirSign * aspect, vUv.y);
@@ -407,106 +452,135 @@ void main() {
   }
 
   float p = clamp(uProgress, 0.0, 1.0);
-  float arc = sin(p * PI);
+  // In spread mode, complete the sweep onto the spine by p=0.90 so the flipped sheet lands flat before handoff
+  float arcP = uSpread > 0.5 ? clamp(p / 0.90, 0.0, 1.0) : p;
+  float arc = sin(arcP * PI);
 
-  // Diagonal curl orientation from corner (defaults to bottom outer corner, or follows drag Y)
+  // Spine Fulcrum ("支点"): diagonal tilt anchored by opposite spine hinge, swinging upright at spine
   float glCornerY = 1.0 - clamp(uCornerY, 0.08, 0.92);
-  float baseTilt = clamp((0.5 - glCornerY) * 0.85, -0.34, 0.34);
-  // Straighten tilt softly right before landing flat
-  float tilt = baseTilt * (1.0 - smoothstep(0.62, 0.97, p));
+  float cornerBias = clamp((0.5 - glCornerY) * 2.0, -0.84, 0.84);
+  float tiltStart = clamp(cornerBias * 0.54, -0.46, 0.46);
+  float pivotCurve = pow(clamp(1.0 - arcP * 1.08, 0.0, 1.0), 1.35);
+  float tilt = tiltStart * pivotCurve;
   vec2 n = normalize(vec2(1.0, -tilt));
 
   float dMax = max(dot(vec2(sheetW, 0.0), n), dot(vec2(sheetW, 1.0), n));
   float dMin = min(dot(vec2(0.0, 0.0), n), dot(vec2(0.0, 1.0), n));
-  float dStart = dMax + 0.012;
-  float dEnd = uSpread > 0.5 ? 0.0 : (dMin - 0.04);
+  float dStart = dMax + 0.010;
+  float dEnd = uSpread > 0.5 ? -0.008 : (dMin - 0.055);
 
-  // Fast-out / cushioned settle along curl sweep
-  float sweepP = smoothstep(0.0, 1.0, p);
+  float sweepP = uSpread > 0.5 ? smoothstep(0.0, 0.90, p) : smoothstep(0.0, 1.0, p);
   float dFold = mix(dStart, dEnd, sweepP);
 
-  // Realistic virtual paper roll radius: swells mid-flight, flattens at rest
-  float R = clamp(sheetW * 0.145, 0.055, 0.165) * (0.18 + 0.82 * arc);
-  R = max(0.0025, R);
+  // Conical roll radius: tighter at the pinned spine fulcrum, loftier at the free turning corner
+  float freePos = cornerBias >= 0.0 ? (1.0 - clamp(q.y, 0.0, 1.0)) : clamp(q.y, 0.0, 1.0);
+  float coneScale = mix(1.0, mix(0.64, 1.24, freePos), min(1.0, abs(cornerBias) * 1.35));
+  float baseR = clamp(sheetW * 0.148, 0.058, 0.175) * (0.14 + 0.86 * arc);
+  float R = max(0.0022, baseR * coneScale);
 
   float s = dot(q, n) - dFold;
+  float spreadSettleAlpha = uSpread > 0.5 ? (1.0 - smoothstep(0.89, 1.0, p)) : 1.0;
 
-  // Fade out softly in the final 16% of a spread turn once the sheet lands flat over the opposite half
-  float spreadSettleAlpha = uSpread > 0.5 ? (1.0 - smoothstep(0.80, 1.0, p)) : 1.0;
-
-  // Sweeping drop shadow over the revealed new page underneath
+  // Multi-bounce cast drop shadow onto the revealed page underneath
   float dropShadow = 0.0;
   if (s > R) {
     float sd = s - R;
-    dropShadow = (0.34 * exp(-sd / (R * 1.15)) + 0.11 * exp(-sd / (R * 3.8))) * (0.25 + 0.75 * arc);
+    dropShadow = (0.36 * exp(-sd / (R * 1.05)) + 0.12 * exp(-sd / (R * 3.6))) * (0.28 + 0.72 * arc);
   } else if (s > 0.0) {
-    dropShadow = 0.22 * arc;
+    dropShadow = 0.24 * arc;
+  }
+  vec4 revealShadow = vec4(vec3(0.055, 0.038, 0.020), clamp(dropShadow * spreadSettleAlpha, 0.0, 0.46));
+
+  // Subtle stacked fore-edge book-block depth lines on the newly revealed outer edge (single-page feel)
+  if (s > R && q.x <= sheetW && q.x > sheetW - 0.011 && q.y >= 0.0 && q.y <= 1.0 && arc > 0.04) {
+    float edgeT = clamp((sheetW - q.x) / 0.011, 0.0, 1.0);
+    float stackRibs = 0.5 + 0.5 * sin((sheetW - q.x) * 980.0);
+    float stackShade = (1.0 - edgeT) * (0.04 + 0.03 * stackRibs) * arc * spreadSettleAlpha;
+    revealShadow = overPremul(vec4(vec3(0.16, 0.12, 0.08), stackShade), revealShadow);
   }
 
   vec4 outCol = vec4(0.0);
 
   if (s > R) {
-    // Peeled open: transparent reveal of real destination page beneath + soft sweeping shadow
-    float sa = clamp(dropShadow * spreadSettleAlpha, 0.0, 0.45);
-    outCol = vec4(vec3(0.06, 0.04, 0.02), sa);
+    outCol = revealShadow;
   } else if (s >= 0.0) {
-    // Inside the 3D rolled cylinder [0 .. R]
+    // 3D conical rolled section [0 .. R]
     float ratio = clamp(s / R, 0.0, 1.0);
-    float a1 = asin(ratio);       // front curving layer [0 .. PI/2]
-    float a2 = PI - a1;           // top curved backface [PI/2 .. PI]
+    float a1 = asin(ratio);
+    float a2 = PI - a1;
     vec2 Q2 = q + (R * a2 - s) * n;
     vec2 Q1 = q + (R * a1 - s) * n;
 
-    if (insideSheet(Q2, sheetW)) {
-      vec3 backCol = sampleBackface(Q2, aspect);
-      // Cylindrical roll crest highlight + inner crease gradient
-      float crest = pow(clamp(sin(a2), 0.0, 1.0), 1.6);
-      float rimShade = smoothstep(PI, 1.9, a2);
-      vec3 lit = backCol * mix(0.86, 1.0, rimShade) + vec3(0.09, 0.085, 0.075) * crest * (0.4 + 0.6 * arc);
-      outCol = vec4(lit, spreadSettleAlpha);
-    } else if (insideSheet(Q1, sheetW)) {
+    float d2 = sheetEdgeDist(Q2, sheetW);
+    float d1 = sheetEdgeDist(Q1, sheetW);
+    float cov2 = smoothstep(-px, px, d2);
+    float cov1 = smoothstep(-px, px, d1);
+
+    // Underlying layer: front curved under-fold over transparent destination shadow
+    vec4 botLayer = revealShadow;
+    if (cov1 > 0.001) {
       vec2 fuv = texFromQ(Q1, aspect);
       vec3 frontCol = texture2D(uFrontTex, clamp(fuv, 0.001, 0.999)).rgb;
-      float liftShade = mix(0.95, 0.74, clamp(a1 / (PI * 0.5), 0.0, 1.0));
-      outCol = vec4(frontCol * liftShade, spreadSettleAlpha);
+      float liftShade = mix(0.96, 0.72, clamp(a1 / (PI * 0.5), 0.0, 1.0));
+      vec3 lit1 = applyPaperEdgeRim(frontCol * liftShade, d1, px, arc);
+      botLayer = overPremul(vec4(lit1, cov1 * spreadSettleAlpha), botLayer);
+    }
+
+    // Top layer: curved backface rolling over the crest
+    if (cov2 > 0.001) {
+      vec3 backCol = sampleBackface(Q2, aspect);
+      float crest = pow(clamp(sin(a2), 0.0, 1.0), 1.85);
+      float rimShade = smoothstep(PI, 1.82, a2);
+      vec3 crestSheen = uIsDark > 0.5 ? vec3(0.055, 0.050, 0.044) : vec3(0.095, 0.088, 0.076);
+      vec3 lit2 = backCol * mix(0.84, 1.01, rimShade) + crestSheen * crest * (0.42 + 0.58 * arc);
+      lit2 = applyPaperEdgeRim(lit2, d2, px, arc);
+      outCol = overPremul(vec4(lit2, cov2 * spreadSettleAlpha), botLayer);
     } else {
-      float sa = clamp(dropShadow * spreadSettleAlpha, 0.0, 0.45);
-      outCol = vec4(vec3(0.06, 0.04, 0.02), sa);
+      outCol = botLayer;
     }
   } else {
-    // Behind the fold line (s < 0): check flat/curled backface flap Q3 overlapping onto page
+    // Behind fold line (s < 0): flipped backface flap Q3 resting/sweeping over unpeeled page or opposite spread half
     vec2 Q3 = q + (PI * R - 2.0 * s) * n;
-    if (insideSheet(Q3, sheetW)) {
-      vec3 backCol = sampleBackface(Q3, aspect);
-      // Pocket crease shadow right next to s = 0, lifting cleanly outward
-      float crease = 1.0 - 0.14 * exp(s / (R * 1.15)) * arc;
-      // Edge bevel highlight on outer boundary of flipped sheet
-      float edgeGlow = smoothstep(sheetW - 0.012, sheetW, Q3.x) * 0.04;
-      vec3 lit = backCol * crease + vec3(edgeGlow);
-      outCol = vec4(lit, spreadSettleAlpha);
-    } else if (insideSheet(q, sheetW)) {
-      // Unpeeled region of active sheet
+    float d3 = sheetEdgeDist(Q3, sheetW);
+    float cov3 = smoothstep(-px, px, d3);
+
+    vec4 baseUnder = vec4(0.0);
+    float dUnpeeled = sheetEdgeDist(q, sheetW);
+    if (dUnpeeled >= -px) {
       vec2 fuv = texFromQ(q, aspect);
       vec3 frontCol = texture2D(uFrontTex, clamp(fuv, 0.001, 0.999)).rgb;
-      // Subtle approaching crease shadow right ahead of fold line
-      float preShadow = 1.0 - 0.16 * exp(s / (R * 1.4)) * arc;
-      outCol = vec4(frontCol * preShadow, 1.0);
+      // Approaching crease AO + subtle spine hinge flexural bow shadow near q.x = 0
+      float preShadow = 1.0 - 0.17 * exp(s / (R * 1.35)) * arc;
+      float spineFlex = uSpread < 0.5 ? (1.0 - 0.06 * exp(-max(0.0, q.x) / 0.025) * (0.4 + 0.6 * arc)) : 1.0;
+      float uCov = smoothstep(-px, px, dUnpeeled);
+      baseUnder = vec4(frontCol * preShadow * spineFlex, uCov);
     } else if (uSpread > 0.5 && q.x < 0.0 && q.x >= -sheetW) {
-      // Opposite static spread half before the turned flap covers it
+      // Opposite static spread half before the turned sheet covers it
       vec3 oppCol = texture2D(uFrontTex, clamp(vUv, 0.001, 0.999)).rgb;
-      // Cast shadow swept onto the opposite half by the turning flap
-      float flapDist = min(abs(q.x), 0.25);
-      float spineShad = 1.0 - 0.18 * exp(-flapDist / 0.08) * arc;
-      float staticFade = 1.0 - smoothstep(0.66, 0.94, p);
-      outCol = vec4(oppCol * spineShad, staticFade);
+      float flapDist = min(abs(q.x), 0.28);
+      float spineShad = 1.0 - 0.20 * exp(-flapDist / 0.09) * arc;
+      float staticFade = 1.0 - smoothstep(0.86, 0.98, p);
+      baseUnder = vec4(oppCol * spineShad, staticFade);
+    }
+
+    if (cov3 > 0.001) {
+      vec3 backCol = sampleBackface(Q3, aspect);
+      // Pocket crease depth right beside fold line + subtle satin paper bounce
+      float crease = 1.0 - 0.16 * exp(s / (R * 1.12)) * arc;
+      float bowSheen = 0.022 * exp(-abs(s) / (R * 4.5)) * arc * (uIsDark > 0.5 ? 0.5 : 1.0);
+      vec3 lit3 = applyPaperEdgeRim(backCol * crease + vec3(bowSheen), d3, px, arc);
+      outCol = overPremul(vec4(lit3, cov3 * spreadSettleAlpha), baseUnder);
+    } else {
+      outCol = baseUnder;
     }
   }
 
-  // Soft center book-spine gutter depth in spread mode
+  // Book-spine gutter depth & binding highlight in two-page spread mode
   if (uSpread > 0.5 && outCol.a > 0.05) {
     float spineDist = abs(vUv.x - 0.5) * aspect;
-    float spineShadow = 1.0 - 0.07 * exp(-spineDist / 0.018);
-    outCol.rgb *= spineShadow;
+    float spineShadow = 1.0 - 0.085 * exp(-spineDist / 0.020);
+    float spineRimGlow = 0.018 * exp(-pow((spineDist - 0.022) / 0.012, 2.0)) * (uIsDark > 0.5 ? 0.35 : 1.0);
+    outCol.rgb = outCol.rgb * spineShadow + vec3(spineRimGlow);
   }
 
   // Output premultiplied alpha so browser WebGL compositing is artifact-free
@@ -617,7 +691,7 @@ const CssStripFallback: React.FC<{
       const sheetW = geo.side === 'full' ? containerW : containerW * 0.5;
       const stripW = sheetW / FALLBACK_STRIP_COUNT;
       const sign = geo.hingeLeft ? -1 : 1;
-      const eased = 1 - Math.pow(1 - p, 2);
+      const eased = bookLeafEase(p);
       const baseDeg = eased * 180;
       let xAcc = 0;
       let zAcc = 0;
@@ -758,7 +832,6 @@ export const PaperFlipOverlay: React.FC<{
     }
     gl.useProgram(prog);
 
-    // Fullscreen triangle-strip quad
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
@@ -766,7 +839,6 @@ export const PaperFlipOverlay: React.FC<{
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
-    // Build source texture canvas synchronously or asynchronously (PDF data URLs)
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
@@ -786,7 +858,6 @@ export const PaperFlipOverlay: React.FC<{
     if (flip.snapshotCanvas && flip.snapshotCanvas.width > 0 && flip.snapshotCanvas.height > 0) {
       uploadCanvasTexture(flip.snapshotCanvas);
     } else {
-      // Fallback: synthesize solid paper texture immediately, then paint snapshotImages if provided
       const off = document.createElement('canvas');
       off.width = Math.max(2, Math.round(width * dpr));
       off.height = Math.max(2, Math.round(height * dpr));
@@ -871,6 +942,7 @@ export const PaperFlipOverlay: React.FC<{
     let lastProgress = metricsRef?.current ? metricsRef.current.progress : 0;
     let settleStartProgress = lastProgress;
     let settleStartTime = startTime;
+    let settleDuration = PAPER_FLIP_MS * 0.72;
     let prevMode: FlipMetrics['mode'] = metricsRef?.current?.mode || 'settling';
 
     const tick = (now: number) => {
@@ -880,8 +952,7 @@ export const PaperFlipOverlay: React.FC<{
 
       if (!m || !flip.interactive) {
         const t = Math.min(1, (now - startTime) / PAPER_FLIP_MS);
-        const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-        drawFrame(eased, cornerY);
+        drawFrame(bookLeafEase(t), cornerY);
         if (t >= 1) {
           onDone();
           return;
@@ -903,10 +974,12 @@ export const PaperFlipOverlay: React.FC<{
           prevMode = 'settling';
           settleStartProgress = lastProgress;
           settleStartTime = now;
+          const remain = Math.abs(m.targetProgress - settleStartProgress);
+          const vel = Math.max(1.25, m.releaseVelocity || 0);
+          const velBasedMs = (remain / vel) * 1000 * 1.15;
+          settleDuration = Math.min(440, Math.max(150, Math.min(remain * PAPER_FLIP_MS * 0.85, velBasedMs || 440)));
         }
-        const remain = Math.abs(m.targetProgress - settleStartProgress);
-        const duration = Math.max(180, remain * PAPER_FLIP_MS * 0.85);
-        const t = Math.min(1, (now - settleStartTime) / duration);
+        const t = Math.min(1, (now - settleStartTime) / Math.max(120, settleDuration));
         const easeOut = 1 - Math.pow(1 - t, 3);
         const p = settleStartProgress + (m.targetProgress - settleStartProgress) * easeOut;
         lastProgress = p;

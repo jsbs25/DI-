@@ -182,16 +182,6 @@ export default function App() {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => killTransitions.remove());
     });
-    const isPink = root.classList.contains('pink-theme');
-    const bgColor = isPink
-      ? theme === 'dark' ? '#260a18' : '#fff1f5'
-      : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
-    root.style.backgroundColor = bgColor;
-    document.body.style.backgroundColor = bgColor;
-    const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
-    metaTags.forEach((m) => m.setAttribute('content', bgColor));
-    // 状态栏样式跟主题同步（PWA 顶部清晰修复）：浅色 default（深色图标），深色 black-translucent（白色图标）
-    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default');
     try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v2', theme); } catch {}
   }, [theme]);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
@@ -267,13 +257,28 @@ export default function App() {
   }, [openCommandPalette]);
   const [immersive, setImmersive] = useState(false);
   const [libraryReaderActive, setLibraryReaderActive] = useState(false);
+  const [readerSurface, setReaderSurface] = useState<{ bg: string; isDark: boolean } | null>(null);
   useEffect(() => {
     const onReaderActive = (e: Event) => {
       const detail = (e as CustomEvent<{ active?: boolean }>).detail;
-      setLibraryReaderActive(Boolean(detail?.active));
+      const active = Boolean(detail?.active);
+      setLibraryReaderActive(active);
+      if (!active) setReaderSurface(null);
+    };
+    const onReaderSurface = (e: Event) => {
+      const detail = (e as CustomEvent<{ bg?: string; isDark?: boolean } | null>).detail;
+      if (detail && typeof detail.bg === 'string' && detail.bg) {
+        setReaderSurface({ bg: detail.bg, isDark: Boolean(detail.isDark) });
+      } else {
+        setReaderSurface(null);
+      }
     };
     window.addEventListener('one-library-reader-active', onReaderActive);
-    return () => window.removeEventListener('one-library-reader-active', onReaderActive);
+    window.addEventListener('one-library-reader-surface', onReaderSurface);
+    return () => {
+      window.removeEventListener('one-library-reader-active', onReaderActive);
+      window.removeEventListener('one-library-reader-surface', onReaderSurface);
+    };
   }, []);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [isNarrowViewport, setIsNarrowViewport] = useState<boolean>(() =>
@@ -302,19 +307,31 @@ export default function App() {
   const isWifePinkTheme = currentUser?.memberNumber === '00002' && currentTab === 'globe';
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle('pink-theme', isWifePinkTheme);
-    const bgColor = isWifePinkTheme
-      ? theme === 'dark' ? '#260a18' : '#fff1f5'
-      : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
+    const readerOn = libraryReaderActive && readerSurface !== null;
+    root.classList.toggle('pink-theme', isWifePinkTheme && !libraryReaderActive);
+    root.classList.toggle('one-reader-active', libraryReaderActive);
+    if (readerOn && readerSurface) {
+      root.style.setProperty('--one-reader-bg', readerSurface.bg);
+    } else {
+      root.style.removeProperty('--one-reader-bg');
+    }
+    const effectiveDark = readerOn && readerSurface ? readerSurface.isDark : theme === 'dark';
+    const bgColor = readerOn && readerSurface
+      ? readerSurface.bg
+      : isWifePinkTheme
+        ? theme === 'dark' ? '#260a18' : '#fff1f5'
+        : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
     metaTags.forEach((m) => m.setAttribute('content', bgColor));
-    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default');
+    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', effectiveDark ? 'black-translucent' : 'default');
     return () => {
       root.classList.remove('pink-theme');
+      root.classList.remove('one-reader-active');
+      root.style.removeProperty('--one-reader-bg');
     };
-  }, [isWifePinkTheme, theme, currentTab]);
+  }, [isWifePinkTheme, libraryReaderActive, readerSurface, theme, currentTab]);
   const [nodes, setNodes] = useState<GlobeUserNode[]>([]);
   const [countries, setCountries] = useState<GlobeCountryStat[]>([]);
   const [posts, setPosts] = useState<Post[]>([]);
@@ -1158,7 +1175,7 @@ export default function App() {
   }
 
   // 阶段 3：桌面左侧导航常驻（含主页；AI 中心是全屏聊天工作区，保持无侧栏）
-  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub';
+  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub' && !libraryReaderActive;
   // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
   // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
   // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
@@ -1187,7 +1204,7 @@ export default function App() {
       <div className={showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[232px]' : 'lg:pl-[72px]') : ''}>
       {/* Boss 2026-12-03 定版：书库顶部与全站同一套——书库页也渲染全局顶栏（ONE 徽标+标题+头像），
           书库自带 header 降为顶栏下的工具条（搜索/导入/主题/通讯），不再自成一套顶栏。AI 中心仍为全屏工作区除外。 */}
-      {currentTab !== 'aihub' && (
+      {currentTab !== 'aihub' && !libraryReaderActive && (
         <Navbar
           currentTab={currentTab}
           immersive={immersive}
@@ -1372,8 +1389,8 @@ export default function App() {
           </div>
         )}
         {hasOpenedLibrary && (
-        <div className={currentTab === 'library' ? `block ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'library'}>
-          <div className="h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col text-[var(--color-one-text)]">
+        <div className={currentTab === 'library' ? (libraryReaderActive ? 'block' : `block ${pageEnterClass}`) : 'hidden'} aria-hidden={currentTab !== 'library'}>
+          <div className={libraryReaderActive ? 'h-full w-full max-w-full flex flex-col text-[var(--color-one-text)]' : 'h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col text-[var(--color-one-text)]'}>
             <DigitalLibrary
               lang={lang}
               currentUser={currentUser}
@@ -1545,11 +1562,13 @@ export default function App() {
           </div>
         </footer>
       )}
-      <GlobalMiniPlayer
-        currentTab={currentTab}
-        lang={lang}
-        onOpenMusic={() => navigateToTab('venus')}
-      />
+      {!libraryReaderActive && (
+        <GlobalMiniPlayer
+          currentTab={currentTab}
+          lang={lang}
+          onOpenMusic={() => navigateToTab('venus')}
+        />
+      )}
       {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}
       <OneToastHost />
 

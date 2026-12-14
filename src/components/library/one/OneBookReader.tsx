@@ -366,6 +366,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     dir: 'next' | 'prev';
     startX: number;
     startY: number;
+    lastX: number;
+    lastTime: number;
+    vx: number;
     pointerId: number;
     activated: boolean;
     prevChapter: number;
@@ -380,9 +383,19 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('one-library-reader-active', { detail: { active: true } }));
     return () => {
+      window.dispatchEvent(new CustomEvent('one-library-reader-surface', { detail: null }));
       window.dispatchEvent(new CustomEvent('one-library-reader-active', { detail: { active: false } }));
     };
   }, []);
+
+  // Broadcast reflowable reader surface palette when Branch 3 is active
+  useEffect(() => {
+    if ((isPdfBook(book) && pdfMode === 'pdf') || (useNativeEpubFallback && epubSourceUrl)) return;
+    const ts = THEME_STYLES[themeKey];
+    window.dispatchEvent(
+      new CustomEvent('one-library-reader-surface', { detail: { bg: ts.bg, isDark: ts.isDark } }),
+    );
+  }, [book, epubSourceUrl, pdfMode, themeKey, useNativeEpubFallback]);
 
   // Persist preference changes quietly
   useEffect(() => {
@@ -1359,12 +1372,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
+      className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: READER_UI_SANS_FONT }}
     >
       {/* Floating Apple-Books Liquid-Glass Top Controls (auto-hidden while reading) */}
       <header
-        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,env(safe-area-inset-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
+        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,var(--one-safe-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
           controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
         }`}
       >
@@ -1751,7 +1764,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         {/* Frosted Translucent Floating TOC / Bookmarks / Notes / Search Popover */}
         {drawerTab && (
           <aside
-            className={`fixed top-[max(60px,calc(env(safe-area-inset-top)+52px))] bottom-16 ${
+            className={`fixed top-[max(60px,calc(var(--one-safe-top)+52px))] bottom-[max(4rem,calc(var(--one-safe-bottom)+3rem))] ${
               uiRtl ? 'right-3.5 sm:right-6' : 'left-3.5 sm:left-6'
             } w-80 max-w-[88vw] rounded-[24px] border backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.18)] flex flex-col z-[125] overflow-hidden`}
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
@@ -1930,26 +1943,32 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const relX = (e.clientX - rect.left) / rect.width;
             const canGoNext = safePageIndex < chapterPages.length - 1 || currentChapterIndex < outline.length - 1;
             const canGoPrev = safePageIndex > 0 || currentChapterIndex > 0;
-            if (relX > 0.84) {
+            if (relX > 0.78) {
               const dir: 'next' | 'prev' = bookRtl ? 'prev' : 'next';
               if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
               dragFlipRef.current = {
                 dir,
                 startX: e.clientX,
                 startY: e.clientY,
+                lastX: e.clientX,
+                lastTime: performance.now(),
+                vx: 0,
                 pointerId: e.pointerId,
                 activated: false,
                 prevChapter: currentChapterIndex,
                 prevPage: safePageIndex,
                 lastProgress: 0,
               };
-            } else if (relX < 0.16) {
+            } else if (relX < 0.22) {
               const dir: 'next' | 'prev' = bookRtl ? 'next' : 'prev';
               if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
               dragFlipRef.current = {
                 dir,
                 startX: e.clientX,
                 startY: e.clientY,
+                lastX: e.clientX,
+                lastTime: performance.now(),
+                vx: 0,
                 pointerId: e.pointerId,
                 activated: false,
                 prevChapter: currentChapterIndex,
@@ -1963,12 +1982,18 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             if (!st || e.pointerId !== st.pointerId || layoutMode !== 'paged') return;
             const rect = stageRef.current?.getBoundingClientRect();
             if (!rect) return;
+            const now = performance.now();
+            const dt = Math.max(4, now - st.lastTime);
+            const instVx = (e.clientX - st.lastX) / dt;
+            st.vx = st.vx * 0.55 + instVx * 0.45;
+            st.lastX = e.clientX;
+            st.lastTime = now;
             const dx = e.clientX - st.startX;
             const dy = e.clientY - st.startY;
             const rawDist = Math.abs(dx);
             const relY = Math.min(0.9, Math.max(0.1, (e.clientY - rect.top) / Math.max(1, rect.height)));
             if (!st.activated) {
-              if (rawDist < 14 || rawDist < Math.abs(dy) * 1.15) return;
+              if (rawDist < 12 || rawDist < Math.abs(dy) * 1.1) return;
               const article = articleRef.current || stageRef.current?.querySelector('article');
               const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
               const ts = THEME_STYLES[themeKey];
@@ -2009,7 +2034,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 relY,
               );
             }
-            const progress = Math.min(0.98, Math.max(0.02, rawDist / Math.max(220, rect.width * 0.68)));
+            const dragSpan = Math.max(210, rect.width * 0.64);
+            const progress = Math.min(0.98, Math.max(0.02, rawDist / dragSpan));
             st.lastProgress = progress;
             updateInteractive(progress, relY);
           }}
@@ -2018,7 +2044,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             if (!st || e.pointerId !== st.pointerId) return;
             dragFlipRef.current = null;
             if (!st.activated) return;
-            const complete = st.lastProgress >= 0.24;
+            const rect = stageRef.current?.getBoundingClientRect();
+            const dragSpan = Math.max(210, (rect?.width || 400) * 0.64);
+            const forwardDir = (st.dir === 'next') !== bookRtl ? -1 : 1;
+            const directionalSpeed = (st.vx * forwardDir * 1000) / dragSpan;
+            const complete = st.lastProgress >= 0.22 || (directionalSpeed >= 0.28 && st.lastProgress >= 0.05);
+            const flickVel = Math.max(0.4, Math.min(4.2, Math.abs(directionalSpeed)));
             settleInteractive(complete, (ok) => {
               if (!ok) {
                 jumpToLastPageRef.current = false;
@@ -2028,7 +2059,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                   setCurrentPageInChapter(st.prevPage);
                 }
               }
-            });
+            }, flickVel);
           }}
           onPointerCancel={() => {
             const st = dragFlipRef.current;
@@ -2133,7 +2164,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             </div>
           ) : layoutMode === 'paged' ? (
             <div
-              className="relative flex-1 flex items-stretch justify-center pt-4 pb-3 overflow-hidden"
+              className="relative flex-1 flex items-stretch justify-center pt-[max(1rem,var(--one-safe-top))] pb-3 overflow-hidden"
               style={{ paddingInline: horizontalPad }}
             >
               {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
@@ -2191,7 +2222,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               </article>
             </div>
           ) : (
-            <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-10 py-8">
+            <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-10 pt-[max(2rem,var(--one-safe-top))] pb-[max(2rem,var(--one-safe-bottom))]">
               <article
                 dir={bookRtl ? 'rtl' : 'ltr'}
                 lang={book.language || undefined}
@@ -2458,7 +2489,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         type="button"
         onClick={() => setShowAppearance((v) => !v)}
         aria-label="Typography & Appearance"
-        className={`fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] ${
+        className={`fixed bottom-[max(18px,calc(var(--one-safe-bottom)+10px))] ${
           uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
         } z-40 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 cursor-pointer active:scale-95 ${
           controlsActive ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none'
@@ -2574,7 +2605,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
       {/* Apple Books Floating Frosted-Glass Page Scrubber with Live Preview Bubble */}
       <div
-        className={`fixed bottom-9 left-1/2 -translate-x-1/2 z-[110] w-[min(92vw,480px)] transition-[opacity,transform] duration-200 ${
+        className={`fixed bottom-[max(36px,calc(var(--one-safe-bottom)+26px))] left-1/2 -translate-x-1/2 z-[110] w-[min(92vw,480px)] transition-[opacity,transform] duration-200 ${
           controlsActive && layoutMode === 'paged' ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
         }`}
       >
@@ -2659,7 +2690,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       </div>
 
       {/* Minimal Apple Books Bottom Progress Bar with Remaining Reading Time */}
-      <footer className="shrink-0 z-20 pointer-events-none select-none">
+      <footer className="shrink-0 z-20 pointer-events-none select-none pb-[var(--one-safe-bottom)]">
         <div
           className="px-4 py-1 flex items-center justify-center gap-2.5 text-[11px] tracking-wide"
           style={{ color: tStyle.muted }}

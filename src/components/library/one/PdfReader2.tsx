@@ -848,6 +848,9 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     dir: 'next' | 'prev';
     startX: number;
     startY: number;
+    lastX: number;
+    lastTime: number;
+    vx: number;
     pointerId: number;
     activated: boolean;
     prevPage: number;
@@ -866,6 +869,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   useEffect(() => {
     onProgressChangeRef.current = onProgressChange;
   }, [onProgressChange]);
+
+  useEffect(() => {
+    const ts = PDF_THEME_TOKENS[theme];
+    window.dispatchEvent(
+      new CustomEvent('one-library-reader-surface', { detail: { bg: ts.bg, isDark: theme === 'night' } }),
+    );
+  }, [theme]);
 
   useEffect(() => {
     try {
@@ -2002,12 +2012,12 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
+      className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: PDF_UI_SANS_FONT }}
     >
       {/* Floating Apple-Books Circular Liquid-Glass Top Controls (auto-hidden while reading) */}
       <header
-        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,env(safe-area-inset-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
+        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,var(--one-safe-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
           controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
         }`}
       >
@@ -2347,7 +2357,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         {/* Frosted Translucent Floating TOC / Notes / Search Popover */}
         {(showToc || showSearch || showNotes) && (
           <aside
-            className={`fixed top-[max(60px,calc(env(safe-area-inset-top)+52px))] bottom-16 ${
+            className={`fixed top-[max(60px,calc(var(--one-safe-top)+52px))] bottom-[max(4rem,calc(var(--one-safe-bottom)+3rem))] ${
               uiRtl ? 'right-3.5 sm:right-6' : 'left-3.5 sm:left-6'
             } w-80 max-w-[88vw] rounded-[24px] border backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.18)] flex flex-col z-[125] overflow-hidden`}
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder, color: tStyle.ink }}
@@ -2533,25 +2543,31 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const pageStep = isSpreadActive ? 2 : 1;
             const canGoNext = currentPage + pageStep <= numPages || (isSpreadActive && spreadBasePage + 2 <= numPages);
             const canGoPrev = currentPage > 1;
-            if (relX > 0.84) {
+            if (relX > 0.78) {
               const dir: 'next' | 'prev' = rtl ? 'prev' : 'next';
               if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
               dragFlipRef.current = {
                 dir,
                 startX: e.clientX,
                 startY: e.clientY,
+                lastX: e.clientX,
+                lastTime: performance.now(),
+                vx: 0,
                 pointerId: e.pointerId,
                 activated: false,
                 prevPage: currentPage,
                 lastProgress: 0,
               };
-            } else if (relX < 0.16) {
+            } else if (relX < 0.22) {
               const dir: 'next' | 'prev' = rtl ? 'next' : 'prev';
               if ((dir === 'next' && !canGoNext) || (dir === 'prev' && !canGoPrev)) return;
               dragFlipRef.current = {
                 dir,
                 startX: e.clientX,
                 startY: e.clientY,
+                lastX: e.clientX,
+                lastTime: performance.now(),
+                vx: 0,
                 pointerId: e.pointerId,
                 activated: false,
                 prevPage: currentPage,
@@ -2564,12 +2580,18 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             if (!st || e.pointerId !== st.pointerId) return;
             const rect = containerRef.current?.getBoundingClientRect();
             if (!rect) return;
+            const now = performance.now();
+            const dt = Math.max(4, now - st.lastTime);
+            const instVx = (e.clientX - st.lastX) / dt;
+            st.vx = st.vx * 0.55 + instVx * 0.45;
+            st.lastX = e.clientX;
+            st.lastTime = now;
             const dx = e.clientX - st.startX;
             const dy = e.clientY - st.startY;
             const rawDist = Math.abs(dx);
             const relY = Math.min(0.9, Math.max(0.1, (e.clientY - rect.top) / Math.max(1, rect.height)));
             if (!st.activated) {
-              if (rawDist < 14 || rawDist < Math.abs(dy) * 1.15) return;
+              if (rawDist < 12 || rawDist < Math.abs(dy) * 1.1) return;
               const snap = capturePdfCurlPayload();
               st.activated = true;
               suppressNextClickRef.current = true;
@@ -2600,7 +2622,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 relY,
               );
             }
-            const progress = Math.min(0.98, Math.max(0.02, rawDist / Math.max(220, rect.width * 0.68)));
+            const dragSpan = Math.max(210, rect.width * 0.64);
+            const progress = Math.min(0.98, Math.max(0.02, rawDist / dragSpan));
             st.lastProgress = progress;
             updateInteractive(progress, relY);
           }}
@@ -2609,10 +2632,15 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             if (!st || e.pointerId !== st.pointerId) return;
             dragFlipRef.current = null;
             if (!st.activated) return;
-            const complete = st.lastProgress >= 0.24;
+            const rect = containerRef.current?.getBoundingClientRect();
+            const dragSpan = Math.max(210, (rect?.width || 400) * 0.64);
+            const forwardDir = (st.dir === 'next') !== rtl ? -1 : 1;
+            const directionalSpeed = (st.vx * forwardDir * 1000) / dragSpan;
+            const complete = st.lastProgress >= 0.22 || (directionalSpeed >= 0.28 && st.lastProgress >= 0.05);
+            const flickVel = Math.max(0.4, Math.min(4.2, Math.abs(directionalSpeed)));
             settleInteractive(complete, (ok) => {
               if (!ok) setCurrentPage(st.prevPage);
-            });
+            }, flickVel);
           }}
           onPointerCancel={() => {
             const st = dragFlipRef.current;
@@ -2686,8 +2714,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           }}
           className={`flex-1 overflow-auto overscroll-contain ${
             displayMode === 'reader'
-              ? 'px-6 sm:px-10 md:px-14 pt-6 pb-12'
-              : 'px-2 sm:px-6 pt-4 pb-10'
+              ? 'px-6 sm:px-10 md:px-14 pt-[max(1.5rem,var(--one-safe-top))] pb-[max(3rem,calc(var(--one-safe-bottom)+1.5rem))]'
+              : 'px-2 sm:px-6 pt-[max(1rem,var(--one-safe-top))] pb-[max(2.5rem,calc(var(--one-safe-bottom)+1.25rem))]'
           }`}
         >
           {loading ? (
@@ -3018,7 +3046,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         type="button"
         onClick={() => setShowReaderSettings((v) => !v)}
         aria-label={locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '阅读外观与排版'}
-        className={`fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] ${
+        className={`fixed bottom-[max(18px,calc(var(--one-safe-bottom)+10px))] ${
           uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
         } z-40 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 cursor-pointer active:scale-95 ${
           controlsActive ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none'
@@ -3088,7 +3116,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           </div>
 
           <div
-            className="px-4 pb-[max(6px,env(safe-area-inset-bottom))] flex items-center justify-center gap-3 text-[11px] tracking-wide"
+            className="px-4 pb-[max(6px,var(--one-safe-bottom))] flex items-center justify-center gap-3 text-[11px] tracking-wide"
             style={{ color: tStyle.muted }}
           >
             <span className="opacity-85">

@@ -63,6 +63,12 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
   const glassSurfaceBg = palette.isDark ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
   const glassBorder = palette.isDark ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
 
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent('one-library-reader-surface', { detail: { bg: palette.bg, isDark: palette.isDark } }),
+    );
+  }, [palette.bg, palette.isDark]);
+
   const turnWithFlip = useCallback(
     (dir: 'next' | 'prev', cornerRelY = 0.84) => {
       setChromeVisible(false);
@@ -94,7 +100,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
       window.setTimeout(() => {
         if (dir === 'next') renditionRef.current?.next?.();
         else renditionRef.current?.prev?.();
-      }, 95);
+      }, 65);
     },
     [palette.bg, palette.surface, rtl, triggerFlip],
   );
@@ -223,12 +229,12 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
   return (
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none"
+      className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none"
       style={{ backgroundColor: palette.bg, color: palette.ink }}
     >
       {/* Floating Apple-Books Liquid-Glass Top Controls */}
       <header
-        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,env(safe-area-inset-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
+        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,var(--one-safe-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
           controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
         }`}
       >
@@ -268,10 +274,10 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         </div>
       </header>
 
-      <div className="relative flex-1 min-h-0 flex overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex overflow-hidden pt-[var(--one-safe-top)]">
         {showToc && (
           <aside
-            className="fixed top-[max(62px,calc(env(safe-area-inset-top)+52px))] bottom-20 start-3.5 sm:start-6 z-40 w-80 max-w-[86vw] rounded-3xl p-4 overflow-y-auto backdrop-blur-2xl border shadow-[0_20px_50px_rgba(0,0,0,0.16)]"
+            className="fixed top-[max(62px,calc(var(--one-safe-top)+52px))] bottom-[max(5rem,calc(var(--one-safe-bottom)+4rem))] start-3.5 sm:start-6 z-40 w-80 max-w-[86vw] rounded-3xl p-4 overflow-y-auto backdrop-blur-2xl border shadow-[0_20px_50px_rgba(0,0,0,0.16)]"
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             <div className="flex items-center justify-between mb-3 px-1">
@@ -409,7 +415,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         type="button"
         onClick={() => setShowSettings((v) => !v)}
         aria-label={locale === 'en' ? 'Appearance' : locale === 'ar' ? 'المظهر' : '阅读外观'}
-        className={`fixed bottom-[max(18px,calc(env(safe-area-inset-bottom)+10px))] ${
+        className={`fixed bottom-[max(18px,calc(var(--one-safe-bottom)+10px))] ${
           uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
         } z-40 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 cursor-pointer active:scale-95 ${
           controlsActive ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none'
@@ -421,7 +427,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
 
       {/* Auto-hiding prev/next pill */}
       <div
-        className={`fixed bottom-9 inset-x-0 z-30 flex justify-center pointer-events-none transition-all duration-300 ${
+        className={`fixed bottom-[max(36px,calc(var(--one-safe-bottom)+26px))] inset-x-0 z-30 flex justify-center pointer-events-none transition-all duration-300 ${
           controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
         }`}
       >
@@ -440,7 +446,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
       </div>
 
       {/* Quiet bottom progress hairline */}
-      <footer className="shrink-0 z-20 pointer-events-none select-none">
+      <footer className="shrink-0 z-20 pointer-events-none select-none pb-[var(--one-safe-bottom)]">
         <div className="px-4 py-1 flex items-center justify-center text-[11px] opacity-75 tabular-nums">
           {progressPct}%
         </div>
