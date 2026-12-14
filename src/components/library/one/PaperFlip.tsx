@@ -496,7 +496,7 @@ void main() {
   float dropShadow = 0.0;
   if (s > R) {
     float sd = s - R;
-    dropShadow = (0.36 * exp(-sd / (R * 1.05)) + 0.12 * exp(-sd / (R * 3.6))) * (0.28 + 0.72 * arc);
+    dropShadow = (0.31 * exp(-sd / (R * 1.45)) + 0.14 * exp(-sd / (R * 4.8))) * (0.28 + 0.72 * arc);
   } else if (s > 0.0) {
     dropShadow = 0.24 * arc;
   }
@@ -713,7 +713,9 @@ const CssStripFallback: React.FC<{
         const deg = Math.min(180, Math.max(0, baseDeg));
         const rad = (deg * Math.PI) / 180;
         const ox = geo.hingeLeft ? xAcc : sheetW - xAcc - stripW;
-        el.style.transform = `translate3d(${ox.toFixed(1)}px, 0, ${zAcc.toFixed(1)}px) rotateY(${(sign * deg).toFixed(1)}deg)`;
+        const stripRatio = si / Math.max(1, FALLBACK_STRIP_COUNT - 1) - 0.5;
+        const diagonal = stripRatio * (m?.dragAngle || 0) * 16;
+        el.style.transform = `translate3d(${ox.toFixed(1)}px, 0, ${zAcc.toFixed(1)}px) rotateZ(${diagonal.toFixed(2)}deg) rotateY(${(sign * deg).toFixed(1)}deg)`;
         xAcc += Math.cos(rad) * stripW;
         zAcc += Math.sin(rad) * stripW;
       }
