@@ -6,6 +6,8 @@
 .one-reader-chrome__top {
   position: fixed;
   z-index: 145;
+  /* Match the iOS status-bar / Dynamic Island safe area to the active page. */
+  background-color: var(--one-reader-bg, transparent);
   top: 0;
   inset-inline: 0;
   display: grid;
@@ -31,6 +33,7 @@
 }
 .one-reader-chrome__heading {
   min-width: 0;
+  margin-inline: 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -40,7 +43,9 @@
   pointer-events: none;
 }
 .one-reader-chrome__title {
+  display: block;
   width: 100%;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
