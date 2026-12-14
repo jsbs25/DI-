@@ -972,6 +972,12 @@ export const PaperFlipOverlay: React.FC<{
     const glCanvas = canvasRef.current;
     if (!glCanvas) return;
 
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      setWebglUnsupported(true);
+    };
+    glCanvas.addEventListener('webglcontextlost', onContextLost, { once: true });
+
     const parent = glCanvas.parentElement;
     const width = Math.max(2, parent?.clientWidth || window.innerWidth || 800);
     const height = Math.max(2, parent?.clientHeight || window.innerHeight || 600);
@@ -1171,9 +1177,10 @@ export const PaperFlipOverlay: React.FC<{
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
-      gl.deleteTexture(tex);
-      gl.deleteBuffer(buf);
-      gl.deleteProgram(prog);
+      glCanvas.removeEventListener('webglcontextlost', onContextLost);
+      try { gl.deleteTexture(tex); } catch {}
+      try { gl.deleteBuffer(buf); } catch {}
+      try { gl.deleteProgram(prog); } catch {}
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flip.id]);
