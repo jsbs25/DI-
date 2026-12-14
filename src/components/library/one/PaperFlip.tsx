@@ -34,6 +34,8 @@ export interface PaperFlipState {
   snapshot?: React.ReactNode | null;
   /** Interactive drag mode: controlled externally by progressRef until released */
   interactive?: boolean;
+  /** 'curl' = conical WebGL curl; 'cover' = Cover Reveal slide (outgoing sheet slides away). */
+  mode?: 'curl' | 'cover';
 }
 
 export interface ReaderChromeSnapshot {
@@ -947,11 +949,162 @@ const CssStripFallback: React.FC<{
   );
 };
 
+
+// =============================================================================
+// COVER REVEAL OVERLAY (Apple Books slide: outgoing sheet slides away,
+// incoming page stays still underneath and is revealed)
+// =============================================================================
+
+export const COVER_REVEAL_MS = 320;
+
+/** cubic-bezier(0.22, 1, 0.36, 1) — Apple damping curve. */
+function coverRevealEase(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  // Solve bezier x(u)=x for u (Newton), then return y(u).
+  let u = x;
+  for (let i = 0; i < 5; i++) {
+    const xu = 3 * (1 - u) * (1 - u) * u * 0.22 + 3 * (1 - u) * u * u * 0.36 + u * u * u;
+    const dxu = 3 * (1 - u) * (1 - u) * 0.22 + 6 * (1 - u) * u * (0.36 - 0.22) + 3 * u * u * (1 - 0.36);
+    if (Math.abs(dxu) < 1e-6) break;
+    u = Math.min(1, Math.max(0, u - (xu - x) / dxu));
+  }
+  return 3 * (1 - u) * u * u + u * u * u;
+}
+
+const CoverRevealOverlay: React.FC<{
+  flip: PaperFlipState;
+  metricsRef?: React.MutableRefObject<FlipMetrics>;
+  onDone: () => void;
+}> = ({ flip, metricsRef, onDone }) => {
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Travel direction of the outgoing sheet: next slides toward the spine side
+  // (left in LTR, right in RTL); prev slides back the opposite way.
+  const sign = (flip.dir === 'next') !== flip.rtl ? -1 : 1;
+  const paperRgb = hexToRgbNorm(flip.paper);
+  const isDark = (paperRgb[0] + paperRgb[1] + paperRgb[2]) / 3 < 0.35;
+
+  // Mount the outgoing page snapshot (header/footer already baked in) as the sheet.
+  useEffect(() => {
+    const host = contentRef.current;
+    if (!host) return;
+    host.innerHTML = '';
+    if (flip.snapshotCanvas && flip.snapshotCanvas.width > 0) {
+      const c = document.createElement('canvas');
+      c.width = flip.snapshotCanvas.width;
+      c.height = flip.snapshotCanvas.height;
+      c.style.width = '100%';
+      c.style.height = '100%';
+      c.style.display = 'block';
+      c.getContext('2d')?.drawImage(flip.snapshotCanvas, 0, 0);
+      host.appendChild(c);
+    } else if (flip.snapshotImages?.some(Boolean)) {
+      const img = document.createElement('img');
+      img.src = flip.snapshotImages.find(Boolean) as string;
+      img.alt = '';
+      img.style.width = '100%';
+      img.style.height = '100%';
+      img.style.objectFit = 'contain';
+      host.appendChild(img);
+    } else if (flip.snapshotNode) {
+      host.appendChild(flip.snapshotNode.cloneNode(true));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flip.id]);
+
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      if (metricsRef?.current?.onSettled) {
+        metricsRef.current.onSettled(metricsRef.current.targetProgress >= 0.5);
+      }
+      onDone();
+      return;
+    }
+    let rafId = 0;
+    let disposed = false;
+    const startTime = performance.now();
+    let lastFrac = 0;
+    let settleStartFrac = 0;
+    let settleStartTime = startTime;
+    let settleDuration = COVER_REVEAL_MS;
+    let prevMode: FlipMetrics['mode'] = metricsRef?.current?.mode || 'settling';
+
+    const apply = (frac: number) => {
+      lastFrac = frac;
+      const el = sheetRef.current;
+      if (el) el.style.transform = `translateX(${sign * frac * 100}%)`;
+    };
+
+    const tick = (now: number) => {
+      if (disposed) return;
+      const m = metricsRef?.current;
+      if (!m || !flip.interactive) {
+        const t = Math.min(1, (now - startTime) / COVER_REVEAL_MS);
+        apply(coverRevealEase(t));
+        if (t >= 1) { onDone(); return; }
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      if (m.mode === 'dragging') {
+        prevMode = 'dragging';
+        // Drag span in callers is ~0.64 of width for progress=1; map back so
+        // the sheet tracks the finger 1:1.
+        apply(Math.min(1, m.progress * 0.64));
+        rafId = requestAnimationFrame(tick);
+        return;
+      }
+      if (m.mode === 'settling') {
+        if (prevMode !== 'settling') {
+          prevMode = 'settling';
+          settleStartFrac = lastFrac;
+          settleStartTime = now;
+          const target = m.targetProgress >= 0.5 ? 1 : 0;
+          const remain = Math.abs(target - settleStartFrac);
+          settleDuration = Math.max(120, Math.min(COVER_REVEAL_MS, remain * COVER_REVEAL_MS * 1.4));
+        }
+        const target = m.targetProgress >= 0.5 ? 1 : 0;
+        const t = Math.min(1, (now - settleStartTime) / settleDuration);
+        apply(settleStartFrac + (target - settleStartFrac) * coverRevealEase(t));
+        if (t >= 1) {
+          const cb = m.onSettled;
+          m.onSettled = undefined;
+          cb?.(target >= 0.5);
+          onDone();
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => { disposed = true; cancelAnimationFrame(rafId); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flip.id]);
+
+  return (
+    <div aria-hidden className="absolute inset-0 overflow-hidden pointer-events-none select-none" style={{ zIndex: 32 }}>
+      <div
+        ref={sheetRef}
+        className="absolute inset-0 will-change-transform"
+        style={{
+          zIndex: 2,
+          backgroundColor: flip.paper,
+          // Only a whisper of paper-edge shadow on the reveal edge.
+          boxShadow: sign < 0
+            ? `6px 0 16px rgba(0,0,0,${isDark ? 0.35 : 0.06})`
+            : `-6px 0 16px rgba(0,0,0,${isDark ? 0.35 : 0.06})`,
+        }}
+      >
+        <div ref={contentRef} className="absolute inset-0 overflow-hidden" />
+      </div>
+    </div>
+  );
+};
+
 // =============================================================================
 // PRIMARY OVERLAY COMPONENT (WebGL Shader + Auto Canvas Synthesis)
 // =============================================================================
 
-export const PaperFlipOverlay: React.FC<{
+const CurlPaperFlipOverlay: React.FC<{
   flip: PaperFlipState;
   metricsRef?: React.MutableRefObject<FlipMetrics>;
   onDone: () => void;
@@ -1197,4 +1350,15 @@ export const PaperFlipOverlay: React.FC<{
       style={{ zIndex: 32, clipPath: 'inset(0)', contain: 'paint' }}
     />
   );
+};
+
+export const PaperFlipOverlay: React.FC<{
+  flip: PaperFlipState;
+  metricsRef?: React.MutableRefObject<FlipMetrics>;
+  onDone: () => void;
+}> = ({ flip, metricsRef, onDone }) => {
+  if (flip.mode === 'cover') {
+    return <CoverRevealOverlay flip={flip} metricsRef={metricsRef} onDone={onDone} />;
+  }
+  return <CurlPaperFlipOverlay flip={flip} metricsRef={metricsRef} onDone={onDone} />;
 };

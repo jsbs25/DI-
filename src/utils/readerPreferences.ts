@@ -248,7 +248,7 @@ export function normalizePageTransition(transition?: string, layoutMode?: string
   if (transition === 'curl' || transition === 'slide' || transition === 'none' || transition === 'scroll') {
     return transition;
   }
-  return layoutMode === 'scroll' ? 'scroll' : 'curl';
+  return layoutMode === 'scroll' ? 'scroll' : 'slide';
 }
 
 /**
@@ -438,7 +438,7 @@ export const DEFAULT_READER_PREFS: ReaderPreferences = {
   readingDirection: 'auto',
   appleTheme: 'paper',
   brightness: 100,
-  pageTransition: 'curl',
+  pageTransition: 'slide',
 };
 
 const PREFS_KEY = 'earth_one_reader_prefs:v2';

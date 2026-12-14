@@ -303,7 +303,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const [pageTransition, setPageTransition] = useState<ReaderPageTransitionId>(() =>
     normalizePageTransition(savedPrefs.pageTransition, savedPrefs.layoutMode)
   );
-  const [slideAnim, setSlideAnim] = useState<{ dir: 'next' | 'prev'; seq: number } | null>(null);
   const [jumpHistory, setJumpHistory] = useState<Array<{ chapterIndex: number; pageIndex: number; chapterTitle: string; pageLabel: number }>>([]);
   const [scrubberDragging, setScrubberDragging] = useState<boolean>(false);
   const scrubberStartRef = useRef<{ chapterIndex: number; pageIndex: number; chapterTitle: string } | null>(null);
@@ -888,12 +887,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   }, [activePage, book.id, book.title, chapterPages.length, currentChapterIndex, currentChapterOutline, pdfMode, readerFormat, safePageIndex, segmentsMap, totalSegments]);
 
   const jumpToLastPageRef = useRef(false);
-  useEffect(() => {
-    if (!slideAnim) return;
-    const t = window.setTimeout(() => setSlideAnim(null), 240);
-    return () => window.clearTimeout(t);
-  }, [slideAnim]);
-
   const goToChapter = useCallback(
     async (chIdx: number, pageIdx = 0) => {
       const clamped = Math.min(Math.max(0, chIdx), Math.max(0, outline.length - 1));
@@ -970,10 +963,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     (dir: 'next' | 'prev', cornerRelY = 0.84) => {
       if (layoutMode !== 'paged') return;
       if (pageTransition === 'none') return;
-      if (pageTransition === 'slide') {
-        setSlideAnim((prev) => ({ dir, seq: (prev?.seq || 0) + 1 }));
-        return;
-      }
       const article = articleRef.current || stageRef.current?.querySelector('article');
       const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
       const ts = THEME_STYLES[themeKey];
@@ -982,6 +971,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       });
       triggerFlip({
         dir,
+        mode: pageTransition === 'slide' ? 'cover' : 'curl',
         rtl: bookRtl,
         spread: isSpread,
         paper: ts.bg,
@@ -1859,7 +1849,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               {(
                 [
                   { id: 'curl' as const, zh: '卷页', en: 'Curl', ar: 'طي' },
-                  { id: 'slide' as const, zh: '滑动', en: 'Slide', ar: 'انزلاق' },
+                  { id: 'slide' as const, zh: '掀开', en: 'Cover', ar: 'كشف' },
                   { id: 'none' as const, zh: '无动效', en: 'None', ar: 'فوري' },
                   { id: 'scroll' as const, zh: '滚动', en: 'Scroll', ar: 'تمرير' },
                 ]
@@ -2311,6 +2301,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               beginInteractive(
                 {
                   dir: st.dir,
+                  mode: pageTransition === 'slide' ? 'cover' : 'curl',
                   rtl: bookRtl,
                   spread: isSpread,
                   paper: ts.bg,
@@ -2474,8 +2465,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                   letterSpacing: bookRtl ? '0' : undefined,
                   unicodeBidi: 'plaintext',
                   transition: 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease',
-                  transform: slideAnim ? `translateX(${slideAnim.dir === 'next' ? (bookRtl ? '-16px' : '16px') : (bookRtl ? '16px' : '-16px')})` : 'translateX(0)',
-                  opacity: slideAnim ? 0.82 : 1,
+                  transform: 'translateX(0)',
                   ...(isSpread
                     ? { columnCount: 2, columnGap: `${spreadGap}px`, columnFill: 'auto' as const }
                     : {}),
