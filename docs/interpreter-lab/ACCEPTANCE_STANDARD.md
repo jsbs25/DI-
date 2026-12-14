@@ -36,6 +36,7 @@ Record timestamps on a monotonic clock and associate every measurement with a se
 | Time to first source text | First audible input frame → first useful source transcript |
 | Time to first translated text | First audible input frame → first useful target-language text |
 | First-visible latency event | Emit `first_visible_translated_text_ms` once per utterance, from first audible input to the first target text actually delivered to the UI; count native provider text and speculative preview, whichever appears first. |
+| Client capture-to-receive latency | Emit `client_first_visible_translated_text_ms` once per server segment, measured with the same browser monotonic clock from local speech-activity detection to receipt of the first non-empty translated-text event. Includes capture/VAD, uplink, server processing, and downlink; excludes React paint and audio playback. |
 | Time to first translated audio | First audible input frame → first playable target audio |
 | Partial update cadence | Time between visible provisional target updates while speech continues |
 | Stable-prefix latency | Time from a spoken word/phrase to the point its translation is no longer revised |
