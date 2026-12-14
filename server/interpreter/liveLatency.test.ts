@@ -21,6 +21,15 @@ test('first visible translated-text latency is claimed once per utterance', () =
   assert.equal(claimFirstVisibleTranslationLatencyMs(state, 11_500), null);
 });
 
+test('first visible translation uses the last audio frame only when onset is unavailable', () => {
+  const state = {
+    firstVisibleTranslatedTextEmitted: false,
+    activeTurnFirstAudioAt: 0,
+    lastAudioAt: 10_900,
+  };
+  assert.equal(claimFirstVisibleTranslationLatencyMs(state, 11_250), 350);
+});
+
 test('turn latency safely handles missing timestamps and clock skew', () => {
   assert.equal(resolveTurnElapsedMs(0, 10_000, 0), 0);
   assert.equal(resolveTurnElapsedMs(12_000, 11_000, 10_900), 0);
