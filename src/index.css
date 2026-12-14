@@ -3076,3 +3076,9 @@ html:not(.dark):not(.pink-theme) body::after { background:none !important; }
 .one-weather-card { padding:14px 16px !important; }
 @media (min-width:768px){ .one-weather-card{ max-width:520px; } }
 @media (max-width:480px){ .one-weather-card{ padding:12px 14px !important; } }
+
+/* 导航胶囊全档可见：苹果图书式悬浮玻璃，选中深色底衬 */
+.i2-glass-nav{border-radius:999px!important;background:rgba(38,38,44,.66)!important;backdrop-filter:blur(24px) saturate(180%)!important;-webkit-backdrop-filter:blur(24px) saturate(180%)!important;border:1px solid rgba(255,255,255,.24)!important;box-shadow:0 20px 48px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.3)!important}
+html:not(.dark) .i2-glass-nav{background:rgba(255,255,255,.72)!important;border-color:rgba(0,0,0,.1)!important;box-shadow:0 16px 40px rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.9)!important}
+.one-tabbar-pill{background:rgba(0,0,0,.55)!important;border-radius:999px!important}
+html:not(.dark) .one-tabbar-pill{background:rgba(0,0,0,.08)!important}

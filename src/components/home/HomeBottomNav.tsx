@@ -142,11 +142,11 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
   return (
     <nav
       aria-label={lang === 'zh' ? '底部主导航' : 'Bottom primary navigation'}
-      className="lg:hidden fixed inset-x-0 bottom-0 z-[52] pointer-events-none pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] pb-[max(0.55rem,var(--one-safe-bottom))] pt-1 sm:pl-[max(1.5rem,var(--one-safe-left))] sm:pr-[max(1.5rem,var(--one-safe-right))] sm:pb-[max(0.75rem,var(--one-safe-bottom))]"
+      className="fixed inset-x-0 bottom-0 z-[52] pointer-events-none pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] pb-[max(0.55rem,var(--one-safe-bottom))] pt-1 sm:pl-[max(1.5rem,var(--one-safe-left))] sm:pr-[max(1.5rem,var(--one-safe-right))] sm:pb-[max(0.75rem,var(--one-safe-bottom))]"
     >
       <div
         ref={navBoxRef}
-        className={`pointer-events-auto relative mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-5 items-center rounded-full border px-2 py-1.5 ${
+        className={`pointer-events-auto relative mx-auto grid w-full max-w-[480px] md:max-w-[520px] lg:max-w-[520px] grid-cols-5 items-center rounded-full border px-2 py-1.5 ${
           pinkTheme
             ? 'border-pink-200/80 bg-white/88 text-rose-500 shadow-[var(--i2-pink-shadow-md)] backdrop-blur-2xl'
             : 'i2-glass-nav text-[var(--i2-text)]'
