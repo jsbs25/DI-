@@ -164,11 +164,18 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   const lastAutoSeqRef = useRef<number>(0);
   const abortRef = useRef<AbortController | null>(null);
   const answerScrollRef = useRef<HTMLDivElement | null>(null);
+  const pendingStreamAnswerRef = useRef('');
+  const streamPaintRafRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!open) {
       abortRef.current?.abort();
       abortRef.current = null;
+      if (streamPaintRafRef.current !== null) {
+        window.cancelAnimationFrame(streamPaintRafRef.current);
+        streamPaintRafRef.current = null;
+      }
+      pendingStreamAnswerRef.current = '';
       stopExpressiveSpeech();
       setSpeaking(false);
       return;
@@ -185,6 +192,10 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      if (streamPaintRafRef.current !== null) {
+        window.cancelAnimationFrame(streamPaintRafRef.current);
+        streamPaintRafRef.current = null;
+      }
       stopExpressiveSpeech();
     };
   }, []);
@@ -255,6 +266,11 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
     }
 
     abortRef.current?.abort();
+    if (streamPaintRafRef.current !== null) {
+      window.cancelAnimationFrame(streamPaintRafRef.current);
+      streamPaintRafRef.current = null;
+    }
+    pendingStreamAnswerRef.current = '';
     stopExpressiveSpeech();
     setSpeaking(false);
 
@@ -315,10 +331,21 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
       onDelta: (_delta: string, accumulated: string) => {
         setLoading(false);
         setStreaming(true);
-        setAnswer(accumulated);
+        pendingStreamAnswerRef.current = accumulated;
+        // Coalesce network chunks to at most one React paint per display frame.
+        if (streamPaintRafRef.current === null) {
+          streamPaintRafRef.current = window.requestAnimationFrame(() => {
+            streamPaintRafRef.current = null;
+            if (!controller.signal.aborted) setAnswer(pendingStreamAnswerRef.current);
+          });
+        }
       },
       onDone: (result: { text: string; notice?: string }) => {
-        finalRendered = (result.text || '').trim();
+        finalRendered = (result.text || pendingStreamAnswerRef.current || '').trim();
+        if (streamPaintRafRef.current !== null) {
+          window.cancelAnimationFrame(streamPaintRafRef.current);
+          streamPaintRafRef.current = null;
+        }
         if (result.notice) {
           finalNotice = result.notice;
           setNotice(result.notice);
@@ -329,6 +356,10 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
       },
       onError: (errMsg: string) => {
         streamErrored = true;
+        if (streamPaintRafRef.current !== null) {
+          window.cancelAnimationFrame(streamPaintRafRef.current);
+          streamPaintRafRef.current = null;
+        }
         setError(errMsg);
         setLoading(false);
         setStreaming(false);
