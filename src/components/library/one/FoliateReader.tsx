@@ -337,6 +337,15 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   );
 
   useEffect(() => {
+    const handlePreferences = (event: Event) => {
+      const patch = (event as CustomEvent<Partial<ReaderPreferences>>).detail;
+      if (patch && typeof patch === 'object') updatePrefs(patch);
+    };
+    window.addEventListener('one-reading-engine-preferences', handlePreferences);
+    return () => window.removeEventListener('one-reading-engine-preferences', handlePreferences);
+  }, [updatePrefs]);
+
+  useEffect(() => {
     let cancelled = false;
     let view: any = null;
     setLoading(true);
