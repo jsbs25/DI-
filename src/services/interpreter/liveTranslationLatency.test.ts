@@ -34,6 +34,14 @@ test('a finalized turn allows the next utterance to establish a fresh onset', ()
   assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'A', 'seg-next', 12_400), 400);
 });
 
+test('AUTO VAD reopen does not reset either channel speech onset', () => {
+  const tracker = createClientLiveLatencyTracker();
+  markClientSpeechStart(tracker, 'AUTO', 4_000);
+  markClientSpeechStart(tracker, 'AUTO', 4_650);
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'A', 'seg-a-pause', 5_000), 1_000);
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'B', 'seg-b-pause', 5_100), 1_100);
+});
+
 test('only the first translated update for a segment contributes to latency', () => {
   const tracker = createClientLiveLatencyTracker();
   markClientSpeechStart(tracker, 'A', 10_000);
