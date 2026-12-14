@@ -165,7 +165,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
           className="group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 transition-transform duration-150 ease-out cursor-pointer active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
         >
           <span
-            className={`relative block -mt-3 rounded-full transition-transform duration-200 group-hover:scale-[1.06] ${
+            className={`relative block -mt-[17px] rounded-full transition-transform duration-200 group-hover:scale-[1.06] ${
               pinkTheme ? 'ring-2 ring-rose-300' : 'ring-2 ring-[var(--i2-seal,var(--i2-brand))]'
             }`}
           >
