@@ -727,7 +727,6 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
       )}
       <ReaderChrome
         title={book.title}
-        subtitle={currentChapterLabel || undefined}
         visible={controlsActive}
         dark={dark}
         progress={progressPct}
