@@ -2541,7 +2541,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const dx = e.clientX - st.startX;
             const dy = e.clientY - st.startY;
             const rawDist = Math.abs(dx);
-            const relY = Math.min(0.9, Math.max(0.1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+            const curlRect = readerRootRef.current?.getBoundingClientRect() || rect;
+            const relY = Math.min(0.9, Math.max(0.1, (e.clientY - curlRect.top) / Math.max(1, curlRect.height)));
             if (!st.activated) {
               if (rawDist < 12 || rawDist < Math.abs(dy) * 1.1) return;
               const snap = capturePdfCurlPayload();
@@ -2625,7 +2626,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const isPagedPdf = displayMode === 'reader' || viewMode !== 'scroll';
             if (rect && isPagedPdf) {
               const relX = (e.clientX - rect.left) / rect.width;
-              const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+              const curlRect = readerRootRef.current?.getBoundingClientRect() || rect;
+              const relY = (e.clientY - curlRect.top) / Math.max(1, curlRect.height);
               const pageStep = isSpreadActive ? 2 : 1;
               if (relX < 0.14) {
                 goToPage(rtl ? currentPage + pageStep : currentPage - pageStep, relY);
