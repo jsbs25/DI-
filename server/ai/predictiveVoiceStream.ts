@@ -227,10 +227,13 @@ export async function streamTtsPcmChunks(params: {
   text: string;
   lang: string;
   voiceName?: string;
+  // Library may pass its configured storyteller/tutor style and Boss-selected model order.
+  styleInstruction?: string;
+  ttsModels?: Array<'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts'>;
   // 第 3 批：学员选的发音变体 locale（如 en-GB），TTS 按此 locale 发音
   accentLocale?: string;
   signal?: AbortSignal;
-  onChunk: (base64Pcm24k: string) => void;
+  onChunk: (base64Pcm24k: string) => void | Promise<void>;
 }): Promise<{ chunksSent: number; model: string }> {
   const cleanText = sanitizeSpokenClause(params.text);
   if (!cleanText || params.signal?.aborted) {
@@ -246,7 +249,9 @@ export async function streamTtsPcmChunks(params: {
   const resolvedVoice =
     params.voiceName && ALLOWED_TTS_VOICES.has(params.voiceName) ? params.voiceName : 'Charon';
 
-  const ttsModels = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+  const ttsModels = params.ttsModels?.length
+    ? params.ttsModels
+    : ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
 
   for (const model of ttsModels) {
     if (params.signal?.aborted) return { chunksSent: 0, model: 'aborted' };
@@ -269,7 +274,7 @@ export async function streamTtsPcmChunks(params: {
               : {}),
           },
           speechMetadata: {
-            style: langMeta.styleHint,
+            style: params.styleInstruction || langMeta.styleHint,
           },
         } as any,
       });
@@ -283,7 +288,7 @@ export async function streamTtsPcmChunks(params: {
           const b64 = part?.inlineData?.data;
           if (typeof b64 === 'string' && b64.length > 0) {
             chunksSent += 1;
-            params.onChunk(b64);
+            await params.onChunk(b64);
           }
         }
       }
