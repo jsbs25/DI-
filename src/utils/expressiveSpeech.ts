@@ -205,43 +205,42 @@ async function fetchExpressiveTtsAudioUrl(params: {
   if (existingInFlight) return existingInFlight;
 
   const task = (async (): Promise<string | null> => {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      if (params.signal?.aborted) return null;
-      try {
-        const res = await fetch('/api/ai/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          signal: params.signal,
-          body: JSON.stringify({
-            text: params.cleanText,
-            lang: params.resolvedLang,
-            module: params.mod,
-            emotion: params.emotion,
-            voiceName: params.voiceName,
-            locale: params.locale || undefined,
-            segments: params.segments && params.segments.length > 0 ? params.segments : undefined,
-          }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data?.success && typeof data?.audioBase64 === 'string' && data.audioBase64.length > 64) {
-            if (params.onTimings && Array.isArray(data.timings)) {
-              try { params.onTimings(data.timings); } catch {}
-            }
-            const wavUrl = base64ToWavUrl(data.audioBase64, data.mimeType || 'audio/wav');
-            cacheAudioUrl(cacheKey, wavUrl);
-            return wavUrl;
-          }
-        }
-      } catch (err: any) {
-        if (err?.name === 'AbortError' || params.signal?.aborted) return null;
+    if (params.signal?.aborted) return null;
+    try {
+      // The server already owns the Gemini model fallback chain. Repeating the
+      // same full synthesis request after a 502 can add another 30+ seconds and
+      // duplicate model work, so the client makes one POST and uses its existing
+      // secondary audio fallback only when this request genuinely fails.
+      const res = await fetch('/api/ai/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        signal: params.signal,
+        body: JSON.stringify({
+          text: params.cleanText,
+          lang: params.resolvedLang,
+          module: params.mod,
+          emotion: params.emotion,
+          voiceName: params.voiceName,
+          locale: params.locale || undefined,
+          segments: params.segments && params.segments.length > 0 ? params.segments : undefined,
+        }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      if (!data?.success || typeof data?.audioBase64 !== 'string' || data.audioBase64.length <= 64) {
+        return null;
       }
-      if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 180));
+      if (params.onTimings && Array.isArray(data.timings)) {
+        try { params.onTimings(data.timings); } catch {}
       }
+      const wavUrl = base64ToWavUrl(data.audioBase64, data.mimeType || 'audio/wav');
+      cacheAudioUrl(cacheKey, wavUrl);
+      return wavUrl;
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || params.signal?.aborted) return null;
+      return null;
     }
-    return null;
   })().finally(() => {
     inFlightTtsFetches.delete(cacheKey);
   });
