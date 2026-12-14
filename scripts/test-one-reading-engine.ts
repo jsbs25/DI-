@@ -13,6 +13,8 @@ import {
   toLegacyShelfProgressPatch,
 } from '../src/components/library/one/engine/location.ts';
 import { ReaderAdapterRegistry } from '../src/components/library/one/engine/registry.ts';
+import { extractWordPrefetchCandidates } from '../src/utils/wordLookup.ts';
+import { normalizeLibraryAuthor } from '../src/components/library/one/authorMetadata.ts';
 import type {
   ReaderAdapterDefinition,
   ReaderAdapterInstance,
@@ -40,6 +42,30 @@ const book = {
 } as unknown as Book;
 
 console.log('ONE Reading Engine foundation tests\n');
+
+check('reader word prefetch extracts useful Arabic and English terms only', () => {
+  const words = extractWordPrefetchCandidates('This is a remarkable example. العربية الجميلة في هذا الكتاب. remarkable', 12);
+  assert.ok(words.includes('remarkable'));
+  assert.ok(words.includes('example'));
+  assert.ok(words.includes('العربية'));
+  assert.ok(!words.includes('This'));
+  assert.ok(!words.includes('في'));
+  assert.equal(words.filter((word) => word.toLowerCase() === 'remarkable').length, 1);
+});
+
+check('reader word prefetch respects its bounded candidate limit', () => {
+  const words = extractWordPrefetchCandidates('authority knowledge philosophy civilization language understanding history literature', 3);
+  assert.equal(words.length, 3);
+});
+
+check('verified inverted pinyin author maps to canonical Chinese name', () => {
+  assert.equal(normalizeLibraryAuthor('  Zeng,   Pu  '), '曾朴');
+});
+
+check('unknown inverted pinyin author is preserved rather than guessed', () => {
+  assert.equal(normalizeLibraryAuthor('Wang, Wei'), 'Wang, Wei');
+});
+
 
 check('progression clamps below zero and above one', () => {
   assert.equal(clampProgression(-5), 0);
