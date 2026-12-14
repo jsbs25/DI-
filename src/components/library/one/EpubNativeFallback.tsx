@@ -187,8 +187,19 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
             'text-align': 'justify',
             'text-align-last': 'start',
             'text-justify': 'inter-character',
+            'text-indent': '2em',
+            'line-break': 'strict',
             'unicode-bidi': 'plaintext',
           },
+          'p:lang(ar), p:lang(fa), p:lang(ur), [dir="rtl"] p': {
+            'direction': 'rtl',
+            'text-align': 'start',
+            'text-indent': '0',
+            'line-height': '1.95',
+            'letter-spacing': '0',
+            'unicode-bidi': 'plaintext',
+          },
+          'bdi, [dir="auto"]': { 'unicode-bidi': 'isolate' },
         };
         rendition.themes.register('day', { body: { background: '#FCFBF9', color: '#1E1D1B' }, ...cjkParagraphStyle });
         rendition.themes.register('paper', { body: { background: '#FAF7F0', color: '#211C16' }, ...cjkParagraphStyle });
