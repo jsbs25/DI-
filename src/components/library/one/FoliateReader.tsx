@@ -57,6 +57,8 @@ import {
 } from '../../../utils/readerPreferences.ts';
 import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
 import { ReaderChrome } from './ReaderChrome.tsx';
+import { buildReadingTypographyCss } from './engine/typography.ts';
+import { createReaderQuoteContext } from './engine/annotations.ts';
 
 /**
  * FoliateReader（2026-12-01 接入 foliate-js，MIT 开源，源码 vendoring 于
@@ -162,11 +164,22 @@ function buildReaderCss(prefs: ReaderPreferences, rtlBook: boolean): string {
       text-align: justify;
       text-align-last: start;
       text-justify: inter-character;
+      text-indent: 2em;
+      line-break: strict;
       unicode-bidi: plaintext;
     }
+    :lang(ar) p, :lang(fa) p, :lang(ur) p, [dir="rtl"] p {
+      direction: rtl;
+      text-align: start;
+      line-height: max(1.95, 1.95em);
+      letter-spacing: 0;
+      text-indent: 0;
+      unicode-bidi: plaintext;
+    }
+    bdi, [dir="auto"] { unicode-bidi: isolate; }
     a { color: inherit; }
     img, svg { max-width: 100%; height: auto; }
-  `;
+  ` + buildReadingTypographyCss();
 }
 
 const CFI_STORAGE_PREFIX = 'one_foliate_cfi_';
@@ -566,6 +579,9 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
       color?: BookAnnotation['color'];
       chapterId?: string;
     }) => {
+      const quoteContext = payload.selectedText
+        ? createReaderQuoteContext(extractVisiblePageText(), payload.selectedText)
+        : null;
       const body = {
         chapterId: payload.chapterId || currentCfi || '',
         selectedText: payload.selectedText || '',
@@ -574,6 +590,12 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         kind: payload.kind,
         color: payload.color || (payload.kind === 'highlight' ? 'yellow' : undefined),
         pageIndex: Math.max(1, progressPct),
+        readerLocation: currentCfi ? {
+          type: 'epub-cfi' as const,
+          cfi: currentCfi,
+          progression: progressPct / 100,
+        } : undefined,
+        quoteContext: quoteContext || undefined,
       };
       let saved: BookAnnotation = {
         id: `ann_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
