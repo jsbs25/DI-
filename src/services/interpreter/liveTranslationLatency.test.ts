@@ -1,0 +1,39 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  claimClientFirstVisibleTranslationLatencyMs,
+  createClientLiveLatencyTracker,
+  markClientSpeechStart,
+} from './liveTranslationLatency.ts';
+
+test('measures speech-onset to first translated text using one monotonic clock', () => {
+  const tracker = createClientLiveLatencyTracker();
+  markClientSpeechStart(tracker, 'A', 1_000);
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'A', 'seg-1', 1_640), 640);
+});
+
+test('AUTO speech onset is available to whichever direction wins turn arbitration', () => {
+  const tracker = createClientLiveLatencyTracker();
+  markClientSpeechStart(tracker, 'AUTO', 3_000);
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'B', 'seg-b', 3_480), 480);
+});
+
+test('only the first translated update for a segment contributes to latency', () => {
+  const tracker = createClientLiveLatencyTracker();
+  markClientSpeechStart(tracker, 'A', 10_000);
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'A', 'seg-2', 10_520), 520);
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'A', 'seg-2', 10_900), null);
+});
+
+test('does not report without a matching speech onset or segment identity', () => {
+  const tracker = createClientLiveLatencyTracker();
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'A', 'seg-3', 1_500), null);
+  markClientSpeechStart(tracker, 'A', 2_000);
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'A', '', 2_500), null);
+});
+
+test('clock skew cannot produce a negative duration', () => {
+  const tracker = createClientLiveLatencyTracker();
+  markClientSpeechStart(tracker, 'B', 8_000);
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'B', 'seg-4', 7_500), 0);
+});
