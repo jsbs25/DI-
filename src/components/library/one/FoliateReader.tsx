@@ -1010,7 +1010,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
             }
             const rect = e.currentTarget.getBoundingClientRect();
             const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
-            const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+            const curlRect = readerRootRef.current?.getBoundingClientRect() || rect;
+            const relY = (e.clientY - curlRect.top) / Math.max(1, curlRect.height);
             if (flow === 'paginated' && relX < 0.14) {
               prevPage(relY);
               return;
