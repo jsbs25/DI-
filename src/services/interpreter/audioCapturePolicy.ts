@@ -1,4 +1,7 @@
 /** Shared browser microphone constraints and playback-muting policy for live interpreting. */
+export function isMicrophonePermissionError(errorName: unknown): boolean {
+  return errorName === 'NotAllowedError' || errorName === 'SecurityError';
+}
 export function buildInterpreterMicrophoneConstraints(deviceId = ''): MediaStreamConstraints {
   const audio: MediaTrackConstraints = {
     echoCancellation: { ideal: true },
