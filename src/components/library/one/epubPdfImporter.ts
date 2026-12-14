@@ -294,7 +294,7 @@ export async function parseImportFile(
       fileHash,
       format: 'epub',
       title: sanitizeImportedChapterTitle(extractedTitle || baseTitle, baseTitle),
-      author: meta.author || (language === 'ar' ? 'مؤلف محلي' : language === 'zh' ? '本地导入' : 'Imported Author'),
+      author: normalizeLibraryAuthor(meta.author) || (language === 'ar' ? 'مؤلف محلي' : language === 'zh' ? '本地导入' : 'Imported Author'),
       language,
       publisher: meta.publisher,
       year: meta.year,
