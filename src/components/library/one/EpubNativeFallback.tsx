@@ -27,8 +27,8 @@ export interface EpubNativeFallbackProps {
 }
 
 const THEME_PALETTES = {
-  paper: { bg: '#FAF7F0', surface: '#F2ECE0', ink: '#211C16', isDark: false },
-  day: { bg: '#FCFBF9', surface: '#F5F2EC', ink: '#1E1D1B', isDark: false },
+  paper: { bg: '#FAF7F0', surface: '#F2ECE0', ink: '#2B2623', isDark: false },
+  day: { bg: '#FCFBF9', surface: '#F5F2EC', ink: '#1D1D1F', isDark: false },
   night: { bg: '#161614', surface: '#201F1C', ink: '#E4DFD6', isDark: true },
 } as const;
 
@@ -294,7 +294,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         ]}
       />
 
-      <div className="relative flex-1 min-h-0 flex overflow-hidden pt-[calc(var(--one-reader-safe-top)+3.5rem)] pb-[calc(var(--one-reader-safe-bottom)+3rem)]">
+      <div className="relative flex-1 min-h-0 flex overflow-hidden pt-[calc(var(--one-reader-safe-top)_+_3.5rem)] pb-[calc(var(--one-reader-safe-bottom)_+_3rem)]">
         {showToc && (
           <aside
             className="fixed top-[max(62px,calc(var(--one-safe-top)+52px))] bottom-[max(5rem,calc(var(--one-safe-bottom)+4rem))] start-3.5 sm:start-6 z-40 w-80 max-w-[86vw] rounded-3xl p-4 overflow-y-auto backdrop-blur-2xl border shadow-[0_20px_50px_rgba(0,0,0,0.16)]"
