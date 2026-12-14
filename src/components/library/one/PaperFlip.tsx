@@ -277,7 +277,7 @@ export function captureStageSnapshotCanvas(
     const progressTrack = footer?.querySelector<HTMLElement>('.one-reader-chrome__progress');
     const progressFill = footer?.querySelector<HTMLElement>('.one-reader-chrome__progress-fill');
 
-    const paintText = (node: HTMLElement | null, fallback: string, parent: HTMLElement | null, direction: 'ltr' | 'rtl') => {
+    const paintText = (node: HTMLElement | null | undefined, fallback: string, parent: HTMLElement | null | undefined, direction: 'ltr' | 'rtl') => {
       if (!node) return;
       const rect = node.getBoundingClientRect();
       if (rect.width < 1 || rect.height < 1) return;
