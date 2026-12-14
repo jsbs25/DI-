@@ -4,8 +4,10 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock,
   Compass,
   ExternalLink,
@@ -34,6 +36,7 @@ import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
 import {
   ensureOfflineProgressSyncListener,
   flushPendingProgressSync,
+  estimateReadingMinutesFromChars,
   listRecentReadingHistory,
   loadBookProgress,
   queuePendingProgressSync,
@@ -257,6 +260,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [sortBy, setSortBy] = useState<LibrarySortKey>((initialPrefs.sortBy as LibrarySortKey) || 'recent');
   const [dailyGoal, setDailyGoal] = useState<DailyReadingGoalState>(() => loadDailyReadingGoalState(storageOwnerId));
   const [goalPickerOpen, setGoalPickerOpen] = useState(false);
+  const [goalCollapsed, setGoalCollapsed] = useState<boolean>(() => {
+    try { return window.localStorage.getItem('one_library_goal_collapsed') === '1'; } catch { return false; }
+  });
+  const toggleGoalCollapsed = useCallback(() => {
+    setGoalCollapsed((prev) => {
+      const next = !prev;
+      try { window.localStorage.setItem('one_library_goal_collapsed', next ? '1' : '0'); } catch {}
+      return next;
+    });
+  }, []);
   const prevReadStripRef = useRef<HTMLDivElement>(null);
   const [notesVersion, setNotesVersion] = useState(0);
   const [remoteNotesByBook, setRemoteNotesByBook] = useState<Record<string, BookAnnotation[]>>({});
@@ -791,6 +804,42 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       }).catch(() => {});
     },
     [currentUser?.id, getProgress, isFavoriteBook, storageOwnerId]
+  );
+
+  const handleChangeShelfStatus = useCallback(
+    (book: Book, status: 'reading' | 'want_to_read' | 'finished') => {
+      const nextProgress = status === 'finished' ? 100 : status === 'reading' ? Math.max(1, getProgress(book)) : getProgress(book);
+      setShelfItems((prev) => {
+        const exists = prev.find((s) => s.bookId === book.id);
+        if (exists) {
+          return prev.map((s) =>
+            s.bookId === book.id
+              ? { ...s, status, progress: nextProgress, updatedAt: new Date().toISOString() }
+              : s
+          );
+        }
+        return [
+          ...prev,
+          {
+            id: `local_shelf_${book.id}`,
+            userId: currentUser?.id || 'local',
+            bookId: book.id,
+            status,
+            progress: nextProgress,
+            isFavorite: isFavoriteBook(book.id),
+            savedAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+        ];
+      });
+      void fetch(`/api/library/shelf/${encodeURIComponent(book.id)}/meta`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ status, progress: nextProgress }),
+      }).catch(() => {});
+    },
+    [currentUser?.id, getProgress, isFavoriteBook]
   );
 
   const handleToggleCollection = useCallback(
@@ -1626,7 +1675,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         )}
 
         {/* Main Scrollable Library Canvas */}
-        <main className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 pb-28 md:pb-10">
+        <main className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 pb-28 md:pb-10 bg-[#FBF9F5] dark:bg-[var(--i2-bg)]">
           <div className="max-w-5xl mx-auto space-y-8">
             {/* ---- VIEW 0: APPLE BOOKS HOME (Previously Read + Reading Goal Ring + Clean Shelf) ---- */}
             {navSection === 'home' && !searchQuery.trim() && (
@@ -1761,174 +1810,284 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </section>
                 )}
 
-                {/* Daily Reading Goal Ring ("阅读目标") */}
-                <section aria-label={t.readingGoal} className="space-y-3">
-                  <div>
-                    <h2 className="text-[19px] font-semibold tracking-tight text-[var(--i2-text)]">
-                      {t.readingGoal}
-                    </h2>
-                    <p className="mt-0.5 text-[13px] text-[var(--i2-text-secondary)]">
-                      {t.readingGoalSubtitle}
-                    </p>
-                  </div>
-
+                {/* Apple Books Reading Now Spotlight + Collapsible Daily Reading Goal Ring */}
+                <section aria-label={t.readingGoal} className="space-y-4">
                   {(() => {
                     const goalSecs = Math.max(60, dailyGoal.goalMinutes * 60);
                     const ratio = Math.min(1, dailyGoal.secondsToday / goalSecs);
                     const mins = Math.floor(dailyGoal.secondsToday / 60);
                     const secs = dailyGoal.secondsToday % 60;
                     const timeStr = `${mins}:${String(secs).padStart(2, '0')}`;
-                    const radius = 92;
-                    const circumference = 2 * Math.PI * radius;
                     const primaryBook = continueReadingBook?.book || books[0];
+                    const primaryPct = primaryBook ? getProgress(primaryBook) : 0;
+                    const primaryRtl = primaryBook ? isBookRtl(primaryBook) : false;
+                    const primaryTotalChars = primaryBook
+                      ? (Array.isArray(primaryBook.chapters) && primaryBook.chapters.length > 0
+                          ? primaryBook.chapters.reduce((s, c) => s + (c.content?.length || 0), 0)
+                          : (primaryBook.pageCount || 160) * 1200)
+                      : 0;
+                    const primaryRemainMin = primaryTotalChars > 0
+                      ? Math.max(1, Math.round(estimateReadingMinutesFromChars(primaryTotalChars, primaryBook?.language) * (1 - Math.min(99, primaryPct) / 100)))
+                      : 0;
 
                     return (
-                      <div className="relative rounded-3xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-6 py-7 sm:py-9 flex flex-col items-center justify-center text-center shadow-[0_6px_28px_rgba(24,20,14,0.05)]">
-                        <div className="absolute top-4 right-4 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setGoalPickerOpen((v) => !v)}
-                            className="px-2.5 py-1 rounded-full text-[11.5px] font-medium bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]"
-                          >
-                            {t.goalTargetFormat(dailyGoal.goalMinutes)}
-                          </button>
-                        </div>
-
-                        {goalPickerOpen && (
-                          <div className="mb-4 flex items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1 shadow-sm">
-                            {([5, 15, 30, 60] as const).map((m) => (
+                      <div className="space-y-3.5">
+                        {/* Top Grid: Single-Book Reading Now Spotlight + Collapsible Goal Ring */}
+                        <div className={`grid gap-4 ${goalCollapsed ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-12'}`}>
+                          {/* Reading Now Spotlight Hero Card */}
+                          {primaryBook && (
+                            <div
+                              className={`relative overflow-hidden rounded-[26px] border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/85 dark:bg-[var(--i2-surface-elevated)] backdrop-blur-xl p-5 sm:p-6 shadow-[0_8px_30px_rgba(33,28,22,0.05)] flex flex-col sm:flex-row items-center sm:items-stretch gap-5 ${
+                                goalCollapsed ? '' : 'lg:col-span-7'
+                              }`}
+                            >
+                              {primaryBook.coverImage && (
+                                <div
+                                  aria-hidden="true"
+                                  className="pointer-events-none absolute -inset-8 bg-cover bg-center blur-3xl opacity-[0.13] dark:opacity-[0.18]"
+                                  style={{ backgroundImage: `url("${primaryBook.coverImage}")` }}
+                                />
+                              )}
                               <button
-                                key={m}
                                 type="button"
-                                onClick={() => {
-                                  setDailyGoal(saveDailyReadingGoalMinutes(storageOwnerId, m));
-                                  setGoalPickerOpen(false);
-                                }}
-                                className={`px-3 py-1 rounded-full text-[12px] font-medium transition-colors ${
-                                  dailyGoal.goalMinutes === m
-                                    ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715]'
-                                    : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-                                }`}
+                                onClick={() => openReader(primaryBook)}
+                                className="relative z-10 shrink-0 group focus:outline-none"
                               >
-                                {m}m
+                                <BookCover
+                                  src={primaryBook.coverImage}
+                                  title={primaryBook.title}
+                                  author={primaryBook.author}
+                                  language={primaryBook.language}
+                                  size="lg"
+                                  progress={primaryPct}
+                                  className="shadow-[0_14px_32px_rgba(24,20,14,0.20)] transition-transform duration-300 group-hover:-translate-y-1"
+                                />
                               </button>
-                            ))}
-                          </div>
-                        )}
+                              <div dir={primaryRtl ? 'rtl' : 'ltr'} className="relative z-10 flex-1 min-w-0 flex flex-col justify-between text-center sm:text-start">
+                                <div>
+                                  <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9B5B2E]">
+                                    {locale === 'en' ? 'Reading Now' : locale === 'ar' ? 'تقرأ الآن' : '正在阅读'}
+                                  </div>
+                                  <h2
+                                    className="mt-1.5 text-[20px] sm:text-[22px] font-semibold leading-snug text-[var(--i2-text)] line-clamp-2"
+                                    style={{
+                                      fontFamily: primaryRtl
+                                        ? '"Amiri", "Noto Naskh Arabic", serif'
+                                        : '"Noto Serif SC", "New York", Georgia, serif',
+                                    }}
+                                  >
+                                    {primaryBook.title}
+                                  </h2>
+                                  <p className="mt-1 text-[13px] text-[var(--i2-text-secondary)] truncate">
+                                    {primaryBook.author || formatBookFormat(primaryBook)}
+                                  </p>
+                                </div>
+                                <div className="mt-4 space-y-3">
+                                  <div>
+                                    <div className="flex items-center justify-between text-[11.5px] text-[var(--i2-text-tertiary)] tabular-nums mb-1.5">
+                                      <span>{primaryPct}%</span>
+                                      {primaryRemainMin > 0 && (
+                                        <span>
+                                          {locale === 'en'
+                                            ? `~${primaryRemainMin} min left`
+                                            : locale === 'ar'
+                                              ? `متبقي ~${primaryRemainMin} دقيقة`
+                                              : `还剩约 ${primaryRemainMin} 分钟`}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="h-[3px] w-full rounded-full bg-black/[0.07] dark:bg-white/[0.10] overflow-hidden">
+                                      <div
+                                        className="h-full rounded-full bg-[#9B5B2E] transition-[width] duration-300"
+                                        style={{ width: `${Math.max(primaryPct > 0 ? 3 : 0, primaryPct)}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center justify-center sm:justify-start gap-2.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => openReader(primaryBook)}
+                                      className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-full text-[13px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity shadow-sm"
+                                    >
+                                      <BookOpen className="w-3.5 h-3.5" />
+                                      {primaryPct > 0 ? t.continueBtn : t.startReading}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedBookId(primaryBook.id);
+                                        if (window.innerWidth < 1280) setMobileInspectorOpen(true);
+                                      }}
+                                      className="px-3.5 py-2 rounded-full text-[12.5px] font-medium border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] transition-colors"
+                                    >
+                                      {t.bookDetails}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          )}
 
-                        <div className="relative w-[220px] h-[220px] flex items-center justify-center">
-                          <svg className="w-full h-full -rotate-90" viewBox="0 0 220 220">
-                            <circle
-                              cx="110"
-                              cy="110"
-                              r={radius}
-                              fill="none"
-                              stroke="currentColor"
-                              strokeOpacity="0.09"
-                              strokeWidth="8"
-                            />
-                            <circle
-                              cx="110"
-                              cy="110"
-                              r={radius}
-                              fill="none"
-                              stroke="var(--i2-seal, #9B5B2E)"
-                              strokeWidth="8"
-                              strokeLinecap="round"
-                              strokeDasharray={circumference}
-                              strokeDashoffset={circumference * (1 - ratio)}
-                              className="transition-[stroke-dashoffset] duration-500"
-                            />
-                          </svg>
-                          <div className="absolute inset-0 flex flex-col items-center justify-center px-4">
-                            <span className="text-[12px] font-medium text-[var(--i2-text-secondary)]">
-                              {t.todayReadingProgress}
-                            </span>
-                            <span className="mt-1 text-[44px] font-bold tracking-tight tabular-nums leading-none text-[var(--i2-text)]">
-                              {timeStr}
-                            </span>
-                            <span className="mt-1.5 text-[11.5px] text-[var(--i2-text-tertiary)]">
-                              （{t.goalTargetFormat(dailyGoal.goalMinutes)}）
-                            </span>
-                          </div>
+                          {/* Collapsible Daily Reading Goal Ring Card */}
+                          {goalCollapsed ? (
+                            <div className="rounded-2xl border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/75 dark:bg-[var(--i2-surface-elevated)] backdrop-blur-xl px-4 py-2.5 flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <svg className="w-8 h-8 -rotate-90 shrink-0" viewBox="0 0 36 36">
+                                  <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" strokeOpacity="0.10" strokeWidth="3.2" />
+                                  <circle
+                                    cx="18"
+                                    cy="18"
+                                    r="14"
+                                    fill="none"
+                                    stroke="#9B5B2E"
+                                    strokeWidth="3.2"
+                                    strokeLinecap="round"
+                                    strokeDasharray={2 * Math.PI * 14}
+                                    strokeDashoffset={2 * Math.PI * 14 * (1 - ratio)}
+                                  />
+                                </svg>
+                                <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12.5px]">
+                                  <span className="font-semibold text-[var(--i2-text)] tabular-nums">
+                                    {t.todayReadingProgress} {timeStr} / {dailyGoal.goalMinutes}m
+                                  </span>
+                                  <span className="text-[var(--i2-text-tertiary)] tabular-nums">
+                                    {locale === 'en' ? `Streak ${readingHistory.streakDays}d` : locale === 'ar' ? `السلسلة ${readingHistory.streakDays} يوم` : `连续 ${readingHistory.streakDays} 天`}
+                                  </span>
+                                  <span className="hidden sm:inline text-[var(--i2-text-tertiary)] tabular-nums">
+                                    {locale === 'en' ? `Finished ${finishedBooksCount}` : locale === 'ar' ? `مكتملة ${finishedBooksCount}` : `已读完 ${finishedBooksCount} 本`}
+                                  </span>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={toggleGoalCollapsed}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11.5px] font-medium text-[var(--i2-text-secondary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08] shrink-0"
+                              >
+                                <span>{locale === 'en' ? 'Expand' : locale === 'ar' ? 'توسيع' : '展开目标'}</span>
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <div
+                              className={`relative rounded-[26px] border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/85 dark:bg-[var(--i2-surface-elevated)] backdrop-blur-xl px-5 py-5 flex flex-col justify-between shadow-[0_8px_30px_rgba(33,28,22,0.05)] ${
+                                primaryBook ? 'lg:col-span-5' : 'lg:col-span-12'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div>
+                                  <h3 className="text-[14.5px] font-semibold text-[var(--i2-text)]">{t.readingGoal}</h3>
+                                  <p className="text-[11.5px] text-[var(--i2-text-tertiary)]">{t.goalTargetFormat(dailyGoal.goalMinutes)}</p>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setGoalPickerOpen((v) => !v)}
+                                    className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]"
+                                  >
+                                    {dailyGoal.goalMinutes}m
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={toggleGoalCollapsed}
+                                    aria-label={locale === 'en' ? 'Collapse reading goal' : '折叠阅读目标'}
+                                    title={locale === 'en' ? 'Collapse' : '折叠'}
+                                    className="w-7 h-7 rounded-full flex items-center justify-center text-[var(--i2-text-tertiary)] hover:bg-black/[0.05] dark:hover:bg-white/[0.08]"
+                                  >
+                                    <ChevronUp className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {goalPickerOpen && (
+                                <div className="mt-2.5 flex items-center justify-center gap-1 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1">
+                                  {([10, 15, 30, 45, 60] as const).map((m) => (
+                                    <button
+                                      key={m}
+                                      type="button"
+                                      onClick={() => {
+                                        setDailyGoal(saveDailyReadingGoalMinutes(storageOwnerId, m));
+                                        setGoalPickerOpen(false);
+                                      }}
+                                      className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors ${
+                                        dailyGoal.goalMinutes === m
+                                          ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715]'
+                                          : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
+                                      }`}
+                                    >
+                                      {m}m
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+
+                              <div className="my-3 flex items-center justify-center gap-5">
+                                <div className="relative w-[134px] h-[134px] flex items-center justify-center shrink-0">
+                                  <svg className="w-full h-full -rotate-90" viewBox="0 0 140 140">
+                                    <circle cx="70" cy="70" r="56" fill="none" stroke="currentColor" strokeOpacity="0.09" strokeWidth="7.5" />
+                                    <circle
+                                      cx="70"
+                                      cy="70"
+                                      r="56"
+                                      fill="none"
+                                      stroke="#9B5B2E"
+                                      strokeWidth="7.5"
+                                      strokeLinecap="round"
+                                      strokeDasharray={2 * Math.PI * 56}
+                                      strokeDashoffset={2 * Math.PI * 56 * (1 - ratio)}
+                                      className="transition-[stroke-dashoffset] duration-500"
+                                    />
+                                  </svg>
+                                  <div className="absolute inset-0 flex flex-col items-center justify-center">
+                                    <span className="text-[27px] font-bold tracking-tight tabular-nums leading-none text-[var(--i2-text)]">
+                                      {timeStr}
+                                    </span>
+                                    <span className="mt-1 text-[10.5px] text-[var(--i2-text-tertiary)]">
+                                      {t.todayReadingProgress}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="space-y-2.5 text-start min-w-[96px]">
+                                  <div>
+                                    <div className="inline-flex items-center gap-1 text-[11px] text-[var(--i2-text-tertiary)]">
+                                      <Flame className="w-3 h-3 text-[#C26A3A]" />
+                                      {locale === 'en' ? 'Streak' : locale === 'ar' ? 'السلسلة' : '连续阅读'}
+                                    </div>
+                                    <div className="text-[16px] font-semibold tabular-nums text-[var(--i2-text)]">
+                                      {readingHistory.streakDays}
+                                      <span className="ms-1 text-[11px] font-normal text-[var(--i2-text-tertiary)]">
+                                        {locale === 'en' ? 'd' : locale === 'ar' ? 'يوم' : '天'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div>
+                                    <div className="inline-flex items-center gap-1 text-[11px] text-[var(--i2-text-tertiary)]">
+                                      <CheckCircle2 className="w-3 h-3 opacity-70" />
+                                      {locale === 'en' ? 'Finished' : locale === 'ar' ? 'مكتملة' : '年度已读'}
+                                    </div>
+                                    <div className="text-[16px] font-semibold tabular-nums text-[var(--i2-text)]">
+                                      {finishedBooksCount}
+                                      <span className="ms-1 text-[11px] font-normal text-[var(--i2-text-tertiary)]">
+                                        {locale === 'en' ? 'books' : locale === 'ar' ? 'كتب' : '本'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => setNavSection('notes')}
+                                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#9B5B2E] hover:underline"
+                                  >
+                                    <Highlighter className="w-3 h-3" />
+                                    {hydratedNotes.length} {locale === 'en' ? 'notes' : locale === 'ar' ? 'ملاحظة' : '条笔记'}
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          )}
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (primaryBook) openReader(primaryBook);
-                            else {
-                              setNavSection('library');
-                              setShelfFilter('all');
-                            }
-                          }}
-                          className="mt-2 inline-flex items-center justify-center gap-2 px-7 py-2.5 rounded-full text-[13.5px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity"
-                        >
-                          {primaryBook
-                            ? continueReadingBook && continueReadingBook.progress > 0
-                              ? t.continueBtn
-                              : t.startReading
-                            : t.browseLibrary}
-                        </button>
                       </div>
                     );
                   })()}
-
-                  {/* Quiet Apple Books Reading Stats Strip */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-                    <div className="rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-4 py-3 flex flex-col gap-0.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
-                        <Flame className="w-3.5 h-3.5 text-[#C26A3A]" />
-                        {locale === 'en' ? 'Streak' : locale === 'ar' ? 'السلسلة' : '连续阅读'}
-                      </span>
-                      <span className="text-[20px] font-bold tracking-tight tabular-nums text-[var(--i2-text)]">
-                        {readingHistory.streakDays}
-                        <span className="ms-1 text-[11.5px] font-normal text-[var(--i2-text-tertiary)]">
-                          {locale === 'en' ? 'days' : locale === 'ar' ? 'أيام' : '天'}
-                        </span>
-                      </span>
-                    </div>
-                    <div className="rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-4 py-3 flex flex-col gap-0.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
-                        <Clock className="w-3.5 h-3.5 opacity-70" />
-                        {locale === 'en' ? 'This Week' : locale === 'ar' ? 'هذا الأسبوع' : '本周阅读'}
-                      </span>
-                      <span className="text-[20px] font-bold tracking-tight tabular-nums text-[var(--i2-text)]">
-                        {readingHistory.weeklyMinutes}
-                        <span className="ms-1 text-[11.5px] font-normal text-[var(--i2-text-tertiary)]">
-                          {locale === 'en' ? 'min' : locale === 'ar' ? 'دقيقة' : '分钟'}
-                        </span>
-                      </span>
-                    </div>
-                    <div className="rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-4 py-3 flex flex-col gap-0.5">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
-                        <CheckCircle2 className="w-3.5 h-3.5 opacity-70" />
-                        {locale === 'en' ? 'Finished' : locale === 'ar' ? 'مكتملة' : '已读完'}
-                      </span>
-                      <span className="text-[20px] font-bold tracking-tight tabular-nums text-[var(--i2-text)]">
-                        {finishedBooksCount}
-                        <span className="ms-1 text-[11.5px] font-normal text-[var(--i2-text-tertiary)]">
-                          {locale === 'en' ? 'books' : locale === 'ar' ? 'كتب' : '本'}
-                        </span>
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setNavSection('notes')}
-                      className="text-start rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] px-4 py-3 flex flex-col gap-0.5 hover:border-[var(--i2-seal)]/50 transition-colors"
-                    >
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
-                        <Highlighter className="w-3.5 h-3.5 text-[#9B5B2E]" />
-                        {locale === 'en' ? 'Highlights & Notes' : locale === 'ar' ? 'الملاحظات' : '划线与笔记'}
-                      </span>
-                      <span className="text-[20px] font-bold tracking-tight tabular-nums text-[var(--i2-text)]">
-                        {hydratedNotes.length}
-                        <span className="ms-1 text-[11.5px] font-normal text-[var(--i2-text-tertiary)]">
-                          {locale === 'en' ? 'saved' : locale === 'ar' ? 'محفوظة' : '条'}
-                        </span>
-                      </span>
-                    </button>
-                  </div>
                 </section>
 
                 {/* Quiet Home Bookshelf Section Header */}
@@ -2494,6 +2653,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           mode="pane"
           onStartReading={openReader}
           onToggleFavorite={handleToggleFavorite}
+          onChangeShelfStatus={handleChangeShelfStatus}
           onToggleCollection={handleToggleCollection}
           onToggleOfflineCache={handleToggleOfflineCache}
           onShareBook={handleShareBook}
@@ -2526,6 +2686,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               onClose={() => setMobileInspectorOpen(false)}
               onStartReading={openReader}
               onToggleFavorite={handleToggleFavorite}
+          onChangeShelfStatus={handleChangeShelfStatus}
               onToggleCollection={handleToggleCollection}
               onToggleOfflineCache={handleToggleOfflineCache}
               onShareBook={handleShareBook}

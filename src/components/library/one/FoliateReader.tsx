@@ -11,6 +11,7 @@ import {
   Minus,
   Moon,
   Plus,
+  Sun,
   Search,
   Sparkles,
   StickyNote,
@@ -39,6 +40,9 @@ interface EpubSearchHit {
 import { InstantWordCard } from './InstantWordCard.tsx';
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
 import {
+  APPLE_READER_THEME_LIST,
+  APPLE_READER_THEMES,
+  normalizeAppleTheme,
   loadReaderPreferences,
   saveReaderPreferences,
   resolveFontCss,
@@ -706,6 +710,13 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
       className="fixed inset-0 z-[200] h-[100dvh] w-full flex flex-col overflow-hidden select-none"
       style={{ backgroundColor: palette.paper, color: palette.ink, fontFamily: FOLIATE_UI_SANS_FONT }}
     >
+      {(prefs.brightness ?? 100) < 100 && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[260]"
+          style={{ backgroundColor: `rgba(8, 6, 4, ${((100 - (prefs.brightness ?? 100)) / 100 * 0.62).toFixed(3)})` }}
+        />
+      )}
       {/* Floating Apple-Books Liquid-Glass Top Controls (auto-hidden while reading) */}
       <header
         className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,env(safe-area-inset-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
@@ -1044,32 +1055,53 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between py-2">
-                <span className="text-[13px]">底色</span>
-                <div className="flex gap-1.5">
-                  {(Object.keys(READER_BG_PRESETS) as Array<keyof typeof READER_BG_PRESETS>).map((id) => {
-                    const p = READER_BG_PRESETS[id];
-                    const active = prefs.bgPreset === id;
+              <div className="py-2 space-y-2">
+                <div className="flex items-center justify-between text-[12px] opacity-75">
+                  <span>{isEn ? 'Themes' : '阅读主题'}</span>
+                  <span>{APPLE_READER_THEMES[normalizeAppleTheme(prefs.appleTheme, prefs.bgPreset)].label[isEn ? 'en' : 'zh']}</span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {APPLE_READER_THEME_LIST.map((opt) => {
+                    const active = normalizeAppleTheme(prefs.appleTheme, prefs.bgPreset) === opt.id;
                     return (
                       <button
-                        key={id}
+                        key={opt.id}
                         type="button"
-                        title={p.label}
-                        onClick={() => updatePrefs({ bgPreset: id })}
-                        className="w-7 h-7 rounded-full border flex items-center justify-center"
+                        onClick={() => updatePrefs({ appleTheme: opt.id, bgPreset: opt.bgPreset, ...(opt.widthOverride ? { widthMode: opt.widthOverride } : {}) })}
+                        className="flex flex-col items-center justify-center py-2 rounded-xl border transition-all"
                         style={{
-                          backgroundColor: p.paper,
-                          borderColor: active ? '#9B5B2E' : glassBorder,
+                          backgroundColor: opt.bg,
+                          color: opt.ink,
+                          borderColor: active ? '#9B5B2E' : 'rgba(128,120,110,0.22)',
                           boxShadow: active ? '0 0 0 1.5px #9B5B2E' : undefined,
                         }}
                       >
-                        {(id === 'dark' || id === 'black') && <Moon className="w-3 h-3 text-white/80" />}
+                        <span className="text-[15px] leading-none mb-0.5" style={{ fontWeight: opt.fontWeight }}>Aa</span>
+                        <span className="text-[10px] opacity-80">{opt.label[isEn ? 'en' : 'zh']}</span>
                       </button>
                     );
                   })}
                 </div>
               </div>
-
+              <div className="py-2 space-y-1">
+                <div className="flex items-center justify-between text-[12px] opacity-75">
+                  <span>{isEn ? 'Brightness' : '屏幕亮度'}</span>
+                  <span className="tabular-nums">{prefs.brightness ?? 100}%</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Sun className="w-3.5 h-3.5 opacity-45 shrink-0" />
+                  <input
+                    type="range"
+                    min={45}
+                    max={100}
+                    step={1}
+                    value={prefs.brightness ?? 100}
+                    onChange={(e) => updatePrefs({ brightness: Number(e.target.value) })}
+                    className="flex-1 accent-[#9B5B2E] cursor-pointer"
+                  />
+                  <Sun className="w-4 h-4 opacity-85 shrink-0" />
+                </div>
+              </div>
               <div className="flex items-center justify-between py-2">
                 <span className="text-[13px]">版心</span>
                 <div className="flex rounded-full border overflow-hidden" style={{ borderColor: glassBorder }}>

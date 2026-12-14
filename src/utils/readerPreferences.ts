@@ -1,4 +1,6 @@
 export type ReaderBgPresetId = 'white' | 'warm' | 'cream' | 'dark' | 'black' | 'night' | 'custom';
+export type AppleReaderThemeId = 'original' | 'quiet' | 'paper' | 'bold' | 'calm' | 'focus';
+export type ReaderPageTransitionId = 'curl' | 'slide' | 'none' | 'scroll';
 export type ReaderFontFamilyId =
   | 'system'
   | 'serif_zh'
@@ -37,6 +39,9 @@ export interface ReaderPreferences {
   align: ReaderAlignMode;
   layoutMode: ReaderLayoutMode;
   readingDirection: ReaderDirectionMode;
+  appleTheme?: AppleReaderThemeId;
+  brightness?: number; // 45..100
+  pageTransition?: ReaderPageTransitionId;
 }
 
 export interface BookBookmarkItem {
@@ -131,6 +136,134 @@ export const READER_BG_PRESETS: Record<
     isDark: true,
   },
 };
+
+export interface AppleReaderThemeSpec {
+  id: AppleReaderThemeId;
+  label: { zh: string; en: string; ar: string };
+  bg: string;
+  surface: string;
+  ink: string;
+  muted: string;
+  border: string;
+  isDark: boolean;
+  fontWeight: number;
+  bgPreset: Exclude<ReaderBgPresetId, 'custom' | 'night'>;
+  widthOverride?: ReaderWidthMode;
+}
+
+export const APPLE_READER_THEMES: Record<AppleReaderThemeId, AppleReaderThemeSpec> = {
+  original: {
+    id: 'original',
+    label: { zh: '原色', en: 'Original', ar: 'أصلي' },
+    bg: '#FCFBF9',
+    surface: '#F4F2ED',
+    ink: '#1C1B19',
+    muted: '#736E66',
+    border: 'rgba(28,27,25,0.10)',
+    isDark: false,
+    fontWeight: 400,
+    bgPreset: 'white',
+  },
+  quiet: {
+    id: 'quiet',
+    label: { zh: '静谧', en: 'Quiet', ar: 'هادئ' },
+    bg: '#1E1D1B',
+    surface: '#282724',
+    ink: '#DDD8CE',
+    muted: '#9A9388',
+    border: 'rgba(221,216,206,0.12)',
+    isDark: true,
+    fontWeight: 400,
+    bgPreset: 'dark',
+  },
+  paper: {
+    id: 'paper',
+    label: { zh: '书纸', en: 'Paper', ar: 'ورقي' },
+    bg: '#FAF5EA',
+    surface: '#F1E9D9',
+    ink: '#221D16',
+    muted: '#786B57',
+    border: 'rgba(34,29,22,0.10)',
+    isDark: false,
+    fontWeight: 400,
+    bgPreset: 'warm',
+  },
+  bold: {
+    id: 'bold',
+    label: { zh: '醒目', en: 'Bold', ar: 'واضح' },
+    bg: '#FFFFFF',
+    surface: '#F2F2F0',
+    ink: '#111111',
+    muted: '#5E5B55',
+    border: 'rgba(17,17,17,0.12)',
+    isDark: false,
+    fontWeight: 500,
+    bgPreset: 'white',
+  },
+  calm: {
+    id: 'calm',
+    label: { zh: '柔和', en: 'Calm', ar: 'دافئ' },
+    bg: '#EFE7D8',
+    surface: '#E5DAC6',
+    ink: '#2E251B',
+    muted: '#7A6850',
+    border: 'rgba(46,37,27,0.12)',
+    isDark: false,
+    fontWeight: 400,
+    bgPreset: 'cream',
+  },
+  focus: {
+    id: 'focus',
+    label: { zh: '专注', en: 'Focus', ar: 'تركيز' },
+    bg: '#F6F4EF',
+    surface: '#ECEAE3',
+    ink: '#1E1D1B',
+    muted: '#767168',
+    border: 'rgba(30,29,27,0.09)',
+    isDark: false,
+    fontWeight: 400,
+    bgPreset: 'warm',
+    widthOverride: 'narrow',
+  },
+};
+
+export const APPLE_READER_THEME_LIST: AppleReaderThemeSpec[] = [
+  APPLE_READER_THEMES.original,
+  APPLE_READER_THEMES.quiet,
+  APPLE_READER_THEMES.paper,
+  APPLE_READER_THEMES.bold,
+  APPLE_READER_THEMES.calm,
+  APPLE_READER_THEMES.focus,
+];
+
+export function normalizeAppleTheme(theme?: string, fallbackBgPreset?: string): AppleReaderThemeId {
+  if (theme && theme in APPLE_READER_THEMES) return theme as AppleReaderThemeId;
+  if (fallbackBgPreset === 'dark' || fallbackBgPreset === 'black' || fallbackBgPreset === 'night') return 'quiet';
+  if (fallbackBgPreset === 'white') return 'original';
+  if (fallbackBgPreset === 'cream') return 'calm';
+  return 'paper';
+}
+
+export function normalizePageTransition(transition?: string, layoutMode?: string): ReaderPageTransitionId {
+  if (transition === 'curl' || transition === 'slide' || transition === 'none' || transition === 'scroll') {
+    return transition;
+  }
+  return layoutMode === 'scroll' ? 'scroll' : 'curl';
+}
+
+/**
+ * Estimates remaining reading minutes based on script/language reading velocity:
+ * - Chinese (zh): ~420 chars/min
+ * - Arabic (ar): ~190 words/min (~1,050 chars/min)
+ * - English / Latin (en): ~230 words/min (~1,250 chars/min)
+ */
+export function estimateReadingMinutesFromChars(charCount: number, language?: string): number {
+  const safe = Math.max(0, Number(charCount) || 0);
+  if (safe === 0) return 0;
+  const lang = (language || '').toLowerCase();
+  const charsPerMin = lang.startsWith('zh') || lang.startsWith('ja') ? 420 : lang.startsWith('ar') ? 1050 : 1250;
+  return Math.max(1, Math.round(safe / charsPerMin));
+}
 
 export const READER_FONT_FAMILIES: Array<{
   id: ReaderFontFamilyId;
@@ -303,6 +436,9 @@ export const DEFAULT_READER_PREFS: ReaderPreferences = {
   align: 'justify',
   layoutMode: 'single',
   readingDirection: 'auto',
+  appleTheme: 'paper',
+  brightness: 100,
+  pageTransition: 'curl',
 };
 
 const PREFS_KEY = 'earth_one_reader_prefs:v2';
@@ -342,6 +478,9 @@ export function loadReaderPreferences(): ReaderPreferences {
       lineHeight: Math.min(2.4, Math.max(1.4, Number(parsed?.lineHeight || DEFAULT_READER_PREFS.lineHeight))),
       letterSpacing: Math.min(0.14, Math.max(0, Number(parsed?.letterSpacing ?? 0))),
       paragraphSpacing: Math.min(2.2, Math.max(0.5, Number(parsed?.paragraphSpacing || DEFAULT_READER_PREFS.paragraphSpacing))),
+      appleTheme: normalizeAppleTheme(parsed?.appleTheme, parsed?.bgPreset),
+      brightness: Math.min(100, Math.max(45, Number(parsed?.brightness ?? 100))),
+      pageTransition: normalizePageTransition(parsed?.pageTransition, parsed?.layoutMode),
     };
   } catch {
     return { ...DEFAULT_READER_PREFS };

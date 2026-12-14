@@ -101,6 +101,7 @@ export interface PdfReader2Props {
   locale: LibraryLocale;
   /** Reader-chosen text font (CSS stack) from OneBookReader prefs; falls back to built-in stacks. */
   fontCss?: string;
+  initialTheme?: PdfThemeMode;
   initialPage?: number;
   hasTextFallback?: boolean;
   onSwitchToTextView?: () => void;
@@ -150,7 +151,7 @@ const PDF_THEME_TOKENS: Record<
     ink: '#1E1D1B',
     muted: '#736E66',
     border: 'rgba(30,29,27,0.10)',
-    chrome: 'bg-[#FCFBF9]/95 border-[#E8E4DC] text-[#1E1D1B]',
+    chrome: 'bg-[#FCFBF9]/82 backdrop-blur-2xl border-[#E8E4DC]/80 text-[#1E1D1B]',
   },
   paper: {
     bg: '#FAF6EE',
@@ -158,7 +159,7 @@ const PDF_THEME_TOKENS: Record<
     ink: '#211C16',
     muted: '#756857',
     border: 'rgba(33,28,22,0.10)',
-    chrome: 'bg-[#FAF6EE]/95 border-[#E5DEC9] text-[#211C16]',
+    chrome: 'bg-[#FAF6EE]/82 backdrop-blur-2xl border-[#E5DEC9]/80 text-[#211C16]',
   },
   night: {
     bg: '#151412',
@@ -166,7 +167,7 @@ const PDF_THEME_TOKENS: Record<
     ink: '#E4DFD6',
     muted: '#948D82',
     border: 'rgba(228,223,214,0.11)',
-    chrome: 'bg-[#191816]/95 border-[#2C2A25] text-[#E4DFD6]',
+    chrome: 'bg-[#1E1D1B]/82 backdrop-blur-2xl border-white/10 text-[#E4DFD6]',
   },
 };
 
@@ -732,6 +733,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   pdfUrl,
   locale,
   fontCss,
+  initialTheme = 'paper',
   initialPage = 1,
   hasTextFallback = false,
   onSwitchToTextView,
@@ -761,7 +763,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const [viewMode, setViewMode] = useState<'single' | 'spread' | 'scroll'>('single');
   const [fitMode, setFitMode] = useState<PdfFitMode>('auto');
   const [zoom, setZoom] = useState(1.0);
-  const [theme, setTheme] = useState<PdfThemeMode>('paper');
+  const [theme, setTheme] = useState<PdfThemeMode>(initialTheme);
   const [isScannedNotice, setIsScannedNotice] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(false);
 

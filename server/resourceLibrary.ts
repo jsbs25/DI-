@@ -31,7 +31,7 @@ export interface ResourceBook {
 }
 
 export interface CuratedHomeShelf {
-  id: "shamela_turath" | "arabic_open" | "world_zh";
+  id: "arabic_heritage" | "chinese_classics" | "world_scholarly" | "shamela_turath" | "arabic_open" | "world_zh";
   title: { zh: string; en: string; ar: string };
   subtitle: { zh: string; en: string; ar: string };
   books: ResourceBook[];
@@ -97,7 +97,7 @@ export function isJunkBook(title: string, author = "", source = "", description 
 
 /** 经过实测核验的精选外部典籍引导书单（确保清污后首屏立即可读，全部为真实外部 ID） */
 const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
-  // ONE 本地精排版《圣学复苏》四卷
+  // ONE 本地精排版《圣学复苏》四卷（配实拍典籍封面 + 站内直读 PDF）
   ...[1, 2, 3, 4].map((n) => ({
     id: `one:shengxue-fusu-${n}`,
     source: "one",
@@ -106,13 +106,259 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     author: "阿布·哈米德·安萨里",
     language: "zh" as const,
     category: "思想",
+    coverImage: "https://covers.openlibrary.org/b/id/4207981-L.jpg",
     sourceUrl: `/books/shengxue-fusu-${n}.pdf`,
     pdfUrl: `/books/shengxue-fusu-${n}.pdf`,
     rights: "OPEN_ACCESS",
     canImport: false,
     description: "إحياء علوم الدين — 伊玛目安萨里传世巨著中文译本",
   })),
-  // QuranGallery Shamela MCP 真实核验古典阿语典籍（支持站内分页直读）
+  // Waqfeya 瓦克菲亚真实核验阿语典籍（全真实扫描原书封面 + 站内一键导入直读 PDF）
+  {
+    id: "waqfeya:السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
+    source: "waqfeya",
+    externalId: "السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
+    title: "السبيل لفهم التنزيل",
+    author: "المكتبة الوقفية",
+    language: "ar",
+    category: "思想",
+    coverImage: "https://archive.org/download/2611240903FP/cover.jpg",
+    sourceUrl: "https://waqfeya.net/books/السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "من مختارات المكتبة الوقفية — يفتح مباشرة داخل قارئ ONE",
+  },
+  {
+    id: "waqfeya:رسالة-من-غريق-e57bb6bc39bf4c749b9b2c2b1eb865d4",
+    source: "waqfeya",
+    externalId: "رسالة-من-غريق-e57bb6bc39bf4c749b9b2c2b1eb865d4",
+    title: "رسالة من غريق",
+    author: "المكتبة الوقفية",
+    language: "ar",
+    category: "文学",
+    coverImage: "https://archive.org/download/261212FP/cover.jpg",
+    sourceUrl: "https://waqfeya.net/books/رسالة-من-غريق-e57bb6bc39bf4c749b9b2c2b1eb865d4",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "كتاب عربي من المكتبة الوقفية متاح للقراءة المباشرة بصيغة PDF داخل القارئ.",
+  },
+  {
+    id: "waqfeya:الحفظ-الميسر-5446d7b7dc7f40449435c70afd5a469e",
+    source: "waqfeya",
+    externalId: "الحفظ-الميسر-5446d7b7dc7f40449435c70afd5a469e",
+    title: "الحفظ الميسر",
+    author: "عبد المحسن القاسم",
+    language: "ar",
+    category: "思想",
+    coverImage: "https://archive.org/download/quran-al-hifz-al-muyassar/cover.jpg",
+    sourceUrl: "https://waqfeya.net/books/الحفظ-الميسر-5446d7b7dc7f40449435c70afd5a469e",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "منهج ميسر للحفظ والتدبر — نسخة PDF أصلية من المكتبة الوقفية.",
+  },
+  {
+    id: "waqfeya:سر-الطائر-المهاجر-5d6cbce2b05e41069d6b9d0a4f029d7f",
+    source: "waqfeya",
+    externalId: "سر-الطائر-المهاجر-5d6cbce2b05e41069d6b9d0a4f029d7f",
+    title: "سر الطائر المهاجر",
+    author: "المكتبة الوقفية",
+    language: "ar",
+    category: "文学",
+    coverImage: "https://archive.org/download/FPzahraahlam_02/cover.jpg",
+    sourceUrl: "https://waqfeya.net/books/سر-الطائر-المهاجر-5d6cbce2b05e41069d6b9d0a4f029d7f",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "عمل أدبي عربي متكامل من المكتبة الوقفية — قراءة مباشرة داخل التطبيق.",
+  },
+  {
+    id: "waqfeya:هبة-وسر-زهرة-الأحلام-528e61878d144df2b4672b45c02557eb",
+    source: "waqfeya",
+    externalId: "هبة-وسر-زهرة-الأحلام-528e61878d144df2b4672b45c02557eb",
+    title: "هبة وسر زهرة الأحلام",
+    author: "المكتبة الوقفية",
+    language: "ar",
+    category: "文学",
+    coverImage: "https://archive.org/download/zahraahlam_01FP/cover.jpg",
+    sourceUrl: "https://waqfeya.net/books/هبة-وسر-زهرة-الأحلام-528e61878d144df2b4672b45c02557eb",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "قصة عربية مصورة من المكتبة الوقفية متاحة للقراءة داخل قارئ ONE.",
+  },
+  {
+    id: "waqfeya:زاد-الفقير-ddf619e8c051496a9aa5866c9111eb96",
+    source: "waqfeya",
+    externalId: "زاد-الفقير-ddf619e8c051496a9aa5866c9111eb96",
+    title: "زاد الفقير",
+    author: "المكتبة الوقفية",
+    language: "ar",
+    category: "思想",
+    coverImage: "https://archive.org/download/FP143904/cover.jpg",
+    sourceUrl: "https://waqfeya.net/books/زاد-الفقير-ddf619e8c051496a9aa5866c9111eb96",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "من الكتب التراثية المصورة في المكتبة الوقفية — يفتح مباشرة داخل القارئ.",
+  },
+  // NYU ACO 纽约大学阿语数字典藏（全真实数字化原书封面 + 站内直读 PDF）
+  {
+    id: "aco:nyu_aco001492",
+    source: "aco",
+    externalId: "nyu_aco001492",
+    title: "لمحات من الدراسات المصرية القديمة",
+    author: "باهور لبيب",
+    language: "ar",
+    category: "历史",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001492/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001492/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    description: "مجموعة الكتب العربية الرقمية — جامعة نيويورك (PDF مباشر داخل القارئ)",
+  },
+  {
+    id: "aco:nyu_aco001493",
+    source: "aco",
+    externalId: "nyu_aco001493",
+    title: "من هنا نبدأ",
+    author: "خالد محمد خالد",
+    language: "ar",
+    category: "思想",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001493/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001493/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    description: "من كلاسيكيات الفكر العربي الحديث — مجموعة جامعة نيويورك الرقمية.",
+  },
+  {
+    id: "aco:nyu_aco001494",
+    source: "aco",
+    externalId: "nyu_aco001494",
+    title: "المؤرخون في مصر في القرن الخامس عشر الميلادي",
+    author: "محمد مصطفى زيادة",
+    language: "ar",
+    category: "历史",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001494/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001494/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    description: "دراسة تاريخية موثقة عن مؤرخي مصر في القرن التاسع الهجري — جامعة نيويورك.",
+  },
+  {
+    id: "aco:nyu_aco001495",
+    source: "aco",
+    externalId: "nyu_aco001495",
+    title: "على هامش السياسة",
+    author: "حافظ محمود",
+    language: "ar",
+    category: "社会",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001495/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001495/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    description: "قراءات ومقالات في التاريخ السياسي العربي الحديث — جامعة نيويورك.",
+  },
+  {
+    id: "aco:nyu_aco001496",
+    source: "aco",
+    externalId: "nyu_aco001496",
+    title: "مصر الظافرة",
+    author: "مجموعة جامعة نيويورك العربية",
+    language: "ar",
+    category: "历史",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001496/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001496/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    description: "طبعة تراثية مصورة بالكامل من مجموعة الكتب العربية الرقمية بجامعة نيويورك.",
+  },
+  {
+    id: "aco:nyu_aco001501",
+    source: "aco",
+    externalId: "nyu_aco001501",
+    title: "مصر والشام في الغابر والحاضر",
+    author: "مجموعة جامعة نيويورك العربية",
+    language: "ar",
+    category: "历史",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001501/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001501/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    description: "سجل تاريخي وحضاري عن مصر وبلاد الشام — جامعة نيويورك الرقمية.",
+  },
+  // QuranGallery Shamela MCP 真实核验古典阿语典籍（配实拍出版封面 + 支持站内分页直读）
+  {
+    id: "qurangallery:23708",
+    source: "qurangallery",
+    externalId: "23708",
+    title: "البداية والنهاية",
+    author: "عماد الدين ابن كثير",
+    language: "ar",
+    category: "历史",
+    coverImage: "https://covers.openlibrary.org/b/id/13770611-L.jpg",
+    sourceUrl: "https://shamela.ws/book/23708",
+    textUrl: "https://qurangallery.com/mcp/shamela#book-23708",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "الموسوعة التاريخية الكبرى للحافظ عماد الدين ابن كثير (ت ٧٧٤هـ) — نص كامل قابل للقراءة.",
+  },
+  {
+    id: "qurangallery:9900",
+    source: "qurangallery",
+    externalId: "9900",
+    title: "الرحيق المختوم",
+    author: "صفي الرحمن المباركفوري",
+    language: "ar",
+    category: "传记",
+    coverImage: "https://covers.openlibrary.org/b/id/10838406-L.jpg",
+    sourceUrl: "https://shamela.ws/book/9900",
+    textUrl: "https://qurangallery.com/mcp/shamela#book-9900",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "أشهر كتب السيرة النبوية المعاصرة الحائز على الجائزة العالمية — نص كامل من الشاملة.",
+  },
+  {
+    id: "qurangallery:9472",
+    source: "qurangallery",
+    externalId: "9472",
+    title: "إحياء علوم الدين",
+    author: "أبو حامد الغزالي",
+    language: "ar",
+    category: "思想",
+    coverImage: "https://covers.openlibrary.org/b/id/12925540-L.jpg",
+    sourceUrl: "https://shamela.ws/book/9472",
+    textUrl: "https://qurangallery.com/mcp/shamela#book-9472",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "أشهر مؤلفات حجة الإسلام أبي حامد الغزالي في الأخلاق وتزكية النفس وعلوم الدين.",
+  },
+  {
+    id: "qurangallery:12320",
+    source: "qurangallery",
+    externalId: "12320",
+    title: "تاريخ ابن خلدون",
+    author: "عبد الرحمن ابن خلدون",
+    language: "ar",
+    category: "历史",
+    coverImage: "https://covers.openlibrary.org/b/id/440215-L.jpg",
+    sourceUrl: "https://shamela.ws/book/12320",
+    textUrl: "https://qurangallery.com/mcp/shamela#book-12320",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "كتاب العبر وديوان المبتدأ والخبر ومقدمة ابن خلدون في فلسفة التاريخ والعمران البشري.",
+  },
+  {
+    id: "qurangallery:12732",
+    source: "qurangallery",
+    externalId: "12732",
+    title: "خزانة الأدب ولب لباب لسان العرب",
+    author: "عبد القادر البغدادي",
+    language: "ar",
+    category: "语言学习",
+    coverImage: "https://covers.openlibrary.org/b/id/9386956-L.jpg",
+    sourceUrl: "https://shamela.ws/book/12732",
+    textUrl: "https://qurangallery.com/mcp/shamela#book-12732",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "موسوعة أدبية ولغوية جامعة لشواهد الشعر العربي وتراجم الشعراء.",
+  },
   {
     id: "qurangallery:21712",
     source: "qurangallery",
@@ -128,18 +374,18 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     description: "من أعظم موسوعات التاريخ الإسلامي والعالمي، تأليف الإمام عز الدين ابن الأثير (ت ٦٣٠هـ).",
   },
   {
-    id: "qurangallery:12320",
+    id: "qurangallery:10614",
     source: "qurangallery",
-    externalId: "12320",
-    title: "تاريخ ابن خلدون",
-    author: "عبد الرحمن ابن خلدون",
+    externalId: "10614",
+    title: "البيان والتبيين",
+    author: "أبو عثمان الجاحظ",
     language: "ar",
-    category: "历史",
-    sourceUrl: "https://shamela.ws/book/12320",
-    textUrl: "https://qurangallery.com/mcp/shamela#book-12320",
+    category: "文学",
+    sourceUrl: "https://shamela.ws/book/10614",
+    textUrl: "https://qurangallery.com/mcp/shamela#book-10614",
     rights: "OPEN_ACCESS",
     canImport: true,
-    description: "كتاب العبر وديوان المبتدأ والخبر ومقدمة ابن خلدون في فلسفة التاريخ والعمران البشري.",
+    description: "أحد أركان الأدب العربي الأربعة في البلاغة والخطابة والبيان للجاحظ (ت ٢٥٥هـ).",
   },
   {
     id: "qurangallery:7528",
@@ -156,20 +402,6 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     description: "من روائع النثر العربي الكلاسيكي في الحكمة والأخلاق والسياسة والآداب.",
   },
   {
-    id: "qurangallery:12732",
-    source: "qurangallery",
-    externalId: "12732",
-    title: "خزانة الأدب ولب لباب لسان العرب",
-    author: "عبد القادر البغدادي",
-    language: "ar",
-    category: "语言学习",
-    sourceUrl: "https://shamela.ws/book/12732",
-    textUrl: "https://qurangallery.com/mcp/shamela#book-12732",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    description: "موسوعة أدبية ولغوية جامعة لشواهد الشعر العربي وتراجم الشعراء.",
-  },
-  {
     id: "qurangallery:1585",
     source: "qurangallery",
     externalId: "1585",
@@ -184,6 +416,21 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     description: "رسالة كلاسيكية في آداب الحكم والعدل وتدبير شؤون العمران.",
   },
   // Turath.io 真实核验古典阿语书目（支持站内全文直读）
+  {
+    id: "turath:12724",
+    source: "turath",
+    externalId: "12724",
+    title: "رفع الإصر عن قضاة مصر",
+    author: "ابن حجر العسقلاني",
+    language: "ar",
+    category: "传记",
+    coverImage: "https://covers.openlibrary.org/b/id/15274921-L.jpg",
+    sourceUrl: "https://turath.io/book/12724",
+    textUrl: "https://api.turath.io/book?id=12724&ver=3",
+    rights: "OPEN_LICENSE",
+    canImport: true,
+    description: "تراجم وسير قضاة مصر عبر القرون للحافظ ابن حجر العسقلاني.",
+  },
   {
     id: "turath:29511",
     source: "turath",
@@ -212,113 +459,38 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     canImport: true,
     description: "مختارات من روائع الأدب والشعر الأندلسي والمغربي.",
   },
-  {
-    id: "turath:12724",
-    source: "turath",
-    externalId: "12724",
-    title: "رفع الإصر عن قضاة مصر",
-    author: "ابن حجر العسقلاني",
-    language: "ar",
-    category: "传记",
-    sourceUrl: "https://turath.io/book/12724",
-    textUrl: "https://api.turath.io/book?id=12724&ver=3",
-    rights: "OPEN_LICENSE",
-    canImport: true,
-    description: "تراجم وسير قضاة مصر عبر القرون للحافظ ابن حجر العسقلاني.",
-  },
-  // Waqfeya & NYU ACO 真实核验开放阿语 PDF 典籍（支持一键导入书架并在内置 PDF 阅读器直读）
-  {
-    id: "waqfeya:السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
-    source: "waqfeya",
-    externalId: "السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
-    title: "السبيل لفهم التنزيل",
-    author: "المكتبة الوقفية",
-    language: "ar",
-    category: "思想",
-    sourceUrl: "https://waqfeya.net/books/السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    description: "من مختارات المكتبة الوقفية — يفتح مباشرة داخل قارئ ONE",
-  },
-  {
-    id: "aco:nyu_aco001492",
-    source: "aco",
-    externalId: "nyu_aco001492",
-    title: "لمحات من الدراسات المصرية القديمة",
-    author: "باهور لبيب",
-    language: "ar",
-    category: "历史",
-    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001492/1/full/!400,400/0/default.jpg",
-    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001492/1?lang=ar",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    description: "مجموعة الكتب العربية الرقمية — جامعة نيويورك (PDF مباشر داخل القارئ)",
-  },
-  // Project Gutenberg 中文与世界公版名著（真实 ID，支持站内直读）
-  {
-    id: "gutenberg:23962",
+  // Project Gutenberg 中文传世经典（13 部全部真实封面 + 站内 EPUB/全文直读）
+  ...[
+    { id: "23962", title: "西遊記", author: "吴承恩", category: "文学", desc: "中国古典四大名著之一，明代吴承恩著神魔长篇小说。" },
+    { id: "24264", title: "紅樓夢", author: "曹雪芹", category: "文学", desc: "中国古典文学巅峰之作，清代曹雪芹著世情长篇小说。" },
+    { id: "23950", title: "三國志演義", author: "罗贯中", category: "历史", desc: "中国历史演义开山巨著，元末明初罗贯中著。" },
+    { id: "23863", title: "水滸傳", author: "施耐庵", category: "文学", desc: "中国古典白话英雄传奇巨著，施耐庵著。" },
+    { id: "23839", title: "論語", author: "孔子及其弟子", category: "哲学", desc: "儒家核心经典，记录孔子及其弟子言行思想。" },
+    { id: "7337", title: "道德經", author: "老子", category: "哲学", desc: "道家哲学奠基经典，五千言阐述自然无为与治世之道。" },
+    { id: "23825", title: "孟子", author: "孟子", category: "哲学", desc: "战国儒家代表经典，阐述仁政与性善思想。" },
+    { id: "12407", title: "孫子兵法", author: "孙武", category: "哲学", desc: "中国古代兵学圣典，影响世界的战略思想名著。" },
+    { id: "52323", title: "唐詩三百首", author: "蘅塘退士 编", category: "文学", desc: "流传最广的唐代诗歌选本，收录盛唐名家绝唱。" },
+    { id: "24048", title: "儒林外史", author: "吴敬梓", category: "文学", desc: "清代长篇讽刺小说巅峰之作，描摹科举时代文人众生相。" },
+    { id: "24041", title: "封神演義", author: "许仲琳", category: "文学", desc: "明代神魔历史演义名著，商周兴替神话传奇。" },
+    { id: "24184", title: "老殘遊記", author: "刘鹗", category: "文学", desc: "晚清四大谴责小说之一，游记体裁写景抒情并茂。" },
+    { id: "25328", title: "聊齋誌異", author: "蒲松龄", category: "文学", desc: "清代文言短篇志怪小说集大成者，寓讽喻于奇幻。" },
+  ].map((b) => ({
+    id: `gutenberg:${b.id}`,
     source: "gutenberg",
-    externalId: "23962",
-    title: "西遊記",
-    author: "吴承恩",
-    language: "zh",
-    category: "文学",
-    coverImage: "https://www.gutenberg.org/cache/epub/23962/pg23962.cover.medium.jpg",
-    sourceUrl: "https://www.gutenberg.org/ebooks/23962",
-    epubUrl: "https://www.gutenberg.org/ebooks/23962.epub3.images",
-    textUrl: "https://www.gutenberg.org/ebooks/23962.txt.utf-8",
+    externalId: b.id,
+    title: b.title,
+    author: b.author,
+    language: "zh" as const,
+    category: b.category,
+    coverImage: `https://www.gutenberg.org/cache/epub/${b.id}/pg${b.id}.cover.medium.jpg`,
+    sourceUrl: `https://www.gutenberg.org/ebooks/${b.id}`,
+    epubUrl: `https://www.gutenberg.org/ebooks/${b.id}.epub3.images`,
+    textUrl: `https://www.gutenberg.org/ebooks/${b.id}.txt.utf-8`,
     rights: "PUBLIC_DOMAIN",
     canImport: true,
-    description: "中国古典四大名著之一，明代吴承恩著神魔长篇小说。",
-  },
-  {
-    id: "gutenberg:24264",
-    source: "gutenberg",
-    externalId: "24264",
-    title: "紅樓夢",
-    author: "曹雪芹",
-    language: "zh",
-    category: "文学",
-    coverImage: "https://www.gutenberg.org/cache/epub/24264/pg24264.cover.medium.jpg",
-    sourceUrl: "https://www.gutenberg.org/ebooks/24264",
-    epubUrl: "https://www.gutenberg.org/ebooks/24264.epub3.images",
-    textUrl: "https://www.gutenberg.org/ebooks/24264.txt.utf-8",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    description: "中国古典文学巅峰之作，清代曹雪芹著世情长篇小说。",
-  },
-  {
-    id: "gutenberg:23950",
-    source: "gutenberg",
-    externalId: "23950",
-    title: "三國志演義",
-    author: "罗贯中",
-    language: "zh",
-    category: "历史",
-    coverImage: "https://www.gutenberg.org/cache/epub/23950/pg23950.cover.medium.jpg",
-    sourceUrl: "https://www.gutenberg.org/ebooks/23950",
-    epubUrl: "https://www.gutenberg.org/ebooks/23950.epub3.images",
-    textUrl: "https://www.gutenberg.org/ebooks/23950.txt.utf-8",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    description: "中国历史演义开山巨著，元末明初罗贯中著。",
-  },
-  {
-    id: "gutenberg:23863",
-    source: "gutenberg",
-    externalId: "23863",
-    title: "水滸傳",
-    author: "施耐庵",
-    language: "zh",
-    category: "文学",
-    coverImage: "https://www.gutenberg.org/cache/epub/23863/pg23863.cover.medium.jpg",
-    sourceUrl: "https://www.gutenberg.org/ebooks/23863",
-    epubUrl: "https://www.gutenberg.org/ebooks/23863.epub3.images",
-    textUrl: "https://www.gutenberg.org/ebooks/23863.txt.utf-8",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    description: "中国古典白话英雄传奇巨著，施耐庵著。",
-  },
+    description: b.desc,
+  })),
+  // Project Gutenberg 世界公版名著（全真实封面 + 站内直读）
   {
     id: "gutenberg:1342",
     source: "gutenberg",
@@ -457,26 +629,73 @@ export function resourceCategories(): Record<string, number> {
   return counts;
 }
 
+export function hasRealPhotoCover(book: Pick<ResourceBook, "coverImage">): boolean {
+  return Boolean(book.coverImage && /^https?:\/\//i.test(book.coverImage));
+}
+
 function addBooks(incoming: ResourceBook[]): number {
-  const seenIds = new Set(state.books.map((b) => b.id));
+  const byId = new Map<string, ResourceBook>(state.books.map((b) => [b.id, b]));
   const seenTitleKeys = new Set(state.books.map((b) => normalizeBookTitleKey(b.title)).filter(Boolean));
   const counts = resourceCounts();
   let added = 0;
   for (const book of incoming) {
     if (!book.title || book.title.trim().length < 2) continue;
     if (book.source === "wikisource" || book.source === "ar_wikisource" || book.source === "archive") continue;
-    if (seenIds.has(book.id)) continue;
     if (isJunkBook(book.title, book.author, book.source, book.description)) continue;
+    const existing = byId.get(book.id);
+    if (existing) {
+      let mutated = false;
+      if (hasRealPhotoCover(book) && !hasRealPhotoCover(existing)) {
+        existing.coverImage = book.coverImage;
+        mutated = true;
+      }
+      if (!existing.author && book.author) { existing.author = book.author; mutated = true; }
+      if (!existing.pdfUrl && book.pdfUrl) { existing.pdfUrl = book.pdfUrl; mutated = true; }
+      if (!existing.epubUrl && book.epubUrl) { existing.epubUrl = book.epubUrl; mutated = true; }
+      if (!existing.textUrl && book.textUrl) { existing.textUrl = book.textUrl; mutated = true; }
+      if (book.canImport && !existing.canImport) { existing.canImport = true; mutated = true; }
+      if (mutated) added += 1;
+      continue;
+    }
     const titleKey = normalizeBookTitleKey(book.title);
     if (titleKey && seenTitleKeys.has(titleKey)) continue;
     if ((counts[book.language] || 0) >= TARGET_PER_LANG) continue;
     counts[book.language] = (counts[book.language] || 0) + 1;
-    seenIds.add(book.id);
+    byId.set(book.id, book);
     if (titleKey) seenTitleKeys.add(titleKey);
     state.books.push(book);
     added += 1;
   }
   return added;
+}
+
+/** 礼貌限量通过 Open Library 补齐缺少真实封面的外部典籍封面（每轮最多 4 本） */
+async function enrichRealCoversViaOpenLibrary(maxPerBatch = 4): Promise<number> {
+  const candidates = state.books.filter(
+    (b) => !hasRealPhotoCover(b) && isInSiteReadable(b) && ["qurangallery", "shamela", "turath", "islamhouse", "waqfeya", "hindawi"].includes(b.source)
+  );
+  if (!candidates.length) return 0;
+  const cursor = state.cursors["ol_cover_enrich"] || 0;
+  let enriched = 0;
+  for (let i = 0; i < Math.min(maxPerBatch, candidates.length); i += 1) {
+    const book = candidates[(cursor + i) % candidates.length];
+    try {
+      const q = [book.title, book.author].filter(Boolean).join(" ").slice(0, 80);
+      const data = await fetchJson(
+        `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=3&fields=cover_i,title`,
+        6_000
+      );
+      const hit = Array.isArray(data?.docs) ? data.docs.find((d: any) => typeof d?.cover_i === "number" && d.cover_i > 0) : null;
+      if (hit?.cover_i) {
+        book.coverImage = `https://covers.openlibrary.org/b/id/${hit.cover_i}-L.jpg`;
+        enriched += 1;
+      }
+    } catch {
+      // ignore individual lookup errors
+    }
+  }
+  state.cursors["ol_cover_enrich"] = (cursor + maxPerBatch) % Math.max(1, candidates.length);
+  return enriched;
 }
 
 async function fetchJson(url: string, timeoutMs = 20_000): Promise<any> {
@@ -843,6 +1062,7 @@ export async function crawlResourceBatch(): Promise<{ added: number; counts: Rec
     ["gutendex-en", () => crawlGutendex("en")],
     ["standardebooks", () => crawlViaSearch("standardebooks", ["literature", "history", "philosophy", "poetry", "fiction"], "en")],
     ["hindawi", () => crawlViaSearch("hindawi", ["الأدب", "التاريخ", "الفلسفة", "الرواية"], "ar")],
+    ["openlibrary-covers", () => enrichRealCoversViaOpenLibrary(4)],
   ];
   try {
     const settled = await Promise.allSettled(jobs.map(([, fn]) => fn()));
@@ -905,92 +1125,139 @@ export function isInSiteReadable(b: ResourceBook): boolean {
   );
 }
 
-/** 首页策展书架：直接呈现已连通外部书库精选（沙米拉/Turath、开放阿语/学术珍本、中文与世界名著） */
+/** 首页策展书架：真实封面优先，直接呈现已连通阿语典籍、中文名著与世界经典，点击即可站内导入阅读 */
 export function curatedHomeShelves(slot: number): CuratedHomeShelf[] {
   loadResourceLibrary();
-  const pickFromSources = (sources: string[], count: number, offset: number): ResourceBook[] => {
+  const usedAcrossShelves = new Set<string>();
+
+  const pickShelfBooks = (
+    predicate: (b: ResourceBook) => boolean,
+    count: number,
+    offset: number
+  ): ResourceBook[] => {
     const pool = state.books
-      .filter((b) => sources.includes(b.source) && isInSiteReadable(b) && !isJunkBook(b.title, b.author, b.source, b.description) && b.title.length <= 72)
+      .filter(
+        (b) =>
+          !usedAcrossShelves.has(b.id) &&
+          predicate(b) &&
+          isInSiteReadable(b) &&
+          !isJunkBook(b.title, b.author, b.source, b.description) &&
+          b.title.length <= 72
+      )
       .sort(
         (a, b) =>
+          Number(hasRealPhotoCover(b)) - Number(hasRealPhotoCover(a)) ||
           Number(isInSiteReadable(b)) - Number(isInSiteReadable(a)) ||
-          Number(Boolean(b.coverImage)) - Number(Boolean(a.coverImage)) ||
           Number(Boolean(b.author)) - Number(Boolean(a.author)) ||
           a.title.localeCompare(b.title)
       );
     if (!pool.length) return [];
-    // 多源交错，确保每个已连书源都能呈现在首页书架上
-    const bySource = new Map<string, ResourceBook[]>();
-    for (const item of pool) {
-      const arr = bySource.get(item.source) || [];
-      arr.push(item);
-      bySource.set(item.source, arr);
-    }
-    const interleaved: ResourceBook[] = [];
-    const lists = [...bySource.values()];
-    const maxLen = Math.max(...lists.map((l) => l.length), 0);
-    for (let i = 0; i < maxLen; i += 1) {
-      for (const l of lists) {
-        if (i < l.length) interleaved.push(l[i]);
+
+    // 真实封面组优先多源交错，确保首屏卡片全都是真实原书封面
+    const realCoverPool = pool.filter(hasRealPhotoCover);
+    const fallbackPool = pool.filter((b) => !hasRealPhotoCover(b));
+
+    const interleave = (items: ResourceBook[]): ResourceBook[] => {
+      const bySource = new Map<string, ResourceBook[]>();
+      for (const item of items) {
+        const arr = bySource.get(item.source) || [];
+        arr.push(item);
+        bySource.set(item.source, arr);
       }
-    }
-    const start = interleaved.length > count ? (slot * 2 + offset) % interleaved.length : 0;
+      const out: ResourceBook[] = [];
+      const lists = [...bySource.values()];
+      const maxLen = Math.max(...lists.map((l) => l.length), 0);
+      for (let i = 0; i < maxLen; i += 1) {
+        for (const l of lists) {
+          if (i < l.length) out.push(l[i]);
+        }
+      }
+      return out;
+    };
+
+    const orderedReal = interleave(realCoverPool);
+    const orderedFallback = interleave(fallbackPool);
+
     const out: ResourceBook[] = [];
-    const used = new Set<string>();
-    for (let i = 0; i < interleaved.length && out.length < count; i += 1) {
-      const item = interleaved[(start + i) % interleaved.length];
-      if (!used.has(item.id)) {
-        used.add(item.id);
+    const seen = new Set<string>();
+    const seenCovers = new Set<string>();
+    const takeFrom = (arr: ResourceBook[], allowDupCover = false) => {
+      if (!arr.length || out.length >= count) return;
+      const start = arr.length > count ? (slot * 2 + offset) % arr.length : 0;
+      for (let i = 0; i < arr.length && out.length < count; i += 1) {
+        const item = arr[(start + i) % arr.length];
+        if (seen.has(item.id)) continue;
+        if (!allowDupCover && item.coverImage && seenCovers.has(item.coverImage)) continue;
+        seen.add(item.id);
+        if (item.coverImage) seenCovers.add(item.coverImage);
+        usedAcrossShelves.add(item.id);
         out.push(item);
       }
-    }
+    };
+
+    takeFrom(orderedReal, false);
+    takeFrom(orderedReal, true);
+    takeFrom(orderedFallback, true);
     return out;
   };
 
   const shelves: CuratedHomeShelf[] = [
     {
-      id: "shamela_turath",
+      id: "arabic_heritage",
       title: {
-        zh: "沙米拉与古典阿语典藏",
-        en: "Shamela & Classical Arabic Heritage",
-        ar: "الشاملة وتراث الكتب العربية الكلاسيكية",
+        zh: "阿语典籍精选 · 沙米拉与开放书库",
+        en: "Featured Arabic Books · Shamela, Waqfeya & NYU ACO",
+        ar: "مختارات الكتب العربية · الشاملة والوقفية وجامعة نيويورك",
       },
       subtitle: {
-        zh: "QuranGallery Shamela · Shamela MCP · Turath.io — 点击即可站内直读原文",
-        en: "QuranGallery Shamela · Shamela MCP · Turath.io — Tap to read in-app",
-        ar: "الشاملة · تراث — اضغط أي كتاب للقراءة الفورية داخل التطبيق",
+        zh: "Shamela MCP · Waqfeya · NYU ACO · Turath — 真实出版原书，点击即刻导入站内直读",
+        en: "Shamela MCP · Waqfeya · NYU ACO · Turath — Verified Arabic editions, tap to read in-app",
+        ar: "الشاملة · الوقفية · جامعة نيويورك · تراث — كتب عربية أصيلة للقراءة المباشرة",
       },
-      books: pickFromSources(["qurangallery", "turath", "shamela"], 8, 0),
+      books: pickShelfBooks(
+        (b) => b.language === "ar" && ["qurangallery", "waqfeya", "aco", "turath", "shamela", "islamhouse", "hindawi"].includes(b.source),
+        8,
+        0
+      ),
     },
     {
-      id: "arabic_open",
+      id: "chinese_classics",
       title: {
-        zh: "开放阿语与学术珍本",
-        en: "Open Arabic & Academic Archives",
-        ar: "المكتبات العربية المفتوحة والأرشيف الأكاديمي",
+        zh: "中文经典与传世名著",
+        en: "Chinese Literary & Philosophical Classics",
+        ar: "روائع الأدب والفكر الصيني الكلاسيكي",
       },
       subtitle: {
-        zh: "IslamHouse · Waqfeya · NYU ACO · Hindawi — 官方开放 PDF 与高校数字化珍本",
-        en: "IslamHouse · Waqfeya · NYU ACO · Hindawi — Open PDFs & university archives",
-        ar: "إسلام هاوس · الوقفية · جامعة نيويورك · هنداوي",
+        zh: "Project Gutenberg · ONE 典藏 — 精选完整正式中文典籍，支持站内精排阅读",
+        en: "Project Gutenberg · ONE Editions — Verified complete Chinese classics for in-app reading",
+        ar: "مشروع غوتنبرغ · مختارات ONE — روائع الأدب الصيني الكاملة",
       },
-      books: pickFromSources(["islamhouse", "waqfeya", "aco", "hindawi"], 8, 1),
+      books: pickShelfBooks(
+        (b) => b.language === "zh" && ["gutenberg", "one", "islamhouse"].includes(b.source),
+        8,
+        1
+      ),
     },
     {
-      id: "world_zh",
+      id: "world_scholarly",
       title: {
-        zh: "中文与世界经典名著",
-        en: "Chinese & World Classics",
-        ar: "روائع الأدب الصيني والعالمي",
+        zh: "开放珍本与世界经典",
+        en: "Open Archives & World Classics",
+        ar: "الأرشيف المفتوح وروائع الأدب العالمي",
       },
       subtitle: {
-        zh: "Project Gutenberg · Standard Ebooks · ONE 典藏 — 精选正式出版公版典籍",
-        en: "Project Gutenberg · Standard Ebooks · ONE Editions — Verified public-domain books",
-        ar: "مشروع غوتنبرغ · ستاندرد إيبوكس · مختارات ONE",
+        zh: "NYU ACO · Waqfeya · Shamela · Project Gutenberg · Standard Ebooks",
+        en: "NYU ACO · Waqfeya · Shamela · Project Gutenberg · Standard Ebooks",
+        ar: "جامعة نيويورك · الوقفية · الشاملة · غوتنبرغ · ستاندرد إيبوكس",
       },
-      books: pickFromSources(["one", "gutenberg", "standardebooks"], 8, 2),
+      books: pickShelfBooks(
+        (b) => ["aco", "waqfeya", "qurangallery", "turath", "gutenberg", "standardebooks", "islamhouse", "hindawi"].includes(b.source),
+        8,
+        2
+      ),
     },
   ];
+
   return shelves.filter((shelf) => shelf.books.length > 0);
 }
 
@@ -1017,13 +1284,16 @@ export function browseResourceLibrary(category: string, lang: string, slot: numb
   if (lang && lang !== "all") list = list.filter((b) => b.language === lang);
   list.sort(
     (a, b) =>
+      Number(hasRealPhotoCover(b)) - Number(hasRealPhotoCover(a)) ||
       Number(isInSiteReadable(b)) - Number(isInSiteReadable(a)) ||
-      Number(Boolean(b.coverImage)) - Number(Boolean(a.coverImage)) ||
       Number(Boolean(b.author)) - Number(Boolean(a.author))
   );
   if (!list.length) return [];
-  const start = list.length > limit ? (slot * 4) % list.length : 0;
-  return Array.from({ length: Math.min(limit, list.length) }, (_, i) => list[(start + i) % list.length]);
+  const realCount = list.filter(hasRealPhotoCover).length;
+  // 若真实封面足够一屏，仅在真实封面中轮换，确保“全部书籍”分类下首屏优先展示带真封面的书
+  const pool = realCount >= Math.min(limit, 8) ? list.filter(hasRealPhotoCover) : list;
+  const start = pool.length > limit ? (slot * 4) % pool.length : 0;
+  return Array.from({ length: Math.min(limit, pool.length) }, (_, i) => pool[(start + i) % pool.length]);
 }
 
 export function withCover<T extends ResourceBook>(book: T): T {

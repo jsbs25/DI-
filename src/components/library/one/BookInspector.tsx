@@ -13,6 +13,7 @@ import {
   ChevronRight,
   ChevronLeft,
   Trash2,
+  Clock,
 } from 'lucide-react';
 import type { Book, BookChapterOutline, BookShelfItem } from '../../../types/index.ts';
 import {
@@ -26,6 +27,7 @@ import {
   type LibraryLocale,
 } from './libraryTypes.ts';
 import { BookCover } from './BookCover.tsx';
+import { estimateReadingMinutesFromChars } from '../../../utils/readerPreferences.ts';
 
 const INSPECTOR_UI_SANS_FONT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
@@ -44,6 +46,7 @@ export interface BookInspectorProps {
   onClose?: () => void;
   onStartReading: (book: Book, chapterId?: string, segmentIndex?: number) => void;
   onToggleFavorite: (book: Book) => void;
+  onChangeShelfStatus?: (book: Book, status: 'reading' | 'want_to_read' | 'finished') => void;
   onToggleCollection: (book: Book, collectionId: string) => void;
   onToggleOfflineCache: (book: Book) => void;
   onShareBook: (book: Book, progress: number) => void;
@@ -65,6 +68,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
   onClose,
   onStartReading,
   onToggleFavorite,
+  onChangeShelfStatus,
   onToggleCollection,
   onToggleOfflineCache,
   onShareBook,
@@ -149,6 +153,17 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
   const fmt = formatBookFormat(book);
   const downloadHref = book.epubUrl || (book.externalReadUrl?.startsWith('/api/library/local-') ? book.externalReadUrl : undefined);
   const lastRead = formatRelativeDate(shelfItem?.updatedAt, locale);
+  const totalEstimatedChars = outline.reduce((sum, ch) => sum + (ch.charCount || Math.max(1200, ch.segmentCount * 160)), 0)
+    || (Array.isArray(book.chapters) ? book.chapters.reduce((s, c) => s + (c.content?.length || 0), 0) : 0)
+    || ((book.pageCount || 0) * 1400);
+  const estimatedTotalMin = totalEstimatedChars > 0 ? estimateReadingMinutesFromChars(totalEstimatedChars, book.language) : 0;
+  const remainingMin = estimatedTotalMin > 0 ? Math.max(1, Math.round(estimatedTotalMin * (1 - Math.min(99, progress) / 100))) : 0;
+  const activeShelfStatus: 'reading' | 'want_to_read' | 'finished' =
+    shelfItem?.status === 'finished' || progress >= 99
+      ? 'finished'
+      : shelfItem?.status === 'reading' || progress > 0
+        ? 'reading'
+        : 'want_to_read';
 
   const handleShare = () => {
     onShareBook(book, progress);
@@ -181,52 +196,102 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
 
       {/* Scrollable body */}
       <div className="flex-1 overflow-y-auto px-5 py-6 space-y-6">
-        {/* Cover & Title */}
-        <div className="flex flex-col items-center text-center">
-          <BookCover
-            src={book.coverImage}
-            title={book.title}
-            author={book.author}
-            language={book.language}
-            size={mode === 'sheet' ? 'hero' : 'lg'}
-            progress={progress}
-          />
-          <h2
-            dir={bookRtl ? 'rtl' : 'ltr'}
-            className="mt-4 text-[19px] font-semibold leading-snug text-[var(--i2-text)] max-w-[280px]"
-            style={{
-              fontFamily: bookRtl
-                ? '"Amiri", "Noto Naskh Arabic", serif'
-                : '"Noto Serif SC", "New York", Georgia, serif',
-            }}
-          >
-            {book.title}
-          </h2>
-          <p className="mt-1 text-[13.5px] text-[var(--i2-text-secondary)]">{book.author}</p>
+        {/* Apple Books Immersive Cover Header with Subtle Blurred Ambiance */}
+        <div className="relative -mx-5 -mt-6 px-5 pt-7 pb-5 overflow-hidden flex flex-col items-center text-center border-b border-[var(--i2-border)]/70">
+          {book.coverImage && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 scale-125 bg-cover bg-center blur-3xl opacity-[0.16] dark:opacity-[0.22]"
+              style={{ backgroundImage: `url("${book.coverImage}")` }}
+            />
+          )}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-[var(--i2-surface-elevated)]/65 to-[var(--i2-surface-elevated)] dark:via-[var(--i2-on-brand)]/75 dark:to-[var(--i2-on-brand)]" />
+          <div className="relative z-10 flex flex-col items-center w-full">
+            <BookCover
+              src={book.coverImage}
+              title={book.title}
+              author={book.author}
+              language={book.language}
+              size={mode === 'sheet' ? 'hero' : 'lg'}
+              progress={progress}
+              className="shadow-[0_14px_34px_rgba(24,20,14,0.22)]"
+            />
+            <h2
+              dir={bookRtl ? 'rtl' : 'ltr'}
+              className="mt-4 text-[19px] font-semibold leading-snug text-[var(--i2-text)] max-w-[280px]"
+              style={{
+                fontFamily: bookRtl
+                  ? '"Amiri", "Noto Naskh Arabic", serif'
+                  : '"Noto Serif SC", "New York", Georgia, serif',
+              }}
+            >
+              {book.title}
+            </h2>
+            <p className="mt-1 text-[13.5px] text-[var(--i2-text-secondary)]">{book.author}</p>
 
-          {/* Progress indicator */}
-          <div className="mt-3 w-full max-w-[240px]">
-            <div className="flex items-center justify-between text-[11.5px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] mb-1.5">
-              <span>{t.progressLabel(progress)}</span>
-              {lastRead && <span>{lastRead}</span>}
+            {/* Reading Time Estimate & Progress */}
+            <div className="mt-3 w-full max-w-[244px]">
+              <div className="flex items-center justify-between text-[11.5px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] mb-1.5">
+                <span>{t.progressLabel(progress)}</span>
+                {remainingMin > 0 ? (
+                  <span className="inline-flex items-center gap-1 tabular-nums">
+                    <Clock className="w-3 h-3 opacity-70" />
+                    {locale === 'en'
+                      ? `~${remainingMin}m left`
+                      : locale === 'ar'
+                        ? `متبقي ~${remainingMin} د`
+                        : `约剩 ${remainingMin} 分钟`}
+                  </span>
+                ) : (
+                  lastRead && <span>{lastRead}</span>
+                )}
+              </div>
+              <div className="h-[3px] rounded-full bg-[var(--i2-separator-opaque)] dark:bg-[var(--i2-fill-secondary)] overflow-hidden">
+                <div
+                  className="h-full w-full origin-left bg-[var(--i2-seal)] transition-transform duration-300"
+                  style={{ transform: `scaleX(${progress / 100})` }}
+                />
+              </div>
             </div>
-            <div className="h-[3px] rounded-full bg-[var(--i2-separator-opaque)] dark:bg-[var(--i2-fill-secondary)] overflow-hidden">
-              <div
-                className="h-full w-full origin-left bg-[var(--i2-seal)] transition-transform duration-300"
-                style={{ transform: `scaleX(${progress / 100})` }}
-              />
-            </div>
-          </div>
 
-          {/* Primary Read CTA */}
-          <button
-            type="button"
-            onClick={() => onStartReading(book)}
-            className="mt-5 w-full max-w-[240px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-[14px] font-medium bg-[var(--i2-text)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] hover:opacity-90 transition-opacity min-h-[44px]"
-          >
-            <BookOpen className="w-4 h-4" />
-            {progress > 0 ? t.continueBtn : t.startReading}
-          </button>
+            {/* Primary Read CTA */}
+            <button
+              type="button"
+              onClick={() => onStartReading(book)}
+              className="mt-4 w-full max-w-[244px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-[14px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity min-h-[42px] shadow-sm"
+            >
+              <BookOpen className="w-4 h-4" />
+              {progress > 0 ? t.continueBtn : t.startReading}
+            </button>
+
+            {/* Apple Books 1-Click Shelf Status Switcher (Reading / Want to Read / Finished) */}
+            {onChangeShelfStatus && (
+              <div className="mt-3 w-full max-w-[244px] grid grid-cols-3 gap-1 p-1 rounded-full bg-black/[0.05] dark:bg-white/[0.08] border border-[var(--i2-border)]/70">
+                {(
+                  [
+                    { id: 'reading' as const, zh: '在读', en: 'Reading', ar: 'أقرأ' },
+                    { id: 'want_to_read' as const, zh: '想读', en: 'Want', ar: 'أريد' },
+                    { id: 'finished' as const, zh: '已读完', en: 'Finished', ar: 'مكتمل' },
+                  ]
+                ).map((st) => {
+                  const active = activeShelfStatus === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => onChangeShelfStatus(book, st.id)}
+                      className={`py-1 rounded-full text-[11.5px] font-medium transition-all ${
+                        active
+                          ? 'bg-white dark:bg-[#2E2C28] text-[var(--i2-text)] shadow-sm'
+                          : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
+                      }`}
+                    >
+                      {locale === 'en' ? st.en : locale === 'ar' ? st.ar : st.zh}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
 
           {/* Interactions 36 · 22 Like + 23 Star Rating：收藏迸发与我的评分 */}
           <div className="mt-3 flex items-center justify-center gap-3">
@@ -304,6 +369,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
                 </button>
               )
             )}
+          </div>
           </div>
         </div>
 
