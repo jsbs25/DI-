@@ -390,6 +390,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         title={book.title}
         visible={controlsActive}
         dark={palette.isDark}
+        surfaceColor={palette.bg}
         progress={progressPct}
         caption={readerChromeCaption}
         curling={Boolean(flip)}
