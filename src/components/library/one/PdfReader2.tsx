@@ -149,7 +149,7 @@ const PDF_THEME_TOKENS: Record<
   day: {
     bg: '#FCFBF9',
     surface: '#F6F4EF',
-    ink: '#1E1D1B',
+    ink: '#1D1D1F',
     muted: '#736E66',
     border: 'rgba(30,29,27,0.10)',
     chrome: 'bg-[#FCFBF9]/82 backdrop-blur-2xl border-[#E8E4DC]/80 text-[#1E1D1B]',
@@ -157,7 +157,7 @@ const PDF_THEME_TOKENS: Record<
   paper: {
     bg: '#FAF6EE',
     surface: '#F1EAD9',
-    ink: '#211C16',
+    ink: '#2B2623',
     muted: '#756857',
     border: 'rgba(33,28,22,0.10)',
     chrome: 'bg-[#FAF6EE]/82 backdrop-blur-2xl border-[#E5DEC9]/80 text-[#211C16]',
@@ -2648,8 +2648,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           }}
           className={`flex-1 overflow-auto overscroll-contain ${
             displayMode === 'reader'
-              ? 'px-6 sm:px-10 md:px-14 pt-[max(4.5rem,calc(var(--one-reader-safe-top)+3.25rem))] pb-[max(5rem,calc(var(--one-reader-safe-bottom)+3.5rem))]'
-              : 'px-2 sm:px-6 pt-[max(4.25rem,calc(var(--one-reader-safe-top)+3rem))] pb-[max(4.5rem,calc(var(--one-reader-safe-bottom)+3rem))]'
+              ? 'px-6 sm:px-10 md:px-14 pt-[max(4.5rem,calc(var(--one-reader-safe-top)_+_3.25rem))] pb-[max(5rem,calc(var(--one-reader-safe-bottom)_+_3.5rem))]'
+              : 'px-2 sm:px-6 pt-[max(4.25rem,calc(var(--one-reader-safe-top)_+_3rem))] pb-[max(4.5rem,calc(var(--one-reader-safe-bottom)_+_3rem))]'
           }`}
         >
           {loading ? (
