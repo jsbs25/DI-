@@ -168,7 +168,7 @@ import {
 } from './server/aiImageGenerator.ts';
 import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
-import { crawlResourceBatch, getResourceBook, loadResourceLibrary, readShamelaPage, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, startResourceCrawler } from './server/resourceLibrary.ts';
+import { crawlResourceBatch, getResourceBook, loadResourceLibrary, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, startResourceCrawler } from './server/resourceLibrary.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
 import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
 import {
@@ -10603,6 +10603,25 @@ app.get('/api/library/rotating-books', async (_req, res) => {
 });
 
 // ONE 自有资源库：站内搜索 + 状态 + Shamela 站内读（官方无钥匙 MCP）
+// 分片存放的大 PDF（圣学复苏第四卷）：拼回完整文件站内读/下载
+app.get('/books/shengxue-fusu-4.pdf', (_req, res) => {
+  try {
+    const parts = [1, 2].map(n => {
+      for (const base of [path.resolve(process.cwd(), 'dist', 'books'), path.resolve(process.cwd(), 'public', 'books')]) {
+        const file = path.join(base, `shengxue-fusu-4.pdf.part${n}.b64.txt`);
+        if (fs.existsSync(file)) return fs.readFileSync(file, 'utf-8').trim();
+      }
+      return '';
+    });
+    if (!parts[0] || !parts[1]) return res.status(404).json({ success: false, error: 'Book file not found' });
+    const buf = Buffer.from(parts.join(''), 'base64');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Length', String(buf.byteLength));
+    res.send(buf);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Book file failed' });
+  }
+});
 app.get('/api/library/resource-status', (_req, res) => {
   loadResourceLibrary();
   res.json({ success: true, counts: resourceCounts(), categories: resourceCategories(), targetPerLang: 10000 });
@@ -10618,6 +10637,16 @@ app.get('/api/library/resource-search', (req, res) => {
     availability: b.canImport ? 'provider-download' : 'in-site-read',
   }));
   res.json({ success: true, query: q, results, counts: resourceCounts() });
+});
+app.get('/api/library/resource-browse', (req, res) => {
+  const category = typeof req.query.category === 'string' ? req.query.category : '全部';
+  const lang = typeof req.query.lang === 'string' ? req.query.lang : 'all';
+  const slot = Math.floor(Date.now() / (5 * 60 * 1000));
+  const books = browseResourceLibrary(category, lang, slot, 24).map(b => ({
+    ...b, sourceName: b.source, officialUrl: b.sourceUrl, rightsClassification: b.rights,
+    availability: b.canImport ? 'provider-download' : 'in-site-read',
+  }));
+  res.json({ success: true, category, lang, books, counts: resourceCounts(), categories: resourceCategories() });
 });
 app.get('/api/library/resource-read', async (req, res) => {
   const id = typeof req.query.id === 'string' ? req.query.id : '';

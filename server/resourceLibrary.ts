@@ -53,6 +53,23 @@ export function loadResourceLibrary(): void {
   } catch (e) {
     console.warn('[resource-library] load failed', e);
   }
+  for (const b of state.books) if ((b.category as string) === '宗教') b.category = '思想';
+  // Boss 2026-12-14 发来的《圣学复苏》四卷（安萨里），PDF 在站内 /books/ 下，站内搜站内读可下载
+  const seeded = addBooks([1, 2, 3, 4].map(n => ({
+    id: `one:shengxue-fusu-${n}`,
+    source: 'one',
+    externalId: `shengxue-fusu-${n}`,
+    title: `圣学复苏 · 第${['一', '二', '三', '四'][n - 1]}卷${[' · 崇拜卷', ' · 礼俗卷', ' · 自毁卷', ' · 自救卷'][n - 1]}`,
+    author: '阿布·哈米德·安萨里',
+    language: 'zh' as const,
+    category: '思想',
+    sourceUrl: `/books/shengxue-fusu-${n}.pdf`,
+    pdfUrl: `/books/shengxue-fusu-${n}.pdf`,
+    rights: 'OPEN_ACCESS',
+    canImport: false,
+    description: 'إحياء علوم الدين 中文版',
+  })));
+  if (seeded > 0) save();
   console.log(`[resource-library] loaded ${state.books.length} books`, resourceCounts());
 }
 
@@ -77,7 +94,7 @@ export function resourceCategories(): Record<string, number> {
 }
 
 const CATEGORY_RULES: [string, RegExp][] = [
-  ['宗教', /宗教|佛|道教|基督|伊斯兰|古兰|圣经|تفسير|حديث|فقه|عقيدة|سيرة|quran|bible|islam|religion|theology/i],
+  ['思想', /宗教|佛|道教|基督|伊斯兰|古兰|圣经|تفسير|حديث|فقه|عقيدة|سيرة|quran|bible|islam|religion|theology/i],
   ['历史', /历史|史记|传记|历史|تاريخ|تراجم|سير|history|biograph/i],
   ['哲学', /哲学|思想|فلسفة|philosophy/i],
   ['科学', /科学|数学|物理|化学|生物|医学|天文|علم|طب|رياضيات|science|math|physics|medicine/i],
@@ -367,6 +384,16 @@ export function rotatingResourceGroup(slot: number): ResourceBook[] {
     return Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(start + i) % list.length]);
   };
   return [...take('zh', 3, 0), ...take('ar', 3, 1), ...take('en', 2, 2)];
+}
+
+export function browseResourceLibrary(category: string, lang: string, slot: number, limit = 24): ResourceBook[] {
+  loadResourceLibrary();
+  let list = state.books;
+  if (category && category !== '全部') list = list.filter(b => b.category === category);
+  if (lang && lang !== 'all') list = list.filter(b => b.language === lang);
+  if (!list.length) return [];
+  const start = (slot * limit) % list.length;
+  return Array.from({ length: Math.min(limit, list.length) }, (_, i) => list[(start + i) % list.length]);
 }
 
 export function getResourceBook(id: string): ResourceBook | undefined {
