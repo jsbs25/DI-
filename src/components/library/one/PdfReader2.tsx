@@ -1866,6 +1866,24 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [chromeVisible, currentPage, displayMode, goToPage, isSpreadActive, rtl, selectedSnippet, showReaderSettings, showSearch, showToc, tappedWord, viewMode]);
 
+  // The unified reader engine can drive the authentic PDF renderer without owning its canvas.
+  useEffect(() => {
+    const handleEngineCommand = (event: Event) => {
+      const detail = (event as CustomEvent).detail as {
+        type?: string;
+        locator?: { type?: string; page?: number };
+      } | undefined;
+      if (!detail) return;
+      if (detail.type === 'next') goToPage(currentPage + 1);
+      else if (detail.type === 'previous') goToPage(currentPage - 1);
+      else if (detail.type === 'goTo' && detail.locator?.type === 'pdf-page' && detail.locator.page) {
+        goToPage(detail.locator.page);
+      }
+    };
+    window.addEventListener('one-pdf-reader-command', handleEngineCommand);
+    return () => window.removeEventListener('one-pdf-reader-command', handleEngineCommand);
+  }, [currentPage, goToPage]);
+
   // In-PDF full-text search
   const runPdfSearch = useCallback(async () => {
     if ((!workerDocId && !pdfDoc) || !searchQuery.trim()) {
