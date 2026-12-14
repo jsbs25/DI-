@@ -1714,6 +1714,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const isLive = engineStatus === 'live' || engineStatus === 'reconnecting';
   const isBusy = engineStatus === 'connecting';
+  const isSpeechEngineReady =
+    !textOnlyMode &&
+    !degradedNotice &&
+    engineStatus !== 'error' &&
+    Boolean(capabilities?.availability?.geminiConfigured || capabilities?.availability?.openaiConfigured);
 
   const handleApplyScenePreset = (preset: InterpreterScenePreset) => {
     setActiveScenePresetId(preset.id);
@@ -1884,7 +1889,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         </div>
 
         <div className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap">
-          <span className={isLive || capabilities?.availability?.geminiConfigured || capabilities?.availability?.openaiConfigured ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse' : isBusy ? 'h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse' : 'h-1.5 w-1.5 rounded-full bg-[var(--i2-text-tertiary)]'} />
+          <span aria-hidden="true" className={isLive || isSpeechEngineReady ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse' : isBusy ? 'h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse' : engineStatus === 'error' ? 'h-1.5 w-1.5 rounded-full bg-red-500' : 'h-1.5 w-1.5 rounded-full bg-[var(--i2-text-tertiary)]'} />
           <span className="text-[14px] font-semibold tracking-[0.01em] text-[var(--i2-text)]">
             {isZh ? '实时翻译' : isAr ? 'الترجمة الفورية' : 'Live Translation'}
           </span>
@@ -2591,7 +2596,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                                   <summary className="flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] [&::-webkit-details-marker]:hidden" aria-label={isZh ? "更多气泡操作" : "More bubble actions"} title={isZh ? "更多操作" : "More actions"}>
                                     <MoreHorizontal className="h-4 w-4" />
                                   </summary>
-                                  <div className="absolute right-0 top-full z-30 mt-1 flex min-w-[184px] flex-col gap-0.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1 shadow-xl">
+                                  <div className="absolute right-0 bottom-full z-30 mb-1 flex min-w-[184px] flex-col gap-0.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1 shadow-xl">
                                     <button
                                       type="button"
                                       onClick={(event) => {
@@ -2795,7 +2800,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <button
                   type="button"
                   onClick={() => setLangModalTarget("my")}
-                  className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-center text-[13px] font-semibold leading-tight text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)]"
+                  className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-center text-[13px] font-semibold leading-tight text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
                   aria-label={isZh ? "选择我方语言" : "Choose my language"}
                 >
                   <span className="whitespace-normal">{displayLangName(myLanguage)}</span>
@@ -2803,7 +2808,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <button
                   type="button"
                   onClick={handleSwapLanguages}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] active:scale-95"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
                   title={t.swapLang}
                   aria-label={t.swapLang}
                 >
@@ -2812,7 +2817,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <button
                   type="button"
                   onClick={() => setLangModalTarget("other")}
-                  className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-center text-[13px] font-semibold leading-tight text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)]"
+                  className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-center text-[13px] font-semibold leading-tight text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
                   aria-label={isZh ? "选择对方语言" : "Choose the other language"}
                 >
                   <span className="whitespace-normal">{displayLangName(otherLanguage)}</span>
@@ -2826,6 +2831,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   className={showQuickInput ? "flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-brand)] bg-[var(--i2-surface)] text-[var(--i2-brand)] transition active:scale-95" : "flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition active:scale-95"}
                   title={isZh ? "键盘输入" : "Text input"}
                   aria-label={isZh ? "键盘输入" : "Text input"}
+                  aria-pressed={showQuickInput}
                 >
                   <Keyboard className="h-5 w-5" />
                 </button>
@@ -2843,8 +2849,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     onClick={() => isLive ? void handleStopInterpreter() : void handleStartInterpreter()}
                     aria-pressed={isLive}
                     aria-label={isLive ? (isZh ? "结束本轮对话" : "End conversation") : (isZh ? "开始自动语音翻译" : "Start voice translation")}
-                    className="relative z-10 flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_8px_26px_rgba(0,0,0,0.18)] transition active:scale-[0.96] disabled:opacity-60"
                     style={{ background: isLive ? "#B3261E" : accent }}
+                    className="relative z-10 flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_8px_26px_rgba(0,0,0,0.18)] transition active:scale-[0.96] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--i2-brand)]/30"
                   >
                     {isBusy ? <Loader2 className="h-7 w-7 animate-spin" /> : isLive ? <WaveBars live={audioLevel > 0.03 && audioGateState !== "SPEAKING_TTS" && audioGateState !== "COOLDOWN"} bars={5} /> : <Mic className="h-7 w-7" />}
                   </button>
@@ -2853,7 +2859,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <button
                   type="button"
                   onClick={() => setSplitView((v) => !v)}
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] active:scale-95"
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
                   style={splitView ? { borderColor: accent, color: accent, background: accentSoft } : undefined}
                   title={isZh ? "面对面双屏" : isAr ? "وضع المواجهة" : "Face-to-face view"}
                   aria-label={isZh ? "面对面双屏" : "Face-to-face view"}
