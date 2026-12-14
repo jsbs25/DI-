@@ -1,4 +1,4 @@
-import type { Book } from '../../../../types/index.ts';
+import type { Book, BookReadingLocation, BookReadingPosition } from '../../../../types/index.ts';
 import type { ReaderPreferences } from '../../../../utils/readerPreferences.ts';
 
 /** The source format is distinct from the locator used by a renderer. */
@@ -9,46 +9,9 @@ export interface ReaderPublication {
   format: ReaderFormat;
 }
 
-export interface ReaderLocatorBase {
-  /** Normalized whole-publication progress, always between 0 and 1. */
-  progression: number;
-}
-
-/** Stable, format-aware positions shared by every renderer adapter. */
-export type ReaderLocator =
-  | (ReaderLocatorBase & {
-      type: 'segment';
-      chapterId?: string;
-      segmentId?: string;
-      segmentIndex?: number;
-      /** UTF-16 code-unit offset inside the segment. */
-      offset: number;
-      /** Optional position inside a continuous-scroll chapter. */
-      scrollRatio?: number;
-    })
-  | (ReaderLocatorBase & {
-      type: 'epub-cfi';
-      cfi: string;
-      href?: string;
-    })
-  | (ReaderLocatorBase & {
-      type: 'pdf-page';
-      /** PDF page number is 1-based. */
-      page: number;
-      pageCount?: number;
-      /** Optional normalized vertical offset inside the PDF page. */
-      pageOffset?: number;
-    });
-
-/** Versioned persistence shape shared by every reader adapter. */
-export interface ReaderLocationRecord {
-  schemaVersion: 1;
-  bookId: string;
-  format: ReaderFormat;
-  locator: ReaderLocator;
-  updatedAt: string;
-  deviceId?: string;
-}
+/** Shared domain-level locations, re-exported for engine consumers. */
+export type ReaderLocator = BookReadingPosition;
+export type ReaderLocationRecord = BookReadingLocation;
 
 export interface ReaderAdapterCapabilities {
   reflowable: boolean;
