@@ -125,7 +125,7 @@ const WorkspaceFallback: React.FC = () => (
 // Interpreter keeps its own loading geometry so the global navigation stays absent
 // without showing the generic workspace card grid while the lazy chunk is loading.
 const InterpreterWorkspaceFallback: React.FC<{ lang: Language; onBack: () => void }> = ({ lang, onBack }) => (
-  <div className="mx-auto flex h-[var(--one-vvh,100dvh)] w-full max-w-[980px] flex-col px-3 pt-[calc(var(--one-safe-top,0px)+6px)] pb-[calc(var(--one-safe-bottom,0px)+4px)] sm:px-5" role="status" aria-label={lang === 'zh' ? '正在加载实时翻译' : lang === 'ar' ? 'جارٍ تحميل الترجمة الفورية' : 'Loading live translation'} aria-busy="true">
+  <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="mx-auto flex h-[var(--one-vvh,100dvh)] w-full max-w-[980px] flex-col px-3 pt-[calc(var(--one-safe-top,0px)+6px)] pb-[calc(var(--one-safe-bottom,0px)+4px)] sm:px-5" role="status" aria-label={lang === 'zh' ? '正在加载实时翻译' : lang === 'ar' ? 'جارٍ تحميل الترجمة الفورية' : 'Loading live translation'} aria-busy="true">
     <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--i2-border)]">
       <button type="button" onClick={onBack} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={lang === 'zh' ? '返回主页' : lang === 'ar' ? 'العودة إلى الرئيسية' : 'Back to home'}>
         <span className="text-xl leading-none">{lang === 'ar' ? '→' : '←'}</span>
@@ -170,7 +170,7 @@ class WorkspaceErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6 text-center bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+        <div dir={this.props.lang === 'ar' ? 'rtl' : 'ltr'} className="flex min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6 text-center bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
           <p className="text-sm text-[var(--color-one-text-muted)]">
             {this.props.lang === 'zh' ? '模块加载暂时中断，请重试或返回主页。' : this.props.lang === 'ar' ? 'توقف تحميل الوحدة مؤقتاً. أعد المحاولة أو ارجع إلى الرئيسية.' : 'Module loading was interrupted. Retry or return home.'}
           </p>
