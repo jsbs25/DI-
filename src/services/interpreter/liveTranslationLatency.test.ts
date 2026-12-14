@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   claimClientFirstVisibleTranslationLatencyMs,
+  clearClientSpeechStart,
   createClientLiveLatencyTracker,
   markClientSpeechStart,
 } from './liveTranslationLatency.ts';
@@ -16,6 +17,21 @@ test('AUTO speech onset is available to whichever direction wins turn arbitratio
   const tracker = createClientLiveLatencyTracker();
   markClientSpeechStart(tracker, 'AUTO', 3_000);
   assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'B', 'seg-b', 3_480), 480);
+});
+
+test('intra-turn VAD reopen does not reset the original speech onset', () => {
+  const tracker = createClientLiveLatencyTracker();
+  markClientSpeechStart(tracker, 'A', 10_000);
+  markClientSpeechStart(tracker, 'A', 10_700);
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'A', 'seg-pause', 11_000), 1_000);
+});
+
+test('a finalized turn allows the next utterance to establish a fresh onset', () => {
+  const tracker = createClientLiveLatencyTracker();
+  markClientSpeechStart(tracker, 'A', 10_000);
+  clearClientSpeechStart(tracker, 'A');
+  markClientSpeechStart(tracker, 'A', 12_000);
+  assert.equal(claimClientFirstVisibleTranslationLatencyMs(tracker, 'A', 'seg-next', 12_400), 400);
 });
 
 test('only the first translated update for a segment contributes to latency', () => {
