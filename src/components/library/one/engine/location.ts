@@ -63,7 +63,9 @@ export function normalizeReaderLocationRecord(
 
   if (raw.type === 'segment') {
     const segmentId = nonEmptyString(raw.segmentId) || undefined;
-    const segmentIndex = raw.segmentIndex === undefined ? undefined : nonNegativeInteger(raw.segmentIndex);
+    const parsedSegmentIndex = raw.segmentIndex === undefined ? undefined : nonNegativeInteger(raw.segmentIndex);
+    if (raw.segmentIndex !== undefined && parsedSegmentIndex === null) return null;
+    const segmentIndex: number | undefined = parsedSegmentIndex ?? undefined;
     const chapterId = nonEmptyString(raw.chapterId) || undefined;
     const offset = raw.offset === undefined ? 0 : nonNegativeInteger(raw.offset);
     const rawScrollRatio = raw.scrollRatio === undefined ? undefined : finiteNumber(raw.scrollRatio);
