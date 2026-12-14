@@ -908,6 +908,8 @@ export class InterpreterAudioEngine {
     this.captureFrameObserved = false;
     this.lastAudioLevelReportAt = 0;
     this.callbacks.onCaptureStatus?.({ state: 'requesting', detail: '正在打开麦克风…' });
+    // A previous MediaStream can have ended. Never reuse its first-frame signal.
+    this.captureFrameObserved = false;
     this.sessionId = opts.sessionId;
     this.sessionStartMs = Date.now();
     this.channelTargets.A = { ...opts.channelA };
