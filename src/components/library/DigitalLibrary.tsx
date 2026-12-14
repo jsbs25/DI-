@@ -86,6 +86,8 @@ import {
   formatLanguageLabel,
   formatRelativeDate,
   isBookRtl,
+  isPdfBook,
+  isEpubBook,
   LIBRARY_COPY,
   resolveEffectiveProgress,
   resolveLibraryLocale,
@@ -678,6 +680,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       const shelf = shelfByBookId.get(book.id);
       const local = loadBookProgress(book.id, storageOwnerId);
       const isCfi = Boolean(ann.chapterId && ann.chapterId.startsWith('epubcfi'));
+      const format: ReaderFormat = isPdfBook(book) ? 'pdf' : isEpubBook(book) ? 'epub' : 'text';
+      const initialReaderLocation: BookReadingLocation | null =
+        ann.readerLocation
+          ? {
+              schemaVersion: 1,
+              bookId: book.id,
+              format,
+              locator: ann.readerLocation,
+              updatedAt: ann.createdAt,
+            }
+          : shelf?.readerLocation || null;
+      const position = initialReaderLocation?.locator;
       const initialChapterIndex =
         ann.chapterId && !isCfi
           ? Math.max(0, (book.chapters || []).findIndex((c) => c.id === ann.chapterId))
@@ -685,12 +699,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       setReadingSession({
         book,
         initialChapterIndex,
-        initialSegmentIndex: shelf?.lastReadSegmentIndex,
+        initialSegmentIndex: position?.type === 'segment' ? position.segmentIndex : shelf?.lastReadSegmentIndex,
         initialPageNumber:
-          typeof ann.pageIndex === 'number' && ann.pageIndex >= 1
-            ? ann.pageIndex
-            : shelf?.lastReadPage || local?.pageNumber || 1,
-        initialEpubCfi: isCfi ? ann.chapterId : shelf?.lastReadEpubCfi,
+          (position?.type === 'pdf-page' ? position.page : undefined) ??
+          (typeof ann.pageIndex === 'number' && ann.pageIndex >= 1 ? ann.pageIndex : undefined) ??
+          shelf?.lastReadPage ??
+          local?.pageNumber ??
+          1,
+        initialEpubCfi: position?.type === 'epub-cfi' ? position.cfi : isCfi ? ann.chapterId : shelf?.lastReadEpubCfi,
+        initialReaderLocation,
       });
       setInspectedExternalRecord(null);
                       setSelectedBookId(book.id);
