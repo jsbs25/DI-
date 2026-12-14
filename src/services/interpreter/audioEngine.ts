@@ -26,7 +26,7 @@ import type {
   ResolvedTranslationRoute,
 } from './types';
 import { resolveSpeculativePreviewDelay } from './speculativePreview.ts';
-import { AdaptiveNoiseGate, attenuatePcm16Frame, computePcm16Zcr, type AudioGateState } from './adaptiveNoiseGate.ts';
+import { AdaptiveNoiseGate, computePcm16Zcr, type AudioGateState } from './adaptiveNoiseGate.ts';
 import {
   claimClientFirstVisibleTranslationLatencyMs,
   clearClientSpeechStart,
@@ -307,8 +307,6 @@ export class InterpreterAudioEngine {
   private noiseGate = new AdaptiveNoiseGate();
   private audioOutputMode: 'speaker' | 'headphones' = 'speaker';
   private audioGateState: AudioGateState = 'LISTENING';
-  /** 280ms (14 x 20ms) pre-roll ring buffer so speech-band VAD never clips opening consonants */
-  private speechPreRollFrames: Uint8Array[] = [];
   /** Browser-monotonic speech-onset → first translated-text receive measurements. */
   private clientLiveLatency = createClientLiveLatencyTracker();
   private deviceChangeHandler: (() => void) | null = null;
@@ -1900,6 +1898,12 @@ export class InterpreterAudioEngine {
     this.intentionalStop = true;
     this.stopSpeculativeSpeechHint();
     this.clearKeepalive();
+    if (this.captureFrameWaiter) {
+      const waiter = this.captureFrameWaiter;
+      this.captureFrameWaiter = null;
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error('麦克风采集已停止。'));
+    }
     this.preRollQueue = [];
     this.textOnlyChannels.clear();
 
