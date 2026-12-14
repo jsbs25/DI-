@@ -66,19 +66,16 @@ export function normalizeReaderLocationRecord(
     const segmentIndex = raw.segmentIndex === undefined ? undefined : nonNegativeInteger(raw.segmentIndex);
     const chapterId = nonEmptyString(raw.chapterId) || undefined;
     const offset = raw.offset === undefined ? 0 : nonNegativeInteger(raw.offset);
-    const scrollRatio = raw.scrollRatio === undefined
-      ? undefined
-      : finiteNumber(raw.scrollRatio) === null
-        ? null
-        : clampProgression(raw.scrollRatio);
+    const rawScrollRatio = raw.scrollRatio === undefined ? undefined : finiteNumber(raw.scrollRatio);
 
     if (
       (!segmentId && segmentIndex === undefined) ||
       (raw.segmentIndex !== undefined && segmentIndex === null) ||
       offset === null ||
-      scrollRatio === null
+      rawScrollRatio === null
     ) return null;
 
+    const scrollRatio = rawScrollRatio === undefined ? undefined : clampProgression(rawScrollRatio);
     locator = {
       type: 'segment',
       progression,
@@ -95,18 +92,16 @@ export function normalizeReaderLocationRecord(
     locator = { type: 'epub-cfi', cfi, href, progression };
   } else if (raw.type === 'pdf-page') {
     const page = positiveInteger(raw.page);
-    const pageCount = raw.pageCount === undefined ? undefined : positiveInteger(raw.pageCount);
-    const pageOffset = raw.pageOffset === undefined
-      ? undefined
-      : finiteNumber(raw.pageOffset) === null
-        ? null
-        : clampProgression(raw.pageOffset);
+    const parsedPageCount = raw.pageCount === undefined ? undefined : positiveInteger(raw.pageCount);
+    const rawPageOffset = raw.pageOffset === undefined ? undefined : finiteNumber(raw.pageOffset);
+
+    if (parsedPageCount === null || rawPageOffset === null) return null;
+    const pageCount = parsedPageCount;
+    const pageOffset = rawPageOffset === undefined ? undefined : clampProgression(rawPageOffset);
 
     if (
       page === null ||
-      (raw.pageCount !== undefined && pageCount === null) ||
       (pageCount !== undefined && page > pageCount) ||
-      pageOffset === null ||
       format !== 'pdf'
     ) return null;
 
