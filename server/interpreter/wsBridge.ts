@@ -5,13 +5,12 @@
  *  1) Sensitive speech onset + Full First-Syllable Preservation:
  *     - START_SENSITIVITY_HIGH + 120ms prefix padding + source-language-specific silence windows
  *     - Keeps the onset look-back while protecting longer Arabic clause pauses.
- *  2) Paired-Language Acoustic Recognition (`inputAudioTranscription.languageCodes`):
- *     - Hints ASR with both languages that may be spoken into the shared bidirectional microphone.
- *  3) Zero-Overhead Binary WebSocket Framing (Both Directions) + TCP_NODELAY:
- *     - Uplink binary:  [1B channel: 0x01=AUTO, 0x02=A, 0x03=B][raw Int16 PCM16 LE @ 16kHz]
- *     - Downlink binary (when binaryAudio=true): [1B: 0x10=ChA PCM24k, 0x11=ChB PCM24k][raw Int16 PCM24k LE]
- *     - JSON uplink/downlink remains 100% backwards compatible.
- *  4) Pre-connect audio ring buffer + 20ms warm-up primer frame: zero opening syllables dropped.
+ *  2) Gemini 4 Live Translate model contract:
+ *     - Uses documented audio transcription + translation config without generic Live API VAD overrides.
+ *     - Converts to mono PCM16 LE @ 16kHz and batches five browser 20ms frames into 100ms model chunks.
+ *  3) Binary WebSocket framing + TCP_NODELAY with JSON uplink/downlink compatibility.
+ *  4) Pre-connect audio ring buffer preserves opening speech while the model session connects.
+ *  5) Per-channel microphone ingress / provider-forwarding health snapshots (no audio content is stored).
  *  5) Soft-consonant-safe silence gate (peak threshold 48 + 350ms hangover window).
  *  6) Streaming speculative captions (`translateSpeculativePhraseStream`, ~140ms first token) with instant abort
  *     on authoritative Gemini Live output.
@@ -21,20 +20,14 @@
 import crypto from 'node:crypto';
 import type http from 'node:http';
 import {
-  EndSensitivity,
   Modality,
-  StartSensitivity,
   type LiveServerMessage,
   type Session,
 } from '@google/genai';
 // @ts-ignore
 import type { RawData, WebSocket, WebSocketServer } from 'ws';
 import { interpreterDb } from './db.ts';
-import {
-  resolveFallbackTranslationFlushDelay,
-  resolveLiveActivityDetection,
-  resolveLiveInputLanguageHints,
-} from './liveVadConfig.ts';
+import { resolveFallbackTranslationFlushDelay } from './liveVadConfig.ts';
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
 import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
@@ -55,6 +48,7 @@ import {
 import { sanitizeChineseOutput } from './transcriptClean.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
 import { parseV2AudioFrame } from './v2/types.ts';
+import { LiveTranslatePcmChunker } from './liveAudioChunker.ts';
 import { endsWithIncompleteConnector, hasClauseBoundary, hasStrongTerminal } from './v2/semanticSegmenter.ts';
 import {
   resolveLivePipelineMode,
@@ -94,6 +88,8 @@ interface ChannelState {
   /** F2：无语音 Key 时的纯文本模式——本通道无实时语音会话，音频直接丢弃不排队。 */
   textOnly: boolean;
   pendingAudioQueue: Array<{ data: string; rate: number }>;
+  /** Model-specific 100ms PCM16 packetizer for Gemini 4 Live Translate. */
+  liveInputChunker: LiveTranslatePcmChunker;
   connectedAt: number;
   lastAudioAt: number;
   /** First audible input frame in the current utterance; zero means no speech onset recorded yet. */
@@ -101,6 +97,15 @@ interface ChannelState {
   lastOutputAt: number;
   lastAudibleAudioAt: number;
   audioBytesReceived: number;
+  audioFramesReceived: number;
+  audioFramesNonSilent: number;
+  providerChunksSent: number;
+  providerSendErrors: number;
+  lastProviderInputAt: number;
+  lastProviderMessageAt: number;
+  lastProviderSendError: string;
+  lastProviderSendErrorAt: number;
+  lastAudioHealthSentAt: number;
   activeSegmentId: string;
   turnStartMs: number;
   firstInputTranscriptEmitted: boolean;
@@ -464,6 +469,62 @@ export function attachInterpreterWs(
 
     const channels = new Map<'A' | 'B', ChannelState>();
     const channelEpoch = { A: 0, B: 0 };
+
+    const emitAudioHealth = (ch: ChannelState, force = false) => {
+      const now = Date.now();
+      if (!force && now - ch.lastAudioHealthSentAt < 1_000) return;
+      ch.lastAudioHealthSentAt = now;
+      const providerReady = Boolean(ch.ready && ch.liveSession);
+      let status = 'connecting';
+      if (ch.textOnly) status = 'text_only';
+      else if (!providerReady) status = 'connecting';
+      else if (ch.audioFramesReceived === 0) status = 'no_audio';
+      else if (ch.audioFramesNonSilent === 0) status = 'no_signal';
+      else if (ch.providerSendErrors > 0 && ch.providerChunksSent === 0) status = 'send_error';
+      else if (ch.providerChunksSent === 0) status = 'buffering';
+      else if (
+        ch.lastProviderInputAt > 0 &&
+        now - ch.lastProviderInputAt <= 2_500 &&
+        (!ch.lastProviderMessageAt || now - ch.lastProviderMessageAt > 8_000)
+      ) status = 'model_waiting';
+      else status = 'receiving';
+
+      const message = status === 'text_only'
+        ? '当前通道处于文字翻译模式，麦克风音频不会发送到实时模型。'
+        : status === 'connecting'
+          ? '正在连接实时语音模型，麦克风音频会先暂存。'
+          : status === 'no_audio'
+            ? '服务器尚未收到麦克风音频帧。'
+            : status === 'no_signal'
+              ? '服务器已收到音频帧，但目前没有检测到明显声音。'
+              : status === 'send_error'
+                ? '服务器已收到声音，但发送到实时模型失败。'
+                : status === 'buffering'
+                  ? '服务器已收到声音，正在组成实时模型所需的音频块。'
+                  : status === 'model_waiting'
+                    ? '音频已送入实时模型，但模型暂未返回消息；正在监测上游响应。'
+                    : '服务器已收到声音，并已将音频块发送到实时模型。';
+
+      safeSend(ws, {
+        type: 'session.health',
+        channel: ch.channel,
+        status,
+        message,
+        droppedFrames: ch.pendingDropped,
+        audioFramesReceived: ch.audioFramesReceived,
+        audioFramesNonSilent: ch.audioFramesNonSilent,
+        audioBytesReceived: ch.audioBytesReceived,
+        providerChunksSent: ch.providerChunksSent,
+        providerSendErrors: ch.providerSendErrors,
+        providerReady,
+        lastProviderMessageAt: ch.lastProviderMessageAt || 0,
+      });
+    };
+
+    const audioHealthTimer = setInterval(() => {
+      if (socketClosed || ws.readyState !== 1) return;
+      for (const ch of channels.values()) emitAudioHealth(ch);
+    }, 1_000);
 
     // 声纹注册表：每个会话一个，只放内存，socket 关闭即清（游客不写档案）。
     const voiceRegistries = new Map<string, VoiceprintRegistry>();
@@ -1051,7 +1112,62 @@ export function attachInterpreterWs(
       if (channels.get(dir) === ch) {
         channels.delete(dir);
       }
+      ch.liveInputChunker.reset();
       safeSend(ws, { type: 'session.closed', channel: dir, sessionId: boundSessionId });
+    };
+
+    const reportProviderAudioFailure = (ch: ChannelState, error: unknown) => {
+      ch.providerSendErrors += 1;
+      const now = Date.now();
+      const message = String((error as any)?.message || error || 'Unknown live audio upload error').slice(0, 220);
+      ch.lastProviderSendError = message;
+      if (now - ch.lastProviderSendErrorAt < 5_000) return;
+      ch.lastProviderSendErrorAt = now;
+      try {
+        interpreterDb.recordProviderEvent({
+          sessionId: boundSessionId || '',
+          userId: user.id,
+          provider: ch.providerLabel,
+          eventType: 'error',
+          detail: { channel: ch.channel, stage: 'audio_upload', error: message },
+        });
+      } catch {}
+      safeSend(ws, {
+        type: 'session.error',
+        channel: ch.channel,
+        code: 'live_audio_send_failed',
+        message: '麦克风音频已到达服务器，但实时模型上行失败。请检查网络后重新连接。',
+        detail: message,
+      });
+    };
+
+    const sendPcmToLiveProvider = (ch: ChannelState, pcmBuf: Buffer, rate: number) => {
+      if (!ch.liveSession || !ch.ready || ch.closing) return;
+      let payloads: Array<{ pcm: Buffer; rate: number }>;
+      try {
+        payloads = ch.mode === 'gemini_live_translate'
+          ? ch.liveInputChunker.push(pcmBuf, rate).map((chunk) => ({ pcm: Buffer.from(chunk), rate: 16000 }))
+          : [{ pcm: pcmBuf, rate }];
+      } catch (error) {
+        // Malformed sample-rate metadata must never escape the WebSocket message handler.
+        reportProviderAudioFailure(ch, error);
+        return;
+      }
+
+      for (const payload of payloads) {
+        try {
+          ch.liveSession.sendRealtimeInput({
+            audio: {
+              data: payload.pcm.toString('base64'),
+              mimeType: `audio/pcm;rate=${payload.rate}`,
+            },
+          });
+          ch.providerChunksSent += 1;
+          ch.lastProviderInputAt = Date.now();
+        } catch (error) {
+          reportProviderAudioFailure(ch, error);
+        }
+      }
     };
 
     const sendAudioToChannel = (ch: ChannelState, audioB64: string, byteLen: number, rate: number) => {
@@ -1064,7 +1180,10 @@ export function attachInterpreterWs(
       ch.lastAudioAt = audioReceivedAt;
       ch.audioBytesReceived += byteLen;
       const pcmBuf = Buffer.from(audioB64, 'base64');
-      if (ch.activeTurnFirstAudioAt === 0 && hasAudiblePcmBuffer(pcmBuf, 48)) {
+      ch.audioFramesReceived += 1;
+      const hasSignal = hasAudiblePcmBuffer(pcmBuf, 48);
+      if (hasSignal) ch.audioFramesNonSilent += 1;
+      if (ch.activeTurnFirstAudioAt === 0 && hasSignal) {
         ch.activeTurnFirstAudioAt = audioReceivedAt;
       }
       // 声纹识别：只认 16kHz 音频（24kHz 上行不参与）
@@ -1083,22 +1202,17 @@ export function attachInterpreterWs(
         if (ch.pipelineMode === 'new') return;
       }
       if (!ch.ready || !ch.liveSession) {
-        // Buffer opening speech while live.connect handshakes (~45ms) so zero first syllables are ever lost!
+        // Buffer opening speech while live.connect handshakes so the first syllable is preserved.
         ch.pendingAudioQueue.push({ data: audioB64, rate });
         if (ch.pendingAudioQueue.length > 50) {
           ch.pendingAudioQueue.shift();
           ch.pendingDropped += 1;
         }
+        emitAudioHealth(ch);
         return;
       }
-      try {
-        ch.liveSession.sendRealtimeInput({
-          audio: {
-            data: audioB64,
-            mimeType: `audio/pcm;rate=${rate}`,
-          },
-        });
-      } catch {}
+      sendPcmToLiveProvider(ch, pcmBuf, rate);
+      emitAudioHealth(ch);
     };
 
     const connectDirectLiveTranslate = async (
@@ -1107,41 +1221,23 @@ export function attachInterpreterWs(
       session: { id: string },
       route: ReturnType<typeof resolveSessionRoute>,
       connectStart: number,
-      useEnhancedConfig: boolean,
-    ): Promise<Session> => {
+      ): Promise<Session> => {
       const dir = ch.channel;
       const targetLang = ch.targetLanguage;
       const sourceLang = ch.sourceLanguage;
 
-       // AUTO/bidirectional mode broadcasts one microphone stream to both translation
-      // channels. Either selected language may therefore be spoken into this same stream.
-      // Use the BCP-47 language pair, not a single forced source-language guess.
-      const langHints = resolveLiveInputLanguageHints(sourceLang, targetLang);
-
+      // Match the Gemini 4 Live Translate model contract exactly. This model has
+      // automatic speech handling; the generic Live API realtimeInputConfig and
+      // languageCodes hints are not part of its documented setup surface.
       const liveConfig: any = {
         responseModalities: [Modality.AUDIO],
-        inputAudioTranscription: useEnhancedConfig && langHints.length > 0 ? { languageCodes: langHints } : {},
+        inputAudioTranscription: {},
         outputAudioTranscription: {},
         translationConfig: {
           targetLanguageCode: targetLang,
           echoTargetLanguage: false,
         },
       };
-
-      if (useEnhancedConfig) {
-        // Keep onset detection sensitive, but use LOW end sensitivity so ordinary hesitations
-        // do not prematurely close a speech turn. Silence duration remains source-language aware.
-        const { endSpeechSensitivity, ...activityDetection } = resolveLiveActivityDetection(sourceLang, targetLang);
-        liveConfig.realtimeInputConfig = {
-          automaticActivityDetection: {
-            ...activityDetection,
-            startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
-            endOfSpeechSensitivity: endSpeechSensitivity === 'low'
-              ? EndSensitivity.END_SENSITIVITY_LOW
-              : EndSensitivity.END_SENSITIVITY_HIGH,
-          },
-        };
-      }
 
       if (ch.voiceName && /^[A-Za-z]{2,24}$/.test(ch.voiceName)) {
         liveConfig.speechConfig = {
@@ -1163,7 +1259,7 @@ export function attachInterpreterWs(
               eventType: 'connect',
               metricName: 'ws_live_connect_ms',
               latencyMs: connectMs,
-              detail: { channel: dir, targetLang, langHints, enhancedVad: useEnhancedConfig, model: 'gemini-4-live-translate' },
+              detail: { channel: dir, targetLang, model: 'gemini-4-live-translate', audioChunkMs: 100 },
             });
             safeSend(ws, {
               type: 'session.created',
@@ -1182,6 +1278,7 @@ export function attachInterpreterWs(
           },
           onmessage: (message: LiveServerMessage) => {
             if (ch.closing || channelEpoch[dir] !== ch.epoch) return;
+            ch.lastProviderMessageAt = Date.now();
             const sc: any = message.serverContent;
             if (!sc) return;
 
@@ -1722,14 +1819,7 @@ export function attachInterpreterWs(
 
       try {
         if (useDirectLiveTranslate) {
-          let liveSess: Session;
-          try {
-            liveSess = await connectDirectLiveTranslate(liveAi, ch, session, route, connectStart, true);
-          } catch (firstErr) {
-            if (ch.closing || socketClosed || channelEpoch[dir] !== myEpoch) return;
-            // Graceful fallback without languageCodes / enhanced VAD if upstream rejects an exotic language code
-            liveSess = await connectDirectLiveTranslate(liveAi, ch, session, route, connectStart, false);
-          }
+          const liveSess = await connectDirectLiveTranslate(liveAi, ch, session, route, connectStart);
 
           // Guard against stale async connect race (e.g. user swapped languages or closed while connecting)
           if (ch.closing || socketClosed || channelEpoch[dir] !== myEpoch) {
@@ -1746,19 +1836,14 @@ export function attachInterpreterWs(
           if (ch.pendingAudioQueue.length > 0) {
             const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
             for (const q of queued) {
-              try {
-                liveSess.sendRealtimeInput({
-                  audio: { data: q.data, mimeType: `audio/pcm;rate=${q.rate}` },
-                });
-              } catch {}
+              sendPcmToLiveProvider(ch, Buffer.from(q.data, 'base64'), q.rate);
             }
           } else {
-            try {
-              liveSess.sendRealtimeInput({
-                audio: { data: WARMUP_SILENCE_20MS_B64, mimeType: 'audio/pcm;rate=16000' },
-              });
-            } catch {}
+            // Prime the model packetizer with 20 ms of silence. Subsequent live
+            // frames complete the first 100 ms PCM packet without fake speech.
+            sendPcmToLiveProvider(ch, Buffer.from(WARMUP_SILENCE_20MS_B64, 'base64'), 16000);
           }
+          emitAudioHealth(ch, true);
         } else {
           // Universal Fallback Pipeline (Part 2.4): Live ASR (gemini-3.5-transcribe-live) -> Text Translation -> TTS
           const liveSess = await liveAi.live.connect({
@@ -1899,11 +1984,7 @@ export function attachInterpreterWs(
           if (ch.pendingAudioQueue.length > 0) {
             const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
             for (const q of queued) {
-              try {
-                liveSess.sendRealtimeInput({
-                  audio: { data: q.data, mimeType: `audio/pcm;rate=${q.rate}` },
-                });
-              } catch {}
+              sendPcmToLiveProvider(ch, Buffer.from(q.data, 'base64'), q.rate);
             }
           }
         }
@@ -1998,12 +2079,22 @@ export function attachInterpreterWs(
         ready: false,
         textOnly: false,
         pendingAudioQueue: [],
+        liveInputChunker: new LiveTranslatePcmChunker(),
         connectedAt: Date.now(),
         lastAudioAt: Date.now(),
         activeTurnFirstAudioAt: 0,
         lastOutputAt: 0,
         lastAudibleAudioAt: 0,
         audioBytesReceived: 0,
+        audioFramesReceived: 0,
+        audioFramesNonSilent: 0,
+        providerChunksSent: 0,
+        providerSendErrors: 0,
+        lastProviderInputAt: 0,
+        lastProviderMessageAt: 0,
+        lastProviderSendError: '',
+        lastProviderSendErrorAt: 0,
+        lastAudioHealthSentAt: 0,
         activeSegmentId: `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`,
         turnStartMs: Math.max(0, Date.now() - sessionOriginMs),
         firstInputTranscriptEmitted: false,
@@ -2279,6 +2370,7 @@ export function attachInterpreterWs(
       socketClosed = true;
       clearInterval(heartbeatTimer);
       clearInterval(quotaTimer);
+      clearInterval(audioHealthTimer);
       for (const reg of voiceRegistries.values()) reg.dispose();
       voiceRegistries.clear();
       void Promise.all([closeChannel('A', 0), closeChannel('B', 0)]);
