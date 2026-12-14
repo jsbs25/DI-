@@ -833,6 +833,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         title={book.title}
         visible={controlsActive}
         dark={dark}
+        surfaceColor={palette.paper}
         progress={progressPct}
         caption={readerChromeCaption}
         curling={Boolean(flip)}
