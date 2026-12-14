@@ -28,6 +28,9 @@ export interface ExternalRecord {
   rightsNote: string;
   canImport: boolean;
   inSiteReadable?: boolean;
+  pageCount?: number;
+  isCompleteBook?: boolean;
+  format?: string;
   metadata?: Record<string, unknown>;
 }
 

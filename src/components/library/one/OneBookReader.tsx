@@ -785,6 +785,49 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     return () => window.clearTimeout(t);
   }, [currentChapterIndex, ensureChapterLoaded, outline.length]);
 
+  // Seamless Shamela full-book auto-continuation: silently fetch next pages before hitting the end
+  const autoShamelaLastLenRef = useRef<number>(0);
+  useEffect(() => {
+    if (!isShamelaBook || !shamelaHasMore || loadingMoreShamela) return;
+    if (outline.length === 0) return;
+    if (currentChapterIndex < outline.length - 2) return;
+    if (autoShamelaLastLenRef.current === outline.length) return;
+    autoShamelaLastLenRef.current = outline.length;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/load-more-shamela`, {
+            method: 'POST',
+            credentials: 'include',
+          });
+          const data = await res.json().catch(() => null);
+          if (res.ok && data?.success && data.book) {
+            onBookUpdated?.(data.book as Book);
+            setShamelaHasMore(Boolean(data.hasMore));
+            const segRes = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/segments?start=0&limit=180`, {
+              credentials: 'include',
+            });
+            const segData = await segRes.json().catch(() => null);
+            if (segRes.ok && segData?.success) {
+              if (Array.isArray(segData.outline)) setOutline(segData.outline);
+              if (Array.isArray(segData.segments)) {
+                setSegmentsMap((prev) => {
+                  const next = new Map(prev);
+                  (segData.segments as BookSegmentItem[]).forEach((s) => next.set(s.index, s));
+                  return next;
+                });
+                setTotalSegments(Number(segData.totalSegments || segData.segments.length));
+              }
+            }
+          }
+        } catch {
+          // manual button remains available as fallback
+        }
+      })();
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [book.id, currentChapterIndex, isShamelaBook, loadingMoreShamela, onBookUpdated, outline.length, shamelaHasMore]);
+
   // 3D Conical Paper-Curl snapshot helper (used by both tap & keyboard turns)
   const flipFromCurrentPage = useCallback(
     (dir: 'next' | 'prev', cornerRelY = 0.84) => {

@@ -424,6 +424,20 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
             <div className="text-[11px] text-[var(--i2-text-tertiary)]">{t.languageLabel}</div>
             <div className="mt-0.5 font-medium">{formatLanguageLabel(book.language, locale)}</div>
           </div>
+          {typeof book.pageCount === 'number' && book.pageCount > 0 && (
+            <div>
+              <div className="text-[11px] text-[var(--i2-text-tertiary)]">
+                {locale === 'en' ? 'Length' : locale === 'ar' ? 'عدد الصفحات' : '完整页数'}
+              </div>
+              <div className="mt-0.5 font-medium tabular-nums">
+                {locale === 'en'
+                  ? `${book.pageCount} pages`
+                  : locale === 'ar'
+                    ? `${book.pageCount} صفحة`
+                    : `${book.pageCount} 页 · 全本`}
+              </div>
+            </div>
+          )}
           <div>
             <div className="text-[11px] text-[var(--i2-text-tertiary)]">{t.allCategories.replace(/全部|All |كل /, '')}</div>
             <div className="mt-0.5 font-medium">{formatCategoryLabel(book.category, locale)}</div>

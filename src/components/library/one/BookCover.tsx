@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Heart, MoreHorizontal } from 'lucide-react';
+import { CheckCircle2, CloudDownload, Heart, Loader2, MoreHorizontal } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import { formatBookFormat, isBookRtl } from './libraryTypes.ts';
 
@@ -81,7 +81,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
     <div
       className={`relative overflow-hidden select-none shrink-0 bg-[var(--i2-surface-elevated)] dark:bg-[var(--i2-fill-secondary)] ${SIZE_CLASSES[size]} ${className}`}
       style={{
-        boxShadow: '0 2px 8px rgba(24, 20, 14, 0.12), 0 1px 2px rgba(24, 20, 14, 0.08)',
+        boxShadow: '0 10px 26px rgba(20, 18, 14, 0.13), 0 2px 6px rgba(20, 18, 14, 0.08)',
       }}
     >
       {hasRealCover ? (
@@ -154,8 +154,11 @@ export interface LibraryBookCardProps {
   isFavorite?: boolean;
   isSelected?: boolean;
   isOfflineCached?: boolean;
+  isDownloading?: boolean;
+  locale?: 'zh' | 'en' | 'ar';
   onSelect: () => void;
   onQuickRead?: () => void;
+  onCloudAction?: (e: React.MouseEvent) => void;
   onToggleFavorite?: (e: React.MouseEvent) => void;
 }
 
@@ -165,13 +168,39 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
   isFavorite = false,
   isSelected = false,
   isOfflineCached = false,
+  isDownloading = false,
+  locale = 'zh',
   onSelect,
   onQuickRead,
+  onCloudAction,
   onToggleFavorite,
 }) => {
   const rtl = isBookRtl(book);
   const fmt = formatBookFormat(book);
   const pct = Math.min(100, Math.max(0, Math.round(progress)));
+  const pages = typeof book.pageCount === 'number' && book.pageCount > 0 ? book.pageCount : 0;
+
+  const badgeLabel =
+    pct >= 99
+      ? locale === 'en' ? 'Finished' : locale === 'ar' ? 'مكتمل' : '已读完'
+      : pct > 0
+        ? `${pct}%`
+        : locale === 'en' ? 'NEW' : locale === 'ar' ? 'جديد' : '新增';
+
+  const badgeClass =
+    pct >= 99
+      ? 'bg-[#256D46] text-white'
+      : pct > 0
+        ? 'bg-[#9B5B2E] text-white'
+        : 'bg-[#1D4ED8] dark:bg-[#2563EB] text-white';
+
+  const pagesLabel = pages > 0
+    ? locale === 'en'
+      ? `${pages} pp.`
+      : locale === 'ar'
+        ? `${pages} صفحة`
+        : `${pages} 页`
+    : '';
 
   return (
     <div
@@ -191,12 +220,13 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
           else onSelect();
         }
       }}
-      className={`group flex flex-col text-left cursor-pointer rounded-2xl p-1.5 -m-1.5 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-seal)]/50 ${
+      className={`group flex flex-col text-left cursor-pointer rounded-2xl p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
         isSelected
-          ? 'bg-[var(--i2-fill-secondary)]/70 dark:bg-[var(--i2-fill-secondary)]'
-          : 'hover:bg-[var(--i2-surface-elevated)]/60 dark:hover:bg-[var(--i2-surface-elevated)]/60'
+          ? 'bg-black/[0.04] dark:bg-white/[0.07]'
+          : 'hover:bg-black/[0.025] dark:hover:bg-white/[0.04]'
       }`}
     >
+      {/* Tactile macOS Apple Books 2:3 Cover */}
       <div className="relative w-full aspect-[2/3]">
         <BookCover
           src={book.coverImage}
@@ -204,7 +234,7 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
           author={book.author}
           language={book.language}
           progress={pct}
-          className="!w-full !h-full !rounded-[7px] transition-transform duration-200 group-hover:-translate-y-0.5"
+          className="!w-full !h-full !rounded-[5px] transition-transform duration-200 group-hover:-translate-y-1"
         />
         {onToggleFavorite && (
           <button
@@ -213,8 +243,8 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
             aria-label={isFavorite ? 'Remove favorite' : 'Add favorite'}
             className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center backdrop-blur-md transition-opacity ${
               isFavorite
-                ? 'opacity-100 bg-black/45 text-[var(--i2-warning)]'
-                : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-black/38 text-white/90 hover:bg-black/60'
+                ? 'opacity-100 bg-black/50 text-[#F5C04F]'
+                : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-black/40 text-white/90 hover:bg-black/60'
             }`}
           >
             <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-current' : ''}`} />
@@ -222,25 +252,211 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
         )}
       </div>
 
-      {/* Minimal Apple Books footer row: quiet status / progress + subtle detail trigger (no multi-line text clutter) */}
-      <div dir={rtl ? 'rtl' : 'ltr'} className="mt-1.5 flex items-center justify-between gap-2 px-0.5 min-h-[20px]">
-        <span className="text-[11px] font-medium tabular-nums text-[var(--i2-text-tertiary)] truncate">
-          {pct > 0 ? `${pct}%` : fmt === 'PDF' ? 'PDF' : ''}
-          {isOfflineCached ? (pct > 0 || fmt === 'PDF' ? ' · 离线' : '离线') : ''}
+      {/* Exact macOS Apple Books Action Row directly beneath cover */}
+      <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
+        <span className={`inline-flex items-center px-2 py-[2px] rounded-full text-[10.5px] font-semibold tracking-tight leading-tight tabular-nums ${badgeClass}`}>
+          {badgeLabel}
         </span>
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect();
+        <div className="flex items-center gap-0.5 text-[#75716B] dark:text-[#9A948A]">
+          {onCloudAction && (
+            <button
+              type="button"
+              onClick={onCloudAction}
+              disabled={isDownloading}
+              aria-label={isOfflineCached ? 'Saved offline' : 'Download offline'}
+              title={isOfflineCached ? (locale === 'en' ? 'Saved offline' : '已离线保存') : (locale === 'en' ? 'Save offline' : '下载离线全本')}
+              className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors disabled:opacity-60"
+            >
+              {isDownloading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D4ED8]" />
+              ) : isOfflineCached ? (
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#256D46]" />
+              ) : (
+                <CloudDownload className="w-3.5 h-3.5" />
+              )}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect();
+            }}
+            aria-label={`${book.title} 详情`}
+            title={locale === 'en' ? 'Book Details' : locale === 'ar' ? 'تفاصيل الكتاب' : '查看详情与目录'}
+            className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Complete Book Title + Author & Verified Page Count */}
+      <div dir={rtl ? 'rtl' : 'ltr'} className="mt-1.5 px-0.5 min-w-0 w-full space-y-0.5">
+        <h3
+          className="text-[13.5px] font-semibold leading-snug text-[#1C1B19] dark:text-[#F2EFE8] line-clamp-2"
+          style={{
+            fontFamily: rtl
+              ? '"Amiri", "Noto Naskh Arabic", serif'
+              : '"PingFang SC", "Noto Sans CJK SC", -apple-system, sans-serif',
           }}
-          aria-label={`${book.title} 详情`}
-          className="w-6 h-5 rounded-full flex items-center justify-center text-[var(--i2-text-tertiary)] opacity-60 hover:opacity-100 hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-opacity"
         >
-          <MoreHorizontal className="w-3.5 h-3.5" />
-        </button>
+          {book.title}
+        </h3>
+        <div className="text-[11.5px] text-[#7A756D] dark:text-[#9A948B] truncate tabular-nums">
+          {[book.author, pagesLabel, fmt === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
+        </div>
       </div>
     </div>
   );
 };
 
+export interface AppleGalleryBookCardProps {
+  title: string;
+  author?: string;
+  coverImage?: string;
+  language?: string;
+  pageCount?: number;
+  format?: string;
+  sourceName?: string;
+  isOpening?: boolean;
+  isDownloading?: boolean;
+  isInShelf?: boolean;
+  locale?: 'zh' | 'en' | 'ar';
+  onOpen: () => void;
+  onCloudDownload: (e: React.MouseEvent) => void;
+  onInspect: (e: React.MouseEvent) => void;
+}
+
+export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
+  title,
+  author,
+  coverImage,
+  language,
+  pageCount,
+  format,
+  sourceName,
+  isOpening = false,
+  isDownloading = false,
+  isInShelf = false,
+  locale = 'zh',
+  onOpen,
+  onCloudDownload,
+  onInspect,
+}) => {
+  const rtl = language === 'ar' || /[\u0600-\u06FF]/.test(title);
+  const pages = typeof pageCount === 'number' && pageCount > 0 ? pageCount : 0;
+  const pagesText =
+    pages > 0
+      ? locale === 'en'
+        ? `${pages} pp.`
+        : locale === 'ar'
+          ? `${pages} صفحة`
+          : `${pages} 页`
+      : '';
+
+  const badgeText = isInShelf
+    ? locale === 'en' ? 'In Library' : locale === 'ar' ? 'في المكتبة' : '在书架'
+    : locale === 'en' ? 'NEW' : locale === 'ar' ? 'جديد' : '新增';
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      title={`${title}${author ? ` · ${author}` : ''}`}
+      aria-label={`${title}${author ? ` — ${author}` : ''}`}
+      onClick={() => {
+        if (!isOpening) onOpen();
+      }}
+      onKeyDown={(e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && !isOpening) {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      className={`group flex flex-col text-left cursor-pointer rounded-2xl p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 hover:bg-black/[0.025] dark:hover:bg-white/[0.04] ${
+        isOpening ? 'opacity-80 pointer-events-none' : ''
+      }`}
+    >
+      {/* Tactile 2:3 Cover */}
+      <div className="relative w-full aspect-[2/3]">
+        <BookCover
+          src={coverImage}
+          title={title}
+          author={author}
+          language={language}
+          className="!w-full !h-full !rounded-[5px] transition-transform duration-200 group-hover:-translate-y-1"
+        />
+        {isOpening && (
+          <div className="absolute inset-0 rounded-[5px] bg-black/45 backdrop-blur-[2px] flex flex-col items-center justify-center gap-1.5 text-white">
+            <Loader2 className="w-5 h-5 animate-spin" />
+            <span className="text-[11px] font-medium">
+              {locale === 'en' ? 'Opening full book…' : locale === 'ar' ? 'جارٍ فتح الكتاب…' : '正在导入全本…'}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Exact macOS Apple Books Action Row */}
+      <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
+        <span
+          className={`inline-flex items-center px-2 py-[2px] rounded-full text-[10.5px] font-semibold tracking-tight leading-tight ${
+            isInShelf
+              ? 'bg-[#256D46] text-white'
+              : 'bg-[#1D4ED8] dark:bg-[#2563EB] text-white'
+          }`}
+        >
+          {badgeText}
+        </span>
+        <div className="flex items-center gap-0.5 text-[#75716B] dark:text-[#9A948A]">
+          <button
+            type="button"
+            onClick={onCloudDownload}
+            disabled={isDownloading || isInShelf}
+            aria-label={isInShelf ? 'Already in shelf' : 'Download full book to shelf'}
+            title={
+              isInShelf
+                ? (locale === 'en' ? 'Saved to shelf' : '已加入书架')
+                : (locale === 'en' ? 'Download full book to shelf' : '下载全本到书架')
+            }
+            className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors disabled:opacity-75"
+          >
+            {isDownloading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D4ED8]" />
+            ) : isInShelf ? (
+              <CheckCircle2 className="w-3.5 h-3.5 text-[#256D46]" />
+            ) : (
+              <CloudDownload className="w-3.5 h-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={onInspect}
+            aria-label={`${title} 详情`}
+            title={locale === 'en' ? 'Book Details' : locale === 'ar' ? 'تفاصيل الكتاب' : '查看书籍详情'}
+            className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors"
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Full Title + Author & Real Page Count */}
+      <div dir={rtl ? 'rtl' : 'ltr'} className="mt-1.5 px-0.5 min-w-0 w-full space-y-0.5">
+        <h3
+          className="text-[13.5px] font-semibold leading-snug text-[#1C1B19] dark:text-[#F2EFE8] line-clamp-2"
+          style={{
+            fontFamily: rtl
+              ? '"Amiri", "Noto Naskh Arabic", serif'
+              : '"PingFang SC", "Noto Sans CJK SC", -apple-system, sans-serif',
+          }}
+        >
+          {title}
+        </h3>
+        <div className="text-[11.5px] text-[#7A756D] dark:text-[#9A948B] truncate tabular-nums">
+          {[author || sourceName, pagesText, format === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
+        </div>
+      </div>
+    </div>
+  );
+};

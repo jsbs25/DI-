@@ -45,7 +45,7 @@ import {
 import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
 import { ExternalBookSearch, importExternalRecord, type ExternalRecord } from './ExternalBookSearch.tsx';
 import { OpenCatalogResults } from './OpenCatalogResults.tsx';
-import { BookCover, CLOTH_PALETTES, hashTitle, LibraryBookCard } from './one/BookCover.tsx';
+import { AppleGalleryBookCard, BookCover, CLOTH_PALETTES, hashTitle, LibraryBookCard } from './one/BookCover.tsx';
 import { Bookshelf, type BookshelfBook } from './one/OneBookshelf.tsx';
 import { BookImportModal } from './one/BookImportModal.tsx';
 import { BookInspector } from './one/BookInspector.tsx';
@@ -221,6 +221,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [resourceCategory, setResourceCategory] = useState('全部');
   const [categoryBooks, setCategoryBooks] = useState<ExternalRecord[]>([]);
   const [openingExternalId, setOpeningExternalId] = useState<string | null>(null);
+  const [cloudDownloadingIds, setCloudDownloadingIds] = useState<Set<string>>(() => new Set());
+  const [cloudDownloadedIds, setCloudDownloadedIds] = useState<Set<string>>(() => new Set());
+  const [inspectedExternalRecord, setInspectedExternalRecord] = useState<ExternalRecord | null>(null);
   const [externalOpenNotice, setExternalOpenNotice] = useState<{ title: string; message: string; officialUrl?: string } | null>(null);
 
   useEffect(() => {
@@ -551,7 +554,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         initialPageNumber: shelf?.lastReadPage || local?.pageNumber || 1,
         initialEpubCfi: shelf?.lastReadEpubCfi,
       });
-      setSelectedBookId(book.id);
+      setInspectedExternalRecord(null);
+                      setSelectedBookId(book.id);
       setMobileInspectorOpen(false);
     },
     [shelfByBookId, storageOwnerId]
@@ -583,6 +587,51 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     }
   }, [fetchLibraryData, openReader]);
 
+  const handleCloudDownloadExternal = useCallback(async (record: ExternalRecord) => {
+    setCloudDownloadingIds((prev) => new Set(prev).add(record.id));
+    try {
+      const result = await importExternalRecord(record);
+      if (result.ok && result.book) {
+        const book = result.book as Book;
+        setBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
+        setCloudDownloadedIds((prev) => new Set(prev).add(record.id));
+        void fetchLibraryData();
+      } else if (result.officialUrl) {
+        setExternalOpenNotice({
+          title: record.title,
+          message: result.error || '该典籍由官方图书馆提供在线高清阅览。',
+          officialUrl: result.officialUrl,
+        });
+      }
+    } catch {
+      // ignore transient network failure
+    } finally {
+      setCloudDownloadingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(record.id);
+        return next;
+      });
+    }
+  }, [fetchLibraryData]);
+
+  const handleInspectExternalRecord = useCallback((record: ExternalRecord) => {
+    const existing = books.find((b) => b.title.trim() === record.title.trim());
+    if (existing) {
+      setInspectedExternalRecord(null);
+      setSelectedBookId(existing.id);
+    } else {
+      setInspectedExternalRecord(record);
+    }
+    if (window.innerWidth < 1280) setMobileInspectorOpen(true);
+  }, [books]);
+
+  const isRecordInShelf = useCallback(
+    (record: ExternalRecord) =>
+      cloudDownloadedIds.has(record.id) ||
+      books.some((b) => b.title.trim() === record.title.trim()),
+    [books, cloudDownloadedIds]
+  );
+
   // Open a specific note, highlight, or bookmark directly inside the reader
   const handleOpenNoteInReader = useCallback(
     (book: Book, ann: BookAnnotation) => {
@@ -603,7 +652,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             : shelf?.lastReadPage || local?.pageNumber || 1,
         initialEpubCfi: isCfi ? ann.chapterId : shelf?.lastReadEpubCfi,
       });
-      setSelectedBookId(book.id);
+      setInspectedExternalRecord(null);
+                      setSelectedBookId(book.id);
       setMobileInspectorOpen(false);
     },
     [shelfByBookId, storageOwnerId]
@@ -1185,10 +1235,29 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   const shelfOpenBook = shelfOpenId ? filteredBooks.find((b) => b.id === shelfOpenId) : undefined;
 
-  const selectedBook = useMemo(
-    () => books.find((b) => b.id === selectedBookId) || filteredBooks[0] || null,
-    [books, filteredBooks, selectedBookId]
-  );
+  const selectedBook = useMemo<Book | null>(() => {
+    if (inspectedExternalRecord) {
+      const existing = books.find((b) => b.title.trim() === inspectedExternalRecord.title.trim());
+      if (existing) return existing;
+      return {
+        id: `preview:${inspectedExternalRecord.id}`,
+        title: inspectedExternalRecord.title,
+        author: inspectedExternalRecord.author || inspectedExternalRecord.sourceName,
+        coverImage: inspectedExternalRecord.coverImage || '',
+        category: (inspectedExternalRecord.metadata?.category as string) || '文学',
+        language: inspectedExternalRecord.language || 'zh',
+        description: inspectedExternalRecord.description || '',
+        pageCount: inspectedExternalRecord.pageCount,
+        chapters: [],
+        source: 'Open Access',
+        readProgress: 0,
+        externalReadUrl: inspectedExternalRecord.pdfUrl || inspectedExternalRecord.sourceUrl,
+        epubUrl: inspectedExternalRecord.epubUrl,
+        createdAt: new Date().toISOString(),
+      } as Book;
+    }
+    return books.find((b) => b.id === selectedBookId) || filteredBooks[0] || null;
+  }, [books, filteredBooks, inspectedExternalRecord, selectedBookId]);
 
   // Full-screen Reader View when active — portal to document.body to escape stacking contexts
   if (readingSession) {
@@ -1527,7 +1596,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* DESKTOP (>=1024px): Resizable Left Navigation Sidebar */}
       <aside
         style={{ width: `${sidebarWidth}px` }}
-        className="hidden lg:block shrink-0 bg-[var(--i2-silver-1)] dark:bg-[var(--i2-surface-elevated)] border-e border-[var(--i2-card-border)] dark:border-[var(--i2-border)] relative"
+        className="hidden lg:block shrink-0 bg-[#F3F2F0] dark:bg-[#191816] border-e border-[#E5E3DF] dark:border-white/[0.08] relative"
       >
         {renderSidebarContent()}
         <div
@@ -1548,7 +1617,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="w-64 h-full bg-[var(--i2-silver-1)] dark:bg-[var(--i2-surface-elevated)] border-e border-[var(--i2-card-border)] dark:border-[var(--i2-border)] shadow-2xl"
+            className="w-64 h-full bg-[#F3F2F0] dark:bg-[#191816] border-e border-[#E5E3DF] dark:border-white/[0.08] shadow-2xl"
           >
             {renderSidebarContent()}
           </aside>
@@ -1675,7 +1744,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         )}
 
         {/* Main Scrollable Library Canvas */}
-        <main className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 pb-28 md:pb-10 bg-[#FBF9F5] dark:bg-[var(--i2-bg)]">
+        <main className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 pb-28 md:pb-10 bg-white dark:bg-[#141413]">
           <div className="max-w-5xl mx-auto space-y-8">
             {/* ---- VIEW 0: APPLE BOOKS HOME (Previously Read + Reading Goal Ring + Clean Shelf) ---- */}
             {navSection === 'home' && !searchQuery.trim() && (
@@ -1793,7 +1862,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setSelectedBookId(book.id);
+                                    setInspectedExternalRecord(null);
+                      setSelectedBookId(book.id);
                                     if (window.innerWidth < 1280) setMobileInspectorOpen(true);
                                   }}
                                   aria-label={`${book.title} 详情`}
@@ -2400,7 +2470,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <div
                       key={book.id}
                       onClick={() => {
-                        setSelectedBookId(book.id);
+                        setInspectedExternalRecord(null);
+                      setSelectedBookId(book.id);
                         if (window.innerWidth < 1280) setMobileInspectorOpen(true);
                       }}
                       onDoubleClick={() => openReader(book)}
@@ -2509,88 +2580,78 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
                 {resourceCategory !== '全部' ? (
                   categoryBooks.length > 0 ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 gap-x-6 gap-y-8">
-                      {categoryBooks.map((record) => {
-                        const isBusy = openingExternalId === record.id;
-                        const isRtl = record.language === 'ar' || /[\u0600-\u06FF]/.test(record.title);
-                        return (
-                          <button
-                            key={record.id}
-                            type="button"
-                            disabled={isBusy}
-                            title={`${record.title}${record.author ? ` · ${record.author}` : ''}`}
-                            onClick={() => { void openExternalInReader(record).catch(() => setSearchQuery(record.title)); }}
-                            className="group flex flex-col text-left cursor-pointer rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-[var(--i2-surface-elevated)]/60 disabled:opacity-70"
-                          >
-                            <div className="relative w-full aspect-[2/3]">
-                              <BookCover src={record.coverImage} title={record.title} author={record.author} language={record.language} className="!w-full !h-full !rounded-[7px] transition-transform duration-200 group-hover:-translate-y-0.5" />
-                              {isBusy && (
-                                <div className="absolute inset-0 rounded-[7px] bg-black/45 backdrop-blur-[1px] flex flex-col items-center justify-center gap-1.5 text-white">
-                                  <Loader2 className="w-5 h-5 animate-spin" />
-                                  <span className="text-[11px] font-medium">正在打开…</span>
-                                </div>
-                              )}
-                            </div>
-                            <div dir={isRtl ? 'rtl' : 'ltr'} className="mt-2.5 px-0.5 min-w-0 w-full">
-                              <div className="text-[13.5px] font-medium leading-snug line-clamp-2 text-[var(--i2-text)]">{record.title}</div>
-                              <div className="mt-1 text-[11.5px] truncate text-[var(--i2-text-tertiary)]">
-                                {[record.author, record.sourceName].filter(Boolean).join(' · ')}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
+                      {categoryBooks.map((record) => (
+                        <AppleGalleryBookCard
+                          key={record.id}
+                          title={record.title}
+                          author={record.author}
+                          coverImage={record.coverImage}
+                          language={record.language}
+                          pageCount={record.pageCount}
+                          format={record.format}
+                          sourceName={record.sourceName}
+                          isOpening={openingExternalId === record.id}
+                          isDownloading={cloudDownloadingIds.has(record.id)}
+                          isInShelf={isRecordInShelf(record)}
+                          locale={locale}
+                          onOpen={() => { void openExternalInReader(record).catch(() => setSearchQuery(record.title)); }}
+                          onCloudDownload={(e) => {
+                            e.stopPropagation();
+                            void handleCloudDownloadExternal(record);
+                          }}
+                          onInspect={(e) => {
+                            e.stopPropagation();
+                            handleInspectExternalRecord(record);
+                          }}
+                        />
+                      ))}
                     </div>
                   ) : (
                     <div className="py-12 text-center text-[13px] text-[var(--i2-text-tertiary)]">
-                      {locale === 'en' ? 'Loading curated books for this category…' : '该分类书目正在同步中，可切换精选大厅或直接搜索。'}
+                      {locale === 'en' ? 'Loading complete books for this category…' : '该分类完整厚书正在同步中，可切换精选大厅或直接搜索。'}
                     </div>
                   )
                 ) : homeShelves.length > 0 ? (
-                  <div className="space-y-10">
+                  <div className="space-y-11">
                     {homeShelves.map((shelf) => (
-                      <section key={shelf.id} className="space-y-4">
-                        <div className="flex items-end justify-between gap-4 border-b border-[var(--i2-card-border)]/70 dark:border-[var(--i2-border)] pb-2.5">
+                      <section key={shelf.id} className="space-y-5">
+                        <div className="flex items-end justify-between gap-4 border-b border-black/[0.07] dark:border-white/[0.08] pb-2.5">
                           <div className="min-w-0">
-                            <h2 className="text-[17px] font-semibold tracking-tight text-[var(--i2-text)]">
+                            <h2 className="text-[19px] font-bold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
                               {shelf.title[locale] || shelf.title.zh}
                             </h2>
-                            <p className="text-[12px] text-[var(--i2-text-tertiary)] mt-0.5 truncate">
+                            <p className="text-[12px] text-[#7A756D] dark:text-[#9A948B] mt-0.5 truncate">
                               {shelf.subtitle[locale] || shelf.subtitle.zh}
                             </p>
                           </div>
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 gap-x-6 gap-y-8">
-                          {shelf.books.map((record) => {
-                            const isBusy = openingExternalId === record.id;
-                            const isRtl = record.language === 'ar' || /[\u0600-\u06FF]/.test(record.title);
-                            return (
-                              <button
-                                key={record.id}
-                                type="button"
-                                disabled={isBusy}
-                                title={`${record.title}${record.author ? ` · ${record.author}` : ''}`}
-                                onClick={() => { void openExternalInReader(record).catch(() => setSearchQuery(record.title)); }}
-                                className="group flex flex-col text-left cursor-pointer rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-[var(--i2-surface-elevated)]/60 disabled:opacity-70"
-                              >
-                                <div className="relative w-full aspect-[2/3]">
-                                  <BookCover src={record.coverImage} title={record.title} author={record.author} language={record.language} className="!w-full !h-full !rounded-[7px] transition-transform duration-200 group-hover:-translate-y-0.5" />
-                                  {isBusy && (
-                                    <div className="absolute inset-0 rounded-[7px] bg-black/45 backdrop-blur-[1px] flex flex-col items-center justify-center gap-1.5 text-white">
-                                      <Loader2 className="w-5 h-5 animate-spin" />
-                                      <span className="text-[11px] font-medium">正在打开…</span>
-                                    </div>
-                                  )}
-                                </div>
-                                <div dir={isRtl ? 'rtl' : 'ltr'} className="mt-2.5 px-0.5 min-w-0 w-full">
-                                  <div className="text-[13.5px] font-medium leading-snug line-clamp-2 text-[var(--i2-text)]">{record.title}</div>
-                                  <div className="mt-1 text-[11.5px] truncate text-[var(--i2-text-tertiary)]">
-                                    {[record.author, record.sourceName].filter(Boolean).join(' · ')}
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          })}
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
+                          {shelf.books.map((record) => (
+                            <AppleGalleryBookCard
+                              key={record.id}
+                              title={record.title}
+                              author={record.author}
+                              coverImage={record.coverImage}
+                              language={record.language}
+                              pageCount={record.pageCount}
+                              format={record.format}
+                              sourceName={record.sourceName}
+                              isOpening={openingExternalId === record.id}
+                              isDownloading={cloudDownloadingIds.has(record.id)}
+                              isInShelf={isRecordInShelf(record)}
+                              locale={locale}
+                              onOpen={() => { void openExternalInReader(record).catch(() => setSearchQuery(record.title)); }}
+                              onCloudDownload={(e) => {
+                                e.stopPropagation();
+                                void handleCloudDownloadExternal(record);
+                              }}
+                              onInspect={(e) => {
+                                e.stopPropagation();
+                                handleInspectExternalRecord(record);
+                              }}
+                            />
+                          ))}
                         </div>
                       </section>
                     ))}
@@ -2598,7 +2659,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 ) : null}
               </div>
               ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-x-6 gap-y-8">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
                 {(navSection === 'home' && !searchQuery.trim() ? filteredBooks.slice(0, 8) : filteredBooks).map((book) => (
                   <LibraryBookCard
                     key={book.id}
@@ -2607,7 +2668,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     isFavorite={isFavoriteBook(book.id)}
                     isSelected={selectedBook?.id === book.id}
                     isOfflineCached={offlineIds.has(book.id)}
+                    isDownloading={cachingBookId === book.id}
+                    locale={locale}
+                    onCloudAction={(e) => {
+                      e.stopPropagation();
+                      handleToggleOfflineCache(book);
+                    }}
                     onSelect={() => {
+                      setInspectedExternalRecord(null);
                       setSelectedBookId(book.id);
                       if (window.innerWidth < 1280) {
                         setMobileInspectorOpen(true);
@@ -2651,7 +2719,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           isCachingOffline={Boolean(selectedBook && cachingBookId === selectedBook.id)}
           locale={locale}
           mode="pane"
-          onStartReading={openReader}
+          onStartReading={(b, chId, segIdx) => {
+            if (b.id.startsWith('preview:') && inspectedExternalRecord) {
+              setMobileInspectorOpen(false);
+              void openExternalInReader(inspectedExternalRecord);
+              return;
+            }
+            openReader(b, chId, segIdx);
+          }}
           onToggleFavorite={handleToggleFavorite}
           onChangeShelfStatus={handleChangeShelfStatus}
           onToggleCollection={handleToggleCollection}
@@ -2684,7 +2759,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               locale={locale}
               mode="sheet"
               onClose={() => setMobileInspectorOpen(false)}
-              onStartReading={openReader}
+              onStartReading={(b, chId, segIdx) => {
+            if (b.id.startsWith('preview:') && inspectedExternalRecord) {
+              setMobileInspectorOpen(false);
+              void openExternalInReader(inspectedExternalRecord);
+              return;
+            }
+            openReader(b, chId, segIdx);
+          }}
               onToggleFavorite={handleToggleFavorite}
           onChangeShelfStatus={handleChangeShelfStatus}
               onToggleCollection={handleToggleCollection}

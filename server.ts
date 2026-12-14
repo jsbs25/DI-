@@ -10534,6 +10534,9 @@ function publicBookRecord(r: any): any {
     title: r.title, author: r.author || '', language: r.language || '', year: r.year, publisher: r.publisher,
     description: r.description || '', coverImage: cover, category: r.category,
     pdfUrl: typeof r.pdfUrl === 'string' && r.pdfUrl.startsWith('/') ? r.pdfUrl : undefined,
+    pageCount: typeof r.pageCount === 'number' && r.pageCount > 0 ? r.pageCount : undefined,
+    isCompleteBook: Boolean(r.isCompleteBook || (typeof r.pageCount === 'number' && r.pageCount >= 150)),
+    format: r.pdfUrl || r.source === 'waqfeya' || r.source === 'aco' || r.source === 'one' ? 'PDF' : r.epubUrl ? 'EPUB' : 'TEXT',
     rights: r.rights, rightsNote: '', canImport: inSiteReadable, inSiteReadable,
   };
 }

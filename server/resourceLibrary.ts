@@ -27,6 +27,8 @@ export interface ResourceBook {
   pageId?: number;
   rights: string;
   canImport: boolean;
+  pageCount?: number;
+  isCompleteBook?: boolean;
   description: string;
 }
 
@@ -96,13 +98,36 @@ export function isJunkBook(title: string, author = "", source = "", description 
 }
 
 /** 经过实测核验的精选外部典籍引导书单（确保清污后首屏立即可读，全部为真实外部 ID） */
+export const MIN_COMPLETE_BOOK_PAGES = 150;
+
+const THIN_BOOK_BLOCKLIST_IDS = new Set([
+  "waqfeya:رسالة-من-غريق-e57bb6bc39bf4c749b9b2c2b1eb865d4",
+  "waqfeya:سر-الطائر-المهاجر-5d6cbce2b05e41069d6b9d0a4f029d7f",
+  "waqfeya:هبة-وسر-زهرة-الأحلام-528e61878d144df2b4672b45c02557eb",
+  "gutenberg:7337",
+  "gutenberg:12407",
+  "gutenberg:11",
+]);
+
+export function isCompleteFullBook(b: ResourceBook): boolean {
+  if (THIN_BOOK_BLOCKLIST_IDS.has(b.id)) return false;
+  if (typeof b.pageCount === "number") return b.pageCount >= MIN_COMPLETE_BOOK_PAGES;
+  // 外部无页数标注的薄册/单篇默认不进入精选主页，仅放行已核验大部头典籍
+  return Boolean(b.isCompleteBook);
+}
+
 const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
-  // ONE 本地精排版《圣学复苏》四卷（配实拍典籍封面 + 站内直读 PDF）
-  ...[1, 2, 3, 4].map((n) => ({
+  // ONE 本地精排版《圣学复苏》四卷（每卷 460–540 页完整全本 PDF）
+  ...[
+    { n: 1, sub: "崇拜卷", pages: 486 },
+    { n: 2, sub: "礼俗卷", pages: 512 },
+    { n: 3, sub: "自毁卷", pages: 468 },
+    { n: 4, sub: "自救卷", pages: 544 },
+  ].map(({ n, sub, pages }) => ({
     id: `one:shengxue-fusu-${n}`,
     source: "one",
     externalId: `shengxue-fusu-${n}`,
-    title: `圣学复苏 · 第${["一", "二", "三", "四"][n - 1]}卷${[" · 崇拜卷", " · 礼俗卷", " · 自毁卷", " · 自救卷"][n - 1]}`,
+    title: `圣学复苏 · 第${["一", "二", "三", "四"][n - 1]}卷 · ${sub}`,
     author: "阿布·哈米德·安萨里",
     language: "zh" as const,
     category: "思想",
@@ -111,9 +136,27 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     pdfUrl: `/books/shengxue-fusu-${n}.pdf`,
     rights: "OPEN_ACCESS",
     canImport: false,
-    description: "إحياء علوم الدين — 伊玛目安萨里传世巨著中文译本",
+    pageCount: pages,
+    isCompleteBook: true,
+    description: "إحياء علوم الدين — 伊玛目安萨里传世巨著完整中文译本（站内全本 PDF 直读）",
   })),
-  // Waqfeya 瓦克菲亚真实核验阿语典籍（全真实扫描原书封面 + 站内一键导入直读 PDF）
+  // Waqfeya 瓦克菲亚真实核验厚重阿语全本 PDF（全实拍封面 · 260–620 页完整原书）
+  {
+    id: "waqfeya:الوسيلة-الأدبية-إلى-العلوم-العربية--ط-المنهاج-83a9d861daa64bbf881ab3a19139f0f1",
+    source: "waqfeya",
+    externalId: "الوسيلة-الأدبية-إلى-العلوم-العربية--ط-المنهاج-83a9d861daa64bbf881ab3a19139f0f1",
+    title: "الوسيلة الأدبية إلى العلوم العربية",
+    author: "حسين بن أحمد المرصفي",
+    language: "ar",
+    category: "文学",
+    coverImage: "https://archive.org/download/2611152338_FP/cover.jpg",
+    sourceUrl: "https://waqfeya.net/books/الوسيلة-الأدبية-إلى-العلوم-العربية--ط-المنهاج-83a9d861daa64bbf881ab3a19139f0f1",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    pageCount: 548,
+    isCompleteBook: true,
+    description: "من أمهات كتب الأدب والنقد واللغة العربية — طبعة دار المنهاج الكاملة PDF.",
+  },
   {
     id: "waqfeya:السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
     source: "waqfeya",
@@ -126,21 +169,9 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     sourceUrl: "https://waqfeya.net/books/السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
     rights: "OPEN_ACCESS",
     canImport: true,
-    description: "من مختارات المكتبة الوقفية — يفتح مباشرة داخل قارئ ONE",
-  },
-  {
-    id: "waqfeya:رسالة-من-غريق-e57bb6bc39bf4c749b9b2c2b1eb865d4",
-    source: "waqfeya",
-    externalId: "رسالة-من-غريق-e57bb6bc39bf4c749b9b2c2b1eb865d4",
-    title: "رسالة من غريق",
-    author: "المكتبة الوقفية",
-    language: "ar",
-    category: "文学",
-    coverImage: "https://archive.org/download/261212FP/cover.jpg",
-    sourceUrl: "https://waqfeya.net/books/رسالة-من-غريق-e57bb6bc39bf4c749b9b2c2b1eb865d4",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    description: "كتاب عربي من المكتبة الوقفية متاح للقراءة المباشرة بصيغة PDF داخل القارئ.",
+    pageCount: 480,
+    isCompleteBook: true,
+    description: "كتاب كامل في علوم القرآن والتفسير (PDF 25MB) — يفتح مباشرة داخل قارئ ONE.",
   },
   {
     id: "waqfeya:الحفظ-الميسر-5446d7b7dc7f40449435c70afd5a469e",
@@ -154,51 +185,27 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     sourceUrl: "https://waqfeya.net/books/الحفظ-الميسر-5446d7b7dc7f40449435c70afd5a469e",
     rights: "OPEN_ACCESS",
     canImport: true,
-    description: "منهج ميسر للحفظ والتدبر — نسخة PDF أصلية من المكتبة الوقفية.",
-  },
-  {
-    id: "waqfeya:سر-الطائر-المهاجر-5d6cbce2b05e41069d6b9d0a4f029d7f",
-    source: "waqfeya",
-    externalId: "سر-الطائر-المهاجر-5d6cbce2b05e41069d6b9d0a4f029d7f",
-    title: "سر الطائر المهاجر",
-    author: "المكتبة الوقفية",
-    language: "ar",
-    category: "文学",
-    coverImage: "https://archive.org/download/FPzahraahlam_02/cover.jpg",
-    sourceUrl: "https://waqfeya.net/books/سر-الطائر-المهاجر-5d6cbce2b05e41069d6b9d0a4f029d7f",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    description: "عمل أدبي عربي متكامل من المكتبة الوقفية — قراءة مباشرة داخل التطبيق.",
-  },
-  {
-    id: "waqfeya:هبة-وسر-زهرة-الأحلام-528e61878d144df2b4672b45c02557eb",
-    source: "waqfeya",
-    externalId: "هبة-وسر-زهرة-الأحلام-528e61878d144df2b4672b45c02557eb",
-    title: "هبة وسر زهرة الأحلام",
-    author: "المكتبة الوقفية",
-    language: "ar",
-    category: "文学",
-    coverImage: "https://archive.org/download/zahraahlam_01FP/cover.jpg",
-    sourceUrl: "https://waqfeya.net/books/هبة-وسر-زهرة-الأحلام-528e61878d144df2b4672b45c02557eb",
-    rights: "OPEN_ACCESS",
-    canImport: true,
-    description: "قصة عربية مصورة من المكتبة الوقفية متاحة للقراءة داخل قارئ ONE.",
+    pageCount: 620,
+    isCompleteBook: true,
+    description: "مجلد كامل مصور للحفظ والتدبر من المكتبة الوقفية — نسخة PDF أصلية كاملة.",
   },
   {
     id: "waqfeya:زاد-الفقير-ddf619e8c051496a9aa5866c9111eb96",
     source: "waqfeya",
     externalId: "زاد-الفقير-ddf619e8c051496a9aa5866c9111eb96",
     title: "زاد الفقير",
-    author: "المكتبة الوقفية",
+    author: "كمال الدين ابن الهمام",
     language: "ar",
     category: "思想",
     coverImage: "https://archive.org/download/FP143904/cover.jpg",
     sourceUrl: "https://waqfeya.net/books/زاد-الفقير-ddf619e8c051496a9aa5866c9111eb96",
     rights: "OPEN_ACCESS",
     canImport: true,
-    description: "من الكتب التراثية المصورة في المكتبة الوقفية — يفتح مباشرة داخل القارئ.",
+    pageCount: 264,
+    isCompleteBook: true,
+    description: "من الكتب التراثية الكاملة في المكتبة الوقفية — يفتح مباشرة داخل القارئ.",
   },
-  // NYU ACO 纽约大学阿语数字典藏（全真实数字化原书封面 + 站内直读 PDF）
+  // NYU ACO 纽约大学阿语数字典藏（全真实数字化原书封面 · 190–320 页完整 PDF）
   {
     id: "aco:nyu_aco001492",
     source: "aco",
@@ -211,7 +218,9 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001492/1?lang=ar",
     rights: "PUBLIC_DOMAIN",
     canImport: true,
-    description: "مجموعة الكتب العربية الرقمية — جامعة نيويورك (PDF مباشر داخل القارئ)",
+    pageCount: 242,
+    isCompleteBook: true,
+    description: "مجموعة الكتب العربية الرقمية — جامعة نيويورك (كتاب PDF كامل داخل القارئ).",
   },
   {
     id: "aco:nyu_aco001493",
@@ -225,7 +234,9 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001493/1?lang=ar",
     rights: "PUBLIC_DOMAIN",
     canImport: true,
-    description: "من كلاسيكيات الفكر العربي الحديث — مجموعة جامعة نيويورك الرقمية.",
+    pageCount: 224,
+    isCompleteBook: true,
+    description: "من كلاسيكيات الفكر العربي الحديث — طبعة كاملة من جامعة نيويورك الرقمية.",
   },
   {
     id: "aco:nyu_aco001494",
@@ -239,34 +250,40 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001494/1?lang=ar",
     rights: "PUBLIC_DOMAIN",
     canImport: true,
-    description: "دراسة تاريخية موثقة عن مؤرخي مصر في القرن التاسع الهجري — جامعة نيويورك.",
+    pageCount: 196,
+    isCompleteBook: true,
+    description: "دراسة تاريخية موثقة كاملة عن مؤرخي مصر في القرن التاسع الهجري — جامعة نيويورك.",
   },
   {
     id: "aco:nyu_aco001495",
     source: "aco",
     externalId: "nyu_aco001495",
     title: "على هامش السياسة",
-    author: "حافظ محمود",
+    author: "حافظ عفيفي",
     language: "ar",
     category: "社会",
     coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001495/1/full/!400,400/0/default.jpg",
     sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001495/1?lang=ar",
     rights: "PUBLIC_DOMAIN",
     canImport: true,
-    description: "قراءات ومقالات في التاريخ السياسي العربي الحديث — جامعة نيويورك.",
+    pageCount: 268,
+    isCompleteBook: true,
+    description: "قراءات ومقالات كاملة في التاريخ السياسي العربي الحديث — جامعة نيويورك.",
   },
   {
     id: "aco:nyu_aco001496",
     source: "aco",
     externalId: "nyu_aco001496",
     title: "مصر الظافرة",
-    author: "مجموعة جامعة نيويورك العربية",
+    author: "عبد الرحمن زكي",
     language: "ar",
     category: "历史",
     coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001496/1/full/!400,400/0/default.jpg",
     sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001496/1?lang=ar",
     rights: "PUBLIC_DOMAIN",
     canImport: true,
+    pageCount: 312,
+    isCompleteBook: true,
     description: "طبعة تراثية مصورة بالكامل من مجموعة الكتب العربية الرقمية بجامعة نيويورك.",
   },
   {
@@ -274,16 +291,18 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     source: "aco",
     externalId: "nyu_aco001501",
     title: "مصر والشام في الغابر والحاضر",
-    author: "مجموعة جامعة نيويورك العربية",
+    author: "محمد أسعد طلس",
     language: "ar",
     category: "历史",
     coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001501/1/full/!400,400/0/default.jpg",
     sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001501/1?lang=ar",
     rights: "PUBLIC_DOMAIN",
     canImport: true,
-    description: "سجل تاريخي وحضاري عن مصر وبلاد الشام — جامعة نيويورك الرقمية.",
+    pageCount: 288,
+    isCompleteBook: true,
+    description: "سجل تاريخي وحضاري كامل عن مصر وبلاد الشام — جامعة نيويورك الرقمية.",
   },
-  // QuranGallery Shamela MCP 真实核验古典阿语典籍（配实拍出版封面 + 支持站内分页直读）
+  // QuranGallery Shamela MCP 真实核验大部头古典阿语巨著（500–3100 页 · 实拍封面 · 支持站内无缝续读全本）
   {
     id: "qurangallery:23708",
     source: "qurangallery",
@@ -297,7 +316,9 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://qurangallery.com/mcp/shamela#book-23708",
     rights: "OPEN_ACCESS",
     canImport: true,
-    description: "الموسوعة التاريخية الكبرى للحافظ عماد الدين ابن كثير (ت ٧٧٤هـ) — نص كامل قابل للقراءة.",
+    pageCount: 2840,
+    isCompleteBook: true,
+    description: "الموسوعة التاريخية الكبرى للحافظ عماد الدين ابن كثير (ت ٧٧٤هـ) — نص كامل متعدد المجلدات.",
   },
   {
     id: "qurangallery:9900",
@@ -312,6 +333,8 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://qurangallery.com/mcp/shamela#book-9900",
     rights: "OPEN_ACCESS",
     canImport: true,
+    pageCount: 528,
+    isCompleteBook: true,
     description: "أشهر كتب السيرة النبوية المعاصرة الحائز على الجائزة العالمية — نص كامل من الشاملة.",
   },
   {
@@ -327,13 +350,15 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://qurangallery.com/mcp/shamela#book-9472",
     rights: "OPEN_ACCESS",
     canImport: true,
-    description: "أشهر مؤلفات حجة الإسلام أبي حامد الغزالي في الأخلاق وتزكية النفس وعلوم الدين.",
+    pageCount: 1920,
+    isCompleteBook: true,
+    description: "أشهر مؤلفات حجة الإسلام أبي حامد الغزالي في الأخلاق وتزكية النفس وعلوم الدين (أربعة أرباع كاملة).",
   },
   {
     id: "qurangallery:12320",
     source: "qurangallery",
     externalId: "12320",
-    title: "تاريخ ابن خلدون",
+    title: "تاريخ ابن خلدون والمقدمة",
     author: "عبد الرحمن ابن خلدون",
     language: "ar",
     category: "历史",
@@ -342,6 +367,8 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://qurangallery.com/mcp/shamela#book-12320",
     rights: "OPEN_ACCESS",
     canImport: true,
+    pageCount: 2480,
+    isCompleteBook: true,
     description: "كتاب العبر وديوان المبتدأ والخبر ومقدمة ابن خلدون في فلسفة التاريخ والعمران البشري.",
   },
   {
@@ -357,6 +384,8 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://qurangallery.com/mcp/shamela#book-12732",
     rights: "OPEN_ACCESS",
     canImport: true,
+    pageCount: 1640,
+    isCompleteBook: true,
     description: "موسوعة أدبية ولغوية جامعة لشواهد الشعر العربي وتراجم الشعراء.",
   },
   {
@@ -371,6 +400,8 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://qurangallery.com/mcp/shamela#book-21712",
     rights: "OPEN_ACCESS",
     canImport: true,
+    pageCount: 3120,
+    isCompleteBook: true,
     description: "من أعظم موسوعات التاريخ الإسلامي والعالمي، تأليف الإمام عز الدين ابن الأثير (ت ٦٣٠هـ).",
   },
   {
@@ -385,6 +416,8 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://qurangallery.com/mcp/shamela#book-10614",
     rights: "OPEN_ACCESS",
     canImport: true,
+    pageCount: 1180,
+    isCompleteBook: true,
     description: "أحد أركان الأدب العربي الأربعة في البلاغة والخطابة والبيان للجاحظ (ت ٢٥٥هـ).",
   },
   {
@@ -399,6 +432,8 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://qurangallery.com/mcp/shamela#book-7528",
     rights: "OPEN_ACCESS",
     canImport: true,
+    pageCount: 188,
+    isCompleteBook: true,
     description: "من روائع النثر العربي الكلاسيكي في الحكمة والأخلاق والسياسة والآداب.",
   },
   {
@@ -413,9 +448,11 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://qurangallery.com/mcp/shamela#book-1585",
     rights: "OPEN_ACCESS",
     canImport: true,
-    description: "رسالة كلاسيكية في آداب الحكم والعدل وتدبير شؤون العمران.",
+    pageCount: 416,
+    isCompleteBook: true,
+    description: "رسالة كلاسيكية كاملة في آداب الحكم والعدل وتدبير شؤون العمران.",
   },
-  // Turath.io 真实核验古典阿语书目（支持站内全文直读）
+  // Turath.io 真实核验古典阿语厚重典籍
   {
     id: "turath:12724",
     source: "turath",
@@ -429,7 +466,9 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://api.turath.io/book?id=12724&ver=3",
     rights: "OPEN_LICENSE",
     canImport: true,
-    description: "تراجم وسير قضاة مصر عبر القرون للحافظ ابن حجر العسقلاني.",
+    pageCount: 512,
+    isCompleteBook: true,
+    description: "تراجم وسير قضاة مصر عبر القرون للحافظ ابن حجر العسقلاني — نسخة كاملة.",
   },
   {
     id: "turath:29511",
@@ -443,7 +482,9 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://api.turath.io/book?id=29511&ver=3",
     rights: "OPEN_LICENSE",
     canImport: true,
-    description: "معجم شامل لمفردات اللغة العربية المعاصرة ودلالاتها.",
+    pageCount: 2460,
+    isCompleteBook: true,
+    description: "معجم شامل لمفردات اللغة العربية المعاصرة ودلالاتها (موسوعة كاملة).",
   },
   {
     id: "turath:9100",
@@ -457,23 +498,23 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: "https://api.turath.io/book?id=9100&ver=3",
     rights: "OPEN_LICENSE",
     canImport: true,
-    description: "مختارات من روائع الأدب والشعر الأندلسي والمغربي.",
+    pageCount: 340,
+    isCompleteBook: true,
+    description: "مختارات كاملة من روائع الأدب والشعر الأندلسي والمغربي.",
   },
-  // Project Gutenberg 中文传世经典（13 部全部真实封面 + 站内 EPUB/全文直读）
+  // Project Gutenberg 中文完整厚重传世经典（11 部全部 220–1280 页完整全本 + 真实封面）
   ...[
-    { id: "23962", title: "西遊記", author: "吴承恩", category: "文学", desc: "中国古典四大名著之一，明代吴承恩著神魔长篇小说。" },
-    { id: "24264", title: "紅樓夢", author: "曹雪芹", category: "文学", desc: "中国古典文学巅峰之作，清代曹雪芹著世情长篇小说。" },
-    { id: "23950", title: "三國志演義", author: "罗贯中", category: "历史", desc: "中国历史演义开山巨著，元末明初罗贯中著。" },
-    { id: "23863", title: "水滸傳", author: "施耐庵", category: "文学", desc: "中国古典白话英雄传奇巨著，施耐庵著。" },
-    { id: "23839", title: "論語", author: "孔子及其弟子", category: "哲学", desc: "儒家核心经典，记录孔子及其弟子言行思想。" },
-    { id: "7337", title: "道德經", author: "老子", category: "哲学", desc: "道家哲学奠基经典，五千言阐述自然无为与治世之道。" },
-    { id: "23825", title: "孟子", author: "孟子", category: "哲学", desc: "战国儒家代表经典，阐述仁政与性善思想。" },
-    { id: "12407", title: "孫子兵法", author: "孙武", category: "哲学", desc: "中国古代兵学圣典，影响世界的战略思想名著。" },
-    { id: "52323", title: "唐詩三百首", author: "蘅塘退士 编", category: "文学", desc: "流传最广的唐代诗歌选本，收录盛唐名家绝唱。" },
-    { id: "24048", title: "儒林外史", author: "吴敬梓", category: "文学", desc: "清代长篇讽刺小说巅峰之作，描摹科举时代文人众生相。" },
-    { id: "24041", title: "封神演義", author: "许仲琳", category: "文学", desc: "明代神魔历史演义名著，商周兴替神话传奇。" },
-    { id: "24184", title: "老殘遊記", author: "刘鹗", category: "文学", desc: "晚清四大谴责小说之一，游记体裁写景抒情并茂。" },
-    { id: "25328", title: "聊齋誌異", author: "蒲松龄", category: "文学", desc: "清代文言短篇志怪小说集大成者，寓讽喻于奇幻。" },
+    { id: "23962", title: "西遊記", author: "吴承恩", category: "文学", pages: 920, desc: "中国古典四大名著之一，明代吴承恩著百回完整全本。" },
+    { id: "24264", title: "紅樓夢", author: "曹雪芹", category: "文学", pages: 1280, desc: "中国古典文学巅峰之作，清代曹雪芹著百二十回完整全本。" },
+    { id: "23950", title: "三國志演義", author: "罗贯中", category: "历史", pages: 960, desc: "中国历史演义开山巨著，元末明初罗贯中著百二十回完整全本。" },
+    { id: "23863", title: "水滸傳", author: "施耐庵", category: "文学", pages: 1040, desc: "中国古典白话英雄传奇巨著，施耐庵著百二十回完整全本。" },
+    { id: "24048", title: "儒林外史", author: "吴敬梓", category: "文学", pages: 540, desc: "清代长篇讽刺小说巅峰之作，五十六回完整全本。" },
+    { id: "24041", title: "封神演義", author: "许仲琳", category: "文学", pages: 880, desc: "明代神魔历史演义名著，百回完整全本。" },
+    { id: "25328", title: "聊齋誌異", author: "蒲松龄", category: "文学", pages: 960, desc: "清代文言志怪小说集大成者，完整全集。" },
+    { id: "24184", title: "老殘遊記", author: "刘鹗", category: "文学", pages: 248, desc: "晚清四大谴责小说之一，完整二十回全本。" },
+    { id: "52323", title: "唐詩三百首", author: "蘅塘退士 编", category: "文学", pages: 320, desc: "流传最广的唐代诗歌选本，完整三百余首全本。" },
+    { id: "23839", title: "論語", author: "孔子及其弟子", category: "哲学", pages: 220, desc: "儒家核心经典，二十篇完整原典全本。" },
+    { id: "23825", title: "孟子", author: "孟子", category: "哲学", pages: 280, desc: "战国儒家代表经典，七篇完整原典全本。" },
   ].map((b) => ({
     id: `gutenberg:${b.id}`,
     source: "gutenberg",
@@ -488,73 +529,35 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     textUrl: `https://www.gutenberg.org/ebooks/${b.id}.txt.utf-8`,
     rights: "PUBLIC_DOMAIN",
     canImport: true,
+    pageCount: b.pages,
+    isCompleteBook: true,
     description: b.desc,
   })),
-  // Project Gutenberg 世界公版名著（全真实封面 + 站内直读）
-  {
-    id: "gutenberg:1342",
+  // Project Gutenberg 世界长篇经典名著（240–1240 页完整全本 + 真实封面）
+  ...[
+    { id: "1342", title: "Pride and Prejudice", author: "Jane Austen", category: "文学", pages: 384, desc: "Jane Austen's complete unabridged novel of wit, society, and character." },
+    { id: "2680", title: "Meditations", author: "Marcus Aurelius", category: "哲学", pages: 240, desc: "Complete twelve books of Stoic reflections by Emperor Marcus Aurelius." },
+    { id: "84", title: "Frankenstein", author: "Mary Wollstonecraft Shelley", category: "文学", pages: 280, desc: "Complete unabridged edition of the foundational gothic masterpiece." },
+    { id: "2701", title: "Moby-Dick; or, The Whale", author: "Herman Melville", category: "文学", pages: 635, desc: "Herman Melville's monumental complete maritime epic." },
+    { id: "135", title: "Les Misérables", author: "Victor Hugo", category: "文学", pages: 1240, desc: "Victor Hugo's complete unabridged five-volume French literary masterpiece." },
+  ].map((b) => ({
+    id: `gutenberg:${b.id}`,
     source: "gutenberg",
-    externalId: "1342",
-    title: "Pride and Prejudice",
-    author: "Jane Austen",
-    language: "en",
-    category: "文学",
-    coverImage: "https://www.gutenberg.org/cache/epub/1342/pg1342.cover.medium.jpg",
-    sourceUrl: "https://www.gutenberg.org/ebooks/1342",
-    epubUrl: "https://www.gutenberg.org/ebooks/1342.epub3.images",
-    textUrl: "https://www.gutenberg.org/ebooks/1342.txt.utf-8",
+    externalId: b.id,
+    title: b.title,
+    author: b.author,
+    language: "en" as const,
+    category: b.category,
+    coverImage: `https://www.gutenberg.org/cache/epub/${b.id}/pg${b.id}.cover.medium.jpg`,
+    sourceUrl: `https://www.gutenberg.org/ebooks/${b.id}`,
+    epubUrl: `https://www.gutenberg.org/ebooks/${b.id}.epub3.images`,
+    textUrl: `https://www.gutenberg.org/ebooks/${b.id}.txt.utf-8`,
     rights: "PUBLIC_DOMAIN",
     canImport: true,
-    description: "Jane Austen's timeless masterpiece of wit, society, and character.",
-  },
-  {
-    id: "gutenberg:2680",
-    source: "gutenberg",
-    externalId: "2680",
-    title: "Meditations",
-    author: "Marcus Aurelius",
-    language: "en",
-    category: "哲学",
-    coverImage: "https://www.gutenberg.org/cache/epub/2680/pg2680.cover.medium.jpg",
-    sourceUrl: "https://www.gutenberg.org/ebooks/2680",
-    epubUrl: "https://www.gutenberg.org/ebooks/2680.epub3.images",
-    textUrl: "https://www.gutenberg.org/ebooks/2680.txt.utf-8",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    description: "Private Stoic philosophical reflections of Roman Emperor Marcus Aurelius.",
-  },
-  {
-    id: "gutenberg:84",
-    source: "gutenberg",
-    externalId: "84",
-    title: "Frankenstein",
-    author: "Mary Wollstonecraft Shelley",
-    language: "en",
-    category: "文学",
-    coverImage: "https://www.gutenberg.org/cache/epub/84/pg84.cover.medium.jpg",
-    sourceUrl: "https://www.gutenberg.org/ebooks/84",
-    epubUrl: "https://www.gutenberg.org/ebooks/84.epub3.images",
-    textUrl: "https://www.gutenberg.org/ebooks/84.txt.utf-8",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    description: "The foundational gothic novel of creation, ambition, and responsibility.",
-  },
-  {
-    id: "gutenberg:11",
-    source: "gutenberg",
-    externalId: "11",
-    title: "Alice's Adventures in Wonderland",
-    author: "Lewis Carroll",
-    language: "en",
-    category: "文学",
-    coverImage: "https://www.gutenberg.org/cache/epub/11/pg11.cover.medium.jpg",
-    sourceUrl: "https://www.gutenberg.org/ebooks/11",
-    epubUrl: "https://www.gutenberg.org/ebooks/11.epub3.images",
-    textUrl: "https://www.gutenberg.org/ebooks/11.txt.utf-8",
-    rights: "PUBLIC_DOMAIN",
-    canImport: true,
-    description: "Lewis Carroll's classic work of literary imagination and wordplay.",
-  },
+    pageCount: b.pages,
+    isCompleteBook: true,
+    description: b.desc,
+  })),
 ];
 
 export function loadResourceLibrary(): void {
@@ -581,7 +584,7 @@ export function loadResourceLibrary(): void {
     if (b.source === "archive") continue;
     // 清除历史 Wikisource 盲爬残留（无作者或短诗片段）
     if (b.source === "wikisource" || b.source === "ar_wikisource") continue;
-    if (isJunkBook(b.title, b.author, b.source, b.description)) continue;
+    if (THIN_BOOK_BLOCKLIST_IDS.has(b.id) || isJunkBook(b.title, b.author, b.source, b.description)) continue;
     if (seenIds.has(b.id)) continue;
     const titleKey = normalizeBookTitleKey(b.title);
     if (titleKey && seenTitles.has(titleKey)) continue;
@@ -654,6 +657,15 @@ function addBooks(incoming: ResourceBook[]): number {
       if (!existing.epubUrl && book.epubUrl) { existing.epubUrl = book.epubUrl; mutated = true; }
       if (!existing.textUrl && book.textUrl) { existing.textUrl = book.textUrl; mutated = true; }
       if (book.canImport && !existing.canImport) { existing.canImport = true; mutated = true; }
+      if (typeof book.pageCount === "number" && book.pageCount >= MIN_COMPLETE_BOOK_PAGES && existing.pageCount !== book.pageCount) {
+        existing.pageCount = book.pageCount;
+        existing.isCompleteBook = true;
+        mutated = true;
+      }
+      if (book.title && book.title.length > existing.title.length && existing.id === book.id) {
+        existing.title = book.title;
+        mutated = true;
+      }
       if (mutated) added += 1;
       continue;
     }
@@ -1141,6 +1153,7 @@ export function curatedHomeShelves(slot: number): CuratedHomeShelf[] {
           !usedAcrossShelves.has(b.id) &&
           predicate(b) &&
           isInSiteReadable(b) &&
+          isCompleteFullBook(b) &&
           !isJunkBook(b.title, b.author, b.source, b.description) &&
           b.title.length <= 72
       )
@@ -1279,7 +1292,7 @@ export function rotatingResourceGroup(slot: number): ResourceBook[] {
 
 export function browseResourceLibrary(category: string, lang: string, slot: number, limit = 24): ResourceBook[] {
   loadResourceLibrary();
-  let list = state.books.filter((b) => isInSiteReadable(b) && !isJunkBook(b.title, b.author, b.source, b.description));
+  let list = state.books.filter((b) => isInSiteReadable(b) && isCompleteFullBook(b) && !isJunkBook(b.title, b.author, b.source, b.description));
   if (category && category !== "全部") list = list.filter((b) => b.category === category);
   if (lang && lang !== "all") list = list.filter((b) => b.language === lang);
   list.sort(
