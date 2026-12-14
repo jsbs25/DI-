@@ -1796,7 +1796,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   if (loadError) {
     return (
-      <div className="mx-auto flex min-h-[65vh] w-full max-w-[540px] items-center justify-center px-4 py-12">
+      <div className="relative mx-auto flex h-full min-h-[100dvh] w-full max-w-[540px] items-center justify-center px-4 py-12">
+        <button type="button" onClick={() => onNavigateHome?.()} className="absolute left-3 top-[calc(var(--one-safe-top,0px)+6px)] flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={isZh ? '返回主页' : 'Back to home'}>
+          <ArrowLeft className="h-5 w-5" />
+        </button>
         <div className="i2-glass w-full p-8 text-center" style={{ borderRadius: '24px' }}>
           <Languages className="mx-auto mb-3 h-7 w-7" style={{ color: accent }} />
           <h2 className="qh-serif text-lg font-medium">{t.heroTitle}</h2>
