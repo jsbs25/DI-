@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, CloudDownload, Heart, Loader2, MoreHorizontal } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import { formatBookFormat, isBookRtl } from './libraryTypes.ts';
+import { normalizeLibraryAuthor } from './authorMetadata.ts';
 
 /**
  * Quiet editorial cloth/paper palettes for typographic fallback covers.
