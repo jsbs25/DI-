@@ -122,6 +122,33 @@ const WorkspaceFallback: React.FC = () => (
   </div>
 );
 
+// Interpreter keeps its own loading geometry so the global navigation stays absent
+// without showing the generic workspace card grid while the lazy chunk is loading.
+const InterpreterWorkspaceFallback: React.FC = () => (
+  <div className="mx-auto flex h-[var(--one-vvh,100dvh)] w-full max-w-[980px] flex-col px-3 pt-[calc(var(--one-safe-top,0px)+6px)] pb-[calc(var(--one-safe-bottom,0px)+4px)] sm:px-5" aria-label="Loading live translation">
+    <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--i2-border)]">
+      <div className="i2-skeleton h-10 w-20 rounded-full" />
+      <div className="i2-skeleton h-4 w-24 rounded-full" />
+      <div className="i2-skeleton h-10 w-20 rounded-full" />
+    </div>
+    <div className="flex min-h-0 flex-1 items-center justify-center">
+      <div className="i2-skeleton h-14 w-14 rounded-full" />
+    </div>
+    <div className="shrink-0 border-t border-[var(--i2-border)] pt-3">
+      <div className="mb-3 flex gap-2">
+        <div className="i2-skeleton h-11 flex-1 rounded-full" />
+        <div className="i2-skeleton h-11 w-11 rounded-full" />
+        <div className="i2-skeleton h-11 flex-1 rounded-full" />
+      </div>
+      <div className="flex items-center justify-between px-1">
+        <div className="i2-skeleton h-12 w-12 rounded-full" />
+        <div className="i2-skeleton h-[68px] w-[68px] rounded-full" />
+        <div className="i2-skeleton h-12 w-12 rounded-full" />
+      </div>
+    </div>
+  </div>
+);
+
 // 页签顺序（转场方向判定：向后走滑入右、往回走滑入左）
 const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'interpreter', 'venus', 'chat', 'aihub', 'settings', 'profile', 'call'];
 
@@ -1191,7 +1218,7 @@ export default function App() {
   return (
     <PlayerProvider>
     <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
-      {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
+      {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
       <DesktopSidebar
@@ -1236,7 +1263,7 @@ export default function App() {
         />
       )}
 
-      {incomingBanners.length > 0 && currentTab !== 'chat' && (
+      {incomingBanners.length > 0 && currentTab !== 'chat' && currentTab !== 'interpreter' && (
         <div
           aria-live="polite"
           className="fixed top-[calc(3.65rem+var(--one-safe-top))] right-3 sm:right-5 z-[86] flex w-[calc(100vw-1.5rem)] max-w-[356px] flex-col gap-2 pointer-events-none"
@@ -1311,7 +1338,7 @@ export default function App() {
         className={`w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'one-workspace-fixed overflow-hidden' : 'relative min-h-[100dvh]'}`}
       >
         <WorkspaceErrorBoundary resetKey={currentTab} lang={lang}>
-        <Suspense fallback={<WorkspaceFallback />}>
+        <Suspense fallback={currentTab === 'interpreter' ? <InterpreterWorkspaceFallback /> : <WorkspaceFallback />}>
         {currentTab === 'globe' && (
           <OneHome
             lang={lang}
