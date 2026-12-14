@@ -474,12 +474,14 @@ export function attachInterpreterWs(
       const now = Date.now();
       if (!force && now - ch.lastAudioHealthSentAt < 1_000) return;
       ch.lastAudioHealthSentAt = now;
-      const providerReady = Boolean(ch.ready && ch.liveSession);
+      const pipelineReady = ch.pipelineMode === 'new' && Boolean(ch.ready && ch.pipeline);
+      const providerReady = pipelineReady || Boolean(ch.ready && ch.liveSession);
       let status = 'connecting';
       if (ch.textOnly) status = 'text_only';
       else if (!providerReady) status = 'connecting';
       else if (ch.audioFramesReceived === 0) status = 'no_audio';
       else if (ch.audioFramesNonSilent === 0) status = 'no_signal';
+      else if (ch.pipelineMode === 'new') status = 'pipeline_receiving';
       else if (ch.providerSendErrors > 0 && ch.providerChunksSent === 0) status = 'send_error';
       else if (ch.providerChunksSent === 0) status = 'buffering';
       else if (
@@ -501,9 +503,11 @@ export function attachInterpreterWs(
                 ? '服务器已收到声音，但发送到实时模型失败。'
                 : status === 'buffering'
                   ? '服务器已收到声音，正在组成实时模型所需的音频块。'
-                  : status === 'model_waiting'
-                    ? '音频已送入实时模型，但模型暂未返回消息；正在监测上游响应。'
-                    : '服务器已收到声音，并已将音频块发送到实时模型。';
+                  : status === 'pipeline_receiving'
+                    ? '麦克风音频已进入 ONE 实时识别管线。'
+                    : status === 'model_waiting'
+                      ? '音频已送入实时模型，但模型暂未返回消息；正在监测上游响应。'
+                      : '服务器已收到声音，并已将音频块发送到实时模型。';
 
       safeSend(ws, {
         type: 'session.health',
@@ -1199,7 +1203,10 @@ export function attachInterpreterWs(
           pcmBuf.buffer.slice(pcmBuf.byteOffset, pcmBuf.byteOffset + (pcmBuf.length - (pcmBuf.length % 2))),
         );
         ch.pipeline.pushPcm16(samples, rate);
-        if (ch.pipelineMode === 'new') return;
+        if (ch.pipelineMode === 'new') {
+          emitAudioHealth(ch);
+          return;
+        }
       }
       if (!ch.ready || !ch.liveSession) {
         // Buffer opening speech while live.connect handshakes so the first syllable is preserved.
