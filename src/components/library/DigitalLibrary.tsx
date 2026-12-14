@@ -209,6 +209,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [navSection, setNavSection] = useState<LibraryNavSection>('home');
   // 全部书籍每 5 分钟换一组（中文+阿文+英文，服务端缓存池）
   const [rotatingBooks, setRotatingBooks] = useState<ExternalRecord[]>([]);
+  const [resourceCategory, setResourceCategory] = useState('全部');
+  const [categoryBooks, setCategoryBooks] = useState<ExternalRecord[]>([]);
+  useEffect(() => {
+    if (resourceCategory === '全部') { setCategoryBooks([]); return; }
+    let alive = true;
+    fetch(`/api/library/resource-browse?category=${encodeURIComponent(resourceCategory)}`, { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive && Array.isArray(d?.books)) setCategoryBooks(d.books); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [resourceCategory]);
   useEffect(() => {
     let alive = true;
     const load = () => {
@@ -2159,7 +2170,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </div>
                 ))}
               </div>
-            ) : filteredBooks.length === 0 && !(navSection === 'home' && !searchQuery.trim() && rotatingBooks.length > 0) ? (
+            ) : filteredBooks.length === 0 && !(navSection === 'home' && !searchQuery.trim() && (categoryBooks.length > 0 || rotatingBooks.length > 0)) ? (
               <div className="py-16 text-center max-w-sm mx-auto space-y-3">
                 <BookOpen className="w-8 h-8 mx-auto text-[var(--i2-text-quaternary)] dark:text-[var(--i2-text-secondary)]" />
                 <h3 className="text-[16px] font-medium">
@@ -2284,15 +2295,27 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 })}
               </div>
             ) : (
-              navSection === 'home' && !searchQuery.trim() && rotatingBooks.length > 0 ? (
+              navSection === 'home' && !searchQuery.trim() ? (
+              <div className="space-y-4">
+                <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="分类">
+                  {['全部', '文学', '历史', '思想', '科学', '语言学习', '哲学', '其它'].map((c) => (
+                    <button key={c} type="button" aria-pressed={resourceCategory === c} onClick={() => setResourceCategory(c)}
+                      className={`shrink-0 min-h-[36px] rounded-full px-4 text-[13px] border transition-colors ${resourceCategory === c ? 'bg-[var(--i2-seal)] text-white border-transparent font-medium' : 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text-secondary)] border-[var(--i2-card-border)]'}`}>
+                      {c}
+                    </button>
+                  ))}
+                </div>
+                {(categoryBooks.length > 0 || rotatingBooks.length > 0) ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-x-6 gap-y-8">
-                {rotatingBooks.map((record) => (
+                {(categoryBooks.length > 0 ? categoryBooks : rotatingBooks).map((record) => (
                   <button
                     key={record.id}
                     type="button"
                     title={`${record.title}${record.author ? ` · ${record.author}` : ''}`}
                     onClick={() => {
-                      if (record.canImport) {
+                      if (record.pdfUrl && record.pdfUrl.startsWith('/')) {
+                        window.open(record.pdfUrl, '_blank', 'noopener,noreferrer');
+                      } else if (record.canImport) {
                         void importExternalRecord(record).then((r) => {
                           if (r.ok) void fetchLibraryData();
                           else window.open(record.sourceUrl, '_blank', 'noopener,noreferrer');
@@ -2312,6 +2335,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     </div>
                   </button>
                 ))}
+              </div>
+                ) : null}
               </div>
               ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-x-6 gap-y-8">
