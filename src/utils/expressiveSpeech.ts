@@ -287,7 +287,15 @@ async function playExpressivePcmStream(params: {
     return played ? 'played' : 'failed';
   } catch (err: any) {
     if (params.signal.aborted || params.seq !== activePlaySeq || err?.name === 'AbortError') {
+      player?.stop();
       return 'aborted';
+    }
+    // A dropped network stream must not replay a sentence whose opening PCM
+    // has already been heard. Drain any chunks already scheduled before fallback.
+    if (player && player.receivedChunks > 0) {
+      player.finish();
+      const played = await player.completion;
+      return played ? 'played' : 'failed';
     }
     return 'unavailable';
   } finally {
@@ -496,6 +504,7 @@ async function requestExpressivePcmPrefetch(params: {
   voiceName?: string;
   locale?: string;
 }): Promise<string[] | null> {
+  const chunks: string[] = [];
   try {
     const response = await fetch('/api/ai/tts/stream', {
       method: 'POST',
@@ -511,11 +520,11 @@ async function requestExpressivePcmPrefetch(params: {
       }),
     });
     if (!response.ok || !response.body) return null;
-    const chunks: string[] = [];
     const result = await readExpressivePcmStream(response, (data) => chunks.push(data));
     return result.chunksReceived > 0 ? chunks : null;
   } catch {
-    return null;
+    // Preserve any useful PCM that arrived before a transient connection drop.
+    return chunks.length > 0 ? chunks : null;
   }
 }
 
