@@ -1832,6 +1832,25 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     [capturePdfCurlPayload, currentPage, displayMode, isSpreadActive, numPages, rtl, theme, triggerFlip, viewMode]
   );
 
+  // Shared preferences are applied without replacing the authentic PDF page renderer.
+  useEffect(() => {
+    const handlePreferences = (event: Event) => {
+      const patch = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (!patch || typeof patch !== 'object') return;
+      if (typeof patch.fontSize === 'number') {
+        const size = Math.min(34, Math.max(14, patch.fontSize));
+        setReaderFontSize(size);
+        try { window.localStorage.setItem(READER_FONT_STORAGE_KEY, String(size)); } catch {}
+      }
+      const themeName = String(patch.appleTheme || patch.bgPreset || '');
+      if (/night|dark/i.test(themeName)) setTheme('night');
+      else if (/paper|sepia|calm/i.test(themeName)) setTheme('paper');
+      else if (/day|light|white/i.test(themeName)) setTheme('day');
+    };
+    window.addEventListener('one-reading-engine-preferences', handlePreferences);
+    return () => window.removeEventListener('one-reading-engine-preferences', handlePreferences);
+  }, []);
+
   // Keyboard navigation (RTL-aware, spread-step-aware)
   useEffect(() => {
     const pageStep = isSpreadActive ? 2 : 1;
