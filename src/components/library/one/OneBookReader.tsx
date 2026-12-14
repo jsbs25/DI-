@@ -855,7 +855,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       const article = articleRef.current || stageRef.current?.querySelector('article');
       const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
       const ts = THEME_STYLES[themeKey];
-      const snapshotCanvas = captureStageSnapshotCanvas(stageRef.current, ts.bg);
+      const flipViewport = articleRef.current?.parentElement || stageRef.current;
+      const snapshotCanvas = captureStageSnapshotCanvas(flipViewport, ts.bg);
       triggerFlip({
         dir,
         rtl: bookRtl,
@@ -1963,7 +1964,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const dx = e.clientX - st.startX;
             const dy = e.clientY - st.startY;
             const rawDist = Math.abs(dx);
-            const relY = Math.min(0.9, Math.max(0.1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+            const flipRect = (articleRef.current?.parentElement || stageRef.current)?.getBoundingClientRect() || rect;
+            const relY = Math.min(0.92, Math.max(0.08, (e.clientY - flipRect.top) / Math.max(1, flipRect.height)));
             if (!st.activated) {
               if (rawDist < 12 || rawDist < Math.abs(dy) * 1.1) return;
               const article = articleRef.current || stageRef.current?.querySelector('article');
