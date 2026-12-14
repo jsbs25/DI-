@@ -14,7 +14,7 @@ import ePub from 'epubjs';
 import type { Book, BookAnnotation } from '../../../types/index.ts';
 import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
 import { deleteLocalAnnotation, loadLocalAnnotations, loadLocalBookBinary, saveLocalAnnotation } from './libraryStorage.ts';
-import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
+import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
 import { ReaderChrome } from './ReaderChrome.tsx';
 
 export interface EpubNativeFallbackProps {
@@ -29,7 +29,7 @@ export interface EpubNativeFallbackProps {
 const THEME_PALETTES = {
   paper: { bg: '#FAF7F0', surface: '#F2ECE0', ink: '#2B2623', isDark: false },
   day: { bg: '#FCFBF9', surface: '#F5F2EC', ink: '#1D1D1F', isDark: false },
-  night: { bg: '#161614', surface: '#201F1C', ink: '#E4DFD6', isDark: true },
+  night: { bg: '#000000', surface: '#141416', ink: '#E5E5EA', isDark: true },
 } as const;
 
 export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
@@ -42,6 +42,14 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
 }) => {
   const rtl = isBookRtl(book);
   const uiRtl = locale === 'ar';
+  const readerRootRef = useRef<HTMLDivElement>(null);
+  const readerChromeSnapshotRef = useRef<ReaderChromeSnapshot>({
+    title: book.title,
+    caption: '',
+    progress: 0,
+    dark: false,
+    direction: locale === 'ar' ? 'rtl' : 'ltr',
+  });
   const mountRef = useRef<HTMLDivElement>(null);
   const renditionRef = useRef<any>(null);
   const onCfiChangeRef = useRef(onCfiChange);
@@ -87,6 +95,17 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
 
   const palette = THEME_PALETTES[theme];
   const controlsActive = chromeVisible || showToc || showSettings;
+  const readerChromeCaption =
+    locale === 'en' ? `${progressPct}% read`
+      : locale === 'ar' ? `${progressPct}% مقروء`
+        : `已阅读 ${progressPct}%`;
+  readerChromeSnapshotRef.current = {
+    title: book.title,
+    caption: readerChromeCaption,
+    progress: progressPct,
+    dark: palette.isDark,
+    direction: locale === 'ar' ? 'rtl' : 'ltr',
+  };
   const glassSurfaceBg = palette.isDark ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
   const glassBorder = palette.isDark ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
 
@@ -107,9 +126,10 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         const iframeDoc = iframe?.contentDocument;
         const frameRect = iframe?.getBoundingClientRect();
         if (el && iframeDoc?.body) {
-          snapshotCanvas = captureStageSnapshotCanvas(el, palette.bg, {
+          snapshotCanvas = captureStageSnapshotCanvas(readerRootRef.current || el, palette.bg, {
             documentBody: iframeDoc.body,
             documentOffset: frameRect ? { left: frameRect.left, top: frameRect.top } : undefined,
+            readerChrome: readerChromeSnapshotRef.current,
           });
         }
       } catch {}
@@ -255,6 +275,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
 
   return (
     <div
+      ref={readerRootRef}
       dir={uiRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none"
       style={{ backgroundColor: palette.bg, color: palette.ink }}
@@ -264,7 +285,8 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         visible={controlsActive}
         dark={palette.isDark}
         progress={progressPct}
-        caption={locale === 'en' ? `${progressPct}% read` : locale === 'ar' ? `${progressPct}% مقروء` : `已阅读 ${progressPct}%`}
+        caption={readerChromeCaption}
+        curling={Boolean(flip)}
         bookmarkActive={Boolean(activeBookmark)}
         onBack={onClose}
         onBookmark={toggleBookmark}
@@ -293,6 +315,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
           },
         ]}
       />
+      {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
 
       <div className="relative flex-1 min-h-0 flex overflow-hidden pt-[calc(var(--one-reader-safe-top)_+_3.5rem)] pb-[calc(var(--one-reader-safe-bottom)_+_3rem)]">
         {showToc && (
@@ -351,7 +374,6 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
           }}
         >
           <div ref={mountRef} className="w-full h-full" />
-          {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
           {loading && (
             <div className="absolute inset-0 flex items-center justify-center">
               <Loader2 className="w-6 h-6 animate-spin opacity-60" />
