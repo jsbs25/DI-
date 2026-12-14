@@ -28,6 +28,7 @@ import {
 } from './libraryTypes.ts';
 import { BookCover } from './BookCover.tsx';
 import { estimateReadingMinutesFromChars } from '../../../utils/readerPreferences.ts';
+import { normalizeLibraryAuthor } from './authorMetadata.ts';
 
 const INSPECTOR_UI_SANS_FONT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
