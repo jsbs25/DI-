@@ -163,7 +163,7 @@ const PDF_THEME_TOKENS: Record<
     chrome: 'bg-[#FAF6EE]/82 backdrop-blur-2xl border-[#E5DEC9]/80 text-[#211C16]',
   },
   night: {
-    bg: '#000000',
+    bg: '#080809',
     surface: '#141416',
     ink: '#E5E5EA',
     muted: '#9898A0',
