@@ -58,6 +58,11 @@ check('reader word prefetch respects its bounded candidate limit', () => {
   assert.equal(words.length, 3);
 });
 
+check('reader word prefetch ranks repeatedly used terms first', () => {
+  const words = extractWordPrefetchCandidates('rareword commonword commonword commonword secondword secondword thirdword', 2);
+  assert.deepEqual(words, ['commonword', 'secondword']);
+});
+
 check('verified inverted pinyin author maps to canonical Chinese name', () => {
   assert.equal(normalizeLibraryAuthor('  Zeng,   Pu  '), '曾朴');
 });
