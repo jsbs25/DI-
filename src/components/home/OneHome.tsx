@@ -20,6 +20,7 @@ import type {
   User,
 } from '../../types/index.ts';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
+import { HomeClockWidget } from './HomeClockWidget.tsx';
 import { DonationBanner } from './DonationBanner.tsx';
 // 每日单词舞台（含 240 词词库）懒加载拆出首屏主包：入口包体积不增，舞台 chunk 到达后无缝替换占位
 const DailyWordsStage = lazy(() =>
@@ -155,6 +156,8 @@ export const OneHome: React.FC<Props> = ({
   // 天气行（Boss 定版预览）：真实天气 /api/environment/weather（Open-Meteo），
   // 定位优先已保存位置（与 3D 庭院同一 localStorage 键），否则浏览器时区（服务端按时区映射城市）。
   const [weatherLine, setWeatherLine] = useState<string | null>(null);
+  // 时钟小组件天气行：城市 温度 状况（同一接口数据，取不到不显示）
+  const [clockWeather, setClockWeather] = useState<string | null>(null);
   // 一周天气预报卡（2026-12-03 Boss 定版）：同一接口的 daily 7 天数据
   const [weatherDaily, setWeatherDaily] = useState<
     { date: string; conditionZh: string; conditionEn: string; tempMaxC: number; tempMinC: number; precipProbMaxPct: number | null }[]
@@ -199,13 +202,16 @@ export const OneHome: React.FC<Props> = ({
           const city = loc.split(' · ').pop()?.trim() || loc;
           const cond = String(data.conditionZh || '').trim();
           setWeatherLine(cond ? `${city} · ${cond} · ${temp}°C` : `${city} · ${temp}°C`);
+          setClockWeather(cond ? `${city} ${temp}° ${cond}` : `${city} ${temp}°`);
         } else if (lang === 'ar') {
           const city = loc.split(',')[0]?.trim() || loc;
           setWeatherLine(`${city} · ${temp}°C`);
+          setClockWeather(`${city} ${temp}°`);
         } else {
           const city = loc.split(',')[0]?.trim() || loc;
           const cond = String(data.conditionEn || '').trim();
           setWeatherLine(cond ? `${city} · ${cond} · ${temp}°C` : `${city} · ${temp}°C`);
+          setClockWeather(cond ? `${city} ${temp}° ${cond}` : `${city} ${temp}°`);
         }
       } catch {
         // 天气取不到就不显示这一行，不编造
@@ -286,12 +292,12 @@ export const OneHome: React.FC<Props> = ({
   }, []);
   const weekdayZh = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][now.getDay()];
   const weekdayEn = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][now.getDay()];
-  const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const dateSmall = isZh
-    ? `${weekdayZh} · ${clock}`
+  // 时钟小组件上方日期行（2026-12-15 定版，替掉大日期块）
+  const clockDateLine = isZh
+    ? `${now.getMonth() + 1}月${now.getDate()}日 ${weekdayZh}`
     : lang === 'ar'
-      ? `${clock}`
-      : `${weekdayEn} · ${clock}`;
+      ? new Intl.DateTimeFormat('ar', { month: 'long', day: 'numeric', weekday: 'long' }).format(now)
+      : `${weekdayEn} ${now.getMonth() + 1}/${now.getDate()}`;
 
   // 主页谚语轮换：打开时随机一句，之后每 5 分钟随机换一句（不与上一句重复），淡入淡出
   const [verseIdx, setVerseIdx] = useState(() => Math.floor(Math.random() * HOME_PROVERBS.length));
@@ -341,13 +347,10 @@ export const OneHome: React.FC<Props> = ({
           <span>安曼 AMMAN</span>
         </div>
         <section className="i2-enter pt-5 pb-2" style={{ animationDelay: '100ms' }}>
-          <div className="qh-bignum" style={{ color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
-            {now.getDate()}
-            <span className="qh-outline-num">.{now.getMonth() + 1}</span>
-            <small style={{ fontSize: '1rem', letterSpacing: '0.08em', marginLeft: '0.5rem', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-tertiary)' }}>{dateSmall}</small>
-          </div>
-          {weatherLine && <div className="qh-weather">{weatherLine}</div>}
-          <div style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
+          {/* 时钟小组件替掉大日期+天气行（2026-12-15 定版）；谚语在右侧，内容与轮换不变 */}
+          <div className="flex items-center gap-5">
+            <HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} />
+            <div className="min-w-0 flex-1" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
             <p className="qh-arabic mt-4" style={{ fontSize: '1.6rem', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
               {/* Interactions 36 · 12 Text Reveal：谚语轮换时逐词揭示（key 随谚语变重播） */}
               <TextReveal key={verseIdx} text={verse.ar} />
@@ -355,6 +358,7 @@ export const OneHome: React.FC<Props> = ({
             <p className="qh-serif mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
               {isZh ? verse.zh : lang === 'ar' ? '' : verse.en}
             </p>
+            </div>
           </div>
         </section>
 
