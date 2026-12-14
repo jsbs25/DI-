@@ -5,13 +5,12 @@
  *  1) Sensitive speech onset + Full First-Syllable Preservation:
  *     - START_SENSITIVITY_HIGH + 120ms prefix padding + source-language-specific silence windows
  *     - Keeps the onset look-back while protecting longer Arabic clause pauses.
- *  2) Paired-Language Acoustic Recognition (`inputAudioTranscription.languageCodes`):
- *     - Hints ASR with both languages that may be spoken into the shared bidirectional microphone.
- *  3) Zero-Overhead Binary WebSocket Framing (Both Directions) + TCP_NODELAY:
- *     - Uplink binary:  [1B channel: 0x01=AUTO, 0x02=A, 0x03=B][raw Int16 PCM16 LE @ 16kHz]
- *     - Downlink binary (when binaryAudio=true): [1B: 0x10=ChA PCM24k, 0x11=ChB PCM24k][raw Int16 PCM24k LE]
- *     - JSON uplink/downlink remains 100% backwards compatible.
- *  4) Pre-connect audio ring buffer + 20ms warm-up primer frame: zero opening syllables dropped.
+ *  2) Gemini 4 Live Translate model contract:
+ *     - Uses documented audio transcription + translation config without generic Live API VAD overrides.
+ *     - Converts to mono PCM16 LE @ 16kHz and batches five browser 20ms frames into 100ms model chunks.
+ *  3) Binary WebSocket framing + TCP_NODELAY with JSON uplink/downlink compatibility.
+ *  4) Pre-connect audio ring buffer preserves opening speech while the model session connects.
+ *  5) Per-channel microphone ingress / provider-forwarding health snapshots (no audio content is stored).
  *  5) Soft-consonant-safe silence gate (peak threshold 48 + 350ms hangover window).
  *  6) Streaming speculative captions (`translateSpeculativePhraseStream`, ~140ms first token) with instant abort
  *     on authoritative Gemini Live output.
