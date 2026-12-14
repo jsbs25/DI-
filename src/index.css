@@ -3272,3 +3272,15 @@ html:not(.dark):not(.pink-theme) .one-bookshelf{box-shadow:0 20px 42px rgba(90,5
 .one-book-titlepage-author{font-size:12px;opacity:.65}
 .one-book-titlepage-pct{font-size:12px;font-weight:600;color:#b8381f}
 @media (max-width:480px){.one-book-facing{width:76px;height:112px}}
+
+/* Marginalia 手法（只取手法，ONE 书库）：琥珀聚光暗角 + 三种陈列弹簧过渡；CSS 3D 免 Three.js 体积 */
+.one-bookshelf{position:relative}
+.one-bookshelf-inner{background:radial-gradient(ellipse 72% 62% at 50% 0%,rgba(255,176,84,.28),transparent 62%),linear-gradient(180deg,#3d2513,#2e1b0d 70%,#241407);box-shadow:inset 0 14px 28px rgba(0,0,0,.65),inset 14px 0 24px rgba(0,0,0,.5),inset -14px 0 24px rgba(0,0,0,.5),inset 0 -18px 30px rgba(0,0,0,.55)}
+.one-bookshelf-modes{display:inline-flex;gap:2px;margin-inline-start:10px;vertical-align:middle;padding:2px;border-radius:999px;background:rgba(127,127,127,.16)}
+.one-bookshelf-modes button{padding:3px 9px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.06em;cursor:pointer;opacity:.65;transition:all 220ms cubic-bezier(.34,1.56,.64,1)}
+.one-bookshelf-modes button.one-bookshelf-mode-active{opacity:1;background:linear-gradient(180deg,#d9b878,#b8934f);color:#2a1d0e}
+.one-book-facing{transition:transform 560ms cubic-bezier(.34,1.4,.64,1),opacity 300ms ease}
+.one-book-mode-spine{transform:rotateY(-72deg) scale(.82);opacity:.92}
+.one-book-mode-face{transform:rotateY(0deg)}
+.one-book-mode-flat{transform:rotateX(58deg) translateY(16px);transform-origin:center bottom}
+.one-book-face-front img{box-shadow:-6px 10px 22px rgba(0,0,0,.6),inset 3px 0 6px rgba(0,0,0,.35),4px 3px 0 #e9e2d0,7px 5px 0 #d8cfb8}
