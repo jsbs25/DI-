@@ -347,6 +347,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
   onCloudDownload,
   onInspect,
 }) => {
+  const displayAuthor = normalizeLibraryAuthor(author);
   const rtl = language === 'ar' || /[\u0600-\u06FF]/.test(title);
   const pages = typeof pageCount === 'number' && pageCount > 0 ? pageCount : 0;
   const pagesText =
@@ -366,8 +367,8 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
     <div
       role="button"
       tabIndex={0}
-      title={`${title}${author ? ` · ${author}` : ''}`}
-      aria-label={`${title}${author ? ` — ${author}` : ''}`}
+      title={`${title}${displayAuthor ? ` · ${displayAuthor}` : ''}`}
+      aria-label={`${title}${displayAuthor ? ` — ${displayAuthor}` : ''}`}
       onClick={() => {
         if (!isOpening) onOpen();
       }}
@@ -386,7 +387,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
         <BookCover
           src={coverImage}
           title={title}
-          author={author}
+          author={displayAuthor}
           language={language}
           className="!w-full !h-full !rounded-[5px] transition-transform duration-200 group-hover:-translate-y-1"
         />
@@ -457,7 +458,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
           {title}
         </h3>
         <div className="text-[11.5px] text-[#7A756D] dark:text-[#9A948B] truncate tabular-nums">
-          {[author, pagesText, format === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
+          {[displayAuthor, pagesText, format === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
         </div>
       </div>
     </div>
