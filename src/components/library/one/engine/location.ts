@@ -163,7 +163,7 @@ export function fromLegacyShelfProgress(
 
   if (format === 'pdf') {
     const page = positiveInteger(shelf.lastReadPage);
-    const pageCount = positiveInteger(shelf.totalPages);
+    const pageCount = positiveInteger(shelf.totalPages) ?? undefined;
     if (page !== null) {
       const derivedProgress = pageCount && pageCount > 1 ? (page - 1) / (pageCount - 1) : progression;
       const normalizedPage = pageCount && page > pageCount ? pageCount : page;
