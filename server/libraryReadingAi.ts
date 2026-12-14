@@ -1,4 +1,4 @@
-import type { Book, Chapter } from '../src/types/index.ts';
+import type { Book, BookReadingPosition, Chapter } from '../src/types/index.ts';
 import { buildClockPromptSection } from '../src/utils/clockContext.ts';
 import { IDENTITY_LOCK_PROMPT_EN } from './ai/identityLock.ts';
 import { CONFIDENTIALITY_LOCK_PROMPT_EN } from './ai/confidentialityLock.ts';
@@ -190,6 +190,7 @@ export interface BuildReadingPromptOptions {
   question?: string;
   targetLanguage?: string;
   pageNumber?: number;
+  readerLocation?: BookReadingPosition;
 }
 
 export function buildReadingPrompt(
@@ -205,6 +206,13 @@ export function buildReadingPrompt(
   const userQuestion = typeof options?.question === 'string' ? options.question.trim().slice(0, 800) : '';
   const pageHint = typeof options?.pageNumber === 'number' && options.pageNumber > 0
     ? ` · 第 ${options.pageNumber} 页`
+    : '';
+  const locationHint = options?.readerLocation
+    ? options.readerLocation.type === 'epub-cfi'
+      ? ` · EPUB CFI ${options.readerLocation.cfi.slice(0, 180)}`
+      : options.readerLocation.type === 'pdf-page'
+        ? ` · PDF 第 ${options.readerLocation.page}${options.readerLocation.pageCount ? ` / ${options.readerLocation.pageCount}` : ''} 页`
+        : ` · 段落 ${options.readerLocation.segmentId || options.readerLocation.segmentIndex || '未知'}，字符偏移 ${options.readerLocation.offset}`
     : '';
 
   let taskDirective = [
