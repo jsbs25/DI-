@@ -46,7 +46,7 @@ Record timestamps on a monotonic clock and associate every measurement with a se
 | Reliability | Reconnect success, packet loss tolerance, duplicate/missing segment rate, crash rate, and recovery time |
 | Uplink packetization | Capture frame size, provider packet size, packets/s, payload bytes, max/mean buffering delay, and dropped/reordered frames |
 
-Report p50, p90, and p95. Keep user-visible first-text latency separate from provider request/token-generation latency; a speculative preview counts only when it is actually delivered to the UI. Do not use the most recent 20 ms microphone packet as the start time for latency.
+Report p50, p90, and p95. Keep user-visible first-text latency separate from provider request/token-generation latency; a speculative preview counts only when it is actually delivered to the UI. The current server-side event measures bridge ingress (first audible frame received by the server) to the translated-text WebSocket emit; it does not include device capture-to-server transit or browser paint time. Do not use the most recent 20 ms microphone packet as the start time for latency.
 
 ## Initial engineering targets
 
