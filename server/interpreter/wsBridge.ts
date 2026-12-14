@@ -482,6 +482,11 @@ export function attachInterpreterWs(
       else if (ch.audioFramesNonSilent === 0) status = 'no_signal';
       else if (ch.providerSendErrors > 0 && ch.providerChunksSent === 0) status = 'send_error';
       else if (ch.providerChunksSent === 0) status = 'buffering';
+      else if (
+        ch.lastProviderInputAt > 0 &&
+        now - ch.lastProviderInputAt <= 2_500 &&
+        (!ch.lastProviderMessageAt || now - ch.lastProviderMessageAt > 8_000)
+      ) status = 'model_waiting';
       else status = 'receiving';
 
       const message = status === 'text_only'
@@ -496,7 +501,9 @@ export function attachInterpreterWs(
                 ? '服务器已收到声音，但发送到实时模型失败。'
                 : status === 'buffering'
                   ? '服务器已收到声音，正在组成实时模型所需的音频块。'
-                  : '服务器已收到声音，并已将音频块发送到实时模型。';
+                  : status === 'model_waiting'
+                    ? '音频已送入实时模型，但模型暂未返回消息；正在监测上游响应。'
+                    : '服务器已收到声音，并已将音频块发送到实时模型。';
 
       safeSend(ws, {
         type: 'session.health',
