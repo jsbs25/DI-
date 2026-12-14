@@ -1411,7 +1411,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           key={`${keyPrefix}-${index}`}
           dir={run.direction}
           className="one-bidi-isolate"
-          style={{ unicodeBidi: 'isolate', marginInline: run.direction === 'rtl' ? '0.025em' : undefined }}
+          style={{ unicodeBidi: 'isolate', marginInline: run.direction === 'rtl' ? '3px' : undefined, paddingInline: run.direction === 'rtl' ? '3px' : undefined }}
         >
           {run.text}
         </bdi>
