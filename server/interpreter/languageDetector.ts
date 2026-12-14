@@ -30,7 +30,9 @@ const HEBREW_RE = /[\u0590-\u05FF]/g;
 const GREEK_RE = /[\u0370-\u03FF]/g;
 const LATIN_RE = /[A-Za-zÀ-ÖØ-öø-ÿĀ-ž]/g;
 
-const LEVANTINE_RE = /(شو|بدي|بدنا|هيك|عشان|كمان|يعني|منيح|هسا|هلق|لسا|قديش|وين|إشي|مشان)/u;
+// Common Jordanian / Levantine conversational markers. These are translation
+// hints, not a claim that a short utterance can identify a speaker's exact region.
+const LEVANTINE_RE = /(شو|بدي|بدنا|بدك|بدهم|هيك|عشان|كمان|يعني|منيح|هسا|هسه|هلق|لسا|قديش|وين|إشي|اشي|مشان|هاظ|هاظا|هذول|هاد|هاي|مش|فيش)/u;
 const EGYPTIAN_RE = /(إزيك|عايز|عاوز|كده|علشان|بتاع|دلوقتي|مفيش|إيه|فين|ازاي|أوي)/u;
 const GULF_RE = /(وش|شخبارك|أبغى|ودي|زين|الحين|هذولا|ياخي|ترى|عساك|شلونك)/u;
 
