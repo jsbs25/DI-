@@ -28,7 +28,6 @@ import {
   loadLocalBookBinary,
   saveLocalAnnotation,
 } from './libraryStorage.ts';
-import { buildLocalChaptersEpubBlob, convertLocalPdfBytesToEpubBlob, isPdfBinary } from '../../../utils/clientPdfToEpub.ts';
 
 const FOLIATE_UI_SANS_FONT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
@@ -77,8 +76,6 @@ export interface FoliateReaderProps {
   onClose: () => void;
   onCfiChange?: (cfi: string, progressPct: number) => void;
   onFallback?: () => void;
-  hasOriginalPdf?: boolean;
-  onSwitchToOriginalPdf?: () => void;
 }
 
 interface FlatTocItem {
@@ -197,8 +194,6 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   onClose,
   onCfiChange,
   onFallback,
-  hasOriginalPdf,
-  onSwitchToOriginalPdf,
 }) => {
   const rtl = isBookRtl(book);
   const uiRtl = locale === 'ar';
@@ -209,7 +204,6 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const prefsRef = useRef<ReaderPreferences>(loadReaderPreferences());
 
   const [loading, setLoading] = useState(true);
-  const [loadingMessage, setLoadingMessage] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const isEn = locale === 'en';
   const isAr = locale === 'ar';
@@ -317,27 +311,11 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         const localBin = await loadLocalBookBinary(book.id);
         let blob: Blob | null = null;
         if (localBin?.data) {
-          const rawBytes = new Uint8Array(localBin.data.slice(0));
-          if (isPdfBinary(rawBytes, localBin.mimeType)) {
-            setLoadingMessage(isEn ? 'Converting PDF to EPUB…' : isAr ? 'جارٍ تحويل PDF إلى EPUB…' : '正在将 PDF 转换为 EPUB 精排…');
-            blob = await convertLocalPdfBytesToEpubBlob(book, rawBytes, (msg) => {
-              if (!cancelled) setLoadingMessage(msg);
-            });
-          } else {
-            blob = new Blob([rawBytes], { type: localBin.mimeType || 'application/epub+zip' });
-          }
+          blob = new Blob([localBin.data.slice(0)], { type: localBin.mimeType || 'application/epub+zip' });
         } else if (epubUrl) {
-          setLoadingMessage(
-            hasOriginalPdf
-              ? (isEn ? 'Preparing EPUB edition…' : isAr ? 'جارٍ تجهيز نسخة EPUB…' : '正在转换为 EPUB 精排书本…')
-              : (isEn ? 'Opening EPUB…' : isAr ? 'جارٍ فتح الكتاب…' : '正在打开 EPUB 精排…')
-          );
           const res = await fetch(epubUrl, { credentials: 'include' });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           blob = await res.blob();
-        } else if (Array.isArray(book.chapters) && book.chapters.length > 0) {
-          setLoadingMessage(isEn ? 'Packaging EPUB…' : '正在封装 EPUB 精排…');
-          blob = buildLocalChaptersEpubBlob(book);
         }
         if (!blob) throw new Error('EPUB binary unavailable');
         if (cancelled || !mountRef.current) return;
@@ -1007,11 +985,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           <div ref={mountRef} className="w-full h-full" />
           {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
           {loading && (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-6 text-center">
+            <div className="absolute inset-0 flex items-center justify-center">
               <Loader2 className="w-6 h-6 animate-spin opacity-60" />
-              {loadingMessage && (
-                <span className="text-[12.5px] opacity-65">{loadingMessage}</span>
-              )}
             </div>
           )}
           {error && (
@@ -1149,22 +1124,6 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                   ))}
                 </div>
               </div>
-
-              {hasOriginalPdf && onSwitchToOriginalPdf && (
-                <div className="py-2 border-t flex items-center justify-between" style={{ borderColor: glassBorder }}>
-                  <span className="text-[12px] opacity-65">{isEn ? 'Original edition' : isAr ? 'النسخة الأصلية' : '原版归档'}</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowSettings(false);
-                      onSwitchToOriginalPdf();
-                    }}
-                    className="text-[12px] font-medium text-[#9B5B2E] hover:underline"
-                  >
-                    {isEn ? 'View Original PDF' : isAr ? 'عرض PDF الأصلي' : '查看原版 PDF'}
-                  </button>
-                </div>
-              )}
 
               {fontGroups.map((group) => (
                 <div key={group.key} className="py-1.5">

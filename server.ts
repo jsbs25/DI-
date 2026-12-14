@@ -11746,7 +11746,7 @@ function attachUnifiedEpubMeta<T extends Record<string, any>>(book: T): T {
   const unifiedEpubUrl = `/api/library/books/${encodeURIComponent(String(book.id))}/epub`;
   return {
     ...book,
-    epubUrl: unifiedEpubUrl,
+    epubDownloadUrl: unifiedEpubUrl,
     originalPdfUrl:
       typeof book.pdfUrl === 'string' && book.pdfUrl
         ? book.pdfUrl

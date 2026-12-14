@@ -152,6 +152,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
   const bookRtl = isBookRtl(book);
   const fmt = formatBookFormat(book);
   const downloadHref =
+    (book as any).epubDownloadUrl ||
     book.epubUrl ||
     (!book.id.startsWith('local_') && !book.id.startsWith('preview:')
       ? `/api/library/books/${encodeURIComponent(book.id)}/epub`
