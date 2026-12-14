@@ -6,6 +6,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   ArrowLeftRight,
   BookOpen,
   ClipboardPaste,
@@ -1815,9 +1816,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   if (loadError) {
     return (
-      <div className="relative mx-auto flex h-full min-h-[100dvh] w-full max-w-[540px] items-center justify-center px-4 py-12">
-        <button type="button" onClick={() => onNavigateHome?.()} className="absolute left-3 top-[calc(var(--one-safe-top,0px)+6px)] flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={isZh ? '返回主页' : 'Back to home'}>
-          <ArrowLeft className="h-5 w-5" />
+      <div className="relative mx-auto flex h-full min-h-0 w-full max-w-[540px] items-center justify-center px-4 py-12">
+        <button type="button" onClick={() => onNavigateHome?.()} className="absolute end-3 top-[calc(var(--one-safe-top,0px)+6px)] flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={isZh ? '返回主页' : 'Back to home'}>
+          {isAr ? <ArrowRight className="h-5 w-5" /> : <ArrowLeft className="h-5 w-5" />}
         </button>
         <div className="i2-glass w-full p-8 text-center" style={{ borderRadius: '24px' }}>
           <Languages className="mx-auto mb-3 h-7 w-7" style={{ color: accent }} />
@@ -1876,7 +1877,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       <header className="relative flex h-12 shrink-0 items-center justify-between border-b border-[var(--i2-border)] px-0.5">
         <div className="flex items-center gap-1">
           <button type="button" onClick={() => onNavigateHome?.()} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95" aria-label={isZh ? '返回主页' : isAr ? 'العودة إلى الرئيسية' : 'Back to home'} title={isZh ? '返回主页' : 'Back to home'}>
-            <ArrowLeft className="h-5 w-5" />
+            {isAr ? <ArrowRight className="h-5 w-5" /> : <ArrowLeft className="h-5 w-5" />}
           </button>
           <button type="button" onClick={() => { setShowArchive(true); void fetchArchive(); }} className="relative flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95" aria-label={t.archiveBtn} title={t.archiveBtn}>
             <History className="h-[18px] w-[18px]" />
@@ -2503,6 +2504,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               })()
             ) : (
             <div
+              dir="ltr"
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-2"
               onScroll={(e) => {
                 const el = e.currentTarget;
@@ -2541,6 +2543,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                         className={`flex w-full ${isRight ? 'justify-end' : 'justify-start'}`}
                       >
                         <article
+                          dir="ltr"
                           className={`group relative w-fit max-w-[90%] sm:max-w-[78%] rounded-2xl border px-4 py-3 shadow-[0_1px_4px_rgba(0,0,0,0.06)] transition-colors ${
                             isRight
                               ? 'rounded-br-sm border-[var(--i2-brand)]/35 bg-white/95 dark:bg-[#1E1F20]'
@@ -2553,7 +2556,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                               <span className="font-medium text-[var(--i2-text)]">
                                 {isRight ? (isZh ? '我方' : isAr ? 'أنا' : 'Me') : (isZh ? '对方' : isAr ? 'الطرف الآخر' : 'Other')}
                               </span>
-                              <span className="opacity-70">
+                              <span dir="ltr" className="whitespace-nowrap opacity-70">
                                 {displayLangName(bubble.sourceLanguage)} → {displayLangName(bubble.targetLanguage)}
                               </span>
                               {bubble.isLive ? (
@@ -2657,6 +2660,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                             <div className="mb-2 space-y-2">
                               <textarea
                                 autoFocus
+                                dir={srcRtl ? "rtl" : "ltr"}
                                 rows={2}
                                 value={editingSourceText}
                                 onChange={(e) => setEditingSourceText(e.target.value)}
@@ -2768,6 +2772,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <textarea
                   rows={2}
                   autoFocus
+                  dir="auto"
                   value={quickText}
                   onChange={(e) => setQuickText(e.target.value)}
                   onKeyDown={(event) => {
