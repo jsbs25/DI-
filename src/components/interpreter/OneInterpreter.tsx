@@ -1886,9 +1886,28 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         </div>
       </header>
 
-      {/* Collapsible Audio, Mode & Settings Drawer (hidden by default to keep screen minimalist) */}
+      {/* Settings are deliberately tucked into one accessible bottom sheet. */}
       {showAudioMixer && (
-        <section className="mt-2.5 shrink-0 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 shadow-[var(--i2-shadow-sm)]">
+        <div
+          className="fixed inset-0 z-[120] flex items-end justify-center bg-black/45 px-3 pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] sm:items-center"
+          onClick={() => setShowAudioMixer(false)}
+        >
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-label={isZh ? '实时翻译设置' : 'Live translation settings'}
+          onClick={(event) => event.stopPropagation()}
+          className="max-h-[82dvh] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-3xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 shadow-2xl"
+        >
+          <div className="mb-3 flex items-center justify-between border-b border-[var(--i2-separator)] pb-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--i2-text)]">{isZh ? '翻译设置' : isAr ? 'إعدادات الترجمة' : 'Translation settings'}</h2>
+              <p className="mt-0.5 text-[11px] text-[var(--i2-text-tertiary)]">{isZh ? '常用控制保持在底部，更多选项收纳于此。' : 'Keep the essentials close; advanced controls live here.'}</p>
+            </div>
+            <button type="button" onClick={() => setShowAudioMixer(false)} className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={isZh ? '关闭设置' : 'Close settings'}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-separator)] pb-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {MODES.map((m) => {
@@ -1914,7 +1933,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 );
               })}
             </div>
-            <div className="flex items-center gap-2 sm:hidden">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => { setActiveTab('refined'); setShowAudioMixer(false); }}
@@ -1966,6 +1985,20 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     : (isZh ? '扬声器外放 · 播报期自动防回声静音' : 'Speaker mode · Auto anti-echo mute during playback')}
                 </span>
               </div>
+              <div className="space-y-1.5 pt-1">
+                <span className="text-[11px] font-medium text-[var(--i2-text-secondary)]">{isZh ? '识别方向' : isAr ? 'اتجاه المتحدث' : 'Speaker direction'}</span>
+                <div className="flex gap-1 rounded-xl bg-[var(--i2-bg)] p-1">
+                  {[
+                    { value: 'AUTO' as const, label: isZh ? '自动' : isAr ? 'تلقائي' : 'Auto' },
+                    { value: 'A' as const, label: isZh ? '我方' : isAr ? 'أنا' : 'Me' },
+                    { value: 'B' as const, label: isZh ? '对方' : isAr ? 'الآخر' : 'Other' },
+                  ].map((option) => (
+                    <button key={option.value} type="button" onClick={() => handleSwitchDirection(option.value)} className="min-h-9 flex-1 rounded-lg px-2 text-[11px] font-medium" style={activeSpeakerDir === option.value ? { background: accent, color: '#fff' } : { color: mutedText }}>
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
@@ -1975,6 +2008,16 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 />
                 <span>{t.recordToggle}</span>
               </label>
+              <div className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--i2-text)]">{isZh ? '后台自动精校' : isAr ? 'التدقيق التلقائي في الخلفية' : 'Background refinement'}</span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                    {isZh ? '已开启' : isAr ? 'مفعّل' : 'On'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[10px] leading-relaxed text-[var(--i2-text-tertiary)]">{isZh ? '每段语音结束后由服务端自动精校原文与译文，不阻塞实时字幕。' : 'Finalized speech turns are polished by the server without blocking live captions.'}</p>
+              </div>
               {capabilities?.guestTemp && (
                 <p className="text-[11px] leading-relaxed" style={{ color: mutedText }}>
                   游客录音临时保存，3天后清空；登录后永久保存。
@@ -2226,6 +2269,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             </div>
           </div>
         </section>
+        </div>
       )}
 
       {/* Quiet Inline Notices (Degraded / Consent / Playback) */}
