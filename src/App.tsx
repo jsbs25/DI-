@@ -204,10 +204,10 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       // 定版：默认明亮底，深色只作手动切换。只认 v2 键（手动切换写入），旧键不再决定默认——一次性迁移回浅色。
-      const saved = localStorage.getItem('earth-one-theme-v2');
+      const saved = localStorage.getItem('earth-one-theme-v3');
       if (saved === 'light' || saved === 'dark') return saved;
-      return 'light';
-    } catch { return 'light'; }
+      return 'dark';
+    } catch { return 'dark'; }
   });
   useEffect(() => {
     const root = document.documentElement;
@@ -222,7 +222,7 @@ export default function App() {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => killTransitions.remove());
     });
-    try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v2', theme); } catch {}
+    try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v3', theme); } catch {}
   }, [theme]);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   // 背景选择（默认黄河水墨，六种可选）：刷新后恢复上次选择
@@ -1231,7 +1231,7 @@ export default function App() {
   // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
   // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
   // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
-  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub' && currentTab !== 'interpreter';
+  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub'; // 同传页底导航常驻（2026-12-15 定版）
 
   return (
     <PlayerProvider>

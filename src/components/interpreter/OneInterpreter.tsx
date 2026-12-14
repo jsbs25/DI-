@@ -1882,7 +1882,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   return (
     <div
-      className="mx-auto flex h-[var(--one-vvh,100dvh)] w-full max-w-[980px] flex-col overflow-hidden px-3 pt-[calc(var(--one-safe-top,0px)+6px)] pb-[calc(var(--one-safe-bottom,0px)+4px)] sm:px-5 font-sans"
+      className="mx-auto flex h-[var(--one-vvh,100dvh)] w-full max-w-[980px] flex-col overflow-hidden px-3 pt-[calc(var(--one-safe-top,0px)+6px)] pb-[calc(var(--one-safe-bottom,0px)+96px)] sm:px-5 font-sans"
       style={{
         ...(isAr ? {} : {
           fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
