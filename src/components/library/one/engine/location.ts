@@ -121,6 +121,24 @@ export function normalizeReaderLocationRecord(
   };
 }
 
+/** Creates a validated, versioned location at a renderer event boundary. */
+export function createReaderLocationRecord(
+  bookId: string,
+  format: ReaderFormat,
+  locator: ReaderLocator,
+  updatedAt = new Date().toISOString(),
+  deviceId?: string
+): ReaderLocationRecord | null {
+  return normalizeReaderLocationRecord({
+    schemaVersion: 1,
+    bookId,
+    format,
+    locator,
+    updatedAt,
+    deviceId,
+  }, bookId);
+}
+
 export type LegacyReadingShelfFields = Pick<
   BookShelfItem,
   | 'bookId'
@@ -132,6 +150,7 @@ export type LegacyReadingShelfFields = Pick<
   | 'lastReadScrollRatio'
   | 'lastReadSegmentIndex'
   | 'lastReadEpubCfi'
+  | 'readerLocation'
   | 'savedAt'
   | 'updatedAt'
 >;
@@ -147,6 +166,9 @@ export function fromLegacyShelfProgress(
     normalizeIsoDate(shelf.savedAt) ||
     '1970-01-01T00:00:00.000Z';
   const progression = clampProgression((finiteNumber(shelf.progress) ?? 0) / 100);
+
+  const canonical = normalizeReaderLocationRecord(shelf.readerLocation, bookId);
+  if (canonical && canonical.format === format) return canonical;
 
   if (format === 'epub') {
     const cfi = nonEmptyString(shelf.lastReadEpubCfi);
