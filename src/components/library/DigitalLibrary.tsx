@@ -1373,6 +1373,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         </div>
       </div>
 
+      {/* Library navigation: Home + shelf filters. Search stays in the top toolbar. */}
+      <nav className="space-y-0.5">
         <button
           type="button"
           onClick={() => {
