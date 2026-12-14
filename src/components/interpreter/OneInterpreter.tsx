@@ -1904,7 +1904,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         </div>
 
         <div className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap">
-          <span aria-hidden="true" className={browserOnline && (engineStatus === 'live' || isSpeechEngineReady) ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse' : isBusy || engineStatus === 'reconnecting' ? 'h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse' : !browserOnline || engineStatus === 'error' ? 'h-1.5 w-1.5 rounded-full bg-red-500' : 'h-1.5 w-1.5 rounded-full bg-[var(--i2-text-tertiary)]'} />
+          <span aria-hidden="true" className={!browserOnline || engineStatus === 'error' ? 'h-1.5 w-1.5 rounded-full bg-red-500' : isBusy || engineStatus === 'reconnecting' ? 'h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse' : engineStatus === 'live' || isSpeechEngineReady ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse' : 'h-1.5 w-1.5 rounded-full bg-[var(--i2-text-tertiary)]'} />
           <span className="text-[14px] font-semibold tracking-[0.01em] text-[var(--i2-text)]">
             {isZh ? '实时翻译' : isAr ? 'الترجمة الفورية' : 'Live Translation'}
           </span>
