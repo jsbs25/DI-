@@ -26,3 +26,17 @@ At 100 ms, message count falls 80% versus 20 ms. This is calculated transport be
 **Missing evidence:** no provider A/B was run because no consented local audio fixture and no real-device/browser farm are available in this run. No real-time model call was made. Browser-native SpeechRecognition is not involved in the server-side path.
 
 **Next experiment:** run identical consented 30–90 s recordings at 20/40/60/100 ms against the current Gemini route; capture p50/p90/p95 first-source, first-target-text, first-target-audio, revision cadence, stable-prefix latency, CER/WER, bilingual adequacy, packet loss, and reconnect recovery. Use separate result rows for iOS Safari/PWA, Android Chrome/PWA, and desktop browsers.
+
+## 2026-12-14 — First-visible live translation latency and preview fidelity
+
+**Finding:** the legacy Gemini Live path already starts an abortable streaming speculative translation from interim ASR updates. That first-preview request did not carry the rolling conversation context, user tone, or glossary, while later context refinement did. The UI also did not surface a single per-utterance metric for the first target text actually shown when the speculative path won the race.
+
+**Change on an isolated feature branch:**
+- Pass recent conversation context, tone, and glossary into the earliest speculative translation request.
+- Tighten the live-preview instruction to preserve the spoken meaning and avoid adding greetings, subjects, details, or invented sentence endings.
+- Emit `first_visible_translated_text_ms` once per utterance from the first audible audio frame to the first target text delivered to the UI, whether it comes from the speculative stream or native live translation.
+- Keep provider-native translation timing separate; do not overwrite the first user-visible text metric with a later audio/provider event.
+- Preserve the current Gemini Live route, 20 ms capture framing, transcript reconciliation, and legacy fallback behavior.
+
+**Validation status:** deterministic timing tests are added. Production build, lint, CI, and real-device Chinese↔Arabic voice measurements remain pending; no latency or accuracy improvement is claimed until those checks complete. The local ASR new pipeline is not enabled by this change.
+
