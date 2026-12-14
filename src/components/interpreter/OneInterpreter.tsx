@@ -5,8 +5,10 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowLeftRight,
   BookOpen,
+  ClipboardPaste,
   Check,
   ChevronDown,
   ChevronRight,
@@ -37,6 +39,9 @@ import {
   Send,
   Feather,
   SlidersHorizontal,
+  Settings,
+  Sun,
+  Moon,
   Square,
   Trash2,
   UserCheck,
@@ -88,6 +93,9 @@ import LiveIntelligence, { type LiveIntelligenceHandle } from '../live/LiveIntel
 export interface OneInterpreterProps {
   lang?: Language;
   pinkTheme?: boolean;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
+  onNavigateHome?: () => void;
 }
 
 const MODES: Array<{
@@ -173,7 +181,7 @@ function safeParseJson<T>(raw: string | undefined, fallback: T): T {
   }
 }
 
-export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pinkTheme = false }) => {
+export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pinkTheme = false, theme = 'light', onToggleTheme, onNavigateHome }) => {
   const isZh = lang === 'zh';
   const isAr = lang === 'ar';
 
@@ -743,7 +751,17 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   } | null>(null);
 
   // Recording controls
-  const [recordEnabled, setRecordEnabled] = useState<boolean>(false);
+  const [recordEnabled, setRecordEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('one_interpreter_record_enabled_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('one_interpreter_record_enabled_v1', String(recordEnabled)); } catch {}
+  }, [recordEnabled]);
   const [consentConfirmed, setConsentConfirmed] = useState<boolean>(false);
   const [showConsentPrompt, setShowConsentPrompt] = useState<boolean>(false);
   const [recState, setRecState] = useState<'idle' | 'recording' | 'paused' | 'finalizing' | 'saved' | 'error'>('idle');
