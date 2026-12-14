@@ -78,7 +78,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
 }) => {
   const t = LIBRARY_COPY[locale];
   const uiRtl = locale === 'ar';
-  const displayAuthor = normalizeLibraryAuthor(book.author);
+  const displayAuthor = normalizeLibraryAuthor(book?.author);
   const [outline, setOutline] = useState<BookChapterOutline[]>([]);
   const [loadingOutline, setLoadingOutline] = useState(false);
   const [copied, setCopied] = useState(false);
