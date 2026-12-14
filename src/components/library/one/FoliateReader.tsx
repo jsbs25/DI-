@@ -570,6 +570,20 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const prevPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'next' : 'prev', cornerRelY);
   const nextPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'prev' : 'next', cornerRelY);
 
+  useEffect(() => {
+    const handleEngineCommand = (event: Event) => {
+      const detail = (event as CustomEvent).detail as { type?: string; locator?: { type?: string; cfi?: string } } | undefined;
+      if (!detail) return;
+      if (detail.type === 'next') nextPage();
+      else if (detail.type === 'previous') prevPage();
+      else if (detail.type === 'goTo' && detail.locator?.type === 'epub-cfi' && detail.locator.cfi) {
+        void viewRef.current?.goTo?.(detail.locator.cfi);
+      }
+    };
+    window.addEventListener('one-epub-reader-command', handleEngineCommand);
+    return () => window.removeEventListener('one-epub-reader-command', handleEngineCommand);
+  }, [rtl]);
+
   const saveAnnotationRecord = useCallback(
     async (payload: {
       kind: 'highlight' | 'note' | 'bookmark';
