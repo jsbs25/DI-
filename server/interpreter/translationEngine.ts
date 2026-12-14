@@ -1027,7 +1027,8 @@ export async function translateSpeculativePhraseStream(opts: {
   const styleBlock = styleNote ? ` ${styleNote}` : '';
   const ctxBlock = opts.contextHint ? `Recent conversation context:\n${opts.contextHint.slice(0, 600)}\n\n` : '';
 
-  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech naturally and idiomatically into ${targetName} (fix obvious speech-recognition slips silently, keep phrasing fluent and native-sounding).${dialectNote}${styleBlock}${zhOnly} Output ONLY the translation, no quotes or notes:\n${clean}`;
+  const fidelityRules = ' Preserve only the meaning actually spoken. Never add greetings, names, subjects, explanations, cultural phrases, or details that are not present in the source. Preserve negation, numbers, dates, names, and uncertainty. If the speaker is mid-sentence, translate only the available fragment without inventing how it ends.';
+  const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech naturally and idiomatically into ${targetName} (correct obvious recognition slips only when context makes the correction clear).${dialectNote}${styleBlock}${fidelityRules}${zhOnly} Output ONLY the translation, no quotes or notes:\n${clean}`;
 
   const ai = getInterpreterGeminiClient();
   if (ai) {
