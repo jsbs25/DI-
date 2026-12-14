@@ -36,6 +36,14 @@ export interface PaperFlipState {
   interactive?: boolean;
 }
 
+export interface ReaderChromeSnapshot {
+  title: string;
+  caption: string;
+  progress: number;
+  dark: boolean;
+  direction?: 'ltr' | 'rtl';
+}
+
 export const PAPER_FLIP_MS = 560;
 const FALLBACK_STRIP_COUNT = 18;
 
@@ -237,6 +245,8 @@ export function captureStageSnapshotCanvas(
     canvasFilter?: string;
     documentBody?: HTMLElement | null;
     documentOffset?: { left: number; top: number };
+    /** Reader title/footer painted into the same bitmap as the page before it curls. */
+    readerChrome?: ReaderChromeSnapshot;
   },
 ): HTMLCanvasElement | null {
   if (!stageEl || typeof document === 'undefined') return null;
@@ -256,7 +266,74 @@ export function captureStageSnapshotCanvas(
   ctx.fillStyle = paperBg || '#FAF6EE';
   ctx.fillRect(0, 0, stageRect.width, stageRect.height);
 
-  // 1. Direct PDF page canvas fast composite (pixel-perfect, <0.5ms)
+  const drawReaderChrome = () => {
+    const snapshot = options?.readerChrome;
+    if (!snapshot) return;
+    const header = stageEl.querySelector<HTMLElement>('.one-reader-chrome__top');
+    const titleNode = header?.querySelector<HTMLElement>('.one-reader-chrome__title');
+    const subtitleNode = header?.querySelector<HTMLElement>('.one-reader-chrome__subtitle');
+    const footer = stageEl.querySelector<HTMLElement>('.one-reader-chrome__footer');
+    const captionNode = footer?.querySelector<HTMLElement>('.one-reader-chrome__caption');
+    const progressTrack = footer?.querySelector<HTMLElement>('.one-reader-chrome__progress');
+    const progressFill = footer?.querySelector<HTMLElement>('.one-reader-chrome__progress-fill');
+
+    const paintText = (node: HTMLElement | null, fallback: string, parent: HTMLElement | null, direction: 'ltr' | 'rtl') => {
+      if (!node) return;
+      const rect = node.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) return;
+      const style = window.getComputedStyle(node);
+      const parentStyle = parent ? window.getComputedStyle(parent) : null;
+      const ownOpacity = Number.parseFloat(style.opacity || '1');
+      const parentOpacity = Number.parseFloat(parentStyle?.opacity || '1');
+      if (style.display === 'none' || style.visibility === 'hidden' || ownOpacity * parentOpacity < 0.02) return;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, ownOpacity * parentOpacity));
+      ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      ctx.fillStyle = style.color || (snapshot.dark ? '#E5E5EA' : '#1D1D1F');
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if ('direction' in ctx) (ctx as CanvasRenderingContext2D).direction = direction;
+      const text = (node.textContent || fallback).replace(/\\s+/g, ' ').trim();
+      if (text) {
+        ctx.fillText(
+          text,
+          rect.left - stageRect.left + rect.width / 2,
+          rect.top - stageRect.top + rect.height / 2,
+          Math.max(1, rect.width),
+        );
+      }
+      ctx.restore();
+    };
+
+    const direction = snapshot.direction || 'ltr';
+    paintText(titleNode, snapshot.title, header, direction);
+    paintText(subtitleNode, '', header, direction);
+    paintText(captionNode, snapshot.caption, footer, direction);
+
+    if (progressTrack) {
+      const trackRect = progressTrack.getBoundingClientRect();
+      const trackStyle = window.getComputedStyle(progressTrack);
+      const x = trackRect.left - stageRect.left;
+      const y = trackRect.top - stageRect.top;
+      if (trackRect.width > 0 && trackRect.height > 0) {
+        ctx.save();
+        ctx.fillStyle = trackStyle.backgroundColor || (snapshot.dark ? 'rgba(255,255,255,.16)' : 'rgba(75,72,66,.12)');
+        ctx.fillRect(x, y, trackRect.width, trackRect.height);
+        if (progressFill) {
+          const fillRect = progressFill.getBoundingClientRect();
+          const fillStyle = window.getComputedStyle(progressFill);
+          ctx.fillStyle = fillStyle.backgroundColor || (snapshot.dark ? 'rgba(229,229,234,.72)' : 'rgba(153,112,76,.78)');
+          ctx.fillRect(fillRect.left - stageRect.left, fillRect.top - stageRect.top, fillRect.width, fillRect.height);
+        } else {
+          ctx.fillStyle = snapshot.dark ? 'rgba(229,229,234,.72)' : 'rgba(153,112,76,.78)';
+          ctx.fillRect(x, y, trackRect.width * Math.max(0, Math.min(100, snapshot.progress)) / 100, trackRect.height);
+        }
+        ctx.restore();
+      }
+    }
+  };
+
+  // 1. Direct PDF page canvas composite (then add the shared chrome to the same texture).
   if (options?.canvases && options.canvases.length > 0) {
     let drewAny = false;
     for (const srcCanvas of options.canvases) {
@@ -282,7 +359,10 @@ export function captureStageSnapshotCanvas(
         drewAny = true;
       } catch {}
     }
-    if (drewAny) return canvas;
+    if (drewAny) {
+      drawReaderChrome();
+      return canvas;
+    }
   }
 
   // 2. DOM prose / same-origin EPUB iframe body snapshot
@@ -358,6 +438,7 @@ export function captureStageSnapshotCanvas(
     cur = walker.nextNode();
   }
 
+  drawReaderChrome();
   return canvas;
 }
 
@@ -405,9 +486,13 @@ vec2 texFromQ(vec2 Q, float aspect) {
 
 // Signed distance inside sheet bounds [0..sheetW] x [0..1]
 float sheetEdgeDist(vec2 Q, float sheetW) {
-  float dx = min(Q.x, sheetW - Q.x);
-  float dy = min(Q.y, 1.0 - Q.y);
-  return min(dx, dy);
+  // Rounded rectangle signed distance: positive inside, negative outside.
+  // This keeps the lower/free corner anti-aliased instead of exposing a square flap.
+  vec2 halfSize = vec2(sheetW * 0.5, 0.5);
+  vec2 local = abs(Q - halfSize) - halfSize;
+  float outsideDistance = length(max(local, vec2(0.0)));
+  float insideDistance = min(max(local.x, local.y), 0.0);
+  return -(outsideDistance + insideDistance);
 }
 
 // Fine cotton/linen paper micro-fiber grain on curled stock
@@ -427,14 +512,15 @@ vec3 sampleBackface(vec2 Q, float aspect) {
   vec3 f3 = texture2D(uFrontTex, clamp(buv + vec2(-d * 0.4, d), 0.001, 0.999)).rgb;
   vec3 f4 = texture2D(uFrontTex, clamp(buv - vec2(-d * 0.4, d), 0.001, 0.999)).rgb;
   vec3 avgFront = (f0 * 2.4 + f1 + f2 + f3 + f4) / 6.4;
-  float bleedWeight = uIsDark > 0.5 ? 0.10 : 0.12;
+  // Dark paper uses a restrained 18% optical show-through; light/sepia retain the existing 12%.
+  float bleedWeight = uIsDark > 0.5 ? 0.18 : 0.12;
   return mix(uPaperBack, avgFront, bleedWeight) + vec3(paperFiberGrain(buv));
 }
 
 // Subtle cut-paper edge highlight rim so the turning sheet shows real stock thickness
 vec3 applyPaperEdgeRim(vec3 col, float dEdge, float px, float arc) {
   float rimBand = smoothstep(px * 2.2, 0.0, abs(dEdge)) * step(-px * 0.8, dEdge);
-  vec3 rimTint = uIsDark > 0.5 ? vec3(0.055, 0.048, 0.040) : vec3(0.068, 0.058, 0.044);
+  vec3 rimTint = uIsDark > 0.5 ? vec3(0.017, 0.015, 0.013) : vec3(0.068, 0.058, 0.044);
   return col + rimTint * rimBand * (0.45 + 0.55 * arc);
 }
 
@@ -496,11 +582,17 @@ void main() {
   float dropShadow = 0.0;
   if (s > R) {
     float sd = s - R;
-    dropShadow = (0.31 * exp(-sd / (R * 1.45)) + 0.14 * exp(-sd / (R * 4.8))) * (0.28 + 0.72 * arc);
+    if (uIsDark > 0.5) {
+      // Wider, softer dark-on-dark contact shadow; no warm brown tint in black mode.
+      dropShadow = (0.24 * exp(-sd / (R * 2.0)) + 0.12 * exp(-sd / (R * 6.2))) * (0.28 + 0.72 * arc);
+    } else {
+      dropShadow = (0.31 * exp(-sd / (R * 1.45)) + 0.14 * exp(-sd / (R * 4.8))) * (0.28 + 0.72 * arc);
+    }
   } else if (s > 0.0) {
-    dropShadow = 0.24 * arc;
+    dropShadow = (uIsDark > 0.5 ? 0.18 : 0.24) * arc;
   }
-  vec4 revealShadow = vec4(vec3(0.055, 0.038, 0.020), clamp(dropShadow * spreadSettleAlpha, 0.0, 0.46));
+  vec3 shadowTint = uIsDark > 0.5 ? vec3(0.0) : vec3(0.055, 0.038, 0.020);
+  vec4 revealShadow = vec4(shadowTint, clamp(dropShadow * spreadSettleAlpha, 0.0, uIsDark > 0.5 ? 0.34 : 0.46));
 
   // Subtle stacked fore-edge book-block depth lines on the newly revealed outer edge (single-page feel)
   if (s > R && q.x <= sheetW && q.x > sheetW - 0.011 && q.y >= 0.0 && q.y <= 1.0 && arc > 0.04) {
@@ -532,7 +624,9 @@ void main() {
     if (cov1 > 0.001) {
       vec2 fuv = texFromQ(Q1, aspect);
       vec3 frontCol = texture2D(uFrontTex, clamp(fuv, 0.001, 0.999)).rgb;
-      float liftShade = mix(0.96, 0.72, clamp(a1 / (PI * 0.5), 0.0, 1.0));
+      float liftShade = uIsDark > 0.5
+        ? mix(0.88, 0.68, clamp(a1 / (PI * 0.5), 0.0, 1.0))
+        : mix(0.96, 0.72, clamp(a1 / (PI * 0.5), 0.0, 1.0));
       vec3 lit1 = applyPaperEdgeRim(frontCol * liftShade, d1, px, arc);
       botLayer = overPremul(vec4(lit1, cov1 * spreadSettleAlpha), botLayer);
     }
@@ -542,8 +636,9 @@ void main() {
       vec3 backCol = sampleBackface(Q2, aspect);
       float crest = pow(clamp(sin(a2), 0.0, 1.0), 1.85);
       float rimShade = smoothstep(PI, 1.82, a2);
-      vec3 crestSheen = uIsDark > 0.5 ? vec3(0.055, 0.050, 0.044) : vec3(0.095, 0.088, 0.076);
-      vec3 lit2 = backCol * mix(0.84, 1.01, rimShade) + crestSheen * crest * (0.42 + 0.58 * arc);
+      vec3 crestSheen = uIsDark > 0.5 ? vec3(0.013, 0.012, 0.011) : vec3(0.095, 0.088, 0.076);
+      vec3 diffuse = uIsDark > 0.5 ? mix(0.28, 0.34, rimShade) : mix(0.84, 1.01, rimShade);
+      vec3 lit2 = backCol * diffuse + crestSheen * crest * (0.42 + 0.58 * arc);
       lit2 = applyPaperEdgeRim(lit2, d2, px, arc);
       outCol = overPremul(vec4(lit2, cov2 * spreadSettleAlpha), botLayer);
     } else {
@@ -578,7 +673,7 @@ void main() {
       vec3 backCol = sampleBackface(Q3, aspect);
       // Pocket crease depth right beside fold line + subtle satin paper bounce
       float crease = 1.0 - 0.16 * exp(s / (R * 1.12)) * arc;
-      float bowSheen = 0.022 * exp(-abs(s) / (R * 4.5)) * arc * (uIsDark > 0.5 ? 0.5 : 1.0);
+      float bowSheen = 0.022 * exp(-abs(s) / (R * 4.5)) * arc * (uIsDark > 0.5 ? 0.16 : 1.0);
       vec3 lit3 = applyPaperEdgeRim(backCol * crease + vec3(bowSheen), d3, px, arc);
       outCol = overPremul(vec4(lit3, cov3 * spreadSettleAlpha), baseUnder);
     } else {
@@ -1032,7 +1127,7 @@ export const PaperFlipOverlay: React.FC<{
       ref={canvasRef}
       aria-hidden
       className="absolute inset-0 w-full h-full pointer-events-none select-none"
-      style={{ zIndex: 32 }}
+      style={{ zIndex: 32, clipPath: 'inset(0)', contain: 'paint' }}
     />
   );
 };
