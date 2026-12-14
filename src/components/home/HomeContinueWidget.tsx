@@ -1,8 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { Language } from '../../types/index.ts';
 import { listRecentReadingHistory } from '../../utils/readerPreferences.ts';
 import { extractBookIdFromProgressKey } from '../../utils/readingSessionSummary.ts';
 import { loadDailyReadingGoalState } from '../library/one/libraryStorage.ts';
+
+const HomeBookshelf3D = lazy(() =>
+  import('./HomeBookshelf3D.tsx').then((m) => ({ default: m.HomeBookshelf3D })),
+);
 
 // 主页中间图书小书架（2026-12-15 定版，只取手法不搬原图）：
 // 木质书架一层，左侧 3D 书脊，正在读的书封面朝外带百分比，底部阅读目标。
@@ -116,90 +120,39 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
       </span>
 
       <div className={`one-bookshelf${pinkTheme ? ' one-bookshelf-pink' : ''}`}>
-        <div className="one-bookshelf-inner">
-          {all === null ? (
-            <div className="flex items-end gap-2 px-2" aria-hidden="true">
-              {[0, 1, 2, 3].map((i) => (
-                <span key={i} className="i2-skeleton block w-6 rounded-[3px]" style={{ height: 118 - i * 6 }} />
-              ))}
-            </div>
-          ) : all.length === 0 ? (
-            <button
-              type="button"
-              onClick={() => onSelectTab('library')}
-              className="block w-full cursor-pointer px-2 py-8 text-left text-sm leading-relaxed text-[#e8dcc8]"
-            >
-              {isZh ? '书架还空着，去书库挑一本开始读。' : lang === 'ar' ? 'الرف فارغ، اختر كتابًا من المكتبة.' : 'Your shelf is empty — pick a book in the library.'}
-            </button>
-          ) : (
-            <>
-              <div className="one-bookshelf-spines">
-                {ordered.map((b, i) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    data-book-id={b.id}
-                    onPointerDown={(e) => { dragRef.current = { id: b.id, x: e.clientX, moved: false }; }}
-                    onPointerMove={(e) => {
-                      const d = dragRef.current;
-                      if (!d || d.id !== b.id) return;
-                      if (Math.abs(e.clientX - d.x) > 8) d.moved = true;
-                      if (!d.moved) return;
-                      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-book-id]') as HTMLElement | null;
-                      const overId = el?.dataset?.bookId;
-                      if (overId) reorder(d.id, overId);
-                    }}
-                    onPointerUp={() => {
-                      const d = dragRef.current;
-                      dragRef.current = null;
-                      if (d && !d.moved) { setSelectedId(b.id); setFlipping(false); }
-                    }}
-                    className={`one-book-spine${selected?.id === b.id ? ' one-book-spine-active' : ''}`}
-                    style={{
-                      background: `linear-gradient(90deg, rgba(0,0,0,.45), rgba(255,255,255,.14) 32%, rgba(0,0,0,.28) 78%), ${SPINE_COLORS[i % SPINE_COLORS.length]}`,
-                      height: 124 - (i % 3) * 8,
-                      width: Math.min(34, Math.max(17, 15 + (b.pages || 220) / 28)),
-                      transform: selected?.id === b.id ? undefined : `rotate(${(b.id.charCodeAt(0) % 3) - 1}deg)`,
-                    }}
-                    aria-label={b.title}
-                    title={b.title}
-                  >
-                    <span>{b.title}</span>
-                  </button>
-                ))}
-              </div>
-              {selected && (
-                <div className="one-bookshelf-facing">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (flipping) return;
-                      setFlipping(true);
-                      window.setTimeout(() => open(selected.id), 520);
-                    }}
-                    className={`one-book-facing one-book-mode-${mode}${flipping ? ' one-book-flipping' : ''}`}
-                    aria-label={`${selected.title} ${selected.pct}%`}
-                  >
-                    <span className="one-book-face-front">
-                      {selected.cover ? (
-                        <img src={selected.cover} alt="" loading="lazy" />
-                      ) : (
-                        <span className="one-book-facing-fallback">{selected.title}</span>
-                      )}
-                    </span>
-                    <span className="one-book-face-back">
-                      <span className="one-book-titlepage-title">{selected.title}</span>
-                      {selected.author && <span className="one-book-titlepage-author">{selected.author}</span>}
-                      <span className="one-book-titlepage-pct">{selected.pct}%</span>
-                    </span>
-                    <span className="one-book-facing-tag">{selected.title} · {selected.pct}%</span>
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-        <div className="one-bookshelf-plank" aria-hidden="true" />
+        {all === null ? (
+          <div className="flex items-end gap-2 px-4 py-10" aria-hidden="true">
+            {[0, 1, 2, 3].map((i) => (
+              <span key={i} className="i2-skeleton block w-6 rounded-[3px]" style={{ height: 118 - i * 6 }} />
+            ))}
+          </div>
+        ) : all.length === 0 ? (
+          <button
+            type="button"
+            onClick={() => onSelectTab('library')}
+            className="block w-full cursor-pointer px-4 py-10 text-left text-sm leading-relaxed text-[#e8dcc8]"
+          >
+            {isZh ? '书架还空着，去书库挑一本开始读。' : lang === 'ar' ? 'الرف فارغ، اختر كتابًا من المكتبة.' : 'Your shelf is empty — pick a book in the library.'}
+          </button>
+        ) : (
+          <Suspense fallback={<div className="one-bookshelf-3d" aria-hidden="true" />}>
+            <HomeBookshelf3D
+              books={ordered}
+              selectedId={selected?.id || null}
+              mode={mode}
+              onSelect={(id) => { setSelectedId(id); setMode('face'); setFlipping(false); }}
+              onReorder={reorder}
+              onOpen={(id) => {
+                if (flipping) return;
+                setFlipping(true);
+                window.setTimeout(() => open(id), 420);
+              }}
+            />
+          </Suspense>
+        )}
+        {selected && all && all.length > 0 && (
+          <div className="one-bookshelf-selected-tag">{selected.title} · {selected.pct}%</div>
+        )}
       </div>
 
       <div className="mt-3 flex items-center gap-2 text-[13px] opacity-80">
