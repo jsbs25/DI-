@@ -1074,7 +1074,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   // Share book + progress
   const handleShareBook = useCallback((book: Book, progress: number) => {
-    const shareText = `《${book.title}》 · ${book.author}${progress > 0 ? ` (${progress}%)` : ''} — ONE Library`;
+    const shareText = `《${book.title}》 · ${normalizeLibraryAuthor(book.author)}${progress > 0 ? ` (${progress}%)` : ''} — ONE Library`;
     navigator.clipboard?.writeText(shareText).catch(() => {});
   }, []);
 
@@ -2639,7 +2639,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <div dir={isBookRtl(shelfOpenBook) ? 'rtl' : 'ltr'} className="flex-1 min-w-0">
                       <h3 className="text-[14.5px] font-medium truncate">{shelfOpenBook.title}</h3>
                       <p className="text-[12.5px] text-[var(--i2-text-secondary)] truncate mt-0.5">
-                        {shelfOpenBook.author} · {formatLanguageLabel(shelfOpenBook.language, locale)} · {formatBookFormat(shelfOpenBook)}
+                        {normalizeLibraryAuthor(shelfOpenBook.author)} · {formatLanguageLabel(shelfOpenBook.language, locale)} · {formatBookFormat(shelfOpenBook)}
                       </p>
                       <div className="mt-2 flex items-center gap-3 max-w-xs">
                         <div className="flex-1 h-[3px] rounded-full bg-[var(--i2-separator-opaque)] overflow-hidden">
@@ -2683,7 +2683,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       <BookCover
                         src={book.coverImage}
                         title={book.title}
-                        author={book.author}
+                        author={normalizeLibraryAuthor(book.author)}
                         language={book.language}
                         size="sm"
                         progress={pct}
@@ -2691,7 +2691,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       <div dir={rtl ? 'rtl' : 'ltr'} className="flex-1 min-w-0">
                         <h3 className="text-[14.5px] font-medium truncate">{book.title}</h3>
                         <p className="text-[12.5px] text-[var(--i2-text-secondary)] truncate mt-0.5">
-                          {book.author} · {formatLanguageLabel(book.language, locale)} · {formatBookFormat(book)}
+                          {normalizeLibraryAuthor(book.author)} · {formatLanguageLabel(book.language, locale)} · {formatBookFormat(book)}
                         </p>
                         <div className="mt-2 flex items-center gap-3 max-w-xs">
                           <div className="flex-1 h-[3px] rounded-full bg-[var(--i2-separator-opaque)] overflow-hidden">
