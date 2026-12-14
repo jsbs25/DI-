@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowLeft,
   Bookmark,
   Ellipsis,
   X,
@@ -87,7 +86,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
           aria-label={locale === 'en' ? 'Close reader' : locale === 'ar' ? 'إغلاق القارئ' : '返回书库'}
           title={locale === 'en' ? 'Close' : locale === 'ar' ? 'إغلاق' : '返回'}
         >
-          <ArrowLeft size={18} strokeWidth={1.8} className={locale === 'ar' ? 'rotate-180' : ''} />
+          <X size={18} strokeWidth={1.8} />
         </button>
 
         <div className="one-reader-chrome__heading" aria-live="polite">
