@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import type { Book, BookShelfItem } from '../src/types/index.ts';
+import { createTypographyProfile, detectReadingScript, splitBidiRuns } from '../src/components/library/one/engine/typography.ts';
+import { createReaderQuoteContext, findQuoteReanchorOffset } from '../src/components/library/one/engine/annotations.ts';
+import { buildReaderAiContext, formatReaderAiContext } from '../src/components/library/one/engine/aiContext.ts';
+import { segmentsToBlocks } from '../src/components/library/one/readerCore.ts';
+import { sanitizeBookReadingLocation } from '../server/library/readerLocation.ts';
 import {
   clampProgression,
   fromLegacyShelfProgress,
@@ -273,6 +278,89 @@ check('legacy PDF page beyond page count clamps without losing the position', ()
     assert.equal(restored.locator.page, 20);
     assert.equal(restored.locator.progression, 1);
   }
+});
+
+check('CJK typography applies indentation and inter-character justification', () => {
+  const profile = createTypographyProfile({ text: '这是用于排版测试的一段中文。', language: 'zh', lineHeight: 1.7 });
+  assert.equal(profile.script, 'cjk');
+  assert.equal(profile.textIndent, '2em');
+  assert.equal(profile.textJustify, 'inter-character');
+  assert.equal(profile.textAlign, 'justify');
+});
+
+check('Arabic typography preserves RTL joining and line-height', () => {
+  const profile = createTypographyProfile({ text: 'الحمد لله رب العالمين', language: 'ar', lineHeight: 1.6 });
+  assert.equal(profile.direction, 'rtl');
+  assert.equal(profile.letterSpacing, '0');
+  assert.ok(profile.lineHeight >= 1.95);
+  assert.equal(profile.textIndent, 'none');
+});
+
+check('mixed-script passages are detected without forcing the whole paragraph RTL', () => {
+  assert.equal(detectReadingScript('中文 text العربية'), 'mixed');
+  const runs = splitBidiRuns('Hello العربية World');
+  assert.ok(runs.some((run) => run.direction === 'rtl' && run.text.includes('العربية')));
+  assert.ok(runs.some((run) => run.direction === 'ltr' && run.text.includes('Hello')));
+});
+
+check('annotation quote context reanchors only when the match is unique', () => {
+  const source = '前一句。这里是需要标注的原文，后面还有补充。';
+  const quote = createReaderQuoteContext(source, '这里是需要标注的原文');
+  assert.ok(quote);
+  assert.equal(findQuoteReanchorOffset(source, quote!), source.indexOf('这里是需要标注的原文'));
+  assert.equal(findQuoteReanchorOffset('重复的原文。重复的原文。', { exact: '重复的原文' }), null);
+});
+
+check('text pagination preserves the original character offset of sentence chunks', () => {
+  const blocks = segmentsToBlocks([{
+    index: 12,
+    id: 'segment-12',
+    chapterIndex: 0,
+    chapterId: 'chapter-1',
+    chapterTitle: '第一章',
+    paragraphIndex: 12,
+    isChapterStart: false,
+    text: '第一句话。第二句话。第三句话。',
+  }], 6);
+  assert.ok(blocks.length > 1);
+  assert.equal(blocks[0].segmentOffset, 0);
+  assert.equal(blocks.map((block) => block.text).join(''), '第一句话。第二句话。第三句话。');
+  for (let i = 1; i < blocks.length; i += 1) {
+    assert.equal(blocks[i].segmentOffset, blocks[i - 1].segmentOffset! + blocks[i - 1].text.length);
+  }
+});
+
+check('server location validation rejects mismatched book ids and format spoofing', () => {
+  const valid = {
+    schemaVersion: 1,
+    bookId: 'book-1',
+    format: 'pdf',
+    updatedAt: timestamp,
+    locator: { type: 'pdf-page', page: 3, pageCount: 9, progression: 0.25 },
+  };
+  assert.equal(sanitizeBookReadingLocation(valid, 'another-book'), null);
+  assert.equal(sanitizeBookReadingLocation({
+    ...valid,
+    locator: { type: 'epub-cfi', cfi: 'epubcfi(/6/4)', progression: 0.2 },
+  }, 'book-1'), null);
+  assert.ok(sanitizeBookReadingLocation(valid, 'book-1'));
+});
+
+check('ONE AI context is grounded in the selected book and exact locator', () => {
+  const context = buildReaderAiContext({
+    book,
+    format: 'pdf',
+    chapterId: 'chapter-2',
+    chapterTitle: '第二章',
+    locator: { type: 'pdf-page', page: 4, pageCount: 20, progression: 3 / 19 },
+    selectedText: '被选中的原文',
+    surroundingText: '上一句。被选中的原文。下一句。',
+  });
+  const formatted = formatReaderAiContext(context);
+  assert.match(formatted, /Test Book/);
+  assert.match(formatted, /PDF page: 4 \/ 20/);
+  assert.match(formatted, /Do not claim to have read unseen pages/);
+  assert.match(formatted, /被选中的原文/);
 });
 
 function makeAdapter(id: string, priority: number): ReaderAdapterDefinition {
