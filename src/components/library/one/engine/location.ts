@@ -72,7 +72,6 @@ export function normalizeReaderLocationRecord(
 
     if (
       (!segmentId && segmentIndex === undefined) ||
-      (raw.segmentIndex !== undefined && segmentIndex === null) ||
       offset === null ||
       rawScrollRatio === null
     ) return null;
