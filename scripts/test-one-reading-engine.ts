@@ -198,6 +198,68 @@ check('legacy segment locator restores and round-trips its offset', () => {
   }
 });
 
+check('segment locator rejects a negative character offset', () => {
+  assert.equal(normalizeReaderLocationRecord({
+    schemaVersion: 1,
+    bookId: 'book-1',
+    format: 'text',
+    updatedAt: timestamp,
+    locator: { type: 'segment', segmentIndex: 4, offset: -1, progression: 0.2 },
+  }), null);
+});
+
+check('segment locator rejects missing stable anchors', () => {
+  assert.equal(normalizeReaderLocationRecord({
+    schemaVersion: 1,
+    bookId: 'book-1',
+    format: 'text',
+    updatedAt: timestamp,
+    locator: { type: 'segment', offset: 0, progression: 0.2 },
+  }), null);
+});
+
+check('legacy EPUB location writes back to the compatible CFI field', () => {
+  const record = normalizeReaderLocationRecord({
+    schemaVersion: 1,
+    bookId: 'book-1',
+    format: 'epub',
+    updatedAt: timestamp,
+    locator: { type: 'epub-cfi', cfi: 'epubcfi(/6/10!/4/2)', progression: 0.42 },
+  });
+  assert.ok(record);
+  assert.equal(toLegacyShelfProgressPatch(record, 'device-a').lastReadEpubCfi, 'epubcfi(/6/10!/4/2)');
+});
+
+check('legacy PDF location writes back to compatible page fields', () => {
+  const record = normalizeReaderLocationRecord({
+    schemaVersion: 1,
+    bookId: 'book-1',
+    format: 'pdf',
+    updatedAt: timestamp,
+    locator: { type: 'pdf-page', page: 8, pageCount: 30, progression: 0.24 },
+  });
+  assert.ok(record);
+  const patch = toLegacyShelfProgressPatch(record, 'device-a');
+  assert.equal(patch.lastReadPage, 8);
+  assert.equal(patch.totalPages, 30);
+});
+
+check('legacy PDF page beyond page count clamps without losing the position', () => {
+  const restored = fromLegacyShelfProgress('book-1', 'pdf', {
+    bookId: 'book-1',
+    progress: 100,
+    lastReadPage: 99,
+    totalPages: 20,
+    savedAt: timestamp,
+    updatedAt: timestamp,
+  } as BookShelfItem);
+  assert.equal(restored?.locator.type, 'pdf-page');
+  if (restored?.locator.type === 'pdf-page') {
+    assert.equal(restored.locator.page, 20);
+    assert.equal(restored.locator.progression, 1);
+  }
+});
+
 function makeAdapter(id: string, priority: number): ReaderAdapterDefinition {
   const instance: ReaderAdapterInstance = {
     mount: async () => undefined,
