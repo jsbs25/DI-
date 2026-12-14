@@ -368,6 +368,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
   // Immersive TTS Read-Aloud controller state (speed, chunk navigation, sleep timer, spoken highlight)
   const [ttsPlaying, setTtsPlaying] = useState<boolean>(false);
+  const [ttsLoading, setTtsLoading] = useState<boolean>(false);
   const [ttsBarOpen, setTtsBarOpen] = useState<boolean>(false);
   const [ttsRate, setTtsRate] = useState<number>(() => {
     try {
@@ -1168,6 +1169,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const stopReadAloud = useCallback((closeBar = false) => {
     ttsActiveRef.current = false;
     stopExpressiveSpeech();
+    setTtsLoading(false);
     setTtsPlaying(false);
     setTtsActiveSnippet('');
     if (closeBar) {
@@ -1187,37 +1189,53 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       ttsChunksRef.current = chunks;
       setTtsTotalChunks(chunks.length);
       ttsActiveRef.current = true;
-      setTtsPlaying(true);
+      setTtsLoading(true);
+      setTtsPlaying(false);
       setTtsBarOpen(true);
 
       const runIdx = (idx: number) => {
         if (!ttsActiveRef.current || idx >= chunks.length) {
           ttsActiveRef.current = false;
+          setTtsLoading(false);
           setTtsPlaying(false);
           setTtsActiveSnippet('');
           return;
         }
         setTtsChunkIndex(idx);
         setTtsActiveSnippet(chunks[idx]);
-        if (idx + 1 < chunks.length) {
-          void prefetchExpressiveSpeech({
-            text: chunks[idx + 1],
-            lang: book.language || locale,
-            module: 'library',
-            emotion: 'storyteller',
-          });
-        }
+        setTtsLoading(true);
+        setTtsPlaying(false);
         void speakExpressively({
           text: chunks[idx],
           lang: book.language || locale,
           module: 'library',
           emotion: 'storyteller',
           rate: ttsRateRef.current,
+          onStart: () => {
+            if (!ttsActiveRef.current) return;
+            setTtsLoading(false);
+            setTtsPlaying(true);
+            // Start preparing the next sentence only after current playback begins.
+            // This avoids competing with the first audio request during cold start.
+            const nextChunk = chunks[idx + 1];
+            if (nextChunk) {
+              void prefetchExpressiveSpeech({
+                text: nextChunk,
+                lang: book.language || locale,
+                module: 'library',
+                emotion: 'storyteller',
+              });
+            }
+          },
           onEnd: () => {
-            if (ttsActiveRef.current) runIdx(idx + 1);
+            if (ttsActiveRef.current) {
+              setTtsPlaying(false);
+              runIdx(idx + 1);
+            }
           },
           onError: () => {
             ttsActiveRef.current = false;
+            setTtsLoading(false);
             setTtsPlaying(false);
           },
         });
@@ -1228,7 +1246,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   );
 
   const toggleReadAloud = useCallback(() => {
-    if (ttsPlaying) {
+    if (ttsPlaying || ttsLoading) {
       stopReadAloud(false);
       return;
     }
@@ -1236,11 +1254,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       layoutMode === 'paged' && activePage
         ? activePage.blocks.map((b) => b.text).join('\n')
         : currentChapterSegments.slice(0, 16).map((s) => s.text).join('\n');
-    const chunks = splitTextForExpressiveSpeech(rawPageText);
+    // Short initial synthesis segments reduce the time before the first audible sentence.
+    const chunks = splitTextForExpressiveSpeech(rawPageText, 120);
     if (chunks.length === 0) return;
     const resumeIdx = ttsChunksRef.current.length === chunks.length && ttsChunkIndex < chunks.length ? ttsChunkIndex : 0;
     speakChunkAt(chunks, resumeIdx);
-  }, [activePage, currentChapterSegments, layoutMode, speakChunkAt, stopReadAloud, ttsChunkIndex, ttsPlaying]);
+  }, [activePage, currentChapterSegments, layoutMode, speakChunkAt, stopReadAloud, ttsChunkIndex, ttsLoading, ttsPlaying]);
 
   const stepReadAloud = useCallback(
     (delta: number) => {
@@ -1715,9 +1734,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           },
           {
             id: 'read-aloud',
-            label: locale === 'en' ? 'Read aloud' : locale === 'ar' ? 'القراءة الصوتية' : '听书朗读',
-            icon: ttsPlaying ? Pause : Volume2,
-            active: ttsPlaying,
+            label: ttsLoading
+              ? (locale === 'en' ? 'Preparing audio…' : locale === 'ar' ? 'جارٍ تجهيز الصوت…' : '正在准备语音…')
+              : (locale === 'en' ? 'Read aloud' : locale === 'ar' ? 'القراءة الصوتية' : '听书朗读'),
+            icon: ttsLoading ? Loader2 : ttsPlaying ? Pause : Volume2,
+            active: ttsLoading || ttsPlaying,
             onSelect: toggleReadAloud,
           },
           {
@@ -2730,10 +2751,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             <button
               type="button"
               onClick={toggleReadAloud}
-              aria-label={ttsPlaying ? 'Pause' : 'Play'}
+              aria-label={ttsLoading ? 'Preparing audio' : ttsPlaying ? 'Pause' : 'Play'}
               className="w-9 h-9 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white shadow-sm active:scale-95 transition-transform"
             >
-              {ttsPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 ms-0.5" />}
+              {ttsLoading
+                ? <Loader2 className="w-4 h-4 animate-spin" />
+                : ttsPlaying
+                  ? <Pause className="w-4 h-4" />
+                  : <Play className="w-4 h-4 ms-0.5" />}
             </button>
             <button
               type="button"
