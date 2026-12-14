@@ -6,14 +6,14 @@ import {
   resolveFallbackPreviewDelay,
 } from './fallbackLivePreview.ts';
 
-test('fallback interim translation starts after a short initial debounce', () => {
+test('live interim translation starts after a short initial debounce', () => {
   assert.equal(resolveFallbackPreviewDelay(0, 10_000), FALLBACK_PREVIEW_DEBOUNCE_MS);
 });
 
-test('fallback interim updates are coalesced to at most one preview per second per channel', () => {
-  assert.equal(resolveFallbackPreviewDelay(10_000, 10_250), 750);
+test('live interim updates are coalesced to a 450ms cadence per channel', () => {
+  assert.equal(resolveFallbackPreviewDelay(10_000, 10_250), 200);
+  assert.equal(resolveFallbackPreviewDelay(10_000, 10_430), FALLBACK_PREVIEW_DEBOUNCE_MS);
   assert.equal(resolveFallbackPreviewDelay(10_000, 10_900), FALLBACK_PREVIEW_DEBOUNCE_MS);
-  assert.equal(resolveFallbackPreviewDelay(10_000, 11_200), FALLBACK_PREVIEW_DEBOUNCE_MS);
 });
 
 test('invalid clock values cannot produce negative or unbounded delays', () => {
