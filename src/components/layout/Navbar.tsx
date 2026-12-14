@@ -61,7 +61,7 @@ interface NavbarProps {
 }
 
 const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
-  library: { zh: '图书馆', en: 'Library', ar: 'المكتبة' },
+  library: { zh: '书库', en: 'Library', ar: 'المكتبة' },
   'arabic-learning': { zh: '语言中心', en: 'Language Center', ar: 'مركز اللغات' },
   interpreter: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' },
   aihub: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' },
@@ -295,7 +295,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : lang === 'en'
                         ? SUBPAGE_TITLES[currentTab].en
                         : isWife002
-                          ? ({ library: '图书馆', 'arabic-learning': '语言中心', chat: '通讯中心', venus: '音乐中心', } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
+                          ? ({ library: '书库', 'arabic-learning': '语言中心', chat: '通讯中心', venus: '音乐中心', } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
                           : SUBPAGE_TITLES[currentTab].zh}
                   </h1>
                 )}

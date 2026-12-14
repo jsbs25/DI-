@@ -26,7 +26,7 @@ type Props = {
 
 const ITEMS = [
   { tab: 'globe', zh: 'ONE 独一 · 首页', en: 'ONE · Home', icon: Home },
-  { tab: 'library', zh: '图书馆', en: 'Library', icon: BookOpen },
+  { tab: 'library', zh: '书库', en: 'Library', icon: BookOpen },
   { tab: 'arabic-learning', zh: '语言学习中心', en: 'Language Learning Center', icon: GraduationCap },
   { tab: 'chat', zh: '通讯中心', en: 'Communications Center', icon: MessageSquare },
 ];
@@ -109,7 +109,7 @@ export const CommandPalette: React.FC<Props> = ({ open, onOpenChange, onSelectTa
           <Command.Group heading={lang === 'zh' ? '核心入口' : 'Core Portals'} className="mt-1 [&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wider [&_[cmdk-group-heading]]:text-[var(--i2-text-tertiary)]">
             {filtered.map(item => {
               const Icon = item.icon;
-              const wifeZh: Record<string, string> = { library: '图书馆', 'arabic-learning': '语言学习中心', chat: '通讯中心', venus: '音乐中心', };
+              const wifeZh: Record<string, string> = { library: '书库', 'arabic-learning': '语言学习中心', chat: '通讯中心', venus: '音乐中心', };
               const label = lang === 'zh' ? (wifeNames && wifeZh[item.tab] ? wifeZh[item.tab] : item.zh) : item.en;
               return (
                 <Command.Item
