@@ -1254,7 +1254,7 @@ class DataStore {
       // 先把主数据文件 + 书正文目录 + PDF/EPUB 库完整备份到
       // server_data/backups/library-clear-2026-12-14/（可恢复），再清空
       // 书籍/书架/笔记与书文件。账号、会话、其它数据不动。
-      const LIBRARY_CLEAR_VERSION = '2026-12-14-clear-v1';
+      const LIBRARY_CLEAR_VERSION = '2026-12-14-clear-v2';
       if (this.libraryClearVersion !== LIBRARY_CLEAR_VERSION) {
         try {
           const backupDir = path.join(DATA_DIR, 'backups', 'library-clear-2026-12-14');
