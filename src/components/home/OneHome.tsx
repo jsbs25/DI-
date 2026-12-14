@@ -419,63 +419,7 @@ export const OneHome: React.FC<Props> = ({
 
         {/* 一周天气预报已并入上方天气动态卡（点开看逐日温度条），旧板块撤渲染 */}
         {/* 学习总结入口先撤了（2026-12-15 定版）：代码保留在 git 历史/DailyStudyPlaque，只摘主界面渲染 */}
-        {/* ── 最近活动：最近通信（真实数据）；无数据时空状态，不编造 ── */}
-        <section className="i2-enter mt-8 one-home-final" style={{ animationDelay: '500ms' }} aria-label={isZh ? '最近活动' : 'Recent activity'}>
-          <div className="flex items-baseline gap-2.5 mb-3">
-            <span className="qh-index-no">02</span>
-            <h2 className="qh-serif" style={{ fontSize: '1.05rem', letterSpacing: '0.08em' }}>{isZh ? '最近活动' : lang === 'ar' ? 'النشاط الأخير' : 'Recent Activity'}</h2>
-          </div>
-          {recentLoading && recentConversations.length === 0 ? (
-            <div className="i2-card-grouped overflow-hidden" aria-hidden="true" style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}>
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="flex items-center gap-3 px-4 py-3" style={i > 0 ? { borderTop: '1px solid var(--i2-separator)' } : undefined}>
-                  <span className="i2-skeleton h-9 w-9 shrink-0" style={{ borderRadius: '999px' }} />
-                  <span className="i2-skeleton h-4 flex-1" />
-                  <span className="i2-skeleton h-4 w-10 shrink-0" />
-                </div>
-              ))}
-            </div>
-          ) : recentConversations.length > 0 ? (
-            <div className="i2-card-grouped overflow-hidden" style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}>
-              {recentConversations.map((c, i) => {
-                const name = (c as { title?: string }).title || (c as { name?: string }).name || (isZh ? '会话' : 'Conversation');
-                const unread = Number(c.unreadCount || 0);
-                return (
-                  <button
-                    key={c.id ?? i}
-                    type="button"
-                    onClick={() => (onOpenConversation && c.id ? onOpenConversation(String(c.id)) : onSelectTab('chat'))}
-                    className="flex w-full items-center gap-3 px-4 py-3 text-left cursor-pointer transition-colors duration-150 hover:bg-[var(--i2-fill-secondary)] active:bg-[var(--i2-fill)]"
-                    style={i > 0 ? { borderTop: '1px solid var(--i2-separator)' } : undefined}
-                  >
-                    <span
-                      className="i2-glass flex h-9 w-9 shrink-0 items-center justify-center"
-                      style={{ borderRadius: '999px', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}
-                    >
-                      <MessageCircle className="h-4.5 w-4.5" />
-                    </span>
-                    <span className="i2-text-body min-w-0 flex-1 truncate">{name}</span>
-                    {unread > 0 && (
-                      <span
-                        className="i2-text-caption1 shrink-0 rounded-full px-2 py-0.5"
-                        style={{ background: accent, color: 'var(--i2-on-brand, #fff)' }}
-                      >
-                        {unread > 99 ? '99+' : unread}
-                      </span>
-                    )}
-                    <ChevronRight className="h-4 w-4 shrink-0" style={{ color: 'var(--i2-text-tertiary)' }} />
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="i2-card p-5 text-center" style={pinkTheme ? { background: 'var(--i2-pink-surface)', borderColor: 'var(--i2-pink-border)' } : undefined}>
-              <p className="i2-text-subheadline" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
-                {isZh ? '还没有最近活动，去读一本书，或学一课吧。' : lang === 'ar' ? 'لا يوجد نشاط أخير بعد.' : 'No recent activity yet — read a book or take a lesson.'}
-              </p>
-            </div>
-          )}
-        </section>
+        {/* 最近活动已撤（2026-12-15 用户下令去掉）：代码保留在 git 历史，不再渲染；天气在最底部 */}
         {/* 天气最底部实时动态卡，框往左收紧不压花纹 */}
         {weatherData && (
           <section className="i2-enter pt-2 pb-4 one-home-final" style={{ animationDelay: '250ms' }} aria-label={isZh ? '实时天气' : 'Live weather'}>
