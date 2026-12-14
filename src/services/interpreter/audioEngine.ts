@@ -29,6 +29,7 @@ import { resolveSpeculativePreviewDelay } from './speculativePreview.ts';
 import { AdaptiveNoiseGate, attenuatePcm16Frame, computePcm16Zcr, type AudioGateState } from './adaptiveNoiseGate.ts';
 import {
   claimClientFirstVisibleTranslationLatencyMs,
+  clearClientSpeechStart,
   createClientLiveLatencyTracker,
   markClientSpeechStart,
 } from './liveTranslationLatency.ts';
@@ -1238,10 +1239,12 @@ export class InterpreterAudioEngine {
             msg.channel === 'B' ? 'B' : 'A',
           );
         } else if (msg.type === 'session.segment.cancelled' && msg.segmentId) {
+          clearClientSpeechStart(this.clientLiveLatency, msg.channel === 'B' ? 'B' : 'A');
           this.callbacks.onSegmentCancelled?.(String(msg.segmentId));
         } else if (msg.type === 'session.segment.finalized' && msg.segment) {
           const finalizedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           this.reportClientFirstVisibleTranslation(finalizedDir, msg.segment.id, msg.segment.translatedText);
+          clearClientSpeechStart(this.clientLiveLatency, finalizedDir);
           const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
           if (finalizedDir === speculativeDir) {
             this.lastAuthoritativeDeltaAt = Date.now();
