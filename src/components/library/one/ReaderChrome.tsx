@@ -84,7 +84,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
         className={`one-reader-chrome__top ${visible ? 'is-visible' : 'is-hidden'} ${curling ? 'is-curling' : ''}`}
         data-dark={dark ? 'true' : 'false'}
         dir={locale === 'ar' ? 'rtl' : 'ltr'}
-        style={{ backgroundColor: surfaceColor || 'var(--one-reader-bg, transparent)' }}
+        style={{ backgroundColor: surfaceColor || 'var(--one-reader-bg, transparent)', '--one-reader-chrome-surface': surfaceColor || 'var(--one-reader-bg, transparent)' } as React.CSSProperties}
       >
         <button
           type="button"
