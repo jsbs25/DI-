@@ -1237,6 +1237,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       setFirstTokenMs(null);
       firstTextLatencySeenRef.current = false;
       setFinalTranslationMs(null);
+      setLiveHealth(null);
       setEngineStatus('connecting');
 
       // The engine owns one microphone-acquisition path for consistent device choice and validation.
