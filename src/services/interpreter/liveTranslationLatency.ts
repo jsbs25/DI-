@@ -28,8 +28,8 @@ export function markClientSpeechStart(
 ): void {
   if (!Number.isFinite(startedAtMs) || startedAtMs < 0) return;
   if (channel === 'AUTO') {
-    tracker.speechStartedAtByChannel.A = startedAtMs;
-    tracker.speechStartedAtByChannel.B = startedAtMs;
+    if (tracker.speechStartedAtByChannel.A === null) tracker.speechStartedAtByChannel.A = startedAtMs;
+    if (tracker.speechStartedAtByChannel.B === null) tracker.speechStartedAtByChannel.B = startedAtMs;
     return;
   }
   if (tracker.speechStartedAtByChannel[channel] === null) {
