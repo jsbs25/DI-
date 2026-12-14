@@ -33,12 +33,14 @@ import {
   createClientLiveLatencyTracker,
   markClientSpeechStart,
 } from './liveTranslationLatency.ts';
-import { buildInterpreterMicrophoneConstraints, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
+import { buildInterpreterMicrophoneConstraints, isMicrophonePermissionError, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
 
 export interface InterpreterCaptureStatus {
   state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
   detail?: string;
   sampleRate?: number;
+  /** True when a stale selected device was safely replaced by the system default. */
+  selectedDeviceFallback?: boolean;
 }
 
 function describeMicrophoneError(error: unknown): string {
@@ -59,7 +61,10 @@ function describeMicrophoneError(error: unknown): string {
   }
 }
 
-export async function requestInterpreterMicStream(deviceId = ''): Promise<MediaStream> {
+export async function requestInterpreterMicStream(
+  deviceId = '',
+  onSelectedDeviceFallback?: () => void,
+): Promise<MediaStream> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('当前浏览器无法访问麦克风。请使用 HTTPS 页面并允许麦克风权限。');
   }
@@ -67,11 +72,24 @@ export async function requestInterpreterMicStream(deviceId = ''): Promise<MediaS
   try {
     stream = await navigator.mediaDevices.getUserMedia(buildInterpreterMicrophoneConstraints(deviceId));
   } catch (firstError) {
-    if (deviceId) throw new Error(describeMicrophoneError(firstError));
+    const firstName = (firstError as { name?: string })?.name;
+    if (isMicrophonePermissionError(firstName)) {
+      throw new Error(describeMicrophoneError(firstError));
+    }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      // A previously selected device can disappear after a browser update,
+      // Bluetooth reconnect, or permission reset. Never leave a stale exact ID
+      // blocking the default microphone path.
+      stream = await navigator.mediaDevices.getUserMedia(
+        deviceId ? buildInterpreterMicrophoneConstraints() : { audio: true, video: false },
+      );
+      if (deviceId) onSelectedDeviceFallback?.();
     } catch (fallbackError) {
-      throw new Error(describeMicrophoneError(fallbackError || firstError));
+      throw new Error(
+        deviceId
+          ? `所选麦克风不可用（${describeMicrophoneError(firstError)}）系统默认麦克风也无法启动：${describeMicrophoneError(fallbackError)}`
+          : describeMicrophoneError(fallbackError || firstError),
+      );
     }
   }
   const audioTracks = stream.getAudioTracks();
@@ -325,6 +343,13 @@ export interface InterpreterEngineCallbacks {
     droppedFrames: number;
     echoGatedFrames?: number;
     playingSegmentId?: string | null;
+    audioFramesReceived?: number;
+    audioFramesNonSilent?: number;
+    audioBytesReceived?: number;
+    providerChunksSent?: number;
+    providerSendErrors?: number;
+    providerReady?: boolean;
+    lastProviderMessageAt?: number;
   }) => void;
   /** A4：定稿后学习卡片（session.learning_card） */
   onLearningCard?: (card: any) => void;
@@ -338,6 +363,7 @@ export class InterpreterAudioEngine {
 
   private micStream: MediaStream | null = null;
   private micTrack: MediaStreamTrack | null = null;
+  private selectedDeviceFallback = false;
   private captureCtx: AudioContext | null = null;
   private captureFrameObserved = false;
   private captureFrameWaiter: { timer: ReturnType<typeof setTimeout>; resolve: () => void; reject: (error: Error) => void } | null = null;
@@ -790,7 +816,16 @@ export class InterpreterAudioEngine {
   }
 
   private async requestOptimizedMic(): Promise<MediaStream> {
-    return requestInterpreterMicStream(this.audioControls.inputDeviceId || '');
+    this.selectedDeviceFallback = false;
+    return requestInterpreterMicStream(this.audioControls.inputDeviceId || '', () => {
+      this.selectedDeviceFallback = true;
+      this.audioControls.inputDeviceId = '';
+      this.callbacks.onCaptureStatus?.({
+        state: 'requesting',
+        detail: '之前选择的麦克风已不可用，正在自动切换到系统默认麦克风。',
+        selectedDeviceFallback: true,
+      });
+    });
   }
 
   private bindMicrophoneTrackStatus(stream: MediaStream) {
@@ -821,8 +856,11 @@ export class InterpreterAudioEngine {
     this.captureFrameObserved = true;
     this.callbacks.onCaptureStatus?.({
       state: 'capturing',
-      detail: this.micTrack?.label || '麦克风音轨已接通',
+      detail: this.selectedDeviceFallback
+        ? `已切换到系统默认麦克风：${this.micTrack?.label || '默认输入设备'}`
+        : this.micTrack?.label || '麦克风音轨已接通',
       sampleRate: this.captureCtx?.sampleRate,
+      selectedDeviceFallback: this.selectedDeviceFallback,
     });
     const waiter = this.captureFrameWaiter;
     if (waiter) {
@@ -1400,6 +1438,13 @@ export class InterpreterAudioEngine {
             droppedFrames: typeof msg.droppedFrames === 'number' ? msg.droppedFrames : 0,
             echoGatedFrames: msg.echoGatedFrames,
             playingSegmentId: msg.playingSegmentId ?? null,
+            audioFramesReceived: typeof msg.audioFramesReceived === 'number' ? msg.audioFramesReceived : undefined,
+            audioFramesNonSilent: typeof msg.audioFramesNonSilent === 'number' ? msg.audioFramesNonSilent : undefined,
+            audioBytesReceived: typeof msg.audioBytesReceived === 'number' ? msg.audioBytesReceived : undefined,
+            providerChunksSent: typeof msg.providerChunksSent === 'number' ? msg.providerChunksSent : undefined,
+            providerSendErrors: typeof msg.providerSendErrors === 'number' ? msg.providerSendErrors : undefined,
+            providerReady: typeof msg.providerReady === 'boolean' ? msg.providerReady : undefined,
+            lastProviderMessageAt: typeof msg.lastProviderMessageAt === 'number' ? msg.lastProviderMessageAt : undefined,
           });
         } else if (msg.type === 'session.learning_card' && msg.card) {
           this.callbacks.onLearningCard?.(msg.card);
