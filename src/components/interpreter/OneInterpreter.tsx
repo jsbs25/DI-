@@ -2478,22 +2478,20 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             >
               {conversationBubbles.length === 0 && !isLive ? (
                 <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-4 text-center">
-                  <div
-                    className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]"
-                    style={{ color: accent }}
-                  >
-                    <Languages className="h-5 w-5" />
+                  <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)]">
+                    <Languages className="h-6 w-6" />
                   </div>
-                  <h2 className="text-base font-semibold text-[var(--i2-text)]">
+                  <h2 className="text-[15px] font-semibold text-[var(--i2-text)]">
                     {isZh ? '随时开口，自动识别双方语言' : isAr ? 'تحدث بحرية — نتعرف على اللغة تلقائياً' : 'Speak naturally — languages detected automatically'}
                   </h2>
-                  <p className="mt-1.5 max-w-sm text-xs leading-relaxed" style={{ color: mutedText }}>
-                    {isZh
-                      ? '我方对话靠右，对方对话靠左；原文与地道译文合并在同一气泡，边说边译，后台自动精校文字。'
-                      : isAr
-                        ? 'كلامك على اليمين والطرف الآخر على اليسار، مع دمج الأصل والترجمة الفورية في فقاعة واحدة.'
-                        : 'Your speech appears on the right, the other person on the left. Original and idiomatic translation stream live inside one clean bubble.'}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteClipboard()}
+                    className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 text-xs font-medium text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-[0.98]"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5" />
+                    {isZh ? '粘贴文本' : isAr ? 'لصق النص' : 'Paste text'}
+                  </button>
                 </div>
               ) : (
                 <div className="flex flex-col gap-3.5 pb-4">
@@ -2512,8 +2510,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                         <article
                           className={`group relative w-fit max-w-[90%] sm:max-w-[78%] rounded-2xl border px-4 py-3 shadow-[0_1px_4px_rgba(0,0,0,0.06)] transition-colors ${
                             isRight
-                              ? 'rounded-br-sm border-[var(--i2-brand)]/35 bg-white/95 dark:bg-zinc-900/95'
-                              : 'rounded-bl-sm border-[var(--i2-border)] bg-white/95 dark:bg-zinc-900/95'
+                              ? 'rounded-br-sm border-[var(--i2-brand)]/35 bg-white/95 dark:bg-[#1E1F20]'
+                              : 'rounded-bl-sm border-[var(--i2-border)] bg-white/95 dark:bg-[#1E1F20]'
                           }`}
                         >
                           {/* Subtle Turn Header: Direction + Live Status + Hover Actions */}
@@ -2724,11 +2722,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             </div>
             )}
 
-            {/* Optional Expandable Quick Text Input (hidden by default for minimalist screen) */}
+            {/* Text entry is optional; speech remains the primary path. */}
             {showQuickInput && (
               <form
                 onSubmit={(e) => void handleSendQuickText(e)}
-                className="mb-2 flex shrink-0 items-center gap-2 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2"
+                className="mb-2 flex shrink-0 items-center gap-2 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2"
               >
                 <input
                   type="text"
@@ -2736,113 +2734,100 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   value={quickText}
                   onChange={(e) => setQuickText(e.target.value)}
                   placeholder={t.quickPlaceholder}
-                  className="min-w-0 flex-1 bg-transparent text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
+                  className="min-w-0 flex-1 bg-transparent py-1 text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
                 />
                 <button
                   type="submit"
                   disabled={sendingQuickText || !quickText.trim()}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium text-white transition disabled:opacity-40 cursor-pointer"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-semibold text-white transition disabled:opacity-40"
                   style={{ background: accent }}
                 >
                   {sendingQuickText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                   <span>{t.quickSend}</span>
                 </button>
+                <button type="button" onClick={() => setShowQuickInput(false)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={isZh ? "关闭输入" : "Close input"}>
+                  <X className="h-4 w-4" />
+                </button>
               </form>
             )}
 
-            {/* ── Minimalist Docked Bottom Bar: Always-Visible Microphone + Essential Controls ── */}
-            <div className="shrink-0 sticky bottom-0 z-20 border-t border-[var(--i2-border)] bg-[var(--i2-bg)]/95 backdrop-blur-sm pt-2.5 pb-1.5">
-              <div className="flex items-center justify-between gap-2">
-                {/* Left: Auto-Direction Selector + Keyboard Input Toggle */}
-                <div className="flex items-center gap-1.5">
-                  <div className="inline-flex items-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-0.5 text-[11px] font-medium">
-                    {(
-                      [
-                        { v: 'AUTO' as const, label: isZh ? '自动' : isAr ? 'تلقائي' : 'Auto' },
-                        { v: 'A' as const, label: isZh ? '我方' : isAr ? 'أنا' : 'Me' },
-                        { v: 'B' as const, label: isZh ? '对方' : isAr ? 'الآخر' : 'Other' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = activeSpeakerDir === opt.v;
-                      return (
-                        <button
-                          key={opt.v}
-                          type="button"
-                          onClick={() => handleSwitchDirection(opt.v)}
-                          className="rounded-md px-2 py-1 transition cursor-pointer"
-                          style={
-                            active
-                              ? { background: accent, color: '#FFFFFF' }
-                              : { color: mutedText }
-                          }
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickInput((v) => !v)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                    style={showQuickInput ? { borderColor: accent, color: accent } : undefined}
-                    title={isZh ? '打字翻译' : 'Type to translate'}
-                    aria-label={isZh ? '打字翻译' : 'Type to translate'}
-                  >
-                    <Keyboard className="h-4 w-4" />
-                  </button>
-                </div>
-
-                {/* Center: Hero Microphone Start / Stop Button */}
-                <div className="flex items-center gap-2.5">
-                  {!isLive ? (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleStartInterpreter()}
-                      className="inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-sm font-medium text-white shadow-sm transition hover:opacity-95 disabled:opacity-60 cursor-pointer"
-                      style={{ background: accent }}
-                    >
-                      {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
-                      <span>{isBusy ? t.connectingBtn : (isZh ? '开始对话' : isAr ? 'ابدأ' : 'Speak')}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void handleStopInterpreter()}
-                      className="inline-flex h-11 items-center justify-center gap-2.5 rounded-full bg-red-600 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 cursor-pointer"
-                    >
-                      <Square className="h-3.5 w-3.5 fill-current" />
-                      <WaveBars live={audioLevel > 0.03 && audioGateState !== 'SPEAKING_TTS' && audioGateState !== 'COOLDOWN'} bars={4} />
-                      <span className="font-mono text-xs tabular-nums">{formatTimer(elapsedSec)}</span>
-                      {(audioGateState === 'SPEAKING_TTS' || audioGateState === 'COOLDOWN') && (
-                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-normal">
-                          {isZh ? '播报防回声' : isAr ? 'حماية الصدى' : 'Speaking'}
-                        </span>
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                {/* Right: Quick Mute / Speaker Toggle */}
-                <div className="flex items-center justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setAudioControls((c) => ({ ...c, muted: !c.muted }))}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                    style={audioControls.muted ? { color: '#DC2626', borderColor: 'rgba(220,38,38,0.35)' } : undefined}
-                    title={audioControls.muted ? t.unmute : t.mute}
-                    aria-label={audioControls.muted ? t.unmute : t.mute}
-                  >
-                    {audioControls.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                  </button>
-                </div>
+            {/* Thumb-first dock: language pair on row one, three high-value actions on row two. */}
+            <div className="sticky bottom-0 z-20 shrink-0 border-t border-[var(--i2-border)] bg-[var(--i2-bg)]/95 px-1 pt-3 pb-1 backdrop-blur-md">
+              <div className="mb-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLangModalTarget("my")}
+                  className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-center text-[13px] font-semibold leading-tight text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)]"
+                  aria-label={isZh ? "选择我方语言" : "Choose my language"}
+                >
+                  <span className="whitespace-normal">{displayLangName(myLanguage)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSwapLanguages}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] active:scale-95"
+                  title={t.swapLang}
+                  aria-label={t.swapLang}
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLangModalTarget("other")}
+                  className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-center text-[13px] font-semibold leading-tight text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)]"
+                  aria-label={isZh ? "选择对方语言" : "Choose the other language"}
+                >
+                  <span className="whitespace-normal">{displayLangName(otherLanguage)}</span>
+                </button>
               </div>
+
+              <div className="flex items-center justify-between gap-5 px-1">
+                <button
+                  type="button"
+                  onClick={() => setShowQuickInput((v) => !v)}
+                  className={showQuickInput ? "flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-brand)] bg-[var(--i2-surface)] text-[var(--i2-brand)] transition active:scale-95" : "flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition active:scale-95"}
+                  title={isZh ? "键盘输入" : "Text input"}
+                  aria-label={isZh ? "键盘输入" : "Text input"}
+                >
+                  <Keyboard className="h-5 w-5" />
+                </button>
+
+                <div className="relative flex flex-1 items-center justify-center">
+                  {isLive && (
+                    <>
+                      <span className="absolute h-[84px] w-[84px] animate-ping rounded-full opacity-20" style={{ background: accent }} />
+                      <span className="absolute h-[76px] w-[76px] rounded-full border" style={{ borderColor: accent, opacity: 0.45 }} />
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => isLive ? void handleStopInterpreter() : void handleStartInterpreter()}
+                    aria-pressed={isLive}
+                    aria-label={isLive ? (isZh ? "结束本轮对话" : "End conversation") : (isZh ? "开始自动语音翻译" : "Start voice translation")}
+                    className="relative z-10 flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_8px_26px_rgba(0,0,0,0.18)] transition active:scale-[0.96] disabled:opacity-60"
+                    style={{ background: isLive ? "#B3261E" : accent }}
+                  >
+                    {isBusy ? <Loader2 className="h-7 w-7 animate-spin" /> : isLive ? <WaveBars live={audioLevel > 0.03 && audioGateState !== "SPEAKING_TTS" && audioGateState !== "COOLDOWN"} bars={5} /> : <Mic className="h-7 w-7" />}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSplitView((v) => !v)}
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] active:scale-95"
+                  style={splitView ? { borderColor: accent, color: accent, background: accentSoft } : undefined}
+                  title={isZh ? "面对面双屏" : isAr ? "وضع المواجهة" : "Face-to-face view"}
+                  aria-label={isZh ? "面对面双屏" : "Face-to-face view"}
+                  aria-pressed={splitView}
+                >
+                  <FlipVertical2 className="h-5 w-5" />
+                </button>
+              </div>
+              {isLive && <div className="mt-1.5 text-center font-mono text-[10px] tabular-nums text-[var(--i2-text-tertiary)]">{formatTimer(elapsedSec)}</div>}
             </div>
           </div>
         )}
-
         {/* TAB 2: AI Polish & Study Notes */}
         {activeTab === 'refined' && (
           <div className="space-y-4">
