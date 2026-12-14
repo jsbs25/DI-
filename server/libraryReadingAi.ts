@@ -191,6 +191,7 @@ export interface BuildReadingPromptOptions {
   targetLanguage?: string;
   pageNumber?: number;
   readerLocation?: BookReadingPosition;
+  readerFormat?: 'epub' | 'pdf' | 'text';
 }
 
 export function buildReadingPrompt(
@@ -255,7 +256,9 @@ export function buildReadingPrompt(
     taskDirective,
     '所有结论严格忠于下面提供的原文与邻近上下文；如果片段信息不足，坦诚温柔说明即可，不要编造页码、未读章节或引文。',
     `书名：《${evidence.book.title}》 · 作者：${evidence.book.author}`,
-    `章节定位：${evidence.chapter.title}${pageHint}`,
+    `章节定位：${evidence.chapter.title}${pageHint}${locationHint}`,
+    `阅读格式：${options?.readerFormat || 'unknown'}`,
+    '定位信息仅用于指明当前阅读位置；不得据此推断未提供的正文内容。',
     '所选原文（来自已核验的正文）：',
     JSON.stringify(evidence.selectedPassage),
     '邻近上下文（同一章节）：',
