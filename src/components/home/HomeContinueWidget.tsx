@@ -1,16 +1,15 @@
-import React, { useEffect, useState } from 'react';
-import { BookOpen } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Language } from '../../types/index.ts';
 import { listRecentReadingHistory } from '../../utils/readerPreferences.ts';
 import { extractBookIdFromProgressKey } from '../../utils/readingSessionSummary.ts';
 import { loadDailyReadingGoalState } from '../library/one/libraryStorage.ts';
 
-// 主页「继续」小组件（2026-12-15 定版，苹果图书继续小组件样子）：
-// 继续阅读两本书封面+书名+百分比，底部阅读目标进度。
+// 主页中间图书小书架（2026-12-15 定版，只取手法不搬原图）：
+// 木质书架一层，左侧 3D 书脊，正在读的书封面朝外带百分比，底部阅读目标。
 // 真实数据：/api/library/books + /api/library/shelf + 本地阅读进度；
 // 阅读目标走书库同一份 loadDailyReadingGoalState。没数据如实空状态，不编假。
 
-type ContinueBook = { id: string; title: string; cover?: string; pct: number; updatedAt: string };
+type ShelfBook = { id: string; title: string; author?: string; cover?: string; pct: number; updatedAt: string };
 
 type Props = {
   lang: Language;
@@ -20,9 +19,17 @@ type Props = {
   onSelectTab: (tab: string) => void;
 };
 
+const SPINE_COLORS = ['#2e4057', '#33523f', '#8a6a48', '#7a4a3a', '#96714a', '#2f4a3e', '#5b3a4a'];
+
 export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, onOpenBook, onSelectTab }) => {
   const isZh = lang !== 'en' && lang !== 'ar';
-  const [books, setBooks] = useState<ContinueBook[] | null>(null);
+  const [all, setAll] = useState<ShelfBook[] | null>(null);
+  const [order, setOrder] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(`one-bookshelf-order:${ownerId}`) || '[]'); } catch { return []; }
+  });
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [flipping, setFlipping] = useState(false);
+  const dragRef = useRef<{ id: string; x: number; moved: boolean } | null>(null);
   const [goal, setGoal] = useState(() => loadDailyReadingGoalState(ownerId));
 
   useEffect(() => {
@@ -36,17 +43,18 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
       if (!alive) return;
       const catalog: any[] = Array.isArray(booksRes?.books) ? booksRes.books : Array.isArray(booksRes) ? booksRes : [];
       const byId = new Map<string, any>(catalog.map((b) => [String(b.id), b]));
-      const merged = new Map<string, ContinueBook>();
+      const merged = new Map<string, ShelfBook>();
       const put = (id: string, pct: number, updatedAt: string, title?: string) => {
-        if (!id || !(pct > 0) || pct >= 99) return;
+        if (!id) return;
         const book = byId.get(id);
         const prev = merged.get(id);
         if (prev && prev.updatedAt >= updatedAt) return;
         merged.set(id, {
           id,
           title: String(book?.title || title || ''),
+          author: book?.author ? String(book.author) : undefined,
           cover: book?.coverImage || book?.coverUrl || undefined,
-          pct: Math.min(98, Math.max(1, Math.round(pct))),
+          pct: Math.min(100, Math.max(0, Math.round(pct || 0))),
           updatedAt,
         });
       };
@@ -56,81 +64,135 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
         const id = extractBookIdFromProgressKey(rec.bookKey);
         if (id) put(id, Number(rec.progressPct || 0), String(rec.updatedAt || ''), rec.title);
       });
-      setBooks(
+      setAll(
         [...merged.values()]
           .filter((b) => b.title)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-          .slice(0, 2),
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
       );
     })();
     return () => { alive = false; };
   }, [ownerId]);
 
+  const ordered = [...(all || [])].sort((a, b) => {
+    const ia = order.indexOf(a.id); const ib = order.indexOf(b.id);
+    if (ia >= 0 || ib >= 0) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+    return b.updatedAt.localeCompare(a.updatedAt);
+  }).slice(0, 14);
+  const selected = ordered.find((b) => b.id === selectedId)
+    || ordered.find((b) => b.pct > 0 && b.pct < 99)
+    || ordered[0]
+    || null;
+  const reorder = (dragId: string, overId: string) => {
+    if (dragId === overId) return;
+    const ids = ordered.map((b) => b.id);
+    const from = ids.indexOf(dragId); const to = ids.indexOf(overId);
+    if (from < 0 || to < 0) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    setOrder(ids);
+    try { localStorage.setItem(`one-bookshelf-order:${ownerId}`, JSON.stringify(ids)); } catch {}
+  };
+
   const goalSecs = Math.max(60, goal.goalMinutes * 60);
   const remainMin = Math.max(0, Math.ceil((goalSecs - goal.secondsToday) / 60));
   const ring = Math.min(1, goal.secondsToday / goalSecs);
   const C = 2 * Math.PI * 7;
-
   const open = (id: string) => (onOpenBook ? onOpenBook(id) : onSelectTab('library'));
 
   return (
-    <div
-      className="one-continue-widget"
-      style={pinkTheme ? { background: 'var(--i2-pink-surface)', color: 'var(--i2-pink-text)' } : undefined}
-      aria-label={isZh ? '继续阅读' : 'Continue reading'}
-    >
-      <div className="flex items-center justify-between">
-        <span className="text-[15px] font-semibold tracking-[0.04em]">{isZh ? '继续' : lang === 'ar' ? 'متابعة' : 'Continue'}</span>
-        <BookOpen size={20} strokeWidth={2.2} style={{ color: pinkTheme ? 'var(--i2-pink-strong)' : '#d94a30' }} aria-hidden="true" />
+    <div aria-label={isZh ? '继续阅读' : 'Continue reading'}>
+      <div className="flex items-baseline gap-3">
+        <h2 className="qh-serif text-[17px] font-semibold tracking-[0.06em]">
+          {isZh ? '图书继续 · 阅读' : lang === 'ar' ? 'متابعة القراءة' : 'Continue Reading'}
+        </h2>
+      </div>
+      <span className="one-bookshelf-pill">{isZh ? '继续' : lang === 'ar' ? 'متابعة' : 'Continue'}</span>
+
+      <div className={`one-bookshelf${pinkTheme ? ' one-bookshelf-pink' : ''}`}>
+        <div className="one-bookshelf-inner">
+          {all === null ? (
+            <div className="flex items-end gap-2 px-2" aria-hidden="true">
+              {[0, 1, 2, 3].map((i) => (
+                <span key={i} className="i2-skeleton block w-6 rounded-[3px]" style={{ height: 118 - i * 6 }} />
+              ))}
+            </div>
+          ) : all.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => onSelectTab('library')}
+              className="block w-full cursor-pointer px-2 py-8 text-left text-sm leading-relaxed text-[#e8dcc8]"
+            >
+              {isZh ? '书架还空着，去书库挑一本开始读。' : lang === 'ar' ? 'الرف فارغ، اختر كتابًا من المكتبة.' : 'Your shelf is empty — pick a book in the library.'}
+            </button>
+          ) : (
+            <>
+              <div className="one-bookshelf-spines">
+                {ordered.map((b, i) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    data-book-id={b.id}
+                    onPointerDown={(e) => { dragRef.current = { id: b.id, x: e.clientX, moved: false }; }}
+                    onPointerMove={(e) => {
+                      const d = dragRef.current;
+                      if (!d || d.id !== b.id) return;
+                      if (Math.abs(e.clientX - d.x) > 8) d.moved = true;
+                      if (!d.moved) return;
+                      const el = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-book-id]') as HTMLElement | null;
+                      const overId = el?.dataset?.bookId;
+                      if (overId) reorder(d.id, overId);
+                    }}
+                    onPointerUp={() => {
+                      const d = dragRef.current;
+                      dragRef.current = null;
+                      if (d && !d.moved) { setSelectedId(b.id); setFlipping(false); }
+                    }}
+                    className={`one-book-spine${selected?.id === b.id ? ' one-book-spine-active' : ''}`}
+                    style={{
+                      background: `linear-gradient(90deg, rgba(0,0,0,.45), rgba(255,255,255,.14) 32%, rgba(0,0,0,.28) 78%), ${SPINE_COLORS[i % SPINE_COLORS.length]}`,
+                      height: 124 - (i % 3) * 8,
+                    }}
+                    aria-label={b.title}
+                    title={b.title}
+                  >
+                    <span>{b.title}</span>
+                  </button>
+                ))}
+              </div>
+              {selected && (
+                <div className="one-bookshelf-facing">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (flipping) return;
+                      setFlipping(true);
+                      window.setTimeout(() => open(selected.id), 520);
+                    }}
+                    className={`one-book-facing${flipping ? ' one-book-flipping' : ''}`}
+                    aria-label={`${selected.title} ${selected.pct}%`}
+                  >
+                    <span className="one-book-face-front">
+                      {selected.cover ? (
+                        <img src={selected.cover} alt="" loading="lazy" />
+                      ) : (
+                        <span className="one-book-facing-fallback">{selected.title}</span>
+                      )}
+                    </span>
+                    <span className="one-book-face-back">
+                      <span className="one-book-titlepage-title">{selected.title}</span>
+                      {selected.author && <span className="one-book-titlepage-author">{selected.author}</span>}
+                      <span className="one-book-titlepage-pct">{selected.pct}%</span>
+                    </span>
+                    <span className="one-book-facing-tag">{selected.title} · {selected.pct}%</span>
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        <div className="one-bookshelf-plank" aria-hidden="true" />
       </div>
 
-      {books === null ? (
-        <div className="mt-4 grid grid-cols-2 gap-4" aria-hidden="true">
-          {[0, 1].map((i) => (
-            <div key={i} className="flex items-center gap-3">
-              <span className="i2-skeleton block h-[76px] w-[54px] shrink-0 rounded-[4px]" />
-              <span className="i2-skeleton block h-4 flex-1" />
-            </div>
-          ))}
-        </div>
-      ) : books.length === 0 ? (
-        <button
-          type="button"
-          onClick={() => onSelectTab('library')}
-          className="mt-4 block w-full cursor-pointer text-left text-sm leading-relaxed opacity-70"
-        >
-          {isZh ? '还没有正在读的书，去书库挑一本开始读。' : lang === 'ar' ? 'لا كتاب قيد القراءة بعد، اختر كتابًا من المكتبة.' : 'Nothing in progress yet — pick a book in the library.'}
-        </button>
-      ) : (
-        <div className="mt-4 grid grid-cols-2 gap-4">
-          {books.map((b) => (
-            <button
-              key={b.id}
-              type="button"
-              onClick={() => open(b.id)}
-              className="flex min-w-0 cursor-pointer items-center gap-3 text-left transition-transform duration-150 ease-out active:scale-[0.97]"
-              aria-label={`${b.title} ${b.pct}%`}
-            >
-              {b.cover ? (
-                <img
-                  src={b.cover}
-                  alt=""
-                  loading="lazy"
-                  className="h-[76px] w-[54px] shrink-0 rounded-[4px] object-cover shadow-[0_6px_16px_rgba(0,0,0,0.35)]"
-                />
-              ) : (
-                <span className="one-continue-cover-fallback" aria-hidden="true">{b.title.slice(0, 2)}</span>
-              )}
-              <span className="min-w-0">
-                <span className="block truncate text-[15px] font-medium leading-snug">{b.title}</span>
-                <span className="mt-0.5 block text-sm tabular-nums opacity-60">{b.pct}%</span>
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="mt-4 flex items-center gap-2 text-[13px] opacity-80">
+      <div className="mt-3 flex items-center gap-2 text-[13px] opacity-80">
         <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="shrink-0 -rotate-90">
           <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
           <circle
