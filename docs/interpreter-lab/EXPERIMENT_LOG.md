@@ -36,9 +36,10 @@ At 100 ms, message count falls 80% versus 20 ms. This is calculated transport be
 - Tighten the live-preview instruction to preserve the spoken meaning and avoid adding greetings, subjects, details, or invented sentence endings.
 - Emit `first_visible_translated_text_ms` once per utterance from the first audible audio frame to the first target text delivered to the UI, whether it comes from the speculative stream or native live translation.
 - Keep provider-native translation timing separate; do not overwrite the first user-visible text metric with a later audio/provider event.
+- Add a browser-monotonic client metric from local speech-activity detection through receipt of the first translated-text event; the client metric supersedes the server-only bridge metric in the compact UI diagnostic row.
 - Preserve the current Gemini Live route, 20 ms capture framing, transcript reconciliation, and legacy fallback behavior.
 
-**Measurement boundary:** this first-visible event is server-observed: first audible audio frame received by the interpreter bridge → first translated-text WebSocket event emitted. It excludes microphone capture-to-server transit and browser rendering time; a future client-side capture-to-paint metric must be reported separately.
+**Measurement boundary:** `first_visible_translated_text_ms` is server-observed: first audible audio frame received by the interpreter bridge → first translated-text WebSocket event emitted. `client_first_visible_translated_text_ms` is browser-observed with a local monotonic clock: speech-activity detection → first translated-text event received. The client metric includes capture/VAD, network transit, server work, and downlink, but excludes React paint and audio playback.
 
 **Validation status:** deterministic timing tests are added. Production build, lint, CI, and real-device Chinese↔Arabic voice measurements remain pending; no latency or accuracy improvement is claimed until those checks complete. The local ASR new pipeline is not enabled by this change.
 
