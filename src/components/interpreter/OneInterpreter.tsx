@@ -2854,6 +2854,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                               ? (isZh ? '音频已送入模型，但模型暂未返回；正在检查上游响应' : isAr ? 'تم إرسال الصوت إلى النموذج لكن لم يصل رد بعد' : 'Audio reached the model, but no response has arrived yet')
                               : (liveHealth.providerChunksSent || 0) > 0
                                 ? (isZh ? `音频已送入实时模型 · ${liveHealth.providerChunksSent} 个音频块` : isAr ? 'تم إرسال الصوت إلى نموذج الترجمة' : `Audio sent to live model · ${liveHealth.providerChunksSent} chunks`)
+                                : liveHealth.status === 'no_audio'
+                                ? (isZh ? '麦克风音频尚未到达服务器' : isAr ? 'لم يصل صوت الميكروفون إلى الخادم بعد' : 'Microphone audio has not reached the server yet')
                                 : liveHealth.audioFramesNonSilent === 0
                                   ? (isZh ? '服务器收到音频帧，但尚未检测到明显声音' : isAr ? 'وصلت إطارات صوتية دون إشارة كلام واضحة' : 'Audio frames arrived, but no clear voice signal was detected')
                                   : (isZh ? '服务器正在接收麦克风音频' : isAr ? 'الخادم يستقبل صوت الميكروفون' : 'Server is receiving microphone audio')}
