@@ -29,7 +29,7 @@ export interface EpubNativeFallbackProps {
 const THEME_PALETTES = {
   paper: { bg: '#FAF7F0', surface: '#F2ECE0', ink: '#2B2623', isDark: false },
   day: { bg: '#FCFBF9', surface: '#F5F2EC', ink: '#1D1D1F', isDark: false },
-  night: { bg: '#000000', surface: '#141416', ink: '#E5E5EA', isDark: true },
+  night: { bg: '#080809', surface: '#141416', ink: '#E5E5EA', isDark: true },
 } as const;
 
 export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
