@@ -11778,6 +11778,7 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
         : undefined,
     // Locator 化位置（增量字段）：store 层清洗 + last-write-wins；旧客户端不传则行为不变
     locator: body.locator !== undefined ? body.locator : undefined,
+    readerLocation: body.readerLocation !== undefined ? body.readerLocation : undefined,
   });
   try {
     const book = store.books.find((b) => b.id === bookId);
@@ -12215,7 +12216,7 @@ app.post('/api/library/books/:id/annotations', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
   if (!requireVisibleBook(req, res, req.params.id)) return;
-  const { chapterId, selectedText, note, aiExplanation, color, kind, pageIndex } = req.body || {};
+  const { chapterId, selectedText, note, aiExplanation, color, kind, pageIndex, readerLocation, quoteContext } = req.body || {};
   if (!selectedText || typeof selectedText !== 'string') {
     return res.status(400).json({ success: false, error: 'Selected text required' });
   }
@@ -12230,6 +12231,8 @@ app.post('/api/library/books/:id/annotations', (req, res) => {
       color: ['yellow', 'green', 'blue', 'pink', 'purple'].includes(color) ? color : undefined,
       kind: ['highlight', 'bookmark', 'note'].includes(kind) ? kind : undefined,
       pageIndex: typeof pageIndex === 'number' && Number.isFinite(pageIndex) ? pageIndex : undefined,
+      readerLocation: sanitizeBookReadingPosition(readerLocation) || undefined,
+      quoteContext: sanitizeQuoteContext(quoteContext),
     }
   );
   try {
