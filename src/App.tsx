@@ -734,9 +734,14 @@ export default function App() {
 
   // AI中心/通讯中心工作区：锁文档滚动，防止 iOS 键盘弹起时窗口自动滚动把界面滚出可视区（界面消失只剩背景+键盘）
   useEffect(() => {
-    document.documentElement.classList.toggle('one-viewport-locked', isViewportWorkspace);
-    return () => { document.documentElement.classList.remove('one-viewport-locked'); };
-  }, [isViewportWorkspace]);
+    const root = document.documentElement;
+    root.classList.toggle('one-viewport-locked', isViewportWorkspace);
+    root.classList.toggle('one-interpreter-active', currentTab === 'interpreter');
+    return () => {
+      root.classList.remove('one-viewport-locked');
+      root.classList.remove('one-interpreter-active');
+    };
+  }, [isViewportWorkspace, currentTab]);
 
   // 夫妻定制款互相感知：固定账号（00001/00002）定时上报当前活动，对方的 AI 可查询。
   useEffect(() => {
@@ -1611,7 +1616,7 @@ export default function App() {
       {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}
       <OneToastHost />
 
-      <OfflineIndicator lang={lang} />
+      {currentTab !== 'interpreter' && <OfflineIndicator lang={lang} />}
       </div>
       {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && currentTab !== 'interpreter' && !isBossSession && (
         <button
