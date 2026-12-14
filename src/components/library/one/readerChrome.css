@@ -130,7 +130,7 @@
   position: fixed;
   z-index: 151;
   isolation: isolate;
-  inset-inline-end: 16px;
+  right: 16px;
   bottom: calc(var(--one-reader-safe-bottom) + 37px);
   width: 44px;
   height: 44px;
