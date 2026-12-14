@@ -137,7 +137,7 @@ class ExpressivePcmStreamPlayer {
       if (!samples.length) return false;
 
       const buffer = this.context.createBuffer(1, samples.length, 24000);
-      buffer.copyToChannel(samples, 0);
+      buffer.copyToChannel(samples as unknown as Float32Array<ArrayBuffer>, 0);
       const source = this.context.createBufferSource();
       source.buffer = buffer;
       source.playbackRate.value = this.playbackRate;
@@ -151,7 +151,13 @@ class ExpressivePcmStreamPlayer {
         try { source.disconnect(); } catch {}
         this.resolveIfDrained();
       };
-      source.start(startAt);
+      try {
+        source.start(startAt);
+      } catch {
+        this.sources.delete(source);
+        try { source.disconnect(); } catch {}
+        return false;
+      }
       this.receivedChunks += 1;
       if (!this.started) {
         this.started = true;
@@ -641,17 +647,22 @@ export async function prefetchExpressiveSpeech(
     if (pcmPrefetchCache.has(key) || audioUrlCache.has(key)) return;
     let pending = pcmPrefetchInFlight.get(key);
     if (!pending) {
-      pending = requestExpressivePcmPrefetch(params).then((chunks) => {
-        if (chunks?.length) cacheExpressivePcmPrefetch(key, chunks);
-        return chunks;
-      }).finally(() => {
+      pending = (async () => {
+        const chunks = await requestExpressivePcmPrefetch(params);
+        if (chunks?.length) {
+          cacheExpressivePcmPrefetch(key, chunks);
+          return chunks;
+        }
+        // Older server deployments keep the established unary warm-up fallback.
+        await fetchExpressiveTtsAudioUrl(params);
+        return null;
+      })().finally(() => {
         pcmPrefetchInFlight.delete(key);
       });
       pcmPrefetchInFlight.set(key, pending);
     }
-    const chunks = await pending;
-    if (chunks?.length) return;
-    // Older server deployments keep the established unary warm-up fallback.
+    await pending;
+    return;
   }
 
   await fetchExpressiveTtsAudioUrl(params);
