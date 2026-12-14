@@ -640,6 +640,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   // Per-session V2 diagnostics. These are provider/ASR response timings, not total conversation latency.
   const [firstSourceMs, setFirstSourceMs] = useState<number | null>(null);
   const [firstTokenMs, setFirstTokenMs] = useState<number | null>(null);
+  const firstTextLatencySeenRef = useRef(false);
   const [finalTranslationMs, setFinalTranslationMs] = useState<number | null>(null);
   // 2026-12-12 追加：声纹识别到的当前说话人（按声音分，不是按通道）
   const [voiceSpeakers, setVoiceSpeakers] = useState<Record<string, { label: string; confidence: number }>>({});
@@ -1145,9 +1146,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             if (metric === 'first_source_transcript_ms') {
               setFirstSourceMs(value);
             } else if (metric === 'first_visible_translated_text_ms' || metric === 'first_translated_transcript_ms') {
-              // Keep the first user-visible translated-text latency; audio/provider timings
-              // are separate and must not overwrite this value.
-              setFirstTokenMs((prev) => prev === null ? value : prev);
+              // A user-visible text result wins over any earlier audio-only fallback.
+              if (!firstTextLatencySeenRef.current) {
+                firstTextLatencySeenRef.current = true;
+                setFirstTokenMs(value);
+              }
+            } else if (metric === 'first_translated_audio_ms' && !firstTextLatencySeenRef.current) {
+              // Preserve the existing audio-latency fallback when no text metric arrives.
+              setFirstTokenMs(value);
             } else if (metric === 'final_sentence_latency_ms') {
               setFinalTranslationMs(value);
             }
@@ -1179,6 +1185,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       setTextOnlyMode(false);
       setFirstSourceMs(null);
       setFirstTokenMs(null);
+      firstTextLatencySeenRef.current = false;
       setFinalTranslationMs(null);
       setEngineStatus('connecting');
 
