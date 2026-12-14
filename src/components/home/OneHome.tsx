@@ -21,6 +21,7 @@ import type {
 } from '../../types/index.ts';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
 import { HomeClockWidget } from './HomeClockWidget.tsx';
+import { HomeWeatherCard, type WeatherData } from './HomeWeatherCard.tsx';
 import { DonationBanner } from './DonationBanner.tsx';
 // 每日单词舞台（含 240 词词库）懒加载拆出首屏主包：入口包体积不增，舞台 chunk 到达后无缝替换占位
 const DailyWordsStage = lazy(() =>
@@ -163,6 +164,7 @@ export const OneHome: React.FC<Props> = ({
     { date: string; conditionZh: string; conditionEn: string; tempMaxC: number; tempMinC: number; precipProbMaxPct: number | null }[]
   >([]);
   const [weatherLoc, setWeatherLoc] = useState<string>('');
+  const [weatherData, setWeatherData] = useState<WeatherData | null>(null);
   useEffect(() => {
     let cancelled = false;
     const ctrl = new AbortController();
@@ -198,6 +200,14 @@ export const OneHome: React.FC<Props> = ({
           setWeatherDaily(data.daily.slice(0, 7));
           setWeatherLoc(loc);
         }
+        setWeatherData({
+          city: (loc.split(' · ').pop()?.trim() || loc.split(',')[0]?.trim() || loc),
+          tempC: Number(data.temperatureC), conditionZh: String(data.conditionZh || ''),
+          conditionEn: String(data.conditionEn || ''), weatherCode: Number(data.weatherCode ?? 0),
+          isDay: Boolean(data.isDay), cloudCoverPct: Number(data.cloudCoverPct ?? 0),
+          hourly: Array.isArray(data.hourly) ? data.hourly : [],
+          daily: Array.isArray(data.daily) ? data.daily.slice(0, 7) : [],
+        });
         if (isZh) {
           const city = loc.split(' · ').pop()?.trim() || loc;
           const cond = String(data.conditionZh || '').trim();
@@ -347,17 +357,19 @@ export const OneHome: React.FC<Props> = ({
           <span>安曼 AMMAN</span>
         </div>
         <section className="i2-enter pt-5 pb-2" style={{ animationDelay: '100ms' }}>
-          {/* 时钟小组件替掉大日期+天气行（2026-12-15 定版）；谚语在右侧，内容与轮换不变 */}
-          <div className="flex items-center gap-5">
-            <HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} />
-            <div className="min-w-0 flex-1" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
-            <p className="qh-arabic mt-4" style={{ fontSize: '1.6rem', color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)' }}>
-              {/* Interactions 36 · 12 Text Reveal：谚语轮换时逐词揭示（key 随谚语变重播） */}
-              <TextReveal key={verseIdx} text={verse.ar} />
-            </p>
-            <p className="qh-serif mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right', color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
-              {isZh ? verse.zh : lang === 'ar' ? '' : verse.en}
-            </p>
+          {/* 时钟 + 天气动态宽卡：天气放在原名言名句位置，名言名句在天气框里出来（2026-12-15 定版） */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-stretch">
+            <div className="flex justify-center sm:justify-start"><HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} /></div>
+            <div className="min-w-0 flex-1">
+              {weatherData ? (
+                <HomeWeatherCard data={weatherData} lang={lang} proverbAr={verse.ar}
+                  proverbSub={isZh ? verse.zh : lang === 'ar' ? '' : verse.en} proverbFading={verseFading} />
+              ) : (
+                <div style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
+                  <p className="qh-arabic mt-4" style={{ fontSize: '1.6rem' }}><TextReveal key={verseIdx} text={verse.ar} /></p>
+                  <p className="qh-serif mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right' }}>{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -377,11 +389,7 @@ export const OneHome: React.FC<Props> = ({
               <span style={{ position: 'absolute', right: 2, bottom: 2 }}><BreathOrb size={11} /></span>
             </button>
             <Suspense fallback={<div className="min-w-0 flex-1" style={{ minHeight: 118 }} aria-hidden="true" />}>
-              <DailyWordsStage
-                pinkTheme={pinkTheme}
-                lang={lang}
-                onPracticeLanguage={() => onSelectTab('arabic-learning')}
-              />
+              <DailyWordsStage pinkTheme={pinkTheme} lang={lang} onPracticeLanguage={() => onSelectTab('arabic-learning')} />
             </Suspense>
           </div>
           <div className="qh-brushline" aria-hidden="true" />
@@ -476,8 +484,8 @@ export const OneHome: React.FC<Props> = ({
 
         {/* 常用空间已撤（2026-12-13 用户下令去掉）：板块代码保留在 git 历史，features 数据仍在上方，不再渲染。 */}
 
-        {/* 旧天气预报整段撤了（2026-12-15 定版）：代码保留在 git 历史，只摘主界面渲染 */}
-        {/* 学习总结入口撤了（2026-12-15 定版）：代码保留，只摘主界面渲染 */}
+        {/* 一周天气预报已并入上方天气动态卡（点开看逐日温度条），旧板块撤渲染 */}
+        {/* 学习总结入口先撤了（2026-12-15 定版）：代码保留在 git 历史/DailyStudyPlaque，只摘主界面渲染 */}
         {/* ── 最近活动：最近通信（真实数据）；无数据时空状态，不编造 ── */}
         <section className="i2-enter mt-8" style={{ animationDelay: '500ms' }} aria-label={isZh ? '最近活动' : 'Recent activity'}>
           <div className="flex items-baseline gap-2.5 mb-3">

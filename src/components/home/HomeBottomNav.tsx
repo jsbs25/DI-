@@ -116,7 +116,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
         title={label}
         className={`group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-1.5 rounded-2xl px-1.5 py-1.5 transition-[color,background-color,scale] duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
           active
-            ? pinkTheme ? 'bg-pink-100/80 text-rose-500' : 'bg-[var(--i2-brand-soft)] text-[var(--i2-text)]'
+            ? pinkTheme ? 'bg-pink-100/80 text-rose-500' : 'text-white'
             : pinkTheme ? 'text-rose-400/80 hover:text-rose-500 active:scale-[0.96]' : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] active:scale-[0.96]'
         }`}
       >
@@ -146,7 +146,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
     >
       <div
         ref={navBoxRef}
-        className={`pointer-events-auto relative mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-5 items-center rounded-[24px] border px-2 py-1 ${
+        className={`pointer-events-auto relative mx-auto grid w-full max-w-[480px] md:max-w-[560px] lg:max-w-[620px] grid-cols-5 items-center rounded-full border px-2 py-1.5 ${
           pinkTheme
             ? 'border-pink-200/80 bg-white/88 text-rose-500 shadow-[var(--i2-pink-shadow-md)] backdrop-blur-2xl'
             : 'i2-glass-nav text-[var(--i2-text)]'
