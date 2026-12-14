@@ -59,6 +59,7 @@ import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type Reader
 import { ReaderChrome } from './ReaderChrome.tsx';
 import { buildReadingTypographyCss } from './engine/typography.ts';
 import { createReaderQuoteContext } from './engine/annotations.ts';
+import { extractWordPrefetchCandidates, prefetchWordsBatch } from '../../../utils/wordLookup.ts';
 
 /**
  * FoliateReader（2026-12-01 接入 foliate-js，MIT 开源，源码 vendoring 于
@@ -299,9 +300,11 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const palette = useMemo(() => resolveReaderPalette(prefs), [prefs]);
   const dark = palette.isDark;
   const readerChromeCaption =
-    locale === 'en' ? `${progressPct}% read`
-      : locale === 'ar' ? `${progressPct}% مقروء`
-        : `已阅读 ${progressPct}%`;
+    locale === 'en'
+      ? `${currentChapterLabel ? currentChapterLabel + ' · ' : ''}${progressPct}% read`
+      : locale === 'ar'
+        ? `${currentChapterLabel ? currentChapterLabel + ' · ' : ''}${progressPct}% مقروء`
+        : `${currentChapterLabel ? currentChapterLabel + ' · ' : ''}已阅读 ${progressPct}%`;
   readerChromeSnapshotRef.current = {
     title: book.title,
     caption: readerChromeCaption,
@@ -704,6 +707,34 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
     }
   }, []);
 
+  // Use the same bounded, cached batch lookup path as the PDF reader. CFI
+  // changes identify a newly visible EPUB location without fabricating pages.
+  const prefetchedCfiKeysRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (loading) return;
+    const visibleText = extractVisiblePageText();
+    const words = extractWordPrefetchCandidates(visibleText, 12);
+    if (words.length === 0) return;
+    const locationKey = currentCfi || `progress:${progressPct}`;
+    const prefetchKey = `${book.id}:${locationKey}:${locale}`;
+    if (prefetchedCfiKeysRef.current.has(prefetchKey)) return;
+    prefetchedCfiKeysRef.current.add(prefetchKey);
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void prefetchWordsBatch(words, {
+        bookTitle: book.title,
+        lang: locale,
+        signal: controller.signal,
+      });
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [book.id, book.title, currentCfi, extractVisiblePageText, loading, locale, progressPct]);
+
+
   const openAiWithText = useCallback(
     (action: ReadingAiAction = 'explain', customText?: string) => {
       const passage = customText || extractVisiblePageText() || book.title;
@@ -803,9 +834,6 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         visible={controlsActive}
         dark={dark}
         progress={progressPct}
-        pageIndex={progressPct}
-        pageCount={101}
-        onSeek={(index) => void viewRef.current?.goToFraction?.(Math.min(0.999, index / 100))}
         caption={readerChromeCaption}
         curling={Boolean(flip)}
         bookmarkActive={Boolean(activeBookmark)}
@@ -1266,8 +1294,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         open={aiOpen}
         book={book}
         chapterId=""
-        chapterTitle={book.title}
-        pageNumber={Math.max(1, Math.round(progressPct || 1))}
+        chapterTitle={currentChapterLabel || book.title}
         readerFormat="epub"
         readerLocation={currentCfi ? { type: 'epub-cfi', cfi: currentCfi, progression: progressPct / 100 } : undefined}
         selectedText={aiPayload.text}
