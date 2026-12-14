@@ -27,6 +27,9 @@ export interface ReaderChromeProps {
   pageIndex?: number;
   pageCount?: number;
   onSeek?: (pageIndex: number) => void;
+  /** Fraction-based navigation for reflowable EPUBs with no fixed page count. */
+  seekProgress?: number;
+  onSeekProgress?: (progressPct: number) => void;
   bookmarkActive?: boolean;
   onBack: () => void;
   onBookmark: () => void;
@@ -48,6 +51,8 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
   pageIndex,
   pageCount,
   onSeek,
+  seekProgress,
+  onSeekProgress,
   bookmarkActive = false,
   onBack,
   onBookmark,
@@ -73,6 +78,8 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
 
   const safeProgress = Math.min(100, Math.max(0, Number(progress) || 0));
   const canSeek = typeof onSeek === 'function' && typeof pageCount === 'number' && pageCount > 1;
+  const canSeekProgress = typeof onSeekProgress === 'function' && typeof seekProgress === 'number';
+  const safeSeekProgress = Math.min(100, Math.max(0, Number(seekProgress) || 0));
   const currentPageIndex = Math.min(
     Math.max(0, pageIndex ?? 0),
     Math.max(0, (pageCount ?? 1) - 1),
@@ -118,7 +125,18 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
         <div className="one-reader-chrome__caption" aria-live="polite">{caption}</div>
         <div className="one-reader-chrome__progress" style={{ '--reader-progress': `${safeProgress}%` } as React.CSSProperties}>
           <span className="one-reader-chrome__progress-fill" />
-          {canSeek && (
+          {canSeekProgress ? (
+            <input
+              className="one-reader-chrome__seek"
+              type="range"
+              min={0}
+              max={100}
+              step={0.1}
+              value={safeSeekProgress}
+              onChange={(event) => onSeekProgress!(Number(event.target.value))}
+              aria-label={locale === 'en' ? 'Reading position' : locale === 'ar' ? 'موضع القراءة' : '阅读进度'}
+            />
+          ) : canSeek ? (
             <input
               className="one-reader-chrome__seek"
               type="range"
@@ -129,7 +147,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
               onChange={(event) => onSeek!(Number(event.target.value))}
               aria-label={locale === 'en' ? 'Reading position' : locale === 'ar' ? 'موضع القراءة' : '阅读进度'}
             />
-          )}
+          ) : null}
         </div>
       </footer>
 
