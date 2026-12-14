@@ -10603,6 +10603,25 @@ app.get('/api/library/rotating-books', async (_req, res) => {
 });
 
 // ONE 自有资源库：站内搜索 + 状态 + Shamela 站内读（官方无钥匙 MCP）
+// 分片存放的大 PDF（圣学复苏第四卷）：拼回完整文件站内读/下载
+app.get('/books/shengxue-fusu-4.pdf', (_req, res) => {
+  try {
+    const parts = [1, 2].map(n => {
+      for (const base of [path.resolve(process.cwd(), 'dist', 'books'), path.resolve(process.cwd(), 'public', 'books')]) {
+        const file = path.join(base, `shengxue-fusu-4.pdf.part${n}.b64.txt`);
+        if (fs.existsSync(file)) return fs.readFileSync(file, 'utf-8').trim();
+      }
+      return '';
+    });
+    if (!parts[0] || !parts[1]) return res.status(404).json({ success: false, error: 'Book file not found' });
+    const buf = Buffer.from(parts.join(''), 'base64');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Length', String(buf.byteLength));
+    res.send(buf);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err?.message || 'Book file failed' });
+  }
+});
 app.get('/api/library/resource-status', (_req, res) => {
   loadResourceLibrary();
   res.json({ success: true, counts: resourceCounts(), categories: resourceCategories(), targetPerLang: 10000 });
