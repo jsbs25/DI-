@@ -14,6 +14,15 @@ A live session must not wait for end-of-utterance to begin translation.
 6. A late or stale provider response must never overwrite a newer preview, a finalized segment, or another channel.
 7. Audio playback may begin before the utterance ends where the provider supports safe streaming, but it must not speak over the source or create unbounded playback lag.
 
+## Conversation UI acceptance
+
+- Every `segmentId`/timeline line is rendered exactly once in the live chat history.
+- Source and target text for one utterance appear in the same bubble, with correct `dir=auto` handling for Arabic and Chinese/Latin text.
+- Provisional revisions update the same bubble; finalization must not add a second copy.
+- Speaker alignment remains stable across partial, final, and correction events for the same speaker identity.
+- The active provisional bubble remains in the same chronological scroll surface as completed messages; no duplicate subtitle timeline or separate active caption card is shown in the primary chat view.
+- User scroll position is preserved when browsing history and follows new messages only when already near the bottom.
+
 ## Required language suites
 
 Highest priority:
