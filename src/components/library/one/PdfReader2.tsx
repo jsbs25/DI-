@@ -2083,6 +2083,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         title={book.title}
         visible={controlsActive}
         dark={theme === 'night'}
+        surfaceColor={tStyle.bg}
         progress={pdfProgressPct}
         caption={readerChromeCaption}
         curling={Boolean(flip)}
