@@ -9,6 +9,8 @@ import {
   ChevronRight,
   Search,
   Globe,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import type {
   Conversation,
@@ -75,6 +77,8 @@ type Props = {
   onImmersiveChange?: (v: boolean) => void;
   unreadCommCount?: number;
   onSelectLang?: (lang: Language) => void;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
 };
 
 export const OneHome: React.FC<Props> = ({
@@ -87,6 +91,8 @@ export const OneHome: React.FC<Props> = ({
   onOpenCallCenter,
   unreadCommCount,
   onSelectLang,
+  theme,
+  onToggleTheme,
 }) => {
   // 粉色跟账号走（妻子 002），不跟伴侣形象走
   const pinkTheme = currentUser?.memberNumber === '00002';
@@ -351,80 +357,50 @@ export const OneHome: React.FC<Props> = ({
         {/* ── 赞赏横幅：顶栏下方，全站唯一一处 ── */}
         <DonationBanner />
         {/* ── 晨光：瑞士元信息条 + 大号轻字日期（描边月）+ 天气行 + 阿文书法（与定版预览一致） ── */}
-        <div className="qh-meta i2-enter">
+        <div className="qh-meta i2-enter one-home-final">
           <span>ONE 独一</span>
           <span>EST. 2026</span>
           <span>安曼 AMMAN</span>
+          {onToggleTheme && (
+            <button type="button" onClick={onToggleTheme} className="one-theme-toggle"
+              aria-label={theme === 'dark' ? (isZh ? '切换浅色模式' : 'Switch to light mode') : (isZh ? '切换深色模式' : 'Switch to dark mode')}
+              title={theme === 'dark' ? (isZh ? '浅色模式' : 'Light mode') : (isZh ? '深色模式' : 'Dark mode')}>
+              {theme === 'dark' ? <Sun size={19} strokeWidth={2} /> : <Moon size={19} strokeWidth={2} />}
+            </button>
+          )}
         </div>
-        <section className="i2-enter pt-5 pb-2" style={{ animationDelay: '100ms' }}>
-          {/* 时钟 + 天气动态宽卡：天气放在原名言名句位置，名言名句在天气框里出来（2026-12-15 定版） */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-stretch">
-            <div className="flex justify-center sm:justify-start"><HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} /></div>
-            <div className="min-w-0 flex-1">
-              {weatherData ? (
-                <HomeWeatherCard data={weatherData} lang={lang} proverbAr={verse.ar}
-                  proverbSub={isZh ? verse.zh : lang === 'ar' ? '' : verse.en} proverbFading={verseFading} />
-              ) : (
-                <div style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
-                  <p className="qh-arabic mt-4" style={{ fontSize: '1.6rem' }}><TextReveal key={verseIdx} text={verse.ar} /></p>
-                  <p className="qh-serif mt-1" style={{ fontSize: '0.8125rem', letterSpacing: '0.08em', textAlign: 'right' }}>{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
-                </div>
-              )}
+        <section className="i2-enter pt-5 pb-2 one-home-final" style={{ animationDelay: '100ms' }}>
+          {/* 时钟原位融入背景 + 名人名言在时钟旁边融入背景（2026-12-15 十三版定版） */}
+          <div className="flex flex-row items-center gap-5">
+            <div className="flex shrink-0 justify-start"><HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} /></div>
+            <div className="min-w-0 flex-1" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
+              <p className="qh-arabic" dir="rtl" lang="ar" style={{ fontSize: 'clamp(1.25rem,5vw,1.7rem)', lineHeight: 1.8, textAlign: 'right' }}><TextReveal key={verseIdx} text={verse.ar} /></p>
+              <p className="qh-serif mt-1" style={{ fontSize: '0.875rem', letterSpacing: '0.06em', textAlign: 'right', color: 'var(--i2-text-secondary)' }}>{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
             </div>
           </div>
         </section>
 
-        {/* ── 主人卡：活体伙伴旁是每日单词舞台（Boss 2026-11-30 定版，去问候废话换 20 词轮播） ── */}
-        <section className="i2-enter pt-4 pb-6" style={{ animationDelay: '200ms' }}>
-          <div className="i2-glass flex items-center gap-4 p-4" style={{ borderRadius: '24px' }}>
-            <button
-              type="button"
-              onClick={() => openAiChat('', true)}
-              aria-label={isZh ? '和 ONE AI 说话' : 'Talk to ONE AI'}
-              className="i2-pressable shrink-0 cursor-pointer rounded-full"
-              style={{ position: 'relative' }}
-            >
+        {/* 今日单词原位置无框直接融入背景 */}
+        <section className="i2-enter pt-4 pb-6 one-home-final" style={{ animationDelay: '200ms' }}>
+          <div className="flex items-center gap-4">
+            <button type="button" onClick={() => openAiChat('', true)} aria-label={isZh ? '和 ONE AI 说话' : 'Talk to ONE AI'} className="i2-pressable shrink-0 cursor-pointer rounded-full" style={{ position: 'relative' }}>
               <CompanionAvatar edition={companionEdition} size={88} phase="idle" livePortrait />
-              {/* Interactions 36 · 04 Breath Orb：伙伴在线呼吸核心点 */}
               <span style={{ position: 'absolute', right: 2, bottom: 2 }}><BreathOrb size={11} /></span>
             </button>
             <Suspense fallback={<div className="min-w-0 flex-1" style={{ minHeight: 118 }} aria-hidden="true" />}>
               <DailyWordsStage pinkTheme={pinkTheme} lang={lang} onPracticeLanguage={() => onSelectTab('arabic-learning')} />
             </Suspense>
           </div>
-          <div className="qh-brushline" aria-hidden="true" />
-          {/* 唯一指令输入框（定版预览）：一点/一打字就顺滑变成 AI 中心聊天框，内容带过去 */}
-          {/* 2026-12-03 Boss 定版：主页指令输入卡摘渲染（代码保留不删，AI 中心自己的输入框不受影响） */}
-          {false && (
-          <div
-            className="i2-glass mt-3 px-4 py-3.5"
-            style={{ borderRadius: '22px' }}
-          >
-            <div className="flex items-center gap-2.5">
-              <Sparkles className="h-4 w-4 shrink-0" style={{ color: 'var(--i2-text-secondary)' }} />
-              <input
-                type="text"
-                value={homeChatText}
-                onFocus={() => openAiChat(homeChatText)}
-                onChange={(e) => {
-                  setHomeChatText(e.target.value);
-                  if (e.target.value) openAiChat(e.target.value);
-                }}
-                placeholder={isZh ? '说一句话，剩下的交给我…' : lang === 'ar' ? 'قل جملة واحدة، والباقي عليّ…' : 'Say one thing — leave the rest to me…'}
-                aria-label={isZh ? '和 AI 伙伴聊天' : 'Chat with your AI companion'}
-                className="i2-text-subheadline min-w-0 flex-1 bg-transparent outline-none"
-                style={{ color: 'var(--i2-text)' }}
-              />
-            </div>
-            <div className="qh-command-acts">
-              <button type="button" onClick={() => openAiChat('')}>{isZh ? '查资料' : lang === 'ar' ? 'ابحث' : 'Research'}</button>
-              <button type="button" onClick={() => onSelectTab('arabic-learning')}>{isZh ? '学阿拉伯语' : lang === 'ar' ? 'تعلّم العربية' : 'Learn Arabic'}</button>
-              <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('one-open-command-palette'))}>{isZh ? '找本书' : lang === 'ar' ? 'ابحث عن كتاب' : 'Find a book'}</button>
-              <button type="button" onClick={() => (onOpenCallCenter ? onOpenCallCenter() : onSelectTab('chat'))}>{isZh ? '打电话' : lang === 'ar' ? 'اتصل' : 'Call'}</button>
-            </div>
-          </div>
-          )}
         </section>
+
+        {/* 天气最底部实时动态卡，框往左收紧不压花纹 */}
+        {weatherData && (
+          <section className="i2-enter pt-2 pb-4 one-home-final" style={{ animationDelay: '250ms' }} aria-label={isZh ? '实时天气' : 'Live weather'}>
+            <div style={{ maxWidth: 520 }}>
+              <HomeWeatherCard data={weatherData} lang={lang} proverbAr="" proverbSub="" />
+            </div>
+          </section>
+        )}
 
         {/* ── ONE Search：主页统一互联网入口，只对 001/002 显示 ── */}
         {canUseBrowser && (

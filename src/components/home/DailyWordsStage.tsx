@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Volume2, GraduationCap } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { dailyThemeFor, type DailyWordLang } from './dailyWordsData.ts';
 import { StepTrack } from '../ui/interactions.tsx';
@@ -189,8 +188,8 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang, onPracticeLa
 
   const pillStyle = (active: boolean): React.CSSProperties => ({
     borderRadius: '999px',
-    padding: '2px 10px',
-    fontSize: '0.75rem',
+    padding: '1px 8px',
+    fontSize: '0.66rem',
     lineHeight: 1.5,
     border: `1px solid ${active ? 'transparent' : 'var(--i2-border)'}`,
     background: active ? accent : 'transparent',
@@ -210,7 +209,7 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang, onPracticeLa
       <div className="flex items-center justify-between gap-2">
         <span
           className="i2-text-caption1"
-          style={{ letterSpacing: '0.14em', color: subColor }}
+          style={{ letterSpacing: '0.22em', color: subColor, fontSize: '0.66rem', fontWeight: 600 }}
         >
           {isZh ? '今日单词' : lang === 'ar' ? 'كلمات اليوم' : "TODAY'S WORDS"}
           <span aria-hidden="true"> · </span>
@@ -299,7 +298,7 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang, onPracticeLa
         </button>
 
         {/* 分隔线 */}
-        <div aria-hidden="true" style={{ width: 1, background: 'var(--i2-border)', flexShrink: 0 }} />
+        <div aria-hidden="true" style={{ width: 1, background: 'transparent', flexShrink: 0 }} />
 
         {/* 右：单词小块（点按换下一个词） */}
         <button
@@ -322,7 +321,7 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang, onPracticeLa
                     fontSize: 'clamp(1.6rem, 7vw, 2.2rem)',
                     lineHeight: 1.6,
                     textAlign: 'center',
-                    color: textColor,
+                    color: pinkTheme ? 'var(--i2-pink-strong)' : '#d94a30',
                   }}
                 >
                   {currentWord.ar}
@@ -335,7 +334,7 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang, onPracticeLa
                     fontSize: 'clamp(1.2rem, 5.5vw, 1.6rem)',
                     lineHeight: 1.3,
                     textAlign: 'center',
-                    color: textColor,
+                    color: pinkTheme ? 'var(--i2-pink-strong)' : '#d94a30',
                     overflowWrap: 'anywhere',
                   }}
                 >
@@ -358,47 +357,12 @@ export const DailyWordsStage: React.FC<Props> = ({ pinkTheme, lang, onPracticeLa
       </div>
 
       {/* 底部统一进度与操作栏：单一进度 + 一键朗读 + 进入口语练兵场 */}
-      <div className="mt-2 flex items-center justify-between gap-3 pt-1.5 border-t border-[var(--i2-separator)]">
+      <div className="mt-2 flex items-center justify-between gap-3 pt-1.5">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           <span className="qh-nums i2-text-caption1 shrink-0" style={{ color: subColor }}>
             {wordIdx + 1} / {words.length}
           </span>
           <StepTrack total={words.length} current={wordIdx} className="max-w-[160px] flex-1" />
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-              try {
-                window.speechSynthesis.cancel();
-                const phrase = wordLang === 'ar'
-                  ? `${currentSentence.ar} . ${currentWord.ar}`
-                  : `${currentSentence.en}. ${currentWord.en}`;
-                const utt = new SpeechSynthesisUtterance(phrase);
-                utt.lang = wordLang === 'ar' ? 'ar-JO' : 'en-US';
-                utt.rate = 0.94;
-                window.speechSynthesis.speak(utt);
-              } catch {}
-            }}
-            aria-label={isZh ? '朗读今日句子与单词' : 'Speak sentence and word'}
-            className="inline-flex items-center gap-1 rounded-full border border-[var(--i2-border)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--i2-fill-secondary)] transition-colors cursor-pointer"
-            style={{ color: textColor }}
-          >
-            <Volume2 className="h-3.5 w-3.5" style={{ color: accent }} />
-            <span>{isZh ? '朗读' : lang === 'ar' ? 'نطق' : 'Speak'}</span>
-          </button>
-          {onPracticeLanguage && (
-            <button
-              type="button"
-              onClick={onPracticeLanguage}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--i2-border)] px-2.5 py-1 text-xs font-medium hover:bg-[var(--i2-fill-secondary)] transition-colors cursor-pointer"
-              style={{ color: textColor }}
-            >
-              <GraduationCap className="h-3.5 w-3.5" style={{ color: accent }} />
-              <span>{isZh ? '练口语' : lang === 'ar' ? 'تدريب' : 'Practice'}</span>
-            </button>
-          )}
         </div>
       </div>
     </div>
