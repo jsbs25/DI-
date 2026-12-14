@@ -1682,6 +1682,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         title={book.title}
         visible={controlsActive}
         dark={tStyle.isDark}
+        surfaceColor={tStyle.bg}
         progress={currentPct}
         caption={readerChromeCaption}
         curling={Boolean(flip)}
