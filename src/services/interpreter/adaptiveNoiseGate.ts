@@ -31,7 +31,7 @@ export function computePcm16Zcr(pcmBytes: Uint8Array): number {
 
 export class AdaptiveNoiseGate {
   private noiseFloorRms = 0.004;
-  private speechHangoverUntil = 0;
+  private speechHangoverUntil = -1;
   private wasSpeechActive = false;
   private consecutiveSpeechFrames = 0;
   private consecutiveBargeInFrames = 0;
@@ -45,14 +45,14 @@ export class AdaptiveNoiseGate {
 
   public reset() {
     this.noiseFloorRms = 0.004;
-    this.speechHangoverUntil = 0;
+    this.speechHangoverUntil = -1;
     this.wasSpeechActive = false;
     this.consecutiveSpeechFrames = 0;
     this.consecutiveBargeInFrames = 0;
   }
 
   public resetSpeechHangover() {
-    this.speechHangoverUntil = 0;
+    this.speechHangoverUntil = -1;
     this.wasSpeechActive = false;
     this.consecutiveSpeechFrames = 0;
     this.consecutiveBargeInFrames = 0;
