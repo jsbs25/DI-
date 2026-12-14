@@ -2367,6 +2367,86 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
     font-variant-numeric: tabular-nums;
     margin-top: 6px;
   }
+  /* 主页时钟小组件（2026-12-15 定版）：白方圆角卡 + 60 格刻度 + 朱砂秒格 */
+  .qh-clock {
+    --qh-clock-size: 176px;
+    --qh-clock-r: calc(var(--qh-clock-size) / 2 - 11px);
+    position: relative;
+    flex: none;
+    width: var(--qh-clock-size);
+    height: var(--qh-clock-size);
+    border-radius: 40px;
+    background: #ffffff;
+    box-shadow: 0 18px 40px rgba(38, 41, 46, 0.14), inset 0 0 0 1px rgba(0, 0, 0, 0.05);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  @media (min-width: 768px) {
+    .qh-clock { --qh-clock-size: 196px; }
+  }
+  @media (max-width: 380px) {
+    .qh-clock { --qh-clock-size: 156px; border-radius: 36px; }
+    .qh-clock-time { font-size: 44px; }
+  }
+  .qh-clock-tick {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 2px;
+    height: 7px;
+    border-radius: 2px;
+    background: #d1d1d6;
+    transition: background-color 150ms ease;
+  }
+  .qh-clock-tick-major {
+    height: 9px;
+    background: #111113;
+    opacity: 0.88;
+  }
+  .qh-clock-tick-second {
+    width: 3px;
+    height: 11px;
+    background: #b8381f;
+    opacity: 1;
+  }
+  .qh-clock-date {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: #8e8e93;
+  }
+  .qh-clock-time {
+    font-size: 52px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    color: #111113;
+    font-variant-numeric: tabular-nums;
+  }
+  .qh-clock-weather {
+    font-size: 12.5px;
+    font-weight: 500;
+    color: #8e8e93;
+    font-variant-numeric: tabular-nums;
+  }
+  /* 深色：卡面转深、刻度转浅、朱砂秒格提亮一档 */
+  html.dark .qh-clock {
+    background: #1c1c1e;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  html.dark .qh-clock-tick { background: #48484a; }
+  html.dark .qh-clock-tick-major { background: #f5f5f7; }
+  html.dark .qh-clock-tick-second { background: #e4573d; }
+  html.dark .qh-clock-time { color: #f5f5f7; }
+  /* 002 粉色：卡面带一点粉，秒格走粉色强色 */
+  .qh-clock-pink {
+    background: #fff7fa;
+    box-shadow: 0 18px 40px rgba(214, 51, 132, 0.14), inset 0 0 0 1px rgba(214, 51, 132, 0.08);
+  }
+  .qh-clock-pink .qh-clock-tick-second { background: var(--i2-pink-strong, #d63384); }
   /* 笔锋分隔线（问候卡下方，F：银两端 + 朱砂中心） */
   .qh-brushline {
     height: 5px;
