@@ -3015,3 +3015,40 @@ html.dark .one-entrance-skip {
     transition: none;
   }
 }
+
+/* ── 2026-12-15 定版：全站纯黑背景 + 右侧收窄花纹毯面 + 白字 ──
+   不是所有元素刷黑：卡片保持深色可读层次；logo 朱砂点不变；
+   002 粉色范围不变（pink-theme 排除）；阅读器保留读者自选纸色（one-reader-active 排除）。 */
+html:not(.pink-theme) {
+  color-scheme: dark;
+  --i2-bg: #000000; --i2-bg-secondary: #0a0a0c; --i2-bg-tertiary: #141417;
+  --i2-surface: rgba(28,28,32,.88); --i2-surface-elevated: rgba(36,36,42,.94);
+  --i2-surface-sunken: #050506; --i2-surface-grouped: rgba(24,24,28,.9);
+  --i2-text: #ffffff; --i2-text-secondary: rgba(235,238,242,.78);
+  --i2-text-tertiary: rgba(220,225,232,.58); --i2-text-quaternary: rgba(210,216,224,.5);
+  --i2-brand: #e8ecf1; --i2-brand-hover: #ffffff; --i2-brand-soft: rgba(255,255,255,.12);
+  --i2-on-brand: #101114; --i2-border: rgba(255,255,255,.16); --i2-border-strong: rgba(255,255,255,.28);
+  --i2-separator: rgba(255,255,255,.12); --i2-separator-opaque: #26262b;
+  --i2-fill: rgba(255,255,255,.1); --i2-fill-secondary: rgba(255,255,255,.06);
+  --i2-glass-bg: rgba(30,30,36,.72); --i2-glass-bg-strong: rgba(38,38,45,.86);
+  --i2-glass-border: rgba(255,255,255,.22); --i2-glass-highlight: rgba(255,255,255,.3);
+  --i2-card-border: rgba(255,255,255,.18);
+  --color-one-bg: #000000; --color-one-bg-deep: #000000;
+  --color-one-surface: rgba(255,255,255,.07); --color-one-surface-soft: rgba(255,255,255,.05);
+  --color-one-surface-elevated: rgba(255,255,255,.1);
+  --color-one-text: #ffffff; --color-one-text-muted: rgba(235,238,242,.78); --color-one-text-dim: rgba(220,225,232,.58);
+  --color-one-border: rgba(255,255,255,.16); --color-one-border-strong: rgba(255,255,255,.28);
+  --color-space-bg: #000000; --color-text-primary: #ffffff; --color-text-secondary: rgba(235,238,242,.78);
+}
+html:not(.pink-theme) body {
+  background-color: #000; color: #fff; background-image: none;
+}
+html:not(.pink-theme):not(.one-reader-active) body::before {
+  background: url("/one-bg-vine.webp") right center / auto 100% no-repeat;
+  opacity: .92; filter: none; transform: none;
+}
+@media (min-width: 1024px) {
+  html:not(.pink-theme):not(.one-reader-active) body::before { background-size: auto 118%; background-position: right -6% center; }
+}
+html:not(.pink-theme) body::after { background: linear-gradient(90deg, rgba(0,0,0,.55), transparent 55%); }
+html:not(.pink-theme) .one-topbar { background: rgba(0,0,0,.72) !important; backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%); }
