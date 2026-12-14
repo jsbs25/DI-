@@ -3284,3 +3284,11 @@ html:not(.dark):not(.pink-theme) .one-bookshelf{box-shadow:0 20px 42px rgba(90,5
 .one-book-mode-face{transform:rotateY(0deg)}
 .one-book-mode-flat{transform:rotateX(58deg) translateY(16px);transform-origin:center bottom}
 .one-book-face-front img{box-shadow:-6px 10px 22px rgba(0,0,0,.6),inset 3px 0 6px rgba(0,0,0,.35),4px 3px 0 #e9e2d0,7px 5px 0 #d8cfb8}
+
+/* 时钟恢复好看定版：指针收细收短不压大数字，红秒针细，刻度圈清楚 */
+.qh-clock-hand-hour{width:4px;height:calc(var(--qh-clock-size)*.20);opacity:.95;border-radius:99px}
+.qh-clock-hand-minute{width:3px;height:calc(var(--qh-clock-size)*.28);opacity:.8;border-radius:99px}
+.qh-clock-hand-second{width:1.5px;height:calc(var(--qh-clock-size)*.38);background:#d94a30;border-radius:99px}
+.qh-clock-pin{width:6px;height:6px}
+.qh-clock-tick{opacity:.75}
+.qh-clock-tick-major{opacity:1}
