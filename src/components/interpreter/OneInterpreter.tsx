@@ -1820,147 +1820,68 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     } catch {}
   };
 
+  const handlePasteClipboard = async () => {
+    try {
+      const pasted = await navigator.clipboard.readText();
+      if (pasted.trim()) setQuickText(pasted);
+    } catch {
+      // Clipboard read permission is optional; the text box remains available.
+    }
+    setShowQuickInput(true);
+  };
+
   return (
     <div
-      className="mx-auto flex h-[calc(100dvh-var(--one-topbar-h,62px)-var(--one-safe-top,0px)-6.25rem-var(--one-safe-bottom,0px))] lg:h-[calc(100dvh-var(--one-topbar-h,62px)-var(--one-safe-top,0px)-var(--one-safe-bottom,0px)-0.5rem)] w-full max-w-[900px] flex-col overflow-hidden px-3 pt-2 pb-1 sm:px-5 font-sans"
-      style={
-        isAr
-          ? undefined
-          : {
-              fontFamily:
-                "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
-            }
-      }
+      className="mx-auto flex h-[var(--one-vvh,100dvh)] w-full max-w-[980px] flex-col overflow-hidden px-3 pt-[calc(var(--one-safe-top,0px)+6px)] pb-[calc(var(--one-safe-bottom,0px)+4px)] sm:px-5 font-sans"
+      style={{
+        ...(isAr ? {} : {
+          fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
+        }),
+        ...(theme === 'dark' ? {
+          backgroundColor: '#131314',
+          color: '#E8EAED',
+          '--i2-bg': '#131314',
+          '--i2-surface': '#1E1F20',
+          '--i2-surface-raised': '#1E1F20',
+          '--i2-surface-sunken': '#1E1F20',
+          '--i2-fill-secondary': '#303134',
+          '--i2-border': '#3C4043',
+          '--i2-separator': '#3C4043',
+          '--i2-text': '#E8EAED',
+          '--i2-text-secondary': '#BDC1C6',
+          '--i2-text-tertiary': '#9AA0A6',
+        } : { backgroundColor: '#F7F7F5' }),
+      } as React.CSSProperties}
       dir={isAr ? 'rtl' : 'ltr'}
     >
-      {/* ── Minimalist Compact Top Bar: Language Pair + Essential Tools Only ── */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-border)] pb-2.5">
-        {/* Compact Bilingual Selector Pill (Auto-detects who is speaking) */}
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-[440px]">
-          <button
-            type="button"
-            onClick={() => setLangModalTarget('my')}
-            className="flex min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
-          >
-            <span className="truncate text-[13px] font-semibold text-[var(--i2-text)]">
-              {displayLangName(myLanguage)}
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-tertiary)]" />
+      <header className="relative flex h-12 shrink-0 items-center justify-between border-b border-[var(--i2-border)] px-0.5">
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={() => onNavigateHome?.()} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95" aria-label={isZh ? '返回主页' : isAr ? 'العودة إلى الرئيسية' : 'Back to home'} title={isZh ? '返回主页' : 'Back to home'}>
+            <ArrowLeft className="h-5 w-5" />
           </button>
-
-          <button
-            type="button"
-            onClick={handleSwapLanguages}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] cursor-pointer"
-            title={t.swapLang}
-            aria-label={t.swapLang}
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setLangModalTarget('other')}
-            className="flex min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
-          >
-            <span className="truncate text-[13px] font-semibold text-[var(--i2-text)]">
-              {displayLangName(otherLanguage)}
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-tertiary)]" />
-          </button>
-        </div>
-
-        {/* Minimal Secondary Controls: View Tabs + Audio/Settings + History */}
-        <div className="flex items-center gap-1.5">
-          {activeTab !== 'stream' ? (
-            <button
-              type="button"
-              onClick={() => setActiveTab('stream')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
-            >
-              <Languages className="h-3.5 w-3.5" style={{ color: accent }} />
-              <span>{t.tabStream}</span>
-            </button>
-          ) : (
-            <div className="hidden sm:flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab('refined')}
-                className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                title={t.tabRefined}
-              >
-                <Feather className="h-3.5 w-3.5" />
-                <span>{t.tabRefined}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('pdf')}
-                className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                title={t.tabPdf}
-              >
-                <FileText className="h-3.5 w-3.5" />
-                <span>PDF</span>
-              </button>
-            </div>
-          )}
-
-          {activeTab === 'stream' && (
-            <button
-              type="button"
-              disabled={creatingQrShare}
-              onClick={() => void handleOpenQrShare()}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer disabled:opacity-50"
-              title={isZh ? '扫码同传（对方手机看字幕）' : isAr ? 'مشاركة الشاشة عبر QR' : 'QR Companion Share'}
-              aria-label={isZh ? '扫码同传' : 'QR Share'}
-            >
-              {creatingQrShare ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <QrCode className="h-3.5 w-3.5" />}
-            </button>
-          )}
-
-          {activeTab === 'stream' && (
-            <button
-              type="button"
-              onClick={() => setSplitView((v) => !v)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-              style={splitView ? { borderColor: accent, color: accent, background: accentSoft } : undefined}
-              title={isZh ? '面对面双屏 (180°)' : isAr ? 'شاشة مقسمة وجهاً لوجه' : 'Face-to-Face 180° Split View'}
-              aria-label={isZh ? '面对面双屏' : 'Face-to-Face Split View'}
-            >
-              <FlipVertical2 className="h-3.5 w-3.5" />
-            </button>
-          )}
-
-          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs text-[var(--i2-text)]" title={capabilities?.guestTemp ? '游客录音临时保存，3天后清空；登录后永久保存。' : t.recordToggle}>
-            <input type="checkbox" checked={recordEnabled} disabled={isLive} onChange={(e) => setRecordEnabled(e.target.checked)} />
-            <span>{t.recordToggle}</span>
-          </label>
-          <button
-            type="button"
-            onClick={() => setShowAudioMixer((v) => !v)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-            style={showAudioMixer ? { borderColor: accent, color: accent } : undefined}
-            title={t.audioBtn}
-            aria-label={t.audioBtn}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowArchive(true);
-              void fetchArchive();
-            }}
-            className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-            title={t.archiveBtn}
-            aria-label={t.archiveBtn}
-          >
-            <History className="h-3.5 w-3.5" />
+          <button type="button" onClick={() => { setShowArchive(true); void fetchArchive(); }} className="relative flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95" aria-label={t.archiveBtn} title={t.archiveBtn}>
+            <History className="h-[18px] w-[18px]" />
             {archiveSessions.length > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--i2-brand)] px-1 font-mono text-[9px] font-semibold text-white">
+              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--i2-brand)] px-1 text-[9px] font-semibold text-white">
                 {archiveSessions.length > 99 ? '99' : archiveSessions.length}
               </span>
             )}
+          </button>
+        </div>
+
+        <div className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap">
+          <span className={capabilities ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse' : 'h-1.5 w-1.5 rounded-full bg-[var(--i2-text-tertiary)]'} />
+          <span className="text-[14px] font-semibold tracking-[0.01em] text-[var(--i2-text)]">
+            {isZh ? '实时翻译' : isAr ? 'الترجمة الفورية' : 'Live Translation'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={() => onToggleTheme?.()} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95" aria-label={theme === 'dark' ? (isZh ? '切换浅色模式' : 'Switch to light mode') : (isZh ? '切换深色模式' : 'Switch to dark mode')} title={theme === 'dark' ? (isZh ? '浅色模式' : 'Light mode') : (isZh ? '深色模式' : 'Dark mode')}>
+            {theme === 'dark' ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+          </button>
+          <button type="button" onClick={() => setShowAudioMixer((v) => !v)} className={showAudioMixer ? "flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-brand)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95" : "flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95"} aria-label={isZh ? '更多设置' : isAr ? 'المزيد من الإعدادات' : 'More settings'} title={isZh ? '更多设置' : 'More settings'}>
+            <Settings className="h-[18px] w-[18px]" />
           </button>
         </div>
       </header>
