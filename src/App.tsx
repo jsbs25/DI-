@@ -359,7 +359,7 @@ export default function App() {
     const bgColor = readerOn && readerSurface
       ? readerSurface.bg
       : currentTab === 'interpreter'
-        ? theme === 'dark' ? '#131314' : '#F7F7F5'
+        ? theme === 'dark' ? '#000000' : '#ffffff'
         : isWifePinkTheme
           ? theme === 'dark' ? '#260a18' : '#fff1f5'
           : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
@@ -1231,7 +1231,7 @@ export default function App() {
   // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
   // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
   // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
-  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub'; // 同传页底导航常驻（2026-12-15 定版）
+  const showMobileNav = !isBossSession && !immersive; // 底导航全页常驻含 AI 中心/同传（2026-12-15 定版）
 
   return (
     <PlayerProvider>
@@ -1436,7 +1436,7 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />)}
         {hasOpenedAiHub && (
-          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full bg-[var(--i2-bg)] text-[var(--i2-text)] ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full bg-[var(--i2-bg)] text-[var(--i2-text)] pb-[calc(5.5rem+var(--one-safe-bottom))] box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
             <AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
           </div>
         )}

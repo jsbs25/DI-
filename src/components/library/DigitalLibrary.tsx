@@ -1625,7 +1625,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* DESKTOP (>=1024px): Resizable Left Navigation Sidebar */}
       <aside
         style={{ width: `${sidebarWidth}px` }}
-        className="hidden lg:block shrink-0 bg-[#F3F2F0] dark:bg-[#191816] border-e border-[#E5E3DF] dark:border-white/[0.08] relative"
+        className="hidden lg:block shrink-0 bg-white dark:bg-black border-e border-[#E5E3DF] dark:border-white/[0.08] relative"
       >
         {renderSidebarContent()}
         <div
@@ -1646,7 +1646,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="w-64 h-full bg-[#F3F2F0] dark:bg-[#191816] border-e border-[#E5E3DF] dark:border-white/[0.08] shadow-2xl"
+            className="w-64 h-full bg-white dark:bg-black border-e border-[#E5E3DF] dark:border-white/[0.08] shadow-2xl"
           >
             {renderSidebarContent()}
           </aside>
@@ -1688,7 +1688,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         )}
 
         {/* Main Scrollable Library Canvas */}
-        <main className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 pb-28 md:pb-10 bg-white dark:bg-[#141413]">
+        <main className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 pb-28 md:pb-10 bg-white dark:bg-black">
           <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
             {/* ---- VIEW 0: APPLE BOOKS HOME (Previously Read + Reading Goal Ring + Clean Shelf) ---- */}
             {navSection === 'home' && !searchQuery.trim() && (
