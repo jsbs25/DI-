@@ -63,6 +63,7 @@ import {
   type ReaderFontFamilyId,
 } from '../../../utils/readerPreferences.ts';
 import { prefetchWordsBatch } from '../../../utils/wordLookup.ts';
+import { ReaderChrome } from './ReaderChrome.tsx';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -148,7 +149,7 @@ const PDF_THEME_TOKENS: Record<
   day: {
     bg: '#FCFBF9',
     surface: '#F6F4EF',
-    ink: '#1E1D1B',
+    ink: '#1D1D1F',
     muted: '#736E66',
     border: 'rgba(30,29,27,0.10)',
     chrome: 'bg-[#FCFBF9]/82 backdrop-blur-2xl border-[#E8E4DC]/80 text-[#1E1D1B]',
@@ -156,7 +157,7 @@ const PDF_THEME_TOKENS: Record<
   paper: {
     bg: '#FAF6EE',
     surface: '#F1EAD9',
-    ink: '#211C16',
+    ink: '#2B2623',
     muted: '#756857',
     border: 'rgba(33,28,22,0.10)',
     chrome: 'bg-[#FAF6EE]/82 backdrop-blur-2xl border-[#E5DEC9]/80 text-[#211C16]',
@@ -2015,179 +2016,109 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: PDF_UI_SANS_FONT }}
     >
-      {/* Floating Apple-Books Circular Liquid-Glass Top Controls (auto-hidden while reading) */}
-      <header
-        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,var(--one-safe-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
-          controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
-        }`}
-      >
-        <div className="pointer-events-auto flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-            aria-label="Back"
-          >
-            <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
-          </button>
-
-          <div
-            className="h-10 rounded-full px-1.5 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-0.5"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            {/* Mode Toggle: Text / Original PDF */}
-            <button
-              type="button"
-              onClick={() => setDisplayMode('reader')}
-              className={`inline-flex items-center gap-1 px-2.5 h-7.5 rounded-full text-[11.5px] font-medium transition-colors ${
-                displayMode === 'reader' ? 'bg-[#9B5B2E] text-white' : 'opacity-75 hover:opacity-100'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>{locale === 'en' ? 'Text' : locale === 'ar' ? 'نص' : '文字'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setDisplayMode('original')}
-              className={`inline-flex items-center gap-1 px-2.5 h-7.5 rounded-full text-[11.5px] font-medium transition-colors ${
-                displayMode === 'original' ? 'bg-[#9B5B2E] text-white' : 'opacity-75 hover:opacity-100'
-              }`}
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>{locale === 'en' ? 'PDF' : locale === 'ar' ? 'أصلي' : '原版'}</span>
-            </button>
-
-            {displayMode === 'original' && (
-              <>
-                <div className="w-px h-4 bg-current/12 mx-0.5" />
-                <button
-                  type="button"
-                  onClick={() => setViewMode((m) => (m === 'single' ? 'spread' : m === 'spread' ? 'scroll' : 'single'))}
-                  title={
-                    viewMode === 'single'
-                      ? '单页 · 点击切换双页'
-                      : viewMode === 'spread'
-                        ? '双页 · 点击切换滚动'
-                        : '滚动 · 点击切换单页'
-                  }
-                  className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
-                    viewMode === 'spread' ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
-                  }`}
-                >
-                  {viewMode === 'spread' ? (
-                    <Columns2 className="w-4 h-4" />
-                  ) : viewMode === 'scroll' ? (
-                    <Rows3 className="w-4 h-4" />
-                  ) : (
-                    <Square className="w-4 h-4" />
-                  )}
-                </button>
-              </>
-            )}
-
-            {outline.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowToc((v) => !v);
-                  setShowSearch(false);
-                }}
-                aria-label="Contents"
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
-                  showToc ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
-                }`}
-              >
-                <ListTree className="w-4 h-4" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setShowNotes((v) => !v);
-                setShowToc(false);
-                setShowSearch(false);
-              }}
-              aria-label={locale === 'en' ? 'Bookmarks & Notes' : '书签与划线'}
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
-                showNotes ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <StickyNote className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setShowSearch((v) => !v);
-                setShowToc(false);
-                setShowNotes(false);
-              }}
-              aria-label="Search PDF"
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
-                showSearch ? 'bg-[#9B5B2E]/18 text-[#9B5B2E]' : 'hover:bg-black/5 dark:hover:bg-white/10'
-              }`}
-            >
-              <Search className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        <div className="hidden md:flex items-center justify-center min-w-0 px-3">
-          <span
-            className="text-[12.5px] font-medium truncate max-w-[32vw] px-3 py-1 rounded-full backdrop-blur-xl"
-            style={{ color: tStyle.muted, backgroundColor: glassSurfaceBg }}
-          >
-            {book.title}
-          </span>
-        </div>
-
-        <div className="pointer-events-auto flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setTheme((prev) => (prev === 'night' ? 'paper' : 'night'))}
-            title={theme === 'night' ? (locale === 'en' ? 'Switch to Warm Paper' : '切换护眼纸张') : (locale === 'en' ? 'Switch to Night Ink' : '切换夜间墨黑')}
-            aria-label="Toggle Night Ink"
-            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            {theme === 'night' ? <Sun className="w-4 h-4 text-[#E3B783]" /> : <Moon className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => void openAiForCurrentPage('explain')}
-            aria-label="Reading Companion"
-            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] text-[#9B5B2E] dark:text-[#D8A878] transition-transform active:scale-95"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            <BookOpen className="w-4 h-4" />
-          </button>
-
-          {onTogglePageBookmark && (
-            <button
-              type="button"
-              onClick={() =>
-                onTogglePageBookmark(
-                  currentPage,
-                  (pageTextCacheRef.current.get(currentPage) || `Page ${currentPage}`).slice(0, 120)
-                )
-              }
-              aria-label="Bookmark page"
-              className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95 ${
-                isBookmarked ? 'text-[#C23B2B]' : ''
-              }`}
-              style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-            >
-              <Bookmark className={`w-4 h-4 ${isBookmarked ? 'fill-current' : ''}`} />
-            </button>
-          )}
-        </div>
-      </header>
+      <ReaderChrome
+        title={book.title}
+        visible={controlsActive}
+        dark={theme === 'night'}
+        progress={pdfProgressPct}
+        caption={
+          locale === 'en'
+            ? `${currentPage} / ${numPages} · ${remainingPdfPages} pages left`
+            : locale === 'ar'
+              ? `صفحة ${currentPage} / ${numPages} · متبقي ${remainingPdfPages} صفحة`
+              : `第 ${currentPage} / ${numPages} 页 · 全书还剩 ${remainingPdfPages} 页`
+        }
+        pageIndex={currentPage - 1}
+        pageCount={numPages}
+        onSeek={(index) => goToPage(index + 1)}
+        bookmarkActive={Boolean(bookmarkedPages?.includes(currentPage))}
+        onBack={onClose}
+        onBookmark={() => onTogglePageBookmark?.(
+          currentPage,
+          (pageTextCacheRef.current.get(currentPage) || `Page ${currentPage}`).slice(0, 120),
+        )}
+        locale={locale}
+        actions={[
+          {
+            id: 'contents',
+            label: locale === 'en' ? 'Contents' : locale === 'ar' ? 'الفهرس' : '目录',
+            icon: ListTree,
+            active: showToc,
+            disabled: outline.length === 0,
+            onSelect: () => {
+              setShowToc(true);
+              setShowSearch(false);
+              setShowNotes(false);
+            },
+          },
+          {
+            id: 'search',
+            label: locale === 'en' ? 'Search in PDF' : locale === 'ar' ? 'البحث في PDF' : '全文搜索',
+            icon: Search,
+            active: showSearch,
+            onSelect: () => {
+              setShowSearch(true);
+              setShowToc(false);
+              setShowNotes(false);
+            },
+          },
+          {
+            id: 'notes',
+            label: locale === 'en' ? 'Bookmarks & notes' : locale === 'ar' ? 'الإشارات والملاحظات' : '书签与笔记',
+            icon: StickyNote,
+            active: showNotes,
+            onSelect: () => {
+              setShowNotes(true);
+              setShowToc(false);
+              setShowSearch(false);
+            },
+          },
+          {
+            id: 'appearance',
+            label: locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '字体与主题设置',
+            icon: Type,
+            active: showReaderSettings,
+            onSelect: () => setShowReaderSettings(true),
+          },
+          {
+            id: 'theme',
+            label: theme === 'night'
+              ? (locale === 'en' ? 'Warm paper theme' : locale === 'ar' ? 'المظهر الورقي' : '切换暖纸主题')
+              : (locale === 'en' ? 'Night theme' : locale === 'ar' ? 'المظهر الليلي' : '切换夜间主题'),
+            icon: theme === 'night' ? Sun : Moon,
+            onSelect: () => setTheme((value) => value === 'night' ? 'paper' : 'night'),
+          },
+          {
+            id: 'pdf-mode',
+            label: displayMode === 'original'
+              ? (locale === 'en' ? 'Switch to text view' : locale === 'ar' ? 'التبديل إلى عرض النص' : '切换文字阅读')
+              : (locale === 'en' ? 'Switch to original PDF' : locale === 'ar' ? 'عرض PDF الأصلي' : '切换 PDF 原版'),
+            icon: FileText,
+            onSelect: () => setDisplayMode((value) => value === 'original' ? 'reader' : 'original'),
+          },
+          {
+            id: 'page-layout',
+            label: locale === 'en'
+              ? `Page layout · ${viewMode}`
+              : locale === 'ar'
+                ? `تخطيط الصفحة · ${viewMode}`
+                : `页面布局 · ${viewMode === 'single' ? '单页' : viewMode === 'spread' ? '双页' : '滚动'}`,
+            icon: viewMode === 'spread' ? Columns2 : viewMode === 'scroll' ? Rows3 : Square,
+            onSelect: () => setViewMode((value) => value === 'single' ? 'spread' : value === 'spread' ? 'scroll' : 'single'),
+          },
+          {
+            id: 'assistant',
+            label: locale === 'en' ? 'ONE reading assistant' : locale === 'ar' ? 'مساعد القراءة ONE' : 'ONE AI 伴读',
+            icon: BookOpen,
+            onSelect: () => void openAiForCurrentPage('explain'),
+          },
+        ]}
+      />
 
       {/* Typography, Layout & Appearance Popover (anchored near bottom-right glass button) */}
       {showReaderSettings && (
         <div
-          className={`fixed bottom-18 ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-[min(340px,92vw)] max-h-[75dvh] overflow-y-auto rounded-[24px] border p-4 shadow-[0_24px_60px_rgba(0,0,0,0.22)] backdrop-blur-2xl`}
+          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-[min(340px,92vw)] max-h-[75dvh] overflow-y-auto rounded-[24px] border p-4 shadow-[0_24px_60px_rgba(0,0,0,0.22)] backdrop-blur-2xl`}
           style={{
             backgroundColor: glassSurfaceBg,
             borderColor: glassBorder,
@@ -2625,7 +2556,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const dragSpan = Math.max(210, rect.width * 0.64);
             const progress = Math.min(0.98, Math.max(0.02, rawDist / dragSpan));
             st.lastProgress = progress;
-            updateInteractive(progress, relY);
+            updateInteractive(progress, relY, Math.max(-0.62, Math.min(0.62, Math.atan2(dy, Math.max(1, Math.abs(dx))))));
           }}
           onPointerUp={(e) => {
             const st = dragFlipRef.current;
@@ -2714,8 +2645,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           }}
           className={`flex-1 overflow-auto overscroll-contain ${
             displayMode === 'reader'
-              ? 'px-6 sm:px-10 md:px-14 pt-[max(1.5rem,var(--one-safe-top))] pb-[max(3rem,calc(var(--one-safe-bottom)+1.5rem))]'
-              : 'px-2 sm:px-6 pt-[max(1rem,var(--one-safe-top))] pb-[max(2.5rem,calc(var(--one-safe-bottom)+1.25rem))]'
+              ? 'px-6 sm:px-10 md:px-14 pt-[max(4.5rem,calc(var(--one-reader-safe-top)_+_3.25rem))] pb-[max(5rem,calc(var(--one-reader-safe-bottom)_+_3.5rem))]'
+              : 'px-2 sm:px-6 pt-[max(4.25rem,calc(var(--one-reader-safe-top)_+_3rem))] pb-[max(4.5rem,calc(var(--one-reader-safe-bottom)_+_3rem))]'
           }`}
         >
           {loading ? (
@@ -3041,110 +2972,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
         </div>
 
-      {/* Bottom-Right Translucent Circular Liquid-Glass Button (Aa / Layout / Theme) */}
-      <button
-        type="button"
-        onClick={() => setShowReaderSettings((v) => !v)}
-        aria-label={locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '阅读外观与排版'}
-        className={`fixed bottom-[max(18px,calc(var(--one-safe-bottom)+10px))] ${
-          uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
-        } z-40 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 cursor-pointer active:scale-95 ${
-          controlsActive ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none'
-        } ${showReaderSettings ? 'ring-2 ring-[#9B5B2E]/60 text-[#9B5B2E]' : ''}`}
-        style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-      >
-        <Type className="w-4 h-4" />
-      </button>
-
-      {/* Minimal Apple Books Bottom Progress: centered remaining pages + page counter + ultra-thin hairline */}
-      {numPages > 0 && (
-        <div className="fixed bottom-0 inset-x-0 z-30 pointer-events-none">
-          {/* Expanded floating circular scrubber bar when controls are visible */}
-          <div
-            className={`max-w-md mx-auto mb-3 px-3 pointer-events-auto transition-all duration-300 ${
-              controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
-            }`}
-          >
-            <div
-              className="h-10 rounded-full px-2.5 backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-2"
-              style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-            >
-              <button
-                type="button"
-                onClick={() => goToPage(rtl ? currentPage + (isSpreadActive ? 2 : 1) : currentPage - (isSpreadActive ? 2 : 1))}
-                disabled={rtl ? currentPage >= numPages : currentPage <= 1}
-                aria-label="Previous page"
-                className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <input
-                type="range"
-                min={1}
-                max={numPages}
-                value={currentPage}
-                onChange={(e) => goToPage(Number(e.target.value))}
-                className="flex-1 accent-[#9B5B2E] cursor-pointer"
-              />
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const parsed = parseInt(pageInput, 10);
-                  if (Number.isFinite(parsed)) goToPage(parsed);
-                }}
-                className="flex items-center gap-1 text-[11.5px] shrink-0"
-              >
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={pageInput}
-                  onChange={(e) => setPageInput(e.target.value)}
-                  className="w-9 px-1 py-0.5 rounded-full bg-black/5 dark:bg-white/10 text-center text-[11.5px] outline-none tabular-nums"
-                />
-                <span className="opacity-60 tabular-nums">/ {numPages}</span>
-              </form>
-              <button
-                type="button"
-                onClick={() => goToPage(rtl ? currentPage - (isSpreadActive ? 2 : 1) : currentPage + (isSpreadActive ? 2 : 1))}
-                disabled={rtl ? currentPage <= 1 : currentPage >= numPages}
-                aria-label="Next page"
-                className="w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-
-          <div
-            className="px-4 pb-[max(6px,var(--one-safe-bottom))] flex items-center justify-center gap-3 text-[11px] tracking-wide"
-            style={{ color: tStyle.muted }}
-          >
-            <span className="opacity-85">
-              {locale === 'en'
-                ? remainingPdfPages === 0
-                  ? 'Last page'
-                  : `${remainingPdfPages} pages left`
-                : locale === 'ar'
-                  ? `متبقي ${remainingPdfPages} صفحة`
-                  : remainingPdfPages === 0
-                    ? '全书末页'
-                    : `本书还剩 ${remainingPdfPages} 页`}
-            </span>
-            <span className="opacity-60 tabular-nums">
-              {isSpreadActive && spreadBasePage + 1 <= numPages
-                ? `${spreadBasePage}–${spreadBasePage + 1} / ${numPages}`
-                : `${currentPage} / ${numPages}`}
-            </span>
-          </div>
-
-          <div className="w-full h-[2px] bg-black/[0.06] dark:bg-white/[0.08]">
-            <div
-              className="h-full bg-[#9B5B2E]/75 transition-[width] duration-300"
-              style={{ width: `${pdfProgressPct}%` }}
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -13,6 +13,7 @@ import {
   Plus,
   Sun,
   Search,
+  Rows3,
   Sparkles,
   StickyNote,
   Trash2,
@@ -55,6 +56,7 @@ import {
   type ReaderWidthMode,
 } from '../../../utils/readerPreferences.ts';
 import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
+import { ReaderChrome } from './ReaderChrome.tsx';
 
 /**
  * FoliateReader（2026-12-01 接入 foliate-js，MIT 开源，源码 vendoring 于
@@ -167,7 +169,7 @@ const CFI_STORAGE_PREFIX = 'one_foliate_cfi_';
  * 整页版式（2026-12-01 统一阅读器定版）：文字铺满整页，不挤中间一条。
  * foliate paginator 默认 max-inline-size 720px 会在宽屏把文字收成窄栏，
  * 这里按读者版心偏好放宽：窄 640 / 标准 1100 / 全宽 2400（≈不设上限）；
- * margin 20px、gap 4% 让正文贴近页边；横屏双页展开（max-column-count 2，
+ * margin follows reader preference (24/26/32px), gap 4%; 横屏双页展开（max-column-count 2，
  * 竖屏 paginator 自行收为 1）。animated 开启 paginator 自带平滑翻页，
  * 外层再叠 PaperFlip 纸张翻页动效。
  */
@@ -178,7 +180,8 @@ function applyLayoutAttrs(view: any, prefs: ReaderPreferences) {
     const maxInline =
       prefs.widthMode === 'narrow' ? '640px' : prefs.widthMode === 'wide' ? '2400px' : '1100px';
     r.removeAttribute?.('animated');
-    r.setAttribute('margin', '20px');
+    const pageMargin = prefs.marginMode === 'compact' ? '24px' : prefs.marginMode === 'generous' ? '32px' : '26px';
+    r.setAttribute('margin', pageMargin);
     r.setAttribute('gap', '4%');
     r.setAttribute('max-inline-size', maxInline);
     r.setAttribute('max-block-size', '2400px');
@@ -723,80 +726,86 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           style={{ backgroundColor: `rgba(8, 6, 4, ${((100 - (prefs.brightness ?? 100)) / 100 * 0.62).toFixed(3)})` }}
         />
       )}
-      {/* Floating Apple-Books Liquid-Glass Top Controls (auto-hidden while reading) */}
-      <header
-        className={`fixed top-0 inset-x-0 z-40 pointer-events-none pt-[max(12px,var(--one-safe-top))] px-3.5 sm:px-6 flex items-center justify-between gap-2 transition-all duration-300 ${
-          controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
-        }`}
-      >
-        <div className="pointer-events-auto flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Back"
-            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            <ArrowLeft className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
-          </button>
-          <span
-            className="hidden sm:inline-flex items-center px-3.5 h-9 rounded-full backdrop-blur-2xl border text-[13px] font-medium truncate max-w-[260px] shadow-[0_6px_20px_rgba(0,0,0,0.06)]"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            {book.title}
-          </span>
-        </div>
-
-        <div className="pointer-events-auto flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
+      <ReaderChrome
+        title={book.title}
+        visible={controlsActive}
+        dark={dark}
+        progress={progressPct}
+        pageIndex={progressPct}
+        pageCount={101}
+        onSeek={(index) => void viewRef.current?.goToFraction?.(Math.min(0.999, index / 100))}
+        caption={
+          locale === 'en' ? `${progressPct}% read`
+            : locale === 'ar' ? `${progressPct}% مقروء`
+              : `已阅读 ${progressPct}%`
+        }
+        bookmarkActive={Boolean(activeBookmark)}
+        onBack={onClose}
+        onBookmark={() => void handleToggleBookmark()}
+        locale={locale}
+        actions={[
+          {
+            id: 'contents',
+            label: isEn ? 'Contents' : isAr ? 'الفهرس' : '目录',
+            icon: ListTree,
+            active: showToc && drawerTab === 'toc',
+            onSelect: () => {
               setDrawerTab('toc');
-              setShowToc((v) => !v);
+              setShowToc(true);
               setShowSettings(false);
-            }}
-            aria-label={isEn ? 'Contents & Notes' : '目录与笔记'}
-            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            <ListTree className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
+            },
+          },
+          {
+            id: 'search',
+            label: isEn ? 'Search in book' : isAr ? 'البحث داخل الكتاب' : '全文搜索',
+            icon: Search,
+            active: showToc && drawerTab === 'search',
+            onSelect: () => {
               setDrawerTab('search');
               setShowToc(true);
               setShowSettings(false);
-            }}
-            aria-label={isEn ? 'Search book' : '书内搜索'}
-            className="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            <Search className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleToggleBookmark()}
-            aria-label={isEn ? 'Bookmark' : '书签'}
-            className={`w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95 ${activeBookmark ? 'text-[#9B5B2E]' : ''}`}
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            <Bookmark className={`w-4 h-4 ${activeBookmark ? 'fill-current' : ''}`} />
-          </button>
-          <button
-            type="button"
-            onClick={() => openAiWithText('summarize')}
-            aria-label={isEn ? 'AI Reading Companion' : 'AI 伴读'}
-            className="h-10 px-3 rounded-full flex items-center gap-1.5 backdrop-blur-2xl border text-[12px] font-medium shadow-[0_8px_24px_rgba(0,0,0,0.10)] transition-transform active:scale-95 text-[#9B5B2E]"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{isEn ? 'AI' : 'AI 伴读'}</span>
-          </button>
-        </div>
-      </header>
+            },
+          },
+          {
+            id: 'notes',
+            label: isEn ? 'Reading notes' : isAr ? 'ملاحظات القراءة' : '阅读笔记',
+            icon: StickyNote,
+            active: showToc && drawerTab === 'notes',
+            onSelect: () => {
+              setDrawerTab('notes');
+              setShowToc(true);
+              setShowSettings(false);
+            },
+          },
+          {
+            id: 'appearance',
+            label: isEn ? 'Font & appearance' : isAr ? 'الخط والمظهر' : '字体与主题设置',
+            icon: Type,
+            active: showSettings,
+            onSelect: () => {
+              setShowSettings(true);
+              setShowToc(false);
+            },
+          },
+          {
+            id: 'assistant',
+            label: isEn ? 'ONE reading assistant' : isAr ? 'مساعد القراءة ONE' : 'ONE AI 伴读',
+            icon: Sparkles,
+            onSelect: () => openAiWithText('summarize'),
+          },
+          {
+            id: 'layout',
+            label: flow === 'paginated'
+              ? (isEn ? 'Switch to scrolling' : isAr ? 'التبديل إلى التمرير' : '切换连续滚动')
+              : (isEn ? 'Switch to pages' : isAr ? 'التبديل إلى الصفحات' : '切换分页阅读'),
+            icon: Rows3,
+            active: flow === 'scrolled',
+            onSelect: () => setFlow((value) => value === 'paginated' ? 'scrolled' : 'paginated'),
+          },
+        ]}
+      />
 
-      <div className="relative flex-1 min-h-0 flex overflow-hidden pt-[var(--one-safe-top)]">
+      <div className="relative flex-1 min-h-0 flex overflow-hidden pt-[calc(var(--one-reader-safe-top)_+_3.5rem)] pb-[calc(var(--one-reader-safe-bottom)_+_3rem)]">
         {showToc && (
           <aside
             onClick={(e) => e.stopPropagation()}
@@ -1004,7 +1013,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           {showSettings && (
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`fixed bottom-16 ${
+              className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${
                 uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
               } w-72 max-w-[88vw] max-h-[74vh] overflow-y-auto rounded-3xl backdrop-blur-2xl border p-4 shadow-[0_20px_50px_rgba(0,0,0,0.18)] z-40`}
               style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
@@ -1160,169 +1169,6 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           )}
         </div>
       </div>
-
-      {/* Bottom-Right Translucent Circular Liquid-Glass Button (Aa / Settings) */}
-      <button
-        type="button"
-        onClick={() => setShowSettings((v) => !v)}
-        aria-label="阅读外观与排版"
-        className={`fixed bottom-[max(18px,calc(var(--one-safe-bottom)+10px))] ${
-          uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
-        } z-40 w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.12)] transition-all duration-300 cursor-pointer active:scale-95 ${
-          controlsActive ? 'opacity-100 scale-100' : 'opacity-0 scale-90 pointer-events-none'
-        } ${showSettings ? 'ring-2 ring-[#9B5B2E]/60 text-[#9B5B2E]' : ''}`}
-        style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-      >
-        <Type className="w-4 h-4" />
-      </button>
-
-      {/* Passage Selection Action Bar (Highlight / Note / Translate / AI Explain) */}
-      {selectedPassage && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="fixed bottom-24 inset-x-0 z-50 flex justify-center px-4 pointer-events-none"
-        >
-          <div
-            className="pointer-events-auto max-w-md w-full sm:w-auto rounded-2xl backdrop-blur-2xl border shadow-[0_18px_48px_rgba(0,0,0,0.22)] p-2 space-y-2"
-            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-          >
-            <div className="flex items-center gap-1 flex-wrap justify-center">
-              <button
-                type="button"
-                onClick={async () => {
-                  await saveAnnotationRecord({ kind: 'highlight', selectedText: selectedPassage, color: 'yellow' });
-                  setSelectedPassage(null);
-                  showToast(isEn ? 'Highlighted' : '已划线保存');
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <Highlighter className="w-3.5 h-3.5 text-[#C99A00]" />
-                <span>{isEn ? 'Highlight' : '划线'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setNoteComposerOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <StickyNote className="w-3.5 h-3.5 text-[#9B5B2E]" />
-                <span>{isEn ? 'Note' : '批注'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openAiWithText('translate', selectedPassage)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <Languages className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Translate' : '翻译'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openAiWithText('explain', selectedPassage)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-medium text-[#9B5B2E] hover:bg-black/5 dark:hover:bg-white/10"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>{isEn ? 'AI Explain' : 'AI 精讲'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedPassage(null);
-                  setNoteComposerOpen(false);
-                }}
-                aria-label="Close"
-                className="w-7 h-7 rounded-xl flex items-center justify-center opacity-60 hover:opacity-100"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-            {noteComposerOpen && (
-              <div className="flex items-center gap-1.5 pt-1 border-t" style={{ borderColor: glassBorder }}>
-                <input
-                  type="text"
-                  value={noteDraft}
-                  onChange={(e) => setNoteDraft(e.target.value)}
-                  placeholder={isEn ? 'Write a thought...' : '写下你的批注想法...'}
-                  className="flex-1 h-8 px-2.5 rounded-xl border bg-transparent text-[12.5px] focus:outline-none focus:border-[#9B5B2E]"
-                  style={{ borderColor: glassBorder }}
-                />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await saveAnnotationRecord({
-                      kind: 'note',
-                      selectedText: selectedPassage,
-                      note: noteDraft.trim(),
-                    });
-                    setNoteDraft('');
-                    setNoteComposerOpen(false);
-                    setSelectedPassage(null);
-                    showToast(isEn ? 'Note saved' : '批注已保存');
-                  }}
-                  className="h-8 px-3 rounded-xl bg-[#9B5B2E] text-white text-[12px] font-medium shrink-0"
-                >
-                  {isEn ? 'Save' : '保存'}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Subtle status toast */}
-      {toastMsg && (
-        <div className="fixed top-16 inset-x-0 z-50 flex justify-center pointer-events-none">
-          <div className="px-3.5 py-1.5 rounded-full bg-[#1E1D1B]/90 text-white text-[12px] font-medium shadow-lg">
-            {toastMsg}
-          </div>
-        </div>
-      )}
-
-      {/* Auto-hiding prev/next + interactive progress scrubber pill */}
-      <div
-        className={`fixed bottom-[max(36px,calc(var(--one-safe-bottom)+26px))] inset-x-0 z-30 flex justify-center px-4 pointer-events-none transition-all duration-300 ${
-          controlsActive ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2'
-        }`}
-      >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="pointer-events-auto h-10 px-3 rounded-full backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.10)] flex items-center gap-2.5 max-w-md w-full sm:w-auto"
-          style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
-        >
-          <button type="button" onClick={() => prevPage()} aria-label="Previous" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 shrink-0">
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={progressPct}
-            aria-label={isEn ? 'Reading progress' : '阅读进度'}
-            onChange={(e) => {
-              const nextPct = Number(e.target.value);
-              setProgressPct(nextPct);
-              void viewRef.current?.goToFraction?.(Math.min(0.999, Math.max(0, nextPct / 100)));
-            }}
-            className="w-32 sm:w-44 accent-[#9B5B2E] cursor-pointer"
-          />
-          <span className="text-[11.5px] opacity-75 tabular-nums min-w-[36px] text-center shrink-0">{progressPct}%</span>
-          <button type="button" onClick={() => nextPage()} aria-label="Next" className="w-7 h-7 rounded-full flex items-center justify-center hover:bg-black/5 shrink-0">
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      {/* Minimal quiet bottom progress caption + ultra-thin hairline track */}
-      <footer className="shrink-0 z-20 pointer-events-none select-none pb-[var(--one-safe-bottom)]">
-        <div className="px-4 py-1 flex items-center justify-center text-[11px] opacity-75 tabular-nums">
-          {progressPct}%
-        </div>
-        <div className="w-full h-[2px] bg-black/[0.06] dark:bg-white/[0.08]">
-          <div
-            className="h-full bg-[#9B5B2E]/75 transition-[width] duration-300"
-            style={{ width: `${Math.min(100, Math.max(2, progressPct))}%` }}
-          />
-        </div>
-      </footer>
 
       {tappedWord && (
         <InstantWordCard

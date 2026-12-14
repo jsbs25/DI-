@@ -21,6 +21,8 @@ export interface PaperFlipState {
   snapshotCanvas?: HTMLCanvasElement | null;
   /** Optional normalized Y (0=top .. 1=bottom) where the user started/dragged the curl */
   cornerRelY?: number;
+  /** Dynamic diagonal curl-axis angle derived from the user's pointer vector (radians). */
+  dragAngle?: number;
   /** Safe cloned DOM element fallback when WebGL is unavailable */
   snapshotNode?: HTMLElement | null;
   snapshotMaxWidth?: number;
@@ -40,6 +42,7 @@ const FALLBACK_STRIP_COUNT = 18;
 interface FlipMetrics {
   progress: number;
   cornerRelY: number;
+  dragAngle: number;
   mode: 'idle' | 'dragging' | 'settling';
   targetProgress: number;
   releaseVelocity?: number; // progress units per second
@@ -51,6 +54,7 @@ export function usePaperFlip() {
   const metricsRef = useRef<FlipMetrics>({
     progress: 0,
     cornerRelY: 0.84,
+    dragAngle: 0,
     mode: 'idle',
     targetProgress: 1,
     releaseVelocity: 0,
@@ -60,6 +64,7 @@ export function usePaperFlip() {
     metricsRef.current = {
       progress: 0,
       cornerRelY: typeof f.cornerRelY === 'number' ? f.cornerRelY : 0.84,
+      dragAngle: typeof f.dragAngle === 'number' ? f.dragAngle : 0,
       mode: 'settling',
       targetProgress: 1,
       releaseVelocity: 0,
@@ -72,6 +77,7 @@ export function usePaperFlip() {
       metricsRef.current = {
         progress: Math.min(0.98, Math.max(0.01, initialProgress)),
         cornerRelY: Math.min(0.92, Math.max(0.08, cornerRelY)),
+        dragAngle: typeof f.dragAngle === 'number' ? f.dragAngle : 0,
         mode: 'dragging',
         targetProgress: 1,
         releaseVelocity: 0,
@@ -81,11 +87,14 @@ export function usePaperFlip() {
     [],
   );
 
-  const updateInteractive = useCallback((progress: number, cornerRelY?: number) => {
+  const updateInteractive = useCallback((progress: number, cornerRelY?: number, dragAngle?: number) => {
     if (metricsRef.current.mode !== 'dragging') return;
     metricsRef.current.progress = Math.min(0.99, Math.max(0.01, progress));
     if (typeof cornerRelY === 'number') {
       metricsRef.current.cornerRelY = Math.min(0.92, Math.max(0.08, cornerRelY));
+    }
+    if (typeof dragAngle === 'number') {
+      metricsRef.current.dragAngle = Math.min(0.62, Math.max(-0.62, dragAngle));
     }
   }, []);
 
@@ -376,6 +385,7 @@ uniform float uProgress;
 uniform float uSpread;
 uniform float uHingeLeft;
 uniform float uCornerY;
+uniform float uDragAngle;
 uniform vec3 uPaper;
 uniform vec3 uPaperBack;
 uniform float uIsDark;
@@ -417,7 +427,7 @@ vec3 sampleBackface(vec2 Q, float aspect) {
   vec3 f3 = texture2D(uFrontTex, clamp(buv + vec2(-d * 0.4, d), 0.001, 0.999)).rgb;
   vec3 f4 = texture2D(uFrontTex, clamp(buv - vec2(-d * 0.4, d), 0.001, 0.999)).rgb;
   vec3 avgFront = (f0 * 2.4 + f1 + f2 + f3 + f4) / 6.4;
-  float bleedWeight = uIsDark > 0.5 ? 0.14 : 0.21;
+  float bleedWeight = uIsDark > 0.5 ? 0.10 : 0.12;
   return mix(uPaperBack, avgFront, bleedWeight) + vec3(paperFiberGrain(buv));
 }
 
@@ -461,7 +471,8 @@ void main() {
   float cornerBias = clamp((0.5 - glCornerY) * 2.0, -0.84, 0.84);
   float tiltStart = clamp(cornerBias * 0.54, -0.46, 0.46);
   float pivotCurve = pow(clamp(1.0 - arcP * 1.08, 0.0, 1.0), 1.35);
-  float tilt = tiltStart * pivotCurve;
+  float pointerTilt = clamp(uDragAngle, -0.62, 0.62);
+  float tilt = (tiltStart * 0.52 + pointerTilt * 0.72) * pivotCurve;
   vec2 n = normalize(vec2(1.0, -tilt));
 
   float dMax = max(dot(vec2(sheetW, 0.0), n), dot(vec2(sheetW, 1.0), n));
@@ -485,7 +496,7 @@ void main() {
   float dropShadow = 0.0;
   if (s > R) {
     float sd = s - R;
-    dropShadow = (0.36 * exp(-sd / (R * 1.05)) + 0.12 * exp(-sd / (R * 3.6))) * (0.28 + 0.72 * arc);
+    dropShadow = (0.31 * exp(-sd / (R * 1.45)) + 0.14 * exp(-sd / (R * 4.8))) * (0.28 + 0.72 * arc);
   } else if (s > 0.0) {
     dropShadow = 0.24 * arc;
   }
@@ -702,7 +713,9 @@ const CssStripFallback: React.FC<{
         const deg = Math.min(180, Math.max(0, baseDeg));
         const rad = (deg * Math.PI) / 180;
         const ox = geo.hingeLeft ? xAcc : sheetW - xAcc - stripW;
-        el.style.transform = `translate3d(${ox.toFixed(1)}px, 0, ${zAcc.toFixed(1)}px) rotateY(${(sign * deg).toFixed(1)}deg)`;
+        const stripRatio = si / Math.max(1, FALLBACK_STRIP_COUNT - 1) - 0.5;
+        const diagonal = stripRatio * (m?.dragAngle || 0) * 16;
+        el.style.transform = `translate3d(${ox.toFixed(1)}px, 0, ${zAcc.toFixed(1)}px) rotateZ(${diagonal.toFixed(2)}deg) rotateY(${(sign * deg).toFixed(1)}deg)`;
         xAcc += Math.cos(rad) * stripW;
         zAcc += Math.sin(rad) * stripW;
       }
@@ -911,6 +924,7 @@ export const PaperFlipOverlay: React.FC<{
     const uSpread = gl.getUniformLocation(prog, 'uSpread');
     const uHingeLeft = gl.getUniformLocation(prog, 'uHingeLeft');
     const uCornerY = gl.getUniformLocation(prog, 'uCornerY');
+    const uDragAngle = gl.getUniformLocation(prog, 'uDragAngle');
     const uPaper = gl.getUniformLocation(prog, 'uPaper');
     const uPaperBack = gl.getUniformLocation(prog, 'uPaperBack');
     const uIsDark = gl.getUniformLocation(prog, 'uIsDark');
@@ -930,10 +944,11 @@ export const PaperFlipOverlay: React.FC<{
     gl.viewport(0, 0, glCanvas.width, glCanvas.height);
     gl.clearColor(0, 0, 0, 0);
 
-    const drawFrame = (p: number, cornerY: number) => {
+    const drawFrame = (p: number, cornerY: number, dragAngle = 0) => {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform1f(uProgress, Math.min(1, Math.max(0, p)));
       gl.uniform1f(uCornerY, Math.min(0.92, Math.max(0.08, cornerY)));
+      gl.uniform1f(uDragAngle, Math.min(0.62, Math.max(-0.62, dragAngle)));
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     };
 
@@ -964,7 +979,7 @@ export const PaperFlipOverlay: React.FC<{
       if (m.mode === 'dragging') {
         lastProgress = m.progress;
         prevMode = 'dragging';
-        drawFrame(m.progress, cornerY);
+        drawFrame(m.progress, cornerY, m.dragAngle);
         rafId = requestAnimationFrame(tick);
         return;
       }
@@ -983,7 +998,7 @@ export const PaperFlipOverlay: React.FC<{
         const easeOut = 1 - Math.pow(1 - t, 3);
         const p = settleStartProgress + (m.targetProgress - settleStartProgress) * easeOut;
         lastProgress = p;
-        drawFrame(p, cornerY);
+        drawFrame(p, cornerY, m.dragAngle);
         if (t >= 1) {
           const completed = m.targetProgress >= 0.5;
           const cb = m.onSettled;
