@@ -10,8 +10,8 @@ import { getTutorSpeechPrefs } from '../components/learning/tutorPrefs.ts';
 import {
   attachLipSyncToMediaElement,
   CLOSED_LIP_SYNC_FRAME,
+  WebAudioLipSyncAnalyzer,
   type LiveLipSyncFrame,
-  type WebAudioLipSyncAnalyzer,
 } from '../components/ai/webAudioLipSyncAnalyzer.ts';
 
 export type SpeechModule = 'language' | 'library' | 'floating' | 'general';
@@ -49,15 +49,277 @@ const audioUrlCache = new Map<string, string>();
 const inFlightTtsFetches = new Map<string, Promise<string | null>>();
 let activeAudioEl: HTMLAudioElement | null = null;
 let activeAudioLipSync: WebAudioLipSyncAnalyzer | null = null;
+let activePcmPlayer: ExpressivePcmStreamPlayer | null = null;
 let activeAbortController: AbortController | null = null;
 let activePlaySeq = 0;
 // 逐音口型（用户定版 2026-11-28）：记录正在读的文字与进度，头像按进度逐字对口型
 let activeSpeechText = '';
 
+/**
+ * Plays the existing ONE 24kHz PCM TTS stream directly through Web Audio.
+ * Chunks are scheduled as they arrive; we never wait for a complete WAV/Base64 blob.
+ */
+class ExpressivePcmStreamPlayer {
+  readonly context: AudioContext;
+  readonly lipSync: WebAudioLipSyncAnalyzer;
+  readonly completion: Promise<boolean>;
+  private readonly gain: GainNode;
+  private readonly compressor: DynamicsCompressorNode;
+  private readonly playbackRate: number;
+  private readonly sources = new Set<AudioBufferSourceNode>();
+  private nextStartTime = 0;
+  private streamFinished = false;
+  private completed = false;
+  private stopped = false;
+  private started = false;
+  private resolveCompletion!: (played: boolean) => void;
+  receivedChunks = 0;
+
+  constructor(playbackRate: number, private readonly onStart: () => void) {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) throw new Error('Web Audio is not supported in this browser.');
+    let context: AudioContext;
+    try {
+      context = new Ctx({ sampleRate: 24000, latencyHint: 'interactive' });
+    } catch {
+      context = new Ctx();
+    }
+    this.context = context;
+    this.playbackRate = Math.max(0.65, Math.min(1.5, playbackRate || 1));
+    this.gain = context.createGain();
+    this.gain.gain.value = 0.88;
+    this.compressor = context.createDynamicsCompressor();
+    this.compressor.threshold.value = -18;
+    this.compressor.knee.value = 12;
+    this.compressor.ratio.value = 6;
+    this.compressor.attack.value = 0.004;
+    this.compressor.release.value = 0.12;
+    this.lipSync = new WebAudioLipSyncAnalyzer(context, 512);
+    this.gain.connect(this.compressor);
+    this.compressor.connect(this.lipSync.analyser);
+    this.lipSync.analyser.connect(context.destination);
+    this.nextStartTime = context.currentTime;
+    this.completion = new Promise<boolean>((resolve) => {
+      this.resolveCompletion = resolve;
+    });
+  }
+
+  /** Must be called synchronously from the original play click to unlock iOS Safari. */
+  resumeFromUserGesture(): void {
+    if (this.context.state === 'suspended') {
+      void this.context.resume().catch(() => {});
+    }
+  }
+
+  isPlaying(): boolean {
+    return !this.stopped && this.context.state === 'running' && this.sources.size > 0;
+  }
+
+  enqueue(base64Pcm24k: string): boolean {
+    if (this.stopped || this.completed || !base64Pcm24k) return false;
+    try {
+      const binary = atob(base64Pcm24k);
+      const usableBytes = binary.length - (binary.length % 2);
+      if (usableBytes < 2) return false;
+      const bytes = new Uint8Array(usableBytes);
+      for (let i = 0; i < usableBytes; i++) bytes[i] = binary.charCodeAt(i);
+      const view = new DataView(bytes.buffer);
+      const samples = new Float32Array(usableBytes / 2);
+      for (let i = 0; i < samples.length; i++) {
+        samples[i] = view.getInt16(i * 2, true) / 32768;
+      }
+      if (!samples.length) return false;
+
+      const buffer = this.context.createBuffer(1, samples.length, 24000);
+      buffer.copyToChannel(samples, 0);
+      const source = this.context.createBufferSource();
+      source.buffer = buffer;
+      source.playbackRate.value = this.playbackRate;
+      source.connect(this.gain);
+
+      const startAt = Math.max(this.context.currentTime + 0.008, this.nextStartTime);
+      this.nextStartTime = startAt + buffer.duration / this.playbackRate;
+      this.sources.add(source);
+      source.onended = () => {
+        this.sources.delete(source);
+        try { source.disconnect(); } catch {}
+        this.resolveIfDrained();
+      };
+      source.start(startAt);
+      this.receivedChunks += 1;
+      if (!this.started) {
+        this.started = true;
+        this.onStart();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  finish(): void {
+    this.streamFinished = true;
+    this.resolveIfDrained();
+  }
+
+  stop(): void {
+    if (this.completed) return;
+    this.stopped = true;
+    this.streamFinished = true;
+    for (const source of this.sources) {
+      try {
+        source.onended = null;
+        source.stop();
+        source.disconnect();
+      } catch {}
+    }
+    this.sources.clear();
+    this.resolveCompletionOnce(false);
+  }
+
+  dispose(): void {
+    if (!this.completed) this.stop();
+    this.lipSync.reset();
+    try { this.gain.disconnect(); } catch {}
+    try { this.compressor.disconnect(); } catch {}
+    try { this.lipSync.analyser.disconnect(); } catch {}
+    if (this.context.state !== 'closed') {
+      void this.context.close().catch(() => {});
+    }
+  }
+
+  private resolveIfDrained(): void {
+    if (this.streamFinished && this.sources.size === 0) {
+      this.resolveCompletionOnce(this.receivedChunks > 0 && !this.stopped);
+    }
+  }
+
+  private resolveCompletionOnce(played: boolean): void {
+    if (this.completed) return;
+    this.completed = true;
+    this.resolveCompletion(played);
+  }
+}
+
+function releasePcmPlayer(player: ExpressivePcmStreamPlayer): void {
+  if (activePcmPlayer === player) activePcmPlayer = null;
+  if (activeAudioLipSync === player.lipSync) activeAudioLipSync = null;
+  player.dispose();
+}
+
+type PcmStreamAttempt = 'played' | 'unavailable' | 'failed' | 'aborted';
+
+async function playExpressivePcmStream(params: {
+  cleanText: string;
+  resolvedLang: string;
+  mod: SpeechModule;
+  emotion: SpeechEmotion;
+  voiceName?: string;
+  locale?: string;
+  rate: number;
+  signal: AbortSignal;
+  seq: number;
+  onStart?: () => void;
+}): Promise<PcmStreamAttempt> {
+  let player: ExpressivePcmStreamPlayer | null = null;
+  try {
+    player = new ExpressivePcmStreamPlayer(params.rate, () => {
+      if (params.seq === activePlaySeq && !params.signal.aborted) params.onStart?.();
+    });
+    activePcmPlayer = player;
+    activeAudioLipSync = player.lipSync;
+    activeSpeechText = params.cleanText;
+    // Called before fetch/await so a tap on iOS Safari unlocks the audio context.
+    player.resumeFromUserGesture();
+
+    const response = await fetch('/api/ai/tts/stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+      credentials: 'include',
+      signal: params.signal,
+      body: JSON.stringify({
+        text: params.cleanText,
+        lang: params.resolvedLang,
+        module: params.mod,
+        emotion: params.emotion,
+        voiceName: params.voiceName,
+        locale: params.locale || undefined,
+      }),
+    });
+
+    if (!response.ok || !response.body) {
+      const status: PcmStreamAttempt = response.status === 404 || response.status === 405
+        ? 'unavailable'
+        : 'failed';
+      releasePcmPlayer(player);
+      return status;
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let pending = '';
+    let serverReportedError = false;
+
+    const consumeLine = (line: string) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      try {
+        const frame = JSON.parse(trimmed);
+        if (frame?.type === 'audio' && typeof frame.data === 'string') {
+          player?.enqueue(frame.data);
+        } else if (frame?.type === 'error') {
+          serverReportedError = true;
+        }
+      } catch {
+        // Ignore a malformed transport line; the next complete NDJSON frame may still be valid.
+      }
+    };
+
+    for (;;) {
+      if (params.signal.aborted || params.seq !== activePlaySeq) break;
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+      let newline = pending.indexOf('\n');
+      while (newline >= 0) {
+        consumeLine(pending.slice(0, newline));
+        pending = pending.slice(newline + 1);
+        newline = pending.indexOf('\n');
+      }
+    }
+    pending += decoder.decode();
+    if (pending.trim()) consumeLine(pending);
+
+    if (params.signal.aborted || params.seq !== activePlaySeq) {
+      player.stop();
+      return 'aborted';
+    }
+
+    if (player.receivedChunks === 0 && serverReportedError) {
+      player.stop();
+      return 'failed';
+    }
+
+    player.finish();
+    const played = await player.completion;
+    if (params.seq !== activePlaySeq || params.signal.aborted) return 'aborted';
+    return played ? 'played' : 'failed';
+  } catch (err: any) {
+    if (params.signal.aborted || params.seq !== activePlaySeq || err?.name === 'AbortError') {
+      return 'aborted';
+    }
+    return 'unavailable';
+  } finally {
+    if (player) {
+      releasePcmPlayer(player);
+    }
+  }
+}
+
 /** Real-time Web Audio API lip-sync frame sampled directly from expressiveSpeech audio output */
 export function getExpressiveSpeechLipSyncFrame(): LiveLipSyncFrame {
   const audio = activeAudioEl;
-  const playing = Boolean(audio && !audio.paused && !audio.ended);
+  const playing = Boolean((audio && !audio.paused && !audio.ended) || activePcmPlayer?.isPlaying());
   if (activeAudioLipSync && playing) {
     return activeAudioLipSync.sample(true);
   }
@@ -70,6 +332,7 @@ export function getExpressiveSpeechLipSyncFrame(): LiveLipSyncFrame {
  * 口型层据此闭嘴），避免口型从一开始就超前于声音。
  */
 export function getExpressiveSpeechPlayback(): { text: string; progress: number } | null {
+  if (activePcmPlayer?.isPlaying()) return { text: activeSpeechText, progress: -0.01 };
   const audio = activeAudioEl;
   if (!audio || audio.paused || audio.ended) return null;
   const d = audio.duration;
@@ -307,6 +570,12 @@ export function stopExpressiveSpeech(): void {
     } catch {}
     activeAudioEl = null;
   }
+  if (activePcmPlayer) {
+    const player = activePcmPlayer;
+    activePcmPlayer = null;
+    player.stop();
+    player.dispose();
+  }
   if (activeAudioLipSync) {
     activeAudioLipSync.reset();
     activeAudioLipSync = null;
@@ -401,21 +670,48 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
   activeAbortController = controller;
 
   try {
-    const wavUrl = await fetchExpressiveTtsAudioUrl({
-      cleanText,
-      resolvedLang,
-      mod,
-      emotion,
-      voiceName: opts.voiceName,
-      locale: locale || undefined,
-      signal: controller.signal,
-      segments: opts.segments,
-      onTimings: opts.onTimings,
-    });
-    if (seq !== activePlaySeq) return false;
-    if (wavUrl) {
-      const ok = await playUrl(wavUrl);
-      if (ok) return true;
+    let streamAttempt: PcmStreamAttempt | null = null;
+    if (mod === 'library') {
+      streamAttempt = await playExpressivePcmStream({
+        cleanText,
+        resolvedLang,
+        mod,
+        emotion,
+        voiceName: opts.voiceName,
+        locale: locale || undefined,
+        rate,
+        signal: controller.signal,
+        seq,
+        onStart: opts.onStart,
+      });
+      if (seq !== activePlaySeq || streamAttempt === 'aborted') return false;
+      if (streamAttempt === 'played') {
+        opts.onEnd?.();
+        return true;
+      }
+    }
+
+    // Older deployments without the streaming endpoint retain the previous unary path.
+    // When the stream endpoint responded but the synthesis failed, do not repeat the same
+    // full Gemini generation request; go directly to the existing lightweight fallback.
+    const shouldUseUnary = mod !== 'library' || streamAttempt === 'unavailable';
+    if (shouldUseUnary) {
+      const wavUrl = await fetchExpressiveTtsAudioUrl({
+        cleanText,
+        resolvedLang,
+        mod,
+        emotion,
+        voiceName: opts.voiceName,
+        locale: locale || undefined,
+        signal: controller.signal,
+        segments: opts.segments,
+        onTimings: opts.onTimings,
+      });
+      if (seq !== activePlaySeq) return false;
+      if (wavUrl) {
+        const ok = await playUrl(wavUrl);
+        if (ok) return true;
+      }
     }
 
     // Secondary network neural voice proxy before touching browser robotic TTS
