@@ -168,7 +168,7 @@ import {
 } from './server/aiImageGenerator.ts';
 import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
-import { crawlResourceBatch, getResourceBook, loadResourceLibrary, readShamelaPage, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, startResourceCrawler } from './server/resourceLibrary.ts';
+import { crawlResourceBatch, getResourceBook, loadResourceLibrary, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, startResourceCrawler } from './server/resourceLibrary.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
 import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
 import {
@@ -10618,6 +10618,16 @@ app.get('/api/library/resource-search', (req, res) => {
     availability: b.canImport ? 'provider-download' : 'in-site-read',
   }));
   res.json({ success: true, query: q, results, counts: resourceCounts() });
+});
+app.get('/api/library/resource-browse', (req, res) => {
+  const category = typeof req.query.category === 'string' ? req.query.category : '全部';
+  const lang = typeof req.query.lang === 'string' ? req.query.lang : 'all';
+  const slot = Math.floor(Date.now() / (5 * 60 * 1000));
+  const books = browseResourceLibrary(category, lang, slot, 24).map(b => ({
+    ...b, sourceName: b.source, officialUrl: b.sourceUrl, rightsClassification: b.rights,
+    availability: b.canImport ? 'provider-download' : 'in-site-read',
+  }));
+  res.json({ success: true, category, lang, books, counts: resourceCounts(), categories: resourceCategories() });
 });
 app.get('/api/library/resource-read', async (req, res) => {
   const id = typeof req.query.id === 'string' ? req.query.id : '';
