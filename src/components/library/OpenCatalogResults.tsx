@@ -11,15 +11,15 @@ import {
 } from './ExternalBookSearch.tsx';
 
 const HEADING = {
-  zh: '开放馆藏',
-  en: 'Open Catalogs',
-  ar: 'الفهارس المفتوحة',
+  zh: 'ONE 书库',
+  en: 'ONE Library',
+  ar: 'مكتبة ONE',
 } as const;
 
 const SUBTITLE = {
-  zh: '开放馆藏里搜到的书，可直接导入到我的书架',
-  en: 'Found in open catalogs — import straight to your shelf',
-  ar: 'كتب من الفهارس المفتوحة — استوردها مباشرة إلى رفّك',
+  zh: '搜到的书，点开直接在书库阅读器里读',
+  en: 'Tap a book to read it in the ONE reader',
+  ar: 'اضغط الكتاب ليُفتح في قارئ ONE',
 } as const;
 
 // Session cache: same word searched again in this session returns instantly.
@@ -34,10 +34,12 @@ export function OpenCatalogResults({
   query,
   locale,
   onImported,
+  onOpenRecord,
 }: {
   query: string;
   locale: LibraryLocale;
   onImported?: () => void;
+  onOpenRecord?: (record: ExternalRecord) => Promise<void>;
 }) {
   const t = EXTERNAL_COPY[locale];
   const officialPortals = buildOfficialCatalogPortalLinks(query, locale);
@@ -113,24 +115,6 @@ export function OpenCatalogResults({
       </div>
       <p className="text-[12.5px] text-[#4F555E] dark:text-[#9A958C] -mt-1">{SUBTITLE[locale]}</p>
 
-      {officialPortals.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2" aria-label={locale === 'ar' ? 'مصادر بحث رسمية إضافية' : locale === 'en' ? 'More official catalog searches' : '更多官方书库搜索'}>
-          {officialPortals.map((portal) => (
-            <a
-              key={portal.id}
-              href={portal.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={portal.description}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 py-1.5 text-[12px] text-[var(--i2-text-secondary)] transition-colors hover:border-[var(--i2-seal)] hover:text-[var(--i2-text)]"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              <span>{portal.label}</span>
-            </a>
-          ))}
-        </div>
-      )}
-
       {loading && (
         <p className="flex items-center gap-2 text-[13px] text-[#4F555E] dark:text-[#9A958C]">
           <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B8381F]" />
@@ -151,6 +135,7 @@ export function OpenCatalogResults({
               record={record}
               locale={locale}
               onImported={onImported}
+              onOpenRecord={onOpenRecord}
             />
           ))}
         </div>

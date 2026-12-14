@@ -10891,7 +10891,36 @@ app.post('/api/library/ingest', async (req, res) => {
   if (rawSource === 'archive') return res.status(403).json({ success: false, error: '这本书暂时不能在站内读。' });
   const source = rawSource as LibrarySource;
   if (!isLibraryConnectorEnabled(source)) return res.status(503).json({ success: false, error: '这本书暂时导入不了。' });
-  if (source === 'shamela') return res.status(403).json({ success: false, error: '这本书点「站内读」直接读。' });
+  if (source === 'shamela') {
+    // 阿语书直接进书库阅读器：拉当前页文本成章，入书架后用自己的阅读器读。
+    try {
+      const parts = String(externalId || identifier || '').split(/[:/]/);
+      const page = await readShamelaPage(parts[0], Number(parts[1]) || undefined);
+      if (!page.text) return res.status(502).json({ success: false, error: '这本书暂时读不到，稍后再试。' });
+      const bookId = `shamela_${createHash('sha256').update(String(externalId || identifier)).digest('hex').slice(0, 24)}`;
+      const book: import('./src/types/index.ts').Book = {
+        id: bookId,
+        title: sanitizeImportedChapterTitle(title || page.title || 'كتاب', 'كتاب'),
+        author: author || '',
+        category: 'literature',
+        language: 'ar',
+        source: 'ONE 书库',
+        coverImage,
+        description: description || '',
+        readProgress: 0,
+        chapters: [{ id: 'ch1', title: page.title || title || 'الصفحة', content: page.text }],
+        rightsClassification: 'UNKNOWN',
+        textAvailability: 'full_text',
+        formatType: 'text',
+        copyrightStatus: 'copyrighted',
+      } as any;
+      const saved = store.addBook(book);
+      store.addToBookShelf(sessionUser.id, saved.id, 'reading');
+      return res.json({ success: true, book: saved });
+    } catch {
+      return res.status(502).json({ success: false, error: '这本书暂时读不到，稍后再试。' });
+    }
+  }
   if (source === 'openlibrary') return res.status(403).json({ success: false, error: '这本书暂时只能站内读，点「站内读」。' });
   if (source === 'loc') return res.status(403).json({ success: false, error: 'Library of Congress provides discovery metadata; item rights vary, so read digitized items on loc.gov.' });
   if (source === 'europeana') return res.status(403).json({ success: false, error: 'Europeana search provides cultural-heritage metadata and an official source link; item media and full-text import are not enabled.' });

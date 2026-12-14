@@ -31,7 +31,7 @@ export const PRIMARY_NAV: NavItem[] = [
   { id: 'aihub', tab: 'aihub', icon: Sparkles, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' }, mobilePrimary: true, desktopPrimary: true },
   { id: 'chat', tab: 'chat', icon: MessageCircle, label: { zh: '通讯', en: 'Messages', ar: 'التواصل' }, mobilePrimary: true, desktopPrimary: true },
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言', en: 'Language', ar: 'اللغات' }, mobilePrimary: true, desktopPrimary: true },
-  { id: 'library', tab: 'library', icon: BookOpen, label: { zh: '图书馆', en: 'Library', ar: 'المكتبة' }, mobilePrimary: true, desktopPrimary: true },
+  { id: 'library', tab: 'library', icon: BookOpen, label: { zh: '书库', en: 'Library', ar: 'المكتبة' }, mobilePrimary: true, desktopPrimary: true },
 ];
 
 export const EXPLORE_NAV: NavItem[] = [

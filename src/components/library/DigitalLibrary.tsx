@@ -209,7 +209,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [navSection, setNavSection] = useState<LibraryNavSection>('home');
   // 全部书籍每 5 分钟换一组（中文+阿文+英文，服务端缓存池）
   const [rotatingBooks, setRotatingBooks] = useState<ExternalRecord[]>([]);
-  const [inSiteRead, setInSiteRead] = useState<{ title: string; text: string; pdfUrl?: string } | null>(null);
   const [resourceCategory, setResourceCategory] = useState('全部');
   const [categoryBooks, setCategoryBooks] = useState<ExternalRecord[]>([]);
   useEffect(() => {
@@ -528,6 +527,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     },
     [shelfByBookId, storageOwnerId]
   );
+
+  // 点书直接进书库、用自己的阅读器打开（Boss 2026-12-14）：先导入书架再开阅读器，不嵌页不跳外站。
+  const openExternalInReader = useCallback(async (record: ExternalRecord) => {
+    const result = await importExternalRecord(record);
+    if (!result.ok || !result.book) throw new Error(result.error || '暂时打不开');
+    const book = result.book as Book;
+    setBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
+    void fetchLibraryData();
+    openReader(book);
+  }, [fetchLibraryData, openReader]);
 
   // Open a specific note, highlight, or bookmark directly inside the reader
   const handleOpenNoteInReader = useCallback(
@@ -1580,31 +1589,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           </div>
         )}
 
-        {/* 手机端分区入口（2026-12-14 Boss 下令去掉书库底部整行，入口挪到页面内，只留全站胶囊导航） */}
-        <nav aria-label="Library sections" className="md:hidden px-4 pt-3 flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {([
-            { id: 'home' as LibraryNavSection, label: t.home },
-            { id: 'library' as LibraryNavSection, label: t.myLibrary },
-            { id: 'notes' as LibraryNavSection, label: locale === 'en' ? 'Notes' : locale === 'ar' ? 'ملاحظات' : '笔记' },
-            { id: 'explore' as LibraryNavSection, label: t.explore },
-            { id: 'external' as LibraryNavSection, label: t.externalSources },
-          ] as const).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={navSection === item.id}
-              onClick={() => setNavSection(item.id)}
-              className={`shrink-0 min-h-[38px] rounded-full px-4 text-[13px] border transition-colors ${
-                navSection === item.id
-                  ? 'bg-[var(--i2-seal)] text-white border-transparent font-medium'
-                  : 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text-secondary)] border-[var(--i2-card-border)]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
-
         {/* Main Scrollable Library Canvas */}
         <main className="flex-1 overflow-y-auto px-4 sm:px-7 py-6 pb-28 md:pb-10">
           <div className="max-w-5xl mx-auto space-y-8">
@@ -2129,6 +2113,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <ExternalBookSearch
                 locale={locale}
                 onImported={() => void fetchLibraryData()}
+                onOpenRecord={openExternalInReader}
                 sharedQuery={searchQuery}
                 onSharedQueryChange={setSearchQuery}
               />
@@ -2287,11 +2272,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     key={record.id}
                     type="button"
                     title={`${record.title}${record.author ? ` · ${record.author}` : ''}`}
-                    onClick={() => {
-                      void fetch(`/api/library/resource-read?id=${encodeURIComponent(record.id)}`, { credentials: 'include' })
-                        .then(r => r.json()).then(d => setInSiteRead({ title: record.title, text: d?.text || d?.error || '暂时读不到，稍后再试。', pdfUrl: d?.pdfUrl }))
-                        .catch(() => setInSiteRead({ title: record.title, text: '暂时读不到，稍后再试。' }));
-                    }}
+                    onClick={() => { void openExternalInReader(record).catch(() => setSearchQuery(record.title)); }}
                     className="group flex flex-col text-left cursor-pointer rounded-2xl p-1.5 -m-1.5 transition-colors hover:bg-[var(--i2-surface-elevated)]/60"
                   >
                     <div className="relative w-full aspect-[2/3]">
@@ -2339,6 +2320,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 query={searchQuery}
                 locale={locale}
                 onImported={() => void fetchLibraryData()}
+                onOpenRecord={openExternalInReader}
               />
             )}
           </div>
@@ -2346,19 +2328,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       </div>
 
-{inSiteRead && (
-        <div className="fixed inset-0 z-[90] bg-black/45 flex items-end sm:items-center justify-center sm:p-6" onClick={() => setInSiteRead(null)}>
-          <div className="bg-[var(--i2-surface-elevated)] w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-start justify-between gap-3">
-              <h3 dir="auto" className="text-[17px] font-semibold">{inSiteRead.title}</h3>
-              <button type="button" onClick={() => setInSiteRead(null)} className="shrink-0 rounded-full border border-[var(--i2-border)] px-3 py-1 text-[12px]">关闭</button>
-            </div>
-            {inSiteRead.pdfUrl
-              ? <iframe title={inSiteRead.title} src={inSiteRead.pdfUrl} className="mt-3 h-[74dvh] w-full rounded-xl border border-[var(--i2-border)]" />
-              : <p dir="auto" className="mt-3 whitespace-pre-wrap text-[16px] leading-[1.95] text-[var(--i2-text)]">{inSiteRead.text}</p>}
-          </div>
-        </div>
-      )}
       {/* DESKTOP (>=1280px): Dedicated Right Book Inspector Pane */}
       <aside className="hidden xl:block w-[320px] shrink-0 border-s border-[var(--i2-card-border)] dark:border-[var(--i2-border)]">
         <BookInspector

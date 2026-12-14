@@ -1080,7 +1080,7 @@ export default function App() {
           academy: '学习学院',
           'arabic-learning': '语言学习',
           interpreter: '实时翻译',
-          library: '数字图书馆',
+          library: '书库',
           knowledge: '知识图谱',
           universe: '探索空间',
           aihub: 'AI 中心',

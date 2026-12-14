@@ -22,7 +22,7 @@ export const CORE_PILLAR_NAV: DockItem[] = [
   { id: 'aihub', tab: 'aihub', icon: Sparkles, labelZh: 'ONE AI', labelEn: 'ONE AI', labelAr: 'الذكاء', group: 'core' },
   { id: 'messages', tab: 'chat', icon: MessageCircle, labelZh: '通讯', labelEn: 'Connect', labelAr: 'التواصل', group: 'core' },
   { id: 'learning', tab: 'arabic-learning', icon: GraduationCap, labelZh: '语言中心', labelEn: 'Language', labelAr: 'اللغات', group: 'core' },
-  { id: 'library', tab: 'library', icon: BookOpen, labelZh: '图书馆', labelEn: 'Library', labelAr: 'المكتبة', group: 'core' },
+  { id: 'library', tab: 'library', icon: BookOpen, labelZh: '书库', labelEn: 'Library', labelAr: 'المكتبة', group: 'core' },
 ];
 
 // Mobile subpage dock: Home + the exact same 4 core pillars
