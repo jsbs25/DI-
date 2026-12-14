@@ -1349,7 +1349,7 @@ export default function App() {
         {false && currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
         {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
-        {currentUser && currentTab !== 'chat' && agentSnap.commDrawerOpen && (
+        {currentUser && currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen && (
           <div
             className="i2-modal-backdrop i2-fade-in fixed inset-0 z-[77] bg-slate-950/45"
             onClick={() => uiStateManager.setCommDrawerOpen(false)}
@@ -1367,10 +1367,10 @@ export default function App() {
           onRefreshConversations={refreshConversations}
           onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }}
           directOpenSeq={directOpenSeq}
-          isVisible={currentTab === 'chat' || agentSnap.commDrawerOpen}
-          drawerMode={currentTab !== 'chat' && agentSnap.commDrawerOpen}
+          isVisible={currentTab === 'chat' || (currentTab !== 'interpreter' && agentSnap.commDrawerOpen)}
+          drawerMode={currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen}
           workspaceClassName={
-            currentTab !== 'chat' && agentSnap.commDrawerOpen
+            currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen
               ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
               : 'h-full w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col min-h-0'
           }
