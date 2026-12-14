@@ -25,6 +25,7 @@ import {
   Loader2,
   Maximize2,
   Mic,
+  MoreHorizontal,
   Pause,
   Pencil,
   PhoneCall,
@@ -682,6 +683,19 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   // Audio playback controls
   const [showAudioMixer, setShowAudioMixer] = useState<boolean>(false);
+  useEffect(() => {
+    if (!showAudioMixer) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowAudioMixer(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showAudioMixer]);
   const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
   const [audioControls, setAudioControls] = useState<AudioControlState>({
     playbackMode: 'ducking',
@@ -1870,7 +1884,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         </div>
 
         <div className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap">
-          <span className={capabilities ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse' : 'h-1.5 w-1.5 rounded-full bg-[var(--i2-text-tertiary)]'} />
+          <span className={isLive || capabilities?.availability?.geminiConfigured || capabilities?.availability?.openaiConfigured ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse' : isBusy ? 'h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse' : 'h-1.5 w-1.5 rounded-full bg-[var(--i2-text-tertiary)]'} />
           <span className="text-[14px] font-semibold tracking-[0.01em] text-[var(--i2-text)]">
             {isZh ? '实时翻译' : isAr ? 'الترجمة الفورية' : 'Live Translation'}
           </span>
@@ -1895,13 +1909,13 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         <section
           role="dialog"
           aria-modal="true"
-          aria-label={isZh ? '实时翻译设置' : 'Live translation settings'}
+          aria-labelledby="one-interpreter-settings-title"
           onClick={(event) => event.stopPropagation()}
           className="max-h-[82dvh] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-3xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 shadow-2xl"
         >
           <div className="mb-3 flex items-center justify-between border-b border-[var(--i2-separator)] pb-3">
             <div>
-              <h2 className="text-sm font-semibold text-[var(--i2-text)]">{isZh ? '翻译设置' : isAr ? 'إعدادات الترجمة' : 'Translation settings'}</h2>
+              <h2 id="one-interpreter-settings-title" className="text-sm font-semibold text-[var(--i2-text)]">{isZh ? '翻译设置' : isAr ? 'إعدادات الترجمة' : 'Translation settings'}</h2>
               <p className="mt-0.5 text-[11px] text-[var(--i2-text-tertiary)]">{isZh ? '常用控制保持在底部，更多选项收纳于此。' : 'Keep the essentials close; advanced controls live here.'}</p>
             </div>
             <button type="button" onClick={() => setShowAudioMixer(false)} className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={isZh ? '关闭设置' : 'Close settings'}>
@@ -2742,13 +2756,19 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 onSubmit={(e) => void handleSendQuickText(e)}
                 className="mb-2 flex shrink-0 items-center gap-2 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2"
               >
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   autoFocus
                   value={quickText}
                   onChange={(e) => setQuickText(e.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    }
+                  }}
                   placeholder={t.quickPlaceholder}
-                  className="min-w-0 flex-1 bg-transparent py-1 text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
+                  className="max-h-28 min-h-10 min-w-0 flex-1 resize-none bg-transparent py-1 text-sm leading-relaxed text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
                 />
                 <button
                   type="submit"
@@ -2809,7 +2829,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 <div className="relative flex flex-1 items-center justify-center">
                   {isLive && (
                     <>
-                      <span className="absolute h-[84px] w-[84px] animate-ping rounded-full opacity-20" style={{ background: accent }} />
+                      <span className="absolute h-[84px] w-[84px] animate-pulse rounded-full opacity-20" style={{ background: accent }} />
                       <span className="absolute h-[76px] w-[76px] rounded-full border" style={{ borderColor: accent, opacity: 0.45 }} />
                     </>
                   )}
