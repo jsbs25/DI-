@@ -367,7 +367,7 @@ export async function parseImportFile(
         fileHash,
         format: 'pdf',
         title: sanitizeImportedChapterTitle(pdfTitle, baseTitle),
-        author: pdfAuthor || (language === 'ar' ? 'ملف PDF محلي' : language === 'zh' ? '本地 PDF' : 'PDF Document'),
+        author: normalizeLibraryAuthor(pdfAuthor) || (language === 'ar' ? 'ملف PDF محلي' : language === 'zh' ? '本地 PDF' : 'PDF Document'),
         language,
         description: pdfDescription || undefined,
         coverImageBase64,
