@@ -12003,6 +12003,7 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
     question: typeof req.body.question === 'string' ? req.body.question : undefined,
     targetLanguage: typeof req.body.targetLanguage === 'string' ? req.body.targetLanguage : undefined,
     pageNumber: typeof req.body.pageNumber === 'number' ? req.body.pageNumber : undefined,
+    readerLocation: sanitizeBookReadingPosition(req.body.readerLocation) || undefined,
   });
   const safeHistory = Array.isArray(req.body.history)
     ? req.body.history
