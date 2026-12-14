@@ -27,6 +27,12 @@ import type {
 } from './types';
 import { resolveSpeculativePreviewDelay } from './speculativePreview.ts';
 import { AdaptiveNoiseGate, attenuatePcm16Frame, computePcm16Zcr, type AudioGateState } from './adaptiveNoiseGate.ts';
+import {
+  claimClientFirstVisibleTranslationLatencyMs,
+  clearClientSpeechStart,
+  createClientLiveLatencyTracker,
+  markClientSpeechStart,
+} from './liveTranslationLatency.ts';
 
 const BIN_UP_AUTO = 0x01;
 const BIN_UP_A = 0x02;
@@ -303,6 +309,8 @@ export class InterpreterAudioEngine {
   private audioGateState: AudioGateState = 'LISTENING';
   /** 280ms (14 x 20ms) pre-roll ring buffer so speech-band VAD never clips opening consonants */
   private speechPreRollFrames: Uint8Array[] = [];
+  /** Browser-monotonic speech-onset → first translated-text receive measurements. */
+  private clientLiveLatency = createClientLiveLatencyTracker();
   private deviceChangeHandler: (() => void) | null = null;
 
   // Client-side 400ms pre-roll ring buffer (20 frames * 20ms) while WS connects/reconnects
@@ -758,6 +766,7 @@ export class InterpreterAudioEngine {
     this.preferProvider = opts.preferProvider || 'auto';
     this.pipelineVersion = opts.pipelineVersion || 'v2';
     this.uplinkSeq = 0;
+    this.clientLiveLatency = createClientLiveLatencyTracker();
     this.isBidirectional = opts.bidirectional;
     this.preRollQueue = [];
     this.textOnlyChannels.clear();
@@ -1148,6 +1157,7 @@ export class InterpreterAudioEngine {
         } else if (msg.type === 'session.segment.update' && msg.segmentId) {
           this.lastAuthoritativeDeltaAt = Date.now();
           const chDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.reportClientFirstVisibleTranslation(chDir, msg.segmentId, msg.translatedText);
           this.callbacks.onPartial({
             segmentId: String(msg.segmentId),
             sequenceNumber: typeof msg.sequenceNumber === 'number' ? msg.sequenceNumber : undefined,
@@ -1169,6 +1179,8 @@ export class InterpreterAudioEngine {
           });
         } else if (msg.type === 'session.speculative.delta') {
           const targetSegId = String(msg.segmentId || '');
+          const speculativeChannel: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.reportClientFirstVisibleTranslation(speculativeChannel, targetSegId, msg.translatedText);
           // Only accept speculative deltas tied to a real backend segmentId (never ghost 'spec_live')
           if (targetSegId && targetSegId !== 'spec_live' && targetSegId !== 'speculative_live') {
             this.callbacks.onPartial({
@@ -1203,6 +1215,7 @@ export class InterpreterAudioEngine {
         } else if (msg.type === 'session.output_transcript.delta') {
           this.lastAuthoritativeDeltaAt = Date.now();
           const chDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.reportClientFirstVisibleTranslation(chDir, msg.segmentId, msg.fullText || msg.delta);
           this.callbacks.onPartial({
             segmentId: msg.segmentId,
             channel: chDir,
@@ -1226,9 +1239,12 @@ export class InterpreterAudioEngine {
             msg.channel === 'B' ? 'B' : 'A',
           );
         } else if (msg.type === 'session.segment.cancelled' && msg.segmentId) {
+          clearClientSpeechStart(this.clientLiveLatency, msg.channel === 'B' ? 'B' : 'A');
           this.callbacks.onSegmentCancelled?.(String(msg.segmentId));
         } else if (msg.type === 'session.segment.finalized' && msg.segment) {
           const finalizedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.reportClientFirstVisibleTranslation(finalizedDir, msg.segment.id, msg.segment.translatedText);
+          clearClientSpeechStart(this.clientLiveLatency, finalizedDir);
           const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
           if (finalizedDir === speculativeDir) {
             this.lastAuthoritativeDeltaAt = Date.now();
@@ -1363,6 +1379,32 @@ export class InterpreterAudioEngine {
         this.scheduleReconnect(bidirectional);
       });
     }, delay);
+  }
+
+  /**
+   * Report capture/VAD-to-browser-receive latency once for the first non-empty
+   * translated text attached to a real backend segment. performance.now() is
+   * used at both endpoints; server Date.now() must never be subtracted here.
+   */
+  private reportClientFirstVisibleTranslation(
+    channel: 'A' | 'B',
+    segmentId: unknown,
+    translatedText: unknown,
+  ) {
+    if (!String(translatedText || '').trim()) return;
+    const receivedAtMs =
+      typeof performance !== 'undefined' && Number.isFinite(performance.now())
+        ? performance.now()
+        : Date.now();
+    const latencyMs = claimClientFirstVisibleTranslationLatencyMs(
+      this.clientLiveLatency,
+      channel,
+      String(segmentId || ''),
+      receivedAtMs,
+    );
+    if (latencyMs !== null) {
+      this.callbacks.onLatencyMetric('client_first_visible_translated_text_ms', latencyMs);
+    }
   }
 
   /**
@@ -1510,6 +1552,15 @@ export class InterpreterAudioEngine {
       this.callbacks.onAudioLevel(Math.min(0.12, rawRms * 1.4));
       this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
       return;
+    }
+
+    if (gate.justOpenedSpeech) {
+      const startedAtMs =
+        typeof performance !== 'undefined' && Number.isFinite(performance.now())
+          ? performance.now()
+          : now;
+      const speechChannel = channelByte === BIN_UP_AUTO ? 'AUTO' : channelByte === BIN_UP_B ? 'B' : 'A';
+      markClientSpeechStart(this.clientLiveLatency, speechChannel, startedAtMs);
     }
 
     if (gate.justOpenedSpeech && this.speechPreRollFrames.length > 0) {
