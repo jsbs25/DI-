@@ -237,6 +237,10 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   const stopGeneration = () => {
     abortRef.current?.abort();
     abortRef.current = null;
+    if (streamPaintRafRef.current !== null) {
+      window.cancelAnimationFrame(streamPaintRafRef.current);
+      streamPaintRafRef.current = null;
+    }
     setLoading(false);
     setStreaming(false);
   };
