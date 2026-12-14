@@ -106,7 +106,7 @@ import { ReaderChrome } from './ReaderChrome.tsx';
 import { InstantWordCard } from './InstantWordCard.tsx';
 import { extractWordAtPoint } from './wordTapUtils.ts';
 import { createReaderLocationRecord } from './engine/location.ts';
-import { createTypographyProfile } from './engine/typography.ts';
+import { createTypographyProfile, splitBidiRuns } from './engine/typography.ts';
 import { createReaderQuoteContext } from './engine/annotations.ts';
 import { resolveOneReaderAdapter } from './engine/builtins.ts';
 import type { ReaderAdapterInstance, ReaderRendererHint } from './engine/types.ts';
@@ -1359,23 +1359,34 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
   const renderProseWithHighlights = (rawText: string) => {
     const display = containsArabic(rawText) ? normalizeArabicProse(rawText) : rawText;
+    const renderBidiSafe = (value: string, keyPrefix: string) =>
+      splitBidiRuns(value).map((run, index) => (
+        <bdi
+          key={`${keyPrefix}-${index}`}
+          dir={run.direction}
+          className="one-bidi-isolate"
+          style={{ unicodeBidi: 'isolate', marginInline: run.direction === 'rtl' ? '0.025em' : undefined }}
+        >
+          {run.text}
+        </bdi>
+      ));
     const matching = chapterHighlights.find((h) => h.selectedText && display.includes(h.selectedText));
-    if (!matching) return display;
+    if (!matching) return renderBidiSafe(display, 'prose');
     const idx = display.indexOf(matching.selectedText);
     const tint = HIGHLIGHT_TINTS[(matching.color as keyof typeof HIGHLIGHT_TINTS) || 'yellow'] || HIGHLIGHT_TINTS.yellow;
     return (
       <>
-        {display.slice(0, idx)}
+        {renderBidiSafe(display.slice(0, idx), 'prose-before')}
         <mark style={{ backgroundColor: tint.bg, color: 'inherit', borderRadius: '3px', padding: '0 2px' }}>
-          {display.slice(idx, idx + matching.selectedText.length)}
+          {renderBidiSafe(display.slice(idx, idx + matching.selectedText.length), 'prose-highlight')}
         </mark>
-        {display.slice(idx + matching.selectedText.length)}
+        {renderBidiSafe(display.slice(idx + matching.selectedText.length), 'prose-after')}
       </>
     );
   };
 
   // --- Branch 1: Authentic PDF Reader (respects original PDF layout) ---
-  if (isPdfBook(book) && pdfMode === 'pdf') {
+  if (readerAdapterDefinition?.id === 'one.reader.pdfjs') {
     const hasRealTextFallback =
       (Array.isArray(book.chapters) && book.chapters.some((c) => (c.content || '').trim().length > 100)) ||
       outlineHasBodyText(outline);
