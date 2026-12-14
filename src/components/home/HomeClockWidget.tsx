@@ -54,6 +54,8 @@ export const HomeClockWidget: React.FC<Props> = ({ dateLine, weatherLine, pinkTh
 
   const clock = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   const second = now.getSeconds();
+  const minuteDeg = (now.getMinutes() + second / 60) * 6;
+  const hourDeg = ((now.getHours() % 12) + now.getMinutes() / 60) * 30;
 
   return (
     <div
@@ -72,6 +74,10 @@ export const HomeClockWidget: React.FC<Props> = ({ dateLine, weatherLine, pinkTh
           style={{ transform: `translate(-50%, -50%) rotate(${i * 6}deg) translateY(calc(var(--qh-clock-r) * -1))` }}
         />
       ))}
+      <span aria-hidden="true" className="qh-clock-hand qh-clock-hand-hour" style={{ transform: `translate(-50%,-100%) rotate(${hourDeg}deg)` }} />
+      <span aria-hidden="true" className="qh-clock-hand qh-clock-hand-minute" style={{ transform: `translate(-50%,-100%) rotate(${minuteDeg}deg)` }} />
+      <span aria-hidden="true" className="qh-clock-hand qh-clock-hand-second" style={{ transform: `translate(-50%,-100%) rotate(${second * 6}deg)` }} />
+      <span aria-hidden="true" className="qh-clock-pin" />
       <div className="qh-clock-date">{dateLine}</div>
       <div className="qh-clock-time">{clock}</div>
       {weatherLine && <div className="qh-clock-weather">{weatherLine}</div>}

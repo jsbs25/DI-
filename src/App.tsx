@@ -1380,6 +1380,8 @@ export default function App() {
             onOpenConversation={handleOpenConversationFromHome}
             onOpenCallCenter={handleOpenCallCenterFromHome}
             onSelectLang={setLang}
+            theme={theme}
+            onToggleTheme={toggleTheme}
             immersive={immersive}
             onImmersiveChange={setImmersive}
             unreadCommCount={Math.max(

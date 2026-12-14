@@ -3144,3 +3144,24 @@ html:not(.pink-theme) [class*="overflow-x-auto"]::-webkit-scrollbar { display:no
 html.dark:not(.pink-theme) #root { background:#000; }
 html:not(.dark):not(.pink-theme) #root { background:#fff; }
 .one-topbar { padding-inline:max(12px,var(--one-safe-left,0px)) max(12px,var(--one-safe-right,0px)); box-sizing:border-box; }
+
+/* ── 2026-12-15 主界面十三版定版：融入背景、花纹无字、天气底部收左 ── */
+.one-home-final{padding-inline-end:clamp(64px,22vw,190px)}
+@media (min-width:1024px){.one-home-final{padding-inline-end:210px}}
+.one-theme-toggle{margin-inline-start:auto;width:42px;height:42px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.24);backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%)}
+.one-theme-toggle:active{transform:scale(.96)}
+html:not(.dark):not(.pink-theme) .one-theme-toggle{background:rgba(255,255,255,.78);color:#111214;border-color:rgba(0,0,0,.14);box-shadow:0 8px 24px rgba(0,0,0,.1)}
+/* 时钟融入背景：去卡面，保留刻度/大数字，加时分针+红秒针 */
+html:not(.pink-theme) .qh-clock{background:transparent!important;box-shadow:none!important}
+.qh-clock-hand{position:absolute;left:50%;top:50%;transform-origin:50% 100%;border-radius:99px;pointer-events:none;z-index:2}
+.qh-clock-hand-hour{width:5px;height:34px;background:currentColor;opacity:.92}
+.qh-clock-hand-minute{width:3.5px;height:50px;background:currentColor;opacity:.75}
+.qh-clock-hand-second{width:2px;height:58px;background:#d94a30}
+.qh-clock-pin{position:absolute;left:50%;top:50%;width:8px;height:8px;border-radius:50%;background:#d94a30;transform:translate(-50%,-50%);z-index:3}
+html.dark:not(.pink-theme) .qh-clock{color:#fff}
+html:not(.dark):not(.pink-theme) .qh-clock{color:#111214}
+html:not(.dark):not(.pink-theme) .qh-clock-tick{background:#c7c7cc!important}
+html:not(.dark):not(.pink-theme) .qh-clock-tick-major{background:#111113!important}
+html:not(.dark):not(.pink-theme) .qh-clock-tick-second{background:#b8381f!important}
+/* 天气卡不压花纹：左侧收紧 */
+.one-home-final .one-weather-card{max-width:520px}
