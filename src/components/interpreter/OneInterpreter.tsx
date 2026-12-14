@@ -566,6 +566,17 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   // Capabilities & languages
   const [capabilities, setCapabilities] = useState<InterpreterCapabilitiesResponse | null>(null);
+  const [browserOnline, setBrowserOnline] = useState<boolean>(() => typeof navigator === 'undefined' ? true : navigator.onLine);
+  useEffect(() => {
+    const onOnline = () => setBrowserOnline(true);
+    const onOffline = () => setBrowserOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Active mode & languages
@@ -1716,6 +1727,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const isLive = engineStatus === 'live' || engineStatus === 'reconnecting';
   const isBusy = engineStatus === 'connecting';
   const isSpeechEngineReady =
+    browserOnline &&
     !textOnlyMode &&
     !degradedNotice &&
     engineStatus !== 'error' &&
@@ -1892,7 +1904,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         </div>
 
         <div className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap">
-          <span aria-hidden="true" className={isLive || isSpeechEngineReady ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse' : isBusy ? 'h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse' : engineStatus === 'error' ? 'h-1.5 w-1.5 rounded-full bg-red-500' : 'h-1.5 w-1.5 rounded-full bg-[var(--i2-text-tertiary)]'} />
+          <span aria-hidden="true" className={browserOnline && (engineStatus === 'live' || isSpeechEngineReady) ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse' : isBusy || engineStatus === 'reconnecting' ? 'h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse' : !browserOnline || engineStatus === 'error' ? 'h-1.5 w-1.5 rounded-full bg-red-500' : 'h-1.5 w-1.5 rounded-full bg-[var(--i2-text-tertiary)]'} />
           <span className="text-[14px] font-semibold tracking-[0.01em] text-[var(--i2-text)]">
             {isZh ? '实时翻译' : isAr ? 'الترجمة الفورية' : 'Live Translation'}
           </span>
@@ -2614,7 +2626,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                                           segment: lastSegObj ?? undefined,
                                         });
                                       }}
-                                      className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
+                                      className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-start text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
                                     >
                                       <Maximize2 className="h-4 w-4 shrink-0" />
                                       {isZh ? "全屏放大展示" : isAr ? "عرض بملء الشاشة" : "Show full screen"}
@@ -2628,7 +2640,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                                           setEditingSegId(lastSegObj.id);
                                           setEditingSourceText(lastSegObj.sourceText);
                                         }}
-                                        className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
+                                        className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-start text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
                                       >
                                         <Pencil className="h-4 w-4 shrink-0" />
                                         {isZh ? "修改原文并重译" : isAr ? "تعديل النص وإعادة الترجمة" : "Edit & re-translate"}
@@ -2646,7 +2658,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                                             bubble.sourceText,
                                           );
                                         }}
-                                        className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
+                                        className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-start text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
                                       >
                                         <BookOpen className="h-4 w-4 shrink-0" />
                                         {t.savePhrase}
