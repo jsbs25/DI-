@@ -9144,7 +9144,7 @@ app.post('/api/ai/tts/stream', async (req, res) => {
   let chunksSent = 0;
   let model = 'unavailable';
   let provider = 'Gemini 3.8 Expressive TTS';
-  let voice = safeVoice;
+  let voice: string = safeVoice;
 
   try {
     // Preserve the exact provider precedence of /api/ai/tts: when the existing
