@@ -117,8 +117,8 @@ export const READER_BG_PRESETS: Record<
   },
   dark: {
     label: '深色',
-    bg: '#000000',
-    paper: '#000000',
+    bg: '#080809',
+    paper: '#080809',
     surface: '#141416',
     ink: '#E5E5EA',
     muted: '#9898A0',
@@ -127,8 +127,8 @@ export const READER_BG_PRESETS: Record<
   },
   black: {
     label: '纯黑',
-    bg: '#000000',
-    paper: '#000000',
+    bg: '#080809',
+    paper: '#080809',
     surface: '#141416',
     ink: '#E5E5EA',
     muted: '#9898A0',
@@ -167,7 +167,7 @@ export const APPLE_READER_THEMES: Record<AppleReaderThemeId, AppleReaderThemeSpe
   quiet: {
     id: 'quiet',
     label: { zh: '静谧', en: 'Quiet', ar: 'هادئ' },
-    bg: '#000000',
+    bg: '#080809',
     surface: '#141416',
     ink: '#E5E5EA',
     muted: '#9898A0',
