@@ -1856,9 +1856,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       style={{
         ...(isAr ? {} : {
           fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
-          paddingLeft: "max(12px, var(--one-safe-left, 0px))",
-          paddingRight: "max(12px, var(--one-safe-right, 0px))",
         }),
+        paddingLeft: "max(12px, var(--one-safe-left, 0px))",
+        paddingRight: "max(12px, var(--one-safe-right, 0px))",
         ...(theme === 'dark' ? {
           backgroundColor: '#131314',
           color: '#E8EAED',
