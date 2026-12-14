@@ -182,9 +182,17 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         });
         renditionRef.current = rendition;
 
-        rendition.themes.register('day', { body: { background: '#FCFBF9', color: '#1E1D1B' } });
-        rendition.themes.register('paper', { body: { background: '#FAF7F0', color: '#211C16' } });
-        rendition.themes.register('night', { body: { background: '#161614', color: '#E4DFD6' } });
+        const cjkParagraphStyle = {
+          'p:lang(zh), p:lang(ja), p:lang(ko)': {
+            'text-align': 'justify',
+            'text-align-last': 'start',
+            'text-justify': 'inter-character',
+            'unicode-bidi': 'plaintext',
+          },
+        };
+        rendition.themes.register('day', { body: { background: '#FCFBF9', color: '#1E1D1B' }, ...cjkParagraphStyle });
+        rendition.themes.register('paper', { body: { background: '#FAF7F0', color: '#211C16' }, ...cjkParagraphStyle });
+        rendition.themes.register('night', { body: { background: '#000000', color: '#E5E5EA' }, ...cjkParagraphStyle });
         rendition.themes.select(theme);
         rendition.themes.fontSize(`${fontSize}px`);
 
