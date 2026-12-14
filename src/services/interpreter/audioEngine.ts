@@ -1869,10 +1869,27 @@ export class InterpreterAudioEngine {
           this.workletBlobUrl = null;
         }
       }
-      if (workletConnected) {
-        // Keep the failure visible; do not start a second graph over a connected worklet.
-        await this.waitForFirstCapturedFrame();
-        return;
+      if (workletConnected && worklet) {
+        try {
+          await this.waitForFirstCapturedFrame(1_800);
+          return;
+        } catch (workletFrameError) {
+          if (this.intentionalStop) throw workletFrameError;
+          // Some browser builds successfully load an AudioWorklet module but never
+          // deliver process() frames. Treat that as a capture failure and fall back
+          // to ScriptProcessor instead of leaving the user with a silent live session.
+          worklet.port.onmessage = null;
+          try { worklet.disconnect(); } catch {}
+          if (this.captureNode === worklet) this.captureNode = null;
+          if (this.workletBlobUrl) {
+            try { URL.revokeObjectURL(this.workletBlobUrl); } catch {}
+            this.workletBlobUrl = null;
+          }
+          this.callbacks.onCaptureStatus?.({
+            state: 'requesting',
+            detail: '音频工作线程未产生数据，正在切换兼容采集模式…',
+          });
+        }
       }
     }
 
