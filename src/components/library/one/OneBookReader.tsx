@@ -2009,7 +2009,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const dragSpan = Math.max(210, rect.width * 0.64);
             const progress = Math.min(0.98, Math.max(0.02, rawDist / dragSpan));
             st.lastProgress = progress;
-            updateInteractive(progress, relY);
+            updateInteractive(progress, relY, Math.max(-0.62, Math.min(0.62, Math.atan2(dy, Math.max(1, Math.abs(dx))))));
           }}
           onPointerUp={(e) => {
             const st = dragFlipRef.current;
