@@ -1,5 +1,5 @@
 /**
- * ONE LIVE TRANSLATION v2 — 12 Required Multilingual Acceptance Scenarios (Phases 5 & 8)
+ * ONE LIVE TRANSLATION v2 — 14 Required Multilingual Acceptance Scenarios (Phases 5 & 8)
  *
  * Covers all 12 mandated scenarios with realistic streaming timings, pauses, breaths,
  * ASR revisions, overlapping deltas, background noise bursts, speaker interruptions,
@@ -17,6 +17,8 @@
  * 10. Speaker interruptions & turn handoffs (AR <-> ZH)
  * 11. Network instability — packet loss, jitter & out-of-order WS delivery (EN -> ZH)
  * 12. Corrections to provisional & post-final transcripts (AR -> ZH)
+ * 13. Jordanian colloquial speech with an intra-sentence pause (AR-JO -> ZH)
+ * 14. MSA Arabic with names and numbers (AR-MSA -> ZH)
  */
 
 export interface ScenarioEvent {
@@ -398,5 +400,54 @@ export const ACCEPTANCE_SCENARIOS: AcceptanceScenario[] = [
       { atMs: 2300, kind: 'asr_correction', channel: 'A', providerSegmentId: 'cor1', text: 'تخرجت من جامعة اليرموك في قسم الهندسة.', speakerId: 'spk_a', speakerLabel: 'طالب', sourceLanguage: 'ar', confidence: 0.97 },
     ],
     endMs: 3100,
+  },
+
+  // 13. Jordanian colloquial Arabic (AR-JO -> ZH)
+  {
+    id: 13,
+    slug: 'jordanian-colloquial-arabic',
+    title: 'Jordanian colloquial speech with an intra-sentence pause (AR-JO→ZH)',
+    languagePair: 'AR-JO→ZH',
+    targetLanguageA: 'zh',
+    targetLanguageB: 'ar',
+    glossary: { 'الجامعة': '大学' },
+    expectedTargetTerms: ['大学'],
+    expectedSentenceCount: 1,
+    referenceSource: 'بدي أروح هسا على الجامعة، بس قبل هيك لازم أتصل بالدكتور.',
+    referenceTranslation: '我现在想去大学，不过在那之前我得先给医生打电话。',
+    events: [
+      { atMs: 0, kind: 'audio', channel: 'A', rms: 0.09 },
+      { atMs: 220, kind: 'asr_partial', channel: 'A', providerSegmentId: 'jo1', text: 'بدي أروح هسا على الجامعة،', isDelta: true, speakerId: 'spk_a', speakerLabel: 'Speaker A', sourceLanguage: 'ar', confidence: 0.91 },
+      // Natural pause after the location phrase must not lose the Jordanian context.
+      { atMs: 270, kind: 'audio', channel: 'A', rms: 0.003 },
+      { atMs: 820, kind: 'audio', channel: 'A', rms: 0.085 },
+      { atMs: 940, kind: 'asr_partial', channel: 'A', providerSegmentId: 'jo1', text: 'بس قبل هيك لازم أتصل بالدكتور.', isDelta: true, speakerId: 'spk_a', speakerLabel: 'Speaker A', sourceLanguage: 'ar', confidence: 0.95 },
+      { atMs: 980, kind: 'audio', channel: 'A', rms: 0.002 },
+      { atMs: 2250, kind: 'turn_complete', channel: 'A' },
+    ],
+    endMs: 3150,
+  },
+
+  // 14. Modern Standard Arabic with a named institution and a time expression (AR-MSA -> ZH)
+  {
+    id: 14,
+    slug: 'arabic-msa-numbers-proper-nouns',
+    title: 'Modern Standard Arabic with names and numbers (AR-MSA→ZH)',
+    languagePair: 'AR-MSA→ZH',
+    targetLanguageA: 'zh',
+    targetLanguageB: 'ar',
+    glossary: { 'جامعة الأردن': '约旦大学' },
+    expectedTargetTerms: ['约旦大学', '九点'],
+    expectedSentenceCount: 1,
+    referenceSource: 'ستبدأ المحاضرة في جامعة الأردن الساعة التاسعة صباحاً، ويجب على الطلاب إحضار بطاقاتهم.',
+    referenceTranslation: '讲座将于上午九点在约旦大学开始，学生必须携带证件。',
+    events: [
+      { atMs: 0, kind: 'audio', channel: 'A', rms: 0.085 },
+      { atMs: 260, kind: 'asr_partial', channel: 'A', providerSegmentId: 'msa1', text: 'ستبدأ المحاضرة في جامعة الأردن الساعة التاسعة صباحاً،', isDelta: true, speakerId: 'spk_a', speakerLabel: 'Speaker A', sourceLanguage: 'ar', confidence: 0.94 },
+      { atMs: 720, kind: 'asr_partial', channel: 'A', providerSegmentId: 'msa1', text: 'ويجب على الطلاب إحضار بطاقاتهم.', isDelta: true, speakerId: 'spk_a', speakerLabel: 'Speaker A', sourceLanguage: 'ar', confidence: 0.97 },
+      { atMs: 780, kind: 'audio', channel: 'A', rms: 0.002 },
+      { atMs: 1900, kind: 'turn_complete', channel: 'A' },
+    ],
+    endMs: 2750,
   },
 ];
