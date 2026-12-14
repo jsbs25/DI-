@@ -19,7 +19,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -186,7 +186,15 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   hindawi: 'Hindawi Foundation',
   turath: 'Turath.io',
   islamhouse: 'IslamHouse',
-  standardebooks: 'Standard Ebooks'
+  standardebooks: 'Standard Ebooks',
+  qurangallery: 'QuranGallery Shamela',
+  aco: 'NYU Arabic Collections Online',
+  waqfeya: 'Waqfeya',
+  alwaraq: 'Alwaraq',
+  islamweb: 'Islamweb Library',
+  noorbook: 'Noor Book',
+  qdl: 'Qatar Digital Library',
+  qaf: 'Qaf.ai MCP'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -210,11 +218,19 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   hindawi: { env: 'EARTH_ONE_LIBRARY_HINDAWI_ENABLED', website: 'https://www.hindawi.org', api: 'https://www.hindawi.org/search/' },
   turath: { env: 'EARTH_ONE_LIBRARY_TURATH_ENABLED', website: 'https://turath.io', api: 'https://api.turath.io' },
   islamhouse: { env: 'EARTH_ONE_LIBRARY_ISLAMHOUSE_ENABLED', website: 'https://islamhouse.com', api: 'https://api3.islamhouse.com/v3/paV29H2gm56kvLPy/main' },
-  standardebooks: { env: 'EARTH_ONE_LIBRARY_STANDARDEBOOKS_ENABLED', website: 'https://standardebooks.org', api: 'https://standardebooks.org/ebooks' }
+  standardebooks: { env: 'EARTH_ONE_LIBRARY_STANDARDEBOOKS_ENABLED', website: 'https://standardebooks.org', api: 'https://standardebooks.org/ebooks' },
+  qurangallery: { env: 'EARTH_ONE_LIBRARY_QURANGALLERY_ENABLED', website: 'https://qurangallery.com', api: 'https://qurangallery.com/mcp/shamela' },
+  aco: { env: 'EARTH_ONE_LIBRARY_ACO_ENABLED', website: 'https://dlib.nyu.edu/aco/', api: 'https://aco.dlib.nyu.edu' },
+  waqfeya: { env: 'EARTH_ONE_LIBRARY_WAQFEYA_ENABLED', website: 'https://waqfeya.net', api: 'https://waqfeya.net/books' },
+  alwaraq: { env: 'EARTH_ONE_LIBRARY_ALWARAQ_ENABLED', website: 'https://www.alwaraq.net', api: 'https://www.alwaraq.net' },
+  islamweb: { env: 'EARTH_ONE_LIBRARY_ISLAMWEB_ENABLED', website: 'https://www.islamweb.net/ar/library/', api: 'https://www.islamweb.net/ar/library/' },
+  noorbook: { env: 'EARTH_ONE_LIBRARY_NOORBOOK_ENABLED', website: 'https://www.noor-book.com', api: 'https://www.noor-book.com' },
+  qdl: { env: 'EARTH_ONE_LIBRARY_QDL_ENABLED', website: 'https://www.qdl.qa', api: 'https://www.qdl.qa/en/search/site' },
+  qaf: { env: 'EARTH_ONE_LIBRARY_QAF_ENABLED', website: 'https://qaf.ai', api: 'https://api.qaf.ai/mcp' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
-const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500, standardebooks: 2_000 };
+const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, qurangallery: 1_500, aco: 1_500, waqfeya: 2_000, alwaraq: 2_000, islamweb: 2_000, noorbook: 2_000, qdl: 2_000, qaf: 1_500, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500, standardebooks: 2_000 };
 const cache = new Map<string, { expiresAt: number; value: string }>();
 const LIBRARY_CACHE_MAX = 200;
 const LIBRARY_CACHE_MAX_VALUE_CHARS = 256 * 1024;
@@ -247,6 +263,7 @@ export function isLibraryConnectorEnabled(source: LibrarySource): boolean {
   const configured = process.env[SOURCE_CONFIG[source].env];
   if (source === 'googlebooks' && !process.env.GOOGLE_BOOKS_API_KEY?.trim()) return false;
   if (source === 'europeana' && !process.env.EUROPEANA_API_KEY?.trim()) return false;
+  if (source === 'qaf' && !process.env.QAF_AI_API_KEY?.trim()) return false;
   return !configured || !['false', '0', 'off', 'no', 'disabled'].includes(configured.trim().toLowerCase());
 }
 
@@ -256,6 +273,9 @@ function disabledSourceReason(source: LibrarySource): string {
   }
   if (source === 'europeana' && !process.env.EUROPEANA_API_KEY?.trim()) {
     return 'Requires a server-side EUROPEANA_API_KEY; the connector stays disabled until configured.';
+  }
+  if (source === 'qaf' && !process.env.QAF_AI_API_KEY?.trim()) {
+    return 'Requires a server-side QAF_AI_API_KEY; the connector stays disabled until configured.';
   }
   return 'Disabled by environment configuration.';
 }
@@ -3135,6 +3155,432 @@ export class StandardEbooksConnector implements LibraryConnector {
   }
 }
 
+
+// ---------------------------------------------------------------------------
+// QuranGallery Shamela MCP (8,594+ classical Arabic works — zero-key JSON-RPC)
+// ---------------------------------------------------------------------------
+function parseQuranGalleryMarkdownBooks(md: string): Array<{ bookId: number; title: string; author: string; category: string; snippet: string }> {
+  const sections = md.split(/\n(?=##\s+)/);
+  const out: Array<{ bookId: number; title: string; author: string; category: string; snippet: string }> = [];
+  for (const sec of sections) {
+    const heading = sec.match(/^##\s+(.+?)\s+\(id=(\d+)\)/m);
+    if (!heading) continue;
+    const title = heading[1].replace(/\s+—\s+منزَّل.*$/u, "").trim();
+    const bookId = Number(heading[2]);
+    if (!title || !Number.isSafeInteger(bookId) || bookId < 1) continue;
+    const authorMatch = sec.match(/^\*([^\n*]+)\*/m);
+    const catMatch = sec.match(/^التصنيف:\s*([^\n]+)/m);
+    const quoteMatch = sec.match(/^>\s*([^\n]+)/m);
+    out.push({
+      bookId,
+      title,
+      author: authorMatch ? authorMatch[1].trim() : "",
+      category: catMatch ? catMatch[1].trim() : "",
+      snippet: quoteMatch ? quoteMatch[1].replace(/<\/?mark>/gi, "").trim() : "",
+    });
+  }
+  return out;
+}
+
+async function callQuranGalleryMcp(toolName: string, args: Record<string, unknown>, timeoutMs = 15_000): Promise<any> {
+  const res = await fetch(SOURCE_CONFIG.qurangallery.api, {
+    method: "POST",
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "User-Agent": userAgent(),
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: Date.now(),
+      method: "tools/call",
+      params: { name: toolName, arguments: args },
+    }),
+  });
+  if (!res.ok) throw new Error(`QuranGallery Shamela MCP HTTP ${res.status}`);
+  return res.json();
+}
+
+export class QuranGalleryShamelaConnector implements LibraryConnector {
+  readonly source = "qurangallery" as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const env = await callQuranGalleryMcp("shamela_find", { query: q, kind: "book", limit: cap(limit) });
+      const text = String(env?.result?.content?.find((c: any) => c.type === "text")?.text || "");
+      const parsed = parseQuranGalleryMarkdownBooks(text);
+      const records: ExternalLibraryRecord[] = parsed.slice(0, cap(limit)).map((b) =>
+        baseRecord(this.source, {
+          id: `qurangallery:${b.bookId}`,
+          externalId: String(b.bookId),
+          identifier: String(b.bookId),
+          title: b.title,
+          author: b.author || "مؤلف كلاسيكي",
+          language: "ar",
+          description: b.snippet.slice(0, 320),
+          sourceUrl: `https://shamela.ws/book/${b.bookId}`,
+          providerFullTextUrl: `https://shamela.ws/book/${b.bookId}`,
+          textUrl: `https://qurangallery.com/mcp/shamela#book-${b.bookId}`,
+          rights: RightsCategory.OPEN_ACCESS,
+          rightsNote: "QuranGallery Shamela MCP classical catalog with verbatim in-app page reading.",
+          availability: "open-access",
+          canImport: true,
+          metadata: { bookId: b.bookId, categories: b.category ? [b.category] : undefined },
+        })
+      );
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const raw = String(locator.record?.externalId || locator.identifier || locator.id || "").replace(/^qurangallery:/, "").split(/[:/]/)[0];
+    const bookId = Number(raw);
+    if (!Number.isSafeInteger(bookId) || bookId < 1) return failed(new Error("Invalid QuranGallery Shamela book ID."));
+    try {
+      const env = await callQuranGalleryMcp("shamela_get_details", { book_id: bookId, include_cover: true });
+      const sc = env?.result?.structuredContent || {};
+      const md = String(env?.result?.content?.find((c: any) => c.type === "text")?.text || "");
+      const title = String(sc.book_name || md.match(/^#\s+([^\n]+)/m)?.[1] || locator.record?.title || `كتاب ${bookId}`).trim();
+      const author = String(
+        sc.author_name ||
+        md.match(/\*\*المؤلف\*\*:\s*([^\n]+)/)?.[1]?.replace(/\s*\(ت[^)]*\)/, "") ||
+        locator.record?.author ||
+        ""
+      ).trim();
+      const cover = typeof sc.cover_url === "string" && sc.cover_url.startsWith("https://") ? sc.cover_url : undefined;
+      return ok(
+        baseRecord(this.source, {
+          id: `qurangallery:${bookId}`,
+          externalId: String(bookId),
+          identifier: String(bookId),
+          title,
+          author,
+          language: "ar",
+          coverImage: cover,
+          sourceUrl: `https://shamela.ws/book/${bookId}`,
+          providerFullTextUrl: `https://shamela.ws/book/${bookId}`,
+          textUrl: `https://qurangallery.com/mcp/shamela#book-${bookId}`,
+          rights: RightsCategory.OPEN_ACCESS,
+          rightsNote: "QuranGallery Shamela MCP classical catalog with verbatim in-app page reading.",
+          availability: "open-access",
+          canImport: true,
+          metadata: { bookId },
+        })
+      );
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    return r.status === "ok" ? ok({ canImport: true, rights: RightsCategory.OPEN_ACCESS }) : propagateFailure<unknown>(r, "Unavailable");
+  }
+
+  async getFullText(locator: BookLocator): Promise<ConnectorResponse<FullText>> {
+    const bookRes = await this.getBook(locator);
+    if (bookRes.status !== "ok" || !bookRes.data) return propagateFailure<FullText>(bookRes, "Could not resolve Shamela book.");
+    const bookId = Number(bookRes.data.externalId);
+    try {
+      const env = await callQuranGalleryMcp("shamela_read", { book_id: bookId, start_page_id: 1, count: 14 }, 20_000);
+      const md = String(env?.result?.content?.find((c: any) => c.type === "text")?.text || "").trim();
+      if (!md || env?.result?.isError) return failed(new Error("QuranGallery Shamela returned empty text."));
+      const sections = md.split(/\n(?=###\s+)/);
+      const chapters: Array<{ title: string; content: string }> = [];
+      let currentTitle = bookRes.data.title;
+      let currentChunk = "";
+      for (const part of sections) {
+        const clean = part.replace(/^#[^\n]*\n/gm, "").replace(/^\*[^\n]+\*\n/gm, "").trim();
+        if (!clean) continue;
+        const heading = part.match(/^###\s+([^\n]+)/m)?.[1]?.trim();
+        const body = part.replace(/^###\s+[^\n]+\n?/m, "").trim();
+        if (!body) continue;
+        if (currentChunk.length > 3500) {
+          chapters.push({ title: currentTitle, content: currentChunk.trim() });
+          currentTitle = heading || `القسم ${chapters.length + 1}`;
+          currentChunk = body;
+        } else {
+          if (!currentChunk && heading) currentTitle = heading;
+          currentChunk += (currentChunk ? "\n\n" : "") + (heading ? `【${heading}】\n` : "") + body;
+        }
+      }
+      if (currentChunk.trim()) chapters.push({ title: currentTitle, content: currentChunk.trim() });
+      if (chapters.length === 0) chapters.push({ title: bookRes.data.title, content: md });
+      return ok({ title: bookRes.data.title, author: bookRes.data.author, chapters });
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      "QuranGallery Shamela MCP (8,594+ classical Arabic books, zero-key JSON-RPC).",
+      "Supports structured catalogue lookup, edition details, and verbatim in-app page reading.",
+    ]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// NYU Arabic Collections Online (ACO) — Open public-domain Arabic books
+// ---------------------------------------------------------------------------
+export class AcoConnector implements LibraryConnector {
+  readonly source = "aco" as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const url = `${SOURCE_CONFIG.aco.api}/search?q=${encodeURIComponent(q)}`;
+      const html = await requestText(this.source, url, 12_000);
+      const records: ExternalLibraryRecord[] = [];
+      const seen = new Set<string>();
+      // Prefer Arabic title links (?lang=ar), fall back to English transliteration
+      for (const m of html.matchAll(/href="https:\/\/aco\.dlib\.nyu\.edu\/book\/([a-z0-9_]+)\/1\?lang=ar"[^>]*>([^<]{2,140})</gi)) {
+        const id = m[1];
+        const title = decodeXml(m[2]).trim();
+        if (!title || seen.has(id)) continue;
+        seen.add(id);
+        records.push(
+          baseRecord(this.source, {
+            id: `aco:${id}`,
+            externalId: id,
+            identifier: id,
+            title,
+            author: "NYU Arabic Collections Online",
+            language: "ar",
+            sourceUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
+            providerFullTextUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
+            rights: RightsCategory.PUBLIC_DOMAIN,
+            rightsNote: "Public-domain digitized Arabic volume from NYU Arabic Collections Online (NYU, Princeton, Columbia, Cornell, AUB, AUC).",
+            availability: "open-access",
+            canImport: false,
+            metadata: { acoId: id },
+          })
+        );
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const id = String(locator.record?.externalId || locator.identifier || locator.id || "").replace(/^aco:/, "");
+    if (!/^[a-z0-9_]{4,40}$/i.test(id)) return failed(new Error("Invalid NYU ACO book identifier."));
+    return ok(
+      baseRecord(this.source, {
+        id: `aco:${id}`,
+        externalId: id,
+        identifier: id,
+        title: locator.record?.title || `NYU ACO ${id}`,
+        author: locator.record?.author || "NYU Arabic Collections Online",
+        language: "ar",
+        sourceUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
+        providerFullTextUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
+        rights: RightsCategory.PUBLIC_DOMAIN,
+        rightsNote: "Open public-domain Arabic volume from NYU Arabic Collections Online.",
+        availability: "open-access",
+        canImport: false,
+      })
+    );
+  }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability() { return ok({ rights: RightsCategory.PUBLIC_DOMAIN, availability: "open-access" }); }
+  async getFullText() { return unsupported<FullText>("NYU ACO serves high-resolution digitized page images via its official IIIF book reader."); }
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      "NYU Arabic Collections Online (ACO) — open public-domain Arabic books from NYU, Princeton, Columbia, Cornell, AUB, and AUC.",
+    ]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Waqfeya (waqfeya.net) — Open Arabic Book Catalog & Covers
+// ---------------------------------------------------------------------------
+export class WaqfeyaConnector implements LibraryConnector {
+  readonly source = "waqfeya" as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const url = `https://waqfeya.net/books?q=${encodeURIComponent(q)}`;
+      const html = await requestText(this.source, url, 12_000);
+      const records: ExternalLibraryRecord[] = [];
+      const seen = new Set<string>();
+      const cardRe = /href="(\/books\/[^"?#]+)"[^>]*>[\s\S]{0,600}?<img[^>]+alt="([^"]{2,140})"[^>]+src="([^"]+)"/gi;
+      for (const m of html.matchAll(cardRe)) {
+        const slugPath = m[1];
+        const title = decodeXml(m[2]).trim();
+        const cover = m[3].startsWith("https://") ? m[3] : undefined;
+        if (!title || seen.has(slugPath)) continue;
+        seen.add(slugPath);
+        records.push(
+          baseRecord(this.source, {
+            id: `waqfeya:${slugPath.replace(/^\/books\//, "")}`,
+            externalId: slugPath.replace(/^\/books\//, ""),
+            title,
+            author: "",
+            language: "ar",
+            coverImage: cover,
+            sourceUrl: `https://waqfeya.net${slugPath}`,
+            providerFullTextUrl: `https://waqfeya.net${slugPath}`,
+            rights: RightsCategory.OPEN_ACCESS,
+            rightsNote: "Waqfeya open Arabic library catalog entry.",
+            availability: "official-source-only",
+            canImport: false,
+          })
+        );
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const slug = String(locator.record?.externalId || locator.identifier || locator.id || "").replace(/^waqfeya:/, "");
+    if (!slug) return failed(new Error("Invalid Waqfeya slug."));
+    return ok(
+      baseRecord(this.source, {
+        id: `waqfeya:${slug}`,
+        externalId: slug,
+        title: locator.record?.title || slug,
+        author: locator.record?.author || "",
+        language: "ar",
+        coverImage: locator.record?.coverImage,
+        sourceUrl: `https://waqfeya.net/books/${encodeURI(slug)}`,
+        providerFullTextUrl: `https://waqfeya.net/books/${encodeURI(slug)}`,
+        rights: RightsCategory.OPEN_ACCESS,
+        rightsNote: "Waqfeya open Arabic library entry.",
+        availability: "official-source-only",
+        canImport: false,
+      })
+    );
+  }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability() { return ok({ availability: "official-source-only" }); }
+  async getFullText() { return unsupported<FullText>("Open on Waqfeya official page to read or download."); }
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, ["Waqfeya open Arabic book archive (waqfeya.net)."]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Discovery Connectors: Alwaraq, Islamweb Library, Noor-Book, QDL, optional Qaf.ai MCP
+// ---------------------------------------------------------------------------
+class PortalDiscoveryConnector implements LibraryConnector {
+  readonly source: LibrarySource;
+  private readonly buildSearchUrl: (q: string) => string;
+  private readonly note: string;
+
+  constructor(source: LibrarySource, buildSearchUrl: (q: string) => string, note: string) {
+    this.source = source;
+    this.buildSearchUrl = buildSearchUrl;
+    this.note = note;
+  }
+
+  async search(query: string): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    return ok([]);
+  }
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const id = String(locator.record?.externalId || locator.id || "entry");
+    const url = locator.record?.sourceUrl || this.buildSearchUrl(locator.record?.title || id);
+    return ok(
+      baseRecord(this.source, {
+        id: `${this.source}:${id}`,
+        externalId: id,
+        title: locator.record?.title || SOURCE_NAMES[this.source],
+        author: locator.record?.author || "",
+        language: "ar",
+        sourceUrl: url,
+        providerFullTextUrl: url,
+        rights: RightsCategory.METADATA_ONLY,
+        rightsNote: this.note,
+        availability: "official-source-only",
+        canImport: false,
+      })
+    );
+  }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability() { return unsupported("Official portal discovery only."); }
+  async getFullText() { return unsupported<FullText>(this.note); }
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() { return enabledSourceInformation(this.source, [this.note]); }
+}
+
+export class QafAiConnector implements LibraryConnector {
+  readonly source = "qaf" as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const apiKey = process.env.QAF_AI_API_KEY?.trim();
+    if (!apiKey) return unsupported("Requires server-side QAF_AI_API_KEY.");
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const res = await fetch(SOURCE_CONFIG.qaf.api, {
+        method: "POST",
+        signal: AbortSignal.timeout(12_000),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+          Accept: "application/json, text/event-stream",
+          "User-Agent": userAgent(),
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: Date.now(),
+          method: "tools/call",
+          params: { name: "search", arguments: { query: q, limit: cap(limit) } },
+        }),
+      });
+      if (!res.ok) return failed(new Error(`Qaf.ai MCP HTTP ${res.status}`));
+      const data: any = await res.json();
+      const items: any[] = Array.isArray(data?.result?.structuredContent?.results) ? data.result.structuredContent.results : [];
+      return ok(
+        items.slice(0, cap(limit)).map((item: any, idx: number) =>
+          baseRecord(this.source, {
+            id: `qaf:${item.id || idx}`,
+            externalId: String(item.id || idx),
+            title: String(item.title || "Qaf.ai Book"),
+            author: String(item.author || ""),
+            language: "ar",
+            description: String(item.snippet || item.description || "").slice(0, 300),
+            sourceUrl: typeof item.url === "string" && item.url.startsWith("https://") ? item.url : "https://qaf.ai/",
+            rights: RightsCategory.METADATA_ONLY,
+            rightsNote: "Qaf.ai MCP server-side integration.",
+            availability: "official-source-only",
+            canImport: false,
+          })
+        )
+      );
+    } catch (error) {
+      return failed(error);
+    }
+  }
+  async getBook(locator: BookLocator) { return unsupported<ExternalLibraryRecord>("Qaf.ai book detail requires an active QAF_AI_API_KEY session."); }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability() { return unsupported("Qaf.ai availability lookup is not exposed."); }
+  async getFullText() { return unsupported<FullText>("Qaf.ai full text is accessed via qaf.ai."); }
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, ["Optional Qaf.ai MCP connector (enabled when QAF_AI_API_KEY is set on the server)."]);
+  }
+}
+
 export function createLibraryConnectors(): Record<LibrarySource, LibraryConnector> {
   return {
     openlibrary: new OpenLibraryConnector(),
@@ -3158,7 +3604,15 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     hindawi: new HindawiConnector(),
     turath: new TurathConnector(),
     islamhouse: new IslamHouseConnector(),
-    standardebooks: new StandardEbooksConnector()
+    standardebooks: new StandardEbooksConnector(),
+    qurangallery: new QuranGalleryShamelaConnector(),
+    aco: new AcoConnector(),
+    waqfeya: new WaqfeyaConnector(),
+    alwaraq: new PortalDiscoveryConnector("alwaraq", (q) => `https://www.alwaraq.net/Core/SearchServlet/searchone?searchstr=${encodeURIComponent(q)}`, "Alwaraq classical Arabic heritage portal."),
+    islamweb: new PortalDiscoveryConnector("islamweb", (q) => `https://www.islamweb.net/ar/library/?q=${encodeURIComponent(q)}`, "Islamweb classical Islamic library portal."),
+    noorbook: new PortalDiscoveryConnector("noorbook", (q) => `https://www.noor-book.com/?search_for=${encodeURIComponent(q)}`, "Noor Book Arabic digital library portal."),
+    qdl: new PortalDiscoveryConnector("qdl", (q) => `https://www.qdl.qa/en/search/site/${encodeURIComponent(q)}`, "Qatar Digital Library historical manuscripts portal."),
+    qaf: new QafAiConnector()
   };
 }
 

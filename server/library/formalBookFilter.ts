@@ -46,6 +46,14 @@ const NON_BOOK_TITLE_PATTERNS: RegExp[] = [
   // Arabic non-book documents & periodicals
   /(?:مجلة|جريدة|صحيفة|نشرة\s+دورية|تقرير\s+سنوي|التقرير\s+السنوي|وقائع\s+مؤتمر|أطروحة\s+دكتوراه|رسالة\s+ماجستير|رسالة\s+دكتوراه|امتحان|اختبار|كتالوج|دليل\s+المستخدم|كراس\s+الشروط|الجريدة\s+الرسمية|الوقائع\s+المصرية)/,
 
+  // Government bulletins, epidemic reports, political speeches, court/legal circulars (2026-12-14 permanent gate)
+  /(?:国情咨文|新型冠状病毒|冠状病毒|疫情情况|疫情通报|疫情防控|肺炎疫情|疫情|卫健委|卫生健康委|国务院|外交部|国防部|人口普查|人权纪录|预算执行|审计结果|部门单位|共同宣言|联合声明|联合公报|新闻公报|新闻发布会|新闻稿|发言人|答记者问|情况通报|备忘录|照会|号文|号文件|申请支付令|民事令|支付令|调解书|起诉状|答辩状|执行裁定|民事诉讼|刑事诉讼|行政诉讼|人民法院|人民检察院|公证书|合同书|协议书|招标|投标文件|财务报表|数据集|台站|监测数据|观测数据|总统令|行政命令|就职演说|演说稿|演讲稿|致辞|司法解释|有限公司|股份公司)/,
+  /(?:决定|通知|通告|公告|命令|条例|办法|规定|批复|复函|公函|议案|法案|宣言|名单|名录|大事记|时间表)$/,
+  /^\d{1,2}月\d{1,2}日/,
+  /^\d{4}年\d{1,2}月/,
+  /^\d{4}年.*(?:咨文|报告|通报|公告|通知|公报|讲话|演说|致辞|声明|情况|统计|普查|疫情|决定|法案|预算|审计)/,
+  /\b(?:state\s+of\s+the\s+union|executive\s+order|coronavirus|covid[-\s]?19|epidemic|pandemic|court\s+judgment|litigation|indictment|ordinance|statute|proclamation)\b/i,
+  /(?:قرار\s+وزاري|مرسوم\s+ملكي|مرسوم\s+جمهوري|حكم\s+قضائي|قرار\s+قضائي|محكمة|بيان\s+صحفي|نشرة\s+وبائية|محضر\s+جلسة|تعميم\s+وزاري)/,
   // Raw file dumps, bulk packs, video/audio uploads, scan artifact names, URLs, placeholders
   /\.(?:pdf|djvu|epub|mobi|docx?|xlsx?|pptx?|txt|zip|rar|7z|jpe?g|png|tiff?)\b/i,
   /^(?:img|dsc|doc|scan|file|page|book|pdf|ebook|upload|archive|untitled|document|新建文档|未命名|扫描件|副本)[_\-\s\d]*$/i,
@@ -236,3 +244,78 @@ export function scoreFormalBookQuality(input: BookQualityCandidate): number {
 /** Archive.org Lucene exclusion clause to block periodicals, newspapers, and theses at query time */
 export const ARCHIVE_FORMAL_BOOK_EXCLUSION =
   '-collection:(periodicals OR magazines OR newspapers OR magazine_rack OR newsstand OR governmentdocuments OR fedlink OR usgovernmentdocuments) -subject:(periodicals OR newspapers OR magazines OR dissertation OR thesis)';
+
+
+/**
+ * Normalizes a book title into a canonical deduplication key.
+ * Strips Arabic tashkeel/diacritics, tatweel, alef/ta-marbuta/ya variants,
+ * punctuation, and repeated whitespace so diacritic or spacing duplicates collapse.
+ */
+export function normalizeBookTitleKey(rawTitle: string): string {
+  return String(rawTitle || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/[\s\u200B-\u200F\uFEFF·•—–\-_:：;；,，.。!！?？()（）\[\]【】《》«»"'`]+/g, "")
+    .trim();
+}
+
+/**
+ * Unified permanent anti-junk gate for both resourceLibrary & persisted store.books.
+ * Rejects government bulletins, COVID notices, State of the Union speeches, court verdicts,
+ * raw unauthored Wikisource single-poem stubs, and tiny stub entries without a real book file.
+ */
+export function isCatalogJunkBook(input: {
+  title?: string | null;
+  author?: string | null;
+  source?: string | null;
+  description?: string | null;
+  hasFileOrReader?: boolean;
+  charCount?: number;
+}): boolean {
+  const title = String(input.title || "").trim();
+  const author = String(input.author || "").trim();
+  const source = String(input.source || "").toLowerCase();
+
+  if (title.length < 2 || title.length > 140) return true;
+  if (/^[\d\s\-~～.·\/_()\[\]]+$/.test(title)) return true;
+
+  // Run full formal-book gate on title + author + description
+  if (!isFormalPublishedBook({ title, author, description: input.description, source })) {
+    return true;
+  }
+
+  // Also check author field for court/agency/corporate junk markers
+  if (
+    author &&
+    /(?:人民法院|人民检察院|卫生健康委|卫健委|国务院|外交部|国家统计局|审计署|有限公司|股份公司|court\s+of|supreme\s+court|ministry\s+of\s+health)/i.test(
+      author
+    )
+  ) {
+    return true;
+  }
+
+  // Reject unauthored Wikisource/ar_wikisource stubs & single-verse poem fragments
+  if ((source === "wikisource" || source === "ar_wikisource") && !author) {
+    return true;
+  }
+  // Reject Arabic single-verse poetic opening stubs (e.g. "ألا ليتَ أُمّي لمْ تلدني سويّةً") with no author
+  if (!author && /^(?:ألا\s+ليت|يا\s+ليت|قفا\s+نبك|أراك\s+عصي)/u.test(title.replace(/[\u064B-\u065F\u0670\u0640]/g, ""))) {
+    return true;
+  }
+
+  // Reject tiny external/imported stub entries (< 1500 chars) that have no PDF/EPUB/external reader
+  if (
+    typeof input.charCount === "number" &&
+    input.charCount > 0 &&
+    input.charCount < 1500 &&
+    !input.hasFileOrReader
+  ) {
+    return true;
+  }
+
+  return false;
+}

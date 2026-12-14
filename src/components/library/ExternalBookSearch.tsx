@@ -27,6 +27,7 @@ export interface ExternalRecord {
   rights: string;
   rightsNote: string;
   canImport: boolean;
+  inSiteReadable?: boolean;
   metadata?: Record<string, unknown>;
 }
 
@@ -188,7 +189,7 @@ export async function fetchExternalSearch(
  */
 export async function importExternalRecord(
   record: ExternalRecord,
-): Promise<{ ok: boolean; error?: string; fallbackEmbedUrl?: string; book?: any }> {
+): Promise<{ ok: boolean; error?: string; fallbackEmbedUrl?: string; officialUrl?: string; book?: any }> {
   const res = await fetch('/api/library/ingest', {
     method: 'POST',
     credentials: 'include',
@@ -203,6 +204,7 @@ export async function importExternalRecord(
     ok: false,
     error: data?.error || undefined,
     fallbackEmbedUrl: data?.fallbackEmbedUrl || undefined,
+    officialUrl: data?.officialUrl || record.officialUrl || undefined,
   };
 }
 

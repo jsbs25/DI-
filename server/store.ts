@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { isCatalogJunkBook, normalizeBookTitleKey } from './library/formalBookFilter.ts';
 
 /**
  * Simple in-process async mutex/queue used to serialize state-mutating
@@ -791,6 +792,12 @@ class DataStore {
       this.resolveBossIdentityFromSources();
       this.initSeedData();
       this.ensureBossPasswordRevision();
+      this.saveToDisk();
+    }
+    // 自动净化历史残留的公文、疫情通报、判决书、无作者残缺短诗与重复书目（完整保留用户自传书与站内精选PDF）
+    const purgedCount = this.purgeJunkCatalogBooks();
+    if (purgedCount > 0) {
+      console.log(`[store] auto-purged ${purgedCount} junk/duplicate catalog books on startup`);
       this.saveToDisk();
     }
     // 2026-12-14 Boss 下令书库清空重来：清空后不再回填种子书。
@@ -4709,6 +4716,46 @@ class DataStore {
   }
 
   // Digital Library Methods
+
+  /** Removes persisted junk/bulletin/verdict/duplicate books while strictly preserving user uploads & local vault files. */
+  purgeJunkCatalogBooks(): number {
+    const before = this.books.length;
+    const seenTitleKeys = new Set<string>();
+    const kept: Book[] = [];
+    for (const book of this.books) {
+      const b: any = book;
+      const isUserOwned =
+        b.origin === "user_upload" ||
+        Boolean(b.uploadedByUserId) ||
+        String(b.id || "").startsWith("local_") ||
+        (typeof b.pdfUrl === "string" && b.pdfUrl.startsWith("/books/"));
+      if (isUserOwned) {
+        kept.push(book);
+        continue;
+      }
+      const hasFileOrReader = Boolean(b.pdfUrl || b.epubUrl || b.externalReadUrl);
+      const loaded = Array.isArray(b.chapters) && b.chapters.length > 0 ? b : this.loadBookContent({ ...b });
+      const totalChars = Array.isArray(loaded.chapters)
+        ? loaded.chapters.reduce((sum: number, ch: any) => sum + String(ch?.content || "").length, 0)
+        : 0;
+      const isJunk = isCatalogJunkBook({
+        title: b.title,
+        author: b.author,
+        source: b.connectorId || b.source,
+        description: b.description,
+        hasFileOrReader,
+        charCount: totalChars > 0 ? totalChars : undefined,
+      });
+      if (isJunk) continue;
+      const key = normalizeBookTitleKey(b.title);
+      if (key && seenTitleKeys.has(key)) continue;
+      if (key) seenTitleKeys.add(key);
+      kept.push(book);
+    }
+    this.books = kept;
+    return before - kept.length;
+  }
+
   addBook(book: Book): Book {
     this.writeBookContent(book);
     const existing = this.books.find(b => b.id === book.id);

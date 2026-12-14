@@ -1,39 +1,18 @@
 export type CatalogPortalLocale = 'zh' | 'en' | 'ar';
 
 export interface OfficialCatalogPortalLink {
-  id: 'noor' | 'waqfeya';
+  id: 'shamela' | 'turath' | 'waqfeya' | 'aco' | 'alwaraq' | 'islamweb' | 'noor' | 'qdl';
   label: string;
   href: string;
   description: string;
 }
 
-const PORTAL_COPY: Record<CatalogPortalLocale, {
-  noor: string;
-  waqfeya: string;
-  description: string;
-}> = {
-  zh: {
-    noor: 'مكتبة نور · 官方搜索',
-    waqfeya: 'المكتبة الوقفية · 官方搜索',
-    description: '在来源网站查看完整结果；阅读与下载权限以来源方对该书的说明为准。',
-  },
-  en: {
-    noor: 'Noor Library · Official search',
-    waqfeya: 'Waqfeya · Official search',
-    description: 'Open the provider’s search results. Reading and download access depends on the provider’s item-level terms.',
-  },
-  ar: {
-    noor: 'مكتبة نور · البحث الرسمي',
-    waqfeya: 'المكتبة الوقفية · البحث الرسمي',
-    description: 'افتح نتائج البحث لدى المصدر؛ وتخضع القراءة والتنزيل لشروط كل كتاب لدى الموقع الأصلي.',
-  },
+const DESCRIPTIONS: Record<CatalogPortalLocale, string> = {
+  zh: '在合作外部图书馆官方站查看完整条目与数字阅览版本。',
+  en: 'Open the official library catalog to explore full archival editions.',
+  ar: 'افتح الفهرس الرسمي للمكتبة للاطلاع على الطبعات والنسخ الرقمية الكاملة.',
 };
 
-/**
- * Build user-initiated search links to official Arabic library websites.
- * We intentionally do not scrape Noor's catalogue or bypass its access controls.
- * Waqfeya is linked to its public search endpoint; results remain on Waqfeya.
- */
 export function buildOfficialCatalogPortalLinks(
   query: string,
   locale: CatalogPortalLocale = 'zh',
@@ -41,19 +20,15 @@ export function buildOfficialCatalogPortalLinks(
   const normalized = String(query || '').trim();
   if (!normalized) return [];
   const encoded = encodeURIComponent(normalized);
-  const copy = PORTAL_COPY[locale] || PORTAL_COPY.zh;
+  const description = DESCRIPTIONS[locale] || DESCRIPTIONS.zh;
   return [
-    {
-      id: 'noor',
-      label: copy.noor,
-      href: `https://www.noor-book.com/?search_for=${encoded}`,
-      description: copy.description,
-    },
-    {
-      id: 'waqfeya',
-      label: copy.waqfeya,
-      href: `https://waqfeya.net/search.php?q=${encoded}&field=all`,
-      description: copy.description,
-    },
+    { id: 'shamela', label: 'المكتبة الشاملة · Shamela', href: `https://shamela.ws/search?q=${encoded}`, description },
+    { id: 'turath', label: 'تراث · Turath.io', href: `https://turath.io/search?q=${encoded}`, description },
+    { id: 'waqfeya', label: 'المكتبة الوقفية · Waqfeya', href: `https://waqfeya.net/books?q=${encoded}`, description },
+    { id: 'aco', label: 'NYU Arabic Collections Online', href: `https://aco.dlib.nyu.edu/search?q=${encoded}`, description },
+    { id: 'alwaraq', label: 'الوراق · Alwaraq', href: `https://www.alwaraq.net/Core/SearchServlet/searchone?searchstr=${encoded}`, description },
+    { id: 'islamweb', label: 'مكتبة إسلام ويب · Islamweb', href: `https://www.islamweb.net/ar/library/?q=${encoded}`, description },
+    { id: 'noor', label: 'مكتبة نور · Noor Book', href: `https://www.noor-book.com/?search_for=${encoded}`, description },
+    { id: 'qdl', label: 'مكتبة قطر الرقمية · QDL', href: `https://www.qdl.qa/en/search/site/${encoded}`, description },
   ];
 }

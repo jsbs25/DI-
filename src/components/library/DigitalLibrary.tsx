@@ -28,7 +28,7 @@ import {
   Trash2,
   Upload,
   X,
-} from 'lucide-react';
+  Loader2,} from 'lucide-react';
 import type { Book, BookAnnotation, BookShelfItem, Language, User } from '../../types/index.ts';
 import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
 import {
@@ -207,10 +207,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   // Navigation & view state (defaults to Apple Books Home)
   const [navSection, setNavSection] = useState<LibraryNavSection>('home');
-  // 全部书籍每 5 分钟换一组（中文+阿文+英文，服务端缓存池）
+  // 首页直连外部书源策展书架（Shamela / QuranGallery / Turath / IslamHouse / Waqfeya / NYU ACO / Gutenberg）
+  const [homeShelves, setHomeShelves] = useState<Array<{
+    id: string;
+    title: { zh: string; en: string; ar: string };
+    subtitle: { zh: string; en: string; ar: string };
+    books: ExternalRecord[];
+  }>>([]);
   const [rotatingBooks, setRotatingBooks] = useState<ExternalRecord[]>([]);
   const [resourceCategory, setResourceCategory] = useState('全部');
   const [categoryBooks, setCategoryBooks] = useState<ExternalRecord[]>([]);
+  const [openingExternalId, setOpeningExternalId] = useState<string | null>(null);
+  const [externalOpenNotice, setExternalOpenNotice] = useState<{ title: string; message: string; officialUrl?: string } | null>(null);
+
   useEffect(() => {
     if (resourceCategory === '全部') { setCategoryBooks([]); return; }
     let alive = true;
@@ -220,12 +229,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       .catch(() => {});
     return () => { alive = false; };
   }, [resourceCategory]);
+
   useEffect(() => {
     let alive = true;
     const load = () => {
-      fetch('/api/library/rotating-books', { credentials: 'include' })
+      fetch('/api/library/home-curated', { credentials: 'include' })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => { if (alive && Array.isArray(d?.books)) setRotatingBooks(d.books); })
+        .then((d) => {
+          if (!alive) return;
+          if (Array.isArray(d?.shelves) && d.shelves.length > 0) {
+            setHomeShelves(d.shelves);
+            setRotatingBooks(d.shelves.flatMap((s: any) => s.books || []).slice(0, 12));
+          }
+        })
         .catch(() => {});
     };
     load();
@@ -530,12 +546,28 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   // 点书直接进书库、用自己的阅读器打开（Boss 2026-12-14）：先导入书架再开阅读器，不嵌页不跳外站。
   const openExternalInReader = useCallback(async (record: ExternalRecord) => {
-    const result = await importExternalRecord(record);
-    if (!result.ok || !result.book) throw new Error(result.error || '暂时打不开');
-    const book = result.book as Book;
-    setBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
-    void fetchLibraryData();
-    openReader(book);
+    setExternalOpenNotice(null);
+    setOpeningExternalId(record.id);
+    try {
+      const result = await importExternalRecord(record);
+      if (!result.ok || !result.book) {
+        if (result.officialUrl) {
+          setExternalOpenNotice({
+            title: record.title,
+            message: result.error || '该典籍由官方图书馆提供在线高清阅览。',
+            officialUrl: result.officialUrl,
+          });
+          return;
+        }
+        throw new Error(result.error || '暂时打不开');
+      }
+      const book = result.book as Book;
+      setBooks((prev) => [book, ...prev.filter((b) => b.id !== book.id)]);
+      void fetchLibraryData();
+      openReader(book);
+    } finally {
+      setOpeningExternalId((cur) => (cur === record.id ? null : cur));
+    }
   }, [fetchLibraryData, openReader]);
 
   // Open a specific note, highlight, or bookmark directly inside the reader
@@ -2130,7 +2162,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </div>
                 ))}
               </div>
-            ) : filteredBooks.length === 0 && !(navSection === 'home' && !searchQuery.trim() && (categoryBooks.length > 0 || rotatingBooks.length > 0)) ? (
+            ) : filteredBooks.length === 0 && !(navSection === 'home' && !searchQuery.trim() && (categoryBooks.length > 0 || homeShelves.length > 0 || rotatingBooks.length > 0)) ? (
               <div className="py-16 text-center max-w-sm mx-auto space-y-3">
                 <BookOpen className="w-8 h-8 mx-auto text-[var(--i2-text-quaternary)] dark:text-[var(--i2-text-secondary)]" />
                 <h3 className="text-[16px] font-medium">
@@ -2256,35 +2288,150 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               </div>
             ) : (
               navSection === 'home' && !searchQuery.trim() ? (
-              <div className="space-y-4">
-                <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" aria-label="分类">
-                  {['全部', '文学', '历史', '思想', '科学', '语言学习', '哲学', '传记', '艺术', '社会', '其它'].map((c) => (
-                    <button key={c} type="button" aria-pressed={resourceCategory === c} onClick={() => setResourceCategory(c)}
-                      className={`shrink-0 min-h-[36px] rounded-full px-4 text-[13px] border transition-colors ${resourceCategory === c ? 'bg-[var(--i2-seal)] text-white border-transparent font-medium' : 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text-secondary)] border-[var(--i2-card-border)]'}`}>
-                      {c}
-                    </button>
-                  ))}
+              <div className="space-y-8">
+                {/* 博物馆策展极简细线分类栏（零胶囊堆砌） */}
+                <div
+                  className="flex items-center gap-5 overflow-x-auto border-b border-[var(--i2-card-border)] dark:border-[var(--i2-border)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  aria-label="分类"
+                >
+                  {['全部', '思想', '历史', '文学', '哲学', '语言学习', '传记', '科学', '艺术', '社会'].map((c) => {
+                    const active = resourceCategory === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => { setResourceCategory(c); setExternalOpenNotice(null); }}
+                        className={`shrink-0 pb-2.5 pt-1 text-[13.5px] border-b-2 transition-colors ${
+                          active
+                            ? 'border-[var(--i2-seal)] text-[var(--i2-text)] font-semibold'
+                            : 'border-transparent text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]'
+                        }`}
+                      >
+                        {c === '全部' ? (locale === 'ar' ? 'المختارات' : locale === 'en' ? 'Curated' : '精选大厅') : c}
+                      </button>
+                    );
+                  })}
                 </div>
-                {(categoryBooks.length > 0 || rotatingBooks.length > 0) ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-x-6 gap-y-8">
-                {(categoryBooks.length > 0 ? categoryBooks : rotatingBooks).map((record) => (
-                  <button
-                    key={record.id}
-                    type="button"
-                    title={`${record.title}${record.author ? ` · ${record.author}` : ''}`}
-                    onClick={() => { void openExternalInReader(record).catch(() => setSearchQuery(record.title)); }}
-                    className="group flex flex-col text-left cursor-pointer rounded-2xl p-1.5 -m-1.5 transition-colors hover:bg-[var(--i2-surface-elevated)]/60"
-                  >
-                    <div className="relative w-full aspect-[2/3]">
-                      <BookCover src={record.coverImage} title={record.title} author={record.author} language={record.language} className="!w-full !h-full !rounded-[7px] transition-transform duration-200 group-hover:-translate-y-0.5" />
+
+                {/* 官方图书馆高清阅览提示条（用于 NYU ACO / Waqfeya 等仅提供官方原站浏览的典籍） */}
+                {externalOpenNotice && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-xl border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]">
+                    <div className="min-w-0">
+                      <div className="text-[13.5px] font-medium text-[var(--i2-text)] truncate">{externalOpenNotice.title}</div>
+                      <div className="text-[12px] text-[var(--i2-text-secondary)] mt-0.5">{externalOpenNotice.message}</div>
                     </div>
-                    <div dir={record.language === 'ar' ? 'rtl' : 'ltr'} className="mt-2 px-0.5 min-w-0 w-full">
-                      <div className="text-[13px] font-medium leading-snug line-clamp-2 text-[var(--i2-text)]">{record.title}</div>
-                      <div className="mt-0.5 text-[11.5px] truncate text-[var(--i2-text-tertiary)]">{record.author}</div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {externalOpenNotice.officialUrl && (
+                        <a
+                          href={externalOpenNotice.officialUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)] hover:opacity-90 transition-opacity"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          {locale === 'ar' ? 'افتح في المكتبة الأصلية' : locale === 'en' ? 'Open Official Reader' : '前往官方阅览'}
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setExternalOpenNotice(null)}
+                        className="px-2.5 py-1.5 text-[12px] text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]"
+                      >
+                        {locale === 'en' ? 'Dismiss' : '关闭'}
+                      </button>
                     </div>
-                  </button>
-                ))}
-              </div>
+                  </div>
+                )}
+
+                {resourceCategory !== '全部' ? (
+                  categoryBooks.length > 0 ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 gap-x-6 gap-y-8">
+                      {categoryBooks.map((record) => {
+                        const isBusy = openingExternalId === record.id;
+                        const isRtl = record.language === 'ar' || /[\u0600-\u06FF]/.test(record.title);
+                        return (
+                          <button
+                            key={record.id}
+                            type="button"
+                            disabled={isBusy}
+                            title={`${record.title}${record.author ? ` · ${record.author}` : ''}`}
+                            onClick={() => { void openExternalInReader(record).catch(() => setSearchQuery(record.title)); }}
+                            className="group flex flex-col text-left cursor-pointer rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-[var(--i2-surface-elevated)]/60 disabled:opacity-70"
+                          >
+                            <div className="relative w-full aspect-[2/3]">
+                              <BookCover src={record.coverImage} title={record.title} author={record.author} language={record.language} className="!w-full !h-full !rounded-[7px] transition-transform duration-200 group-hover:-translate-y-0.5" />
+                              {isBusy && (
+                                <div className="absolute inset-0 rounded-[7px] bg-black/45 backdrop-blur-[1px] flex flex-col items-center justify-center gap-1.5 text-white">
+                                  <Loader2 className="w-5 h-5 animate-spin" />
+                                  <span className="text-[11px] font-medium">正在打开…</span>
+                                </div>
+                              )}
+                            </div>
+                            <div dir={isRtl ? 'rtl' : 'ltr'} className="mt-2.5 px-0.5 min-w-0 w-full">
+                              <div className="text-[13.5px] font-medium leading-snug line-clamp-2 text-[var(--i2-text)]">{record.title}</div>
+                              <div className="mt-1 text-[11.5px] truncate text-[var(--i2-text-tertiary)]">
+                                {[record.author, record.sourceName].filter(Boolean).join(' · ')}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="py-12 text-center text-[13px] text-[var(--i2-text-tertiary)]">
+                      {locale === 'en' ? 'Loading curated books for this category…' : '该分类书目正在同步中，可切换精选大厅或直接搜索。'}
+                    </div>
+                  )
+                ) : homeShelves.length > 0 ? (
+                  <div className="space-y-10">
+                    {homeShelves.map((shelf) => (
+                      <section key={shelf.id} className="space-y-4">
+                        <div className="flex items-end justify-between gap-4 border-b border-[var(--i2-card-border)]/70 dark:border-[var(--i2-border)] pb-2.5">
+                          <div className="min-w-0">
+                            <h2 className="text-[17px] font-semibold tracking-tight text-[var(--i2-text)]">
+                              {shelf.title[locale] || shelf.title.zh}
+                            </h2>
+                            <p className="text-[12px] text-[var(--i2-text-tertiary)] mt-0.5 truncate">
+                              {shelf.subtitle[locale] || shelf.subtitle.zh}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-4 xl:grid-cols-4 gap-x-6 gap-y-8">
+                          {shelf.books.map((record) => {
+                            const isBusy = openingExternalId === record.id;
+                            const isRtl = record.language === 'ar' || /[\u0600-\u06FF]/.test(record.title);
+                            return (
+                              <button
+                                key={record.id}
+                                type="button"
+                                disabled={isBusy}
+                                title={`${record.title}${record.author ? ` · ${record.author}` : ''}`}
+                                onClick={() => { void openExternalInReader(record).catch(() => setSearchQuery(record.title)); }}
+                                className="group flex flex-col text-left cursor-pointer rounded-xl p-1.5 -m-1.5 transition-colors hover:bg-[var(--i2-surface-elevated)]/60 disabled:opacity-70"
+                              >
+                                <div className="relative w-full aspect-[2/3]">
+                                  <BookCover src={record.coverImage} title={record.title} author={record.author} language={record.language} className="!w-full !h-full !rounded-[7px] transition-transform duration-200 group-hover:-translate-y-0.5" />
+                                  {isBusy && (
+                                    <div className="absolute inset-0 rounded-[7px] bg-black/45 backdrop-blur-[1px] flex flex-col items-center justify-center gap-1.5 text-white">
+                                      <Loader2 className="w-5 h-5 animate-spin" />
+                                      <span className="text-[11px] font-medium">正在打开…</span>
+                                    </div>
+                                  )}
+                                </div>
+                                <div dir={isRtl ? 'rtl' : 'ltr'} className="mt-2.5 px-0.5 min-w-0 w-full">
+                                  <div className="text-[13.5px] font-medium leading-snug line-clamp-2 text-[var(--i2-text)]">{record.title}</div>
+                                  <div className="mt-1 text-[11.5px] truncate text-[var(--i2-text-tertiary)]">
+                                    {[record.author, record.sourceName].filter(Boolean).join(' · ')}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    ))}
+                  </div>
                 ) : null}
               </div>
               ) : (
