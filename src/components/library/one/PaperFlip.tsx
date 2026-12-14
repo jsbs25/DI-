@@ -916,18 +916,28 @@ const CssStripFallback: React.FC<{
               style={{ backfaceVisibility: 'hidden', transform: 'rotateY(180deg)', backgroundColor: flip.paperBack }}
             >
               {snapshotDataUrl && (
-                <img
-                  src={snapshotDataUrl}
-                  alt=""
-                  aria-hidden="true"
-                  draggable={false}
-                  className="absolute inset-0 block h-full w-full select-none"
-                  style={{
-                    objectFit: 'fill',
-                    opacity: backfaceInkOpacity,
-                    filter: 'grayscale(1) contrast(.82) brightness(.92)',
-                  }}
-                />
+                <div
+                  className="absolute top-0 bottom-0"
+                  style={{ left: `-${idx * 100}%`, width: `${FALLBACK_STRIP_COUNT * 100}%` }}
+                >
+                  <div
+                    style={{ width: geo.side === 'full' ? '100%' : '200%', transform: `translateX(${geo.innerShift})` }}
+                    className="h-full"
+                  >
+                    <img
+                      src={snapshotDataUrl}
+                      alt=""
+                      aria-hidden="true"
+                      draggable={false}
+                      className="block h-full w-full select-none"
+                      style={{
+                        objectFit: 'fill',
+                        opacity: backfaceInkOpacity,
+                        filter: 'grayscale(1) contrast(.82) brightness(.92)',
+                      }}
+                    />
+                  </div>
+                </div>
               )}
             </div>
           </div>
