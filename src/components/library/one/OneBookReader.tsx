@@ -2195,7 +2195,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               </article>
             </div>
           ) : (
-            <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-10 pt-[max(4.25rem,calc(var(--one-reader-safe-top)_+_3.25rem))] pb-[max(4.5rem,calc(var(--one-reader-safe-bottom)+3rem))]">
+            <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 sm:px-10 pt-[max(4.25rem,calc(var(--one-reader-safe-top)_+_3.25rem))] pb-[max(4.5rem,calc(var(--one-reader-safe-bottom)_+_3rem))]">
               <article
                 dir={bookRtl ? 'rtl' : 'ltr'}
                 lang={book.language || undefined}
@@ -2265,7 +2265,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
           {/* Contextual Selection Toolbar (Highlight / Note / ONE AI) */}
           {selectionState && (
-            <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#1E1D1B] text-[#FAF8F4] shadow-2xl">
+            <div className="absolute bottom-[calc(var(--one-reader-safe-bottom)_+_4.5rem)] left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#1E1D1B] text-[#FAF8F4] shadow-2xl">
               {(['yellow', 'green', 'blue', 'pink'] as const).map((color) => (
                 <button
                   key={color}
