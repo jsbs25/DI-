@@ -34,6 +34,61 @@ import {
   markClientSpeechStart,
 } from './liveTranslationLatency.ts';
 
+export interface InterpreterCaptureStatus {
+  state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
+  detail?: string;
+  sampleRate?: number;
+}
+
+function describeMicrophoneError(error: unknown): string {
+  const err = error as { name?: string; message?: string };
+  switch (err?.name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return '麦克风权限未开放。请在浏览器网站设置中允许麦克风，然后重新开始。';
+    case 'NotFoundError':
+      return '没有检测到可用的麦克风。请连接或启用麦克风设备。';
+    case 'NotReadableError':
+    case 'AbortError':
+      return '麦克风暂时无法读取，可能正被其他应用占用。请关闭占用麦克风的应用后重试。';
+    case 'OverconstrainedError':
+      return '所选麦克风不可用。请在语音设置中改用系统默认麦克风。';
+    default:
+      return String(err?.message || '无法启动麦克风。请检查浏览器权限和输入设备。');
+  }
+}
+
+export async function requestInterpreterMicStream(deviceId = ''): Promise<MediaStream> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    throw new Error('当前浏览器无法访问麦克风。请使用 HTTPS 页面并允许麦克风权限。');
+  }
+  const audio: MediaTrackConstraints = {
+    echoCancellation: { ideal: true },
+    // Browser noise suppression can erase quiet syllables and fricatives.
+    noiseSuppression: { ideal: false },
+    autoGainControl: { ideal: true },
+    channelCount: { ideal: 1 },
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+  };
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+  } catch (firstError) {
+    if (deviceId) throw new Error(describeMicrophoneError(firstError));
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    } catch (fallbackError) {
+      throw new Error(describeMicrophoneError(fallbackError || firstError));
+    }
+  }
+  const audioTracks = stream.getAudioTracks();
+  if (!audioTracks.length || audioTracks.every(track => track.readyState !== 'live')) {
+    for (const track of stream.getTracks()) track.stop();
+    throw new Error('浏览器已返回麦克风流，但没有可用的实时音轨。请检查输入设备。');
+  }
+  return stream;
+}
+
 const BIN_UP_AUTO = 0x01;
 const BIN_UP_A = 0x02;
 const BIN_UP_B = 0x03;
@@ -248,6 +303,7 @@ export interface InterpreterEngineCallbacks {
   onPartial: (partial: LivePartialState) => void;
   onSegmentFinalized: (segment: InterpreterSegment, meta?: { sequenceNumber?: number; version?: number; isRevision?: boolean }) => void;
   onAudioLevel: (level: number) => void;
+  onCaptureStatus?: (status: InterpreterCaptureStatus) => void;
   onLatencyMetric: (metric: string, latencyMs: number) => void;
   onError: (message: string) => void;
   onTranslatedSpeechActive?: (active: boolean) => void;
@@ -288,7 +344,11 @@ export class InterpreterAudioEngine {
   private audioControls: AudioControlState;
 
   private micStream: MediaStream | null = null;
+  private micTrack: MediaStreamTrack | null = null;
   private captureCtx: AudioContext | null = null;
+  private captureFrameObserved = false;
+  private captureFrameWaiter: { timer: ReturnType<typeof setTimeout>; resolve: () => void; reject: (error: Error) => void } | null = null;
+  private lastAudioLevelReportAt = 0;
   private captureNode: AudioNode | null = null;
   private workletBlobUrl: string | null = null;
   private dspNodes: AudioNode[] = [];
@@ -414,9 +474,11 @@ export class InterpreterAudioEngine {
     this.syncSpeculativeSpeechLang();
   }
 
-  /** Call synchronously inside user click handler BEFORE any await so Chrome & iOS Safari unlock playback immediately */
+  /** Call synchronously inside the user gesture to unlock playback and capture contexts. */
   public unlockAudio() {
     this.ensurePlaybackContext();
+    const capture = this.ensureCaptureContext();
+    if (capture.state === 'suspended') void capture.resume().catch(() => {});
   }
 
   public updateChannelConfig(
@@ -515,6 +577,19 @@ export class InterpreterAudioEngine {
       navigator.mediaDevices.removeEventListener('devicechange', this.deviceChangeHandler);
     }
     this.deviceChangeHandler = null;
+  }
+
+  private ensureCaptureContext(): AudioContext {
+    if (!this.captureCtx) {
+      const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!Ctx) throw new Error('当前浏览器不支持 Web Audio，无法启动实时麦克风采集。');
+      try {
+        this.captureCtx = new Ctx({ sampleRate: 16000, latencyHint: 'interactive' });
+      } catch {
+        this.captureCtx = new Ctx({ latencyHint: 'interactive' });
+      }
+    }
+    return this.captureCtx;
   }
 
   private ensurePlaybackContext() {
@@ -722,29 +797,69 @@ export class InterpreterAudioEngine {
   }
 
   private async requestOptimizedMic(): Promise<MediaStream> {
-    try {
-      return await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-          sampleRate: { ideal: 16000 },
-          ...({ voiceIsolation: true } as any),
-        },
-        video: false,
+    return requestInterpreterMicStream(this.audioControls.inputDeviceId || '');
+  }
+
+  private bindMicrophoneTrackStatus(stream: MediaStream) {
+    const track = stream.getAudioTracks().find(item => item.readyState === 'live');
+    if (!track) throw new Error('没有可用的实时麦克风音轨。请检查输入设备。');
+    this.micTrack = track;
+    track.onmute = () => {
+      if (!this.intentionalStop) this.callbacks.onCaptureStatus?.({ state: 'muted', detail: track.label || 'Microphone input muted' });
+    };
+    track.onunmute = () => {
+      if (!this.intentionalStop) this.callbacks.onCaptureStatus?.({
+        state: this.captureFrameObserved ? 'capturing' : 'requesting',
+        detail: track.label || 'Microphone input',
+        sampleRate: this.captureCtx?.sampleRate,
       });
-    } catch {
-      return await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-        },
-        video: false,
-      });
+    };
+    track.onended = () => {
+      if (!this.intentionalStop) {
+        const message = '麦克风输入已中断。请检查设备连接和浏览器权限，然后重新开始。';
+        this.callbacks.onCaptureStatus?.({ state: 'ended', detail: track.label || message });
+        this.callbacks.onError(message);
+      }
+    };
+  }
+
+  private markCaptureFrameReceived() {
+    if (this.captureFrameObserved) return;
+    this.captureFrameObserved = true;
+    this.callbacks.onCaptureStatus?.({
+      state: 'capturing',
+      detail: this.micTrack?.label || '麦克风音轨已接通',
+      sampleRate: this.captureCtx?.sampleRate,
+    });
+    const waiter = this.captureFrameWaiter;
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      this.captureFrameWaiter = null;
+      waiter.resolve();
     }
+  }
+
+  private waitForFirstCapturedFrame(timeoutMs = 2500): Promise<void> {
+    if (this.captureFrameObserved) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        timer: setTimeout(() => {
+          if (this.captureFrameWaiter === waiter) this.captureFrameWaiter = null;
+          reject(new Error('麦克风权限已取得，但浏览器没有产生音频帧。请检查输入设备是否被静音或占用。'));
+        }, timeoutMs),
+        resolve,
+        reject,
+      };
+      this.captureFrameWaiter = waiter;
+    });
+  }
+
+  private detachMicrophoneTrackHandlers() {
+    if (!this.micTrack) return;
+    this.micTrack.onmute = null;
+    this.micTrack.onunmute = null;
+    this.micTrack.onended = null;
+    this.micTrack = null;
   }
 
   public async start(opts: {
@@ -757,6 +872,9 @@ export class InterpreterAudioEngine {
     preAcquiredStream?: MediaStream | null;
   }): Promise<{ ok: boolean; error?: string }> {
     this.intentionalStop = false;
+    this.captureFrameObserved = false;
+    this.lastAudioLevelReportAt = 0;
+    this.callbacks.onCaptureStatus?.({ state: 'requesting', detail: '正在打开麦克风…' });
     this.sessionId = opts.sessionId;
     this.sessionStartMs = Date.now();
     this.channelTargets.A = { ...opts.channelA };
@@ -780,6 +898,7 @@ export class InterpreterAudioEngine {
 
     try {
       this.ensurePlaybackContext();
+      this.ensureCaptureContext();
       const useOpenAiExplicit = this.preferProvider === 'openai';
       const micPromise = opts.preAcquiredStream ? Promise.resolve(opts.preAcquiredStream) : this.requestOptimizedMic();
 
@@ -787,6 +906,7 @@ export class InterpreterAudioEngine {
         // Start capturing mic into the 400ms pre-roll buffer the instant mic resolves — in parallel with WS connect!
         const micSetupPromise = micPromise.then(async (stream) => {
           this.micStream = stream;
+          this.bindMicrophoneTrackStatus(stream);
           await this.startPcm16Streaming();
           return stream;
         });
@@ -800,11 +920,10 @@ export class InterpreterAudioEngine {
       }
 
       this.micStream = await micPromise;
+      this.bindMicrophoneTrackStatus(this.micStream);
     } catch (err: any) {
-      const msg =
-        err?.name === 'NotAllowedError'
-          ? '麦克风被拒绝了。请在浏览器地址栏的锁图标里允许麦克风，再点开始。'
-          : String(err?.message || err);
+      const msg = String(err?.message || describeMicrophoneError(err));
+      this.callbacks.onCaptureStatus?.({ state: 'error', detail: msg });
       this.callbacks.onStatusChange('error', msg);
       this.callbacks.onError(msg);
       this.stop();
@@ -855,6 +974,7 @@ export class InterpreterAudioEngine {
       return { ok: true };
     } catch (err: any) {
       const msg = String(err?.message || err);
+      this.callbacks.onCaptureStatus?.({ state: 'error', detail: msg });
       this.callbacks.onStatusChange('error', msg);
       this.callbacks.onError(msg);
       this.stop();
@@ -1645,31 +1765,43 @@ export class InterpreterAudioEngine {
 
     // Prefer off-main-thread AudioWorklet (20ms / 320-sample frames, zero UI jank!)
     if (typeof AudioWorkletNode !== 'undefined' && ctx.audioWorklet) {
+      let worklet: AudioWorkletNode | null = null;
+      let workletConnected = false;
       try {
         const blob = new Blob([PCM16_WORKLET_CODE], { type: 'application/javascript' });
         const blobUrl = URL.createObjectURL(blob);
         this.workletBlobUrl = blobUrl;
         await ctx.audioWorklet.addModule(blobUrl);
         if (this.intentionalStop || this.captureCtx !== ctx) return;
-        const worklet = new AudioWorkletNode(ctx, 'one-pcm16-capture', {
+        worklet = new AudioWorkletNode(ctx, 'one-pcm16-capture', {
           numberOfInputs: 1,
           numberOfOutputs: 1,
           channelCount: 1,
         });
-        worklet.port.onmessage = (ev) => {
+        worklet.port.onmessage = (ev: MessageEvent) => {
           const data = ev.data as { pcm?: ArrayBuffer; rms?: number };
-          if (data?.pcm) {
-            this.emitCapturedPcm16Frame(new Uint8Array(data.pcm), Number(data.rms || 0));
-          }
+          if (data?.pcm) this.emitCapturedPcm16Frame(new Uint8Array(data.pcm), Number(data.rms || 0));
         };
         this.captureNode = worklet;
         dspOut.connect(worklet);
         worklet.connect(silentSink);
         silentSink.connect(ctx.destination);
+        workletConnected = true;
+      } catch {
+        if (worklet) {
+          worklet.port.onmessage = null;
+          try { worklet.disconnect(); } catch {}
+        }
+        if (this.captureNode === worklet) this.captureNode = null;
+        if (this.workletBlobUrl) {
+          try { URL.revokeObjectURL(this.workletBlobUrl); } catch {}
+          this.workletBlobUrl = null;
+        }
+      }
+      if (workletConnected) {
+        // Keep the failure visible; do not start a second graph over a connected worklet.
         await this.waitForFirstCapturedFrame();
         return;
-      } catch {
-        // Fall through cleanly to ScriptProcessorNode fallback
       }
     }
 
