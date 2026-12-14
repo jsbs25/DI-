@@ -36,7 +36,7 @@ import {
   resolveLiveInputLanguageHints,
 } from './liveVadConfig.ts';
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
-import { resolveTurnElapsedMs } from './liveLatency.ts';
+import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import { detectSpokenLanguage, isOppositeChannelEcho, isOutOfPairHallucination, isRecentEmittedTranslationEcho, isSameBaseLanguage, resolveBidirectionalRoute, resolveStrictPairSourceLanguage, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
 import {
@@ -106,6 +106,8 @@ interface ChannelState {
   firstInputTranscriptEmitted: boolean;
   firstOutputTranscriptEmitted: boolean;
   firstOutputAudioEmitted: boolean;
+  /** First user-visible translated text, including the speculative live preview. */
+  firstVisibleTranslatedTextEmitted: boolean;
   inputBuffer: string;
   outputBuffer: string;
   /** Set true when current turn is detected as opposite-channel same-language echo or out-of-pair hallucination */
@@ -594,6 +596,39 @@ export function attachInterpreterWs(
       };
     };
 
+    /**
+     * One per-turn, end-to-end metric for the first translated text the user can see.
+     * It includes speculative previews; provider request time alone is not user latency.
+     */
+    const recordFirstVisibleTranslation = (ch: ChannelState) => {
+      const latencyMs = claimFirstVisibleTranslationLatencyMs(ch, Date.now());
+      if (latencyMs === null) return;
+      if (boundSessionId) {
+        try {
+          interpreterDb.recordProviderEvent({
+            sessionId: boundSessionId,
+            userId: user.id,
+            provider: ch.providerLabel,
+            eventType: 'metric',
+            metricName: 'first_visible_translated_text_ms',
+            latencyMs,
+            detail: {
+              channel: ch.channel,
+              sourceLanguage: ch.sourceLanguage,
+              targetLanguage: ch.targetLanguage,
+              includesSpeculativePreview: true,
+            },
+          });
+        } catch {}
+      }
+      safeSend(ws, {
+        type: 'session.metrics',
+        channel: ch.channel,
+        metric: 'first_visible_translated_text_ms',
+        latencyMs,
+      });
+    };
+
     const scheduleFallbackPreview = (
       ch: ChannelState,
       text: string,
@@ -630,6 +665,11 @@ export function attachInterpreterWs(
           langB: langB || ch.targetLanguage,
           lockedDir: ch.channel,
           lockedTarget: ch.targetLanguage,
+          // The first preview stays latency-sensitive while honoring the same
+          // conversation context, tone, and glossary as later refinements.
+          contextHint: formatRecentContext(),
+          tone: sessionTone,
+          glossary: sessionGlossary,
           shouldAbort: () =>
             socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
             channelEpoch[ch.channel] !== epoch || seq !== ch.fallbackPreviewSeq ||
@@ -640,6 +680,7 @@ export function attachInterpreterWs(
               channelEpoch[ch.channel] !== epoch || seq !== ch.fallbackPreviewSeq ||
               latest !== ch.fallbackPreviewText.trim()
             ) return;
+            recordFirstVisibleTranslation(ch);
             safeSend(ws, {
               type: 'session.speculative.delta',
               channel: ch.channel,
@@ -711,6 +752,7 @@ export function attachInterpreterWs(
       ch.firstInputTranscriptEmitted = false;
       ch.firstOutputTranscriptEmitted = false;
       ch.firstOutputAudioEmitted = false;
+      ch.firstVisibleTranslatedTextEmitted = false;
       ch.suppressedTurn = false;
       cancelLiveRefine(ch);
       releaseActiveTurn(ch.channel);
@@ -842,6 +884,7 @@ export function attachInterpreterWs(
       ch.firstInputTranscriptEmitted = false;
       ch.firstOutputTranscriptEmitted = false;
       ch.firstOutputAudioEmitted = false;
+      ch.firstVisibleTranslatedTextEmitted = false;
       ch.suppressedTurn = false;
     };
 
@@ -1306,6 +1349,9 @@ export function attachInterpreterWs(
                       : !isSameBaseLanguage(ch.sourceLanguage, ch.targetLanguage)
                         ? ch.sourceLanguage
                         : (pairA && !isSameBaseLanguage(pairA, ch.targetLanguage) ? pairA : pairB);
+                  // Record the first visible target text once, whichever path wins:
+                  // native Gemini output or the streamed speculative preview.
+                  recordFirstVisibleTranslation(ch);
                   if (!ch.firstOutputTranscriptEmitted) {
                     ch.firstOutputTranscriptEmitted = true;
                     const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
@@ -1962,6 +2008,7 @@ export function attachInterpreterWs(
         firstInputTranscriptEmitted: false,
         firstOutputTranscriptEmitted: false,
         firstOutputAudioEmitted: false,
+        firstVisibleTranslatedTextEmitted: false,
         inputBuffer: '',
         outputBuffer: '',
         suppressedTurn: false,
