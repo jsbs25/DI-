@@ -666,9 +666,9 @@ export function attachInterpreterWs(
           langB: langB || ch.targetLanguage,
           lockedDir: ch.channel,
           lockedTarget: ch.targetLanguage,
-          // The first preview stays latency-sensitive while honoring the same
-          // conversation context, tone, and glossary as later refinements.
-          contextHint: formatRecentContext(),
+          // Keep the most recent context only: useful continuity without inflating
+          // the first-token prompt with older turns.
+          contextHint: formatRecentContext().slice(-300),
           tone: sessionTone,
           glossary: sessionGlossary,
           shouldAbort: () =>
