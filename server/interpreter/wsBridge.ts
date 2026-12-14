@@ -1109,11 +1109,43 @@ export function attachInterpreterWs(
       safeSend(ws, { type: 'session.closed', channel: dir, sessionId: boundSessionId });
     };
 
+    const reportProviderAudioFailure = (ch: ChannelState, error: unknown) => {
+      ch.providerSendErrors += 1;
+      const now = Date.now();
+      const message = String((error as any)?.message || error || 'Unknown live audio upload error').slice(0, 220);
+      ch.lastProviderSendError = message;
+      if (now - ch.lastProviderSendErrorAt < 5_000) return;
+      ch.lastProviderSendErrorAt = now;
+      try {
+        interpreterDb.recordProviderEvent({
+          sessionId: boundSessionId || '',
+          userId: user.id,
+          provider: ch.providerLabel,
+          eventType: 'error',
+          detail: { channel: ch.channel, stage: 'audio_upload', error: message },
+        });
+      } catch {}
+      safeSend(ws, {
+        type: 'session.error',
+        channel: ch.channel,
+        code: 'live_audio_send_failed',
+        message: '麦克风音频已到达服务器，但实时模型上行失败。请检查网络后重新连接。',
+        detail: message,
+      });
+    };
+
     const sendPcmToLiveProvider = (ch: ChannelState, pcmBuf: Buffer, rate: number) => {
       if (!ch.liveSession || !ch.ready || ch.closing) return;
-      const payloads = ch.mode === 'gemini_live_translate'
-        ? ch.liveInputChunker.push(pcmBuf, rate).map((chunk) => ({ pcm: Buffer.from(chunk), rate: 16000 }))
-        : [{ pcm: pcmBuf, rate }];
+      let payloads: Array<{ pcm: Buffer; rate: number }>;
+      try {
+        payloads = ch.mode === 'gemini_live_translate'
+          ? ch.liveInputChunker.push(pcmBuf, rate).map((chunk) => ({ pcm: Buffer.from(chunk), rate: 16000 }))
+          : [{ pcm: pcmBuf, rate }];
+      } catch (error) {
+        // Malformed sample-rate metadata must never escape the WebSocket message handler.
+        reportProviderAudioFailure(ch, error);
+        return;
+      }
 
       for (const payload of payloads) {
         try {
@@ -1125,30 +1157,8 @@ export function attachInterpreterWs(
           });
           ch.providerChunksSent += 1;
           ch.lastProviderInputAt = Date.now();
-        } catch (err: any) {
-          ch.providerSendErrors += 1;
-          const now = Date.now();
-          const message = String(err?.message || err || 'Unknown live audio upload error').slice(0, 220);
-          ch.lastProviderSendError = message;
-          if (now - ch.lastProviderSendErrorAt >= 5_000) {
-            ch.lastProviderSendErrorAt = now;
-            try {
-              interpreterDb.recordProviderEvent({
-                sessionId: boundSessionId || '',
-                userId: user.id,
-                provider: ch.providerLabel,
-                eventType: 'error',
-                detail: { channel: ch.channel, stage: 'audio_upload', error: message },
-              });
-            } catch {}
-            safeSend(ws, {
-              type: 'session.error',
-              channel: ch.channel,
-              code: 'live_audio_send_failed',
-              message: '麦克风音频已到达服务器，但实时模型上行失败。请检查网络后重新连接。',
-              detail: message,
-            });
-          }
+        } catch (error) {
+          reportProviderAudioFailure(ch, error);
         }
       }
     };
