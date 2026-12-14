@@ -297,6 +297,20 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
   const prevPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'next' : 'prev', cornerRelY);
   const nextPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'prev' : 'next', cornerRelY);
 
+  useEffect(() => {
+    const handleEngineCommand = (event: Event) => {
+      const detail = (event as CustomEvent).detail as { type?: string; locator?: { type?: string; cfi?: string } } | undefined;
+      if (!detail) return;
+      if (detail.type === 'next') nextPage();
+      else if (detail.type === 'previous') prevPage();
+      else if (detail.type === 'goTo' && detail.locator?.type === 'epub-cfi' && detail.locator.cfi) {
+        void renditionRef.current?.display?.(detail.locator.cfi);
+      }
+    };
+    window.addEventListener('one-epub-reader-command', handleEngineCommand);
+    return () => window.removeEventListener('one-epub-reader-command', handleEngineCommand);
+  }, [rtl]);
+
   return (
     <div
       ref={readerRootRef}
