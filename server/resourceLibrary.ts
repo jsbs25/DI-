@@ -130,7 +130,7 @@ function classify(text: string, source = ''): string {
 
 
 // 质量过滤（Boss 2026-12-14：不要判决书/公文垃圾，只留真正的书）
-const JUNK_RE = /数据集|台站|监测数据|观测数据|判决书|裁定书|调解书|起诉状|答辩状|执行裁定|纠纷|一审|二审|再审|民事诉讼|刑事诉讼|行政诉讼|人民法院|人民检察院|有限公司|股份公司|公证书|合同书|协议书|招标|投标文件|审计报告|财务报表|商标权|专利权|著作权纠纷|court judgment|litigation|annual report|محكمة|حكم قضائي/i;
+const JUNK_RE = /公报|人口普查|人权纪录|白皮书|政府工作报告|统计年鉴|数据集|台站|监测数据|观测数据|判决书|裁定书|调解书|起诉状|答辩状|执行裁定|纠纷|一审|二审|再审|民事诉讼|刑事诉讼|行政诉讼|人民法院|人民检察院|有限公司|股份公司|公证书|合同书|协议书|招标|投标文件|审计报告|财务报表|商标权|专利权|著作权纠纷|court judgment|litigation|annual report|محكمة|حكم قضائي/i;
 export function isJunkBook(title: string, author = ''): boolean {
   return JUNK_RE.test(`${title} ${author}`);
 }
