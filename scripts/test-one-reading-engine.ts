@@ -5,6 +5,7 @@ import { createReaderQuoteContext, findQuoteReanchorOffset } from '../src/compon
 import { buildReaderAiContext, formatReaderAiContext } from '../src/components/library/one/engine/aiContext.ts';
 import { segmentsToBlocks } from '../src/components/library/one/readerCore.ts';
 import { sanitizeBookReadingLocation } from '../server/library/readerLocation.ts';
+import { buildReadingPrompt } from '../server/libraryReadingAi.ts';
 import {
   clampProgression,
   fromLegacyShelfProgress,
@@ -344,6 +345,32 @@ check('server location validation rejects mismatched book ids and format spoofin
     locator: { type: 'epub-cfi', cfi: 'epubcfi(/6/4)', progression: 0.2 },
   }, 'book-1'), null);
   assert.ok(sanitizeBookReadingLocation(valid, 'book-1'));
+});
+
+check('server reading prompt includes exact PDF location and format', () => {
+  const evidence = {
+    book,
+    chapter: { id: 'chapter-2', title: '第二章', content: '被核验的正文。' },
+    selectedPassage: '被核验的正文。',
+    context: '前一句。被核验的正文。后一句。',
+    coverage: 'excerpt',
+    notice: '',
+    citation: {
+      title: 'Test Book',
+      author: 'Test Author',
+      version: 'test',
+      location: '第二章',
+      sourceUrl: '',
+    },
+  } as any;
+  const result = buildReadingPrompt(evidence, 'zh', {
+    pageNumber: 4,
+    readerFormat: 'pdf',
+    readerLocation: { type: 'pdf-page', page: 4, pageCount: 20, progression: 3 / 19 },
+  });
+  assert.match(result.prompt, /PDF 第 4 \/ 20 页/);
+  assert.match(result.prompt, /阅读格式：pdf/);
+  assert.match(result.prompt, /不得据此推断未提供的正文内容/);
 });
 
 check('ONE AI context is grounded in the selected book and exact locator', () => {
