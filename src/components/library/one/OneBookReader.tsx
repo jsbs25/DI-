@@ -108,6 +108,8 @@ import { extractWordAtPoint } from './wordTapUtils.ts';
 import { createReaderLocationRecord } from './engine/location.ts';
 import { createTypographyProfile } from './engine/typography.ts';
 import { createReaderQuoteContext } from './engine/annotations.ts';
+import { resolveOneReaderAdapter } from './engine/builtins.ts';
+import type { ReaderAdapterInstance, ReaderRendererHint } from './engine/types.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 
 export interface ReadingProgressDetail {
@@ -229,6 +231,16 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const [useNativeEpubFallback, setUseNativeEpubFallback] = useState(false);
   // 2026-12-01 foliate-js 接入：EPUB 原生渲染优先走 foliate，失败切回 epubjs 兜底
   const [foliateFailed, setFoliateFailed] = useState(false);
+  const readerRendererHint: ReaderRendererHint =
+    isPdfBook(book) && pdfMode === 'pdf'
+      ? 'pdfjs'
+      : useNativeEpubFallback && epubSourceUrl
+        ? foliateFailed ? 'epubjs-fallback' : 'epub-foliate'
+        : isEpubBook(book) ? 'segmented-epub' : 'segmented-text';
+  const readerAdapterDefinition = useMemo(
+    () => resolveOneReaderAdapter(book, readerFormat, readerRendererHint),
+    [book, readerFormat, readerRendererHint],
+  );
 
   // Loaded segment store & outline
   const [outline, setOutline] = useState<BookChapterOutline[]>(() => segmentOutline || []);
@@ -377,6 +389,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   }, [ttsRate]);
 
   const activeReaderLocationRef = useRef<BookReadingPosition | null>(initialLocator || null);
+  const activeReaderAdapterRef = useRef<ReaderAdapterInstance | null>(null);
   const readerRootRef = useRef<HTMLDivElement>(null);
   const readerChromeSnapshotRef = useRef<ReaderChromeSnapshot>({
     title: book.title,
@@ -792,13 +805,19 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         offset: firstBlock?.segmentOffset || 0,
         progression: pct / 100,
       });
-      if (readerLocation) activeReaderLocationRef.current = readerLocation.locator;
-      onSaveProgressRef.current(pct, chId, chTitle, {
-        segmentIndex: segIdx,
-        pageNumber: safePageIndex + 1,
-        totalPages: chapterPages.length,
-        readerLocation: readerLocation || undefined,
-      });
+      if (readerLocation) {
+        activeReaderLocationRef.current = readerLocation.locator;
+        if (activeReaderAdapterRef.current?.reportLocation) {
+          activeReaderAdapterRef.current.reportLocation(readerLocation);
+        } else {
+          onSaveProgressRef.current(pct, chId, chTitle, {
+            segmentIndex: segIdx,
+            pageNumber: safePageIndex + 1,
+            totalPages: chapterPages.length,
+            readerLocation,
+          });
+        }
+      }
     }, 600);
     return () => window.clearTimeout(timer);
   }, [activePage, book.id, book.title, chapterPages.length, currentChapterIndex, currentChapterOutline, pdfMode, readerFormat, safePageIndex, segmentsMap, totalSegments]);
@@ -944,6 +963,88 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     },
     [currentChapterIndex, flipFromCurrentPage, goToChapter, safePageIndex]
   );
+
+  // The adapter registry is the shared control/state boundary. Existing renderer
+  // components remain intact, but their location events now flow through one contract.
+  useEffect(() => {
+    if (!readerAdapterDefinition || typeof document === 'undefined') return;
+    const adapter = readerAdapterDefinition.create();
+    activeReaderAdapterRef.current = adapter;
+    const context = {
+      publication: { book, format: readerFormat, rendererHint: readerRendererHint },
+      container: document.body,
+      initialLocation: initialReaderLocation || null,
+      preferences: loadReaderPreferences(),
+      onLocationChange: (record: BookReadingLocation) => {
+        if (record.bookId !== book.id) return;
+        activeReaderLocationRef.current = record.locator;
+        const locator = record.locator;
+        const detail: ReadingProgressDetail = { readerLocation: record };
+        let chapterId = book.title;
+        let chapterTitle = book.title;
+        if (locator.type === 'segment') {
+          chapterId = locator.chapterId || (locator.segmentId || 'reader-segment');
+          chapterTitle = outline.find((chapter) => chapter.id === locator.chapterId)?.title || book.title;
+          detail.segmentIndex = locator.segmentIndex;
+          detail.scrollRatio = locator.scrollRatio;
+        } else if (locator.type === 'epub-cfi') {
+          chapterId = 'epub_cfi';
+          detail.cfi = locator.cfi;
+        } else {
+          chapterId = `page_${locator.page}`;
+          chapterTitle = `Page ${locator.page}`;
+          detail.pageNumber = locator.page;
+          detail.totalPages = locator.pageCount;
+        }
+        onSaveProgressRef.current(
+          Math.min(100, Math.max(0, Math.round(locator.progression * 100))),
+          chapterId,
+          chapterTitle,
+          detail,
+        );
+      },
+      onError: (error: Error) => {
+        console.error('[ONE Reading Engine]', error);
+      },
+    };
+    void adapter.mount(context);
+    return () => {
+      if (activeReaderAdapterRef.current === adapter) activeReaderAdapterRef.current = null;
+      void adapter.destroy();
+    };
+  }, [book.id, book.title, initialReaderLocation, outline, readerAdapterDefinition?.id, readerFormat, readerRendererHint]);
+
+  useEffect(() => {
+    const handleEngineCommand = (event: Event) => {
+      const detail = (event as CustomEvent).detail as { adapterId?: string; type?: string; payload?: unknown } | undefined;
+      if (!detail || detail.adapterId !== readerAdapterDefinition?.id) return;
+      if (detail.type === 'next') {
+        if (readerAdapterDefinition?.id === 'one.reader.pdfjs') {
+          window.dispatchEvent(new CustomEvent('one-pdf-reader-command', { detail: { type: 'next' } }));
+        } else if (readerAdapterDefinition?.id.startsWith('one.reader.epub.')) {
+          window.dispatchEvent(new CustomEvent('one-epub-reader-command', { detail: { type: 'next' } }));
+        } else turnNext();
+      } else if (detail.type === 'previous') {
+        if (readerAdapterDefinition?.id === 'one.reader.pdfjs') {
+          window.dispatchEvent(new CustomEvent('one-pdf-reader-command', { detail: { type: 'previous' } }));
+        } else if (readerAdapterDefinition?.id.startsWith('one.reader.epub.')) {
+          window.dispatchEvent(new CustomEvent('one-epub-reader-command', { detail: { type: 'previous' } }));
+        } else turnPrev();
+      } else if (detail.type === 'goTo') {
+        const locator = detail.payload as BookReadingPosition;
+        if (locator?.type === 'segment') {
+          const index = outline.findIndex((chapter) => chapter.id === locator.chapterId);
+          if (index >= 0) void goToChapter(index, 0);
+        } else if (locator?.type === 'epub-cfi') {
+          window.dispatchEvent(new CustomEvent('one-epub-reader-command', { detail: { type: 'goTo', locator } }));
+        } else if (locator?.type === 'pdf-page') {
+          window.dispatchEvent(new CustomEvent('one-pdf-reader-command', { detail: { type: 'goTo', locator } }));
+        }
+      }
+    };
+    document.body.addEventListener('one-reading-engine-command', handleEngineCommand);
+    return () => document.body.removeEventListener('one-reading-engine-command', handleEngineCommand);
+  }, [goToChapter, outline, readerAdapterDefinition?.id, turnNext, turnPrev]);
 
   // Keyboard shortcuts (RTL-mirrored arrows + Space / PageUp / PageDown)
   useEffect(() => {
@@ -1310,12 +1411,15 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               pageCount: total,
               progression: total > 1 ? (page - 1) / (total - 1) : 0,
             });
-            if (readerLocation) activeReaderLocationRef.current = readerLocation.locator;
-            onSaveProgress(pct, `page_${page}`, `Page ${page}`, {
-              pageNumber: page,
-              totalPages: total,
-              readerLocation: readerLocation || undefined,
-            });
+            if (readerLocation) {
+              activeReaderLocationRef.current = readerLocation.locator;
+              if (activeReaderAdapterRef.current?.reportLocation) activeReaderAdapterRef.current.reportLocation(readerLocation);
+              else onSaveProgress(pct, `page_${page}`, `Page ${page}`, {
+                pageNumber: page,
+                totalPages: total,
+                readerLocation,
+              });
+            }
           }}
           annotations={annotations}
           onSaveHighlight={(text, page) => {
@@ -1397,8 +1501,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   // --- Branch 2: Fixed-layout / Image-only EPUB Native Fallback ---
   // 2026-12-01：优先 foliate-js 渲染（分页/滚动、点词查词、读者字体），
   // 打开失败自动切回 epubjs 兜底（EpubNativeFallback 原样保留）。
-  if (useNativeEpubFallback && epubSourceUrl) {
-    if (!foliateFailed) {
+  if (
+    readerAdapterDefinition?.id === 'one.reader.epub.foliate' ||
+    readerAdapterDefinition?.id === 'one.reader.epub.epubjs-fallback'
+  ) {
+    if (readerAdapterDefinition.id === 'one.reader.epub.foliate') {
       return (
         <FoliateReader
           book={book}
@@ -1412,11 +1519,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               cfi,
               progression: pct / 100,
             }) : null;
-            if (readerLocation) activeReaderLocationRef.current = readerLocation.locator;
-            onSaveProgress(pct, 'epub_cfi', book.title, {
-              cfi: cfi || undefined,
-              readerLocation: readerLocation || undefined,
-            });
+            if (readerLocation) {
+              activeReaderLocationRef.current = readerLocation.locator;
+              if (activeReaderAdapterRef.current?.reportLocation) activeReaderAdapterRef.current.reportLocation(readerLocation);
+              else onSaveProgress(pct, 'epub_cfi', book.title, { cfi, readerLocation });
+            }
           }}
           onFallback={() => setFoliateFailed(true)}
         />
@@ -1435,11 +1542,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               cfi,
               progression: pct / 100,
             }) : null;
-            if (readerLocation) activeReaderLocationRef.current = readerLocation.locator;
-            onSaveProgress(pct, 'epub_cfi', book.title, {
-              cfi: cfi || undefined,
-              readerLocation: readerLocation || undefined,
-            });
+            if (readerLocation) {
+              activeReaderLocationRef.current = readerLocation.locator;
+              if (activeReaderAdapterRef.current?.reportLocation) activeReaderAdapterRef.current.reportLocation(readerLocation);
+              else onSaveProgress(pct, 'epub_cfi', book.title, { cfi, readerLocation });
+            }
         }}
       />
     );
