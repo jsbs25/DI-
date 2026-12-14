@@ -9325,7 +9325,15 @@ app.post('/api/ai/tts', async (req, res) => {
           },
         });
       } catch (metaErr: any) {
-        // Fallback smoothly without speechMetadata if rejected by endpoint/tier
+        // Retry without speechMetadata only for an explicit metadata compatibility
+        // error. Network, timeout, quota, and model failures must not repeat the
+        // same full synthesis call; let the outer loop move to the configured
+        // fallback model instead.
+        const metadataErrorText = String(metaErr?.message || metaErr);
+        const isMetadataCompatibilityError =
+          /speechMetadata/i.test(metadataErrorText) &&
+          /(unknown|unrecognized|unsupported|not supported|cannot find|invalid field|unexpected field|not allowed)/i.test(metadataErrorText);
+        if (!isMetadataCompatibilityError) throw metaErr;
         response = await ai.models.generateContent({
           model: ttsModel,
           contents: [{ role: 'user', parts: [{ text: cleanText }] }],
