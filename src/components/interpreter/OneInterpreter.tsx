@@ -640,6 +640,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   // Per-session V2 diagnostics. These are provider/ASR response timings, not total conversation latency.
   const [firstSourceMs, setFirstSourceMs] = useState<number | null>(null);
   const [firstTokenMs, setFirstTokenMs] = useState<number | null>(null);
+  const firstTextLatencySeenRef = useRef(false);
   const [finalTranslationMs, setFinalTranslationMs] = useState<number | null>(null);
   // 2026-12-12 追加：声纹识别到的当前说话人（按声音分，不是按通道）
   const [voiceSpeakers, setVoiceSpeakers] = useState<Record<string, { label: string; confidence: number }>>({});
@@ -1144,7 +1145,18 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             const value = Math.round(ms);
             if (metric === 'first_source_transcript_ms') {
               setFirstSourceMs(value);
-            } else if (metric === 'first_translated_transcript_ms' || metric === 'first_translated_audio_ms') {
+            } else if (metric === 'client_first_visible_translated_text_ms') {
+              // Prefer the browser-measured capture-to-receive duration over the
+              // server-only bridge duration once the client timestamp arrives.
+              firstTextLatencySeenRef.current = true;
+              setFirstTokenMs(value);
+            } else if (metric === 'first_visible_translated_text_ms' || metric === 'first_translated_transcript_ms') {
+              if (!firstTextLatencySeenRef.current) {
+                firstTextLatencySeenRef.current = true;
+                setFirstTokenMs(value);
+              }
+            } else if (metric === 'first_translated_audio_ms' && !firstTextLatencySeenRef.current) {
+              // Preserve the existing audio-latency fallback when no text metric arrives.
               setFirstTokenMs(value);
             } else if (metric === 'final_sentence_latency_ms') {
               setFinalTranslationMs(value);
@@ -1177,6 +1189,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       setTextOnlyMode(false);
       setFirstSourceMs(null);
       setFirstTokenMs(null);
+      firstTextLatencySeenRef.current = false;
       setFinalTranslationMs(null);
       setEngineStatus('connecting');
 
@@ -2888,6 +2901,17 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 </button>
               </div>
               {isLive && <div className="mt-1.5 text-center font-mono text-[10px] tabular-nums text-[var(--i2-text-tertiary)]">{formatTimer(elapsedSec)}</div>}
+              {isLive && (firstSourceMs !== null || firstTokenMs !== null || finalTranslationMs !== null) && (
+                <div
+                  className="mt-1 flex items-center justify-center gap-3 text-[10px] font-mono tabular-nums text-[var(--i2-text-tertiary)]"
+                  aria-label={isZh ? '实时翻译延迟诊断' : isAr ? 'قياس زمن الترجمة الفورية' : 'Live translation latency diagnostics'}
+                  title={isZh ? '首译时间从本机语音活动检测开始，至浏览器收到第一条译文；不等同于屏幕绘制时间。' : 'First translation: local speech detection to translated text received by this browser; excludes final screen paint.'}
+                >
+                  {firstSourceMs !== null && <span>{isZh ? '识别' : isAr ? 'التعرّف' : 'ASR'} {firstSourceMs}ms</span>}
+                  {firstTokenMs !== null && <span>{isZh ? '首译' : isAr ? 'أول ترجمة' : 'First text'} {firstTokenMs}ms</span>}
+                  {finalTranslationMs !== null && <span>{isZh ? '定稿' : isAr ? 'نهائي' : 'Final'} {finalTranslationMs}ms</span>}
+                </div>
+              )}
             </div>
           </div>
         )}
