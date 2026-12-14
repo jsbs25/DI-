@@ -36,7 +36,7 @@ import {
   resolveLiveInputLanguageHints,
 } from './liveVadConfig.ts';
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
-import { resolveTurnElapsedMs } from './liveLatency.ts';
+import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import { detectSpokenLanguage, isOppositeChannelEcho, isOutOfPairHallucination, isRecentEmittedTranslationEcho, isSameBaseLanguage, resolveBidirectionalRoute, resolveStrictPairSourceLanguage, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
 import {
@@ -601,10 +601,8 @@ export function attachInterpreterWs(
      * It includes speculative previews; provider request time alone is not user latency.
      */
     const recordFirstVisibleTranslation = (ch: ChannelState) => {
-      if (ch.firstVisibleTranslatedTextEmitted) return;
-      ch.firstVisibleTranslatedTextEmitted = true;
-      const now = Date.now();
-      const latencyMs = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, now, ch.lastAudioAt);
+      const latencyMs = claimFirstVisibleTranslationLatencyMs(ch, Date.now());
+      if (latencyMs === null) return;
       if (boundSessionId) {
         try {
           interpreterDb.recordProviderEvent({
