@@ -13,6 +13,16 @@ export type ParadiseWeatherKind =
   | 'after-rain'
   | 'rainbow';
 
+export interface HourlyWeatherEntry {
+  time: string;
+  weatherCode: number;
+  conditionZh: string;
+  conditionEn: string;
+  tempC: number;
+  precipProbPct: number | null;
+  isDay: boolean;
+}
+
 export interface DailyWeatherEntry {
   date: string; // YYYY-MM-DD（当地日期）
   weatherCode: number;
@@ -44,6 +54,7 @@ export interface LiveWeatherSnapshot {
   conditionEn: string;
   // 2026-12-03 主页一周天气预报卡：未来 7 天逐日预报（Open-Meteo daily）
   daily: DailyWeatherEntry[];
+  hourly: HourlyWeatherEntry[];
   cached: boolean;
 }
 
@@ -358,9 +369,9 @@ export async function fetchRealEnvironmentWeather(params: {
   }
 
   // v2：payload 新增 daily 7 天预报，旧缓存无 daily 故换键避免读到缺字段的旧条目
-  const cacheKey = `v2:${lat.toFixed(2)},${lon.toFixed(2)}`;
+  const cacheKey = `v3:${lat.toFixed(2)},${lon.toFixed(2)}`;
   const cached = WEATHER_CACHE.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now() && Array.isArray(cached.data.daily)) {
+  if (cached && cached.expiresAt > Date.now() && Array.isArray(cached.data.daily) && Array.isArray(cached.data.hourly)) {
     return {
       ...cached.data,
       locationName: locationName || cached.data.locationName,
@@ -373,6 +384,7 @@ export async function fetchRealEnvironmentWeather(params: {
     `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(String(lat))}` +
     `&longitude=${encodeURIComponent(String(lon))}` +
     `&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,cloud_cover,precipitation,is_day` +
+    `&hourly=temperature_2m,weather_code,precipitation_probability,is_day` +
     `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
     `&forecast_days=7&timezone=auto`;
 
@@ -428,6 +440,22 @@ export async function fetchRealEnvironmentWeather(params: {
     };
   });
 
+  const hourlyRaw = json?.hourly || {};
+  const hourlyTimes: string[] = Array.isArray(hourlyRaw.time) ? hourlyRaw.time : [];
+  const nowMs = Date.parse(String(cur.time || ''));
+  let startIdx = hourlyTimes.findIndex((t) => Date.parse(t) >= nowMs - 30 * 60_000);
+  if (startIdx < 0) startIdx = 0;
+  const hourly: HourlyWeatherEntry[] = hourlyTimes.slice(startIdx, startIdx + 12).map((time: string, j: number) => {
+    const i = startIdx + j;
+    const code = Number(hourlyRaw.weather_code?.[i] ?? 0);
+    const m = mapWmoToParadiseWeather({ code, windKmh: 0, cloudPct: 0, precipMm: 0, isDay: Number(hourlyRaw.is_day?.[i] ?? 1) === 1 });
+    const prob = hourlyRaw.precipitation_probability?.[i];
+    return { time: String(time), weatherCode: code, conditionZh: m.zh, conditionEn: m.en,
+      tempC: Number(hourlyRaw.temperature_2m?.[i] ?? 0),
+      precipProbPct: typeof prob === 'number' && Number.isFinite(prob) ? Math.round(prob) : null,
+      isDay: Number(hourlyRaw.is_day?.[i] ?? 1) === 1 };
+  });
+
   const payload: Omit<LiveWeatherSnapshot, 'cached'> = {
     success: true,
     source: 'open-meteo',
@@ -448,6 +476,7 @@ export async function fetchRealEnvironmentWeather(params: {
     conditionZh: mapped.zh,
     conditionEn: mapped.en,
     daily,
+    hourly,
   };
 
   setBoundedCache(WEATHER_CACHE, cacheKey, {
