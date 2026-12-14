@@ -1158,6 +1158,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         onSaveProgress={(pct, chId, chTitle, detail) =>
           handleSaveReadingProgress(readingSession.book, pct, chId, chTitle, detail)
         }
+        onBookUpdated={(updated) => {
+          setReadingSession((prev) => (prev ? { ...prev, book: updated } : prev));
+          setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+        }}
       />
     );
     return typeof document !== 'undefined' ? createPortal(readerNode, document.body) : readerNode;

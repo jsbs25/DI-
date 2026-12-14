@@ -226,6 +226,34 @@ const VERIFIED_BOOTSTRAP_BOOKS: ResourceBook[] = [
     canImport: true,
     description: "تراجم وسير قضاة مصر عبر القرون للحافظ ابن حجر العسقلاني.",
   },
+  // Waqfeya & NYU ACO 真实核验开放阿语 PDF 典籍（支持一键导入书架并在内置 PDF 阅读器直读）
+  {
+    id: "waqfeya:السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
+    source: "waqfeya",
+    externalId: "السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
+    title: "السبيل لفهم التنزيل",
+    author: "المكتبة الوقفية",
+    language: "ar",
+    category: "思想",
+    sourceUrl: "https://waqfeya.net/books/السبيل-لفهم-التنزيل-4b13ea91aa8c421297fc9f9167429608",
+    rights: "OPEN_ACCESS",
+    canImport: true,
+    description: "من مختارات المكتبة الوقفية — يفتح مباشرة داخل قارئ ONE",
+  },
+  {
+    id: "aco:nyu_aco001492",
+    source: "aco",
+    externalId: "nyu_aco001492",
+    title: "لمحات من الدراسات المصرية القديمة",
+    author: "باهور لبيب",
+    language: "ar",
+    category: "历史",
+    coverImage: "https://sites.dlib.nyu.edu/viewer/api/image/books/nyu_aco001492/1/full/!400,400/0/default.jpg",
+    sourceUrl: "https://aco.dlib.nyu.edu/book/nyu_aco001492/1?lang=ar",
+    rights: "PUBLIC_DOMAIN",
+    canImport: true,
+    description: "مجموعة الكتب العربية الرقمية — جامعة نيويورك (PDF مباشر داخل القارئ)",
+  },
   // Project Gutenberg 中文与世界公版名著（真实 ID，支持站内直读）
   {
     id: "gutenberg:23962",
@@ -387,6 +415,13 @@ export function loadResourceLibrary(): void {
     if (titleKey && seenTitles.has(titleKey)) continue;
     seenIds.add(b.id);
     if (titleKey) seenTitles.add(titleKey);
+    if (b.source === "waqfeya") b.canImport = true;
+    if (b.source === "aco") {
+      b.canImport = true;
+      if (!b.coverImage && b.externalId) {
+        b.coverImage = `https://sites.dlib.nyu.edu/viewer/api/image/books/${b.externalId}/1/full/!400,400/0/default.jpg`;
+      }
+    }
     b.category = classify(`${b.title} ${b.author} ${b.description || ""}`, b.source);
     cleaned.push(b);
   }
@@ -686,7 +721,7 @@ async function crawlWaqfeya(): Promise<number> {
       coverImage: cover,
       sourceUrl: `https://waqfeya.net${slugPath}`,
       rights: "OPEN_ACCESS",
-      canImport: false,
+      canImport: true,
       description: "مكتبة الوقفية للكتب المصورة",
     });
   }
@@ -717,9 +752,10 @@ async function crawlAco(): Promise<number> {
       author: "NYU Arabic Collections Online",
       language: "ar",
       category: classify(title, "aco"),
+      coverImage: `https://sites.dlib.nyu.edu/viewer/api/image/books/${m[1]}/1/full/!400,400/0/default.jpg`,
       sourceUrl: `https://aco.dlib.nyu.edu/book/${m[1]}/1?lang=ar`,
       rights: "PUBLIC_DOMAIN",
-      canImport: false,
+      canImport: true,
       description: "مجموعة الكتب العربية الرقمية — جامعة نيويورك",
     });
   }
@@ -864,7 +900,7 @@ export function searchResourceLibrary(query: string, limit = 24): ResourceBook[]
 export function isInSiteReadable(b: ResourceBook): boolean {
   return (
     b.canImport ||
-    ["qurangallery", "shamela", "turath", "islamhouse", "one", "gutenberg", "standardebooks", "hindawi"].includes(b.source) ||
+    ["qurangallery", "shamela", "turath", "islamhouse", "waqfeya", "aco", "one", "gutenberg", "standardebooks", "hindawi"].includes(b.source) ||
     Boolean(b.pdfUrl || b.textUrl || b.epubUrl)
   );
 }
@@ -874,7 +910,7 @@ export function curatedHomeShelves(slot: number): CuratedHomeShelf[] {
   loadResourceLibrary();
   const pickFromSources = (sources: string[], count: number, offset: number): ResourceBook[] => {
     const pool = state.books
-      .filter((b) => sources.includes(b.source) && !isJunkBook(b.title, b.author, b.source, b.description) && b.title.length <= 72)
+      .filter((b) => sources.includes(b.source) && isInSiteReadable(b) && !isJunkBook(b.title, b.author, b.source, b.description) && b.title.length <= 72)
       .sort(
         (a, b) =>
           Number(isInSiteReadable(b)) - Number(isInSiteReadable(a)) ||
@@ -976,7 +1012,7 @@ export function rotatingResourceGroup(slot: number): ResourceBook[] {
 
 export function browseResourceLibrary(category: string, lang: string, slot: number, limit = 24): ResourceBook[] {
   loadResourceLibrary();
-  let list = state.books.filter((b) => !isJunkBook(b.title, b.author, b.source, b.description));
+  let list = state.books.filter((b) => isInSiteReadable(b) && !isJunkBook(b.title, b.author, b.source, b.description));
   if (category && category !== "全部") list = list.filter((b) => b.category === category);
   if (lang && lang !== "all") list = list.filter((b) => b.language === lang);
   list.sort(
@@ -1007,8 +1043,8 @@ export function getResourceBook(id: string): ResourceBook | undefined {
 export async function readShamelaBookChapters(
   bookId: string,
   startPageId = 1,
-  pageCount = 12
-): Promise<{ title: string; author: string; chapters: Array<{ title: string; content: string }>; text: string; sourceUrl: string }> {
+  pageCount = 20
+): Promise<{ title: string; author: string; chapters: Array<{ title: string; content: string }>; text: string; sourceUrl: string; nextPageId: number; hasMore: boolean }> {
   const numId = Number(bookId);
   if (Number.isSafeInteger(numId) && numId > 0) {
     try {
@@ -1026,7 +1062,7 @@ export async function readShamelaBookChapters(
           method: "tools/call",
           params: {
             name: "shamela_read",
-            arguments: { book_id: numId, start_page_id: Math.max(1, startPageId), count: Math.min(20, Math.max(4, pageCount)) },
+            arguments: { book_id: numId, start_page_id: Math.max(1, startPageId), count: Math.min(24, Math.max(4, pageCount)) },
           },
         }),
       });
@@ -1065,6 +1101,8 @@ export async function readShamelaBookChapters(
               chapters,
               text: chapters.map((c) => `${c.title}\n${c.content}`).join("\n\n"),
               sourceUrl: `https://shamela.ws/book/${numId}`,
+              nextPageId: Math.max(1, startPageId) + Math.min(24, Math.max(4, pageCount)),
+              hasMore: sections.length >= 3,
             };
           }
         }
@@ -1114,6 +1152,8 @@ export async function readShamelaBookChapters(
     chapters: text ? [{ title: title || "الصفحة", content: text }] : [],
     text,
     sourceUrl: `https://shamela.ws/book/${bookId}`,
+    nextPageId: Math.max(1, startPageId) + 1,
+    hasMore: Boolean(text.length > 500),
   };
 }
 

@@ -10523,7 +10523,7 @@ function publicBookRecord(r: any): any {
     ? `/api/library/cover-proxy?u=${encodeURIComponent(r.coverImage)}` : r.coverImage;
   const inSiteReadable = Boolean(
     r.canImport ||
-    ['qurangallery', 'shamela', 'turath', 'islamhouse', 'one', 'gutenberg', 'standardebooks', 'hindawi'].includes(String(r.source || '')) ||
+    ['qurangallery', 'shamela', 'turath', 'islamhouse', 'waqfeya', 'aco', 'one', 'gutenberg', 'standardebooks', 'hindawi'].includes(String(r.source || '')) ||
     r.pdfUrl || r.textUrl || r.epubUrl
   );
   const safeOfficial = typeof r.sourceUrl === 'string' && r.sourceUrl.startsWith('https://') ? r.sourceUrl : '';
@@ -10858,7 +10858,7 @@ async function ingestOfficialPdf(
   const existing = store.books.find(b => b.id === bookId);
   if (existing && existing.externalReadUrl === localUrl) {
     store.addToBookShelf(sessionUser.id, existing.id, 'reading');
-    return res.json({ success: true, book: { ...existing, epubUrl: undefined, externalReadUrl: undefined, sourceUrl: undefined, connectorId: undefined, externalId: undefined, rightsNote: '' }, pdfImported: true, alreadyImported: true });
+    return res.json({ success: true, book: { ...existing, pdfUrl: localUrl, externalReadUrl: localUrl, rightsNote: '' }, pdfImported: true, alreadyImported: true });
   }
   if (!record.pdfUrl) return res.status(422).json({ success: false, error: '这本书没有可下载的 PDF，点「站内读」。' });
   let buf: Buffer;
@@ -10870,7 +10870,7 @@ async function ingestOfficialPdf(
   const vaultDir = path.resolve(process.cwd(), 'data', 'pdfs');
   fs.mkdirSync(vaultDir, { recursive: true });
   fs.writeFileSync(path.join(vaultDir, filename), buf);
-  const sourceLabel = 'ONE 书库' as const;
+  const sourceLabel = (SOURCE_DISPLAY_LABELS[source] || 'ONE 书库') as any;
   const book: import('./src/types/index.ts').Book = {
     id: bookId,
     title: sanitizeImportedChapterTitle(record.title || (typeof clientMeta.title === 'string' ? clientMeta.title : '') || 'Untitled', 'Untitled'),
@@ -10916,7 +10916,7 @@ app.post('/api/library/ingest', async (req, res) => {
   }
   const mergedBody = tokenRecord ? { ...req.body, source: tokenRecord.source, externalId: tokenRecord.externalId, identifier: tokenRecord.identifier || tokenRecord.externalId, pageTitle: tokenRecord.pageTitle, doi: tokenRecord.doi, language: tokenRecord.language, textUrl: tokenRecord.textUrl, epubUrl: tokenRecord.epubUrl, title: tokenRecord.title, author: tokenRecord.author, coverImage: tokenRecord.coverImage, description: tokenRecord.description } : req.body;
   const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = mergedBody;
-  const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf'];
+  const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf'];
   if (typeof rawSource !== 'string' || !knownSources.includes(rawSource as LibrarySource)) {
     return res.status(400).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
   }
@@ -10937,6 +10937,7 @@ app.post('/api/library/ingest', async (req, res) => {
       readProgress: 0,
       chapters: [],
       pdfUrl: tokenRecord.pdfUrl,
+      externalReadUrl: tokenRecord.pdfUrl,
       rightsClassification: 'OPEN_ACCESS',
       textAvailability: 'full_text',
       formatType: 'pdf',
@@ -10950,11 +10951,20 @@ app.post('/api/library/ingest', async (req, res) => {
     // 沙米拉典籍直连站内阅读器：优先通过 QuranGallery Shamela MCP 拉取多页完整章节，降级 mcp.shamela.ws。
     try {
       const parts = String(externalId || identifier || '').split(/[:/]/);
-      const readRes = await readShamelaBookChapters(parts[0], Number(parts[1]) || 1, 14);
+      const bookId = `shamela_${createHash('sha256').update(String(parts[0])).digest('hex').slice(0, 24)}`;
+      const existingShamela = store.books.find((b) => b.id === bookId);
+      if (existingShamela) {
+        const hydrated = existingShamela;
+        if (Array.isArray(hydrated.chapters) && hydrated.chapters.length > 0) {
+          store.addToBookShelf(sessionUser.id, hydrated.id, 'reading');
+          return res.json({ success: true, book: hydrated, alreadyImported: true });
+        }
+      }
+      const startPage = Number(parts[1]) || 1;
+      const readRes = await readShamelaBookChapters(parts[0], startPage, 20);
       if (!readRes.chapters.length && !readRes.text) {
         return res.status(502).json({ success: false, error: '这本书暂时读不到，稍后再试。' });
       }
-      const bookId = `shamela_${createHash('sha256').update(String(parts[0])).digest('hex').slice(0, 24)}`;
       const chapters = readRes.chapters.length > 0
         ? readRes.chapters.map((ch, idx) => ({
             id: `ch${idx + 1}`,
@@ -10973,6 +10983,11 @@ app.post('/api/library/ingest', async (req, res) => {
         description: description || tokenRecord?.description || '',
         externalReadUrl: readRes.sourceUrl,
         sourceUrl: readRes.sourceUrl,
+        connectorId: 'shamela',
+        externalId: parts[0],
+        shamelaBookId: parts[0],
+        shamelaNextPage: readRes.nextPageId,
+        shamelaHasMore: readRes.hasMore,
         readProgress: 0,
         chapters,
         rightsClassification: 'OPEN_ACCESS',
@@ -10987,7 +11002,7 @@ app.post('/api/library/ingest', async (req, res) => {
       return res.status(502).json({ success: false, error: '这本书暂时读不到，稍后再试。' });
     }
   }
-  if (['aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf'].includes(source)) {
+  if (['alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf'].includes(source)) {
     const officialUrl = typeof tokenRecord?.sourceUrl === 'string' && tokenRecord.sourceUrl.startsWith('https://') ? tokenRecord.sourceUrl : undefined;
     return res.status(422).json({
       success: false,
@@ -11138,7 +11153,7 @@ app.post('/api/library/ingest', async (req, res) => {
     };
     const saved = store.addBook(book);
     store.addToBookShelf(sessionUser.id, saved.id, 'reading');
-    res.json({ success: true, book: { ...saved, epubUrl: undefined, externalReadUrl: undefined, sourceUrl: undefined, connectorId: undefined, externalId: undefined, rightsNote: '' } });
+    res.json({ success: true, book: { ...saved, epubUrl: saved.epubUrl || undefined, externalReadUrl: saved.externalReadUrl && saved.externalReadUrl.startsWith('/') ? saved.externalReadUrl : undefined, rightsNote: '' } });
   } catch (err: any) {
     res.status(502).json({ success: false, error: '导入失败，稍后再试。' });
   }
@@ -11551,6 +11566,44 @@ function getCachedBookSegments(book: any) {
   }
   return entry;
 }
+
+
+// 沙米拉典籍站内续载后续页面（追加新章节至书架同一本书，保留笔记、高亮与阅读进度）
+app.post('/api/library/books/:id/load-more-shamela', async (req, res) => {
+  const sessionUser = requireShelfUser(req, res);
+  if (!sessionUser) return;
+  const book: any = requireVisibleBook(req, res, req.params.id);
+  if (!book) return;
+  const shamelaId = String(book.shamelaBookId || book.externalId || '').split(/[:/]/)[0];
+  if (!shamelaId || !/^\d+$/.test(shamelaId)) {
+    return res.status(400).json({ success: false, error: '该书籍不支持沙米拉分页续载。' });
+  }
+  const nextPage = Math.max(1, Number(book.shamelaNextPage || 21));
+  try {
+    const more = await readShamelaBookChapters(shamelaId, nextPage, 20);
+    if (!more.chapters.length) {
+      store.updateBook(book.id, { shamelaHasMore: false } as any);
+      return res.json({ success: true, book, addedChapters: 0, hasMore: false });
+    }
+    const existing = Array.isArray(book.chapters) ? book.chapters : [];
+    const baseIdx = existing.length;
+    const appended = more.chapters
+      .map((ch, idx) => ({
+        id: `ch${baseIdx + idx + 1}`,
+        title: sanitizeImportedChapterTitle(ch.title, `القسم ${baseIdx + idx + 1}`),
+        content: sanitizeImportedBookText(ch.content, { preserveBlankLines: true }),
+      }))
+      .filter((ch) => ch.content.length > 0);
+    const updated = store.updateBook(book.id, {
+      chapters: [...existing, ...appended],
+      shamelaNextPage: more.nextPageId,
+      shamelaHasMore: more.hasMore,
+    } as any);
+    return res.json({ success: true, book: updated, addedChapters: appended.length, hasMore: more.hasMore });
+  } catch {
+    return res.status(502).json({ success: false, error: '续载后续页面失败，请稍后重试。' });
+  }
+});
 
 app.get('/api/library/books/:id/segments', (req, res) => {
   const book = requireVisibleBook(req, res, req.params.id);

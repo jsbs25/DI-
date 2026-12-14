@@ -3328,7 +3328,7 @@ export class QuranGalleryShamelaConnector implements LibraryConnector {
 }
 
 // ---------------------------------------------------------------------------
-// NYU Arabic Collections Online (ACO) — Open public-domain Arabic books
+// NYU Arabic Collections Online (ACO) — 17,000+ Open public-domain Arabic books with official PDFs & covers
 // ---------------------------------------------------------------------------
 export class AcoConnector implements LibraryConnector {
   readonly source = "aco" as const;
@@ -3341,7 +3341,6 @@ export class AcoConnector implements LibraryConnector {
       const html = await requestText(this.source, url, 12_000);
       const records: ExternalLibraryRecord[] = [];
       const seen = new Set<string>();
-      // Prefer Arabic title links (?lang=ar), fall back to English transliteration
       for (const m of html.matchAll(/href="https:\/\/aco\.dlib\.nyu\.edu\/book\/([a-z0-9_]+)\/1\?lang=ar"[^>]*>([^<]{2,140})</gi)) {
         const id = m[1];
         const title = decodeXml(m[2]).trim();
@@ -3355,12 +3354,13 @@ export class AcoConnector implements LibraryConnector {
             title,
             author: "NYU Arabic Collections Online",
             language: "ar",
+            coverImage: `https://sites.dlib.nyu.edu/viewer/api/image/books/${id}/1/full/!400,400/0/default.jpg`,
             sourceUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
             providerFullTextUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
             rights: RightsCategory.PUBLIC_DOMAIN,
-            rightsNote: "Public-domain digitized Arabic volume from NYU Arabic Collections Online (NYU, Princeton, Columbia, Cornell, AUB, AUC).",
+            rightsNote: "Public-domain digitized Arabic volume from NYU Arabic Collections Online with official free PDF.",
             availability: "open-access",
-            canImport: false,
+            canImport: true,
             metadata: { acoId: id },
           })
         );
@@ -3375,36 +3375,71 @@ export class AcoConnector implements LibraryConnector {
   async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
     const id = String(locator.record?.externalId || locator.identifier || locator.id || "").replace(/^aco:/, "");
     if (!/^[a-z0-9_]{4,40}$/i.test(id)) return failed(new Error("Invalid NYU ACO book identifier."));
-    return ok(
-      baseRecord(this.source, {
-        id: `aco:${id}`,
-        externalId: id,
-        identifier: id,
-        title: locator.record?.title || `NYU ACO ${id}`,
-        author: locator.record?.author || "NYU Arabic Collections Online",
-        language: "ar",
-        sourceUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
-        providerFullTextUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
-        rights: RightsCategory.PUBLIC_DOMAIN,
-        rightsNote: "Open public-domain Arabic volume from NYU Arabic Collections Online.",
-        availability: "open-access",
-        canImport: false,
-      })
-    );
+    try {
+      const apiUrl = `https://sites.dlib.nyu.edu/viewer/api/v1/books/${encodeURIComponent(id)}?lang=ar`;
+      const payload = JSON.parse(await requestText(this.source, apiUrl, 15_000));
+      const meta = payload?.metadata || {};
+      const pdfObj = meta?.pdf_file?.value || {};
+      const loUri = typeof pdfObj?.lo?.uri === "string" ? pdfObj.lo.uri : "";
+      const hiUri = typeof pdfObj?.hi?.uri === "string" ? pdfObj.hi.uri : "";
+      // Prefer lower-bandwidth web PDF (usually 3-20 MB, well within 60 MB vault cap), fallback to hi if <= 55 MB
+      const loSize = Number(pdfObj?.lo?.filesize || 0);
+      const hiSize = Number(pdfObj?.hi?.filesize || 0);
+      let pdfUrl = "";
+      if (loUri && (loSize === 0 || loSize <= 58 * 1024 * 1024)) pdfUrl = loUri;
+      else if (hiUri && (hiSize === 0 || hiSize <= 58 * 1024 * 1024)) pdfUrl = hiUri;
+      else pdfUrl = loUri || hiUri;
+
+      const authors = Array.isArray(meta?.author?.value) ? meta.author.value.filter((a: any) => typeof a === "string" && a.trim()) : [];
+      const title = String(locator.record?.title || payload?.title || payload?.displayTitle || `NYU ACO ${id}`).trim();
+      const thumb =
+        typeof payload?.thumbnail === "string" && payload.thumbnail.startsWith("https://")
+          ? payload.thumbnail
+          : `https://sites.dlib.nyu.edu/viewer/api/image/books/${id}/1/full/!400,400/0/default.jpg`;
+
+      return ok(
+        baseRecord(this.source, {
+          id: `aco:${id}`,
+          externalId: id,
+          identifier: id,
+          title,
+          author: authors.join("، ") || locator.record?.author || "NYU Arabic Collections Online",
+          language: "ar",
+          coverImage: thumb,
+          pdfUrl: pdfUrl || undefined,
+          downloadLinks: pdfUrl ? [pdfUrl] : [],
+          sourceUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
+          providerFullTextUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
+          rights: RightsCategory.PUBLIC_DOMAIN,
+          rightsNote: "Open public-domain Arabic volume from NYU Arabic Collections Online.",
+          availability: pdfUrl ? "open-access" : "official-source-only",
+          canImport: Boolean(pdfUrl),
+        })
+      );
+    } catch (error) {
+      return failed(error);
+    }
   }
   getMetadata(locator: BookLocator) { return this.getBook(locator); }
-  async getAvailability() { return ok({ rights: RightsCategory.PUBLIC_DOMAIN, availability: "open-access" }); }
-  async getFullText() { return unsupported<FullText>("NYU ACO serves high-resolution digitized page images via its official IIIF book reader."); }
-  async getDownloadLinks() { return ok([]); }
+  async getAvailability(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    if (r.status !== "ok" || !r.data) return propagateFailure<unknown>(r, "Could not verify NYU ACO book.");
+    return ok({ rights: RightsCategory.PUBLIC_DOMAIN, pdfUrl: r.data.pdfUrl, canImport: r.data.canImport });
+  }
+  async getFullText() { return unsupported<FullText>("NYU ACO full text is its official public-domain PDF; import into the built-in PDF reader."); }
+  async getDownloadLinks(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    return r.status === "ok" && r.data ? ok(r.data.downloadLinks || []) : propagateFailure<string[]>(r, "Unavailable");
+  }
   getSourceInformation() {
     return enabledSourceInformation(this.source, [
-      "NYU Arabic Collections Online (ACO) — open public-domain Arabic books from NYU, Princeton, Columbia, Cornell, AUB, and AUC.",
+      "NYU Arabic Collections Online (ACO) — 17,000+ public-domain Arabic books with official direct PDF downloads.",
     ]);
   }
 }
 
 // ---------------------------------------------------------------------------
-// Waqfeya (waqfeya.net) — Open Arabic Book Catalog & Covers
+// Waqfeya (waqfeya.net) — Open Arabic Book Catalog + Direct Official PDF Import
 // ---------------------------------------------------------------------------
 export class WaqfeyaConnector implements LibraryConnector {
   readonly source = "waqfeya" as const;
@@ -3417,7 +3452,7 @@ export class WaqfeyaConnector implements LibraryConnector {
       const html = await requestText(this.source, url, 12_000);
       const records: ExternalLibraryRecord[] = [];
       const seen = new Set<string>();
-      const cardRe = /href="(\/books\/[^"?#]+)"[^>]*>[\s\S]{0,600}?<img[^>]+alt="([^"]{2,140})"[^>]+src="([^"]+)"/gi;
+      const cardRe = /href="(\/books\/[^"?#]+)"[^>]*>[\s\S]{0,650}?<img[^>]+alt="([^"]{2,140})"[^>]+src="([^"]+)"/gi;
       for (const m of html.matchAll(cardRe)) {
         const slugPath = m[1];
         const title = decodeXml(m[2]).trim();
@@ -3435,9 +3470,9 @@ export class WaqfeyaConnector implements LibraryConnector {
             sourceUrl: `https://waqfeya.net${slugPath}`,
             providerFullTextUrl: `https://waqfeya.net${slugPath}`,
             rights: RightsCategory.OPEN_ACCESS,
-            rightsNote: "Waqfeya open Arabic library catalog entry.",
-            availability: "official-source-only",
-            canImport: false,
+            rightsNote: "Waqfeya open Arabic library with direct official PDF download.",
+            availability: "open-access",
+            canImport: true,
           })
         );
         if (records.length >= cap(limit)) break;
@@ -3449,31 +3484,78 @@ export class WaqfeyaConnector implements LibraryConnector {
   }
 
   async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
-    const slug = String(locator.record?.externalId || locator.identifier || locator.id || "").replace(/^waqfeya:/, "");
-    if (!slug) return failed(new Error("Invalid Waqfeya slug."));
-    return ok(
-      baseRecord(this.source, {
-        id: `waqfeya:${slug}`,
-        externalId: slug,
-        title: locator.record?.title || slug,
-        author: locator.record?.author || "",
-        language: "ar",
-        coverImage: locator.record?.coverImage,
-        sourceUrl: `https://waqfeya.net/books/${encodeURI(slug)}`,
-        providerFullTextUrl: `https://waqfeya.net/books/${encodeURI(slug)}`,
-        rights: RightsCategory.OPEN_ACCESS,
-        rightsNote: "Waqfeya open Arabic library entry.",
-        availability: "official-source-only",
-        canImport: false,
-      })
-    );
+    const slug = String(locator.record?.externalId || locator.identifier || locator.id || "").replace(/^waqfeya:/, "").replace(/^\/books\//, "");
+    if (!slug || slug.includes("..") || slug.includes("?") || slug.includes("#")) {
+      return failed(new Error("Invalid Waqfeya book slug."));
+    }
+    const pageUrl = `https://waqfeya.net/books/${encodeURI(slug)}`;
+    try {
+      const html = await requestText(this.source, pageUrl, 15_000);
+      // Extract direct HTTPS PDF URLs from the official Waqfeya book page (typically archive.org/download/.../*.pdf)
+      const allPdfs = [...new Set([...html.matchAll(/https:\/\/[^"'\s<>\\]+\.pdf(?:\?[^"'\s<>\\]*)?/gi)].map((m) => m[0]))];
+      // Prefer main book PDF, skipping obvious cover/front-matter PDFs (00 / cover / ghilaf / waqfeya0)
+      const rankedPdfs = allPdfs
+        .filter((u) => {
+          try {
+            const parsed = new URL(u);
+            const h = parsed.hostname.toLowerCase();
+            return h === "archive.org" || h.endsWith(".archive.org") || h === "waqfeya.net" || h.endsWith(".waqfeya.net") || h.endsWith(".us.archive.org");
+          } catch {
+            return false;
+          }
+        })
+        .sort((a, b) => {
+          const score = (u: string) => {
+            const low = u.toLowerCase();
+            let s = 0;
+            if (/(?:cover|ghilaf|wagheha|front|00_|_00\.pdf|fihris)/i.test(low)) s -= 10;
+            if (/-pdf\.pdf$/i.test(low)) s += 3;
+            if (/archive\.org\/download\//i.test(low)) s += 2;
+            return s;
+          };
+          return score(b) - score(a);
+        });
+      const pdfUrl = rankedPdfs[0] || undefined;
+      const titleMatch = html.match(/<h1[^>]*>([^<]{2,160})<\/h1>/i);
+      const coverMatch = html.match(/<meta[^>]+property="og:image"[^>]+content="(https:\/\/[^"]+)"/i);
+      const title = decodeXml(titleMatch?.[1] || locator.record?.title || slug).trim();
+      const cover = locator.record?.coverImage || (coverMatch?.[1] && coverMatch[1].startsWith("https://") ? coverMatch[1] : undefined);
+
+      return ok(
+        baseRecord(this.source, {
+          id: `waqfeya:${slug}`,
+          externalId: slug,
+          title,
+          author: locator.record?.author || "",
+          language: "ar",
+          coverImage: cover,
+          pdfUrl,
+          downloadLinks: rankedPdfs.slice(0, 6),
+          sourceUrl: pageUrl,
+          providerFullTextUrl: pageUrl,
+          rights: RightsCategory.OPEN_ACCESS,
+          rightsNote: "Waqfeya open Arabic library PDF.",
+          availability: pdfUrl ? "open-access" : "official-source-only",
+          canImport: Boolean(pdfUrl),
+        })
+      );
+    } catch (error) {
+      return failed(error);
+    }
   }
   getMetadata(locator: BookLocator) { return this.getBook(locator); }
-  async getAvailability() { return ok({ availability: "official-source-only" }); }
-  async getFullText() { return unsupported<FullText>("Open on Waqfeya official page to read or download."); }
-  async getDownloadLinks() { return ok([]); }
+  async getAvailability(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    if (r.status !== "ok" || !r.data) return propagateFailure<unknown>(r, "Could not verify Waqfeya book.");
+    return ok({ pdfUrl: r.data.pdfUrl, canImport: r.data.canImport });
+  }
+  async getFullText() { return unsupported<FullText>("Waqfeya full text is its official PDF; import into the built-in PDF reader."); }
+  async getDownloadLinks(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    return r.status === "ok" && r.data ? ok(r.data.downloadLinks || []) : propagateFailure<string[]>(r, "Unavailable");
+  }
   getSourceInformation() {
-    return enabledSourceInformation(this.source, ["Waqfeya open Arabic book archive (waqfeya.net)."]);
+    return enabledSourceInformation(this.source, ["Waqfeya open Arabic PDF library (waqfeya.net) with direct in-app PDF import."]);
   }
 }
 

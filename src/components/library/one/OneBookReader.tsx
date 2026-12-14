@@ -121,6 +121,7 @@ export interface OneBookReaderProps {
     limit: number
   ) => Promise<{ segments: BookSegmentItem[]; totalSegments: number; hasMore: boolean } | null>;
   onClose: () => void;
+  onBookUpdated?: (updated: Book) => void;
   onSessionExitSummary?: (payload: {
     bookId?: string;
     bookTitle: string;
@@ -207,6 +208,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   onClose,
   onSaveProgress,
   onAnnotationsChange,
+  onBookUpdated,
 }) => {
   const locale: LibraryLocale = resolveLibraryLocale(lang);
   const uiRtl = locale === 'ar';
@@ -214,6 +216,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const pdfSourceUrl = useMemo(() => {
     if (!isPdfBook(book)) return undefined;
     if (book.externalReadUrl) return book.externalReadUrl;
+    const rawPdf = (book as any).pdfUrl;
+    if (typeof rawPdf === 'string' && rawPdf.trim()) return rawPdf;
     return undefined;
   }, [book]);
 
@@ -239,6 +243,48 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   });
   const [totalSegments, setTotalSegments] = useState<number>(propTotalSegments || initialSegments?.length || 0);
   const [loadingContent, setLoadingContent] = useState<boolean>(false);
+  const isShamelaBook = Boolean((book as any).shamelaBookId || String(book.id || '').startsWith('shamela_'));
+  const [shamelaHasMore, setShamelaHasMore] = useState<boolean>(() => Boolean((book as any).shamelaHasMore ?? isShamelaBook));
+  const [loadingMoreShamela, setLoadingMoreShamela] = useState<boolean>(false);
+
+  const handleLoadMoreShamela = useCallback(async () => {
+    if (!isShamelaBook || loadingMoreShamela) return;
+    setLoadingMoreShamela(true);
+    try {
+      const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/load-more-shamela`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success && data.book) {
+        onBookUpdated?.(data.book as Book);
+        setShamelaHasMore(Boolean(data.hasMore));
+        const nextIdx = outline.length;
+        // Refresh segments from server for the newly appended chapters
+        const segRes = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/segments?start=0&limit=120`, {
+          credentials: 'include',
+        });
+        const segData = await segRes.json().catch(() => null);
+        if (segRes.ok && segData?.success) {
+          if (Array.isArray(segData.outline)) setOutline(segData.outline);
+          if (typeof segData.totalSegments === 'number') setTotalSegments(segData.totalSegments);
+          if (Array.isArray(segData.segments)) {
+            setSegmentsMap((prev) => {
+              const next = new Map(prev);
+              segData.segments.forEach((s: BookSegmentItem) => next.set(s.index, s));
+              return next;
+            });
+          }
+          if (data.addedChapters > 0) {
+            setCurrentChapterIndex(nextIdx);
+            setCurrentPageInChapter(0);
+          }
+        }
+      }
+    } finally {
+      setLoadingMoreShamela(false);
+    }
+  }, [book.id, isShamelaBook, loadingMoreShamela, onBookUpdated, outline.length]);
   const [offlineCached, setOfflineCached] = useState<boolean>(false);
 
   // Typography & reader prefs
@@ -2045,15 +2091,29 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                   >
                     {locale === 'en' ? 'Previous Chapter' : locale === 'ar' ? 'الفصل السابق' : '上一章'}
                   </button>
-                  <button
-                    type="button"
-                    disabled={currentChapterIndex >= outline.length - 1}
-                    onClick={() => void goToChapter(currentChapterIndex + 1, 0)}
-                    className="px-4 py-2 rounded-lg border disabled:opacity-30"
-                    style={{ borderColor: tStyle.border }}
-                  >
-                    {locale === 'en' ? 'Next Chapter' : locale === 'ar' ? 'الفصل التالي' : '下一章'}
-                  </button>
+                  {currentChapterIndex >= outline.length - 1 && isShamelaBook && shamelaHasMore ? (
+                    <button
+                      type="button"
+                      disabled={loadingMoreShamela}
+                      onClick={() => void handleLoadMoreShamela()}
+                      className="px-4 py-2 rounded-lg border font-medium disabled:opacity-50"
+                      style={{ borderColor: tStyle.border }}
+                    >
+                      {loadingMoreShamela
+                        ? (locale === 'ar' ? 'جارٍ التحميل…' : locale === 'en' ? 'Loading…' : '正在续载…')
+                        : (locale === 'ar' ? 'تحميل الصفحات التالية' : locale === 'en' ? 'Load Next Pages' : '续载后续章节')}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={currentChapterIndex >= outline.length - 1}
+                      onClick={() => void goToChapter(currentChapterIndex + 1, 0)}
+                      className="px-4 py-2 rounded-lg border disabled:opacity-30"
+                      style={{ borderColor: tStyle.border }}
+                    >
+                      {locale === 'en' ? 'Next Chapter' : locale === 'ar' ? 'الفصل التالي' : '下一章'}
+                    </button>
+                  )}
                 </div>
               </article>
             </div>
