@@ -3019,7 +3019,7 @@ html.dark .one-entrance-skip {
 /* ── 2026-12-15 定版：全站纯黑背景 + 右侧收窄花纹毯面 + 白字 ──
    不是所有元素刷黑：卡片保持深色可读层次；logo 朱砂点不变；
    002 粉色范围不变（pink-theme 排除）；阅读器保留读者自选纸色（one-reader-active 排除）。 */
-html:not(.pink-theme) {
+html.dark:not(.pink-theme) {
   color-scheme: dark;
   --i2-bg: #000000; --i2-bg-secondary: #0a0a0c; --i2-bg-tertiary: #141417;
   --i2-surface: rgba(28,28,32,.88); --i2-surface-elevated: rgba(36,36,42,.94);
@@ -3040,18 +3040,18 @@ html:not(.pink-theme) {
   --color-one-border: rgba(255,255,255,.16); --color-one-border-strong: rgba(255,255,255,.28);
   --color-space-bg: #000000; --color-text-primary: #ffffff; --color-text-secondary: rgba(235,238,242,.78);
 }
-html:not(.pink-theme) body {
+html.dark:not(.pink-theme) body {
   background-color: #000; color: #fff; background-image: none;
 }
-html:not(.pink-theme):not(.one-reader-active) body::before {
+html.dark:not(.pink-theme):not(.one-reader-active) body::before {
   background: url("/one-bg-vine.webp") right center / auto 100% no-repeat;
   opacity: .92; filter: none; transform: none;
 }
 @media (min-width: 1024px) {
-  html:not(.pink-theme):not(.one-reader-active) body::before { background-size: auto 118%; background-position: right -6% center; }
+  html.dark:not(.pink-theme):not(.one-reader-active) body::before { background-size: auto 118%; background-position: right -6% center; }
 }
-html:not(.pink-theme) body::after { background: linear-gradient(90deg, rgba(0,0,0,.55), transparent 55%); }
-html:not(.pink-theme) .one-topbar { background: rgba(0,0,0,.72) !important; backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%); }
+html.dark:not(.pink-theme) body::after { background: linear-gradient(90deg, rgba(0,0,0,.55), transparent 55%); }
+html.dark:not(.pink-theme) .one-topbar { background: rgba(0,0,0,.72) !important; backdrop-filter: blur(16px) saturate(160%); -webkit-backdrop-filter: blur(16px) saturate(160%); }
 /* 苹果图书式底导航：悬浮玻璃大胶囊，选中深色底衬 */
 .i2-glass-nav {
   border-radius: 999px !important;
@@ -3062,3 +3062,12 @@ html:not(.pink-theme) .one-topbar { background: rgba(0,0,0,.72) !important; back
   box-shadow: 0 18px 44px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.28) !important;
 }
 .one-tabbar-pill { background: rgba(0,0,0,.55) !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.14) !important; border-radius: 999px !important; }
+
+/* 深浅成对修复：深色纯黑铺满+白字，浅色浅底+黑字，杜绝一半黑一半灰/白字压白底 */
+html.dark:not(.pink-theme), html.dark:not(.pink-theme) body, html.dark:not(.pink-theme) #root { background-color:#000 !important; }
+html.dark:not(.pink-theme) main, html.dark:not(.pink-theme) footer { background-color:transparent !important; }
+html.dark:not(.pink-theme) [class*="bg-white"] { background-color:rgba(30,30,36,.88) !important; }
+html.dark:not(.pink-theme) [class*="bg-[#F"], html.dark:not(.pink-theme) [class*="bg-[#f"] { background-color:rgba(30,30,36,.88) !important; }
+html:not(.dark):not(.pink-theme) body { background-color:#F1F2F3; color:#17181A; }
+html:not(.dark):not(.pink-theme) body::before { background-image:none !important; opacity:0 !important; }
+html:not(.dark):not(.pink-theme) body::after { background:none !important; }
