@@ -169,7 +169,7 @@ const CFI_STORAGE_PREFIX = 'one_foliate_cfi_';
  * 整页版式（2026-12-01 统一阅读器定版）：文字铺满整页，不挤中间一条。
  * foliate paginator 默认 max-inline-size 720px 会在宽屏把文字收成窄栏，
  * 这里按读者版心偏好放宽：窄 640 / 标准 1100 / 全宽 2400（≈不设上限）；
- * margin 20px、gap 4% 让正文贴近页边；横屏双页展开（max-column-count 2，
+ * margin follows reader preference (24/26/32px), gap 4%; 横屏双页展开（max-column-count 2，
  * 竖屏 paginator 自行收为 1）。animated 开启 paginator 自带平滑翻页，
  * 外层再叠 PaperFlip 纸张翻页动效。
  */
@@ -180,7 +180,8 @@ function applyLayoutAttrs(view: any, prefs: ReaderPreferences) {
     const maxInline =
       prefs.widthMode === 'narrow' ? '640px' : prefs.widthMode === 'wide' ? '2400px' : '1100px';
     r.removeAttribute?.('animated');
-    r.setAttribute('margin', '20px');
+    const pageMargin = prefs.marginMode === 'compact' ? '24px' : prefs.marginMode === 'generous' ? '32px' : '26px';
+    r.setAttribute('margin', pageMargin);
     r.setAttribute('gap', '4%');
     r.setAttribute('max-inline-size', maxInline);
     r.setAttribute('max-block-size', '2400px');
