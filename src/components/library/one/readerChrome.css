@@ -115,6 +115,12 @@
   overflow: visible;
   background: rgba(75,72,66,.12);
 }
+.one-reader-chrome__footer[data-dark="true"] .one-reader-chrome__progress {
+  background: rgba(229,229,234,.16);
+}
+.one-reader-chrome__footer[data-dark="true"] .one-reader-chrome__progress-fill {
+  background: rgba(229,229,234,.72);
+}
 .one-reader-chrome__progress-fill {
   position: absolute;
   inset-block: 0;
