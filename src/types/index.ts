@@ -569,6 +569,34 @@ export interface BookAnnotation {
   createdAt: string;
 }
 
+export interface BooklistEntry {
+  id: string;
+  title: string;
+  author: string;
+  language?: string;
+  year?: string;
+  coverImage?: string;
+  source?: string;
+  sourceUrl?: string;
+  bookId?: string;
+  externalId?: string;
+  formatHint?: string;
+  note?: string;
+}
+
+export interface Booklist {
+  id: string;
+  ownerId: string;
+  ownerName: string;
+  title: string;
+  description: string;
+  languageScope: 'all' | 'ar' | 'zh' | 'en' | 'multilingual';
+  isCurated?: boolean;
+  items: BooklistEntry[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CrawlerTask {
   id: string;
   name: string;

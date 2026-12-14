@@ -46,7 +46,9 @@ import {
   AccessKeyDuration,
   AccessKeyRecord,
   KeyApplicationRecord,
-  AccountStatus
+  AccountStatus,
+  Booklist,
+  BooklistEntry
 } from '../src/types/index.ts';
 import { mergeLocator, sanitizeLocator } from './library/readingLocator.ts';
 
@@ -685,6 +687,76 @@ export function stripBookContent(book: Book): Book {
   };
 }
 
+
+function createSeedBooklists(): Booklist[] {
+  const now = new Date().toISOString();
+  return [
+    {
+      id: "bl_arabic_canon",
+      ownerId: "system",
+      ownerName: "ONE 图书馆策展室",
+      title: "阿拉伯古典与现代思想精粹 · Arabic Heritage & Thought",
+      description: "涵盖古典历史哲学原典与现代文学代表作，支持站内逐章阅读与阿语词法 / Tashkeel 研读。",
+      languageScope: "ar",
+      isCurated: true,
+      items: [
+        { id: "ble_ar_1", title: "مقدمة ابن خلدون", author: "ابن خلدون", language: "ar", year: "1377", source: "turath", formatHint: "全本精读", note: "历史社会学奠基作，探讨文明兴衰与社会凝聚力。" },
+        { id: "ble_ar_2", title: "حي بن يقظان", author: "ابن طفيل", language: "ar", year: "1160", source: "hindawi", formatHint: "EPUB / 全本", note: "阿拉伯哲学寓言杰作，对近代启蒙思想影响深远。" },
+        { id: "ble_ar_3", title: "كليلة ودمنة", author: "عبد الله بن المقفع", language: "ar", year: "0750", source: "hindawi", formatHint: "校注读本", note: "古典阿拉伯散文典范，融汇政治寓言与修辞美学。" }
+      ],
+      createdAt: now,
+      updatedAt: now
+    },
+    {
+      id: "bl_chinese_classics",
+      ownerId: "system",
+      ownerName: "ONE 图书馆策展室",
+      title: "先秦至明清典籍与善本珍藏 · Chinese Classics & Rare Editions",
+      description: "精选中华传世经典文本与高清影印善本，涵盖经史子集核心原典。",
+      languageScope: "zh",
+      isCurated: true,
+      items: [
+        { id: "ble_zh_1", title: "道德經", author: "老子", language: "zh", source: "ctext", externalId: "ctp:dao-de-jing", formatHint: "结构化古籍", note: "先秦道家核心经典，支持逐章阅读与语义解读。" },
+        { id: "ble_zh_2", title: "論語", author: "孔子及弟子", language: "zh", source: "ctext", externalId: "ctp:analects", formatHint: "结构化古籍", note: "儒家哲学与伦理实践的源头文本。" },
+        { id: "ble_zh_3", title: "天工開物", author: "宋應星", language: "zh", year: "1637", source: "shuge", formatHint: "高清善本 PDF", note: "中国古代农业与手工业百科全书珍本。" }
+      ],
+      createdAt: now,
+      updatedAt: now
+    },
+    {
+      id: "bl_world_public_domain",
+      ownerId: "system",
+      ownerName: "ONE 图书馆策展室",
+      title: "世界文学精校版书单 · World Literary Masterworks",
+      description: "公版传世名著精校排版版本，原生适配 EPUB 3 阅读器与离线书架。",
+      languageScope: "en",
+      isCurated: true,
+      items: [
+        { id: "ble_en_1", title: "Meditations", author: "Marcus Aurelius", language: "en", year: "0180", source: "standardebooks", formatHint: "精校 EPUB", note: "斯多葛哲学个人沉思录，极佳的排版可读性。" },
+        { id: "ble_en_2", title: "Frankenstein", author: "Mary Shelley", language: "en", year: "1818", source: "standardebooks", formatHint: "精校 EPUB", note: "现代科幻文学开山之作，探讨科学与伦理边界。" },
+        { id: "ble_en_3", title: "The Odyssey", author: "Homer", language: "en", source: "gutendex", formatHint: "EPUB + 全文", note: "古希腊史诗代表作。" }
+      ],
+      createdAt: now,
+      updatedAt: now
+    },
+    {
+      id: "bl_open_academic_doab",
+      ownerId: "system",
+      ownerName: "ONE 图书馆策展室",
+      title: "开放学术专著与计算机经典 · Open Academic & AI Textbooks",
+      description: "精选同行评审开放获取学术专著与前沿论文，支持 PDF 在线研读与笔记导出。",
+      languageScope: "en",
+      isCurated: true,
+      items: [
+        { id: "ble_acad_1", title: "Artificial Intelligence and Society", author: "Open Access Scholars", language: "en", source: "doab", formatHint: "Open PDF / EPUB", note: "同行评审人工智能与社会影响学术专著。" },
+        { id: "ble_acad_2", title: "Attention Is All You Need", author: "Ashish Vaswani et al.", language: "en", year: "2017", source: "arxiv", formatHint: "Open PDF", note: "现代大语言模型 Transformer 架构原论文。" }
+      ],
+      createdAt: now,
+      updatedAt: now
+    }
+  ];
+}
+
 class DataStore {
   private readonly writeMutex = new WriteMutex();
 
@@ -725,6 +797,7 @@ class DataStore {
   libraryClearCount: number = 0;
   bookAnnotations: BookAnnotation[] = [];
   bookShelf: BookShelfItem[] = [];
+  booklists: Booklist[] = [];
   crawlerTasks: CrawlerTask[] = [];
   crawledPages: CrawledPage[] = [];
   browserBookmarks: BrowserBookmark[] = [];
@@ -801,8 +874,13 @@ class DataStore {
       this.saveToDisk();
     }
     // 2026-12-14 Boss 下令书库清空重来：清空后不再回填种子书。
+    if (!this.booklists || this.booklists.length === 0) {
+      this.booklists = createSeedBooklists();
+      this.saveToDisk();
+    }
     if (this.books.length === 0 && !this.libraryClearVersion) {
       this.books = [...SEED_BOOKS];
+    this.booklists = createSeedBooklists();
       this.saveToDisk();
     }
   }
@@ -952,6 +1030,7 @@ class DataStore {
       libraryClearCount: this.libraryClearCount,
       bookAnnotations: this.bookAnnotations,
       bookShelf: this.bookShelf,
+      booklists: this.booklists,
       crawlerTasks: this.crawlerTasks,
       crawledPages: this.crawledPages,
       browserBookmarks: this.browserBookmarks,
@@ -1029,6 +1108,7 @@ class DataStore {
       this.books = Array.isArray(data.books) ? data.books : (this.libraryClearVersion ? [] : [...SEED_BOOKS]);
       this.bookAnnotations = data.bookAnnotations || [];
       this.bookShelf = data.bookShelf || [];
+      this.booklists = Array.isArray(data.booklists) && data.booklists.length > 0 ? data.booklists : createSeedBooklists();
 
       // Rehydrate full text from per-book content files. Books that still
       // carry inline content (legacy format) are migrated into files so the
@@ -5469,6 +5549,82 @@ class DataStore {
       if (n.userId === userId && !n.read) { n.read = true; n.readAt = now; count++; }
     }
     return count;
+  }
+
+
+  getBooklists(): Booklist[] {
+    if (!this.booklists || this.booklists.length === 0) {
+      this.booklists = createSeedBooklists();
+    }
+    return this.booklists;
+  }
+
+  createBooklist(
+    ownerId: string,
+    ownerName: string,
+    input: { title: string; description?: string; languageScope?: Booklist['languageScope']; initialEntry?: Omit<BooklistEntry, 'id'> }
+  ): Booklist {
+    const now = new Date().toISOString();
+    const list: Booklist = {
+      id: `bl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      ownerId,
+      ownerName,
+      title: input.title.trim().slice(0, 120),
+      description: (input.description || '').trim().slice(0, 500),
+      languageScope: input.languageScope || 'multilingual',
+      isCurated: false,
+      items: input.initialEntry
+        ? [{ ...input.initialEntry, id: `ble_${Date.now()}_${Math.random().toString(36).slice(2, 6)}` }]
+        : [],
+      createdAt: now,
+      updatedAt: now
+    };
+    this.booklists = [list, ...(this.booklists || [])];
+    this.saveToDisk();
+    return list;
+  }
+
+  addBooklistEntry(booklistId: string, userId: string, entry: Omit<BooklistEntry, 'id'>): Booklist | null {
+    const list = this.getBooklists().find(b => b.id === booklistId);
+    if (!list) return null;
+    if (list.ownerId !== userId && list.ownerId !== 'system') return null;
+    const duplicate = list.items.some(
+      item =>
+        (entry.bookId && item.bookId === entry.bookId) ||
+        (entry.externalId && item.externalId === entry.externalId) ||
+        (item.title.toLowerCase() === entry.title.trim().toLowerCase() && item.author.toLowerCase() === entry.author.trim().toLowerCase())
+    );
+    if (!duplicate) {
+      list.items.unshift({
+        ...entry,
+        id: `ble_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        title: entry.title.trim().slice(0, 240),
+        author: entry.author.trim().slice(0, 160)
+      });
+      list.updatedAt = new Date().toISOString();
+      this.saveToDisk();
+    }
+    return list;
+  }
+
+  removeBooklistEntry(booklistId: string, entryId: string, userId: string): Booklist | null {
+    const list = this.getBooklists().find(b => b.id === booklistId);
+    if (!list || list.ownerId !== userId) return null;
+    const before = list.items.length;
+    list.items = list.items.filter(item => item.id !== entryId);
+    if (list.items.length !== before) {
+      list.updatedAt = new Date().toISOString();
+      this.saveToDisk();
+    }
+    return list;
+  }
+
+  deleteBooklist(booklistId: string, userId: string): boolean {
+    const list = this.getBooklists().find(b => b.id === booklistId);
+    if (!list || list.isCurated || list.ownerId !== userId) return false;
+    this.booklists = this.booklists.filter(b => b.id !== booklistId);
+    this.saveToDisk();
+    return true;
   }
 
   deleteNotification(userId: string, id: string) {

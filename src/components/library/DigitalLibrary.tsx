@@ -31,7 +31,7 @@ import {
   Upload,
   X,
   Loader2,} from 'lucide-react';
-import type { Book, BookAnnotation, BookShelfItem, Language, User } from '../../types/index.ts';
+import type { Book, BookAnnotation, Booklist, BookShelfItem, Language, User } from '../../types/index.ts';
 import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
 import {
   ensureOfflineProgressSyncListener,
@@ -210,6 +210,22 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   // Navigation & view state (defaults to Apple Books Home)
   const [navSection, setNavSection] = useState<LibraryNavSection>('home');
+  const [booklists, setBooklists] = useState<Booklist[]>([]);
+  const [creatingBooklist, setCreatingBooklist] = useState(false);
+  const [newBooklistTitle, setNewBooklistTitle] = useState('');
+  const [newBooklistDesc, setNewBooklistDesc] = useState('');
+  useEffect(() => {
+    if (navSection !== 'explore') return;
+    let alive = true;
+    fetch('/api/library/booklists', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (alive && Array.isArray(d?.booklists)) setBooklists(d.booklists);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [navSection]);
+
   // 首页直连外部书源策展书架（Shamela / QuranGallery / Turath / IslamHouse / Waqfeya / NYU ACO / Gutenberg）
   const [homeShelves, setHomeShelves] = useState<Array<{
     id: string;
@@ -2347,6 +2363,130 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </select>
                 </div>
 
+                {/* Curated & Personal Booklists */}
+                <div className="pt-3 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-[16px] font-semibold tracking-tight text-[var(--i2-text)]">
+                        {locale === 'en' ? 'Curated & Personal Booklists' : locale === 'ar' ? 'قوائم القراءة المختارة' : '精选与自建书单'}
+                      </h3>
+                      <p className="text-[12.5px] text-[var(--i2-text-secondary)]">
+                        {locale === 'en'
+                          ? 'Open multilingual classics or organize your own study lists.'
+                          : locale === 'ar'
+                            ? 'تصفح مختارات التراث العربي والصيني والعالمي أو أنشئ قائمتك الخاصة.'
+                            : '聚合中/阿/英典籍与开放学术专著，点击书目即可直达搜索与站内研读。'}
+                      </p>
+                    </div>
+                    {currentUser && (
+                      <button
+                        type="button"
+                        onClick={() => setCreatingBooklist((v) => !v)}
+                        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12.5px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{locale === 'en' ? 'New Booklist' : locale === 'ar' ? 'قائمة جديدة' : '新建书单'}</span>
+                      </button>
+                    )}
+                  </div>
+                  {creatingBooklist && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (!newBooklistTitle.trim()) return;
+                        try {
+                          const res = await fetch('/api/library/booklists', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            credentials: 'include',
+                            body: JSON.stringify({ title: newBooklistTitle.trim(), description: newBooklistDesc.trim(), languageScope: 'multilingual' }),
+                          });
+                          const d = await res.json();
+                          if (res.ok && d?.booklist) {
+                            setBooklists((prev) => [d.booklist, ...prev]);
+                            setNewBooklistTitle('');
+                            setNewBooklistDesc('');
+                            setCreatingBooklist(false);
+                          }
+                        } catch {}
+                      }}
+                      className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] p-3.5 space-y-2.5 max-w-xl"
+                    >
+                      <input
+                        type="text"
+                        value={newBooklistTitle}
+                        onChange={(e) => setNewBooklistTitle(e.target.value)}
+                        placeholder={locale === 'en' ? 'Booklist title…' : '输入书单名称…'}
+                        className="w-full rounded-lg border border-[var(--i2-border)] bg-transparent px-3 py-1.5 text-[13px] outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={newBooklistDesc}
+                        onChange={(e) => setNewBooklistDesc(e.target.value)}
+                        placeholder={locale === 'en' ? 'Short description (optional)…' : '简短介绍（可选）…'}
+                        className="w-full rounded-lg border border-[var(--i2-border)] bg-transparent px-3 py-1.5 text-[12.5px] outline-none"
+                      />
+                      <div className="flex items-center gap-2">
+                        <button type="submit" className="rounded-lg px-3 py-1 text-[12.5px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715]">
+                          {locale === 'en' ? 'Create' : '创建'}
+                        </button>
+                        <button type="button" onClick={() => setCreatingBooklist(false)} className="rounded-lg px-3 py-1 text-[12.5px] text-[var(--i2-text-secondary)]">
+                          {locale === 'en' ? 'Cancel' : '取消'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                  {booklists.length > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      {booklists.map((bl) => (
+                        <div
+                          key={bl.id}
+                          className="rounded-2xl border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] p-4 space-y-2.5"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <h4 className="text-[14.5px] font-semibold text-[var(--i2-text)] truncate">{bl.title}</h4>
+                              {bl.description && (
+                                <p className="mt-0.5 text-[12px] text-[var(--i2-text-secondary)] line-clamp-2">{bl.description}</p>
+                              )}
+                            </div>
+                            {!bl.isCurated && currentUser?.id === bl.ownerId && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    const res = await fetch(`/api/library/booklists/${encodeURIComponent(bl.id)}`, { method: 'DELETE', credentials: 'include' });
+                                    if (res.ok) setBooklists((prev) => prev.filter((x) => x.id !== bl.id));
+                                  } catch {}
+                                }}
+                                aria-label="Delete booklist"
+                                className="p-1 text-[var(--i2-text-tertiary)] hover:text-red-500"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {bl.items.slice(0, 6).map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  setSearchQuery(item.title);
+                                  setNavSection('search');
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-[var(--i2-border)] px-2.5 py-1 text-[12px] text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] transition-colors"
+                              >
+                                <BookOpen className="w-3 h-3 opacity-70" />
+                                <span className="max-w-[180px] truncate">{item.title}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </section>
             )}
 

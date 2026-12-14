@@ -7,6 +7,15 @@ import {
   searchArabicWikisource,
   type BookSearchResult
 } from '../../webFetcher.ts';
+import {
+  createGutendexConnector,
+  createDoabConnector,
+  createCtextConnector,
+  createShugeConnector,
+  fetchCtextChapters,
+  resolveUnpaywallOpenAccess,
+} from './megaConnectors.ts';
+export { fetchCtextChapters, resolveUnpaywallOpenAccess };
 
 export enum RightsCategory {
   PUBLIC_DOMAIN = 'PUBLIC_DOMAIN',
@@ -19,7 +28,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -194,7 +203,12 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   islamweb: 'Islamweb Library',
   noorbook: 'Noor Book',
   qdl: 'Qatar Digital Library',
-  qaf: 'Qaf.ai MCP'
+  qaf: 'Qaf.ai MCP',
+  ctext: 'Chinese Text Project',
+  shuge: 'Shuge Rare Books',
+  doab: 'DOAB Open Access Books',
+  gutendex: 'Gutendex',
+  unpaywall: 'Unpaywall'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -226,7 +240,12 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   islamweb: { env: 'EARTH_ONE_LIBRARY_ISLAMWEB_ENABLED', website: 'https://www.islamweb.net/ar/library/', api: 'https://www.islamweb.net/ar/library/' },
   noorbook: { env: 'EARTH_ONE_LIBRARY_NOORBOOK_ENABLED', website: 'https://www.noor-book.com', api: 'https://www.noor-book.com' },
   qdl: { env: 'EARTH_ONE_LIBRARY_QDL_ENABLED', website: 'https://www.qdl.qa', api: 'https://www.qdl.qa/en/search/site' },
-  qaf: { env: 'EARTH_ONE_LIBRARY_QAF_ENABLED', website: 'https://qaf.ai', api: 'https://api.qaf.ai/mcp' }
+  qaf: { env: 'EARTH_ONE_LIBRARY_QAF_ENABLED', website: 'https://qaf.ai', api: 'https://api.qaf.ai/mcp' },
+  ctext: { env: 'EARTH_ONE_LIBRARY_CTEXT_ENABLED', website: 'https://ctext.org', api: 'https://api.ctext.org/gettext' },
+  shuge: { env: 'EARTH_ONE_LIBRARY_SHUGE_ENABLED', website: 'https://www.shuge.org', api: 'https://new.shuge.org/wp-json/wp/v2/posts' },
+  doab: { env: 'EARTH_ONE_LIBRARY_DOAB_ENABLED', website: 'https://directory.doabooks.org', api: 'https://directory.doabooks.org/rest/search' },
+  gutendex: { env: 'EARTH_ONE_LIBRARY_GUTENDEX_ENABLED', website: 'https://gutendex.com', api: 'https://gutendex.com/books/' },
+  unpaywall: { env: 'EARTH_ONE_LIBRARY_UNPAYWALL_ENABLED', website: 'https://unpaywall.org', api: 'https://api.unpaywall.org/v2/' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
@@ -3663,7 +3682,54 @@ export class QafAiConnector implements LibraryConnector {
   }
 }
 
+
+class UnpaywallConnector implements LibraryConnector {
+  readonly source = "unpaywall" as const;
+  async search(query: string): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const clean = query.trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+    if (!/^10\.\d{4,9}\//.test(clean)) return ok([]);
+    const oa = await resolveUnpaywallOpenAccess(clean);
+    if (!oa || (!oa.pdfUrl && !oa.oaUrl)) return ok([]);
+    const officialUrl = oa.oaUrl || oa.pdfUrl || `https://doi.org/${encodeURIComponent(clean)}`;
+    return ok([
+      baseRecord("unpaywall", {
+        id: `unpaywall_${clean}`,
+        externalId: clean,
+        doi: clean,
+        title: `Open Access DOI: ${clean}`,
+        author: "Unpaywall Open Access",
+        language: "en",
+        description: "Open-access scholarly article / monograph resolved via Unpaywall.",
+        sourceUrl: officialUrl,
+        providerFullTextUrl: oa.pdfUrl || officialUrl,
+        pdfUrl: oa.pdfUrl,
+        downloadLinks: oa.pdfUrl ? [oa.pdfUrl] : [],
+        rights: RightsCategory.OPEN_ACCESS,
+        rightsNote: oa.license ? `Open access (${oa.license})` : "Open-access publication resolved via Unpaywall.",
+        availability: oa.pdfUrl ? "open-access" : "official-source-only",
+        canImport: Boolean(oa.pdfUrl),
+      })
+    ]);
+  }
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const doi = String(locator.doi || locator.externalId || locator.id || "").replace(/^unpaywall_/, "");
+    if (!/^10\.\d{4,9}\//.test(doi)) return failed(new Error("Valid DOI required for Unpaywall."));
+    const res = await this.search(doi);
+    if (res.status !== "ok" || !res.data?.length) return failed(new Error("No open-access Unpaywall record found."));
+    return ok(res.data[0]);
+  }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) { return this.getBook(locator); }
+  async getFullText() { return unsupported<FullText>("Unpaywall resolves official open-access PDFs."); }
+  async getDownloadLinks(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    return r.status === "ok" && r.data ? ok(r.data.downloadLinks || []) : ok([]);
+  }
+  getSourceInformation() { return enabledSourceInformation("unpaywall", ["Resolves open-access PDF editions for DOIs via Unpaywall."]); }
+}
+
 export function createLibraryConnectors(): Record<LibrarySource, LibraryConnector> {
+  const megaDeps = { RightsCategory, ok, unsupported, failed, requestText, baseRecord, enabledSourceInformation, cap };
   return {
     openlibrary: new OpenLibraryConnector(),
     archive: new InternetArchiveConnector(),
@@ -3694,7 +3760,12 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     islamweb: new PortalDiscoveryConnector("islamweb", (q) => `https://www.islamweb.net/ar/library/?q=${encodeURIComponent(q)}`, "Islamweb classical Islamic library portal."),
     noorbook: new PortalDiscoveryConnector("noorbook", (q) => `https://www.noor-book.com/?search_for=${encodeURIComponent(q)}`, "Noor Book Arabic digital library portal."),
     qdl: new PortalDiscoveryConnector("qdl", (q) => `https://www.qdl.qa/en/search/site/${encodeURIComponent(q)}`, "Qatar Digital Library historical manuscripts portal."),
-    qaf: new QafAiConnector()
+    qaf: new QafAiConnector(),
+    ctext: createCtextConnector(megaDeps),
+    shuge: createShugeConnector(megaDeps),
+    doab: createDoabConnector(megaDeps),
+    gutendex: createGutendexConnector(megaDeps),
+    unpaywall: new UnpaywallConnector()
   };
 }
 
@@ -3797,7 +3868,7 @@ function dedupeByExactIdentifier(records: ExternalLibraryRecord[]): ExternalLibr
 }
 
 export async function searchLibrary(query: string, options: LibrarySearchOptions = {}): Promise<{ results: ExternalLibraryRecord[]; sources: SourceSearchStatus[] }> {
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'ctext', 'shuge', 'doab', 'gutendex'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
