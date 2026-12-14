@@ -22,11 +22,9 @@ import {
   Library,
   List,
   Menu,
-  Moon,
   MoreHorizontal,
   Plus,
   Search,
-  Sun,
   Trash2,
   Upload,
   X,
@@ -174,7 +172,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   lang,
   currentUser,
   theme = 'light',
-  onToggleTheme,
   onBackToApp,
   focusBookId,
   focusBookSeq,
@@ -1195,13 +1192,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   // Previously Read horizontal strip items (Apple Books Home "之前读过")
   const previouslyReadItems = useMemo(() => {
     return books
+      .filter((book) => book.id !== continueReadingBook?.book.id)
       .map((b) => ({ book: b, progress: getProgress(b), ts: getLastUpdatedTs(b) }))
       .sort((a, b) => {
         if (b.ts !== a.ts) return b.ts - a.ts;
         return b.progress - a.progress;
       })
       .slice(0, 12);
-  }, [books, getLastUpdatedTs, getProgress]);
+  }, [books, continueReadingBook, getLastUpdatedTs, getProgress]);
 
   // Filtered & sorted bookshelf items
   const filteredBooks = useMemo(() => {
@@ -1357,7 +1355,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const renderSidebarContent = () => (
     <div className="h-full flex flex-col py-4 px-3 select-none">
       {/* Brand mark */}
-      <div className="px-2.5 pb-4 flex items-center justify-between gap-2">
+      <div className="px-2.5 pb-4 flex items-center justify-start gap-2">
         <div className="flex items-center gap-2 min-w-0">
           {onBackToApp && (
             <button
@@ -1373,35 +1371,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             {t.brand}
           </span>
         </div>
-        {onToggleTheme && (
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            aria-label={t.appearance}
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-silver-3)] dark:hover:bg-[var(--i2-fill-secondary)]"
-          >
-            {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-          </button>
-        )}
       </div>
 
-      {/* Primary Apple Books Navigation: Search + Home + Library Formats & Status */}
+      {/* Library navigation: Home + shelf filters. Search stays in the top toolbar. */}
       <nav className="space-y-0.5">
-        <button
-          type="button"
-          onClick={() => {
-            setNavSection('search');
-            setTabletSidebarOpen(false);
-          }}
-          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
-            navSection === 'search' || navSection === 'external'
-              ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
-              : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
-          }`}
-        >
-          <Search className="w-4 h-4 shrink-0" />
-          <span className="truncate">{locale === 'en' ? 'Search' : locale === 'ar' ? 'بحث' : '搜索'}</span>
-        </button>
         <button
           type="button"
           onClick={() => {
@@ -1608,17 +1581,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         </p>
       )}
 
-      {/* Prominent PDF / EPUB Import CTA */}
-      <div className="pt-3 border-t border-[var(--i2-card-border)] dark:border-[var(--i2-border)]">
-        <button
-          type="button"
-          onClick={() => setImportModalOpen(true)}
-          className="w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-[13px] font-medium bg-[#9B5B2E] text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all min-h-[42px]"
-        >
-          <Upload className="w-4 h-4 shrink-0" />
-          <span>{locale === 'en' ? 'Import PDF / EPUB' : locale === 'ar' ? 'استيراد PDF / EPUB' : '导入 PDF / EPUB'}</span>
-        </button>
-      </div>
     </div>
   );
 
@@ -1815,15 +1777,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-[var(--i2-text)]">
                     {t.home}
                   </h1>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setImportModalOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-[13px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] shadow-sm hover:opacity-90 active:scale-95 transition-all"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{locale === 'en' ? 'Add PDF / EPUB' : locale === 'ar' ? 'إضافة PDF / EPUB' : '添加外部 PDF / EPUB'}</span>
-                    </button>
+                  <div className="flex items-center gap-2 lg:hidden">
                     <button
                       type="button"
                       onClick={() => {
@@ -2281,15 +2235,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setImportModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[12.5px] font-medium bg-[#9B5B2E] text-white shadow-sm hover:opacity-95 active:scale-95 transition-all"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>{locale === 'en' ? 'Add PDF / EPUB' : locale === 'ar' ? 'إضافة PDF / EPUB' : '添加 PDF / EPUB'}</span>
-                      </button>
-
                       <select
                         value={sortBy}
                         onChange={(e) => setSortBy(e.target.value as LibrarySortKey)}
@@ -2611,16 +2556,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       ? t.emptySearchDesc
                       : t.emptyShelfDesc}
                 </p>
-                {navSection === 'library' && !searchQuery.trim() && (
-                  <button
-                    type="button"
-                    onClick={() => setImportModalOpen(true)}
-                    className="mt-2 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-[13px] font-medium bg-[var(--i2-brand)] text-[var(--i2-on-brand)]"
-                  >
-                    <Upload className="w-4 h-4" />
-                    {t.importBooks}
-                  </button>
-                )}
               </div>
             ) : viewMode === 'shelf' && navSection !== 'history' ? (
               <div>
