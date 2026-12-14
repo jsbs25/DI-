@@ -835,6 +835,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         dark={dark}
         surfaceColor={palette.paper}
         progress={progressPct}
+        seekProgress={progressPct}
+        onSeekProgress={(pct) => void viewRef.current?.goToFraction?.(Math.min(0.999, Math.max(0, pct) / 100))}
         caption={readerChromeCaption}
         curling={Boolean(flip)}
         bookmarkActive={Boolean(activeBookmark)}
