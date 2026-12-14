@@ -99,6 +99,7 @@ import {
   type ShelfMetaFallback,
 } from './one/libraryTypes.ts';
 import { buildLocalSegments } from './one/readerCore.ts';
+import { normalizeLibraryAuthor } from './one/authorMetadata.ts';
 import { prewarmPdfWorker } from './one/pdfWorkerClient.ts';
 import { arrayBufferToBase64Async } from './one/epubPdfImporter.ts';
 
