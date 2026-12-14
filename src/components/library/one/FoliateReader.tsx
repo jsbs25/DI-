@@ -55,7 +55,7 @@ import {
   type ReaderPreferences,
   type ReaderWidthMode,
 } from '../../../utils/readerPreferences.ts';
-import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
+import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
 import { ReaderChrome } from './ReaderChrome.tsx';
 
 /**
@@ -158,6 +158,12 @@ function buildReaderCss(prefs: ReaderPreferences, rtlBook: boolean): string {
       text-align: ${prefs.align === 'justify' ? 'justify' : 'start'};
     }
     p, li, blockquote { margin-block: ${prefs.paragraphSpacing * 0.5}em; }
+    :lang(zh) p, :lang(ja) p, :lang(ko) p {
+      text-align: justify;
+      text-align-last: start;
+      text-justify: inter-character;
+      unicode-bidi: plaintext;
+    }
     a { color: inherit; }
     img, svg { max-width: 100%; height: auto; }
   `;
@@ -200,6 +206,14 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 }) => {
   const rtl = isBookRtl(book);
   const uiRtl = locale === 'ar';
+  const readerRootRef = useRef<HTMLDivElement>(null);
+  const readerChromeSnapshotRef = useRef<ReaderChromeSnapshot>({
+    title: book.title,
+    caption: '',
+    progress: 0,
+    dark: false,
+    direction: locale === 'ar' ? 'rtl' : 'ltr',
+  });
   const mountRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<any>(null);
   const lastPctRef = useRef(-1);
@@ -271,6 +285,17 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
   const palette = useMemo(() => resolveReaderPalette(prefs), [prefs]);
   const dark = palette.isDark;
+  const readerChromeCaption =
+    locale === 'en' ? `${progressPct}% read`
+      : locale === 'ar' ? `${progressPct}% مقروء`
+        : `已阅读 ${progressPct}%`;
+  readerChromeSnapshotRef.current = {
+    title: book.title,
+    caption: readerChromeCaption,
+    progress: progressPct,
+    dark,
+    direction: locale === 'ar' ? 'rtl' : 'ltr',
+  };
   const controlsActive = chromeVisible || showToc || showSettings;
   const glassSurfaceBg = dark ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
   const glassBorder = dark ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
@@ -480,9 +505,10 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         const iframeEl = firstDoc?.defaultView?.frameElement as HTMLElement | null;
         const frameRect = iframeEl?.getBoundingClientRect();
         if (el && firstDoc?.body) {
-          snapshotCanvas = captureStageSnapshotCanvas(el, palette.paper, {
+          snapshotCanvas = captureStageSnapshotCanvas(readerRootRef.current || el, palette.paper, {
             documentBody: firstDoc.body,
             documentOffset: frameRect ? { left: frameRect.left, top: frameRect.top } : undefined,
+            readerChrome: readerChromeSnapshotRef.current,
           });
         }
       } catch {}
@@ -715,6 +741,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
   return (
     <div
+      ref={readerRootRef}
       dir={uiRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none"
       style={{ backgroundColor: palette.paper, color: palette.ink, fontFamily: FOLIATE_UI_SANS_FONT }}
@@ -734,11 +761,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         pageIndex={progressPct}
         pageCount={101}
         onSeek={(index) => void viewRef.current?.goToFraction?.(Math.min(0.999, index / 100))}
-        caption={
-          locale === 'en' ? `${progressPct}% read`
-            : locale === 'ar' ? `${progressPct}% مقروء`
-              : `已阅读 ${progressPct}%`
-        }
+        caption={readerChromeCaption}
+        curling={Boolean(flip)}
         bookmarkActive={Boolean(activeBookmark)}
         onBack={onClose}
         onBookmark={() => void handleToggleBookmark()}
@@ -804,6 +828,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           },
         ]}
       />
+      {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
 
       <div className="relative flex-1 min-h-0 flex overflow-hidden pt-[calc(var(--one-reader-safe-top)_+_3.5rem)] pb-[calc(var(--one-reader-safe-bottom)_+_3rem)]">
         {showToc && (
@@ -985,7 +1010,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
             }
             const rect = e.currentTarget.getBoundingClientRect();
             const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
-            const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+            const curlRect = readerRootRef.current?.getBoundingClientRect() || rect;
+            const relY = (e.clientY - curlRect.top) / Math.max(1, curlRect.height);
             if (flow === 'paginated' && relX < 0.14) {
               prevPage(relY);
               return;
@@ -998,7 +1024,6 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           }}
         >
           <div ref={mountRef} className="w-full h-full" />
-          {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
           {loading && (
             <div className="absolute inset-0 flex items-center justify-center">
               <Loader2 className="w-6 h-6 animate-spin opacity-60" />

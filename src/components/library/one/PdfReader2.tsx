@@ -53,7 +53,7 @@ import {
   tokenizeInteractiveWords,
 } from './wordTapUtils.ts';
 import { InstantWordCard } from './InstantWordCard.tsx';
-import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
+import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
 import {
   loadReaderPreferences,
   saveReaderPreferences,
@@ -163,12 +163,12 @@ const PDF_THEME_TOKENS: Record<
     chrome: 'bg-[#FAF6EE]/82 backdrop-blur-2xl border-[#E5DEC9]/80 text-[#211C16]',
   },
   night: {
-    bg: '#151412',
-    surface: '#1E1D1A',
-    ink: '#E4DFD6',
-    muted: '#948D82',
-    border: 'rgba(228,223,214,0.11)',
-    chrome: 'bg-[#1E1D1B]/82 backdrop-blur-2xl border-white/10 text-[#E4DFD6]',
+    bg: '#080809',
+    surface: '#141416',
+    ink: '#E5E5EA',
+    muted: '#9898A0',
+    border: 'rgba(229,229,234,0.14)',
+    chrome: 'bg-[#141416]/88 backdrop-blur-2xl border-white/10 text-[#E5E5EA]',
   },
 };
 
@@ -838,6 +838,14 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     pageNumber: number;
   } | null>(null);
 
+  const readerRootRef = useRef<HTMLDivElement>(null);
+  const readerChromeSnapshotRef = useRef<ReaderChromeSnapshot>({
+    title: book.title,
+    caption: '',
+    progress: 0,
+    dark: false,
+    direction: locale === 'ar' ? 'rtl' : 'ltr',
+  });
   const containerRef = useRef<HTMLDivElement>(null);
   const pageTextCacheRef = useRef<Map<number, string>>(new Map());
   const bitmapCacheRef = useRef<Map<string, CachedPageBitmap>>(new Map());
@@ -1735,7 +1743,9 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       const article = containerRef.current?.querySelector('article');
       return {
         spread: false,
-        snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg),
+        snapshotCanvas: captureStageSnapshotCanvas(readerRootRef.current, ts.bg, {
+          readerChrome: readerChromeSnapshotRef.current,
+        }),
         snapshotNode: article ? (article.cloneNode(true) as HTMLElement) : null,
       };
     }
@@ -1758,9 +1768,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       ) as HTMLCanvasElement[];
       return {
         spread: true,
-        snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg, {
+        snapshotCanvas: captureStageSnapshotCanvas(readerRootRef.current, ts.bg, {
           canvases,
           canvasFilter: nightFilter,
+          readerChrome: readerChromeSnapshotRef.current,
         }),
         snapshotNode: null,
         snapshotImages: [grabCanvasImg(p1), p2 ? grabCanvasImg(p2) : undefined],
@@ -1769,9 +1780,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     const singleCanvas = pageCanvasMapRef.current.get(currentPage);
     return {
       spread: false,
-      snapshotCanvas: captureStageSnapshotCanvas(containerRef.current, ts.bg, {
+      snapshotCanvas: captureStageSnapshotCanvas(readerRootRef.current, ts.bg, {
         canvases: singleCanvas ? [singleCanvas] : [],
         canvasFilter: nightFilter,
+        readerChrome: readerChromeSnapshotRef.current,
       }),
       snapshotNode: null,
       snapshotImages: [grabCanvasImg(currentPage)],
@@ -1918,6 +1930,19 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const glassBorder = theme === 'night' ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
   const remainingPdfPages = Math.max(0, numPages - (isSpreadActive && spreadBasePage + 1 <= numPages ? spreadBasePage + 1 : currentPage));
   const pdfProgressPct = numPages > 0 ? Math.min(100, Math.max(2, Math.round((currentPage / numPages) * 100))) : 0;
+  const readerChromeCaption =
+    locale === 'en'
+      ? `${currentPage} / ${numPages} · ${remainingPdfPages} pages left`
+      : locale === 'ar'
+        ? `صفحة ${currentPage} / ${numPages} · متبقي ${remainingPdfPages} صفحة`
+        : `第 ${currentPage} / ${numPages} 页 · 全书还剩 ${remainingPdfPages} 页`;
+  readerChromeSnapshotRef.current = {
+    title: book.title,
+    caption: readerChromeCaption,
+    progress: pdfProgressPct,
+    dark: theme === 'night',
+    direction: locale === 'ar' ? 'rtl' : 'ltr',
+  };
 
   const isBookmarked = bookmarkedPages.includes(currentPage);
   const activeReaderText = (pageTextMap[currentPage] || readerStreamingText || '').trim();
@@ -2012,6 +2037,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
   return (
     <div
+      ref={readerRootRef}
       dir={uiRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: PDF_UI_SANS_FONT }}
@@ -2021,13 +2047,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         visible={controlsActive}
         dark={theme === 'night'}
         progress={pdfProgressPct}
-        caption={
-          locale === 'en'
-            ? `${currentPage} / ${numPages} · ${remainingPdfPages} pages left`
-            : locale === 'ar'
-              ? `صفحة ${currentPage} / ${numPages} · متبقي ${remainingPdfPages} صفحة`
-              : `第 ${currentPage} / ${numPages} 页 · 全书还剩 ${remainingPdfPages} 页`
-        }
+        caption={readerChromeCaption}
+        curling={Boolean(flip)}
         pageIndex={currentPage - 1}
         pageCount={numPages}
         onSeek={(index) => goToPage(index + 1)}
@@ -2520,7 +2541,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const dx = e.clientX - st.startX;
             const dy = e.clientY - st.startY;
             const rawDist = Math.abs(dx);
-            const relY = Math.min(0.9, Math.max(0.1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+            const curlRect = readerRootRef.current?.getBoundingClientRect() || rect;
+            const relY = Math.min(0.9, Math.max(0.1, (e.clientY - curlRect.top) / Math.max(1, curlRect.height)));
             if (!st.activated) {
               if (rawDist < 12 || rawDist < Math.abs(dy) * 1.1) return;
               const snap = capturePdfCurlPayload();
@@ -2604,7 +2626,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             const isPagedPdf = displayMode === 'reader' || viewMode !== 'scroll';
             if (rect && isPagedPdf) {
               const relX = (e.clientX - rect.left) / rect.width;
-              const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+              const curlRect = readerRootRef.current?.getBoundingClientRect() || rect;
+              const relY = (e.clientY - curlRect.top) / Math.max(1, curlRect.height);
               const pageStep = isSpreadActive ? 2 : 1;
               if (relX < 0.14) {
                 goToPage(rtl ? currentPage + pageStep : currentPage - pageStep, relY);
@@ -2704,7 +2727,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                 </div>
               ) : activeParagraphs.length > 0 ? (
                 <article
-                  dir={activeTextIsArabic ? 'rtl' : 'ltr'}
+                  dir={rtl ? 'rtl' : 'ltr'}
                   onMouseUp={() => {
                     const sel = window.getSelection?.()?.toString()?.trim();
                     if (sel && sel.length >= 2) {
@@ -2783,7 +2806,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                       );
                     }
                     return (
-                      <p key={pIdx} className="text-pretty">
+                      <p
+                        key={pIdx}
+                        style={!rtl && /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(displayPara)
+                          ? { textAlign: 'justify', textAlignLast: 'start', textJustify: 'inter-character', unicodeBidi: 'plaintext' }
+                          : undefined}
+                        className="text-pretty"
+                      >
                         {content}
                       </p>
                     );

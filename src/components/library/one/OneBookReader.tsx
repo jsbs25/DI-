@@ -96,7 +96,7 @@ import {
   saveOfflineBookCache,
 } from './libraryStorage.ts';
 import { PdfReader2 } from './PdfReader2.tsx';
-import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip } from './PaperFlip.tsx';
+import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
 import { EpubNativeFallback } from './EpubNativeFallback.tsx';
 import { FoliateReader } from './FoliateReader.tsx';
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
@@ -359,6 +359,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     try { window.localStorage.setItem('one_reader_tts_rate', String(ttsRate)); } catch {}
   }, [ttsRate]);
 
+  const readerRootRef = useRef<HTMLDivElement>(null);
+  const readerChromeSnapshotRef = useRef<ReaderChromeSnapshot>({
+    title: book.title,
+    caption: '',
+    progress: 0,
+    dark: false,
+    direction: locale === 'ar' ? 'rtl' : 'ltr',
+  });
   const stageRef = useRef<HTMLDivElement>(null);
   const articleRef = useRef<HTMLElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -855,8 +863,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       const article = articleRef.current || stageRef.current?.querySelector('article');
       const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
       const ts = THEME_STYLES[themeKey];
-      const flipViewport = articleRef.current?.parentElement || stageRef.current;
-      const snapshotCanvas = captureStageSnapshotCanvas(flipViewport, ts.bg);
+      const snapshotCanvas = captureStageSnapshotCanvas(readerRootRef.current || stageRef.current, ts.bg, {
+        readerChrome: readerChromeSnapshotRef.current,
+      });
       triggerFlip({
         dir,
         rtl: bookRtl,
@@ -1368,12 +1377,28 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         ? Math.round(((currentChapterIndex + 1) / outline.length) * 100)
         : 0;
   const remainingPagesInChapter = Math.max(0, chapterPages.length - 1 - safePageIndex);
+  const readerChromeCaption =
+    layoutMode === 'paged' && chapterPages.length > 0
+      ? locale === 'en'
+        ? `${safePageIndex + 1} / ${chapterPages.length} · ${remainingPagesInChapter} left · ~${remainingChapterMinutes} min`
+        : locale === 'ar'
+          ? `صفحة ${safePageIndex + 1} / ${chapterPages.length} · متبقي ${remainingPagesInChapter} · ~${remainingChapterMinutes} د`
+          : `${safePageIndex + 1} / ${chapterPages.length} 页 · 本章还剩 ${remainingPagesInChapter} 页 · 约 ${remainingChapterMinutes} 分钟`
+      : `${currentPct}%`;
+  readerChromeSnapshotRef.current = {
+    title: book.title,
+    caption: readerChromeCaption,
+    progress: currentPct,
+    dark: tStyle.isDark,
+    direction: locale === 'ar' ? 'rtl' : 'ltr',
+  };
   const glassSurfaceBg = tStyle.isDark ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
   const glassBorder = tStyle.isDark ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
   const controlsActive = chromeVisible || drawerTab !== null || showAppearance;
 
   return (
     <div
+      ref={readerRootRef}
       dir={uiRtl ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: READER_UI_SANS_FONT }}
@@ -1383,15 +1408,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         visible={controlsActive}
         dark={tStyle.isDark}
         progress={currentPct}
-        caption={
-          layoutMode === 'paged' && chapterPages.length > 0
-            ? locale === 'en'
-              ? `${safePageIndex + 1} / ${chapterPages.length} · ${remainingPagesInChapter} left · ~${remainingChapterMinutes} min`
-              : locale === 'ar'
-                ? `صفحة ${safePageIndex + 1} / ${chapterPages.length} · متبقي ${remainingPagesInChapter} · ~${remainingChapterMinutes} د`
-                : `${safePageIndex + 1} / ${chapterPages.length} 页 · 本章还剩 ${remainingPagesInChapter} 页 · 约 ${remainingChapterMinutes} 分钟`
-            : `${currentPct}%`
-        }
+        caption={readerChromeCaption}
+        curling={Boolean(flip)}
         pageIndex={safePageIndex}
         pageCount={layoutMode === 'paged' ? chapterPages.length : undefined}
         onSeek={layoutMode === 'paged' ? setCurrentPageInChapter : undefined}
@@ -1469,6 +1487,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           },
         ]}
       />
+      {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
 
       {/* Typography & Reading Mode Popover (anchored cleanly near bottom-right glass button) */}
       {showAppearance && (
@@ -1963,14 +1982,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const dx = e.clientX - st.startX;
             const dy = e.clientY - st.startY;
             const rawDist = Math.abs(dx);
-            const flipRect = (articleRef.current?.parentElement || stageRef.current)?.getBoundingClientRect() || rect;
+            // The WebGL canvas and its texture both use the full-screen reader root as their viewport.
+            const flipRect = readerRootRef.current?.getBoundingClientRect() || rect;
             const relY = Math.min(0.92, Math.max(0.08, (e.clientY - flipRect.top) / Math.max(1, flipRect.height)));
             if (!st.activated) {
               if (rawDist < 12 || rawDist < Math.abs(dy) * 1.1) return;
               const article = articleRef.current || stageRef.current?.querySelector('article');
               const snapshotNode = article ? (article.cloneNode(true) as HTMLElement) : null;
               const ts = THEME_STYLES[themeKey];
-              const snapshotCanvas = captureStageSnapshotCanvas(stageRef.current, ts.bg);
+              const snapshotCanvas = captureStageSnapshotCanvas(readerRootRef.current || stageRef.current, ts.bg, {
+                readerChrome: readerChromeSnapshotRef.current,
+              });
               st.activated = true;
               suppressNextClickRef.current = true;
               setChromeVisible(false);
@@ -2092,7 +2114,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             const rect = stageRef.current?.getBoundingClientRect();
             if (!rect) return;
             const relX = (e.clientX - rect.left) / rect.width;
-            const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+            const rootRect = readerRootRef.current?.getBoundingClientRect() || rect;
+            const relY = Math.min(0.92, Math.max(0.08, (e.clientY - rootRect.top) / Math.max(1, rootRect.height)));
             if (layoutMode === 'paged' && relX < 0.14) {
               setTappedWord(null);
               if (bookRtl) turnNext(relY);
@@ -2140,7 +2163,6 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               className="relative flex-1 flex items-stretch justify-center pt-[max(4.25rem,calc(var(--one-reader-safe-top)_+_3.25rem))] pb-[max(3.75rem,calc(var(--one-reader-safe-bottom)_+_2.75rem))] overflow-hidden"
               style={{ paddingInline: horizontalPad }}
             >
-              {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
               <article
                 ref={articleRef}
                 dir={bookRtl ? 'rtl' : 'ltr'}
@@ -2183,6 +2205,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                     return (
                       <p
                         key={`${blk.segIndex}_${i}`}
+                        style={!bookRtl && /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(blk.text)
+                          ? { textAlign: 'justify', textAlignLast: 'start', textJustify: 'inter-character', unicodeBidi: 'plaintext' }
+                          : undefined}
                         className={`text-pretty rounded-xl transition-colors duration-300 ${
                           spokenMatch ? 'bg-[#9B5B2E]/10 px-2.5 py-1 -mx-2.5' : ''
                         }`}
@@ -2220,7 +2245,13 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 )}
                 <div className="space-y-4">
                   {currentChapterSegments.map((seg) => (
-                    <p key={seg.id} className="text-pretty">
+                    <p
+                      key={seg.id}
+                      className="text-pretty"
+                      style={!bookRtl && /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(seg.text)
+                        ? { textAlign: 'justify', textAlignLast: 'start', textJustify: 'inter-character', unicodeBidi: 'plaintext' }
+                        : undefined}
+                    >
                       {renderProseWithHighlights(seg.text)}
                     </p>
                   ))}

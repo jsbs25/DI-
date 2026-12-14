@@ -32,6 +32,8 @@ export interface ReaderChromeProps {
   onBookmark: () => void;
   actions: ReaderChromeAction[];
   locale?: 'zh' | 'en' | 'ar';
+  /** During a page curl the title/footer are painted into the page texture. */
+  curling?: boolean;
 }
 
 export const ReaderChrome: React.FC<ReaderChromeProps> = ({
@@ -49,6 +51,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
   onBookmark,
   actions,
   locale = 'zh',
+  curling = false,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -75,7 +78,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
   return (
     <>
       <header
-        className={`one-reader-chrome__top ${visible ? 'is-visible' : 'is-hidden'}`}
+        className={`one-reader-chrome__top ${visible ? 'is-visible' : 'is-hidden'} ${curling ? 'is-curling' : ''}`}
         data-dark={dark ? 'true' : 'false'}
         dir={locale === 'ar' ? 'rtl' : 'ltr'}
       >
@@ -107,7 +110,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
         </button>
       </header>
 
-      <footer className="one-reader-chrome__footer" data-dark={dark ? 'true' : 'false'}>
+      <footer className={`one-reader-chrome__footer ${curling ? 'is-curling' : ''}`} data-dark={dark ? 'true' : 'false'}>
         <div className="one-reader-chrome__caption" aria-live="polite">{caption}</div>
         <div className="one-reader-chrome__progress" style={{ '--reader-progress': `${safeProgress}%` } as React.CSSProperties}>
           <span className="one-reader-chrome__progress-fill" />
