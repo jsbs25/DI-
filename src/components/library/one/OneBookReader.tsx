@@ -203,15 +203,25 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const epubSourceUrl = useMemo(() => {
     if (book.epubUrl) return book.epubUrl;
     if (book.externalReadUrl && /\.epub(\?|$)/i.test(book.externalReadUrl)) return book.externalReadUrl;
+    if (book.id && !book.id.startsWith('local_') && !book.id.startsWith('preview:')) {
+      return `/api/library/books/${encodeURIComponent(book.id)}/epub`;
+    }
     return undefined;
   }, [book]);
 
-  // Decide initial engine mode: PDF opens authentically in PdfReader2 by default;
-  // optional Text View is only available when genuine extracted text exists.
-  const [pdfMode, setPdfMode] = useState<'pdf' | 'text'>(() => (isPdfBook(book) ? 'pdf' : 'text'));
-  const [useNativeEpubFallback, setUseNativeEpubFallback] = useState(false);
+  // 全站统一 EPUB 优先阅读：无论是原版 EPUB、PDF（服务端/本地自动转标准 EPUB 3）还是章节典籍，
+  // 打开阅读时一律默认进入 EPUB 精排阅读器；原版 PDF 仅作为可选次级归档视图保留。
+  const [pdfMode, setPdfMode] = useState<'pdf' | 'text'>('text');
+  const [useNativeEpubFallback, setUseNativeEpubFallback] = useState<boolean>(() =>
+    Boolean(book.epubUrl || (book.id && !book.id.startsWith('preview:')))
+  );
   // 2026-12-01 foliate-js 接入：EPUB 原生渲染优先走 foliate，失败切回 epubjs 兜底
   const [foliateFailed, setFoliateFailed] = useState(false);
+  useEffect(() => {
+    setFoliateFailed(false);
+    setPdfMode('text');
+    setUseNativeEpubFallback(Boolean(book.epubUrl || (book.id && !book.id.startsWith('preview:'))));
+  }, [book.id, book.epubUrl]);
 
   // Loaded segment store & outline
   const [outline, setOutline] = useState<BookChapterOutline[]>(() => segmentOutline || []);
@@ -1231,8 +1241,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           fontCss={effectiveFontCss}
           initialTheme={THEME_STYLES[themeKey].isDark ? 'night' : (themeKey === 'paper' || themeKey === 'calm' ? 'paper' : 'day')}
           initialPage={initialPageNumber}
-          hasTextFallback={hasRealTextFallback}
-          onSwitchToTextView={() => setPdfMode('text')}
+          hasTextFallback={true}
+          onSwitchToTextView={() => { setPdfMode('text'); setUseNativeEpubFallback(true); }}
           onClose={onClose}
           bookmarkedPages={bookmarkedPages}
           onProgressChange={(page, total) => {
@@ -1313,10 +1323,33 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   // --- Branch 2: Fixed-layout / Image-only EPUB Native Fallback ---
   // 2026-12-01：优先 foliate-js 渲染（分页/滚动、点词查词、读者字体），
   // 打开失败自动切回 epubjs 兜底（EpubNativeFallback 原样保留）。
-  if (useNativeEpubFallback && epubSourceUrl) {
+  if (useNativeEpubFallback && (epubSourceUrl || book.id.startsWith('local_'))) {
     if (!foliateFailed) {
       return (
         <FoliateReader
+          book={book}
+          epubUrl={epubSourceUrl}
+          locale={locale}
+          initialCfi={initialEpubCfi}
+          hasOriginalPdf={isPdfBook(book)}
+          onSwitchToOriginalPdf={() => {
+            setUseNativeEpubFallback(false);
+            setPdfMode('pdf');
+          }}
+          onClose={onClose}
+          onCfiChange={(cfi, pct) => {
+            onSaveProgress(pct, 'epub_cfi', book.title, { cfi: cfi || undefined });
+          }}
+          onFallback={() => {
+            if (epubSourceUrl) setFoliateFailed(true);
+            else setUseNativeEpubFallback(false);
+          }}
+        />
+      );
+    }
+    if (epubSourceUrl) {
+      return (
+        <EpubNativeFallback
           book={book}
           epubUrl={epubSourceUrl}
           locale={locale}
@@ -1325,22 +1358,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           onCfiChange={(cfi, pct) => {
             onSaveProgress(pct, 'epub_cfi', book.title, { cfi: cfi || undefined });
           }}
-          onFallback={() => setFoliateFailed(true)}
         />
       );
     }
-    return (
-      <EpubNativeFallback
-        book={book}
-        epubUrl={epubSourceUrl}
-        locale={locale}
-        initialCfi={initialEpubCfi}
-        onClose={onClose}
-        onCfiChange={(cfi, pct) => {
-          onSaveProgress(pct, 'epub_cfi', book.title, { cfi: cfi || undefined });
-        }}
-      />
-    );
   }
 
   // --- Branch 3: Unified Reflowable EPUB & Ebook Quiet Reader ---

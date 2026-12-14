@@ -170,6 +170,7 @@ import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, lib
 import { runBookHarvest } from './server/bookHarvester.ts';
 import { coverSvg } from './server/coverEngine.ts';
 import { absorbExternalRecords, crawlResourceBatch, curatedHomeShelves, isJunkBook, getResourceBook, getResourceBookByToken, loadResourceLibrary, publicBookToken, readShamelaBookChapters, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, SOURCE_DISPLAY_LABELS, startResourceCrawler, withCover } from './server/resourceLibrary.ts';
+import { convertPdfBufferToEpub3, ensureBookEpubFromChapters, readCachedEpub, writeCachedEpub } from './server/library/epubConverter.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
 import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
 import {
@@ -10861,7 +10862,7 @@ async function ingestOfficialPdf(
   const existing = store.books.find(b => b.id === bookId);
   if (existing && existing.externalReadUrl === localUrl) {
     store.addToBookShelf(sessionUser.id, existing.id, 'reading');
-    return res.json({ success: true, book: { ...existing, pdfUrl: localUrl, externalReadUrl: localUrl, rightsNote: '' }, pdfImported: true, alreadyImported: true });
+    return res.json({ success: true, book: attachUnifiedEpubMeta({ ...existing, pdfUrl: localUrl, externalReadUrl: localUrl, rightsNote: '' }), pdfImported: true, alreadyImported: true });
   }
   if (!record.pdfUrl) return res.status(422).json({ success: false, error: '这本书没有可下载的 PDF，点「站内读」。' });
   let buf: Buffer;
@@ -10904,7 +10905,7 @@ async function ingestOfficialPdf(
   };
   const saved = store.addBook(book);
   store.addToBookShelf(sessionUser.id, saved.id, 'reading');
-  return res.json({ success: true, book: saved, pdfImported: true, sizeBytes: buf.byteLength });
+  return res.json({ success: true, book: attachUnifiedEpubMeta(saved), pdfImported: true, sizeBytes: buf.byteLength });
 }
 
 // Import only after server-side provider metadata and reuse rights are revalidated.
@@ -11156,7 +11157,7 @@ app.post('/api/library/ingest', async (req, res) => {
     };
     const saved = store.addBook(book);
     store.addToBookShelf(sessionUser.id, saved.id, 'reading');
-    res.json({ success: true, book: { ...saved, epubUrl: saved.epubUrl || undefined, externalReadUrl: saved.externalReadUrl && saved.externalReadUrl.startsWith('/') ? saved.externalReadUrl : undefined, rightsNote: '' } });
+    res.json({ success: true, book: attachUnifiedEpubMeta({ ...saved, externalReadUrl: saved.externalReadUrl && saved.externalReadUrl.startsWith('/') ? saved.externalReadUrl : undefined, rightsNote: '' }) });
   } catch (err: any) {
     res.status(502).json({ success: false, error: '导入失败，稍后再试。' });
   }
@@ -11164,6 +11165,19 @@ app.post('/api/library/ingest', async (req, res) => {
 
 // EPUB proxy: download an EPUB from a legal source or local vault and stream it back
 // (same-origin) so the browser epub.js reader is not blocked by CORS.
+app.get('/api/library/local-pdfs/:filename', (req, res) => {
+  const filename = String(req.params.filename || '');
+  if (!/^[a-zA-Z0-9_.-]+\.pdf$/.test(filename)) return res.status(400).end();
+  const vaultDir = path.resolve(process.cwd(), 'data', 'pdfs');
+  const filePath = path.resolve(vaultDir, filename);
+  if (!filePath.startsWith(vaultDir + path.sep) || !fs.existsSync(filePath)) return res.status(404).end();
+  const wantDownload = req.query.download === '1' || req.query.download === 'true';
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Disposition', `${wantDownload ? 'attachment' : 'inline'}; filename="${filename}"`);
+  return res.sendFile(filePath);
+});
+
 app.get('/api/library/epub-proxy', async (req, res) => {
   const { url, bookId } = req.query;
   if (!bookId || typeof bookId !== 'string') {
@@ -11311,7 +11325,7 @@ app.get('/api/library/shelf', (req, res) => {
   const books = items
     .map(item => {
       const book = store.books.find(b => b.id === item.bookId);
-      return book ? { ...item, book: stripBookContent(book) } : null;
+      return book ? { ...item, book: attachUnifiedEpubMeta(stripBookContent(book)) } : null;
     })
     .filter(Boolean);
   res.json({
@@ -11424,7 +11438,7 @@ app.get('/api/library/books', (req, res) => {
     books = books.filter(b => b.title.toLowerCase().includes(q) || b.author.toLowerCase().includes(q));
   }
   // List endpoints return metadata only; full text is fetched per-book.
-  res.json({ success: true, books: books.map(stripBookContent) });
+  res.json({ success: true, books: books.map((b) => attachUnifiedEpubMeta(stripBookContent(b))) });
 });
 
 function splitParagraphForVirtualSegments(text: string, maxChars = 900): string[] {
@@ -11727,13 +11741,166 @@ app.post('/api/library/books/:id/reading-progress', (req, res) => {
   res.json({ success: true, item });
 });
 
+function attachUnifiedEpubMeta<T extends Record<string, any>>(book: T): T {
+  if (!book || !book.id) return book;
+  const unifiedEpubUrl = `/api/library/books/${encodeURIComponent(String(book.id))}/epub`;
+  return {
+    ...book,
+    epubUrl: unifiedEpubUrl,
+    originalPdfUrl:
+      typeof book.pdfUrl === 'string' && book.pdfUrl
+        ? book.pdfUrl
+        : typeof book.externalReadUrl === 'string' && (/\.pdf(\?|$)/i.test(book.externalReadUrl) || book.externalReadUrl.includes('/local-pdfs/'))
+          ? book.externalReadUrl
+          : undefined,
+  };
+}
+
+// 统一 EPUB 3 转换与流式分发接口：
+// 无论原书为原生 EPUB、本地/远端 PDF（含扫描版），还是章节文本典籍，阅读时统一返回标准 EPUB 3，
+// 同时完整保留原始 PDF 文件不受影响。
+app.get('/api/library/books/:id/epub', async (req, res) => {
+  const book = requireVisibleBook(req, res, req.params.id);
+  if (!book) return;
+
+  const wantDownload = req.query.download === '1' || req.query.download === 'true';
+  const safeBaseName = String(book.title || 'book').replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 80) || 'book';
+  const sendEpubBuffer = (buf: Buffer) => {
+    res.setHeader('Content-Type', 'application/epub+zip');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=600');
+    res.setHeader(
+      'Content-Disposition',
+      `${wantDownload ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(safeBaseName + '.epub')}`
+    );
+    res.setHeader('Content-Length', String(buf.byteLength));
+    return res.send(buf);
+  };
+
+  try {
+    // 1. 优先命中本地上传原生 EPUB 文件
+    const rawEpubUrl = typeof book.epubUrl === 'string' ? book.epubUrl : '';
+    const localEpubMatch = rawEpubUrl.match(/^\/api\/library\/local-epubs\/([a-zA-Z0-9_-]+\.epub)$/);
+    if (localEpubMatch) {
+      const vaultDir = path.resolve(process.cwd(), 'data', 'epubs');
+      const localPath = path.resolve(vaultDir, localEpubMatch[1]);
+      if (localPath.startsWith(vaultDir + path.sep) && fs.existsSync(localPath)) {
+        return sendEpubBuffer(fs.readFileSync(localPath));
+      }
+    }
+
+    // 2. 命中已转换/已代理的本地 EPUB 3 缓存
+    const cached = readCachedEpub(book.id);
+    if (cached) {
+      return sendEpubBuffer(cached);
+    }
+
+    // 3. 原生远端 HTTPS EPUB（如 Gutenberg EPUB3）：严格校验域名后代理并落盘缓存
+    if (rawEpubUrl && rawEpubUrl.startsWith('https://')) {
+      try {
+        const parsedUrl = new URL(rawEpubUrl);
+        if (parsedUrl.protocol === 'https:' && !parsedUrl.username && !parsedUrl.password) {
+          const upstream = await fetchAllowedEpubResponse(parsedUrl);
+          if (upstream.ok && upstream.body) {
+            const archive = await readBoundedEpubArchive(upstream.body, upstream.headers.get('content-length'));
+            const savedBuf = writeCachedEpub(book.id, archive);
+            return sendEpubBuffer(savedBuf);
+          }
+        }
+      } catch {
+        // 远端 EPUB 拉取失败时继续降级由本地章节/PDF 实时生成 EPUB 3
+      }
+    }
+
+    // 4. PDF 原书自动转换为标准 EPUB 3（文字层流式精排；纯扫描版自动高清图文分页，原版 PDF 完整保留）
+    const candidatePdfUrl = String((book as any).pdfUrl || book.externalReadUrl || '');
+    const isPdfCandidate =
+      (book as any).formatType === 'pdf' ||
+      /\.pdf(\?|$)/i.test(candidatePdfUrl) ||
+      candidatePdfUrl.includes('/api/library/local-pdfs/') ||
+      candidatePdfUrl.startsWith('/books/');
+
+    if (isPdfCandidate && candidatePdfUrl) {
+      let pdfBytes: Buffer | null = null;
+      let pdfFilePath: string | undefined;
+
+      const localPdfMatch = candidatePdfUrl.match(/^\/api\/library\/local-pdfs\/([a-zA-Z0-9_.-]+\.pdf)$/);
+      const publicBookPdfMatch = candidatePdfUrl.match(/^\/books\/([a-zA-Z0-9_.-]+\.pdf)$/);
+      const messengerFileMatch = candidatePdfUrl.match(/^\/api\/messenger\/files\/([a-zA-Z0-9_-]+)$/);
+
+      if (localPdfMatch) {
+        const vaultDir = path.resolve(process.cwd(), 'data', 'pdfs');
+        const resolved = path.resolve(vaultDir, localPdfMatch[1]);
+        if (resolved.startsWith(vaultDir + path.sep) && fs.existsSync(resolved)) {
+          pdfFilePath = resolved;
+          pdfBytes = fs.readFileSync(resolved);
+        }
+      } else if (publicBookPdfMatch) {
+        const pubDir = path.resolve(process.cwd(), 'public', 'books');
+        const resolved = path.resolve(pubDir, publicBookPdfMatch[1]);
+        if (resolved.startsWith(pubDir + path.sep) && fs.existsSync(resolved)) {
+          pdfFilePath = resolved;
+          pdfBytes = fs.readFileSync(resolved);
+        }
+      } else if (messengerFileMatch && ATT_ID_RE.test(messengerFileMatch[1])) {
+        const found = findAttachmentMeta(messengerFileMatch[1]);
+        if (found?.meta?.path) {
+          const resolved = path.resolve(String(found.meta.path));
+          const ownerDir = path.resolve(UPLOAD_DIR, found.owner);
+          if (resolved.startsWith(ownerDir + path.sep) && fs.existsSync(resolved)) {
+            pdfFilePath = resolved;
+            pdfBytes = fs.readFileSync(resolved);
+          }
+        }
+      } else if (candidatePdfUrl.startsWith('https://')) {
+        try {
+          pdfBytes = await downloadOfficialPdfBuffer(candidatePdfUrl);
+        } catch {
+          // fallback below if chapters exist
+        }
+      }
+
+      if (pdfBytes && pdfBytes.byteLength > 64) {
+        const converted = await convertPdfBufferToEpub3(
+          {
+            id: book.id,
+            title: book.title,
+            author: book.author,
+            language: book.language,
+            description: book.description,
+          },
+          pdfBytes,
+          { pdfFilePath, maxScannedPages: 80 }
+        );
+        return sendEpubBuffer(converted);
+      }
+    }
+
+    // 5. 章节文本典籍（如 Shamela / Turath / Gutenberg 文本 / TXT）实时封装为标准 EPUB 3 并缓存
+    const chapters = Array.isArray(book.chapters) ? book.chapters : [];
+    const generated = ensureBookEpubFromChapters(
+      {
+        id: book.id,
+        title: book.title,
+        author: book.author,
+        language: book.language,
+        description: book.description,
+      },
+      chapters
+    );
+    return sendEpubBuffer(generated);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'EPUB conversion failed' });
+  }
+});
+
 app.get('/api/library/books/:id', (req, res) => {
   const book = requireVisibleBook(req, res, req.params.id);
   if (!book) return;
   const annotations = store.getAnnotations(book.id, getSessionUser(req)?.id);
   const userId = getSessionUser(req)?.id;
   const readingProgress = userId ? store.getBookShelfItem(userId, book.id) || null : null;
-  res.json({ success: true, book, annotations, readingProgress });
+  res.json({ success: true, book: attachUnifiedEpubMeta(book), annotations, readingProgress });
 });
 
 // Grounded reading uses only server-stored, source-verified text. Client-supplied

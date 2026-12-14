@@ -151,7 +151,16 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
 
   const bookRtl = isBookRtl(book);
   const fmt = formatBookFormat(book);
-  const downloadHref = book.epubUrl || (book.externalReadUrl?.startsWith('/api/library/local-') ? book.externalReadUrl : undefined);
+  const downloadHref =
+    book.epubUrl ||
+    (!book.id.startsWith('local_') && !book.id.startsWith('preview:')
+      ? `/api/library/books/${encodeURIComponent(book.id)}/epub`
+      : undefined);
+  const originalPdfHref =
+    (book as any).originalPdfUrl ||
+    (book.externalReadUrl && (/\.pdf(\?|$)/i.test(book.externalReadUrl) || book.externalReadUrl.includes('/local-pdfs/') || book.externalReadUrl.startsWith('/books/'))
+      ? book.externalReadUrl
+      : undefined);
   const lastRead = formatRelativeDate(shelfItem?.updatedAt, locale);
   const totalEstimatedChars = outline.reduce((sum, ch) => sum + (ch.charCount || Math.max(1200, ch.segmentCount * 160)), 0)
     || (Array.isArray(book.chapters) ? book.chapters.reduce((s, c) => s + (c.content?.length || 0), 0) : 0)
@@ -335,7 +344,18 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-[var(--i2-border)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] hover:bg-[var(--i2-surface-elevated)] dark:hover:bg-[var(--i2-fill-secondary)] min-h-[36px]"
               >
                 <Download className="w-3.5 h-3.5" />
-                {t.downloadOriginal}
+                {locale === 'en' ? 'Download EPUB' : locale === 'ar' ? 'تنزيل EPUB' : '下载 EPUB'}
+              </a>
+            )}
+
+            {originalPdfHref && (
+              <a
+                href={`${originalPdfHref}${originalPdfHref.includes('?') ? '&' : '?'}download=1`}
+                download
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] border border-[var(--i2-border)] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] hover:bg-[var(--i2-surface-elevated)] dark:hover:bg-[var(--i2-fill-secondary)] min-h-[36px]"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {locale === 'en' ? 'Original PDF' : locale === 'ar' ? 'نسخة PDF الأصلية' : '原版 PDF'}
               </a>
             )}
 

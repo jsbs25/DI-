@@ -43,8 +43,8 @@ import {
   saveBookProgress,
 } from '../../utils/readerPreferences.ts';
 import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
-import { ExternalBookSearch, importExternalRecord, type ExternalRecord } from './ExternalBookSearch.tsx';
-import { OpenCatalogResults } from './OpenCatalogResults.tsx';
+import { importExternalRecord, type ExternalRecord } from './ExternalBookSearch.tsx';
+import { AppleSearchView } from './one/AppleSearchView.tsx';
 import { AppleGalleryBookCard, BookCover, CLOTH_PALETTES, hashTitle, LibraryBookCard } from './one/BookCover.tsx';
 import { Bookshelf, type BookshelfBook } from './one/OneBookshelf.tsx';
 import { BookImportModal } from './one/BookImportModal.tsx';
@@ -791,9 +791,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         if (e.key === 'Escape') (e.target as HTMLElement).blur();
         return;
       }
-      if (e.key === '/') {
+      if (e.key === '/' || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) {
         e.preventDefault();
-        searchInputRef.current?.focus();
+        setNavSection('search');
       } else if (e.key === 'Escape') {
         if (importModalOpen) setImportModalOpen(false);
         else if (mobileInspectorOpen) setMobileInspectorOpen(false);
@@ -1319,8 +1319,23 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         )}
       </div>
 
-      {/* Primary Apple Books Navigation: Home + Library Formats & Status */}
+      {/* Primary Apple Books Navigation: Search + Home + Library Formats & Status */}
       <nav className="space-y-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            setNavSection('search');
+            setTabletSidebarOpen(false);
+          }}
+          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
+            navSection === 'search' || navSection === 'external'
+              ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
+              : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
+          }`}
+        >
+          <Search className="w-4 h-4 shrink-0" />
+          <span className="truncate">{locale === 'en' ? 'Search' : locale === 'ar' ? 'بحث' : '搜索'}</span>
+        </button>
         <button
           type="button"
           onClick={() => {
@@ -1435,21 +1450,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           <Clock className="w-4 h-4 opacity-75 shrink-0" />
           <span className="truncate">{t.history}</span>
         </button>
-        <button
-          type="button"
-          onClick={() => {
-            setNavSection('external');
-            setTabletSidebarOpen(false);
-          }}
-          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] transition-colors ${
-            navSection === 'external'
-              ? 'bg-[var(--i2-silver-3)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] dark:text-[var(--i2-text)] font-medium'
-              : 'text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]/70 dark:hover:bg-[var(--i2-fill-secondary)]'
-          }`}
-        >
-          <Globe className="w-4 h-4 opacity-75 shrink-0" />
-          <span className="truncate">{t.externalSources}</span>
-        </button>
+
       </div>
 
       {/* Custom Collections */}
@@ -1640,28 +1641,35 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <Menu className="w-4 h-4" />
             </button>
 
-            {/* Desktop global search */}
-            <div className="hidden md:flex items-center relative w-72 xl:w-80">
-              <Search className={`w-4 h-4 absolute ${uiRtl ? 'right-3' : 'left-3'} text-[var(--i2-text-tertiary)] pointer-events-none`} />
-              <input
-                ref={searchInputRef}
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t.searchPlaceholder}
-                className={`w-full ${uiRtl ? 'pr-9 pl-8' : 'pl-9 pr-8'} py-1.5 rounded-lg text-[13.5px] bg-[var(--i2-fill-secondary)]/80 dark:bg-[var(--i2-fill-secondary)] border border-transparent focus:border-[var(--i2-card-border)] dark:focus:border-[var(--i2-border-strong)] outline-none transition-colors`}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label={t.clearSearch}
-                  className={`absolute ${uiRtl ? 'left-2.5' : 'right-2.5'} text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]`}
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+            {/* Desktop global search entry: tapping enters the dedicated full-page Apple Books Search view */}
+            {navSection !== 'search' && navSection !== 'external' && (
+              <div className="hidden md:flex items-center relative w-72 xl:w-80">
+                <Search className={`w-4 h-4 absolute ${uiRtl ? 'right-3' : 'left-3'} text-[var(--i2-text-tertiary)] pointer-events-none`} />
+                <input
+                  ref={searchInputRef}
+                  type="search"
+                  value={searchQuery}
+                  onFocus={() => setNavSection('search')}
+                  onClick={() => setNavSection('search')}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setNavSection('search');
+                  }}
+                  placeholder={t.searchPlaceholder}
+                  className={`w-full ${uiRtl ? 'pr-9 pl-8' : 'pl-9 pr-8'} py-1.5 rounded-lg text-[13.5px] bg-[var(--i2-fill-secondary)]/80 dark:bg-[var(--i2-fill-secondary)] border border-transparent focus:border-[var(--i2-card-border)] dark:focus:border-[var(--i2-border-strong)] outline-none transition-colors cursor-text`}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label={t.clearSearch}
+                    className={`absolute ${uiRtl ? 'left-2.5' : 'right-2.5'} text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]`}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -1717,29 +1725,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           </div>
         </header>
 
-        {/* Mobile search bar: always visible so the search box is easy to find on phones */}
-        {(
+        {/* Mobile search entry: tapping enters the dedicated full-page Apple Books Search view */}
+        {navSection !== 'search' && navSection !== 'external' && (
           <div className="md:hidden px-4 py-2.5 border-b border-[var(--i2-card-border)]">
-            <div className="relative flex items-center">
-              <Search className={`w-[18px] h-[18px] absolute ${uiRtl ? 'right-3.5' : 'left-3.5'} text-[var(--i2-seal)] pointer-events-none`} />
-              <input
-                type="search"
-                autoFocus={mobileSearchOpen}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t.searchPlaceholder}
-                className={`w-full min-h-[48px] ${uiRtl ? 'pr-11 pl-9' : 'pl-11 pr-9'} py-2.5 rounded-2xl text-[16px] text-[var(--i2-text)] dark:text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] dark:placeholder:text-[var(--i2-text-tertiary)] bg-white dark:bg-[var(--i2-fill-secondary)] border-2 border-[rgba(70,76,84,.35)] dark:border-[var(--i2-border)] outline-none shadow-[0_1px_2px_rgba(38,41,46,.06)] focus:border-[var(--i2-seal)]`}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className={`absolute ${uiRtl ? 'left-3' : 'right-3'} text-[var(--i2-text-tertiary)]`}
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
+            <button
+              type="button"
+              onClick={() => setNavSection('search')}
+              className="w-full min-h-[44px] px-3.5 rounded-2xl flex items-center gap-2.5 text-[15px] text-[var(--i2-text-tertiary)] bg-[#EFECE7] dark:bg-[var(--i2-fill-secondary)] text-start"
+            >
+              <Search className="w-[17px] h-[17px] text-[#868179] shrink-0" />
+              <span className="truncate">{searchQuery || t.searchPlaceholder}</span>
+            </button>
           </div>
         )}
 
@@ -2373,19 +2369,32 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               />
             )}
 
-            {/* ---- VIEW 4: EXTERNAL LEGAL SOURCES ---- */}
-            {navSection === 'external' && (
-              <ExternalBookSearch
+            {/* ---- VIEW 4: FULL-PAGE APPLE BOOKS SEARCH ---- */}
+            {(navSection === 'search' || navSection === 'external') && (
+              <AppleSearchView
                 locale={locale}
-                onImported={() => void fetchLibraryData()}
-                onOpenRecord={openExternalInReader}
-                sharedQuery={searchQuery}
-                onSharedQueryChange={setSearchQuery}
+                query={searchQuery}
+                onQueryChange={setSearchQuery}
+                shelfBooks={books}
+                getProgress={getProgress}
+                selectedBookId={selectedBookId}
+                openingExternalId={openingExternalId}
+                cloudDownloadingIds={cloudDownloadingIds}
+                isRecordInShelf={isRecordInShelf}
+                onOpenShelfBook={(b) => openReader(b)}
+                onInspectShelfBook={(b) => {
+                  setInspectedExternalRecord(null);
+                  setSelectedBookId(b.id);
+                  if (window.innerWidth < 1280) setMobileInspectorOpen(true);
+                }}
+                onOpenExternalRecord={openExternalInReader}
+                onCloudDownloadExternal={handleCloudDownloadExternal}
+                onInspectExternalRecord={handleInspectExternalRecord}
               />
             )}
 
             {/* ---- BOOK COLLECTION RENDERER (Grid / List / History Timeline) ---- */}
-            {navSection === 'external' || navSection === 'notes' ? null : loading ? (
+            {navSection === 'search' || navSection === 'external' || navSection === 'notes' ? null : loading ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2.5">
@@ -2689,15 +2698,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               )
             )}
 
-            {/* ---- UNIFIED SEARCH: OPEN CATALOGS (main search box searches local shelf + all external sources) ---- */}
-            {navSection !== 'external' && navSection !== 'notes' && searchQuery.trim() && (
-              <OpenCatalogResults
-                query={searchQuery}
-                locale={locale}
-                onImported={() => void fetchLibraryData()}
-                onOpenRecord={openExternalInReader}
-              />
-            )}
+
           </div>
         </main>
 
