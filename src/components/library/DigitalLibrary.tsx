@@ -1288,7 +1288,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         return {
           id: book.id,
           title: book.title,
-          author: book.author || undefined,
+          author: normalizeLibraryAuthor(book.author) || undefined,
           color: palette.bg,
           textColor: palette.ink,
           coverImage: book.coverImage || undefined,
@@ -1450,7 +1450,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               }`}
             >
               <Icon className="w-4 h-4 opacity-80 shrink-0" />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate">{item.id === 'all' ? `${item.label} (${books.length})` : item.label}</span>
             </button>
           );
         })}
@@ -1905,7 +1905,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                             <BookCover
                               src={book.coverImage}
                               title={book.title}
-                              author={book.author}
+                              author={normalizeLibraryAuthor(book.author)}
                               language={book.language}
                               size="sm"
                             />
@@ -1914,7 +1914,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                 {book.title}
                               </div>
                               <div className="mt-0.5 text-[12px] text-[var(--i2-text-secondary)] truncate">
-                                {book.author || '—'}
+                                {normalizeLibraryAuthor(book.author) || '—'}
                               </div>
                               <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[var(--i2-text-tertiary)] tabular-nums">
                                 <span>
@@ -2342,7 +2342,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
                     {(
                       [
-                        { id: 'all' as ShelfFilterKey, label: t.allBooks },
+                        { id: 'all' as ShelfFilterKey, label: `${t.allBooks} (${books.length})` },
                         { id: 'want_to_read' as ShelfFilterKey, label: t.wantToRead },
                         { id: 'finished' as ShelfFilterKey, label: t.finished },
                         { id: 'books_only' as ShelfFilterKey, label: t.booksOnly },
