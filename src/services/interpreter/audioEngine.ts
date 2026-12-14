@@ -934,7 +934,13 @@ export class InterpreterAudioEngine {
 
     try {
       this.ensurePlaybackContext();
-      this.ensureCaptureContext();
+      const captureContext = this.ensureCaptureContext();
+      // Create and resume the capture graph directly inside the user's Start tap.
+      // Mobile Safari can otherwise lose the transient user-activation window while
+      // getUserMedia is pending, leaving a granted microphone with a suspended graph.
+      if (captureContext.state !== 'running') {
+        void captureContext.resume().catch(() => {});
+      }
       const useOpenAiExplicit = this.preferProvider === 'openai';
       const micPromise = opts.preAcquiredStream ? Promise.resolve(opts.preAcquiredStream) : this.requestOptimizedMic();
 
