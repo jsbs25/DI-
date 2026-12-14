@@ -638,8 +638,8 @@ void main() {
       vec3 backCol = sampleBackface(Q2, aspect);
       float crest = pow(clamp(sin(a2), 0.0, 1.0), 1.85);
       float rimShade = smoothstep(PI, 1.82, a2);
-      vec3 crestSheen = uIsDark > 0.5 ? vec3(0.013, 0.012, 0.011) : vec3(0.095, 0.088, 0.076);
-      float diffuse = uIsDark > 0.5 ? mix(0.28, 0.34, rimShade) : mix(0.84, 1.01, rimShade);
+      vec3 crestSheen = uIsDark > 0.5 ? vec3(0.015, 0.014, 0.013) : vec3(0.095, 0.088, 0.076);
+      float diffuse = uIsDark > 0.5 ? mix(0.24, 0.29, rimShade) : mix(0.84, 1.01, rimShade);
       vec3 lit2 = backCol * diffuse + crestSheen * crest * (0.42 + 0.58 * arc);
       lit2 = applyPaperEdgeRim(lit2, d2, px, arc);
       outCol = overPremul(vec4(lit2, cov2 * spreadSettleAlpha), botLayer);
