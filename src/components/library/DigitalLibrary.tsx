@@ -1655,115 +1655,35 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       {/* CENTER WORKSPACE (Shared fluid canvas tailored per breakpoint) */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* 书库工具条（Boss 2026-12-03 定版：顶部与全站同一套——全局顶栏已在 App 层渲染
-            ONE 徽标+「图书馆」标题+个人中心头像，本 header 只留书库自己的工具，不再重复品牌/返回/头像） */}
-        <header className="one-lib-topbar eo-original-vars i2-vars-original h-14 px-4 sm:px-6 border-b flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            {/* Tablet sidebar trigger */}
+        {/* Mobile search entry: tapping enters the dedicated full-page Apple Books Search view */}
+        {navSection !== 'search' && navSection !== 'external' && (
+          <div className="px-4 sm:px-6 py-2.5 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setTabletSidebarOpen(true)}
               aria-label="Menu"
-              className="hidden md:flex lg:hidden w-9 h-9 rounded-lg items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]"
+              className="hidden md:flex lg:hidden shrink-0 w-11 h-11 rounded-full items-center justify-center text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]"
             >
               <Menu className="w-4 h-4" />
             </button>
-
-            {/* Desktop global search entry: tapping enters the dedicated full-page Apple Books Search view */}
-            {navSection !== 'search' && navSection !== 'external' && (
-              <div className="hidden md:flex items-center relative w-72 xl:w-80">
-                <Search className={`w-4 h-4 absolute ${uiRtl ? 'right-3' : 'left-3'} text-[var(--i2-text-tertiary)] pointer-events-none`} />
-                <input
-                  ref={searchInputRef}
-                  type="search"
-                  value={searchQuery}
-                  onFocus={() => setNavSection('search')}
-                  onClick={() => setNavSection('search')}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setNavSection('search');
-                  }}
-                  placeholder={t.searchPlaceholder}
-                  className={`w-full ${uiRtl ? 'pr-9 pl-8' : 'pl-9 pr-8'} py-1.5 rounded-lg text-[13.5px] bg-[var(--i2-fill-secondary)]/80 dark:bg-[var(--i2-fill-secondary)] border border-transparent focus:border-[var(--i2-card-border)] dark:focus:border-[var(--i2-border-strong)] outline-none transition-colors cursor-text`}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label={t.clearSearch}
-                    className={`absolute ${uiRtl ? 'left-2.5' : 'right-2.5'} text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]`}
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Compact Apple Books Daily Reading Goal Ring Badge */}
-            {(() => {
-              const goalSecs = Math.max(60, dailyGoal.goalMinutes * 60);
-              const pct = Math.min(1, dailyGoal.secondsToday / goalSecs);
-              const minsDone = Math.floor(dailyGoal.secondsToday / 60);
-              const r = 13;
-              const c = 2 * Math.PI * r;
-              return (
-                <button
-                  type="button"
-                  onClick={() => setNavSection('home')}
-                  title={`${t.todayReadingProgress}: ${minsDone}/${dailyGoal.goalMinutes}`}
-                  aria-label={`${t.readingGoal}: ${minsDone} / ${dailyGoal.goalMinutes}`}
-                  className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-[var(--i2-fill-secondary)] transition-colors"
-                >
-                  <svg className="w-8 h-8 -rotate-90" viewBox="0 0 32 32">
-                    <circle cx="16" cy="16" r={r} fill="none" stroke="currentColor" strokeOpacity="0.14" strokeWidth="2.5" />
-                    <circle
-                      cx="16"
-                      cy="16"
-                      r={r}
-                      fill="none"
-                      stroke="var(--i2-seal, #9B5B2E)"
-                      strokeWidth="2.5"
-                      strokeLinecap="round"
-                      strokeDasharray={c}
-                      strokeDashoffset={c * (1 - pct)}
-                    />
-                  </svg>
-                  <span className="absolute text-[9.5px] font-semibold tabular-nums leading-none text-[var(--i2-text)]">
-                    {minsDone}
-                  </span>
-                </button>
-              );
-            })()}
-
-            {/* Prominent Import External PDF / EPUB Button (visible across Desktop, iPad, and Mobile) */}
-            <button
-              type="button"
-              onClick={() => setImportModalOpen(true)}
-              aria-label={locale === 'en' ? 'Import PDF or EPUB file' : locale === 'ar' ? 'استيراد ملف PDF أو EPUB' : '外部导入 PDF / EPUB 文件'}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-[13px] font-medium bg-[#9B5B2E] text-white shadow-sm hover:opacity-95 active:scale-95 transition-all min-h-[38px]"
-            >
-              <Upload className="w-4 h-4 shrink-0" />
-              <span className="sm:hidden">{locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}</span>
-              <span className="hidden sm:inline">{locale === 'en' ? 'Import PDF / EPUB' : locale === 'ar' ? 'استيراد PDF / EPUB' : '导入 PDF / EPUB'}</span>
-            </button>
-
-            {headerCommSlot}
-          </div>
-        </header>
-
-        {/* Mobile search entry: tapping enters the dedicated full-page Apple Books Search view */}
-        {navSection !== 'search' && navSection !== 'external' && (
-          <div className="md:hidden px-4 py-2.5 border-b border-[var(--i2-card-border)]">
             <button
               type="button"
               onClick={() => setNavSection('search')}
-              className="w-full min-h-[44px] px-3.5 rounded-2xl flex items-center gap-2.5 text-[15px] text-[var(--i2-text-tertiary)] bg-[#EFECE7] dark:bg-[var(--i2-fill-secondary)] text-start"
+              className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-2xl flex items-center gap-2.5 text-[15px] text-[var(--i2-text-tertiary)] bg-[#EFECE7] dark:bg-[var(--i2-fill-secondary)] text-start"
             >
               <Search className="w-[17px] h-[17px] text-[#868179] shrink-0" />
               <span className="truncate">{searchQuery || t.searchPlaceholder}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              aria-label={locale === 'en' ? 'Import PDF or EPUB file' : locale === 'ar' ? 'استيراد ملف PDF أو EPUB' : '外部导入 PDF / EPUB 文件'}
+              title={locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}
+              className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white shadow-sm hover:opacity-95 active:scale-95 transition-all"
+            >
+              <Upload className="w-[18px] h-[18px]" />
+            </button>
+            {headerCommSlot}
           </div>
         )}
 
