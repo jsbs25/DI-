@@ -637,7 +637,7 @@ void main() {
       float crest = pow(clamp(sin(a2), 0.0, 1.0), 1.85);
       float rimShade = smoothstep(PI, 1.82, a2);
       vec3 crestSheen = uIsDark > 0.5 ? vec3(0.013, 0.012, 0.011) : vec3(0.095, 0.088, 0.076);
-      vec3 diffuse = uIsDark > 0.5 ? mix(0.28, 0.34, rimShade) : mix(0.84, 1.01, rimShade);
+      float diffuse = uIsDark > 0.5 ? mix(0.28, 0.34, rimShade) : mix(0.84, 1.01, rimShade);
       vec3 lit2 = backCol * diffuse + crestSheen * crest * (0.42 + 0.58 * arc);
       lit2 = applyPaperEdgeRim(lit2, d2, px, arc);
       outCol = overPremul(vec4(lit2, cov2 * spreadSettleAlpha), botLayer);
@@ -672,9 +672,10 @@ void main() {
     if (cov3 > 0.001) {
       vec3 backCol = sampleBackface(Q3, aspect);
       // Pocket crease depth right beside fold line + subtle satin paper bounce
-      float crease = 1.0 - 0.16 * exp(s / (R * 1.12)) * arc;
+      float crease = 1.0 - (uIsDark > 0.5 ? 0.10 : 0.16) * exp(s / (R * 1.12)) * arc;
       float bowSheen = 0.022 * exp(-abs(s) / (R * 4.5)) * arc * (uIsDark > 0.5 ? 0.16 : 1.0);
-      vec3 lit3 = applyPaperEdgeRim(backCol * crease + vec3(bowSheen), d3, px, arc);
+      float backfaceDiffuse = uIsDark > 0.5 ? 0.32 : 1.0;
+      vec3 lit3 = applyPaperEdgeRim(backCol * crease * backfaceDiffuse + vec3(bowSheen), d3, px, arc);
       outCol = overPremul(vec4(lit3, cov3 * spreadSettleAlpha), baseUnder);
     } else {
       outCol = baseUnder;
