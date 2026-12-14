@@ -11,7 +11,10 @@ import {
   X,
 } from 'lucide-react';
 import ePub from 'epubjs';
-import type { Book, BookAnnotation } from '../../../types/index.ts';
+import type { Book, BookAnnotation, BookReadingPosition } from '../../../types/index.ts';
+import { AiReadingAssistant } from './AiReadingAssistant.tsx';
+import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
+import { createReaderQuoteContext } from './engine/annotations.ts';
 import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
 import { deleteLocalAnnotation, loadLocalAnnotations, loadLocalBookBinary, saveLocalAnnotation } from './libraryStorage.ts';
 import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
@@ -64,6 +67,12 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
   const [showSettings, setShowSettings] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
+  const [currentCfi, setCurrentCfi] = useState('');
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiPayload, setAiPayload] = useState<{ text: string; action?: ReadingAiAction; seq: number }>({
+    text: '',
+    seq: 0,
+  });
   const [annotations, setAnnotations] = useState<BookAnnotation[]>(() => loadLocalAnnotations(book.id, book.ownerId || 'shared'));
 
   useEffect(() => {
@@ -80,16 +89,21 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
     const annotation: BookAnnotation = {
       id: `ann_epub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       bookId: book.id,
-      chapterId: 'epub_progress',
+      chapterId: currentCfi || 'epub_progress',
       selectedText: book.title,
       note: `EPUB · ${Math.round(progressPct)}%`,
       kind: 'bookmark',
       pageIndex: Math.round(progressPct),
+      readerLocation: currentCfi ? {
+        type: 'epub-cfi',
+        cfi: currentCfi,
+        progression: progressPct / 100,
+      } : undefined,
       createdAt: new Date().toISOString(),
     };
     const next = saveLocalAnnotation(book.id, annotation, book.ownerId || 'shared');
     setAnnotations(next);
-  }, [activeBookmark, book.id, book.ownerId, book.title, progressPct]);
+  }, [activeBookmark, book.id, book.ownerId, book.title, currentCfi, progressPct]);
 
   const { flip, metricsRef: flipMetricsRef, trigger: triggerFlip, done: flipDone } = usePaperFlip();
 
@@ -242,7 +256,10 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
           const cfi = loc?.start?.cfi;
           const pct = Math.min(100, Math.max(0, Math.round((Number(loc?.start?.percentage) || 0) * 100)));
           setProgressPct(pct);
-          if (cfi) onCfiChangeRef.current?.(cfi, pct);
+          if (cfi) {
+            setCurrentCfi(cfi);
+            onCfiChangeRef.current?.(cfi, pct);
+          }
         });
       } catch (err: any) {
         if (!cancelled) {
@@ -311,6 +328,22 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
   const prevPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'next' : 'prev', cornerRelY);
   const nextPage = (cornerRelY = 0.84) => turnWithFlip(rtl ? 'prev' : 'next', cornerRelY);
 
+  const extractVisiblePageText = useCallback((): string => {
+    try {
+      const iframe = mountRef.current?.querySelector('iframe') as HTMLIFrameElement | null;
+      const body = iframe?.contentDocument?.body;
+      return String(body?.innerText || body?.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 2200);
+    } catch {
+      return '';
+    }
+  }, []);
+
+  const openAiWithCurrentPage = useCallback((action: ReadingAiAction = 'explain') => {
+    const text = extractVisiblePageText() || book.title;
+    setAiPayload((previous) => ({ text, action, seq: previous.seq + 1 }));
+    setAiOpen(true);
+  }, [book.title, extractVisiblePageText]);
+
   useEffect(() => {
     const handleEngineCommand = (event: Event) => {
       const detail = (event as CustomEvent).detail as { type?: string; locator?: { type?: string; cfi?: string } } | undefined;
@@ -363,6 +396,16 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
             onSelect: () => {
               setShowSettings(true);
               setShowToc(false);
+            },
+          },
+          {
+            id: 'reading-ai',
+            label: locale === 'en' ? 'Explain this page' : locale === 'ar' ? 'اشرح هذه الصفحة' : '精讲当前页面',
+            icon: BookOpen,
+            onSelect: () => {
+              setShowSettings(false);
+              setShowToc(false);
+              openAiWithCurrentPage('explain');
             },
           },
         ]}
@@ -504,6 +547,46 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         </div>
       </div>
 
+      <AiReadingAssistant
+        open={aiOpen}
+        book={book}
+        chapterId={currentCfi || 'epub-current-page'}
+        chapterTitle={book.title}
+        pageNumber={Math.max(1, Math.round(progressPct || 1))}
+        readerFormat="epub"
+        readerLocation={currentCfi ? {
+          type: 'epub-cfi',
+          cfi: currentCfi,
+          progression: progressPct / 100,
+        } : undefined}
+        selectedText={aiPayload.text}
+        contextPassage={aiPayload.text}
+        autoAction={aiPayload.action}
+        autoRunSeq={aiPayload.seq}
+        locale={locale}
+        dark={palette.isDark}
+        onClose={() => setAiOpen(false)}
+        onSaveAsNote={async (payload) => {
+          const locator: BookReadingPosition | undefined = currentCfi ? {
+            type: 'epub-cfi',
+            cfi: currentCfi,
+            progression: progressPct / 100,
+          } : undefined;
+          const annotation: BookAnnotation = {
+            id: `ann_epub_ai_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+            bookId: book.id,
+            chapterId: currentCfi || 'epub-current-page',
+            selectedText: payload.selectedText,
+            note: payload.note,
+            aiExplanation: payload.aiExplanation,
+            kind: 'note',
+            readerLocation: locator,
+            quoteContext: createReaderQuoteContext(extractVisiblePageText(), payload.selectedText) || undefined,
+            createdAt: new Date().toISOString(),
+          };
+          setAnnotations(saveLocalAnnotation(book.id, annotation, book.ownerId || 'shared'));
+        }}
+      />
     </div>
   );
 };
