@@ -47,7 +47,7 @@ export function formatReaderAiContext(context: ReaderAiContext): string {
     ? `EPUB CFI: ${context.locator.cfi}`
     : context.locator.type === 'pdf-page'
       ? `PDF page: ${context.locator.page}${context.locator.pageCount ? ` / ${context.locator.pageCount}` : ''}`
-      : `Segment: ${context.locator.segmentId || context.locator.segmentIndex ?? 'unknown'}; offset: ${context.locator.offset}`;
+      : `Segment: ${(context.locator.segmentId || context.locator.segmentIndex) ?? 'unknown'}; offset: ${context.locator.offset}`;
   return [
     `Publication: ${context.title} — ${context.author}`,
     `Chapter: ${context.chapterTitle} (${context.chapterId})`,
