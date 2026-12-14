@@ -130,6 +130,8 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   chapterId,
   chapterTitle,
   pageNumber,
+  readerLocation,
+  readerFormat,
   selectedText,
   contextPassage,
   pageImageBase64,
