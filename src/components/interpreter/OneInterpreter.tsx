@@ -657,7 +657,19 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     asrLocality?: string;
     ttsProvider?: string;
   } | null>(null);
-  const [liveHealth, setLiveHealth] = useState<{ status: string; message: string; droppedFrames: number } | null>(null);
+  const [liveHealth, setLiveHealth] = useState<{
+    channel: 'A' | 'B';
+    status: string;
+    message: string;
+    droppedFrames: number;
+    audioFramesReceived?: number;
+    audioFramesNonSilent?: number;
+    audioBytesReceived?: number;
+    providerChunksSent?: number;
+    providerSendErrors?: number;
+    providerReady?: boolean;
+    lastProviderMessageAt?: number;
+  } | null>(null);
   const [learningCard, setLearningCard] = useState<any | null>(null);
   const [uplinkDropped, setUplinkDropped] = useState<number>(0);
   // A4：新界面挂载（仅 live-new 时显示，与旧界面并存，旧字幕逻辑不动）。
@@ -1160,6 +1172,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           onAudioLevel: (lvl) => setAudioLevel(lvl),
           onCaptureStatus: (status) => {
             setCaptureStatus(status);
+            if (status.selectedDeviceFallback) {
+              // A stale saved device ID must not be retried on the next session.
+              setAudioControls((current) => ({ ...current, inputDeviceId: '' }));
+            }
             if (status.state === 'capturing' && navigator.mediaDevices?.enumerateDevices) {
               void navigator.mediaDevices.enumerateDevices().then((list) => {
                 setInputDevices(list.filter((device) => device.kind === 'audioinput'));
@@ -1221,6 +1237,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       setFirstTokenMs(null);
       firstTextLatencySeenRef.current = false;
       setFinalTranslationMs(null);
+      setLiveHealth(null);
       setEngineStatus('connecting');
 
       // The engine owns one microphone-acquisition path for consistent device choice and validation.
@@ -2808,7 +2825,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                       <div className="inline-flex items-center gap-2 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3.5 py-1.5 text-xs" style={{ color: mutedText }}>
                         <span
                           className="h-2 w-2 rounded-full animate-pulse"
-                          style={{ background: audioLevel > 0.06 ? accent : 'currentColor' }}
+                          style={{ background: audioLevel > 0.012 ? accent : 'currentColor' }}
                         />
                         <span>
                           {captureStatus?.state === 'requesting'
@@ -2818,9 +2835,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                               : captureStatus?.state === 'ended' || captureStatus?.state === 'error'
                                 ? (isZh ? '麦克风输入中断，请检查设备' : isAr ? 'انقطع إدخال الميكروفون' : 'Microphone input interrupted')
                                 : captureStatus?.state === 'capturing'
-                                  ? audioLevel > 0.045
-                                    ? (isZh ? '已收到你的声音' : isAr ? 'تم استلام صوتك' : 'Voice input received')
-                                    : (isZh ? '麦克风已接通，等待说话' : isAr ? 'الميكروفون متصل، بانتظار الكلام' : 'Microphone connected · listening')
+                                  ? audioLevel > 0.012
+                                    ? (isZh ? '已检测到你的声音' : isAr ? 'تم اكتشاف صوتك' : 'Voice activity detected')
+                                    : (isZh ? '麦克风已打开，暂未检测到明显声音' : isAr ? 'الميكروفون يعمل، لم يُكتشف صوت واضح بعد' : 'Microphone is on · no clear speech signal yet')
                                   : t.stateListening}
                         </span>
                         {captureStatus?.detail && (
@@ -2829,6 +2846,20 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                           </span>
                         )}
                       </div>
+                      {liveHealth && liveHealth.audioFramesReceived !== undefined && (
+                        <div className="mt-1 text-center text-[10px]" style={{ color: mutedText }}>
+                          {liveHealth.status === 'send_error'
+                            ? (isZh ? '声音已到服务器，但发往实时模型时发生错误' : isAr ? 'وصل الصوت إلى الخادم لكن تعذّر إرساله إلى النموذج' : 'Audio reached the server, but model upload failed')
+                            : liveHealth.status === 'model_waiting'
+                              ? (isZh ? '音频已送入模型，但模型暂未返回；正在检查上游响应' : isAr ? 'تم إرسال الصوت إلى النموذج لكن لم يصل رد بعد' : 'Audio reached the model, but no response has arrived yet')
+                              : (liveHealth.providerChunksSent || 0) > 0
+                                ? (isZh ? `音频已送入实时模型 · ${liveHealth.providerChunksSent} 个音频块` : isAr ? 'تم إرسال الصوت إلى نموذج الترجمة' : `Audio sent to live model · ${liveHealth.providerChunksSent} chunks`)
+                                : liveHealth.audioFramesNonSilent === 0
+                                  ? (isZh ? '服务器收到音频帧，但尚未检测到明显声音' : isAr ? 'وصلت إطارات صوتية دون إشارة كلام واضحة' : 'Audio frames arrived, but no clear voice signal was detected')
+                                  : (isZh ? '服务器正在接收麦克风音频' : isAr ? 'الخادم يستقبل صوت الميكروفون' : 'Server is receiving microphone audio')}
+                        </div>
+                      )}
+                      
                     </div>
                   )}
                   <div ref={streamEndRef} />
