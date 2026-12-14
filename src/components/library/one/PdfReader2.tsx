@@ -2018,9 +2018,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     >
       <ReaderChrome
         title={book.title}
-        subtitle={displayMode === 'original'
-          ? (locale === 'en' ? 'Original PDF' : locale === 'ar' ? 'ملف PDF الأصلي' : 'PDF 原版')
-          : (locale === 'en' ? 'Readable text' : locale === 'ar' ? 'النص المقروء' : '文字阅读')}
         visible={controlsActive}
         dark={theme === 'night'}
         progress={pdfProgressPct}
