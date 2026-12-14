@@ -17,7 +17,9 @@
   transition: opacity 220ms ease, transform 220ms ease;
 }
 .one-reader-chrome__top.is-visible { opacity: 1; transform: translateY(0); }
-.one-reader-chrome__top.is-hidden { opacity: 0; transform: translateY(-7px); }
+.one-reader-chrome__top.is-hidden { opacity: .56; transform: translateY(-2px); }
+.one-reader-chrome__top.is-hidden .one-reader-chrome__round { opacity: 0; pointer-events: none; }
+.one-reader-chrome__top.is-hidden .one-reader-chrome__subtitle { display: none; }
 .one-reader-chrome__heading {
   min-width: 0;
   display: flex;
