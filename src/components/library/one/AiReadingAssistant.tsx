@@ -259,9 +259,16 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
     setSpeaking(false);
 
     const trimmedQuestion = (customQuestion || (action === 'ask' ? question.trim() : '')).trim();
+    const locationKey = !readerLocation
+      ? 'no-location'
+      : readerLocation.type === 'epub-cfi'
+        ? `cfi:${readerLocation.cfi}`
+        : readerLocation.type === 'pdf-page'
+          ? `pdf:${readerLocation.page}:${readerLocation.pageCount || 0}`
+          : `segment:${readerLocation.segmentId || readerLocation.segmentIndex || 0}:${readerLocation.offset}`;
     const cacheKey =
       !isFollowUp && !hasScanImage
-        ? `${book.id}|${chapterId}|${pageNumber || 0}|${action}|${action === 'translate' ? targetLang : locale}|${locale}|${passage.slice(0, 600)}|${trimmedQuestion}`
+        ? `${book.id}|${readerFormat || 'unknown'}|${chapterId}|${pageNumber || 0}|${locationKey}|${action}|${action === 'translate' ? targetLang : locale}|${locale}|${passage.slice(0, 600)}|${trimmedQuestion}`
         : '';
 
     if (cacheKey) {
