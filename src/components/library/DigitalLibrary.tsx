@@ -1806,8 +1806,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         )}
 
         {/* Main Scrollable Library Canvas */}
-        <main className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 pb-28 md:pb-10 bg-white dark:bg-[#141413]">
-          <div className="max-w-5xl mx-auto space-y-8">
+        <main className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 pb-28 md:pb-10 bg-white dark:bg-[#141413]">
+          <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
             {/* ---- VIEW 0: APPLE BOOKS HOME (Previously Read + Reading Goal Ring + Clean Shelf) ---- */}
             {navSection === 'home' && !searchQuery.trim() && (
               <div className="space-y-9">
@@ -2585,7 +2585,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
             {/* ---- BOOK COLLECTION RENDERER (Grid / List / History Timeline) ---- */}
             {navSection === 'search' || navSection === 'external' || navSection === 'notes' ? null : loading ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-5 pt-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-3 sm:gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2.5">
                     <Skeleton className="w-full aspect-[2/3] rounded-lg" />
@@ -2779,7 +2779,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
                 {resourceCategory !== '全部' ? (
                   categoryBooks.length > 0 ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7 sm:gap-x-7 sm:gap-y-10">
                       {categoryBooks.map((record) => (
                         <AppleGalleryBookCard
                           key={record.id}
@@ -2822,7 +2822,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                             </h2>
                           </div>
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7 sm:gap-x-7 sm:gap-y-10">
                           {shelf.books.map((record) => (
                             <AppleGalleryBookCard
                               key={record.id}
@@ -2855,7 +2855,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 ) : null}
               </div>
               ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7 sm:gap-x-7 sm:gap-y-10">
                 {(navSection === 'home' && !searchQuery.trim() ? filteredBooks.slice(0, 8) : filteredBooks).map((book) => (
                   <LibraryBookCard
                     key={book.id}
