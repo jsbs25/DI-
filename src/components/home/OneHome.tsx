@@ -21,7 +21,6 @@ import type {
 } from '../../types/index.ts';
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
 import { DonationBanner } from './DonationBanner.tsx';
-import { BackgroundPicker } from './BackgroundPicker.tsx';
 // 每日单词舞台（含 240 词词库）懒加载拆出首屏主包：入口包体积不增，舞台 chunk 到达后无缝替换占位
 const DailyWordsStage = lazy(() =>
   import('./DailyWordsStage.tsx').then((m) => ({ default: m.DailyWordsStage })),
@@ -413,11 +412,6 @@ export const OneHome: React.FC<Props> = ({
             </div>
           </div>
           )}
-        </section>
-
-        {/* ── 背景可选：默认黄河水墨 + 六种（Boss 2026-12-14 选定），选完记住 ── */}
-        <section className="i2-enter pb-6" style={{ animationDelay: '230ms' }}>
-          <BackgroundPicker lang={lang} />
         </section>
 
         {/* ── ONE Search：主页统一互联网入口，只对 001/002 显示 ── */}

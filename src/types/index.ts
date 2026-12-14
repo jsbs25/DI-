@@ -435,7 +435,7 @@ export interface Book {
   year?: string;
   publisher?: string;
   isbn?: string;
-  source: 'Project Gutenberg' | 'Internet Archive' | 'Open Library' | 'Open Access';
+  source: 'ONE 书库' | 'Project Gutenberg' | 'Internet Archive' | 'Open Library' | 'Open Access';
   coverImage?: string;
   description: string;
   readProgress: number;

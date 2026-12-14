@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Download, ExternalLink, Loader2, Search } from 'lucide-react';
+import { BookOpen, Download, Loader2, Search } from 'lucide-react';
 import type { LibraryLocale } from './one/libraryTypes.ts';
 import { OrbitDots } from '../ui/interactions.tsx';
 import { BookCover } from './one/BookCover.tsx';
@@ -43,8 +43,8 @@ export interface SearchFacets {
 
 export const EXTERNAL_COPY = {
   zh: {
-    title: '外部书源',
-    subtitle: '一个搜索框搜全部开放馆藏：公版与开放许可的书可直接导入书库，受版权保护的书只显示书目并链回原站。',
+    title: 'ONE 书库',
+    subtitle: '一个搜索框搜全部馆藏，搜到就能在站内读、下载到书架。',
     placeholder: '输入书名、作者或关键词，可用阿拉伯语搜',
     search: '搜索',
     searching: '正在搜索…',
@@ -56,7 +56,7 @@ export const EXTERNAL_COPY = {
     importBtn: '导入书库',
     importing: '导入中…',
     imported: '已导入，去书架看',
-    viewOfficial: '在原站查看',
+    viewOfficial: '站内读',
     noResults: '没有搜到，换个关键词试试',
     loginHint: '搜索暂时不可用，请稍后再试',
     failed: '搜索失败，稍后再试',
@@ -73,8 +73,8 @@ export const EXTERNAL_COPY = {
     pdfBadge: 'PDF 站内下载',
   },
   en: {
-    title: 'External Sources',
-    subtitle: 'One search box across all open catalogs: public-domain and open-license books import directly; copyrighted books show metadata with a link to the official site.',
+    title: 'ONE Library',
+    subtitle: 'One search box across the whole library — read and download right here.',
     placeholder: 'Title, author or keywords — Arabic works too',
     search: 'Search',
     searching: 'Searching…',
@@ -86,7 +86,7 @@ export const EXTERNAL_COPY = {
     importBtn: 'Import',
     importing: 'Importing…',
     imported: 'Imported — find it on your shelf',
-    viewOfficial: 'View at source',
+    viewOfficial: 'Read here',
     noResults: 'No results — try other keywords',
     loginHint: 'Search is temporarily unavailable, please retry',
     failed: 'Search failed — try again later',
@@ -103,8 +103,8 @@ export const EXTERNAL_COPY = {
     pdfBadge: 'PDF in-app',
   },
   ar: {
-    title: 'مصادر خارجية',
-    subtitle: 'مربع بحث واحد يبحث في كل الفهارس المفتوحة: الكتب في الملكية العامة أو برخص مفتوحة تُستورد مباشرة، والمحمية بحقوق النشر تظهر بياناتها فقط مع رابط للموقع الرسمي.',
+    title: 'مكتبة ONE',
+    subtitle: 'مربع بحث واحد لكل المكتبة — اقرأ وحمّل هنا مباشرة.',
     placeholder: 'العنوان أو المؤلف أو كلمات مفتاحية',
     search: 'بحث',
     searching: 'جارٍ البحث…',
@@ -116,7 +116,7 @@ export const EXTERNAL_COPY = {
     importBtn: 'استيراد',
     importing: 'جارٍ الاستيراد…',
     imported: 'تم الاستيراد',
-    viewOfficial: 'عرض في المصدر',
+    viewOfficial: 'اقرأ هنا',
     noResults: 'لا نتائج — جرّب كلمات أخرى',
     loginHint: 'البحث غير متاح مؤقتاً، حاول مرة أخرى',
     failed: 'فشل البحث — حاول لاحقاً',
@@ -193,20 +193,7 @@ export async function importExternalRecord(
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      source: record.source,
-      externalId: record.externalId,
-      identifier: record.identifier,
-      pageTitle: record.pageTitle,
-      doi: record.doi,
-      language: record.language,
-      textUrl: record.textUrl,
-      epubUrl: record.epubUrl,
-      title: record.title,
-      author: record.author,
-      coverImage: record.coverImage,
-      description: record.description,
-    }),
+    body: JSON.stringify({ token: record.id, title: record.title, author: record.author, language: record.language }),
   });
   const data = await res.json().catch(() => null);
   if (res.ok && data?.success) {
@@ -237,13 +224,15 @@ export function ExternalRecordCard({
   const [importing, setImporting] = useState(false);
   const [msg, setMsg] = useState('');
   const [readText, setReadText] = useState<string | null>(null);
+  const [readPdf, setReadPdf] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const handleInSiteRead = async () => {
     setReading(true);
     try {
       const res = await fetch(`/api/library/resource-read?id=${encodeURIComponent(record.id)}`, { credentials: 'include' });
       const data = await res.json().catch(() => null);
-      setReadText(data?.text || data?.error || '暂时读不到这一页，稍后再试。');
+      if (data?.pdfUrl) { setReadPdf(data.pdfUrl); setReadText(''); }
+      else setReadText(data?.text || data?.error || '暂时读不到这一页，稍后再试。');
     } catch {
       setReadText('暂时读不到这一页，稍后再试。');
     } finally {
@@ -259,8 +248,7 @@ export function ExternalRecordCard({
         setMsg(t.imported);
         onImported?.();
       } else if (result.fallbackEmbedUrl) {
-        window.open(result.fallbackEmbedUrl, '_blank', 'noopener,noreferrer');
-        setMsg(result.error || t.failed);
+        setMsg('这本书暂时只能在线预览，稍后再试导入。');
       } else {
         setMsg(result.error || t.failed);
       }
@@ -322,6 +310,11 @@ export function ExternalRecordCard({
           </p>
         )}
         <div className="mt-auto pt-2 flex items-center gap-2">
+          <button type="button" disabled={reading} onClick={() => void handleInSiteRead()}
+            className="rounded-lg bg-[var(--i2-seal)] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1">
+            {reading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />}
+            {locale === 'ar' ? 'اقرأ هنا' : locale === 'en' ? 'Read here' : '站内读'}
+          </button>
           {record.canImport ? (
             <button
               type="button"
@@ -332,38 +325,18 @@ export function ExternalRecordCard({
               {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               {importing ? t.importing : t.importBtn}
             </button>
-          ) : record.source === 'shamela' ? (
-            <button
-              type="button"
-              disabled={reading}
-              onClick={() => void handleInSiteRead()}
-              className="rounded-lg bg-[var(--i2-seal)] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1"
-            >
-              {reading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />}
-              {locale === 'ar' ? 'اقرأ هنا' : locale === 'en' ? 'Read here' : '站内读'}
-            </button>
-          ) : (
-            <a
-              href={record.officialUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-lg border border-[rgba(70,76,84,.3)] dark:border-[var(--i2-border)] ps-2.5 pe-3 py-1.5 text-[12.5px] text-[var(--i2-text)] flex items-center gap-1 transition-[border-color,transform] duration-150 hover:border-[var(--i2-seal)] active:scale-[0.96]"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-              {t.viewOfficial}
-            </a>
-          )}
+          ) : null}
           {msg && <span className="text-[11.5px] text-[var(--i2-text-secondary)] line-clamp-2">{msg}</span>}
         </div>
       </div>
       {readText !== null && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-6" onClick={() => setReadText(null)}>
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-6" onClick={() => { setReadText(null); setReadPdf(null); }}>
           <div className="bg-[var(--i2-surface-elevated)] w-full max-w-2xl max-h-[88dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-start justify-between gap-3">
               <h3 dir="auto" style={{ fontFamily: ARABIC_FONT, lineHeight: 1.9 }} className="text-[17px] font-semibold">{record.title}</h3>
-              <button type="button" onClick={() => setReadText(null)} className="shrink-0 rounded-full border border-[var(--i2-border)] px-3 py-1 text-[12px]">关闭</button>
+              <button type="button" onClick={() => { setReadText(null); setReadPdf(null); }} className="shrink-0 rounded-full border border-[var(--i2-border)] px-3 py-1 text-[12px]">关闭</button>
             </div>
-            <p dir="rtl" style={{ fontFamily: ARABIC_FONT, lineHeight: 2.1 }} className="mt-3 whitespace-pre-wrap text-[16px] text-[var(--i2-text)]">{readText}</p>
+            {readPdf ? <iframe title={record.title} src={readPdf} className="mt-3 h-[72dvh] w-full rounded-xl border border-[var(--i2-border)]" /> : <p dir="auto" style={arabic ? { fontFamily: ARABIC_FONT, lineHeight: 2.1 } : { lineHeight: 1.9 }} className="mt-3 whitespace-pre-wrap text-[16px] text-[var(--i2-text)]">{readText}</p>}
           </div>
         </div>
       )}

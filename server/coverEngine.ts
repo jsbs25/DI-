@@ -57,7 +57,7 @@ function pattern(kind: string, accent: string): string {
 
 function wrapTitle(title: string, lang: string): string[] {
   const clean = title.replace(/\.(pdf|epub|txt|md)$/i, '').replace(/[_]+/g, ' ').trim();
-  const max = lang === 'en' ? 22 : 12;
+  const max = lang === 'en' ? 18 : 9;
   const lines: string[] = [];
   let rest = clean;
   while (rest.length > max && lines.length < 4) {
@@ -79,7 +79,8 @@ export function coverSvg(title: string, author: string, lang: string, category: 
   const palette = palettes[hash(title || 'ONE') % palettes.length];
   const kind = language === 'ar' ? 'ar' : category === '历史' ? 'history' : category === '哲学' || category === '思想' ? 'philosophy' : 'literature';
   const lines = wrapTitle(title || 'ONE', language);
-  const fontSize = lines.some(l => l.length > 14) ? 30 : 38;
+  const longest = Math.max(...lines.map(l => l.length), 1);
+  const fontSize = longest <= 7 ? 38 : longest <= 9 ? 33 : longest <= 13 ? 28 : 23;
   const fontFamily = language === 'ar'
     ? "'Amiri','Noto Naskh Arabic',serif"
     : language === 'zh'
@@ -87,10 +88,10 @@ export function coverSvg(title: string, author: string, lang: string, category: 
       : "Georgia,'Times New Roman',serif";
   const startY = 250 - (lines.length - 1) * (fontSize * 0.72);
   const titleSvg = lines.map((line, i) =>
-    `<text x="200" y="${startY + i * fontSize * 1.45}" text-anchor="middle" font-family="${fontFamily}" font-size="${fontSize}" font-weight="600" fill="${palette.ink}">${esc(line)}</text>`
+    `<text x="200" y="${startY + i * fontSize * 1.45}" text-anchor="middle" font-family="${fontFamily}" font-size="${fontSize}" font-weight="600" fill="${palette.ink}" textLength="${Math.min(320, line.length * fontSize * (language === 'en' ? 0.55 : 1.02))}" lengthAdjust="spacingAndGlyphs">${esc(line)}</text>`
   ).join('');
   const authorSvg = author
-    ? `<text x="200" y="548" text-anchor="middle" font-family="${fontFamily}" font-size="19" fill="${palette.accent}">${esc(author.slice(0, 42))}</text>`
+    ? `<text x="200" y="548" text-anchor="middle" font-family="${fontFamily}" font-size="19" fill="${palette.accent}">${esc(author.slice(0, 24))}</text>`
     : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="600" viewBox="0 0 400 600">
 <rect width="400" height="600" fill="${palette.bg}"/>
