@@ -3165,3 +3165,18 @@ html:not(.dark):not(.pink-theme) .qh-clock-tick-major{background:#111113!importa
 html:not(.dark):not(.pink-theme) .qh-clock-tick-second{background:#b8381f!important}
 /* 天气卡不压花纹：左侧收紧 */
 .one-home-final .one-weather-card{max-width:520px}
+
+/* 花纹双版：深色纯黑图 / 浅色纯白图，只在右侧边缘收窄，不侵入内容区 */
+html.dark:not(.pink-theme):not(.one-reader-active) body::before,
+html:not(.dark):not(.pink-theme):not(.one-reader-active) body::before{
+  left:auto!important;right:0!important;width:clamp(64px,17vw,176px)!important;height:100%!important;
+  background-repeat:no-repeat!important;background-position:right center!important;background-size:cover!important;
+  opacity:1!important;filter:none!important;transform:none!important;pointer-events:none;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 34%);mask-image:linear-gradient(90deg,transparent,#000 34%);
+}
+html.dark:not(.pink-theme):not(.one-reader-active) body::before{background-image:url("/one-bg-pattern-black.webp")!important}
+html:not(.dark):not(.pink-theme):not(.one-reader-active) body::before{background-image:url("/one-bg-pattern-white.webp")!important}
+@media (min-width:1024px){
+  html.dark:not(.pink-theme):not(.one-reader-active) body::before,
+  html:not(.dark):not(.pink-theme):not(.one-reader-active) body::before{width:176px!important}
+}
