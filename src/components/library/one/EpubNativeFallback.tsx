@@ -273,6 +273,20 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
   }, [fontSize]);
 
   useEffect(() => {
+    const handlePreferences = (event: Event) => {
+      const patch = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (!patch || typeof patch !== 'object') return;
+      if (typeof patch.fontSize === 'number') setFontSize(Math.min(34, Math.max(14, patch.fontSize)));
+      const themeName = String(patch.appleTheme || patch.bgPreset || '');
+      if (/night|dark/i.test(themeName)) setTheme('night');
+      else if (/paper|sepia|calm/i.test(themeName)) setTheme('paper');
+      else if (/day|light|white/i.test(themeName)) setTheme('day');
+    };
+    window.addEventListener('one-reading-engine-preferences', handlePreferences);
+    return () => window.removeEventListener('one-reading-engine-preferences', handlePreferences);
+  }, []);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowToc(false);
