@@ -33,6 +33,7 @@ import {
   GlobeUserNode,
   Book,
   BookAnnotation,
+  BookReadingPosition,
   BookShelfItem,
   BookshelfStatus,
   CrawlerTask,
@@ -51,6 +52,12 @@ import {
   BooklistEntry
 } from '../src/types/index.ts';
 import { mergeLocator, sanitizeLocator } from './library/readingLocator.ts';
+import {
+  mergeBookReadingLocation,
+  sanitizeBookReadingLocation,
+  sanitizeBookReadingPosition,
+  sanitizeQuoteContext,
+} from './library/readerLocation.ts';
 
 // Boss 登录标识（账号/邮箱）只从服务器数据文件或环境变量读取，见 bossIdentity.ts，绝不写进源码。
 export const BOSS_PUBLIC_NUMBER = '00001';
@@ -4977,6 +4984,8 @@ class DataStore {
       clientUpdatedAt?: string;
       /** Locator 化位置（Round 2B 增量）：清洗后按 updatedAt last-write-wins 存入 item.locator */
       locator?: unknown;
+      /** Versioned format-aware location; additive beside the historic segment locator. */
+      readerLocation?: unknown;
     }
   ): BookShelfItem {
     const now = new Date().toISOString();
@@ -5037,6 +5046,23 @@ class DataStore {
             item.lastReadSegmentIndex = winner.segmentIndex;
             if (winner.chapterId) item.lastReadChapterId = winner.chapterId;
           }
+        }
+      }
+    }
+    if (payload.readerLocation !== undefined) {
+      const incomingLocation = sanitizeBookReadingLocation(payload.readerLocation, bookId);
+      if (incomingLocation) {
+        item.readerLocation = mergeBookReadingLocation(item.readerLocation, incomingLocation);
+        // Keep the long-standing page/CFI/segment columns populated for older clients.
+        const position = item.readerLocation.locator;
+        if (position.type === 'epub-cfi') item.lastReadEpubCfi = position.cfi;
+        else if (position.type === 'pdf-page') {
+          item.lastReadPage = position.page;
+          if (position.pageCount) item.totalPages = position.pageCount;
+        } else {
+          if (position.segmentIndex !== undefined) item.lastReadSegmentIndex = position.segmentIndex;
+          if (position.chapterId) item.lastReadChapterId = position.chapterId;
+          if (position.scrollRatio !== undefined) item.lastReadScrollRatio = position.scrollRatio;
         }
       }
     }
@@ -5136,7 +5162,13 @@ class DataStore {
     note: string,
     aiExplanation?: string,
     userId?: string,
-    extra?: { color?: BookAnnotation['color']; kind?: BookAnnotation['kind']; pageIndex?: number }
+    extra?: {
+      color?: BookAnnotation['color'];
+      kind?: BookAnnotation['kind'];
+      pageIndex?: number;
+      readerLocation?: BookReadingPosition;
+      quoteContext?: BookAnnotation['quoteContext'];
+    }
   ): BookAnnotation {
     const ann: BookAnnotation = {
       id: `ann_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
@@ -5148,6 +5180,8 @@ class DataStore {
       ...(extra?.color ? { color: extra.color } : {}),
       ...(extra?.kind ? { kind: extra.kind } : {}),
       ...(typeof extra?.pageIndex === 'number' ? { pageIndex: extra.pageIndex } : {}),
+      ...(extra?.readerLocation ? { readerLocation: extra.readerLocation } : {}),
+      ...(extra?.quoteContext ? { quoteContext: extra.quoteContext } : {}),
       ...(userId ? { userId } : {}),
       createdAt: new Date().toISOString()
     };
