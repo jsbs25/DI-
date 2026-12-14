@@ -33,12 +33,14 @@ import {
   createClientLiveLatencyTracker,
   markClientSpeechStart,
 } from './liveTranslationLatency.ts';
-import { buildInterpreterMicrophoneConstraints, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
+import { buildInterpreterMicrophoneConstraints, isMicrophonePermissionError, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
 
 export interface InterpreterCaptureStatus {
   state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
   detail?: string;
   sampleRate?: number;
+  /** True when a stale selected device was safely replaced by the system default. */
+  selectedDeviceFallback?: boolean;
 }
 
 function describeMicrophoneError(error: unknown): string {
@@ -59,7 +61,10 @@ function describeMicrophoneError(error: unknown): string {
   }
 }
 
-export async function requestInterpreterMicStream(deviceId = ''): Promise<MediaStream> {
+export async function requestInterpreterMicStream(
+  deviceId = '',
+  onSelectedDeviceFallback?: () => void,
+): Promise<MediaStream> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('当前浏览器无法访问麦克风。请使用 HTTPS 页面并允许麦克风权限。');
   }
@@ -67,11 +72,24 @@ export async function requestInterpreterMicStream(deviceId = ''): Promise<MediaS
   try {
     stream = await navigator.mediaDevices.getUserMedia(buildInterpreterMicrophoneConstraints(deviceId));
   } catch (firstError) {
-    if (deviceId) throw new Error(describeMicrophoneError(firstError));
+    const firstName = (firstError as { name?: string })?.name;
+    if (isMicrophonePermissionError(firstName)) {
+      throw new Error(describeMicrophoneError(firstError));
+    }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      // A previously selected device can disappear after a browser update,
+      // Bluetooth reconnect, or permission reset. Never leave a stale exact ID
+      // blocking the default microphone path.
+      stream = await navigator.mediaDevices.getUserMedia(
+        deviceId ? buildInterpreterMicrophoneConstraints() : { audio: true, video: false },
+      );
+      if (deviceId) onSelectedDeviceFallback?.();
     } catch (fallbackError) {
-      throw new Error(describeMicrophoneError(fallbackError || firstError));
+      throw new Error(
+        deviceId
+          ? `所选麦克风不可用（${describeMicrophoneError(firstError)}）系统默认麦克风也无法启动：${describeMicrophoneError(fallbackError)}`
+          : describeMicrophoneError(fallbackError || firstError),
+      );
     }
   }
   const audioTracks = stream.getAudioTracks();
@@ -325,6 +343,13 @@ export interface InterpreterEngineCallbacks {
     droppedFrames: number;
     echoGatedFrames?: number;
     playingSegmentId?: string | null;
+    audioFramesReceived?: number;
+    audioFramesNonSilent?: number;
+    audioBytesReceived?: number;
+    providerChunksSent?: number;
+    providerSendErrors?: number;
+    providerReady?: boolean;
+    lastProviderMessageAt?: number;
   }) => void;
   /** A4：定稿后学习卡片（session.learning_card） */
   onLearningCard?: (card: any) => void;
@@ -338,6 +363,7 @@ export class InterpreterAudioEngine {
 
   private micStream: MediaStream | null = null;
   private micTrack: MediaStreamTrack | null = null;
+  private selectedDeviceFallback = false;
   private captureCtx: AudioContext | null = null;
   private captureFrameObserved = false;
   private captureFrameWaiter: { timer: ReturnType<typeof setTimeout>; resolve: () => void; reject: (error: Error) => void } | null = null;
@@ -394,6 +420,8 @@ export class InterpreterAudioEngine {
   private uplinkSeq = 0;
   private sessionStartMs = 0;
   private isBidirectional = true;
+  /** WebSocket open only means the relay is ready; model readiness is tracked per direction. */
+  private connectedModelChannels = new Set<'A' | 'B'>();
 
   // Hybrid speculative subtitle accelerator (~140-220ms streaming captions while Gemini Live synthesizes voice)
   private speechRec: any = null;
@@ -790,7 +818,16 @@ export class InterpreterAudioEngine {
   }
 
   private async requestOptimizedMic(): Promise<MediaStream> {
-    return requestInterpreterMicStream(this.audioControls.inputDeviceId || '');
+    this.selectedDeviceFallback = false;
+    return requestInterpreterMicStream(this.audioControls.inputDeviceId || '', () => {
+      this.selectedDeviceFallback = true;
+      this.audioControls.inputDeviceId = '';
+      this.callbacks.onCaptureStatus?.({
+        state: 'requesting',
+        detail: '之前选择的麦克风已不可用，正在自动切换到系统默认麦克风。',
+        selectedDeviceFallback: true,
+      });
+    });
   }
 
   private bindMicrophoneTrackStatus(stream: MediaStream) {
@@ -821,8 +858,11 @@ export class InterpreterAudioEngine {
     this.captureFrameObserved = true;
     this.callbacks.onCaptureStatus?.({
       state: 'capturing',
-      detail: this.micTrack?.label || '麦克风音轨已接通',
+      detail: this.selectedDeviceFallback
+        ? `已切换到系统默认麦克风：${this.micTrack?.label || '默认输入设备'}`
+        : this.micTrack?.label || '麦克风音轨已接通',
       sampleRate: this.captureCtx?.sampleRate,
+      selectedDeviceFallback: this.selectedDeviceFallback,
     });
     const waiter = this.captureFrameWaiter;
     if (waiter) {
@@ -868,6 +908,8 @@ export class InterpreterAudioEngine {
     this.captureFrameObserved = false;
     this.lastAudioLevelReportAt = 0;
     this.callbacks.onCaptureStatus?.({ state: 'requesting', detail: '正在打开麦克风…' });
+    // A previous MediaStream can have ended. Never reuse its first-frame signal.
+    this.captureFrameObserved = false;
     this.sessionId = opts.sessionId;
     this.sessionStartMs = Date.now();
     this.channelTargets.A = { ...opts.channelA };
@@ -877,6 +919,7 @@ export class InterpreterAudioEngine {
     this.uplinkSeq = 0;
     this.clientLiveLatency = createClientLiveLatencyTracker();
     this.isBidirectional = opts.bidirectional;
+    this.connectedModelChannels.clear();
     this.preRollQueue = [];
     this.textOnlyChannels.clear();
     this.noiseFloorRms = 0.006;
@@ -891,7 +934,13 @@ export class InterpreterAudioEngine {
 
     try {
       this.ensurePlaybackContext();
-      this.ensureCaptureContext();
+      const captureContext = this.ensureCaptureContext();
+      // Create and resume the capture graph directly inside the user's Start tap.
+      // Mobile Safari can otherwise lose the transient user-activation window while
+      // getUserMedia is pending, leaving a granted microphone with a suspended graph.
+      if (captureContext.state !== 'running') {
+        void captureContext.resume().catch(() => {});
+      }
       const useOpenAiExplicit = this.preferProvider === 'openai';
       const micPromise = opts.preAcquiredStream ? Promise.resolve(opts.preAcquiredStream) : this.requestOptimizedMic();
 
@@ -1194,7 +1243,7 @@ export class InterpreterAudioEngine {
           }
         }, 20_000);
 
-        this.callbacks.onStatusChange('live', 'Connected to real-time interpreter stream');
+        this.callbacks.onStatusChange('connecting', '网站连接已建立，正在连接实时语音模型…');
         resolve();
       };
 
@@ -1227,6 +1276,14 @@ export class InterpreterAudioEngine {
         if (msg.type === 'pong') return;
 
         if (msg.type === 'session.created') {
+          const readyChannel: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.connectedModelChannels.add(readyChannel);
+          const expectedChannels = this.isBidirectional && this.channelTargets.B ? 2 : 1;
+          if (this.connectedModelChannels.size >= expectedChannels) {
+            this.callbacks.onStatusChange('live', '实时翻译模型已连接，正在接收麦克风音频。');
+          } else {
+            this.callbacks.onStatusChange('connecting', `实时翻译模型已连接 ${this.connectedModelChannels.size}/${expectedChannels} 个方向…`);
+          }
           // The server fallback already has interim ASR; avoid running a second
           // browser-native recognizer against the same microphone stream.
           if (String(msg.model || '').includes('gemini-3.5-transcribe-live')) {
@@ -1400,6 +1457,13 @@ export class InterpreterAudioEngine {
             droppedFrames: typeof msg.droppedFrames === 'number' ? msg.droppedFrames : 0,
             echoGatedFrames: msg.echoGatedFrames,
             playingSegmentId: msg.playingSegmentId ?? null,
+            audioFramesReceived: typeof msg.audioFramesReceived === 'number' ? msg.audioFramesReceived : undefined,
+            audioFramesNonSilent: typeof msg.audioFramesNonSilent === 'number' ? msg.audioFramesNonSilent : undefined,
+            audioBytesReceived: typeof msg.audioBytesReceived === 'number' ? msg.audioBytesReceived : undefined,
+            providerChunksSent: typeof msg.providerChunksSent === 'number' ? msg.providerChunksSent : undefined,
+            providerSendErrors: typeof msg.providerSendErrors === 'number' ? msg.providerSendErrors : undefined,
+            providerReady: typeof msg.providerReady === 'boolean' ? msg.providerReady : undefined,
+            lastProviderMessageAt: typeof msg.lastProviderMessageAt === 'number' ? msg.lastProviderMessageAt : undefined,
           });
         } else if (msg.type === 'session.learning_card' && msg.card) {
           this.callbacks.onLearningCard?.(msg.card);
@@ -1431,10 +1495,20 @@ export class InterpreterAudioEngine {
             fallbackReason: String(msg.message || '已切换到免费文字翻译。打字翻译不限次，可继续使用。'),
           });
         } else if (msg.type === 'session.error') {
+          const failedChannel: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          if (msg.code !== 'live_audio_send_failed' && !this.connectedModelChannels.has(failedChannel) && this.connectedModelChannels.size === 0) {
+            this.callbacks.onStatusChange('error', String(msg.message || '实时翻译模型连接失败'));
+          }
           this.callbacks.onError(msg.message || 'Interpreter stream error');
         } else if (msg.type === 'session.channel_closed' && msg.reconnectable && !this.intentionalStop) {
           // Re-init ONLY the closed channel cleanly without tearing down the sibling channel or WS!
           const closedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.connectedModelChannels.delete(closedDir);
+          if (this.connectedModelChannels.size === 0) {
+            this.callbacks.onStatusChange('reconnecting', '实时翻译模型连接中断，正在重新连接…');
+          } else {
+            this.callbacks.onStatusChange('live', '一个翻译方向仍然连接；另一个方向正在重连…');
+          }
           const cfg = this.channelTargets[closedDir];
           if (this.ws && this.ws.readyState === WebSocket.OPEN && this.sessionId && cfg) {
             setTimeout(() => {
@@ -1470,6 +1544,7 @@ export class InterpreterAudioEngine {
       ws.onclose = () => {
         if (this.ws === ws) {
           this.clearKeepalive();
+          this.connectedModelChannels.clear();
         }
         if (!this.intentionalStop && this.ws === ws) {
           this.scheduleReconnect(bidirectional);
@@ -2034,6 +2109,7 @@ export class InterpreterAudioEngine {
     }
     this.preRollQueue = [];
     this.textOnlyChannels.clear();
+    this.connectedModelChannels.clear();
 
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
