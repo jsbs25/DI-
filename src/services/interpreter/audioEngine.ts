@@ -33,6 +33,7 @@ import {
   createClientLiveLatencyTracker,
   markClientSpeechStart,
 } from './liveTranslationLatency.ts';
+import { buildInterpreterMicrophoneConstraints, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
 
 export interface InterpreterCaptureStatus {
   state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
@@ -62,17 +63,9 @@ export async function requestInterpreterMicStream(deviceId = ''): Promise<MediaS
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
     throw new Error('当前浏览器无法访问麦克风。请使用 HTTPS 页面并允许麦克风权限。');
   }
-  const audio: MediaTrackConstraints = {
-    echoCancellation: { ideal: true },
-    // Browser noise suppression can erase quiet syllables and fricatives.
-    noiseSuppression: { ideal: false },
-    autoGainControl: { ideal: true },
-    channelCount: { ideal: 1 },
-    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-  };
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio, video: false });
+    stream = await navigator.mediaDevices.getUserMedia(buildInterpreterMicrophoneConstraints(deviceId));
   } catch (firstError) {
     if (deviceId) throw new Error(describeMicrophoneError(firstError));
     try {
@@ -1646,8 +1639,11 @@ export class InterpreterAudioEngine {
       this.activeChannel === 'B' ? BIN_UP_B : BIN_UP_A;
     // Only an explicit user opt-out of barge-in may mute capture during speaker playback.
     // Otherwise browser echo cancellation and server echo guards handle leakage.
-    const userRequestedHalfDuplex = this.audioOutputMode === 'speaker' && isPlayingOrCooldown &&
-      this.audioControls.bargeInEnabled === false;
+    const userRequestedHalfDuplex = shouldMuteMicrophoneDuringPlayback(
+      this.audioOutputMode,
+      isPlayingOrCooldown,
+      this.audioControls.bargeInEnabled !== false,
+    );
     if (userRequestedHalfDuplex) {
       if (now - this.lastAudioLevelReportAt >= 80) {
         this.lastAudioLevelReportAt = now;
