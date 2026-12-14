@@ -121,6 +121,7 @@ interface ChannelState {
   /** Bounded, abortable translation preview for interim ASR on the fallback path. */
   fallbackPreviewTimer: ReturnType<typeof setTimeout> | null;
   fallbackPreviewText: string;
+  fallbackPreviewSourceLanguage: string;
   fallbackPreviewSentText: string;
   fallbackPreviewSentAt: number;
   fallbackPreviewSeq: number;
@@ -593,11 +594,20 @@ export function attachInterpreterWs(
       };
     };
 
-    const scheduleFallbackPreview = (ch: ChannelState, text: string, epoch: number) => {
-      if (socketClosed || ch.closing || ch.textOnly || ch.mode !== 'universal_fallback') return;
+    const scheduleFallbackPreview = (
+      ch: ChannelState,
+      text: string,
+      epoch: number,
+      sourceLanguage = ch.sourceLanguage,
+    ) => {
+      if (
+        socketClosed || ch.closing || ch.textOnly ||
+        ch.firstOutputTranscriptEmitted || ch.outputBuffer.trim()
+      ) return;
       const clean = String(text || '').trim().slice(0, 320);
       if (clean.length < 2) return;
       ch.fallbackPreviewText = clean;
+      ch.fallbackPreviewSourceLanguage = sourceLanguage || ch.sourceLanguage;
       if (ch.fallbackPreviewTimer) return;
 
       const delayMs = resolveFallbackPreviewDelay(ch.fallbackPreviewSentAt, Date.now());
@@ -605,17 +615,20 @@ export function attachInterpreterWs(
         ch.fallbackPreviewTimer = null;
         const latest = ch.fallbackPreviewText.trim();
         if (
-          socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
+          socketClosed || ch.closing || ch.textOnly || ch.firstOutputTranscriptEmitted ||
+          ch.outputBuffer.trim() || channels.get(ch.channel) !== ch ||
           channelEpoch[ch.channel] !== epoch || latest.length < 2 || latest === ch.fallbackPreviewSentText
         ) return;
 
         const seq = ++ch.fallbackPreviewSeq;
         ch.fallbackPreviewSentAt = Date.now();
         ch.fallbackPreviewSentText = latest;
+        const [langA, langB] = getSessionLanguagePair();
         void translateSpeculativePhraseStream({
           text: latest,
-          langA: ch.sourceLanguage || 'auto',
-          langB: ch.targetLanguage,
+          langA: langA || ch.sourceLanguage || 'auto',
+          langB: langB || ch.targetLanguage,
+          lockedDir: ch.channel,
           lockedTarget: ch.targetLanguage,
           shouldAbort: () =>
             socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
@@ -631,7 +644,7 @@ export function attachInterpreterWs(
               type: 'session.speculative.delta',
               channel: ch.channel,
               segmentId: ch.activeSegmentId,
-              sourceLanguage: ch.sourceLanguage,
+              sourceLanguage: ch.fallbackPreviewSourceLanguage || ch.sourceLanguage,
               sourceText: latest,
               translatedText: translatedSoFar,
               targetLanguage: ch.targetLanguage,
@@ -651,6 +664,7 @@ export function attachInterpreterWs(
         ch.fallbackPreviewTimer = null;
       }
       ch.fallbackPreviewText = '';
+      ch.fallbackPreviewSourceLanguage = ch.sourceLanguage;
       ch.fallbackPreviewSentText = '';
       ch.fallbackPreviewSentAt = 0;
     };
@@ -773,6 +787,7 @@ export function attachInterpreterWs(
         ? Math.max(0, Math.min(endMs, ch.activeTurnFirstAudioAt - sessionOriginMs))
         : Math.max(0, Math.min(endMs, ch.turnStartMs));
       const segId = ch.activeSegmentId;
+      invalidateFallbackPreview(ch);
 
       if (boundSessionId) {
         try {
@@ -1128,6 +1143,65 @@ export function attachInterpreterWs(
 
             const [pairA, pairB] = getSessionLanguagePair();
 
+            if (sc.interimInputTranscription?.text && !ch.suppressedTurn) {
+              const interimChunk = cleanLiveTranscriptDelta(String(sc.interimInputTranscription.text)).trim();
+              if (interimChunk) {
+                const previewSourceText = sanitizeAsrScriptArtifacts(
+                  [ch.inputBuffer, interimChunk].filter(Boolean).join(' '),
+                  ch.sourceLanguage,
+                ).trim();
+                if (previewSourceText.length >= 2) {
+                  const detPreview = resolveStrictPairSourceLanguage(
+                    previewSourceText,
+                    pairA,
+                    pairB,
+                    ch.sourceLanguage,
+                  );
+                  const previewSourceLanguage =
+                    detPreview.code !== 'auto' && detPreview.confidence >= 0.65
+                      ? detPreview.code
+                      : ch.sourceLanguage;
+                  const previewSameAsTarget =
+                    detPreview.code !== 'auto' &&
+                    detPreview.confidence >= 0.65 &&
+                    isSameBaseLanguage(detPreview.code, ch.targetLanguage);
+                  const directionConfirmed =
+                    detPreview.code !== 'auto' &&
+                    detPreview.confidence >= 0.65 &&
+                    !previewSameAsTarget;
+                  const rejectPreview =
+                    isTurnLockedByOther(dir) ||
+                    previewSameAsTarget ||
+                    isOutOfPairHallucination(previewSourceText, pairA, pairB) ||
+                    isRecentEmittedTranslationEcho(previewSourceText, recentEmittedOutputs);
+
+                  // In AUTO two-channel mode, wait until the spoken language identifies
+                  // which direction owns this utterance. This prevents two provisional bubbles.
+                  if (
+                    !rejectPreview &&
+                    (channels.size === 1 || directionConfirmed)
+                  ) {
+                    safeSend(ws, {
+                      type: 'session.input_transcript.delta',
+                      channel: dir,
+                      segmentId: ch.activeSegmentId,
+                      delta: interimChunk,
+                      fullText: previewSourceText,
+                      sourceLanguage: previewSourceLanguage,
+                      speakerId: ch.speakerId,
+                      speakerLabel: ch.speakerLabel,
+                    });
+                    scheduleFallbackPreview(
+                      ch,
+                      previewSourceText,
+                      ch.epoch,
+                      previewSourceLanguage,
+                    );
+                  }
+                }
+              }
+            }
+
             if (sc.inputTranscription?.text) {
               const rawDelta = String(sc.inputTranscription.text);
               const { next: rawNext, changed } = appendTranscriptDelta(ch.inputBuffer, rawDelta);
@@ -1180,6 +1254,14 @@ export function attachInterpreterWs(
                       speakerLabel: ch.speakerLabel,
                     });
                   }
+                  // If the provider only emits a finalized input chunk, still start a live
+                  // streamed preview immediately; the authoritative target transcript cancels it.
+                  scheduleFallbackPreview(
+                    ch,
+                    next,
+                    ch.epoch,
+                    detIn.code !== 'auto' ? detIn.code : ch.sourceLanguage,
+                  );
                 }
               }
             }
@@ -1215,6 +1297,7 @@ export function attachInterpreterWs(
                 } else {
                   acquireActiveTurn(dir, 2600);
                   ch.lastOutputAt = Date.now();
+                  invalidateFallbackPreview(ch);
                   ch.outputBuffer = next;
                   recordEmittedOutput(next);
                   const emittedSrcLang =
@@ -1891,6 +1974,7 @@ export function attachInterpreterWs(
         fallbackFlushTimer: null,
         fallbackPreviewTimer: null,
         fallbackPreviewText: '',
+        fallbackPreviewSourceLanguage: sourceLang,
         fallbackPreviewSentText: '',
         fallbackPreviewSentAt: 0,
         fallbackPreviewSeq: 0,
