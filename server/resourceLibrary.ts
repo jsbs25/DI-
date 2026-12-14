@@ -54,6 +54,9 @@ export function loadResourceLibrary(): void {
   } catch (e) {
     console.warn('[resource-library] load failed', e);
   }
+  const beforeClean = state.books.length;
+  state.books = state.books.filter(b => b.source !== 'archive' && !isJunkBook(b.title, b.author));
+  if (state.books.length !== beforeClean) { console.log(`[resource-library] cleaned junk ${beforeClean - state.books.length}, left ${state.books.length}`); save(); }
   for (const b of state.books) b.category = classify(`${b.title} ${b.author} ${b.description || ''}`, b.source);
   // Boss 2026-12-14 发来的《圣学复苏》四卷（安萨里），PDF 在站内 /books/ 下，站内搜站内读可下载
   const seeded = addBooks([1, 2, 3, 4].map(n => ({
@@ -104,6 +107,16 @@ const CATEGORY_RULES: [string, RegExp][] = [
   ['文学', /文学|小说|诗|散文|戏剧|词选|文集|أدب|شعر|رواية|ديوان|قصص|literature|novel|poetry|fiction|drama|tales|stories/i],
   ['艺术', /艺术|绘画|书法|音乐|建筑|فن|رسم|موسيقى|art|painting|music|architecture/i],
   ['社会', /社会|政治|经济|法律|教育|مجتمع|سياسة|اقتصاد|قانون|تعليم|society|politic|econom|law|education/i],
+  ['小说', /小说|长篇|短篇|رواية|قصص|novel|fiction|tales|stories/i],
+  ['诗歌', /诗集|诗词|诗选|شعر|ديوان|poetry|poems/i],
+  ['戏剧', /戏剧|剧本|مسرح|drama|plays/i],
+  ['儿童', /儿童|童话|少年|أطفال|children|juvenile|fairy/i],
+  ['教材', /教材|课本|教程|入门|تعليم|textbook|primer|manual|handbook/i],
+  ['工具书', /年鉴|手册|图谱|地图|目录|فهرس|catalog|atlas|almanac|index/i],
+  ['地理', /地理|游记|旅行|جغرافيا|رحلات|geography|travel|voyages/i],
+  ['医学', /医学|医书|本草|طب|medicine|medical/i],
+  ['军事', /军事|兵法|战争|حرب|military|war/i],
+  ['生活', /生活|养生|烹饪|家居|طبخ|cooking|household/i],
 ];
 
 function classify(text: string, source = ''): string {
@@ -115,13 +128,21 @@ function classify(text: string, source = ''): string {
   return '其它';
 }
 
+
+// 质量过滤（Boss 2026-12-14：不要判决书/公文垃圾，只留真正的书）
+const JUNK_RE = /判决书|裁定书|调解书|起诉状|答辩状|执行裁定|纠纷|一审|二审|再审|民事诉讼|刑事诉讼|行政诉讼|人民法院|人民检察院|有限公司|股份公司|公证书|合同书|协议书|招标|投标文件|审计报告|财务报表|商标权|专利权|著作权纠纷|court judgment|litigation|annual report|محكمة|حكم قضائي/i;
+export function isJunkBook(title: string, author = ''): boolean {
+  return JUNK_RE.test(`${title} ${author}`);
+}
+
 function addBooks(incoming: ResourceBook[]): number {
   const seen = new Set(state.books.map(b => b.id));
+  const counts = resourceCounts();
   let added = 0;
   for (const book of incoming) {
-    if (!book.title || book.title.trim().length < 2 || seen.has(book.id)) continue;
-    const langCount = state.books.filter(b => b.language === book.language).length;
-    if (langCount >= TARGET_PER_LANG) continue;
+    if (!book.title || book.title.trim().length < 2 || seen.has(book.id) || isJunkBook(book.title, book.author)) continue;
+    if ((counts[book.language] || 0) >= TARGET_PER_LANG) continue;
+    counts[book.language] = (counts[book.language] || 0) + 1;
     seen.add(book.id);
     state.books.push(book);
     added += 1;
@@ -147,13 +168,13 @@ const ARCHIVE_LANGS: { lang: 'zh' | 'ar' | 'en'; code: string }[] = [
 async function crawlArchivePage(lang: 'zh' | 'ar' | 'en', code: string): Promise<number> {
   const key = `archive:${code}`;
   const page = (state.cursors[key] || 0) + 1;
+  state.cursors[key] = page;
   const q = encodeURIComponent(`language:(${code}) AND mediatype:(texts) AND rights:(public domain)`);
   const url = `https://archive.org/advancedsearch.php?q=${q}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=subject&fl[]=description&fl[]=date&rows=500&page=${page}&sort[]=downloads+desc&output=json`;
   const data = await fetchJson(url);
   const docs: any[] = data?.response?.docs || [];
-  state.cursors[key] = page;
   if (!docs.length) return 0;
-  return addBooks(docs.map(d => ({
+  return addBooks(docs.filter(d => lang !== 'zh' || /[\u4e00-\u9fff]/.test(String(d.title || ''))).map(d => ({
     id: `archive:${d.identifier}`,
     source: 'archive',
     externalId: String(d.identifier),
@@ -259,10 +280,11 @@ async function crawlViaSearch(source: 'hindawi' | 'standardebooks' | 'gutenberg'
 }
 
 
-async function crawlGutendex(): Promise<number> {
-  const page = (state.cursors['gutendex:en'] || 0) + 1;
-  const data = await fetchJson(`https://gutendex.com/books/?languages=en&page=${page}`, 40_000);
-  state.cursors['gutendex:en'] = page;
+async function crawlGutendex(lang: 'en' | 'zh' = 'en'): Promise<number> {
+  const key = `gutendex:${lang}`;
+  const page = (state.cursors[key] || 0) + 1;
+  state.cursors[key] = page;
+  const data = await fetchJson(`https://gutendex.com/books/?languages=${lang}&page=${page}`, 40_000);
   const results: any[] = data?.results || [];
   return addBooks(results.map(b => ({
     id: `gutenberg:${b.id}`,
@@ -270,7 +292,7 @@ async function crawlGutendex(): Promise<number> {
     externalId: String(b.id),
     title: String(b.title || ''),
     author: (b.authors || []).map((a: any) => a.name).join(', '),
-    language: 'en' as const,
+    language: lang,
     category: classify(`${b.title} ${(b.subjects || []).join(' ')}`),
     coverImage: b.formats?.['image/jpeg'],
     sourceUrl: `https://www.gutenberg.org/ebooks/${b.id}`,
@@ -282,13 +304,13 @@ async function crawlGutendex(): Promise<number> {
   })));
 }
 
-async function crawlOpenLibrary(lang: 'en' | 'ar'): Promise<number> {
+async function crawlOpenLibrary(lang: 'en' | 'ar' | 'zh'): Promise<number> {
   const key = `openlibrary:${lang}`;
   const page = (state.cursors[key] || 0) + 1;
-  const code = lang === 'en' ? 'eng' : 'ara';
+  state.cursors[key] = page;
+  const code = lang === 'en' ? 'eng' : lang === 'zh' ? 'chi' : 'ara';
   const data = await fetchJson(`https://openlibrary.org/search.json?q=language%3A${code}&page=${page}&limit=100&fields=key,title,author_name,cover_i,language,subject`, 40_000);
   if (!Array.isArray(data?.docs)) throw new Error('Open Library search unavailable');
-  state.cursors[key] = page;
   return addBooks(data.docs.map((d: any) => ({
     id: `openlibrary:${String(d.key || '').replace('/works/', '')}`,
     source: 'openlibrary',
@@ -334,21 +356,23 @@ export async function crawlResourceBatch(): Promise<{ added: number; counts: Rec
   if (crawling) return { added: 0, counts: resourceCounts() };
   crawling = true;
   let added = 0;
+  const jobs: [string, () => Promise<number>][] = [
+    ['shamela', crawlShamela], ['shamela', crawlShamela],
+    ['hindawi', () => crawlViaSearch('hindawi', ['الأدب', 'التاريخ', 'الفلسفة', 'الرواية', 'الشعر', 'العلم', 'اللغة', 'السيرة'], 'ar')],
+    ['standardebooks', () => crawlViaSearch('standardebooks', ['literature', 'history', 'philosophy', 'poetry', 'science', 'fiction'], 'en')],
+    ['zh-wikisource', () => crawlWikisource('zh')], ['ar-wikisource', () => crawlWikisource('ar')],
+    ['gutendex', crawlGutendex], ['gutendex', crawlGutendex], ['gutendex', crawlGutendex],
+    ['gutendex-zh', () => crawlGutendex('zh')],
+    ['aco', crawlAco],
+  ];
   try {
-    for (const { lang, code } of ARCHIVE_LANGS) {
-      try { added += await crawlArchivePage(lang, code); } catch (e) { console.warn('[resource-library] archive', code, e); }
-    }
-    try { added += await crawlShamela(); } catch (e) { console.warn('[resource-library] shamela', e); }
-    try { added += await crawlViaSearch('hindawi', ['الأدب', 'التاريخ', 'الفلسفة', 'الرواية', 'الشعر', 'العلم'], 'ar'); } catch (e) { console.warn('[resource-library] hindawi', e); }
-    try { added += await crawlViaSearch('standardebooks', ['literature', 'history', 'philosophy', 'poetry', 'science'], 'en'); } catch (e) { console.warn('[resource-library] standardebooks', e); }
-    try { added += await crawlWikisource('zh'); } catch (e) { console.warn('[resource-library] zh wikisource', e); }
-    try { added += await crawlWikisource('ar'); } catch (e) { console.warn('[resource-library] ar wikisource', e); }
-    try { added += await crawlGutendex(); } catch (e) { console.warn('[resource-library] gutendex', e); }
-    try { added += await crawlOpenLibrary('en'); } catch (e) { console.warn('[resource-library] openlibrary en', e); }
-    try { added += await crawlOpenLibrary('ar'); } catch (e) { console.warn('[resource-library] openlibrary ar', e); }
-    try { added += await crawlAco(); } catch (e) { console.warn('[resource-library] aco', e); }
+    const settled = await Promise.allSettled(jobs.map(([, fn]) => fn()));
+    settled.forEach((r, i) => {
+      if (r.status === 'fulfilled') added += r.value;
+      else console.warn('[resource-library]', jobs[i][0], r.reason);
+    });
     if (added > 0) save();
-    console.log(`[resource-library] batch added ${added}`, resourceCounts());
+    console.log(`[resource-library] batch added ${added}`, resourceCounts(), resourceCategories());
   } finally {
     crawling = false;
   }
@@ -381,11 +405,13 @@ export function searchResourceLibrary(query: string, limit = 20): ResourceBook[]
   return scored.sort((a, b) => b.score - a.score).slice(0, limit).map(s => s.book);
 }
 
+export function isInSiteReadable(b: ResourceBook): boolean { return b.canImport || ['shamela','wikisource','ar_wikisource','one'].includes(b.source) || Boolean(b.pdfUrl || b.textUrl || b.epubUrl); }
+
 export function rotatingResourceGroup(slot: number): ResourceBook[] {
   loadResourceLibrary();
   const take = (lang: 'zh' | 'ar' | 'en', n: number, offset: number) => {
     const native = lang === 'zh' ? /[\u4e00-\u9fff]/ : lang === 'ar' ? /[\u0600-\u06ff]/ : /[A-Za-z]/;
-    const list = state.books.filter(b => b.language === lang)
+    const list = state.books.filter(b => b.language === lang && isInSiteReadable(b) && !isJunkBook(b.title, b.author))
       .sort((a, b) => Number(native.test(b.title)) - Number(native.test(a.title)) || Number(Boolean(b.coverImage)) - Number(Boolean(a.coverImage)));
     if (!list.length) return [];
     const start = (slot * n + offset) % list.length;
@@ -396,7 +422,7 @@ export function rotatingResourceGroup(slot: number): ResourceBook[] {
 
 export function browseResourceLibrary(category: string, lang: string, slot: number, limit = 24): ResourceBook[] {
   loadResourceLibrary();
-  let list = state.books;
+  let list = state.books.filter(b => isInSiteReadable(b) && !isJunkBook(b.title, b.author));
   if (category && category !== '全部') list = list.filter(b => b.category === category);
   if (lang && lang !== 'all') list = list.filter(b => b.language === lang);
   if (!list.length) return [];
@@ -438,4 +464,40 @@ export async function readShamelaPage(bookId: string, pageId?: number): Promise<
     text,
     sourceUrl: `https://shamela.ws/book/${bookId}`,
   };
+}
+
+/** 实时搜到的免费书自动进自有资源库，下次站内直接搜到。内部保留来源，界面不显示。 */
+export function absorbExternalRecords(records: ExternalLibraryRecord[]): number {
+  loadResourceLibrary();
+  const langOf = (r: ExternalLibraryRecord): 'zh' | 'ar' | 'en' =>
+    r.language === 'zh' || r.language === 'chi' ? 'zh' : r.language === 'ar' || r.language === 'ara' ? 'ar' : 'en';
+  const added = addBooks(records.filter(r => r.title && r.source !== 'archive' && (r.canImport || r.source === 'shamela' || r.pdfUrl || r.textUrl || r.epubUrl)).map(r => ({
+    id: `${r.source}:${r.externalId}`,
+    source: r.source,
+    externalId: r.externalId,
+    title: r.title,
+    author: r.author || '',
+    language: langOf(r),
+    category: classify(`${r.title} ${r.author || ''} ${r.description || ''}`, r.source),
+    coverImage: r.coverImage,
+    sourceUrl: r.sourceUrl,
+    pdfUrl: r.pdfUrl,
+    epubUrl: r.epubUrl,
+    textUrl: r.textUrl,
+    pageTitle: r.pageTitle,
+    rights: r.rights,
+    canImport: r.canImport,
+    description: (r.description || '').slice(0, 300),
+  })));
+  if (added > 0) save();
+  return added;
+}
+
+import { createHash } from 'node:crypto';
+export function publicBookToken(id: string): string {
+  return createHash('sha256').update(id).digest('hex').slice(0, 24);
+}
+export function getResourceBookByToken(token: string): ResourceBook | undefined {
+  loadResourceLibrary();
+  return state.books.find(b => publicBookToken(b.id) === token) || state.books.find(b => b.id === token);
 }

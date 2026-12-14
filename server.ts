@@ -169,7 +169,7 @@ import {
 import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
 import { coverSvg } from './server/coverEngine.ts';
-import { crawlResourceBatch, getResourceBook, loadResourceLibrary, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, startResourceCrawler, withCover } from './server/resourceLibrary.ts';
+import { absorbExternalRecords, crawlResourceBatch, isJunkBook, getResourceBook, getResourceBookByToken, loadResourceLibrary, publicBookToken, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, startResourceCrawler, withCover } from './server/resourceLibrary.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
 import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
 import {
@@ -10512,10 +10512,41 @@ app.post('/api/music/crawl', async (req, res) => {
 // -------------------------------------------------------------
 
 // Provider registry is read-only; enable/disable settings are applied from server environment.
-app.get('/api/library/connectors', (_req, res) => {
-  const sources = libraryConnectors.map(connector => connector.getSourceInformation()).flatMap(result => result.status === 'ok' && result.data ? [result.data] : []);
-  res.json({ success: true, sources });
+
+// 读者界面隐藏来源（Boss 2026-12-14）：接口只回 ONE 书库，来源只留服务端内部记录。
+const liveBookTokens = new Map<string, any>();
+function publicBookRecord(r: any): any {
+  const token = publicBookToken(r.id || `${r.source}:${r.externalId}`);
+  liveBookTokens.set(token, r);
+  if (liveBookTokens.size > 5000) { const k = liveBookTokens.keys().next().value; if (k) liveBookTokens.delete(k); }
+  const cover = typeof r.coverImage === 'string' && r.coverImage.startsWith('http')
+    ? `/api/library/cover-proxy?u=${encodeURIComponent(r.coverImage)}` : r.coverImage;
+  return {
+    id: token, externalId: token, source: 'one', sourceName: 'ONE 书库', sourceUrl: '', officialUrl: '',
+    title: r.title, author: r.author || '', language: r.language || '', year: r.year, publisher: r.publisher,
+    description: r.description || '', coverImage: cover, category: r.category,
+    pdfUrl: typeof r.pdfUrl === 'string' && r.pdfUrl.startsWith('/') ? r.pdfUrl : undefined,
+    rights: r.rights, rightsNote: '', canImport: Boolean(r.canImport),
+  };
+}
+app.get('/api/library/cover-proxy', async (req, res) => {
+  const raw = typeof req.query.u === 'string' ? req.query.u : '';
+  let url: URL;
+  try { url = new URL(raw); } catch { return res.status(400).end(); }
+  const host = url.hostname.toLowerCase();
+  const allowed = ['gutenberg.org','openlibrary.org','hindawi.org','standardebooks.org','wikimedia.org','wikisource.org','googleusercontent.com','books.google.com','nyu.edu','shamela.ws'];
+  if (url.protocol !== 'https:' || !allowed.some(d => host === d || host.endsWith(`.${d}`))) return res.status(403).end();
+  try {
+    const upstream = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' } });
+    const type = upstream.headers.get('content-type') || '';
+    if (!upstream.ok || !type.startsWith('image/')) return res.status(502).end();
+    res.setHeader('Content-Type', type);
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    res.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch { return res.status(502).end(); }
 });
+
+app.get('/api/library/connectors', (_req, res) => { res.json({ success: true, sources: [] }); });
 
 // Search enabled sources in parallel; metadata-only records remain externally linked.
 // 2026-12-11 外部书源搜索对游客开放：只读元数据搜索，不含私书；按 IP 轻量防刷（30 次/分钟）。
@@ -10543,8 +10574,10 @@ app.get('/api/library/search', async (req, res) => {
     }
     const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 8;
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(10, Math.floor(rawLimit))) : 8;
-    const result = await searchLibrary(q.trim(), { sources: selectedSources, limit });
-    res.json({ success: true, query: q.trim(), results: result.results, sources: result.sources, facets: buildLibraryFacets(result.results) });
+    const result = await searchLibrary(q.trim(), { sources: (selectedSources || ['openlibrary','gutenberg','wikisource','ar_wikisource','shamela','hindawi','turath','islamhouse','standardebooks']).filter(s => s !== 'archive') as LibrarySource[], limit, timeoutMs: 6000 });
+    const cleanResults = result.results.filter(r => r.source !== 'archive' && !isJunkBook(r.title, r.author) && (r.canImport || r.source === 'shamela' || r.pdfUrl || r.textUrl || r.epubUrl));
+    try { absorbExternalRecords(cleanResults); } catch { /* 入库失败不挡搜索 */ }
+    res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), facets: buildLibraryFacets(cleanResults) });
   } catch (err: any) {
     console.error('Library connector search failed:', err);
     res.status(502).json({ success: false, error: 'Library search failed; retry later.' });
@@ -10567,7 +10600,7 @@ async function refreshRotatingPool(): Promise<void> {
     };
     const [zh1, zh2, ar1, ar2, en1, en2] = await Promise.all([
       searchLibrary('文学', { sources: ['wikisource', 'openlibrary'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('历史', { sources: ['wikisource', 'archive'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('历史', { sources: ['wikisource'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
       searchLibrary('الأدب', { sources: ['hindawi', 'ar_wikisource'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
       searchLibrary('التاريخ', { sources: ['hindawi', 'turath'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
       searchLibrary('classic literature', { sources: ['gutenberg', 'standardebooks'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
@@ -10597,7 +10630,7 @@ app.get('/api/library/rotating-books', async (_req, res) => {
     };
     const resourceGroup = rotatingResourceGroup(slot).map(withCover);
     const group = resourceGroup.length >= 6 ? resourceGroup : [...take(pool.zh, 3, 0), ...take(pool.ar, 3, 1), ...take(pool.en, 2, 2)];
-    res.json({ success: true, slot, nextAt: (slot + 1) * 5 * 60 * 1000, poolSizes: { zh: pool.zh.length, ar: pool.ar.length, en: pool.en.length }, resourceCounts: resourceCounts(), books: group });
+    res.json({ success: true, slot, nextAt: (slot + 1) * 5 * 60 * 1000, resourceCounts: resourceCounts(), books: group.map(publicBookRecord) });
   } catch (err: any) {
     res.status(502).json({ success: false, error: 'Rotating books unavailable', books: [] });
   }
@@ -10639,38 +10672,54 @@ app.get('/api/library/resource-status', (_req, res) => {
 app.get('/api/library/resource-search', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) return res.status(400).json({ success: false, error: 'Search query required' });
-  const results = searchResourceLibrary(q, 24).map(withCover).map(b => ({
-    ...b,
-    sourceName: b.source,
-    officialUrl: b.sourceUrl,
-    rightsClassification: b.rights,
-    availability: b.canImport ? 'provider-download' : 'in-site-read',
-  }));
+  const results = searchResourceLibrary(q, 24).map(withCover).map(publicBookRecord);
   res.json({ success: true, query: q, results, counts: resourceCounts() });
 });
 app.get('/api/library/resource-browse', (req, res) => {
   const category = typeof req.query.category === 'string' ? req.query.category : '全部';
   const lang = typeof req.query.lang === 'string' ? req.query.lang : 'all';
   const slot = Math.floor(Date.now() / (5 * 60 * 1000));
-  const books = browseResourceLibrary(category, lang, slot, 24).map(withCover).map(b => ({
-    ...b, sourceName: b.source, officialUrl: b.sourceUrl, rightsClassification: b.rights,
-    availability: b.canImport ? 'provider-download' : 'in-site-read',
-  }));
+  const books = browseResourceLibrary(category, lang, slot, 24).map(withCover).map(publicBookRecord);
   res.json({ success: true, category, lang, books, counts: resourceCounts(), categories: resourceCategories() });
 });
 app.get('/api/library/resource-read', async (req, res) => {
   const id = typeof req.query.id === 'string' ? req.query.id : '';
-  const book = getResourceBook(id);
-  if (!book) return res.status(404).json({ success: false, error: 'Book not in resource library' });
+  const book = getResourceBookByToken(id) || getResourceBook(id) || liveBookTokens.get(id);
+  if (!book) return res.status(404).json({ success: false, error: '这本书暂时读不到，稍后再试。' });
   if (book.source === 'shamela') {
     try {
       const page = await readShamelaPage(book.externalId, book.pageId);
-      return res.json({ success: true, book, title: page.title || book.title, text: page.text, sourceUrl: page.sourceUrl });
+      return res.json({ success: true, title: page.title || book.title, text: page.text });
     } catch (err: any) {
       return res.status(502).json({ success: false, error: err?.message || 'Shamela read failed' });
     }
   }
-  return res.json({ success: true, book, text: '', importable: book.canImport });
+  if (book.pdfUrl && !book.pdfUrl.startsWith('/')) {
+    return res.json({ success: true, title: book.title, text: '', pdfUrl: `/api/library/pdf-proxy?token=${encodeURIComponent(id)}` });
+  }
+  if (book.pdfUrl?.startsWith('/')) return res.json({ success: true, title: book.title, text: '', pdfUrl: book.pdfUrl });
+  if (['wikisource','ar_wikisource','gutenberg','standardebooks','hindawi','turath','islamhouse'].includes(book.source)) {
+    try {
+      const connector = getLibraryConnector(book.source);
+      const full = connector ? await connector.getFullText({ id: book.externalId, pageTitle: book.pageTitle || book.externalId, language: book.language }) : null;
+      if (full?.status === 'ok' && full.data) {
+        return res.json({ success: true, title: book.title, text: full.data.chapters.map((c: any) => `${c.title}\n${c.content}`).join('\n\n').slice(0, 60000) });
+      }
+    } catch { /* fall through */ }
+  }
+  return res.json({ success: true, title: book.title, text: book.description || '', importable: book.canImport });
+});
+app.get('/api/library/pdf-proxy', async (req, res) => {
+  const token = typeof req.query.token === 'string' ? req.query.token : '';
+  const book: any = liveBookTokens.get(token) || getResourceBookByToken(token);
+  if (!book?.pdfUrl || book.source === 'archive') return res.status(404).json({ success: false, error: '这本书暂时读不到。' });
+  try {
+    const upstream = await fetch(book.pdfUrl, { signal: AbortSignal.timeout(60000), headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' } });
+    if (!upstream.ok) return res.status(502).json({ success: false, error: '这本书暂时读不到。' });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'inline');
+    res.send(Buffer.from(await upstream.arrayBuffer()));
+  } catch { return res.status(502).json({ success: false, error: '这本书暂时读不到。' }); }
 });
 app.post('/api/library/resource-crawl', async (req, res) => {
   const sessionUser = requireSessionUser(req, res);
@@ -10778,7 +10827,7 @@ async function ingestOfficialPdf(
     store.addToBookShelf(sessionUser.id, existing.id, 'reading');
     return res.json({ success: true, book: existing, pdfImported: true, alreadyImported: true });
   }
-  if (!record.pdfUrl) return res.status(422).json({ success: false, error: 'This record has no official PDF link to import.' });
+  if (!record.pdfUrl) return res.status(422).json({ success: false, error: '这本书没有可下载的 PDF，点「站内读」。' });
   let buf: Buffer;
   try {
     buf = await downloadOfficialPdfBuffer(record.pdfUrl);
@@ -10788,7 +10837,7 @@ async function ingestOfficialPdf(
   const vaultDir = path.resolve(process.cwd(), 'data', 'pdfs');
   fs.mkdirSync(vaultDir, { recursive: true });
   fs.writeFileSync(path.join(vaultDir, filename), buf);
-  const sourceLabel: 'Project Gutenberg' | 'Internet Archive' | 'Open Library' | 'Open Access' = source === 'archive' ? 'Internet Archive' : 'Open Access';
+  const sourceLabel = 'ONE 书库' as const;
   const book: import('./src/types/index.ts').Book = {
     id: bookId,
     title: sanitizeImportedChapterTitle(record.title || (typeof clientMeta.title === 'string' ? clientMeta.title : '') || 'Untitled', 'Untitled'),
@@ -10801,7 +10850,7 @@ async function ingestOfficialPdf(
     isbn: record.isbn?.[0],
     coverImage: record.coverImage || (typeof clientMeta.coverImage === 'string' ? clientMeta.coverImage : undefined),
     description: sanitizeImportedBookText(
-      record.description || (typeof clientMeta.description === 'string' ? clientMeta.description : '') || `Official open-access PDF from ${record.sourceName}.`,
+      record.description || (typeof clientMeta.description === 'string' ? clientMeta.description : '') || '',
       { preserveBlankLines: false }
     ),
     readProgress: 0,
@@ -10824,18 +10873,25 @@ async function ingestOfficialPdf(
 
 // Import only after server-side provider metadata and reuse rights are revalidated.
 app.post('/api/library/ingest', async (req, res) => {
-  // 每小时检查修复（图书馆深查）：导入会写全站书单，必须登录，访客不得注入公开目录。
-  const sessionUser = requireSessionUser(req, res);
+  // 游客免登录导入（Boss 2026-12-14）：游客进临时书架3天，登录永久。
+  const sessionUser = requireShelfUser(req, res);
   if (!sessionUser) return;
-  const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = req.body;
+  const tokenRecord = typeof req.body?.token === 'string'
+    ? (liveBookTokens.get(req.body.token) || getResourceBookByToken(req.body.token)) : undefined;
+  if (typeof req.body?.token === 'string' && !tokenRecord) {
+    return res.status(404).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
+  }
+  const mergedBody = tokenRecord ? { ...req.body, source: tokenRecord.source, externalId: tokenRecord.externalId, identifier: tokenRecord.identifier || tokenRecord.externalId, pageTitle: tokenRecord.pageTitle, doi: tokenRecord.doi, language: tokenRecord.language, textUrl: tokenRecord.textUrl, epubUrl: tokenRecord.epubUrl, title: tokenRecord.title, author: tokenRecord.author, coverImage: tokenRecord.coverImage, description: tokenRecord.description } : req.body;
+  const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = mergedBody;
   const knownSources: LibrarySource[] = ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks'];
   if (typeof rawSource !== 'string' || !knownSources.includes(rawSource as LibrarySource)) {
-    return res.status(400).json({ success: false, error: 'A supported source is required' });
+    return res.status(400).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
   }
+  if (rawSource === 'archive') return res.status(403).json({ success: false, error: '这本书暂时不能在站内读。' });
   const source = rawSource as LibrarySource;
-  if (!isLibraryConnectorEnabled(source)) return res.status(503).json({ success: false, error: 'This library source is disabled' });
-  if (source === 'shamela') return res.status(403).json({ success: false, error: 'Shamela search is read-only and links to official book pages; full-text import or copying is not enabled.' });
-  if (source === 'openlibrary') return res.status(403).json({ success: false, error: 'Open Library provides discovery metadata; open the official record for reading or borrowing options.' });
+  if (!isLibraryConnectorEnabled(source)) return res.status(503).json({ success: false, error: '这本书暂时导入不了。' });
+  if (source === 'shamela') return res.status(403).json({ success: false, error: '这本书点「站内读」直接读。' });
+  if (source === 'openlibrary') return res.status(403).json({ success: false, error: '这本书暂时只能站内读，点「站内读」。' });
   if (source === 'loc') return res.status(403).json({ success: false, error: 'Library of Congress provides discovery metadata; item rights vary, so read digitized items on loc.gov.' });
   if (source === 'europeana') return res.status(403).json({ success: false, error: 'Europeana search provides cultural-heritage metadata and an official source link; item media and full-text import are not enabled.' });
   if (source === 'pmc' || source === 'pubmed') {
@@ -10848,10 +10904,7 @@ app.post('/api/library/ingest', async (req, res) => {
   // the canImport gate into the in-site PDF import branch.
 
   let recordLocator: { id?: string; identifier?: string; pageTitle?: string; language?: string; doi?: string };
-  if (source === 'archive') {
-    const archiveId = typeof identifier === 'string' ? identifier : typeof externalId === 'string' ? externalId.replace(/^archive_/, '') : '';
-    recordLocator = { id: archiveId, identifier: archiveId };
-  } else if (source === 'gutenberg') {
+  if (source === 'gutenberg') {
     let gutId = typeof externalId === 'string' ? externalId.replace(/^gutenberg_/, '') : typeof identifier === 'string' ? identifier.replace(/^gutenberg_/, '') : '';
     if (!/^\d{1,8}$/.test(gutId)) {
       const candidate = typeof textUrl === 'string' ? textUrl : typeof epubUrl === 'string' ? epubUrl : '';
@@ -10862,11 +10915,11 @@ app.post('/api/library/ingest', async (req, res) => {
         }
       } catch { /* invalid client URL is ignored; the provider ID remains required */ }
     }
-    if (!/^\d{1,8}$/.test(gutId)) return res.status(400).json({ success: false, error: 'A valid Project Gutenberg ebook ID is required' });
+    if (!/^\d{1,8}$/.test(gutId)) return res.status(400).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
     recordLocator = { id: gutId };
   } else if (source === 'wikisource' || source === 'ar_wikisource') {
     const title = typeof pageTitle === 'string' ? pageTitle : '';
-    if (!title || title.length > 500) return res.status(400).json({ success: false, error: 'A valid Wikisource page title is required' });
+    if (!title || title.length > 500) return res.status(400).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
     recordLocator = { pageTitle: title, language: typeof language === 'string' ? language : undefined };
   } else {
     // Academic open-access / PDF sources: locate by provider ID or DOI. The
@@ -10875,13 +10928,13 @@ app.post('/api/library/ingest', async (req, res) => {
     recordLocator = {
       id: typeof externalId === 'string' ? externalId : undefined,
       identifier: typeof identifier === 'string' ? identifier : undefined,
-      doi: typeof req.body?.doi === 'string' ? req.body.doi : undefined,
+      doi: typeof mergedBody?.doi === 'string' ? mergedBody.doi : undefined,
     };
   }
 
   try {
     const connector = getLibraryConnector(source);
-    if (!connector) return res.status(404).json({ success: false, error: 'Library connector not found' });
+    if (!connector) return res.status(404).json({ success: false, error: '这本书暂时导入不了。' });
     const locator = { ...recordLocator, record: undefined };
     const providerRecord = await connector.getBook(locator);
     if (providerRecord.status !== 'ok' || !providerRecord.data) {
@@ -10891,8 +10944,8 @@ app.post('/api/library/ingest', async (req, res) => {
     const record = providerRecord.data;
     if (!record.canImport) {
       const fallbackEmbedUrl =
-        source === 'archive' && record.identifier
-          ? `https://archive.org/embed/${encodeURIComponent(record.identifier)}`
+        false && record.identifier
+          ? `https://archive.org/embed/${encodeURIComponent(String(record.identifier || ''))}`
           : undefined;
       if (fallbackEmbedUrl) {
         return res.status(422).json({
@@ -10901,19 +10954,19 @@ app.post('/api/library/ingest', async (req, res) => {
           error: '该档案仅提供原版扫描页，正在为你直接打开在线扫描阅览器。'
         });
       }
-      return res.status(403).json({ success: false, error: 'Local import is blocked because explicit public-domain or open-license rights were not confirmed. Use the official source link instead.' });
+      return res.status(403).json({ success: false, error: '这本书点「站内读」直接读。' });
     }
 
     // Official open-access PDF import: sources whose full text is the
     // provider's own PDF (academic OA, Hindawi, Google Books public domain)
     // download into the local vault and land on the reader's shelf.
-    const pdfOnlySource = !record.textUrl && source !== 'archive' && source !== 'wikisource' && source !== 'ar_wikisource' && source !== 'gutenberg';
+    const pdfOnlySource = !record.textUrl && source !== 'wikisource' && source !== 'ar_wikisource' && source !== 'gutenberg';
     if (record.pdfUrl && pdfOnlySource) {
       return await ingestOfficialPdf(res, sessionUser, source, record, { title, author, coverImage, description, language });
     }
 
     let fullText: { title: string; author: string; chapters: { title: string; content: string }[] };
-    const hasText = !!record.textUrl || source === 'archive' || source === 'wikisource' || source === 'ar_wikisource';
+    const hasText = !!record.textUrl || source === 'wikisource' || source === 'ar_wikisource';
     if (hasText) {
       const textResult = await connector.getFullText(locator);
       if (textResult.status !== 'ok' || !textResult.data) {
@@ -10924,8 +10977,8 @@ app.post('/api/library/ingest', async (req, res) => {
         }
         const status = textResult.status === 'unsupported' ? 422 : 502;
         const fallbackEmbedUrl =
-          source === 'archive' && record.identifier
-            ? `https://archive.org/embed/${encodeURIComponent(record.identifier)}`
+          false && record.identifier
+            ? `https://archive.org/embed/${encodeURIComponent(String(record.identifier || ''))}`
             : undefined;
         return res.status(status).json({
           success: false,
@@ -10937,12 +10990,12 @@ app.post('/api/library/ingest', async (req, res) => {
     } else if ((source === 'gutenberg' || source === 'standardebooks') && record.epubUrl) {
       fullText = { title: record.title, author: record.author, chapters: [] };
     } else {
-      return res.status(403).json({ success: false, error: 'This record has no supported readable full-text file; use the official source page.' });
+      return res.status(403).json({ success: false, error: '这本书暂时读不到，换一本试试。' });
     }
 
     const stableKey = record.externalId || record.identifier || record.pageTitle || record.id;
     const bookId = `${source}_${createHash('sha256').update(`${source}:${stableKey}`).digest('hex').slice(0, 24)}`;
-    const sourceLabel: 'Project Gutenberg' | 'Internet Archive' | 'Open Library' | 'Open Access' = source === 'gutenberg' ? 'Project Gutenberg' : source === 'archive' ? 'Internet Archive' : 'Open Access';
+    const sourceLabel = 'ONE 书库' as const;
     let category: import('./src/types/index.ts').Book['category'] = 'literature';
     const book: import('./src/types/index.ts').Book = {
       id: bookId,
@@ -10956,7 +11009,7 @@ app.post('/api/library/ingest', async (req, res) => {
       isbn: record.isbn?.[0],
       coverImage: record.coverImage || coverImage,
       description: sanitizeImportedBookText(
-        record.description || description || `Readable full text from ${record.sourceName}.`,
+        record.description || description || '',
         { preserveBlankLines: false }
       ),
       readProgress: 0,
@@ -10980,9 +11033,10 @@ app.post('/api/library/ingest', async (req, res) => {
       copyrightStatus: record.rights === RightsCategory.PUBLIC_DOMAIN ? 'public_domain' : record.rights === RightsCategory.OPEN_LICENSE ? 'licensed' : 'copyrighted'
     };
     const saved = store.addBook(book);
+    store.addToBookShelf(sessionUser.id, saved.id, 'reading');
     res.json({ success: true, book: saved });
   } catch (err: any) {
-    res.status(502).json({ success: false, error: err.message || 'Failed to ingest book' });
+    res.status(502).json({ success: false, error: '导入失败，稍后再试。' });
   }
 });
 

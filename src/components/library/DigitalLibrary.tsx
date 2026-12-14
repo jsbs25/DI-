@@ -209,6 +209,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const [navSection, setNavSection] = useState<LibraryNavSection>('home');
   // 全部书籍每 5 分钟换一组（中文+阿文+英文，服务端缓存池）
   const [rotatingBooks, setRotatingBooks] = useState<ExternalRecord[]>([]);
+  const [inSiteRead, setInSiteRead] = useState<{ title: string; text: string; pdfUrl?: string } | null>(null);
   const [resourceCategory, setResourceCategory] = useState('全部');
   const [categoryBooks, setCategoryBooks] = useState<ExternalRecord[]>([]);
   useEffect(() => {
@@ -2101,32 +2102,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </select>
                 </div>
 
-                {/* Legal public-catalog external search links (preserves exact external-link accessibility contract) */}
-                <div className="rounded-xl border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-[12.5px] text-[var(--i2-text-secondary)]">{t.externalSearchTitle}</span>
-                  <div className="flex items-center gap-3 text-[12.5px]">
-                    <a
-                      href={`https://openlibrary.org/search?q=${encodeURIComponent(searchQuery.trim())}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="在 Open Library 官方网站搜索当前关键词（新标签页）"
-                      className="inline-flex items-center gap-1 text-[var(--i2-seal)] hover:underline"
-                    >
-                      Open Library
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                    <a
-                      href={`https://www.europeana.eu/en/search?query=${encodeURIComponent(searchQuery.trim())}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      aria-label="在 Europeana 官方网站搜索当前关键词（新标签页）"
-                      className="inline-flex items-center gap-1 text-[var(--i2-seal)] hover:underline"
-                    >
-                      Europeana
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-                </div>
               </section>
             )}
 
@@ -2313,16 +2288,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     type="button"
                     title={`${record.title}${record.author ? ` · ${record.author}` : ''}`}
                     onClick={() => {
-                      if (record.pdfUrl && record.pdfUrl.startsWith('/')) {
-                        window.open(record.pdfUrl, '_blank', 'noopener,noreferrer');
-                      } else if (record.canImport) {
-                        void importExternalRecord(record).then((r) => {
-                          if (r.ok) void fetchLibraryData();
-                          else window.open(record.sourceUrl, '_blank', 'noopener,noreferrer');
-                        });
-                      } else {
-                        window.open(record.sourceUrl, '_blank', 'noopener,noreferrer');
-                      }
+                      void fetch(`/api/library/resource-read?id=${encodeURIComponent(record.id)}`, { credentials: 'include' })
+                        .then(r => r.json()).then(d => setInSiteRead({ title: record.title, text: d?.text || d?.error || '暂时读不到，稍后再试。', pdfUrl: d?.pdfUrl }))
+                        .catch(() => setInSiteRead({ title: record.title, text: '暂时读不到，稍后再试。' }));
                     }}
                     className="group flex flex-col text-left cursor-pointer rounded-2xl p-1.5 -m-1.5 transition-colors hover:bg-[var(--i2-surface-elevated)]/60"
                   >
@@ -2378,6 +2346,19 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       </div>
 
+{inSiteRead && (
+        <div className="fixed inset-0 z-[90] bg-black/45 flex items-end sm:items-center justify-center sm:p-6" onClick={() => setInSiteRead(null)}>
+          <div className="bg-[var(--i2-surface-elevated)] w-full max-w-2xl max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <h3 dir="auto" className="text-[17px] font-semibold">{inSiteRead.title}</h3>
+              <button type="button" onClick={() => setInSiteRead(null)} className="shrink-0 rounded-full border border-[var(--i2-border)] px-3 py-1 text-[12px]">关闭</button>
+            </div>
+            {inSiteRead.pdfUrl
+              ? <iframe title={inSiteRead.title} src={inSiteRead.pdfUrl} className="mt-3 h-[74dvh] w-full rounded-xl border border-[var(--i2-border)]" />
+              : <p dir="auto" className="mt-3 whitespace-pre-wrap text-[16px] leading-[1.95] text-[var(--i2-text)]">{inSiteRead.text}</p>}
+          </div>
+        </div>
+      )}
       {/* DESKTOP (>=1280px): Dedicated Right Book Inspector Pane */}
       <aside className="hidden xl:block w-[320px] shrink-0 border-s border-[var(--i2-card-border)] dark:border-[var(--i2-border)]">
         <BookInspector
