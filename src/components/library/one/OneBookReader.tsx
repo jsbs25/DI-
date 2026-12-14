@@ -105,6 +105,7 @@ import { AiReadingAssistant } from './AiReadingAssistant.tsx';
 import { ReaderChrome } from './ReaderChrome.tsx';
 import { InstantWordCard } from './InstantWordCard.tsx';
 import { extractWordAtPoint } from './wordTapUtils.ts';
+import { extractWordPrefetchCandidates, prefetchWordsBatch } from '../../../utils/wordLookup.ts';
 import { createReaderLocationRecord } from './engine/location.ts';
 import { createTypographyProfile, splitBidiRuns } from './engine/typography.ts';
 import { createReaderQuoteContext } from './engine/annotations.ts';
@@ -755,6 +756,37 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
   const safePageIndex = Math.min(Math.max(0, currentPageInChapter), Math.max(0, chapterPages.length - 1));
   const activePage = chapterPages[safePageIndex];
+
+  // Quietly prewarm vocabulary for each visible text page. The batched helper
+  // skips cached terms, deduplicates concurrent requests and never blocks turns.
+  const prefetchedVisiblePageKeysRef = useRef<Set<string>>(new Set());
+  const activePageText = useMemo(
+    () => (activePage?.blocks || []).map((block) => block.text).join(' '),
+    [activePage],
+  );
+  useEffect(() => {
+    if (isPdfBook(book) || layoutMode !== 'paged' || loadingContent || !activePageText.trim()) return;
+    const words = extractWordPrefetchCandidates(activePageText, 12);
+    if (words.length === 0) return;
+    const pageKey = `${book.id}:${currentChapterIndex}:${safePageIndex}:${locale}`;
+    if (prefetchedVisiblePageKeysRef.current.has(pageKey)) return;
+    prefetchedVisiblePageKeysRef.current.add(pageKey);
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void prefetchWordsBatch(words, {
+        bookTitle: book.title,
+        lang: locale,
+        signal: controller.signal,
+      });
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activePageText, book, book.id, book.title, currentChapterIndex, layoutMode, loadingContent, locale, safePageIndex]);
+
   const remainingChapterChars = useMemo(() => {
     if (layoutMode === 'paged' && chapterPages.length > 0) {
       let chars = 0;
