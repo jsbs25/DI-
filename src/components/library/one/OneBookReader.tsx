@@ -1531,6 +1531,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           chapterId={aiPayload.chapterId}
           chapterTitle={aiPayload.chapterTitle}
           pageNumber={aiPayload.pageNumber}
+          readerLocation={aiPayload.readerLocation || activeReaderLocationRef.current || undefined}
+          readerFormat="pdf"
           selectedText={aiPayload.text}
           contextPassage={aiPayload.contextPassage}
           pageImageBase64={aiPayload.pageImageBase64}
@@ -2862,6 +2864,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         chapterId={aiPayload.chapterId}
         chapterTitle={aiPayload.chapterTitle}
         pageNumber={aiPayload.pageNumber}
+        readerLocation={aiPayload.readerLocation || activeReaderLocationRef.current || undefined}
+        readerFormat={readerFormat}
         selectedText={aiPayload.text}
         contextPassage={aiPayload.contextPassage}
         pageImageBase64={aiPayload.pageImageBase64}
@@ -2878,6 +2882,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             aiExplanation: p.aiExplanation,
             kind: 'note',
             pageIndex: aiPayload.pageNumber,
+            readerLocation: aiPayload.readerLocation || activeReaderLocationRef.current || undefined,
           });
         }}
       />
