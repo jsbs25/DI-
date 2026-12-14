@@ -1864,6 +1864,7 @@ section[aria-label="JUPITER 全球互联网搜索与浏览器"] [role="tab"]:foc
 
   /* 08 Toast — 轻提示 */
   .one-toast-host { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 84px); transform: translateX(-50%); z-index: 120; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; width: max-content; max-width: 88vw; }
+  html.one-interpreter-active .one-toast-host { top: calc(var(--one-safe-top, 0px) + 56px); bottom: auto; }
   .one-toast { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 999px; font-size: 13px; line-height: 1.3; color: var(--i2-text, #1d1d1f); background: var(--i2-glass-bg-strong, rgba(255,255,255,.8)); border: 1px solid var(--i2-glass-border, rgba(0,0,0,.08)); backdrop-filter: blur(14px) saturate(1.4); box-shadow: 0 8px 28px rgba(20,18,16,.14); animation: one-toast-in 260ms var(--i2-ease-out-strong, ease-out); }
   .one-toast.is-leaving { animation: one-toast-out 170ms ease-in forwards; }
   .one-toast .one-toast-dot { width: 7px; height: 7px; border-radius: 999px; background: #B8381F; flex: none; }

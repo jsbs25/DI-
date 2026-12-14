@@ -122,11 +122,40 @@ const WorkspaceFallback: React.FC = () => (
   </div>
 );
 
+// Interpreter keeps its own loading geometry so the global navigation stays absent
+// without showing the generic workspace card grid while the lazy chunk is loading.
+const InterpreterWorkspaceFallback: React.FC<{ lang: Language; onBack: () => void }> = ({ lang, onBack }) => (
+  <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="mx-auto flex h-[var(--one-vvh,100dvh)] w-full max-w-[980px] flex-col px-3 pt-[calc(var(--one-safe-top,0px)+6px)] pb-[calc(var(--one-safe-bottom,0px)+4px)] sm:px-5" role="status" aria-label={lang === 'zh' ? '正在加载实时翻译' : lang === 'ar' ? 'جارٍ تحميل الترجمة الفورية' : 'Loading live translation'} aria-busy="true">
+    <div className="flex h-12 shrink-0 items-center justify-between border-b border-[var(--i2-border)]">
+      <button type="button" onClick={onBack} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={lang === 'zh' ? '返回主页' : lang === 'ar' ? 'العودة إلى الرئيسية' : 'Back to home'}>
+        <span className="text-xl leading-none">{lang === 'ar' ? '→' : '←'}</span>
+      </button>
+      <div className="i2-skeleton h-4 w-24 rounded-full" />
+      <div className="i2-skeleton h-10 w-20 rounded-full" />
+    </div>
+    <div className="flex min-h-0 flex-1 items-center justify-center">
+      <div className="i2-skeleton h-14 w-14 rounded-full" />
+    </div>
+    <div className="shrink-0 border-t border-[var(--i2-border)] pt-3">
+      <div className="mb-3 flex gap-2">
+        <div className="i2-skeleton h-11 flex-1 rounded-full" />
+        <div className="i2-skeleton h-11 w-11 rounded-full" />
+        <div className="i2-skeleton h-11 flex-1 rounded-full" />
+      </div>
+      <div className="flex items-center justify-between px-1">
+        <div className="i2-skeleton h-12 w-12 rounded-full" />
+        <div className="i2-skeleton h-[68px] w-[68px] rounded-full" />
+        <div className="i2-skeleton h-12 w-12 rounded-full" />
+      </div>
+    </div>
+  </div>
+);
+
 // 页签顺序（转场方向判定：向后走滑入右、往回走滑入左）
 const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'interpreter', 'venus', 'chat', 'aihub', 'settings', 'profile', 'call'];
 
 class WorkspaceErrorBoundary extends React.Component<
-  { resetKey: string; lang: Language; children: React.ReactNode },
+  { resetKey: string; lang: Language; children: React.ReactNode; onBack?: () => void },
   { hasError: boolean }
 > {
   state = { hasError: false };
@@ -141,17 +170,28 @@ class WorkspaceErrorBoundary extends React.Component<
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6 text-center bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
+        <div dir={this.props.lang === 'ar' ? 'rtl' : 'ltr'} className="flex min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6 text-center bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
           <p className="text-sm text-[var(--color-one-text-muted)]">
-            {this.props.lang === 'zh' ? '模块加载暂时中断，请点击重试。' : 'Module failed to load. Please retry.'}
+            {this.props.lang === 'zh' ? '模块加载暂时中断，请重试或返回主页。' : this.props.lang === 'ar' ? 'توقف تحميل الوحدة مؤقتاً. أعد المحاولة أو ارجع إلى الرئيسية.' : 'Module loading was interrupted. Retry or return home.'}
           </p>
-          <button
-            type="button"
-            onClick={() => this.setState({ hasError: false })}
-            className="rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-xs font-medium text-white cursor-pointer"
-          >
-            {this.props.lang === 'zh' ? '重新加载' : 'Retry'}
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false })}
+              className="min-h-10 rounded-full bg-[var(--color-one-accent)] px-4 py-2 text-xs font-medium text-white cursor-pointer"
+            >
+              {this.props.lang === 'zh' ? '重新加载' : this.props.lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+            </button>
+            {this.props.resetKey === 'interpreter' && this.props.onBack && (
+              <button
+                type="button"
+                onClick={this.props.onBack}
+                className="min-h-10 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-2 text-xs font-medium text-[var(--i2-text)] cursor-pointer"
+              >
+                {this.props.lang === 'zh' ? '返回主页' : this.props.lang === 'ar' ? 'العودة إلى الرئيسية' : 'Back home'}
+              </button>
+            )}
+          </div>
         </div>
       );
     }
@@ -318,9 +358,11 @@ export default function App() {
     const effectiveDark = readerOn && readerSurface ? readerSurface.isDark : theme === 'dark';
     const bgColor = readerOn && readerSurface
       ? readerSurface.bg
-      : isWifePinkTheme
-        ? theme === 'dark' ? '#260a18' : '#fff1f5'
-        : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
+      : currentTab === 'interpreter'
+        ? theme === 'dark' ? '#131314' : '#F7F7F5'
+        : isWifePinkTheme
+          ? theme === 'dark' ? '#260a18' : '#fff1f5'
+          : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     let metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
@@ -699,15 +741,20 @@ export default function App() {
     };
   }, []);
 
-  const isViewportWorkspace = ['chat', 'aihub'].includes(currentTab);
+  const isViewportWorkspace = ['chat', 'aihub', 'interpreter'].includes(currentTab);
   const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'venus', 'library', 'arabic-learning', 'interpreter', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
 
   // AI中心/通讯中心工作区：锁文档滚动，防止 iOS 键盘弹起时窗口自动滚动把界面滚出可视区（界面消失只剩背景+键盘）
   useEffect(() => {
-    document.documentElement.classList.toggle('one-viewport-locked', isViewportWorkspace);
-    return () => { document.documentElement.classList.remove('one-viewport-locked'); };
-  }, [isViewportWorkspace]);
+    const root = document.documentElement;
+    root.classList.toggle('one-viewport-locked', isViewportWorkspace);
+    root.classList.toggle('one-interpreter-active', currentTab === 'interpreter');
+    return () => {
+      root.classList.remove('one-viewport-locked');
+      root.classList.remove('one-interpreter-active');
+    };
+  }, [isViewportWorkspace, currentTab]);
 
   // 夫妻定制款互相感知：固定账号（00001/00002）定时上报当前活动，对方的 AI 可查询。
   useEffect(() => {
@@ -1180,16 +1227,16 @@ export default function App() {
   }
 
   // 阶段 3：桌面左侧导航常驻（含主页；AI 中心是全屏聊天工作区，保持无侧栏）
-  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub' && !libraryReaderActive;
+  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive;
   // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
   // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
   // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
-  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub';
+  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub' && currentTab !== 'interpreter';
 
   return (
     <PlayerProvider>
     <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
-      {welcomeToast && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
+      {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
       <DesktopSidebar
@@ -1209,7 +1256,7 @@ export default function App() {
       <div className={showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[232px]' : 'lg:pl-[72px]') : ''}>
       {/* Boss 2026-12-03 定版：书库顶部与全站同一套——书库页也渲染全局顶栏（ONE 徽标+标题+头像），
           书库自带 header 降为顶栏下的工具条（搜索/导入/主题/通讯），不再自成一套顶栏。AI 中心仍为全屏工作区除外。 */}
-      {currentTab !== 'aihub' && !libraryReaderActive && (
+      {currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive && (
         <Navbar
           currentTab={currentTab}
           immersive={immersive}
@@ -1234,7 +1281,7 @@ export default function App() {
         />
       )}
 
-      {incomingBanners.length > 0 && currentTab !== 'chat' && (
+      {incomingBanners.length > 0 && currentTab !== 'chat' && currentTab !== 'interpreter' && (
         <div
           aria-live="polite"
           className="fixed top-[calc(3.65rem+var(--one-safe-top))] right-3 sm:right-5 z-[86] flex w-[calc(100vw-1.5rem)] max-w-[356px] flex-col gap-2 pointer-events-none"
@@ -1308,8 +1355,8 @@ export default function App() {
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
         className={`w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'one-workspace-fixed overflow-hidden' : 'relative min-h-[100dvh]'}`}
       >
-        <WorkspaceErrorBoundary resetKey={currentTab} lang={lang}>
-        <Suspense fallback={<WorkspaceFallback />}>
+        <WorkspaceErrorBoundary resetKey={currentTab} lang={lang} onBack={() => navigateToTab('globe')}>
+        <Suspense fallback={currentTab === 'interpreter' ? <InterpreterWorkspaceFallback lang={lang} onBack={() => navigateToTab('globe')} /> : <WorkspaceFallback />}>
         {currentTab === 'globe' && (
           <OneHome
             lang={lang}
@@ -1347,7 +1394,7 @@ export default function App() {
         {false && currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
         {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
-        {currentUser && currentTab !== 'chat' && agentSnap.commDrawerOpen && (
+        {currentUser && currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen && (
           <div
             className="i2-modal-backdrop i2-fade-in fixed inset-0 z-[77] bg-slate-950/45"
             onClick={() => uiStateManager.setCommDrawerOpen(false)}
@@ -1365,10 +1412,10 @@ export default function App() {
           onRefreshConversations={refreshConversations}
           onUserUpdate={(u) => { setCurrentUser(u); void refreshIntegrations(); }}
           directOpenSeq={directOpenSeq}
-          isVisible={currentTab === 'chat' || agentSnap.commDrawerOpen}
-          drawerMode={currentTab !== 'chat' && agentSnap.commDrawerOpen}
+          isVisible={currentTab === 'chat' || (currentTab !== 'interpreter' && agentSnap.commDrawerOpen)}
+          drawerMode={currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen}
           workspaceClassName={
-            currentTab !== 'chat' && agentSnap.commDrawerOpen
+            currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen
               ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
               : 'h-full w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col min-h-0'
           }
@@ -1468,8 +1515,13 @@ export default function App() {
           </div>
         )}
         {currentTab === 'interpreter' && (
-          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
-            <OneInterpreter lang={lang} pinkTheme={currentUser?.memberNumber === '00002'} />
+          <div className={`h-[var(--one-vvh,100dvh)] w-full max-w-full overflow-hidden text-[var(--color-one-text)] ${pageEnterClass}`}>
+            <OneInterpreter
+              lang={lang}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              onNavigateHome={() => navigateToTab('globe')}
+            />
           </div>
         )}
         {currentTab === 'one-search' && (
@@ -1567,7 +1619,7 @@ export default function App() {
           </div>
         </footer>
       )}
-      {!libraryReaderActive && (
+      {!libraryReaderActive && currentTab !== 'interpreter' && (
         <GlobalMiniPlayer
           currentTab={currentTab}
           lang={lang}
@@ -1577,9 +1629,9 @@ export default function App() {
       {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}
       <OneToastHost />
 
-      <OfflineIndicator lang={lang} />
+      {currentTab !== 'interpreter' && <OfflineIndicator lang={lang} />}
       </div>
-      {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && !isBossSession && (
+      {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && currentTab !== 'interpreter' && !isBossSession && (
         <button
           type="button"
           onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}

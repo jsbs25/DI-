@@ -5,10 +5,12 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowLeftRight,
   BookOpen,
+  ClipboardPaste,
   Check,
-  ChevronDown,
   ChevronRight,
   Clock,
   Copy,
@@ -24,7 +26,7 @@ import {
   Loader2,
   Maximize2,
   Mic,
-  MicOff,
+  MoreHorizontal,
   Pause,
   Pencil,
   PhoneCall,
@@ -36,7 +38,9 @@ import {
   Search,
   Send,
   Feather,
-  SlidersHorizontal,
+  Settings,
+  Sun,
+  Moon,
   Square,
   Trash2,
   UserCheck,
@@ -88,6 +92,9 @@ import LiveIntelligence, { type LiveIntelligenceHandle } from '../live/LiveIntel
 export interface OneInterpreterProps {
   lang?: Language;
   pinkTheme?: boolean;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
+  onNavigateHome?: () => void;
 }
 
 const MODES: Array<{
@@ -173,7 +180,7 @@ function safeParseJson<T>(raw: string | undefined, fallback: T): T {
   }
 }
 
-export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pinkTheme = false }) => {
+export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pinkTheme = false, theme = 'light', onToggleTheme, onNavigateHome }) => {
   const isZh = lang === 'zh';
   const isAr = lang === 'ar';
 
@@ -559,6 +566,17 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   // Capabilities & languages
   const [capabilities, setCapabilities] = useState<InterpreterCapabilitiesResponse | null>(null);
+  const [browserOnline, setBrowserOnline] = useState<boolean>(() => typeof navigator === 'undefined' ? true : navigator.onLine);
+  useEffect(() => {
+    const onOnline = () => setBrowserOnline(true);
+    const onOffline = () => setBrowserOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   // Active mode & languages
@@ -677,6 +695,19 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   // Audio playback controls
   const [showAudioMixer, setShowAudioMixer] = useState<boolean>(false);
+  useEffect(() => {
+    if (!showAudioMixer) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowAudioMixer(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showAudioMixer]);
   const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
   const [audioControls, setAudioControls] = useState<AudioControlState>({
     playbackMode: 'ducking',
@@ -743,7 +774,17 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   } | null>(null);
 
   // Recording controls
-  const [recordEnabled, setRecordEnabled] = useState<boolean>(false);
+  const [recordEnabled, setRecordEnabled] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('one_interpreter_record_enabled_v1');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('one_interpreter_record_enabled_v1', String(recordEnabled)); } catch {}
+  }, [recordEnabled]);
   const [consentConfirmed, setConsentConfirmed] = useState<boolean>(false);
   const [showConsentPrompt, setShowConsentPrompt] = useState<boolean>(false);
   const [recState, setRecState] = useState<'idle' | 'recording' | 'paused' | 'finalizing' | 'saved' | 'error'>('idle');
@@ -1685,6 +1726,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const isLive = engineStatus === 'live' || engineStatus === 'reconnecting';
   const isBusy = engineStatus === 'connecting';
+  const isSpeechEngineReady =
+    browserOnline &&
+    !textOnlyMode &&
+    !degradedNotice &&
+    engineStatus !== 'error' &&
+    Boolean(capabilities?.availability?.geminiConfigured || capabilities?.availability?.openaiConfigured);
 
   const handleApplyScenePreset = (preset: InterpreterScenePreset) => {
     setActiveScenePresetId(preset.id);
@@ -1781,7 +1828,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   if (loadError) {
     return (
-      <div className="mx-auto flex min-h-[65vh] w-full max-w-[540px] items-center justify-center px-4 py-12">
+      <div className="relative mx-auto flex h-full min-h-0 w-full max-w-[540px] items-center justify-center px-4 py-12">
+        <button type="button" onClick={() => onNavigateHome?.()} className="absolute end-3 top-[calc(var(--one-safe-top,0px)+6px)] flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={isZh ? '返回主页' : 'Back to home'}>
+          {isAr ? <ArrowRight className="h-5 w-5" /> : <ArrowLeft className="h-5 w-5" />}
+        </button>
         <div className="i2-glass w-full p-8 text-center" style={{ borderRadius: '24px' }}>
           <Languages className="mx-auto mb-3 h-7 w-7" style={{ color: accent }} />
           <h2 className="qh-serif text-lg font-medium">{t.heroTitle}</h2>
@@ -1802,154 +1852,96 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     } catch {}
   };
 
+  const handlePasteClipboard = async () => {
+    try {
+      const pasted = await navigator.clipboard.readText();
+      if (pasted.trim()) setQuickText(pasted);
+    } catch {
+      // Clipboard read permission is optional; the text box remains available.
+    }
+    setShowQuickInput(true);
+  };
+
   return (
     <div
-      className="mx-auto flex h-[calc(100dvh-var(--one-topbar-h,62px)-var(--one-safe-top,0px)-6.25rem-var(--one-safe-bottom,0px))] lg:h-[calc(100dvh-var(--one-topbar-h,62px)-var(--one-safe-top,0px)-var(--one-safe-bottom,0px)-0.5rem)] w-full max-w-[900px] flex-col overflow-hidden px-3 pt-2 pb-1 sm:px-5 font-sans"
-      style={
-        isAr
-          ? undefined
-          : {
-              fontFamily:
-                "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
-            }
-      }
+      className="mx-auto flex h-[var(--one-vvh,100dvh)] w-full max-w-[980px] flex-col overflow-hidden px-3 pt-[calc(var(--one-safe-top,0px)+6px)] pb-[calc(var(--one-safe-bottom,0px)+4px)] sm:px-5 font-sans"
+      style={{
+        ...(isAr ? {} : {
+          fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif",
+        }),
+        paddingLeft: "max(12px, var(--one-safe-left, 0px))",
+        paddingRight: "max(12px, var(--one-safe-right, 0px))",
+        ...(theme === 'dark' ? {
+          backgroundColor: '#131314',
+          color: '#E8EAED',
+          '--i2-bg': '#131314',
+          '--i2-surface': '#1E1F20',
+          '--i2-surface-raised': '#1E1F20',
+          '--i2-surface-sunken': '#1E1F20',
+          '--i2-fill-secondary': '#303134',
+          '--i2-border': '#3C4043',
+          '--i2-separator': '#3C4043',
+          '--i2-text': '#E8EAED',
+          '--i2-text-secondary': '#BDC1C6',
+          '--i2-text-tertiary': '#9AA0A6',
+        } : { backgroundColor: '#F7F7F5' }),
+      } as React.CSSProperties}
       dir={isAr ? 'rtl' : 'ltr'}
     >
-      {/* ── Minimalist Compact Top Bar: Language Pair + Essential Tools Only ── */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-border)] pb-2.5">
-        {/* Compact Bilingual Selector Pill (Auto-detects who is speaking) */}
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-[440px]">
-          <button
-            type="button"
-            onClick={() => setLangModalTarget('my')}
-            className="flex min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
-          >
-            <span className="truncate text-[13px] font-semibold text-[var(--i2-text)]">
-              {displayLangName(myLanguage)}
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-tertiary)]" />
+      <header className="relative flex h-12 shrink-0 items-center justify-between border-b border-[var(--i2-border)] px-0.5">
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={() => onNavigateHome?.()} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95" aria-label={isZh ? '返回主页' : isAr ? 'العودة إلى الرئيسية' : 'Back to home'} title={isZh ? '返回主页' : 'Back to home'}>
+            {isAr ? <ArrowRight className="h-5 w-5" /> : <ArrowLeft className="h-5 w-5" />}
           </button>
-
-          <button
-            type="button"
-            onClick={handleSwapLanguages}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] cursor-pointer"
-            title={t.swapLang}
-            aria-label={t.swapLang}
-          >
-            <ArrowLeftRight className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setLangModalTarget('other')}
-            className="flex min-w-0 flex-1 items-center justify-between gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1.5 text-left transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
-          >
-            <span className="truncate text-[13px] font-semibold text-[var(--i2-text)]">
-              {displayLangName(otherLanguage)}
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--i2-text-tertiary)]" />
-          </button>
-        </div>
-
-        {/* Minimal Secondary Controls: View Tabs + Audio/Settings + History */}
-        <div className="flex items-center gap-1.5">
-          {activeTab !== 'stream' ? (
-            <button
-              type="button"
-              onClick={() => setActiveTab('stream')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
-            >
-              <Languages className="h-3.5 w-3.5" style={{ color: accent }} />
-              <span>{t.tabStream}</span>
-            </button>
-          ) : (
-            <div className="hidden sm:flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setActiveTab('refined')}
-                className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                title={t.tabRefined}
-              >
-                <Feather className="h-3.5 w-3.5" />
-                <span>{t.tabRefined}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab('pdf')}
-                className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                title={t.tabPdf}
-              >
-                <FileText className="h-3.5 w-3.5" />
-                <span>PDF</span>
-              </button>
-            </div>
-          )}
-
-          {activeTab === 'stream' && (
-            <button
-              type="button"
-              disabled={creatingQrShare}
-              onClick={() => void handleOpenQrShare()}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer disabled:opacity-50"
-              title={isZh ? '扫码同传（对方手机看字幕）' : isAr ? 'مشاركة الشاشة عبر QR' : 'QR Companion Share'}
-              aria-label={isZh ? '扫码同传' : 'QR Share'}
-            >
-              {creatingQrShare ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <QrCode className="h-3.5 w-3.5" />}
-            </button>
-          )}
-
-          {activeTab === 'stream' && (
-            <button
-              type="button"
-              onClick={() => setSplitView((v) => !v)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-              style={splitView ? { borderColor: accent, color: accent, background: accentSoft } : undefined}
-              title={isZh ? '面对面双屏 (180°)' : isAr ? 'شاشة مقسمة وجهاً لوجه' : 'Face-to-Face 180° Split View'}
-              aria-label={isZh ? '面对面双屏' : 'Face-to-Face Split View'}
-            >
-              <FlipVertical2 className="h-3.5 w-3.5" />
-            </button>
-          )}
-
-          <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs text-[var(--i2-text)]" title={capabilities?.guestTemp ? '游客录音临时保存，3天后清空；登录后永久保存。' : t.recordToggle}>
-            <input type="checkbox" checked={recordEnabled} disabled={isLive} onChange={(e) => setRecordEnabled(e.target.checked)} />
-            <span>{t.recordToggle}</span>
-          </label>
-          <button
-            type="button"
-            onClick={() => setShowAudioMixer((v) => !v)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-            style={showAudioMixer ? { borderColor: accent, color: accent } : undefined}
-            title={t.audioBtn}
-            aria-label={t.audioBtn}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowArchive(true);
-              void fetchArchive();
-            }}
-            className="relative flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-            title={t.archiveBtn}
-            aria-label={t.archiveBtn}
-          >
-            <History className="h-3.5 w-3.5" />
+          <button type="button" onClick={() => { setShowArchive(true); void fetchArchive(); }} className="relative flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95" aria-label={t.archiveBtn} title={t.archiveBtn}>
+            <History className="h-[18px] w-[18px]" />
             {archiveSessions.length > 0 && (
-              <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--i2-brand)] px-1 font-mono text-[9px] font-semibold text-white">
+              <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--i2-brand)] px-1 text-[9px] font-semibold text-white">
                 {archiveSessions.length > 99 ? '99' : archiveSessions.length}
               </span>
             )}
           </button>
         </div>
+
+        <div className="pointer-events-none absolute left-1/2 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap">
+          <span aria-hidden="true" className={!browserOnline || engineStatus === 'error' ? 'h-1.5 w-1.5 rounded-full bg-red-500' : isBusy || engineStatus === 'reconnecting' ? 'h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse' : engineStatus === 'live' || isSpeechEngineReady ? 'h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse' : 'h-1.5 w-1.5 rounded-full bg-[var(--i2-text-tertiary)]'} />
+          <span className="text-[14px] font-semibold tracking-[0.01em] text-[var(--i2-text)]">
+            {isZh ? '实时翻译' : isAr ? 'الترجمة الفورية' : 'Live Translation'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={() => onToggleTheme?.()} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95" aria-label={theme === 'dark' ? (isZh ? '切换浅色模式' : 'Switch to light mode') : (isZh ? '切换深色模式' : 'Switch to dark mode')} title={theme === 'dark' ? (isZh ? '浅色模式' : 'Light mode') : (isZh ? '深色模式' : 'Dark mode')}>
+            {theme === 'dark' ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+          </button>
+          <button type="button" onClick={() => setShowAudioMixer((v) => !v)} className={showAudioMixer ? "flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-brand)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95" : "flex h-11 w-11 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-95"} aria-label={isZh ? '更多设置' : isAr ? 'المزيد من الإعدادات' : 'More settings'} title={isZh ? '更多设置' : 'More settings'}>
+            <Settings className="h-[18px] w-[18px]" />
+          </button>
+        </div>
       </header>
 
-      {/* Collapsible Audio, Mode & Settings Drawer (hidden by default to keep screen minimalist) */}
+      {/* Settings are deliberately tucked into one accessible bottom sheet. */}
       {showAudioMixer && (
-        <section className="mt-2.5 shrink-0 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 shadow-[var(--i2-shadow-sm)]">
+        <div
+          className="fixed inset-0 z-[120] flex items-end justify-center bg-black/45 px-3 pt-6 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] sm:items-center"
+          onClick={() => setShowAudioMixer(false)}
+        >
+        <section
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="one-interpreter-settings-title"
+          onClick={(event) => event.stopPropagation()}
+          className="max-h-[82dvh] w-full max-w-[720px] overflow-y-auto overscroll-contain rounded-3xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 shadow-2xl"
+        >
+          <div className="mb-3 flex items-center justify-between border-b border-[var(--i2-separator)] pb-3">
+            <div>
+              <h2 id="one-interpreter-settings-title" className="text-sm font-semibold text-[var(--i2-text)]">{isZh ? '翻译设置' : isAr ? 'إعدادات الترجمة' : 'Translation settings'}</h2>
+              <p className="mt-0.5 text-[11px] text-[var(--i2-text-tertiary)]">{isZh ? '常用控制保持在底部，更多选项收纳于此。' : 'Keep the essentials close; advanced controls live here.'}</p>
+            </div>
+            <button type="button" onClick={() => setShowAudioMixer(false)} className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={isZh ? '关闭设置' : 'Close settings'}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-separator)] pb-2.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {MODES.map((m) => {
@@ -1975,7 +1967,16 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 );
               })}
             </div>
-            <div className="flex items-center gap-2 sm:hidden">
+            <div className="flex items-center gap-2">
+              {activeTab !== 'stream' && (
+                <button
+                  type="button"
+                  onClick={() => { setActiveTab('stream'); setShowAudioMixer(false); }}
+                  className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-1.5 text-xs font-medium text-[var(--i2-text)]"
+                >
+                  {isZh ? '实时对话' : isAr ? 'المحادثة المباشرة' : 'Live'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => { setActiveTab('refined'); setShowAudioMixer(false); }}
@@ -1983,6 +1984,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               >
                 {t.tabRefined}
               </button>
+              {activeTab === 'stream' && (
+                <button type="button" disabled={creatingQrShare} onClick={() => void handleOpenQrShare()} className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] disabled:opacity-50">
+                  {creatingQrShare ? (isZh ? '生成中…' : 'Creating…') : (isZh ? '扫码共享' : isAr ? 'مشاركة QR' : 'QR share')}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => { setActiveTab('pdf'); setShowAudioMixer(false); }}
@@ -2027,6 +2033,20 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     : (isZh ? '扬声器外放 · 播报期自动防回声静音' : 'Speaker mode · Auto anti-echo mute during playback')}
                 </span>
               </div>
+              <div className="space-y-1.5 pt-1">
+                <span className="text-[11px] font-medium text-[var(--i2-text-secondary)]">{isZh ? '识别方向' : isAr ? 'اتجاه المتحدث' : 'Speaker direction'}</span>
+                <div className="flex gap-1 rounded-xl bg-[var(--i2-bg)] p-1">
+                  {[
+                    { value: 'AUTO' as const, label: isZh ? '自动' : isAr ? 'تلقائي' : 'Auto' },
+                    { value: 'A' as const, label: isZh ? '我方' : isAr ? 'أنا' : 'Me' },
+                    { value: 'B' as const, label: isZh ? '对方' : isAr ? 'الآخر' : 'Other' },
+                  ].map((option) => (
+                    <button key={option.value} type="button" onClick={() => handleSwitchDirection(option.value)} className="min-h-9 flex-1 rounded-lg px-2 text-[11px] font-medium" style={activeSpeakerDir === option.value ? { background: accent, color: '#fff' } : { color: mutedText }}>
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <label className="flex cursor-pointer items-center gap-2">
                 <input
                   type="checkbox"
@@ -2036,6 +2056,16 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 />
                 <span>{t.recordToggle}</span>
               </label>
+              <div className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-[var(--i2-text)]">{isZh ? '后台自动精校' : isAr ? 'التدقيق التلقائي في الخلفية' : 'Background refinement'}</span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                    {isZh ? '已开启' : isAr ? 'مفعّل' : 'On'}
+                  </span>
+                </div>
+                <p className="mt-1 text-[10px] leading-relaxed text-[var(--i2-text-tertiary)]">{isZh ? '每段语音结束后由服务端自动精校原文与译文，不阻塞实时字幕。' : 'Finalized speech turns are polished by the server without blocking live captions.'}</p>
+              </div>
               {capabilities?.guestTemp && (
                 <p className="text-[11px] leading-relaxed" style={{ color: mutedText }}>
                   游客录音临时保存，3天后清空；登录后永久保存。
@@ -2287,6 +2317,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             </div>
           </div>
         </section>
+        </div>
       )}
 
       {/* Quiet Inline Notices (Degraded / Consent / Playback) */}
@@ -2487,6 +2518,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               })()
             ) : (
             <div
+              dir="ltr"
               className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 py-2"
               onScroll={(e) => {
                 const el = e.currentTarget;
@@ -2495,22 +2527,20 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             >
               {conversationBubbles.length === 0 && !isLive ? (
                 <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-4 text-center">
-                  <div
-                    className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]"
-                    style={{ color: accent }}
-                  >
-                    <Languages className="h-5 w-5" />
+                  <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)]">
+                    <Languages className="h-6 w-6" />
                   </div>
-                  <h2 className="text-base font-semibold text-[var(--i2-text)]">
+                  <h2 className="text-[15px] font-semibold text-[var(--i2-text)]">
                     {isZh ? '随时开口，自动识别双方语言' : isAr ? 'تحدث بحرية — نتعرف على اللغة تلقائياً' : 'Speak naturally — languages detected automatically'}
                   </h2>
-                  <p className="mt-1.5 max-w-sm text-xs leading-relaxed" style={{ color: mutedText }}>
-                    {isZh
-                      ? '我方对话靠右，对方对话靠左；原文与地道译文合并在同一气泡，边说边译，后台自动精校文字。'
-                      : isAr
-                        ? 'كلامك على اليمين والطرف الآخر على اليسار، مع دمج الأصل والترجمة الفورية في فقاعة واحدة.'
-                        : 'Your speech appears on the right, the other person on the left. Original and idiomatic translation stream live inside one clean bubble.'}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void handlePasteClipboard()}
+                    className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 text-xs font-medium text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)] active:scale-[0.98]"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5" />
+                    {isZh ? '粘贴文本' : isAr ? 'لصق النص' : 'Paste text'}
+                  </button>
                 </div>
               ) : (
                 <div className="flex flex-col gap-3.5 pb-4">
@@ -2527,10 +2557,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                         className={`flex w-full ${isRight ? 'justify-end' : 'justify-start'}`}
                       >
                         <article
+                          dir="ltr"
                           className={`group relative w-fit max-w-[90%] sm:max-w-[78%] rounded-2xl border px-4 py-3 shadow-[0_1px_4px_rgba(0,0,0,0.06)] transition-colors ${
                             isRight
-                              ? 'rounded-br-sm border-[var(--i2-brand)]/35 bg-white/95 dark:bg-zinc-900/95'
-                              : 'rounded-bl-sm border-[var(--i2-border)] bg-white/95 dark:bg-zinc-900/95'
+                              ? 'rounded-br-sm border-[var(--i2-brand)]/35 bg-white/95 dark:bg-[#1E1F20]'
+                              : 'rounded-bl-sm border-[var(--i2-border)] bg-white/95 dark:bg-[#1E1F20]'
                           }`}
                         >
                           {/* Subtle Turn Header: Direction + Live Status + Hover Actions */}
@@ -2539,7 +2570,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                               <span className="font-medium text-[var(--i2-text)]">
                                 {isRight ? (isZh ? '我方' : isAr ? 'أنا' : 'Me') : (isZh ? '对方' : isAr ? 'الطرف الآخر' : 'Other')}
                               </span>
-                              <span className="opacity-70">
+                              <span dir="ltr" className="whitespace-nowrap opacity-70">
                                 {displayLangName(bubble.sourceLanguage)} → {displayLangName(bubble.targetLanguage)}
                               </span>
                               {bubble.isLive ? (
@@ -2556,81 +2587,85 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                             </div>
 
                             {!bubble.isLive && (
-                              <div className="flex items-center gap-1 opacity-75 transition group-hover:opacity-100">
+                              <div className="flex items-center gap-1">
                                 {lastSegObj && (
                                   <button
                                     type="button"
                                     onClick={() => void handleReplaySegment(lastSegObj)}
                                     disabled={replayingSegId === lastSegObj.id}
-                                    className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                                    className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] active:scale-95 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
                                     title={t.replay}
+                                    aria-label={t.replay}
                                   >
-                                    {replayingSegId === lastSegObj.id ? (
-                                      <Loader2 className="h-3 w-3 animate-spin" />
-                                    ) : (
-                                      <Volume2 className="h-3.5 w-3.5" />
-                                    )}
+                                    {replayingSegId === lastSegObj.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Volume2 className="h-4 w-4" />}
                                   </button>
                                 )}
                                 <button
                                   type="button"
                                   onClick={() => void handleCopyBubble(bubble.bubbleId, bubble.sourceText, bubble.translatedText)}
-                                  className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                                  title={isZh ? '复制双语' : 'Copy'}
+                                  className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
+                                  title={isZh ? "复制双语" : "Copy"}
+                                  aria-label={isZh ? "复制双语" : "Copy bilingual text"}
                                 >
-                                  {copiedBubbleId === bubble.bubbleId ? (
-                                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                                  ) : (
-                                    <Copy className="h-3 w-3" />
-                                  )}
+                                  {copiedBubbleId === bubble.bubbleId ? <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-4 w-4" />}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setAttentionCard({
-                                      sourceText: bubble.sourceText,
-                                      translatedText: bubble.translatedText,
-                                      sourceLanguage: bubble.sourceLanguage,
-                                      targetLanguage: bubble.targetLanguage,
-                                      segment: lastSegObj ?? undefined,
-                                    })
-                                  }
-                                  className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                                  title={isZh ? '全屏放大展示' : isAr ? 'عرض بملء الشاشة' : 'Fullscreen Attention Card'}
-                                >
-                                  <Maximize2 className="h-3 w-3" />
-                                </button>
-                                {lastSegObj && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setEditingBubbleId(bubble.bubbleId);
-                                      setEditingSegId(lastSegObj.id);
-                                      setEditingSourceText(lastSegObj.sourceText);
-                                    }}
-                                    className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                                    title={isZh ? '修改原文并重译' : isAr ? 'تعديل النص وإعادة الترجمة' : 'Edit & Re-translate'}
-                                  >
-                                    <Pencil className="h-3 w-3" />
-                                  </button>
-                                )}
-                                {mode === 'language_learning' && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void handleSaveToLanguageCenter(
-                                        bubble.sourceText.slice(0, 80),
-                                        bubble.translatedText.slice(0, 140),
-                                        bubble.sourceLanguage,
-                                        bubble.sourceText,
-                                      )
-                                    }
-                                    className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                                    title={t.savePhrase}
-                                  >
-                                    <BookOpen className="h-3 w-3" />
-                                  </button>
-                                )}
+                                <details className="relative">
+                                  <summary className="flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] [&::-webkit-details-marker]:hidden" aria-label={isZh ? "更多气泡操作" : "More bubble actions"} title={isZh ? "更多操作" : "More actions"}>
+                                    <MoreHorizontal className="h-4 w-4" />
+                                  </summary>
+                                  <div dir={isAr ? "rtl" : "ltr"} className="absolute right-0 bottom-full z-30 mb-1 flex min-w-[184px] flex-col gap-0.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-1 shadow-xl">
+                                    <button
+                                      type="button"
+                                      onClick={(event) => {
+                                        event.currentTarget.closest('details')?.removeAttribute('open');
+                                        setAttentionCard({
+                                          sourceText: bubble.sourceText,
+                                          translatedText: bubble.translatedText,
+                                          sourceLanguage: bubble.sourceLanguage,
+                                          targetLanguage: bubble.targetLanguage,
+                                          segment: lastSegObj ?? undefined,
+                                        });
+                                      }}
+                                      className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-start text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
+                                    >
+                                      <Maximize2 className="h-4 w-4 shrink-0" />
+                                      {isZh ? "全屏放大展示" : isAr ? "عرض بملء الشاشة" : "Show full screen"}
+                                    </button>
+                                    {lastSegObj && (
+                                      <button
+                                        type="button"
+                                        onClick={(event) => {
+                                          event.currentTarget.closest('details')?.removeAttribute('open');
+                                          setEditingBubbleId(bubble.bubbleId);
+                                          setEditingSegId(lastSegObj.id);
+                                          setEditingSourceText(lastSegObj.sourceText);
+                                        }}
+                                        className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-start text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
+                                      >
+                                        <Pencil className="h-4 w-4 shrink-0" />
+                                        {isZh ? "修改原文并重译" : isAr ? "تعديل النص وإعادة الترجمة" : "Edit & re-translate"}
+                                      </button>
+                                    )}
+                                    {mode === "language_learning" && (
+                                      <button
+                                        type="button"
+                                        onClick={(event) => {
+                                          event.currentTarget.closest('details')?.removeAttribute('open');
+                                          void handleSaveToLanguageCenter(
+                                            bubble.sourceText.slice(0, 80),
+                                            bubble.translatedText.slice(0, 140),
+                                            bubble.sourceLanguage,
+                                            bubble.sourceText,
+                                          );
+                                        }}
+                                        className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-start text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-fill-secondary)]"
+                                      >
+                                        <BookOpen className="h-4 w-4 shrink-0" />
+                                        {t.savePhrase}
+                                      </button>
+                                    )}
+                                  </div>
+                                </details>
                               </div>
                             )}
                           </div>
@@ -2639,6 +2674,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                             <div className="mb-2 space-y-2">
                               <textarea
                                 autoFocus
+                                dir={srcRtl ? "rtl" : "ltr"}
                                 rows={2}
                                 value={editingSourceText}
                                 onChange={(e) => setEditingSourceText(e.target.value)}
@@ -2741,128 +2777,123 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             </div>
             )}
 
-            {/* Optional Expandable Quick Text Input (hidden by default for minimalist screen) */}
+            {/* Text entry is optional; speech remains the primary path. */}
             {showQuickInput && (
               <form
                 onSubmit={(e) => void handleSendQuickText(e)}
-                className="mb-2 flex shrink-0 items-center gap-2 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2"
+                className="mb-2 flex shrink-0 items-center gap-2 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2"
               >
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   autoFocus
+                  dir="auto"
                   value={quickText}
                   onChange={(e) => setQuickText(e.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      event.currentTarget.form?.requestSubmit();
+                    }
+                  }}
                   placeholder={t.quickPlaceholder}
-                  className="min-w-0 flex-1 bg-transparent text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
+                  className="max-h-28 min-h-10 min-w-0 flex-1 resize-none bg-transparent py-1 text-sm leading-relaxed text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)]"
                 />
                 <button
                   type="submit"
                   disabled={sendingQuickText || !quickText.trim()}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium text-white transition disabled:opacity-40 cursor-pointer"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-semibold text-white transition disabled:opacity-40"
                   style={{ background: accent }}
                 >
                   {sendingQuickText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                   <span>{t.quickSend}</span>
                 </button>
+                <button type="button" onClick={() => setShowQuickInput(false)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]" aria-label={isZh ? "关闭输入" : "Close input"}>
+                  <X className="h-4 w-4" />
+                </button>
               </form>
             )}
 
-            {/* ── Minimalist Docked Bottom Bar: Always-Visible Microphone + Essential Controls ── */}
-            <div className="shrink-0 sticky bottom-0 z-20 border-t border-[var(--i2-border)] bg-[var(--i2-bg)]/95 backdrop-blur-sm pt-2.5 pb-1.5">
-              <div className="flex items-center justify-between gap-2">
-                {/* Left: Auto-Direction Selector + Keyboard Input Toggle */}
-                <div className="flex items-center gap-1.5">
-                  <div className="inline-flex items-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-0.5 text-[11px] font-medium">
-                    {(
-                      [
-                        { v: 'AUTO' as const, label: isZh ? '自动' : isAr ? 'تلقائي' : 'Auto' },
-                        { v: 'A' as const, label: isZh ? '我方' : isAr ? 'أنا' : 'Me' },
-                        { v: 'B' as const, label: isZh ? '对方' : isAr ? 'الآخر' : 'Other' },
-                      ] as const
-                    ).map((opt) => {
-                      const active = activeSpeakerDir === opt.v;
-                      return (
-                        <button
-                          key={opt.v}
-                          type="button"
-                          onClick={() => handleSwitchDirection(opt.v)}
-                          className="rounded-md px-2 py-1 transition cursor-pointer"
-                          style={
-                            active
-                              ? { background: accent, color: '#FFFFFF' }
-                              : { color: mutedText }
-                          }
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowQuickInput((v) => !v)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                    style={showQuickInput ? { borderColor: accent, color: accent } : undefined}
-                    title={isZh ? '打字翻译' : 'Type to translate'}
-                    aria-label={isZh ? '打字翻译' : 'Type to translate'}
-                  >
-                    <Keyboard className="h-4 w-4" />
-                  </button>
-                </div>
-
-                {/* Center: Hero Microphone Start / Stop Button */}
-                <div className="flex items-center gap-2.5">
-                  {!isLive ? (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => void handleStartInterpreter()}
-                      className="inline-flex h-11 items-center justify-center gap-2 rounded-full px-6 text-sm font-medium text-white shadow-sm transition hover:opacity-95 disabled:opacity-60 cursor-pointer"
-                      style={{ background: accent }}
-                    >
-                      {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
-                      <span>{isBusy ? t.connectingBtn : (isZh ? '开始对话' : isAr ? 'ابدأ' : 'Speak')}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void handleStopInterpreter()}
-                      className="inline-flex h-11 items-center justify-center gap-2.5 rounded-full bg-red-600 px-5 text-sm font-medium text-white shadow-sm transition hover:bg-red-700 cursor-pointer"
-                    >
-                      <Square className="h-3.5 w-3.5 fill-current" />
-                      <WaveBars live={audioLevel > 0.03 && audioGateState !== 'SPEAKING_TTS' && audioGateState !== 'COOLDOWN'} bars={4} />
-                      <span className="font-mono text-xs tabular-nums">{formatTimer(elapsedSec)}</span>
-                      {(audioGateState === 'SPEAKING_TTS' || audioGateState === 'COOLDOWN') && (
-                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-normal">
-                          {isZh ? '播报防回声' : isAr ? 'حماية الصدى' : 'Speaking'}
-                        </span>
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                {/* Right: Quick Mute / Speaker Toggle */}
-                <div className="flex items-center justify-end">
-                  <button
-                    type="button"
-                    onClick={() => setAudioControls((c) => ({ ...c, muted: !c.muted }))}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                    style={audioControls.muted ? { color: '#DC2626', borderColor: 'rgba(220,38,38,0.35)' } : undefined}
-                    title={audioControls.muted ? t.unmute : t.mute}
-                    aria-label={audioControls.muted ? t.unmute : t.mute}
-                  >
-                    {audioControls.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-                  </button>
-                </div>
+            {/* Thumb-first dock: language pair on row one, three high-value actions on row two. */}
+            <div className="sticky bottom-0 z-20 shrink-0 border-t border-[var(--i2-border)] bg-[var(--i2-bg)]/95 px-1 pt-3 pb-1 backdrop-blur-md">
+              <div className="mb-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setLangModalTarget("my")}
+                  className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-center text-[13px] font-semibold leading-tight text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
+                  aria-label={isZh ? "选择我方语言" : "Choose my language"}
+                >
+                  <span className="whitespace-normal">{displayLangName(myLanguage)}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSwapLanguages}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
+                  title={t.swapLang}
+                  aria-label={t.swapLang}
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLangModalTarget("other")}
+                  className="flex h-11 min-w-0 flex-1 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-center text-[13px] font-semibold leading-tight text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
+                  aria-label={isZh ? "选择对方语言" : "Choose the other language"}
+                >
+                  <span className="whitespace-normal">{displayLangName(otherLanguage)}</span>
+                </button>
               </div>
+
+              <div className="flex items-center justify-between gap-5 px-1">
+                <button
+                  type="button"
+                  onClick={() => setShowQuickInput((v) => !v)}
+                  className={showQuickInput ? "flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-brand)] bg-[var(--i2-surface)] text-[var(--i2-brand)] transition active:scale-95" : "flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition active:scale-95"}
+                  title={isZh ? "键盘输入" : "Text input"}
+                  aria-label={isZh ? "键盘输入" : "Text input"}
+                  aria-pressed={showQuickInput}
+                >
+                  <Keyboard className="h-5 w-5" />
+                </button>
+
+                <div className="relative flex flex-1 items-center justify-center">
+                  {isLive && (
+                    <>
+                      <span className="absolute h-[84px] w-[84px] animate-pulse rounded-full opacity-20" style={{ background: accent }} />
+                      <span className="absolute h-[76px] w-[76px] rounded-full border" style={{ borderColor: accent, opacity: 0.45 }} />
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => isLive ? void handleStopInterpreter() : void handleStartInterpreter()}
+                    aria-pressed={isLive}
+                    aria-label={isLive ? (isZh ? "结束本轮对话" : "End conversation") : (isZh ? "开始自动语音翻译" : "Start voice translation")}
+                    style={{ background: isLive ? "#B3261E" : accent }}
+                    className="relative z-10 flex h-[68px] w-[68px] shrink-0 items-center justify-center rounded-full text-white shadow-[0_8px_26px_rgba(0,0,0,0.18)] transition active:scale-[0.96] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--i2-brand)]/30"
+                  >
+                    {isBusy ? <Loader2 className="h-7 w-7 animate-spin" /> : isLive ? <WaveBars live={audioLevel > 0.03 && audioGateState !== "SPEAKING_TTS" && audioGateState !== "COOLDOWN"} bars={5} /> : <Mic className="h-7 w-7" />}
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSplitView((v) => !v)}
+                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:text-[var(--i2-text)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
+                  style={splitView ? { borderColor: accent, color: accent, background: accentSoft } : undefined}
+                  title={isZh ? "面对面双屏" : isAr ? "وضع المواجهة" : "Face-to-face view"}
+                  aria-label={isZh ? "面对面双屏" : "Face-to-face view"}
+                  aria-pressed={splitView}
+                >
+                  <FlipVertical2 className="h-5 w-5" />
+                </button>
+              </div>
+              {isLive && <div className="mt-1.5 text-center font-mono text-[10px] tabular-nums text-[var(--i2-text-tertiary)]">{formatTimer(elapsedSec)}</div>}
             </div>
           </div>
         )}
-
         {/* TAB 2: AI Polish & Study Notes */}
         {activeTab === 'refined' && (
-          <div className="space-y-4">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain space-y-4 pb-4">
             {!refinementBundle && refinedSegments.length === 0 ? (
               <div className="i2-glass px-6 py-12 text-center" style={{ borderRadius: '24px' }}>
                 <Feather className="mx-auto mb-3 h-5 w-5" style={{ color: accent }} />
@@ -2993,7 +3024,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
         {/* TAB 3: Bilingual Vector PDF Generator */}
         {activeTab === 'pdf' && (
-          <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain grid gap-5 lg:grid-cols-[1.2fr_1fr] pb-4">
             <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
               <h3 className="text-sm font-semibold">{t.pdfTitle}</h3>
               <p className="mt-1 text-xs leading-relaxed" style={{ color: mutedText }}>
@@ -3143,7 +3174,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
         {/* TAB 4: Remote Room (only visible in Remote Room mode) */}
         {activeTab === 'livekit' && (
-          <div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain grid gap-5 lg:grid-cols-[1fr_1.2fr] pb-4">
             <div className="i2-glass p-5" style={{ borderRadius: '24px' }}>
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold">{t.remoteTitle}</h3>

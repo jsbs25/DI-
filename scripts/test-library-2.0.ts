@@ -73,16 +73,20 @@ test('offline reading progress retry queue is isolated by account', () => {
 
 
 test('official Arabic catalog search links preserve the user query safely', () => {
-  const portals = buildOfficialCatalogPortalLinks('  مقدمة ابن خلدون & تاريخ  ', 'zh');
-  assert.equal(portals.length, 2);
+  const query = 'مقدمة ابن خلدون & تاريخ';
+  const portals = buildOfficialCatalogPortalLinks(`  ${query}  `, 'zh');
+  assert.deepEqual(
+    portals.map((item) => item.id),
+    ['shamela', 'turath', 'waqfeya', 'aco', 'alwaraq', 'islamweb', 'noor', 'qdl'],
+    'the official catalog set remains complete and in its stable display order',
+  );
   const noor = portals.find((item) => item.id === 'noor');
   const waqfeya = portals.find((item) => item.id === 'waqfeya');
   assert.ok(noor?.href.startsWith('https://www.noor-book.com/'));
-  assert.ok(waqfeya?.href.startsWith('https://waqfeya.net/search.php?'));
-  assert.ok(noor?.href.includes(encodeURIComponent('مقدمة ابن خلدون & تاريخ')));
-  assert.ok(waqfeya?.href.includes(encodeURIComponent('مقدمة ابن خلدون & تاريخ')));
+  assert.ok(waqfeya?.href.startsWith('https://waqfeya.net/books?q='));
+  assert.ok(portals.every((item) => item.href.includes(encodeURIComponent(query))));
   assert.equal(buildOfficialCatalogPortalLinks('   ', 'ar').length, 0);
-  assert.match(buildOfficialCatalogPortalLinks('فقه', 'ar')[0].label, /مكتبة نور/);
+  assert.match(buildOfficialCatalogPortalLinks('فقه', 'ar').find((item) => item.id === 'noor')?.label || '', /مكتبة نور/);
 });
 
 // 1. Real EPUB Fixture Integrity & Pagination
