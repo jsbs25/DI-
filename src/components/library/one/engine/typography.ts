@@ -120,7 +120,7 @@ export function splitBidiRuns(text: string): BidiRun[] {
     current = '';
   };
   for (const char of value) {
-    const nextDirection = strongRtl.test(char) ? 'rtl' : strongLtr.test(char) ? 'ltr' : direction;
+    const nextDirection: 'rtl' | 'ltr' = strongRtl.test(char) ? 'rtl' : strongLtr.test(char) ? 'ltr' : direction;
     if (current && nextDirection !== direction && (strongRtl.test(char) || strongLtr.test(char))) flush();
     direction = nextDirection;
     current += char;
