@@ -233,6 +233,77 @@ async function crawlViaSearch(source: 'hindawi' | 'standardebooks' | 'gutenberg'
   })));
 }
 
+
+async function crawlGutendex(): Promise<number> {
+  const page = (state.cursors['gutendex:en'] || 0) + 1;
+  const data = await fetchJson(`https://gutendex.com/books/?languages=en&page=${page}`, 40_000);
+  state.cursors['gutendex:en'] = page;
+  const results: any[] = data?.results || [];
+  return addBooks(results.map(b => ({
+    id: `gutenberg:${b.id}`,
+    source: 'gutenberg',
+    externalId: String(b.id),
+    title: String(b.title || ''),
+    author: (b.authors || []).map((a: any) => a.name).join(', '),
+    language: 'en' as const,
+    category: classify(`${b.title} ${(b.subjects || []).join(' ')}`),
+    coverImage: b.formats?.['image/jpeg'],
+    sourceUrl: `https://www.gutenberg.org/ebooks/${b.id}`,
+    epubUrl: b.formats?.['application/epub+zip'],
+    textUrl: b.formats?.['text/plain; charset=utf-8'] || b.formats?.['text/plain'],
+    rights: 'PUBLIC_DOMAIN',
+    canImport: true,
+    description: String((b.summaries || [])[0] || '').slice(0, 300),
+  })));
+}
+
+async function crawlOpenLibrary(lang: 'en' | 'ar'): Promise<number> {
+  const key = `openlibrary:${lang}`;
+  const page = (state.cursors[key] || 0) + 1;
+  const code = lang === 'en' ? 'eng' : 'ara';
+  const data = await fetchJson(`https://openlibrary.org/search.json?q=language%3A${code}&page=${page}&limit=100&fields=key,title,author_name,cover_i,language,subject`, 40_000);
+  if (!Array.isArray(data?.docs)) throw new Error('Open Library search unavailable');
+  state.cursors[key] = page;
+  return addBooks(data.docs.map((d: any) => ({
+    id: `openlibrary:${String(d.key || '').replace('/works/', '')}`,
+    source: 'openlibrary',
+    externalId: String(d.key || '').replace('/works/', ''),
+    title: String(d.title || ''),
+    author: (d.author_name || []).join(', '),
+    language: lang,
+    category: classify(`${d.title} ${(d.subject || []).slice(0, 5).join(' ')}`),
+    coverImage: d.cover_i ? `https://covers.openlibrary.org/b/id/${d.cover_i}-L.jpg` : undefined,
+    sourceUrl: `https://openlibrary.org${d.key}`,
+    rights: 'METADATA_ONLY',
+    canImport: false,
+    description: '',
+  })));
+}
+
+async function crawlAco(): Promise<number> {
+  const page = (state.cursors['aco:page'] || 0) + 1;
+  state.cursors['aco:page'] = page;
+  const res = await fetch(`https://aco.dlib.nyu.edu/browse?page=${page}`, {
+    signal: AbortSignal.timeout(30_000),
+    headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' },
+  });
+  if (!res.ok) throw new Error(`ACO HTTP ${res.status}`);
+  const html = await res.text();
+  const books: ResourceBook[] = [];
+  const seen = new Set<string>();
+  for (const m of html.matchAll(/href="https:\/\/aco\.dlib\.nyu\.edu\/book\/([a-z0-9_]+)\/1"[^>]*>([^<]{2,120})</gi)) {
+    if (seen.has(m[1])) continue;
+    seen.add(m[1]);
+    books.push({
+      id: `aco:${m[1]}`, source: 'aco', externalId: m[1],
+      title: m[2].trim(), author: '', language: 'ar', category: classify(m[2]),
+      sourceUrl: `https://aco.dlib.nyu.edu/book/${m[1]}/1`,
+      rights: 'OPEN_ACCESS', canImport: false, description: '',
+    });
+  }
+  return addBooks(books);
+}
+
 export async function crawlResourceBatch(): Promise<{ added: number; counts: Record<string, number> }> {
   loadResourceLibrary();
   if (crawling) return { added: 0, counts: resourceCounts() };
@@ -247,6 +318,10 @@ export async function crawlResourceBatch(): Promise<{ added: number; counts: Rec
     try { added += await crawlViaSearch('standardebooks', ['literature', 'history', 'philosophy', 'poetry', 'science'], 'en'); } catch (e) { console.warn('[resource-library] standardebooks', e); }
     try { added += await crawlWikisource('zh'); } catch (e) { console.warn('[resource-library] zh wikisource', e); }
     try { added += await crawlWikisource('ar'); } catch (e) { console.warn('[resource-library] ar wikisource', e); }
+    try { added += await crawlGutendex(); } catch (e) { console.warn('[resource-library] gutendex', e); }
+    try { added += await crawlOpenLibrary('en'); } catch (e) { console.warn('[resource-library] openlibrary en', e); }
+    try { added += await crawlOpenLibrary('ar'); } catch (e) { console.warn('[resource-library] openlibrary ar', e); }
+    try { added += await crawlAco(); } catch (e) { console.warn('[resource-library] aco', e); }
     if (added > 0) save();
     console.log(`[resource-library] batch added ${added}`, resourceCounts());
   } finally {
