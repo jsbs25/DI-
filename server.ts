@@ -41,6 +41,7 @@ import { handleReaderFontAssetRoute, handleReaderFontsCssRoute } from './server/
 import { oneAiDb } from './server/oneAi/db.ts';
 import { autoActivateReadyEndpoints, runGlobalModelDiscovery } from './server/oneAi/discovery.ts';
 import { oneAiRouter } from './server/oneAi/router.ts';
+import { sanitizeBookReadingPosition, sanitizeQuoteContext } from './server/library/readerLocation.ts';
 import {
   ALLOWED_EXPRESSIVE_VOICES,
   buildExpressiveTtsStyle,
