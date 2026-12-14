@@ -1,6 +1,6 @@
 # Research register
 
-Last reviewed: 2026-12-13. Re-check vendor documentation and repository activity before adopting any component. A repository being useful for research does not mean its weights, datasets, or hosted APIs are licensed or priced suitably for production.
+Last reviewed: 2026-12-14. Re-check vendor documentation and repository activity before adopting any component. A repository being useful for research does not mean its weights, datasets, or hosted APIs are licensed or priced suitably for production.
 
 ## Primary live-translation systems
 
@@ -79,3 +79,11 @@ Last reviewed: 2026-12-13. Re-check vendor documentation and repository activity
 - sherpa-onnx: https://github.com/k2-fsa/sherpa-onnx and https://k2-fsa.github.io/sherpa/onnx/ — useful deployment/runtime framework for streaming ASR, VAD and endpointing across Node/WASM/mobile. Model coverage is model-specific; the framework alone is not proof of a robust Arabic/Levantine model. No new dependency is added.
 
 **Adoption decision:** retain Gemini Live as current production route; continue transport-only experiments without changing the default. Qwen3-ASR is the strongest low-cost research candidate to test on the user's Apple Silicon laptop first, but actual real-time factor, memory, Arabic/Levantine error rate, and streaming revision quality must be measured before any deployment decision.
+
+
+## 2026-12-14 — incremental event and UI contract refresh
+
+- OpenAI Realtime API reference documents append-only transcript deltas for Realtime Translation and separate speech-start/speech-stop VAD events. The UI must append deltas within the active item/segment and must not treat silence detection as the only time translation may begin. Source: https://developers.openai.com/api/reference/typescript/resources/realtime (reviewed 2026-12-14).
+- OpenAI Realtime server events document `conversation.item.input_audio_transcription.delta` with `item_id` and a distinct completed event; event identity is therefore required when reconciling concurrent utterances. Source: https://developers.openai.com/api/reference/resources/realtime/server-events (reviewed 2026-12-14).
+- OpenAI VAD docs describe `speech_started` and `speech_stopped` events as activity signals, not a requirement to delay all interim output until silence. Source: https://developers.openai.com/api/docs/guides/realtime-vad (reviewed 2026-12-14).
+- These are protocol references, not an adoption decision. No OpenAI paid endpoint was activated, no provider routing changed, and no new cost was incurred. Gemini remains the existing primary route; continue provider-specific packet framing and benchmark comparisons independently.

@@ -303,3 +303,26 @@
   .li-dot-live, .li-mic-btn-on { animation: none; }
   .li-pair, .li-face-line { transition: none; }
 }
+
+
+/* Conversation-first live translation: one utterance, one bilingual message bubble. */
+.li-chat-stage { max-width: 900px; padding-top: 18px; }
+.li-chat-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 2px 18px; }
+.li-chat-list { display: flex; flex-direction: column; gap: 14px; }
+.li-chat-row { display: flex; width: 100%; }
+.li-chat-row-right { justify-content: flex-end; }
+.li-chat-row-left { justify-content: flex-start; }
+.li-chat-bubble { width: fit-content; max-width: min(86%, 680px); min-width: min(220px, 78%); padding: 12px 15px; border: 1px solid var(--one-border, rgba(0,0,0,.09)); border-radius: 18px; background: var(--one-surface, #fff); box-shadow: 0 1px 3px rgba(0,0,0,.035); }
+.li-chat-bubble-right { border-bottom-right-radius: 5px; }
+.li-chat-bubble-left { border-bottom-left-radius: 5px; }
+.li-chat-bubble-live { border-color: color-mix(in srgb, var(--one-accent, #b8381f) 42%, transparent); }
+.li-chat-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 7px; color: var(--one-text-muted, rgba(29,27,24,.55)); font-size: 11px; }
+.li-chat-speaker { color: var(--one-text, #1d1b18); font-weight: 600; }
+.li-chat-live { display: inline-flex; align-items: center; gap: 5px; color: var(--one-accent, #b8381f); }
+.li-chat-live i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: li-pulse 1.3s ease-in-out infinite; }
+.li-chat-source { margin: 0; color: var(--one-text-muted, rgba(29,27,24,.68)); font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.li-chat-divider { height: 1px; margin: 8px 0; background: var(--one-border, rgba(0,0,0,.08)); }
+.li-chat-target { margin: 0; color: var(--one-text, #1d1b18); font-size: 18px; font-weight: 550; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.li-chat-caret { display: inline-block; width: 2px; height: 1em; margin-inline-start: 4px; vertical-align: -2px; background: var(--one-accent, #b8381f); animation: li-pulse 1.1s ease-in-out infinite; }
+@keyframes li-pulse { 50% { opacity: .35; } }
+@media (max-width: 560px) { .li-chat-stage { padding: 10px 10px 0; } .li-chat-bubble { max-width: 92%; min-width: min(190px, 84%); padding: 11px 12px; } .li-chat-target { font-size: 17px; } }
