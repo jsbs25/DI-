@@ -1239,12 +1239,12 @@ export class InterpreterAudioEngine {
             msg.channel === 'B' ? 'B' : 'A',
           );
         } else if (msg.type === 'session.segment.cancelled' && msg.segmentId) {
-          clearClientSpeechStart(this.clientLiveLatency, msg.channel === 'B' ? 'B' : 'A');
+          this.clearClientSpeechStartForTurn(msg.channel === 'B' ? 'B' : 'A');
           this.callbacks.onSegmentCancelled?.(String(msg.segmentId));
         } else if (msg.type === 'session.segment.finalized' && msg.segment) {
           const finalizedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
           this.reportClientFirstVisibleTranslation(finalizedDir, msg.segment.id, msg.segment.translatedText);
-          clearClientSpeechStart(this.clientLiveLatency, finalizedDir);
+          this.clearClientSpeechStartForTurn(finalizedDir);
           const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
           if (finalizedDir === speculativeDir) {
             this.lastAuthoritativeDeltaAt = Date.now();
@@ -1386,6 +1386,15 @@ export class InterpreterAudioEngine {
    * translated text attached to a real backend segment. performance.now() is
    * used at both endpoints; server Date.now() must never be subtracted here.
    */
+  private clearClientSpeechStartForTurn(channel: 'A' | 'B') {
+    clearClientSpeechStart(this.clientLiveLatency, channel);
+    // AUTO shares a physical microphone between both directions. When one
+    // channel wins turn arbitration, clear the shadow onset on the other too.
+    if (this.activeChannel === 'AUTO') {
+      clearClientSpeechStart(this.clientLiveLatency, channel === 'A' ? 'B' : 'A');
+    }
+  }
+
   private reportClientFirstVisibleTranslation(
     channel: 'A' | 'B',
     segmentId: unknown,
