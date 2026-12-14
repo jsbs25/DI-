@@ -1144,8 +1144,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             const value = Math.round(ms);
             if (metric === 'first_source_transcript_ms') {
               setFirstSourceMs(value);
-            } else if (metric === 'first_translated_transcript_ms' || metric === 'first_translated_audio_ms') {
-              setFirstTokenMs(value);
+            } else if (metric === 'first_visible_translated_text_ms' || metric === 'first_translated_transcript_ms') {
+              // Keep the first user-visible translated-text latency; audio/provider timings
+              // are separate and must not overwrite this value.
+              setFirstTokenMs((prev) => prev === null ? value : prev);
             } else if (metric === 'final_sentence_latency_ms') {
               setFinalTranslationMs(value);
             }
