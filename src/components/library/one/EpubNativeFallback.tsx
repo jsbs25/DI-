@@ -214,7 +214,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
             'text-align': 'start',
             'text-indent': '0',
             'margin-block': '0 0.82em',
-            'line-height': 'max(1.95, 1.95em)',
+            'line-height': '1.95',
             'letter-spacing': '0',
             'unicode-bidi': 'plaintext',
           },
