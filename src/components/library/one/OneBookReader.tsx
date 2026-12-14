@@ -40,6 +40,8 @@ import type {
   BookAnnotation,
   BookChapterOutline,
   BookSegmentItem,
+  BookReadingLocation,
+  BookReadingPosition,
   Language,
 } from '../../../types/index.ts';
 import {
@@ -103,6 +105,9 @@ import { AiReadingAssistant } from './AiReadingAssistant.tsx';
 import { ReaderChrome } from './ReaderChrome.tsx';
 import { InstantWordCard } from './InstantWordCard.tsx';
 import { extractWordAtPoint } from './wordTapUtils.ts';
+import { createReaderLocationRecord } from './engine/location.ts';
+import { createTypographyProfile } from './engine/typography.ts';
+import { createReaderQuoteContext } from './engine/annotations.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 
 export interface ReadingProgressDetail {
@@ -112,6 +117,7 @@ export interface ReadingProgressDetail {
   segmentIndex?: number;
   cfi?: string;
   keepalive?: boolean;
+  readerLocation?: BookReadingLocation;
 }
 
 export interface OneBookReaderProps {
@@ -122,6 +128,7 @@ export interface OneBookReaderProps {
   initialScrollRatio?: number;
   initialPageNumber?: number;
   initialEpubCfi?: string;
+  initialReaderLocation?: BookReadingLocation | null;
   initialAnnotations?: BookAnnotation[];
   segmentOutline?: BookChapterOutline[];
   initialSegments?: BookSegmentItem[];
@@ -180,6 +187,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   initialSegmentIndex,
   initialPageNumber = 1,
   initialEpubCfi,
+  initialReaderLocation,
   initialAnnotations = [],
   segmentOutline,
   initialSegments,
@@ -192,6 +200,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 }) => {
   const locale: LibraryLocale = resolveLibraryLocale(lang);
   const uiRtl = locale === 'ar';
+  const initialLocator = initialReaderLocation?.locator;
+  const readerFormat: 'epub' | 'pdf' | 'text' = isPdfBook(book) ? 'pdf' : isEpubBook(book) ? 'epub' : 'text';
+  const resolvedInitialSegmentIndex =
+    initialLocator?.type === 'segment' ? initialLocator.segmentIndex ?? initialSegmentIndex : initialSegmentIndex;
+  const resolvedInitialPageNumber =
+    initialLocator?.type === 'pdf-page' ? initialLocator.page : initialPageNumber;
+  const resolvedInitialEpubCfi =
+    initialLocator?.type === 'epub-cfi' ? initialLocator.cfi : initialEpubCfi;
 
   const pdfSourceUrl = useMemo(() => {
     if (!isPdfBook(book)) return undefined;
@@ -327,6 +343,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     pageNumber?: number;
     contextPassage?: string;
     pageImageBase64?: string;
+    readerLocation?: BookReadingPosition;
     autoAction?: ReadingAiAction;
     autoRunSeq: number;
   }>({
@@ -359,6 +376,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     try { window.localStorage.setItem('one_reader_tts_rate', String(ttsRate)); } catch {}
   }, [ttsRate]);
 
+  const activeReaderLocationRef = useRef<BookReadingPosition | null>(initialLocator || null);
   const readerRootRef = useRef<HTMLDivElement>(null);
   const readerChromeSnapshotRef = useRef<ReaderChromeSnapshot>({
     title: book.title,
@@ -526,7 +544,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           return true;
         };
         try {
-          const startSeg = Math.max(0, (initialSegmentIndex || 0) - 40);
+          const startSeg = Math.max(0, (resolvedInitialSegmentIndex || 0) - 40);
           const ok = await fetchWindow(startSeg, 200);
           if (ok) {
             // Background-prefetch the following window so page turns stay instant
@@ -764,14 +782,26 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     if (lastSavedTextKeyRef.current === saveKey) return;
     const timer = window.setTimeout(() => {
       lastSavedTextKeyRef.current = saveKey;
+      const firstBlock = activePage.blocks[0];
+      const sourceSegment = segmentsMap.get(segIdx);
+      const readerLocation = createReaderLocationRecord(book.id, readerFormat, {
+        type: 'segment',
+        chapterId: chId,
+        segmentId: sourceSegment?.id,
+        segmentIndex: segIdx,
+        offset: firstBlock?.segmentOffset || 0,
+        progression: pct / 100,
+      });
+      if (readerLocation) activeReaderLocationRef.current = readerLocation.locator;
       onSaveProgressRef.current(pct, chId, chTitle, {
         segmentIndex: segIdx,
         pageNumber: safePageIndex + 1,
         totalPages: chapterPages.length,
+        readerLocation: readerLocation || undefined,
       });
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [activePage, book.id, book.title, chapterPages.length, currentChapterIndex, currentChapterOutline, pdfMode, safePageIndex, totalSegments]);
+  }, [activePage, book.id, book.title, chapterPages.length, currentChapterIndex, currentChapterOutline, pdfMode, readerFormat, safePageIndex, segmentsMap, totalSegments]);
 
   const jumpToLastPageRef = useRef(false);
   useEffect(() => {
@@ -1085,7 +1115,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       color?: BookAnnotation['color'];
       kind: 'highlight' | 'bookmark' | 'note';
       pageIndex?: number;
+      readerLocation?: BookReadingPosition;
+      quoteContext?: BookAnnotation['quoteContext'];
     }) => {
+      const anchoredPayload = {
+        ...payload,
+        readerLocation: payload.readerLocation || activeReaderLocationRef.current || undefined,
+        quoteContext: payload.quoteContext || createReaderQuoteContext(
+          activePage?.blocks.map((block) => block.text).join('\n') || '',
+          payload.selectedText
+        ) || undefined,
+      };
       const optimistic: BookAnnotation = {
         id: `ann_local_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         bookId: book.id,
@@ -1096,6 +1136,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         color: payload.color,
         kind: payload.kind,
         pageIndex: payload.pageIndex,
+        readerLocation: anchoredPayload.readerLocation,
+        quoteContext: anchoredPayload.quoteContext,
         createdAt: new Date().toISOString(),
       };
       try {
@@ -1103,7 +1145,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify(payload),
+          body: JSON.stringify(anchoredPayload),
         });
         const data = await res.json().catch(() => null);
         const saved: BookAnnotation = res.ok && data?.annotation ? data.annotation : optimistic;
@@ -1122,7 +1164,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         });
       }
     },
-    [book.id, onAnnotationsChange]
+    [activePage, book.id, onAnnotationsChange]
   );
 
   const removeAnnotation = useCallback(
@@ -1255,14 +1297,25 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           locale={locale}
           fontCss={effectiveFontCss}
           initialTheme={THEME_STYLES[themeKey].isDark ? 'night' : (themeKey === 'paper' || themeKey === 'calm' ? 'paper' : 'day')}
-          initialPage={initialPageNumber}
+          initialPage={resolvedInitialPageNumber}
           hasTextFallback={hasRealTextFallback}
           onSwitchToTextView={() => setPdfMode('text')}
           onClose={onClose}
           bookmarkedPages={bookmarkedPages}
           onProgressChange={(page, total) => {
             const pct = Math.min(100, Math.max(1, Math.round((page / Math.max(1, total)) * 100)));
-            onSaveProgress(pct, `page_${page}`, `Page ${page}`, { pageNumber: page, totalPages: total });
+            const readerLocation = createReaderLocationRecord(book.id, 'pdf', {
+              type: 'pdf-page',
+              page,
+              pageCount: total,
+              progression: total > 1 ? (page - 1) / (total - 1) : 0,
+            });
+            if (readerLocation) activeReaderLocationRef.current = readerLocation.locator;
+            onSaveProgress(pct, `page_${page}`, `Page ${page}`, {
+              pageNumber: page,
+              totalPages: total,
+              readerLocation: readerLocation || undefined,
+            });
           }}
           annotations={annotations}
           onSaveHighlight={(text, page) => {
@@ -1300,6 +1353,11 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               pageNumber: page,
               contextPassage: opts?.contextPassage,
               pageImageBase64: opts?.pageImageBase64,
+              readerLocation: activeReaderLocationRef.current || {
+                type: 'pdf-page',
+                page,
+                progression: book.pageCount && book.pageCount > 1 ? (page - 1) / (book.pageCount - 1) : 0,
+              },
               autoAction: opts?.action,
               autoRunSeq: opts?.action ? prev.autoRunSeq + 1 : prev.autoRunSeq,
             }));
@@ -1328,6 +1386,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               aiExplanation: p.aiExplanation,
               kind: 'note',
               pageIndex: aiPayload.pageNumber,
+              readerLocation: aiPayload.readerLocation || activeReaderLocationRef.current || undefined,
             });
           }}
         />
@@ -1345,10 +1404,19 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           book={book}
           epubUrl={epubSourceUrl}
           locale={locale}
-          initialCfi={initialEpubCfi}
+          initialCfi={resolvedInitialEpubCfi}
           onClose={onClose}
           onCfiChange={(cfi, pct) => {
-            onSaveProgress(pct, 'epub_cfi', book.title, { cfi: cfi || undefined });
+            const readerLocation = cfi ? createReaderLocationRecord(book.id, 'epub', {
+              type: 'epub-cfi',
+              cfi,
+              progression: pct / 100,
+            }) : null;
+            if (readerLocation) activeReaderLocationRef.current = readerLocation.locator;
+            onSaveProgress(pct, 'epub_cfi', book.title, {
+              cfi: cfi || undefined,
+              readerLocation: readerLocation || undefined,
+            });
           }}
           onFallback={() => setFoliateFailed(true)}
         />
@@ -1362,7 +1430,16 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         initialCfi={initialEpubCfi}
         onClose={onClose}
         onCfiChange={(cfi, pct) => {
-          onSaveProgress(pct, 'epub_cfi', book.title, { cfi: cfi || undefined });
+          const readerLocation = cfi ? createReaderLocationRecord(book.id, 'epub', {
+              type: 'epub-cfi',
+              cfi,
+              progression: pct / 100,
+            }) : null;
+            if (readerLocation) activeReaderLocationRef.current = readerLocation.locator;
+            onSaveProgress(pct, 'epub_cfi', book.title, {
+              cfi: cfi || undefined,
+              readerLocation: readerLocation || undefined,
+            });
         }}
       />
     );
@@ -2205,9 +2282,20 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                     return (
                       <p
                         key={`${blk.segIndex}_${i}`}
-                        style={!bookRtl && /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(blk.text)
-                          ? { textAlign: 'justify', textAlignLast: 'start', textJustify: 'inter-character', unicodeBidi: 'plaintext' }
-                          : undefined}
+                        dir={createTypographyProfile({ text: blk.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
+                        lang={book.language || undefined}
+                        style={(() => {
+                          const profile = createTypographyProfile({ text: blk.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight });
+                          return {
+                            textAlign: profile.textAlign,
+                            textAlignLast: 'start' as const,
+                            textJustify: profile.textJustify,
+                            textIndent: profile.textIndent === 'none' ? 0 : profile.textIndent,
+                            lineHeight: profile.lineHeight,
+                            letterSpacing: profile.letterSpacing,
+                            unicodeBidi: 'plaintext' as const,
+                          };
+                        })()}
                         className={`text-pretty rounded-xl transition-colors duration-300 ${
                           spokenMatch ? 'bg-[#9B5B2E]/10 px-2.5 py-1 -mx-2.5' : ''
                         }`}
@@ -2248,9 +2336,20 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                     <p
                       key={seg.id}
                       className="text-pretty"
-                      style={!bookRtl && /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(seg.text)
-                        ? { textAlign: 'justify', textAlignLast: 'start', textJustify: 'inter-character', unicodeBidi: 'plaintext' }
-                        : undefined}
+                      dir={createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
+                      lang={book.language || undefined}
+                      style={(() => {
+                        const profile = createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight });
+                        return {
+                          textAlign: profile.textAlign,
+                          textAlignLast: 'start' as const,
+                          textJustify: profile.textJustify,
+                          textIndent: profile.textIndent === 'none' ? 0 : profile.textIndent,
+                          lineHeight: profile.lineHeight,
+                          letterSpacing: profile.letterSpacing,
+                          unicodeBidi: 'plaintext' as const,
+                        };
+                      })()}
                     >
                       {renderProseWithHighlights(seg.text)}
                     </p>
