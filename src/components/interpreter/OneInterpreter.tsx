@@ -1934,6 +1934,15 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               })}
             </div>
             <div className="flex items-center gap-2">
+              {activeTab !== 'stream' && (
+                <button
+                  type="button"
+                  onClick={() => { setActiveTab('stream'); setShowAudioMixer(false); }}
+                  className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-1.5 text-xs font-medium text-[var(--i2-text)]"
+                >
+                  {isZh ? '实时对话' : isAr ? 'المحادثة المباشرة' : 'Live'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => { setActiveTab('refined'); setShowAudioMixer(false); }}
@@ -1941,6 +1950,11 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               >
                 {t.tabRefined}
               </button>
+              {activeTab === 'stream' && (
+                <button type="button" disabled={creatingQrShare} onClick={() => void handleOpenQrShare()} className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-bg)] px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] disabled:opacity-50">
+                  {creatingQrShare ? (isZh ? '生成中…' : 'Creating…') : (isZh ? '扫码共享' : isAr ? 'مشاركة QR' : 'QR share')}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => { setActiveTab('pdf'); setShowAudioMixer(false); }}
