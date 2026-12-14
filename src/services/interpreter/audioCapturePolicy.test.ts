@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildInterpreterMicrophoneConstraints, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
+import { buildInterpreterMicrophoneConstraints, isMicrophonePermissionError, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
 
 test('microphone capture avoids browser denoising that can erase quiet speech', () => {
   const constraints = buildInterpreterMicrophoneConstraints();
@@ -28,4 +28,12 @@ test('half-duplex muting requires an explicit user opt-out of barge-in', () => {
   assert.equal(shouldMuteMicrophoneDuringPlayback('speaker', true, false), true);
   assert.equal(shouldMuteMicrophoneDuringPlayback('speaker', false, false), false);
   assert.equal(shouldMuteMicrophoneDuringPlayback('headphones', true, false), false);
+});
+
+test('permission failures are not retried against another microphone', () => {
+  assert.equal(isMicrophonePermissionError('NotAllowedError'), true);
+  assert.equal(isMicrophonePermissionError('SecurityError'), true);
+  assert.equal(isMicrophonePermissionError('OverconstrainedError'), false);
+  assert.equal(isMicrophonePermissionError('NotFoundError'), false);
+  assert.equal(isMicrophonePermissionError('NotReadableError'), false);
 });
