@@ -70,6 +70,7 @@ import {
 } from './server/oneAi/quotaAndSecurity.ts';
 import type { PrivacyMode, UnifiedContentPart, UnifiedMessage } from './server/oneAi/types.ts';
 import { getGeminiClient, getGeminiLiveClient, getGeminiTtsClient } from './server/geminiClient.ts';
+import { streamTtsPcmChunks } from './server/ai/predictiveVoiceStream.ts';
 import {
   hasUnifiedLiveEngine,
   isGeminiModelInCooldown,
@@ -322,7 +323,7 @@ import { getBasicsCatalog, getBasicsUnit, findBasicsUnit } from './server/langua
 import { isOneAiSwitchOn } from './server/ai/oneAiSwitches.ts';
 import { getLastFlightQuery, liveFlights } from './server/ai/osirisTools.ts';
 import { getLastOsirisCard } from './server/ai/osirisTools2.ts';
-import { detectOpensourceTtsLang, opensourceTtsLocaleOk, synthesizeOpensourceTts } from './server/ai/opensourceTts.ts';
+import { detectOpensourceTtsLang, opensourceTtsLocaleOk, streamOpensourceTtsPcm, synthesizeOpensourceTts } from './server/ai/opensourceTts.ts';
 import { defaultRuntimeExecutor } from './server/agentRuntime/worker.ts';
 import { parseJsonSafe } from './server/agentRuntime/runtimeDb.ts';
 
@@ -9091,6 +9092,141 @@ app.post('/api/ai/voice-turn', async (req, res) => {
   }
 });
 
+// ONE Reader low-latency TTS: stream raw PCM chunks as soon as Gemini/Piper produces them.
+app.post('/api/ai/tts/stream', async (req, res) => {
+  const { text, voiceName, emotion, module: speechModule = 'library', lang = 'zh', locale } = req.body || {};
+  const TTS_LOCALE_ALLOWLIST = new Set(['ar-SA', 'en-US', 'en-GB', 'fr-FR', 'fr-CA', 'es-ES', 'es-MX', 'ja-JP', 'ko-KR', 'ru-RU', 'de-DE', 'de-AT', 'it-IT', 'zh-CN', 'zh-TW']);
+  const safeLocale = typeof locale === 'string' && TTS_LOCALE_ALLOWLIST.has(locale) ? locale : '';
+  const cleanText = typeof text === 'string' ? stripAiControlTags(text).reply.trim().slice(0, 600) : '';
+  if (!cleanText) return res.status(400).json({ success: false, error: 'text is required' });
+
+  const expressiveSpec = buildExpressiveTtsStyle({
+    module: typeof speechModule === 'string' ? speechModule : 'library',
+    emotion: typeof emotion === 'string' ? emotion : undefined,
+    lang: typeof lang === 'string' ? lang : 'zh',
+    locale: safeLocale || undefined,
+  });
+  const safeVoice: ExpressiveVoiceName = ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName)
+    ? (String(voiceName) as ExpressiveVoiceName)
+    : expressiveSpec.voiceName;
+
+  const controller = new AbortController();
+  const abortOnDisconnect = () => {
+    if (!res.writableEnded) controller.abort();
+  };
+  res.on('close', abortOnDisconnect);
+  req.on('aborted', abortOnDisconnect);
+
+  res.status(200);
+  res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.flushHeaders();
+
+  const writeFrame = (frame: Record<string, unknown>): Promise<void> => {
+    if (controller.signal.aborted || res.writableEnded) return Promise.resolve();
+    const line = JSON.stringify(frame) + '\n';
+    if (res.write(line)) return Promise.resolve();
+    return new Promise((resolve) => {
+      const cleanup = () => {
+        res.off('drain', onDrain);
+        controller.signal.removeEventListener('abort', cleanup);
+        resolve();
+      };
+      const onDrain = () => cleanup();
+      res.once('drain', onDrain);
+      controller.signal.addEventListener('abort', cleanup, { once: true });
+    });
+  };
+
+  const startedAt = Date.now();
+  let chunksSent = 0;
+  let model = 'unavailable';
+  let provider = 'Gemini 3.8 Expressive TTS';
+  let voice: string = safeVoice;
+
+  try {
+    // Preserve the exact provider precedence of /api/ai/tts: when the existing
+    // open-source voice switch is enabled, stream Piper first and fall back to Gemini.
+    if (isOneAiSwitchOn('ONE_OPENSOURCE_TTS') && opensourceTtsLocaleOk(safeLocale)) {
+      const osLang = detectOpensourceTtsLang(cleanText, lang);
+      if (osLang) {
+        const vpsCfg = store.vpsAgentConfig();
+        let pendingWrites = Promise.resolve();
+        const osResult = await streamOpensourceTtsPcm({
+          text: cleanText,
+          lang: osLang,
+          locale: safeLocale || undefined,
+          vpsAgentUrl: vpsCfg.url,
+          secret: vpsCfg.secret,
+          signal: controller.signal,
+          onChunk: (data) => {
+            chunksSent += 1;
+            pendingWrites = pendingWrites.then(() => writeFrame({ type: 'audio', data }));
+          },
+        });
+        await pendingWrites;
+        if (osResult.chunksSent > 0) {
+          provider = 'Piper OpenSource TTS';
+          model = 'piper-tts';
+          voice = osResult.voice;
+          recordBossModuleAiEvent('voice', {
+            provider,
+            model,
+            voice,
+            latencyMs: Date.now() - startedAt,
+            status: 'ok',
+          });
+        }
+      }
+    }
+
+    if (chunksSent === 0 && !controller.signal.aborted) {
+      const geminiResult = await streamTtsPcmChunks({
+        text: cleanText,
+        lang: typeof lang === 'string' ? lang : 'zh',
+        voiceName: safeVoice,
+        accentLocale: safeLocale || undefined,
+        styleInstruction: expressiveSpec.styleInstruction,
+        ttsModels: expressiveSpec.ttsModels,
+        signal: controller.signal,
+        onChunk: async (data) => {
+          chunksSent += 1;
+          await writeFrame({ type: 'audio', data });
+        },
+      });
+      model = geminiResult.model;
+      if (geminiResult.chunksSent > 0) {
+        recordBossModuleAiEvent('voice', {
+          provider,
+          model,
+          voice: safeVoice,
+          latencyMs: Date.now() - startedAt,
+          status: 'ok',
+        });
+      }
+    }
+
+    if (!controller.signal.aborted && !res.writableEnded) {
+      await writeFrame(chunksSent > 0
+        ? { type: 'done', chunksSent, model, voice }
+        : { type: 'error', error: 'TTS stream unavailable' });
+      if (!res.writableEnded) res.end();
+    }
+  } catch (err: any) {
+    if (!controller.signal.aborted && !res.writableEnded) {
+      await writeFrame(chunksSent > 0
+        ? { type: 'done', chunksSent, model, voice }
+        : { type: 'error', error: String(err?.message || 'TTS stream failed').slice(0, 180) });
+      if (!res.writableEnded) res.end();
+    }
+  } finally {
+    res.off('close', abortOnDisconnect);
+    req.off('aborted', abortOnDisconnect);
+  }
+});
+
 app.post('/api/ai/tts', async (req, res) => {
   const { text, voiceName, emotion, module: speechModule = 'general', lang = 'zh', locale } = req.body || {};
   // 发音变体（语言中心英式/美式等）：只接受白名单 locale，防止任意值透传
@@ -9325,7 +9461,15 @@ app.post('/api/ai/tts', async (req, res) => {
           },
         });
       } catch (metaErr: any) {
-        // Fallback smoothly without speechMetadata if rejected by endpoint/tier
+        // Retry without speechMetadata only for an explicit metadata compatibility
+        // error. Network, timeout, quota, and model failures must not repeat the
+        // same full synthesis call; let the outer loop move to the configured
+        // fallback model instead.
+        const metadataErrorText = String(metaErr?.message || metaErr);
+        const isMetadataCompatibilityError =
+          /speechMetadata/i.test(metadataErrorText) &&
+          /(unknown|unrecognized|unsupported|not supported|cannot find|invalid field|unexpected field|not allowed)/i.test(metadataErrorText);
+        if (!isMetadataCompatibilityError) throw metaErr;
         response = await ai.models.generateContent({
           model: ttsModel,
           contents: [{ role: 'user', parts: [{ text: cleanText }] }],

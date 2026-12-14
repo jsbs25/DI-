@@ -15,6 +15,7 @@ import {
 import { ReaderAdapterRegistry } from '../src/components/library/one/engine/registry.ts';
 import { extractWordPrefetchCandidates } from '../src/utils/wordLookup.ts';
 import { normalizeLibraryAuthor } from '../src/components/library/one/authorMetadata.ts';
+import { splitTextForExpressiveSpeech } from '../src/utils/expressiveSpeech.ts';
 import type {
   ReaderAdapterDefinition,
   ReaderAdapterInstance,
@@ -42,6 +43,14 @@ const book = {
 } as unknown as Book;
 
 console.log('ONE Reading Engine foundation tests\n');
+
+check('reader read-aloud limits each cold-start synthesis passage to 120 characters', () => {
+  const passage = '这是一本用于验证朗读分段策略的测试文本，'.repeat(24) + '最后一句。';
+  const chunks = splitTextForExpressiveSpeech(passage, 120);
+  assert.ok(chunks.length > 1);
+  assert.ok(chunks.every((chunk) => chunk.length <= 120));
+  assert.equal(chunks.join(''), passage);
+});
 
 check('reader word prefetch extracts useful Arabic and English terms only', () => {
   const words = extractWordPrefetchCandidates('This is a remarkable example. العربية الجميلة في هذا الكتاب. remarkable', 12);
