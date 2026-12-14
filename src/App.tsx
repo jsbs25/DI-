@@ -153,7 +153,7 @@ const InterpreterWorkspaceFallback: React.FC = () => (
 const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'interpreter', 'venus', 'chat', 'aihub', 'settings', 'profile', 'call'];
 
 class WorkspaceErrorBoundary extends React.Component<
-  { resetKey: string; lang: Language; children: React.ReactNode },
+  { resetKey: string; lang: Language; children: React.ReactNode; onBack?: () => void },
   { hasError: boolean }
 > {
   state = { hasError: false };
@@ -170,15 +170,26 @@ class WorkspaceErrorBoundary extends React.Component<
       return (
         <div className="flex min-h-[60dvh] w-full flex-col items-center justify-center gap-3 px-6 text-center bg-[var(--color-one-bg)] text-[var(--color-one-text)]">
           <p className="text-sm text-[var(--color-one-text-muted)]">
-            {this.props.lang === 'zh' ? '模块加载暂时中断，请点击重试。' : 'Module failed to load. Please retry.'}
+            {this.props.lang === 'zh' ? '模块加载暂时中断，请重试或返回主页。' : this.props.lang === 'ar' ? 'توقف تحميل الوحدة مؤقتاً. أعد المحاولة أو ارجع إلى الرئيسية.' : 'Module loading was interrupted. Retry or return home.'}
           </p>
-          <button
-            type="button"
-            onClick={() => this.setState({ hasError: false })}
-            className="rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-xs font-medium text-white cursor-pointer"
-          >
-            {this.props.lang === 'zh' ? '重新加载' : 'Retry'}
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false })}
+              className="min-h-10 rounded-full bg-[var(--color-one-accent)] px-4 py-2 text-xs font-medium text-white cursor-pointer"
+            >
+              {this.props.lang === 'zh' ? '重新加载' : this.props.lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+            </button>
+            {this.props.resetKey === 'interpreter' && this.props.onBack && (
+              <button
+                type="button"
+                onClick={this.props.onBack}
+                className="min-h-10 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-2 text-xs font-medium text-[var(--i2-text)] cursor-pointer"
+              >
+                {this.props.lang === 'zh' ? '返回主页' : this.props.lang === 'ar' ? 'العودة إلى الرئيسية' : 'Back home'}
+              </button>
+            )}
+          </div>
         </div>
       );
     }
@@ -1342,7 +1353,7 @@ export default function App() {
         style={isViewportWorkspace ? { height: 'var(--one-vvh, 100dvh)' } : undefined}
         className={`w-full max-w-full overflow-x-clip ${isViewportWorkspace ? 'one-workspace-fixed overflow-hidden' : 'relative min-h-[100dvh]'}`}
       >
-        <WorkspaceErrorBoundary resetKey={currentTab} lang={lang}>
+        <WorkspaceErrorBoundary resetKey={currentTab} lang={lang} onBack={() => navigateToTab('globe')}>
         <Suspense fallback={currentTab === 'interpreter' ? <InterpreterWorkspaceFallback /> : <WorkspaceFallback />}>
         {currentTab === 'globe' && (
           <OneHome
