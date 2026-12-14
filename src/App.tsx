@@ -318,9 +318,11 @@ export default function App() {
     const effectiveDark = readerOn && readerSurface ? readerSurface.isDark : theme === 'dark';
     const bgColor = readerOn && readerSurface
       ? readerSurface.bg
-      : isWifePinkTheme
-        ? theme === 'dark' ? '#260a18' : '#fff1f5'
-        : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
+      : currentTab === 'interpreter'
+        ? theme === 'dark' ? '#131314' : '#F7F7F5'
+        : isWifePinkTheme
+          ? theme === 'dark' ? '#260a18' : '#fff1f5'
+          : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     let metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
@@ -699,7 +701,7 @@ export default function App() {
     };
   }, []);
 
-  const isViewportWorkspace = ['chat', 'aihub'].includes(currentTab);
+  const isViewportWorkspace = ['chat', 'aihub', 'interpreter'].includes(currentTab);
   const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'venus', 'library', 'arabic-learning', 'interpreter', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
 
@@ -1180,11 +1182,11 @@ export default function App() {
   }
 
   // 阶段 3：桌面左侧导航常驻（含主页；AI 中心是全屏聊天工作区，保持无侧栏）
-  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub' && !libraryReaderActive;
+  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive;
   // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
   // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
   // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
-  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub';
+  const showMobileNav = !isBossSession && !immersive && currentTab !== 'aihub' && currentTab !== 'interpreter';
 
   return (
     <PlayerProvider>
@@ -1209,7 +1211,7 @@ export default function App() {
       <div className={showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[232px]' : 'lg:pl-[72px]') : ''}>
       {/* Boss 2026-12-03 定版：书库顶部与全站同一套——书库页也渲染全局顶栏（ONE 徽标+标题+头像），
           书库自带 header 降为顶栏下的工具条（搜索/导入/主题/通讯），不再自成一套顶栏。AI 中心仍为全屏工作区除外。 */}
-      {currentTab !== 'aihub' && !libraryReaderActive && (
+      {currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive && (
         <Navbar
           currentTab={currentTab}
           immersive={immersive}
@@ -1468,8 +1470,14 @@ export default function App() {
           </div>
         )}
         {currentTab === 'interpreter' && (
-          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
-            <OneInterpreter lang={lang} pinkTheme={currentUser?.memberNumber === '00002'} />
+          <div className={`h-[var(--one-vvh,100dvh)] w-full max-w-full overflow-hidden text-[var(--color-one-text)] ${pageEnterClass}`}>
+            <OneInterpreter
+              lang={lang}
+              pinkTheme={currentUser?.memberNumber === '00002'}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              onNavigateHome={() => navigateToTab('globe')}
+            />
           </div>
         )}
         {currentTab === 'one-search' && (
@@ -1567,7 +1575,7 @@ export default function App() {
           </div>
         </footer>
       )}
-      {!libraryReaderActive && (
+      {!libraryReaderActive && currentTab !== 'interpreter' && (
         <GlobalMiniPlayer
           currentTab={currentTab}
           lang={lang}
@@ -1579,7 +1587,7 @@ export default function App() {
 
       <OfflineIndicator lang={lang} />
       </div>
-      {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && !isBossSession && (
+      {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && currentTab !== 'interpreter' && !isBossSession && (
         <button
           type="button"
           onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
