@@ -345,7 +345,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onToggleTheme}
                 title={theme === 'dark' ? (lang === 'zh' ? '切换浅色' : 'Switch to light') : (lang === 'zh' ? '切换深色' : 'Switch to dark')}
                 aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-                className={`${isGardenHome ? 'hidden md:flex' : 'flex'} h-9 w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
+                className={`flex h-9 w-9 items-center justify-center rounded-lg transition-[color,background-color,scale] duration-150 ease-out active:scale-[0.96] cursor-pointer ${navItemHover}`}
               >
                 {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
               </button>
