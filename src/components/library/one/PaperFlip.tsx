@@ -253,7 +253,7 @@ export function captureStageSnapshotCanvas(
   const stageRect = stageEl.getBoundingClientRect();
   if (stageRect.width < 20 || stageRect.height < 20) return null;
 
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 600 ? 1.5 : 2);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(2, Math.round(stageRect.width * dpr));
   canvas.height = Math.max(2, Math.round(stageRect.height * dpr));
@@ -975,14 +975,16 @@ export const PaperFlipOverlay: React.FC<{
     const parent = glCanvas.parentElement;
     const width = Math.max(2, parent?.clientWidth || window.innerWidth || 800);
     const height = Math.max(2, parent?.clientHeight || window.innerHeight || 600);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const mobileViewport = window.innerWidth < 600;
+    const dpr = Math.min(window.devicePixelRatio || 1, mobileViewport ? 1.5 : 2);
     glCanvas.width = Math.round(width * dpr);
     glCanvas.height = Math.round(height * dpr);
 
     const gl = glCanvas.getContext('webgl', {
       alpha: true,
       premultipliedAlpha: true,
-      antialias: true,
+      antialias: !mobileViewport,
+      powerPreference: 'high-performance',
       depth: false,
       stencil: false,
     });
