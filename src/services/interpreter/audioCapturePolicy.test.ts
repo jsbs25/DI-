@@ -14,7 +14,7 @@ test('microphone capture avoids browser denoising that can erase quiet speech', 
   assert.equal('sampleRate' in audio, false);
 });
 
-test('an explicitly selected microphone is requested exactly instead of silently switching devices', () => {
+test('an explicitly selected microphone is requested first', () => {
   const audio = buildInterpreterMicrophoneConstraints('device-123').audio as MediaTrackConstraints;
   assert.deepEqual(audio.deviceId, { exact: 'device-123' });
 });
