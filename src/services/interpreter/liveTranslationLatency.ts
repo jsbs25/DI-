@@ -32,7 +32,16 @@ export function markClientSpeechStart(
     tracker.speechStartedAtByChannel.B = startedAtMs;
     return;
   }
-  tracker.speechStartedAtByChannel[channel] = startedAtMs;
+  if (tracker.speechStartedAtByChannel[channel] === null) {
+    tracker.speechStartedAtByChannel[channel] = startedAtMs;
+  }
+}
+
+export function clearClientSpeechStart(
+  tracker: ClientLiveLatencyTracker,
+  channel: 'A' | 'B',
+): void {
+  tracker.speechStartedAtByChannel[channel] = null;
 }
 
 export function claimClientFirstVisibleTranslationLatencyMs(
