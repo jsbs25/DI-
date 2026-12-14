@@ -10,6 +10,7 @@ The work is ordered by user-visible quality and risk. A candidate does not enter
 - Add a real-device smoke checklist for iOS Safari/PWA, Android Chrome/PWA, and desktop browsers.
 
 ## Phase 1 — True incremental simultaneous translation
+- Present live speech as one bilingual chat bubble per utterance: source and target remain together; the active utterance updates in place; completed utterances stay in chronological history. Remove duplicate legacy subtitle timelines from the primary conversation surface.
 - Compare uplink chunk aggregation at 20, 40, 60, and 100 ms. Keep capture frames small if useful, but evaluate the provider's recommended network chunk size.
 - Replace naive repeated whole-sentence preview calls with a bounded incremental policy: stable prefix, mutable suffix, and explicit final commit.
 - Evaluate AlignAtt/LocalAgreement/read-write policies from SimulStreaming and SeamlessStreaming.
@@ -64,3 +65,10 @@ The work is ordered by user-visible quality and risk. A candidate does not enter
 - Google Gemini 4 Live Translate currently recommends 100 ms audio chunks; OpenAI Realtime Translation currently documents 200 ms engine frames for WebSocket transport at 24 kHz PCM16. These are provider-specific transport contracts, not interchangeable defaults.
 - Deterministic 16 kHz PCM16 profile: 20/40/60/100 ms = 50/25/16.7/10 packets/s, 640/1,280/1,920/3,200 payload bytes, and 0/20/40/80 ms maximum added batching delay. These are calculated transport values, not live provider latency.
 - Decision remains unchanged: preserve 20 ms production behavior until same-recording provider A/B runs and real-device results show improved end-to-end latency without accuracy or stability regression.
+
+
+## 2026-12-14 UI experiment — conversation-first live surface
+- Replace the Live Intelligence subtitle timeline with a two-sided bilingual chat stream. Each server timeline line is rendered once as a single bubble containing source, target, speaker, and compact live/correction state.
+- Speaker lanes are assigned by first-seen identity and remain stable across partial/final updates; this is presentation-only and does not change recognition, translation, endpointing, or audio transport.
+- Keep the active provisional line in the same scrollable chat history rather than in a separate large subtitle panel. Full transcript export and pause/resume remain available.
+- Next verify the active production route and compare visual duplication count (must be one visible bubble per segment ID) on desktop, iOS Safari/PWA, and Android Chrome/PWA.
