@@ -488,11 +488,13 @@ vec2 texFromQ(vec2 Q, float aspect) {
 float sheetEdgeDist(vec2 Q, float sheetW) {
   // Rounded rectangle signed distance: positive inside, negative outside.
   // This keeps the lower/free corner anti-aliased instead of exposing a square flap.
-  vec2 halfSize = vec2(sheetW * 0.5, 0.5);
-  vec2 local = abs(Q - halfSize) - halfSize;
+  float cornerRadius = min(0.012, max(3.0 / max(1.0, uRes.y), 0.008 * min(sheetW, 1.0)));
+  vec2 center = vec2(sheetW * 0.5, 0.5);
+  vec2 halfSize = center - vec2(cornerRadius);
+  vec2 local = abs(Q - center) - halfSize;
   float outsideDistance = length(max(local, vec2(0.0)));
   float insideDistance = min(max(local.x, local.y), 0.0);
-  return -(outsideDistance + insideDistance);
+  return cornerRadius - (outsideDistance + insideDistance);
 }
 
 // Fine cotton/linen paper micro-fiber grain on curled stock
