@@ -3292,3 +3292,9 @@ html:not(.dark):not(.pink-theme) .one-bookshelf{box-shadow:0 20px 42px rgba(90,5
 .qh-clock-pin{width:6px;height:6px}
 .qh-clock-tick{opacity:.75}
 .qh-clock-tick-major{opacity:1}
+
+/* 主页小书架 3D 画布：胡桃木框 + 琥珀暗角，不压花纹 */
+.one-bookshelf{padding:6px 6px 10px;overflow:hidden}
+.one-bookshelf-3d{height:238px;border-radius:8px;overflow:hidden;background:radial-gradient(ellipse 78% 66% at 50% 0%,rgba(255,176,84,.22),transparent 60%),linear-gradient(180deg,#2e1b0d,#1d1107);box-shadow:inset 0 0 44px rgba(0,0,0,.72)}
+.one-bookshelf-selected-tag{margin:8px auto 0;width:fit-content;max-width:88%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 12px;border-radius:999px;font-size:11.5px;font-weight:600;color:#f3e3c2;background:rgba(74,45,20,.92);box-shadow:inset 0 1px 0 rgba(255,214,160,.4)}
+@media (max-width:480px){.one-bookshelf-3d{height:218px}}
