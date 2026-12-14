@@ -2804,7 +2804,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                       );
                     }
                     return (
-                      <p key={pIdx} className="text-pretty">
+                      <p
+                        key={pIdx}
+                        style={!activeTextIsArabic && /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/.test(displayPara)
+                          ? { textAlign: 'justify', textAlignLast: 'start', textJustify: 'inter-character', unicodeBidi: 'plaintext' }
+                          : undefined}
+                        className="text-pretty"
+                      >
                         {content}
                       </p>
                     );
