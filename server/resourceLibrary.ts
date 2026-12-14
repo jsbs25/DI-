@@ -1,0 +1,327 @@
+// ONE 自有资源库（Boss 2026-12-14）：只从他给的那批免费合法源爬取分类，
+// 中文/阿语/英语各目标 1 万本。服务端索引落盘，站内搜索、站内读。
+// 源：archive.org 公版、Gutenberg/Gutendex、Standard Ebooks、Wikisource、
+// Hindawi、Shamela 官方无钥匙 MCP（仅元数据+站内读页，不复制全文入库）。
+// Europeana 需钥匙跳过；QDL 被 Cloudflare 挡；OAPEN/DOAB REST 拒绝本机 IP；
+// Waqfeya 无合法公开接口不激活。
+import fs from 'node:fs';
+import path from 'node:path';
+import { searchLibrary, type ExternalLibraryRecord } from './integrations/libraries/index.ts';
+
+export interface ResourceBook {
+  id: string;
+  source: string;
+  externalId: string;
+  title: string;
+  author: string;
+  language: 'zh' | 'ar' | 'en';
+  category: string;
+  coverImage?: string;
+  sourceUrl: string;
+  pdfUrl?: string;
+  epubUrl?: string;
+  textUrl?: string;
+  pageTitle?: string;
+  pageId?: number;
+  rights: string;
+  canImport: boolean;
+  description: string;
+}
+
+const DATA_DIR = path.resolve(process.env.EARTH_ONE_DATA_DIR || path.join(process.cwd(), 'server_data'));
+const INDEX_FILE = path.join(DATA_DIR, 'resource-library.json');
+const TARGET_PER_LANG = 10_000;
+
+interface IndexState {
+  books: ResourceBook[];
+  cursors: Record<string, number>;
+  updatedAt: string;
+}
+
+let state: IndexState = { books: [], cursors: {}, updatedAt: '' };
+let loaded = false;
+let crawling = false;
+
+export function loadResourceLibrary(): void {
+  if (loaded) return;
+  loaded = true;
+  try {
+    if (fs.existsSync(INDEX_FILE)) {
+      const data = JSON.parse(fs.readFileSync(INDEX_FILE, 'utf-8'));
+      if (Array.isArray(data.books)) state = { books: data.books, cursors: data.cursors || {}, updatedAt: data.updatedAt || '' };
+    }
+  } catch (e) {
+    console.warn('[resource-library] load failed', e);
+  }
+  console.log(`[resource-library] loaded ${state.books.length} books`, resourceCounts());
+}
+
+function save(): void {
+  state.updatedAt = new Date().toISOString();
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const tmp = `${INDEX_FILE}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(state), 'utf-8');
+  fs.renameSync(tmp, INDEX_FILE);
+}
+
+export function resourceCounts(): Record<string, number> {
+  const counts: Record<string, number> = { zh: 0, ar: 0, en: 0, total: state.books.length };
+  for (const b of state.books) counts[b.language] = (counts[b.language] || 0) + 1;
+  return counts;
+}
+
+export function resourceCategories(): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const b of state.books) counts[b.category] = (counts[b.category] || 0) + 1;
+  return counts;
+}
+
+const CATEGORY_RULES: [string, RegExp][] = [
+  ['宗教', /宗教|佛|道教|基督|伊斯兰|古兰|圣经|تفسير|حديث|فقه|عقيدة|سيرة|quran|bible|islam|religion|theology/i],
+  ['历史', /历史|史记|传记|历史|تاريخ|تراجم|سير|history|biograph/i],
+  ['哲学', /哲学|思想|فلسفة|philosophy/i],
+  ['科学', /科学|数学|物理|化学|生物|医学|天文|علم|طب|رياضيات|science|math|physics|medicine/i],
+  ['语言学习', /语言|词典|语法|لغة|نحو|قاموس|dictionary|grammar|language/i],
+  ['文学', /文学|小说|诗|散文|戏剧|أدب|شعر|رواية|literature|novel|poetry|fiction/i],
+];
+
+function classify(text: string): string {
+  for (const [name, re] of CATEGORY_RULES) if (re.test(text)) return name;
+  return '其它';
+}
+
+function addBooks(incoming: ResourceBook[]): number {
+  const seen = new Set(state.books.map(b => b.id));
+  let added = 0;
+  for (const book of incoming) {
+    if (!book.title || book.title.trim().length < 2 || seen.has(book.id)) continue;
+    const langCount = state.books.filter(b => b.language === book.language).length;
+    if (langCount >= TARGET_PER_LANG) continue;
+    seen.add(book.id);
+    state.books.push(book);
+    added += 1;
+  }
+  return added;
+}
+
+async function fetchJson(url: string, timeoutMs = 30_000): Promise<any> {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { 'User-Agent': 'EARTH-ONE-Library/1.0', Accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${url.slice(0, 80)}`);
+  return res.json();
+}
+
+const ARCHIVE_LANGS: { lang: 'zh' | 'ar' | 'en'; code: string }[] = [
+  { lang: 'zh', code: 'chi' },
+  { lang: 'en', code: 'eng' },
+  { lang: 'ar', code: 'ara' },
+];
+
+async function crawlArchivePage(lang: 'zh' | 'ar' | 'en', code: string): Promise<number> {
+  const key = `archive:${code}`;
+  const page = (state.cursors[key] || 0) + 1;
+  const q = encodeURIComponent(`language:(${code}) AND mediatype:(texts) AND rights:(public domain)`);
+  const url = `https://archive.org/advancedsearch.php?q=${q}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=subject&fl[]=description&fl[]=date&rows=500&page=${page}&sort[]=downloads+desc&output=json`;
+  const data = await fetchJson(url);
+  const docs: any[] = data?.response?.docs || [];
+  state.cursors[key] = page;
+  if (!docs.length) return 0;
+  return addBooks(docs.map(d => ({
+    id: `archive:${d.identifier}`,
+    source: 'archive',
+    externalId: String(d.identifier),
+    title: String(d.title || d.identifier),
+    author: Array.isArray(d.creator) ? d.creator.join('، ') : String(d.creator || ''),
+    language: lang,
+    category: classify(`${d.title || ''} ${Array.isArray(d.subject) ? d.subject.join(' ') : d.subject || ''}`),
+    coverImage: `https://archive.org/services/img/${d.identifier}`,
+    sourceUrl: `https://archive.org/details/${d.identifier}`,
+    rights: 'PUBLIC_DOMAIN',
+    canImport: true,
+    description: String(d.description || '').slice(0, 300),
+  })));
+}
+
+async function crawlWikisource(lang: 'zh' | 'ar'): Promise<number> {
+  const key = `wikisource:${lang}`;
+  const offset = state.cursors[key] || 0;
+  const host = lang === 'zh' ? 'zh.wikisource.org' : 'ar.wikisource.org';
+  const url = `https://${host}/w/api.php?action=query&list=allpages&apnamespace=0&aplimit=500&apfrom=${encodeURIComponent(String(offset))}&format=json`;
+  // allpages 分页用 apcontinue 令牌，存数字游标不适用时从头按字母序取并去重
+  const data = await fetchJson(url).catch(() => null);
+  const pages: any[] = data?.query?.allpages || [];
+  state.cursors[key] = offset + pages.length;
+  return addBooks(pages
+    .filter(p => p.title && !p.title.includes('/') && !p.title.includes(':'))
+    .map(p => ({
+      id: `${lang === 'ar' ? 'ar_wikisource' : 'wikisource'}:${p.title}`,
+      source: lang === 'ar' ? 'ar_wikisource' : 'wikisource',
+      externalId: p.title,
+      pageTitle: p.title,
+      title: p.title,
+      author: '',
+      language: lang,
+      category: classify(p.title),
+      sourceUrl: `https://${host}/wiki/${encodeURIComponent(p.title)}`,
+      rights: 'PUBLIC_DOMAIN',
+      canImport: true,
+      description: '',
+    })));
+}
+
+const SHAMELA_KEYWORDS = ['التفسير', 'الحديث', 'الفقه', 'التاريخ', 'الأدب', 'اللغة', 'السيرة', 'العقيدة', 'أصول الفقه', 'التراجم', 'الشعر', 'النحو', 'البلاغة', 'الفتاوى', 'القراءات', 'التصوف'];
+
+async function crawlShamela(): Promise<number> {
+  const idx = state.cursors['shamela:kw'] || 0;
+  const keyword = SHAMELA_KEYWORDS[idx % SHAMELA_KEYWORDS.length];
+  state.cursors['shamela:kw'] = idx + 1;
+  const res = await fetch('https://mcp.shamela.ws', {
+    method: 'POST',
+    signal: AbortSignal.timeout(40_000),
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'User-Agent': 'EARTH-ONE-Library/1.0' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: Date.now(), method: 'tools/call', params: { name: 'shamela_find', arguments: { keywords: [keyword], difficulty: 'easy' } } }),
+  });
+  if (!res.ok) throw new Error(`Shamela MCP HTTP ${res.status}`);
+  const envelope: any = await res.json();
+  const structured = envelope?.result?.structuredContent;
+  let payload = structured;
+  if (!payload) {
+    const text = envelope?.result?.content?.find((c: any) => c.type === 'text')?.text;
+    if (typeof text === 'string') { try { payload = JSON.parse(text); } catch { /* ignore */ } }
+  }
+  const results: any[] = (payload?.layers || []).flatMap((l: any) => l.results || []);
+  return addBooks(results.filter(r => r.book_id && r.title).map(r => ({
+    id: `shamela:${r.book_id}`,
+    source: 'shamela',
+    externalId: String(r.book_id),
+    pageId: Number(r.page_id) || undefined,
+    title: String(r.title),
+    author: String(r.author || ''),
+    language: 'ar' as const,
+    category: classify(`${keyword} ${r.title}`),
+    sourceUrl: `https://shamela.ws/book/${r.book_id}`,
+    rights: 'METADATA_ONLY',
+    canImport: false,
+    description: '',
+  })));
+}
+
+async function crawlViaSearch(source: 'hindawi' | 'standardebooks' | 'gutenberg', queries: string[], lang: 'ar' | 'en'): Promise<number> {
+  const key = `${source}:q`;
+  const idx = state.cursors[key] || 0;
+  const query = queries[idx % queries.length];
+  state.cursors[key] = idx + 1;
+  const { results } = await searchLibrary(query, { sources: [source], limit: 10, timeoutMs: 12_000 });
+  return addBooks(results.map((r: ExternalLibraryRecord) => ({
+    id: `${r.source}:${r.externalId}`,
+    source: r.source,
+    externalId: r.externalId,
+    title: r.title,
+    author: r.author,
+    language: lang,
+    category: classify(`${query} ${r.title}`),
+    coverImage: r.coverImage,
+    sourceUrl: r.sourceUrl,
+    pdfUrl: r.pdfUrl,
+    epubUrl: r.epubUrl,
+    textUrl: r.textUrl,
+    rights: r.rights,
+    canImport: r.canImport,
+    description: (r.description || '').slice(0, 300),
+  })));
+}
+
+export async function crawlResourceBatch(): Promise<{ added: number; counts: Record<string, number> }> {
+  loadResourceLibrary();
+  if (crawling) return { added: 0, counts: resourceCounts() };
+  crawling = true;
+  let added = 0;
+  try {
+    for (const { lang, code } of ARCHIVE_LANGS) {
+      try { added += await crawlArchivePage(lang, code); } catch (e) { console.warn('[resource-library] archive', code, e); }
+    }
+    try { added += await crawlShamela(); } catch (e) { console.warn('[resource-library] shamela', e); }
+    try { added += await crawlViaSearch('hindawi', ['الأدب', 'التاريخ', 'الفلسفة', 'الرواية', 'الشعر', 'العلم'], 'ar'); } catch (e) { console.warn('[resource-library] hindawi', e); }
+    try { added += await crawlViaSearch('standardebooks', ['literature', 'history', 'philosophy', 'poetry', 'science'], 'en'); } catch (e) { console.warn('[resource-library] standardebooks', e); }
+    try { added += await crawlWikisource('zh'); } catch (e) { console.warn('[resource-library] zh wikisource', e); }
+    try { added += await crawlWikisource('ar'); } catch (e) { console.warn('[resource-library] ar wikisource', e); }
+    if (added > 0) save();
+    console.log(`[resource-library] batch added ${added}`, resourceCounts());
+  } finally {
+    crawling = false;
+  }
+  return { added, counts: resourceCounts() };
+}
+
+export function startResourceCrawler(): void {
+  loadResourceLibrary();
+  const run = () => { void crawlResourceBatch().catch(e => console.warn('[resource-library] batch failed', e)); };
+  run();
+  const timer = setInterval(run, 10 * 60 * 1000);
+  timer.unref?.();
+}
+
+export function searchResourceLibrary(query: string, limit = 20): ResourceBook[] {
+  loadResourceLibrary();
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const scored: { book: ResourceBook; score: number }[] = [];
+  for (const book of state.books) {
+    const title = book.title.toLowerCase();
+    const author = book.author.toLowerCase();
+    let score = 0;
+    if (title === q) score = 100;
+    else if (title.includes(q)) score = 60;
+    else if (author.includes(q)) score = 40;
+    else if (book.category.includes(q)) score = 10;
+    if (score) scored.push({ book, score: score + (book.coverImage ? 5 : 0) + (book.canImport ? 3 : 0) });
+  }
+  return scored.sort((a, b) => b.score - a.score).slice(0, limit).map(s => s.book);
+}
+
+export function rotatingResourceGroup(slot: number): ResourceBook[] {
+  loadResourceLibrary();
+  const take = (lang: 'zh' | 'ar' | 'en', n: number, offset: number) => {
+    const native = lang === 'zh' ? /[\u4e00-\u9fff]/ : lang === 'ar' ? /[\u0600-\u06ff]/ : /[A-Za-z]/;
+    const list = state.books.filter(b => b.language === lang)
+      .sort((a, b) => Number(native.test(b.title)) - Number(native.test(a.title)) || Number(Boolean(b.coverImage)) - Number(Boolean(a.coverImage)));
+    if (!list.length) return [];
+    const start = (slot * n + offset) % list.length;
+    return Array.from({ length: Math.min(n, list.length) }, (_, i) => list[(start + i) % list.length]);
+  };
+  return [...take('zh', 3, 0), ...take('ar', 3, 1), ...take('en', 2, 2)];
+}
+
+export function getResourceBook(id: string): ResourceBook | undefined {
+  loadResourceLibrary();
+  return state.books.find(b => b.id === id);
+}
+
+/** Shamela 站内读：官方无钥匙 MCP 打开书页文本，不复制全文入库。 */
+export async function readShamelaPage(bookId: string, pageId?: number): Promise<{ title: string; text: string; sourceUrl: string }> {
+  const res = await fetch('https://mcp.shamela.ws', {
+    method: 'POST',
+    signal: AbortSignal.timeout(40_000),
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'User-Agent': 'EARTH-ONE-Library/1.0' },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: Date.now(), method: 'tools/call',
+      params: { name: 'shamela_open', arguments: { book_id: Number(bookId), ...(pageId ? { page_id: pageId } : {}), max_chars: 12000 } },
+    }),
+  });
+  if (!res.ok) throw new Error(`Shamela MCP HTTP ${res.status}`);
+  const envelope: any = await res.json();
+  const structured = envelope?.result?.structuredContent;
+  let payload = structured;
+  if (!payload) {
+    const text = envelope?.result?.content?.find((c: any) => c.type === 'text')?.text;
+    if (typeof text === 'string') { try { payload = JSON.parse(text); } catch { payload = { text }; } }
+  }
+  const text = String(payload?.text || payload?.content || payload?.page?.text || '');
+  return {
+    title: String(payload?.title || payload?.book?.title || ''),
+    text,
+    sourceUrl: `https://shamela.ws/book/${bookId}`,
+  };
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Download, ExternalLink, Loader2, Search } from 'lucide-react';
 import type { LibraryLocale } from './one/libraryTypes.ts';
 import { OrbitDots } from '../ui/interactions.tsx';
+import { BookCover } from './one/BookCover.tsx';
 
 export interface ExternalRecord {
   id: string;
@@ -157,10 +158,10 @@ export async function fetchExternalSearch(
   signal?: AbortSignal,
 ): Promise<{ results: ExternalRecord[]; facets: SearchFacets | null }> {
   const params = new URLSearchParams({ q, limit: '10' });
-  const res = await fetch(`/api/library/search?${params.toString()}`, {
-    credentials: 'include',
-    signal,
-  });
+  const [res, resourceRes] = await Promise.all([
+    fetch(`/api/library/search?${params.toString()}`, { credentials: 'include', signal }),
+    fetch(`/api/library/resource-search?q=${encodeURIComponent(q)}`, { credentials: 'include', signal }).catch(() => null),
+  ]);
   if (res.status === 401) {
     throw new ExternalSearchError(401, 'unauthorized');
   }
@@ -168,8 +169,15 @@ export async function fetchExternalSearch(
   if (!res.ok || !data?.success) {
     throw new ExternalSearchError(res.status, data?.error || 'failed');
   }
+  const external: ExternalRecord[] = Array.isArray(data.results) ? data.results : [];
+  let own: ExternalRecord[] = [];
+  try {
+    const rd = resourceRes && resourceRes.ok ? await resourceRes.json() : null;
+    if (Array.isArray(rd?.results)) own = rd.results;
+  } catch { /* own library optional */ }
+  const seen = new Set(own.map(r => `${r.source}:${r.externalId}`));
   return {
-    results: Array.isArray(data.results) ? data.results : [],
+    results: [...own, ...external.filter(r => !seen.has(`${r.source}:${r.externalId}`))],
     facets: data.facets || null,
   };
 }
@@ -228,6 +236,20 @@ export function ExternalRecordCard({
   const t = EXTERNAL_COPY[locale];
   const [importing, setImporting] = useState(false);
   const [msg, setMsg] = useState('');
+  const [readText, setReadText] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
+  const handleInSiteRead = async () => {
+    setReading(true);
+    try {
+      const res = await fetch(`/api/library/resource-read?id=${encodeURIComponent(record.id)}`, { credentials: 'include' });
+      const data = await res.json().catch(() => null);
+      setReadText(data?.text || data?.error || '暂时读不到这一页，稍后再试。');
+    } catch {
+      setReadText('暂时读不到这一页，稍后再试。');
+    } finally {
+      setReading(false);
+    }
+  };
 
   const handleImport = async () => {
     setImporting(true);
@@ -260,9 +282,7 @@ export function ExternalRecordCard({
           className="w-16 h-24 object-cover rounded-lg shrink-0 bg-[var(--i2-bg-secondary)] outline outline-black/10 dark:outline-white/10 -outline-offset-1"
         />
       ) : (
-        <div className="w-16 h-24 rounded-lg shrink-0 bg-[var(--i2-bg-secondary)] dark:bg-[var(--i2-fill-secondary)] flex items-center justify-center text-[var(--i2-text-tertiary)] dark:text-[var(--i2-text-secondary)]">
-          <BookOpen className="w-6 h-6" />
-        </div>
+        <BookCover title={record.title} author={record.author} language={record.language} size="sm" className="!w-16 !h-24 !rounded-lg" />
       )}
       <div className="min-w-0 flex-1 flex flex-col">
         <h3
@@ -312,6 +332,16 @@ export function ExternalRecordCard({
               {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               {importing ? t.importing : t.importBtn}
             </button>
+          ) : record.source === 'shamela' ? (
+            <button
+              type="button"
+              disabled={reading}
+              onClick={() => void handleInSiteRead()}
+              className="rounded-lg bg-[var(--i2-seal)] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1"
+            >
+              {reading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />}
+              {locale === 'ar' ? 'اقرأ هنا' : locale === 'en' ? 'Read here' : '站内读'}
+            </button>
           ) : (
             <a
               href={record.officialUrl}
@@ -326,6 +356,17 @@ export function ExternalRecordCard({
           {msg && <span className="text-[11.5px] text-[var(--i2-text-secondary)] line-clamp-2">{msg}</span>}
         </div>
       </div>
+      {readText !== null && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-end sm:items-center justify-center p-0 sm:p-6" onClick={() => setReadText(null)}>
+          <div className="bg-[var(--i2-surface-elevated)] w-full max-w-2xl max-h-[88dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <h3 dir="auto" style={{ fontFamily: ARABIC_FONT, lineHeight: 1.9 }} className="text-[17px] font-semibold">{record.title}</h3>
+              <button type="button" onClick={() => setReadText(null)} className="shrink-0 rounded-full border border-[var(--i2-border)] px-3 py-1 text-[12px]">关闭</button>
+            </div>
+            <p dir="rtl" style={{ fontFamily: ARABIC_FONT, lineHeight: 2.1 }} className="mt-3 whitespace-pre-wrap text-[16px] text-[var(--i2-text)]">{readText}</p>
+          </div>
+        </div>
+      )}
     </article>
   );
 }
