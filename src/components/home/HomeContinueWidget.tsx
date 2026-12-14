@@ -9,7 +9,7 @@ import { loadDailyReadingGoalState } from '../library/one/libraryStorage.ts';
 // 真实数据：/api/library/books + /api/library/shelf + 本地阅读进度；
 // 阅读目标走书库同一份 loadDailyReadingGoalState。没数据如实空状态，不编假。
 
-type ShelfBook = { id: string; title: string; author?: string; cover?: string; pct: number; updatedAt: string };
+type ShelfBook = { id: string; title: string; author?: string; cover?: string; pct: number; updatedAt: string; pages?: number };
 
 type Props = {
   lang: Language;
@@ -29,6 +29,7 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [flipping, setFlipping] = useState(false);
+  const [mode, setMode] = useState<'spine' | 'face' | 'flat'>('face');
   const dragRef = useRef<{ id: string; x: number; moved: boolean } | null>(null);
   const [goal, setGoal] = useState(() => loadDailyReadingGoalState(ownerId));
 
@@ -53,6 +54,7 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
           id,
           title: String(book?.title || title || ''),
           author: book?.author ? String(book.author) : undefined,
+          pages: Number(book?.pageCount || book?.totalPages || 0) || undefined,
           cover: book?.coverImage || book?.coverUrl || undefined,
           pct: Math.min(100, Math.max(0, Math.round(pct || 0))),
           updatedAt,
@@ -106,6 +108,12 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
         </h2>
       </div>
       <span className="one-bookshelf-pill">{isZh ? '继续' : lang === 'ar' ? 'متابعة' : 'Continue'}</span>
+      <span className="one-bookshelf-modes" role="group" aria-label={isZh ? '陈列方式' : 'Display mode'}>
+        {([['spine', 'SPINE OUT'], ['face', 'FACE OUT'], ['flat', 'LAY FLAT']] as const).map(([m, label]) => (
+          <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m}
+            className={mode === m ? 'one-bookshelf-mode-active' : undefined}>{label}</button>
+        ))}
+      </span>
 
       <div className={`one-bookshelf${pinkTheme ? ' one-bookshelf-pink' : ''}`}>
         <div className="one-bookshelf-inner">
@@ -150,6 +158,8 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
                     style={{
                       background: `linear-gradient(90deg, rgba(0,0,0,.45), rgba(255,255,255,.14) 32%, rgba(0,0,0,.28) 78%), ${SPINE_COLORS[i % SPINE_COLORS.length]}`,
                       height: 124 - (i % 3) * 8,
+                      width: Math.min(34, Math.max(17, 15 + (b.pages || 220) / 28)),
+                      transform: selected?.id === b.id ? undefined : `rotate(${(b.id.charCodeAt(0) % 3) - 1}deg)`,
                     }}
                     aria-label={b.title}
                     title={b.title}
@@ -167,7 +177,7 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
                       setFlipping(true);
                       window.setTimeout(() => open(selected.id), 520);
                     }}
-                    className={`one-book-facing${flipping ? ' one-book-flipping' : ''}`}
+                    className={`one-book-facing one-book-mode-${mode}${flipping ? ' one-book-flipping' : ''}`}
                     aria-label={`${selected.title} ${selected.pct}%`}
                   >
                     <span className="one-book-face-front">
