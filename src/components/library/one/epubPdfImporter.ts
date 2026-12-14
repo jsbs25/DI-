@@ -8,6 +8,7 @@ import {
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../../../utils/bookTextCleaner.ts';
 import type { Book, Chapter } from '../../../types/index.ts';
 import { canUsePdfWebWorker, inspectPdfInWorker } from './pdfWorkerClient.ts';
+import { normalizeLibraryAuthor } from './authorMetadata.ts';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
