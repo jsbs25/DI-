@@ -366,7 +366,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
           {showSettings && (
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`fixed bottom-16 ${
+              className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${
                 uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
               } w-72 max-w-[88vw] rounded-3xl backdrop-blur-2xl border p-4 shadow-[0_20px_50px_rgba(0,0,0,0.18)] z-40 space-y-3`}
               style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
