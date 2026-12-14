@@ -1254,6 +1254,14 @@ export function attachInterpreterWs(
                       speakerLabel: ch.speakerLabel,
                     });
                   }
+                  // If the provider only emits a finalized input chunk, still start a live
+                  // streamed preview immediately; the authoritative target transcript cancels it.
+                  scheduleFallbackPreview(
+                    ch,
+                    next,
+                    ch.epoch,
+                    detIn.code !== 'auto' ? detIn.code : ch.sourceLanguage,
+                  );
                 }
               }
             }
