@@ -172,7 +172,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
             {companionEdition ? (
               <CompanionAvatar edition={companionEdition} size={42} phase={aiPhase} />
             ) : (
-              <span className="flex h-[44px] w-[44px] items-center justify-center text-[15px] font-bold text-[var(--i2-brand)]">AI</span>
+              <span className="flex h-[42px] w-[42px] items-center justify-center text-[15px] font-bold text-[var(--i2-brand)]">AI</span>
             )}
             {partnerBadge && (
               <span
