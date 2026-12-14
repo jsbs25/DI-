@@ -26,7 +26,61 @@ import type {
   ResolvedTranslationRoute,
 } from './types';
 import { resolveSpeculativePreviewDelay } from './speculativePreview.ts';
-import { AdaptiveNoiseGate, attenuatePcm16Frame, computePcm16Zcr, type AudioGateState } from './adaptiveNoiseGate.ts';
+import { AdaptiveNoiseGate, computePcm16Zcr, type AudioGateState } from './adaptiveNoiseGate.ts';
+import {
+  claimClientFirstVisibleTranslationLatencyMs,
+  clearClientSpeechStart,
+  createClientLiveLatencyTracker,
+  markClientSpeechStart,
+} from './liveTranslationLatency.ts';
+import { buildInterpreterMicrophoneConstraints, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
+
+export interface InterpreterCaptureStatus {
+  state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
+  detail?: string;
+  sampleRate?: number;
+}
+
+function describeMicrophoneError(error: unknown): string {
+  const err = error as { name?: string; message?: string };
+  switch (err?.name) {
+    case 'NotAllowedError':
+    case 'SecurityError':
+      return '麦克风权限未开放。请在浏览器网站设置中允许麦克风，然后重新开始。';
+    case 'NotFoundError':
+      return '没有检测到可用的麦克风。请连接或启用麦克风设备。';
+    case 'NotReadableError':
+    case 'AbortError':
+      return '麦克风暂时无法读取，可能正被其他应用占用。请关闭占用麦克风的应用后重试。';
+    case 'OverconstrainedError':
+      return '所选麦克风不可用。请在语音设置中改用系统默认麦克风。';
+    default:
+      return String(err?.message || '无法启动麦克风。请检查浏览器权限和输入设备。');
+  }
+}
+
+export async function requestInterpreterMicStream(deviceId = ''): Promise<MediaStream> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    throw new Error('当前浏览器无法访问麦克风。请使用 HTTPS 页面并允许麦克风权限。');
+  }
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia(buildInterpreterMicrophoneConstraints(deviceId));
+  } catch (firstError) {
+    if (deviceId) throw new Error(describeMicrophoneError(firstError));
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    } catch (fallbackError) {
+      throw new Error(describeMicrophoneError(fallbackError || firstError));
+    }
+  }
+  const audioTracks = stream.getAudioTracks();
+  if (!audioTracks.length || audioTracks.every(track => track.readyState !== 'live')) {
+    for (const track of stream.getTracks()) track.stop();
+    throw new Error('浏览器已返回麦克风流，但没有可用的实时音轨。请检查输入设备。');
+  }
+  return stream;
+}
 
 const BIN_UP_AUTO = 0x01;
 const BIN_UP_A = 0x02;
@@ -242,6 +296,7 @@ export interface InterpreterEngineCallbacks {
   onPartial: (partial: LivePartialState) => void;
   onSegmentFinalized: (segment: InterpreterSegment, meta?: { sequenceNumber?: number; version?: number; isRevision?: boolean }) => void;
   onAudioLevel: (level: number) => void;
+  onCaptureStatus?: (status: InterpreterCaptureStatus) => void;
   onLatencyMetric: (metric: string, latencyMs: number) => void;
   onError: (message: string) => void;
   onTranslatedSpeechActive?: (active: boolean) => void;
@@ -282,7 +337,11 @@ export class InterpreterAudioEngine {
   private audioControls: AudioControlState;
 
   private micStream: MediaStream | null = null;
+  private micTrack: MediaStreamTrack | null = null;
   private captureCtx: AudioContext | null = null;
+  private captureFrameObserved = false;
+  private captureFrameWaiter: { timer: ReturnType<typeof setTimeout>; resolve: () => void; reject: (error: Error) => void } | null = null;
+  private lastAudioLevelReportAt = 0;
   private captureNode: AudioNode | null = null;
   private workletBlobUrl: string | null = null;
   private dspNodes: AudioNode[] = [];
@@ -301,8 +360,8 @@ export class InterpreterAudioEngine {
   private noiseGate = new AdaptiveNoiseGate();
   private audioOutputMode: 'speaker' | 'headphones' = 'speaker';
   private audioGateState: AudioGateState = 'LISTENING';
-  /** 280ms (14 x 20ms) pre-roll ring buffer so speech-band VAD never clips opening consonants */
-  private speechPreRollFrames: Uint8Array[] = [];
+  /** Browser-monotonic speech-onset → first translated-text receive measurements. */
+  private clientLiveLatency = createClientLiveLatencyTracker();
   private deviceChangeHandler: (() => void) | null = null;
 
   // Client-side 400ms pre-roll ring buffer (20 frames * 20ms) while WS connects/reconnects
@@ -408,9 +467,11 @@ export class InterpreterAudioEngine {
     this.syncSpeculativeSpeechLang();
   }
 
-  /** Call synchronously inside user click handler BEFORE any await so Chrome & iOS Safari unlock playback immediately */
+  /** Call synchronously inside the user gesture to unlock playback and capture contexts. */
   public unlockAudio() {
     this.ensurePlaybackContext();
+    const capture = this.ensureCaptureContext();
+    if (capture.state === 'suspended') void capture.resume().catch(() => {});
   }
 
   public updateChannelConfig(
@@ -509,6 +570,19 @@ export class InterpreterAudioEngine {
       navigator.mediaDevices.removeEventListener('devicechange', this.deviceChangeHandler);
     }
     this.deviceChangeHandler = null;
+  }
+
+  private ensureCaptureContext(): AudioContext {
+    if (!this.captureCtx) {
+      const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!Ctx) throw new Error('当前浏览器不支持 Web Audio，无法启动实时麦克风采集。');
+      try {
+        this.captureCtx = new Ctx({ sampleRate: 16000, latencyHint: 'interactive' });
+      } catch {
+        this.captureCtx = new Ctx({ latencyHint: 'interactive' });
+      }
+    }
+    return this.captureCtx;
   }
 
   private ensurePlaybackContext() {
@@ -716,29 +790,69 @@ export class InterpreterAudioEngine {
   }
 
   private async requestOptimizedMic(): Promise<MediaStream> {
-    try {
-      return await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-          sampleRate: { ideal: 16000 },
-          ...({ voiceIsolation: true } as any),
-        },
-        video: false,
+    return requestInterpreterMicStream(this.audioControls.inputDeviceId || '');
+  }
+
+  private bindMicrophoneTrackStatus(stream: MediaStream) {
+    const track = stream.getAudioTracks().find(item => item.readyState === 'live');
+    if (!track) throw new Error('没有可用的实时麦克风音轨。请检查输入设备。');
+    this.micTrack = track;
+    track.onmute = () => {
+      if (!this.intentionalStop) this.callbacks.onCaptureStatus?.({ state: 'muted', detail: track.label || 'Microphone input muted' });
+    };
+    track.onunmute = () => {
+      if (!this.intentionalStop) this.callbacks.onCaptureStatus?.({
+        state: this.captureFrameObserved ? 'capturing' : 'requesting',
+        detail: track.label || 'Microphone input',
+        sampleRate: this.captureCtx?.sampleRate,
       });
-    } catch {
-      return await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: 1,
-        },
-        video: false,
-      });
+    };
+    track.onended = () => {
+      if (!this.intentionalStop) {
+        const message = '麦克风输入已中断。请检查设备连接和浏览器权限，然后重新开始。';
+        this.callbacks.onCaptureStatus?.({ state: 'ended', detail: track.label || message });
+        this.callbacks.onError(message);
+      }
+    };
+  }
+
+  private markCaptureFrameReceived() {
+    if (this.captureFrameObserved) return;
+    this.captureFrameObserved = true;
+    this.callbacks.onCaptureStatus?.({
+      state: 'capturing',
+      detail: this.micTrack?.label || '麦克风音轨已接通',
+      sampleRate: this.captureCtx?.sampleRate,
+    });
+    const waiter = this.captureFrameWaiter;
+    if (waiter) {
+      clearTimeout(waiter.timer);
+      this.captureFrameWaiter = null;
+      waiter.resolve();
     }
+  }
+
+  private waitForFirstCapturedFrame(timeoutMs = 2500): Promise<void> {
+    if (this.captureFrameObserved) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        timer: setTimeout(() => {
+          if (this.captureFrameWaiter === waiter) this.captureFrameWaiter = null;
+          reject(new Error('麦克风权限已取得，但浏览器没有产生音频帧。请检查输入设备是否被静音或占用。'));
+        }, timeoutMs),
+        resolve,
+        reject,
+      };
+      this.captureFrameWaiter = waiter;
+    });
+  }
+
+  private detachMicrophoneTrackHandlers() {
+    if (!this.micTrack) return;
+    this.micTrack.onmute = null;
+    this.micTrack.onunmute = null;
+    this.micTrack.onended = null;
+    this.micTrack = null;
   }
 
   public async start(opts: {
@@ -751,6 +865,9 @@ export class InterpreterAudioEngine {
     preAcquiredStream?: MediaStream | null;
   }): Promise<{ ok: boolean; error?: string }> {
     this.intentionalStop = false;
+    this.captureFrameObserved = false;
+    this.lastAudioLevelReportAt = 0;
+    this.callbacks.onCaptureStatus?.({ state: 'requesting', detail: '正在打开麦克风…' });
     this.sessionId = opts.sessionId;
     this.sessionStartMs = Date.now();
     this.channelTargets.A = { ...opts.channelA };
@@ -758,6 +875,7 @@ export class InterpreterAudioEngine {
     this.preferProvider = opts.preferProvider || 'auto';
     this.pipelineVersion = opts.pipelineVersion || 'v2';
     this.uplinkSeq = 0;
+    this.clientLiveLatency = createClientLiveLatencyTracker();
     this.isBidirectional = opts.bidirectional;
     this.preRollQueue = [];
     this.textOnlyChannels.clear();
@@ -773,6 +891,7 @@ export class InterpreterAudioEngine {
 
     try {
       this.ensurePlaybackContext();
+      this.ensureCaptureContext();
       const useOpenAiExplicit = this.preferProvider === 'openai';
       const micPromise = opts.preAcquiredStream ? Promise.resolve(opts.preAcquiredStream) : this.requestOptimizedMic();
 
@@ -780,6 +899,7 @@ export class InterpreterAudioEngine {
         // Start capturing mic into the 400ms pre-roll buffer the instant mic resolves — in parallel with WS connect!
         const micSetupPromise = micPromise.then(async (stream) => {
           this.micStream = stream;
+          this.bindMicrophoneTrackStatus(stream);
           await this.startPcm16Streaming();
           return stream;
         });
@@ -793,11 +913,10 @@ export class InterpreterAudioEngine {
       }
 
       this.micStream = await micPromise;
+      this.bindMicrophoneTrackStatus(this.micStream);
     } catch (err: any) {
-      const msg =
-        err?.name === 'NotAllowedError'
-          ? '麦克风被拒绝了。请在浏览器地址栏的锁图标里允许麦克风，再点开始。'
-          : String(err?.message || err);
+      const msg = String(err?.message || describeMicrophoneError(err));
+      this.callbacks.onCaptureStatus?.({ state: 'error', detail: msg });
       this.callbacks.onStatusChange('error', msg);
       this.callbacks.onError(msg);
       this.stop();
@@ -848,6 +967,7 @@ export class InterpreterAudioEngine {
       return { ok: true };
     } catch (err: any) {
       const msg = String(err?.message || err);
+      this.callbacks.onCaptureStatus?.({ state: 'error', detail: msg });
       this.callbacks.onStatusChange('error', msg);
       this.callbacks.onError(msg);
       this.stop();
@@ -1148,6 +1268,7 @@ export class InterpreterAudioEngine {
         } else if (msg.type === 'session.segment.update' && msg.segmentId) {
           this.lastAuthoritativeDeltaAt = Date.now();
           const chDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.reportClientFirstVisibleTranslation(chDir, msg.segmentId, msg.translatedText);
           this.callbacks.onPartial({
             segmentId: String(msg.segmentId),
             sequenceNumber: typeof msg.sequenceNumber === 'number' ? msg.sequenceNumber : undefined,
@@ -1169,6 +1290,8 @@ export class InterpreterAudioEngine {
           });
         } else if (msg.type === 'session.speculative.delta') {
           const targetSegId = String(msg.segmentId || '');
+          const speculativeChannel: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.reportClientFirstVisibleTranslation(speculativeChannel, targetSegId, msg.translatedText);
           // Only accept speculative deltas tied to a real backend segmentId (never ghost 'spec_live')
           if (targetSegId && targetSegId !== 'spec_live' && targetSegId !== 'speculative_live') {
             this.callbacks.onPartial({
@@ -1203,6 +1326,7 @@ export class InterpreterAudioEngine {
         } else if (msg.type === 'session.output_transcript.delta') {
           this.lastAuthoritativeDeltaAt = Date.now();
           const chDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.reportClientFirstVisibleTranslation(chDir, msg.segmentId, msg.fullText || msg.delta);
           this.callbacks.onPartial({
             segmentId: msg.segmentId,
             channel: chDir,
@@ -1226,9 +1350,12 @@ export class InterpreterAudioEngine {
             msg.channel === 'B' ? 'B' : 'A',
           );
         } else if (msg.type === 'session.segment.cancelled' && msg.segmentId) {
+          this.clearClientSpeechStartForTurn(msg.channel === 'B' ? 'B' : 'A');
           this.callbacks.onSegmentCancelled?.(String(msg.segmentId));
         } else if (msg.type === 'session.segment.finalized' && msg.segment) {
           const finalizedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
+          this.reportClientFirstVisibleTranslation(finalizedDir, msg.segment.id, msg.segment.translatedText);
+          this.clearClientSpeechStartForTurn(finalizedDir);
           const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
           if (finalizedDir === speculativeDir) {
             this.lastAuthoritativeDeltaAt = Date.now();
@@ -1366,6 +1493,41 @@ export class InterpreterAudioEngine {
   }
 
   /**
+   * Report capture/VAD-to-browser-receive latency once for the first non-empty
+   * translated text attached to a real backend segment. performance.now() is
+   * used at both endpoints; server Date.now() must never be subtracted here.
+   */
+  private clearClientSpeechStartForTurn(channel: 'A' | 'B') {
+    clearClientSpeechStart(this.clientLiveLatency, channel);
+    // AUTO shares a physical microphone between both directions. When one
+    // channel wins turn arbitration, clear the shadow onset on the other too.
+    if (this.activeChannel === 'AUTO') {
+      clearClientSpeechStart(this.clientLiveLatency, channel === 'A' ? 'B' : 'A');
+    }
+  }
+
+  private reportClientFirstVisibleTranslation(
+    channel: 'A' | 'B',
+    segmentId: unknown,
+    translatedText: unknown,
+  ) {
+    if (!String(translatedText || '').trim()) return;
+    const receivedAtMs =
+      typeof performance !== 'undefined' && Number.isFinite(performance.now())
+        ? performance.now()
+        : Date.now();
+    const latencyMs = claimClientFirstVisibleTranslationLatencyMs(
+      this.clientLiveLatency,
+      channel,
+      String(segmentId || ''),
+      receivedAtMs,
+    );
+    if (latencyMs !== null) {
+      this.callbacks.onLatencyMetric('client_first_visible_translated_text_ms', latencyMs);
+    }
+  }
+
+  /**
    * Routes a 20ms Int16 16kHz PCM frame over binary WS with smart opposite-channel speaker-bleed protection.
    */
   private setAudioGateState(next: AudioGateState) {
@@ -1439,47 +1601,33 @@ export class InterpreterAudioEngine {
 
   private emitCapturedPcm16Frame(pcmBytes: Uint8Array, rawRms: number) {
     if (this.intentionalStop) return;
-
+    if (pcmBytes.byteLength < 2 || pcmBytes.byteLength % 2 !== 0) return;
+    this.markCaptureFrameReceived();
     const now = Date.now();
     const synthSpeaking = typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking;
-    const isActivelyPlayingAudio =
-      !this.audioControls.muted &&
-      this.audioControls.autoPlay &&
+    const isActivelyPlayingAudio = !this.audioControls.muted && this.audioControls.autoPlay &&
       (this.isPlayingTranslated || Boolean(this.activeEncodedAudio) || synthSpeaking);
-    const isInCooldown =
-      !isActivelyPlayingAudio &&
-      !this.audioControls.muted &&
-      this.audioControls.autoPlay &&
-      now < this.lastPlayedUntil;
+    const isInCooldown = !isActivelyPlayingAudio && !this.audioControls.muted &&
+      this.audioControls.autoPlay && now < this.lastPlayedUntil;
     const isPlayingOrCooldown = isActivelyPlayingAudio || isInCooldown;
 
-    // Explicit 4-State Audio FSM (Apple Translate / LiveKit pattern)
-    if (this.audioOutputMode === 'headphones') {
-      this.setAudioGateState('FULL_DUPLEX');
-    } else if (isActivelyPlayingAudio) {
-      this.setAudioGateState('SPEAKING_TTS');
-    } else if (isInCooldown) {
-      this.setAudioGateState('COOLDOWN');
-    } else {
-      this.setAudioGateState('LISTENING');
-    }
+    if (this.audioOutputMode === 'headphones') this.setAudioGateState('FULL_DUPLEX');
+    else if (isActivelyPlayingAudio) this.setAudioGateState('SPEAKING_TTS');
+    else if (isInCooldown) this.setAudioGateState('COOLDOWN');
+    else this.setAudioGateState('LISTENING');
 
-    const speakerHalfDuplexMute =
-      this.audioOutputMode === 'speaker' && isPlayingOrCooldown;
-
-    const zcr = speakerHalfDuplexMute ? 0 : computePcm16Zcr(pcmBytes);
-    const gate = this.noiseGate.evaluateFrame(
-      speakerHalfDuplexMute ? 0 : rawRms,
-      now,
-      isPlayingOrCooldown,
-      zcr,
-    );
+    // Local VAD is diagnostic only. It must never decide whether a real microphone
+    // frame is uploaded: missing a quiet syllable here used to send zero PCM to ASR.
+    const zcr = computePcm16Zcr(pcmBytes);
+    const gate = this.noiseGate.evaluateFrame(rawRms, now, isPlayingOrCooldown, zcr);
     this.noiseFloorRms = gate.noiseFloorRms;
-
-    if (speakerHalfDuplexMute) {
-      this.noiseGate.resetSpeechHangover();
-      this.speechPreRollFrames.length = 0;
-    } else if (gate.shouldBargeIn) {
+    if (gate.justOpenedSpeech) {
+      const onsetChannel = this.isBidirectional && this.activeChannel === 'AUTO' ? 'AUTO' :
+        this.activeChannel === 'B' ? 'B' : 'A';
+      const startedAtMs = typeof performance !== 'undefined' && Number.isFinite(performance.now()) ? performance.now() : now;
+      markClientSpeechStart(this.clientLiveLatency, onsetChannel, startedAtMs);
+    }
+    if (gate.shouldBargeIn) {
       this.stopPlayback();
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try { window.speechSynthesis.cancel(); } catch {}
@@ -1487,42 +1635,30 @@ export class InterpreterAudioEngine {
       this.callbacks.onTranslatedSpeechActive?.(false);
     }
 
-    let channelByte = BIN_UP_A;
-    if (this.isBidirectional && this.activeChannel === 'AUTO') {
-      channelByte = BIN_UP_AUTO;
-    } else if (this.activeChannel === 'B') {
-      channelByte = BIN_UP_B;
-    }
-
-    // 1. Speaker half-duplex mute (SPEAKING_TTS / COOLDOWN): send spotless zero-silence PCM16
-    if (speakerHalfDuplexMute) {
-      this.callbacks.onAudioLevel(0);
+    const channelByte = this.isBidirectional && this.activeChannel === 'AUTO' ? BIN_UP_AUTO :
+      this.activeChannel === 'B' ? BIN_UP_B : BIN_UP_A;
+    // Only an explicit user opt-out of barge-in may mute capture during speaker playback.
+    // Otherwise browser echo cancellation and server echo guards handle leakage.
+    const userRequestedHalfDuplex = shouldMuteMicrophoneDuringPlayback(
+      this.audioOutputMode,
+      isPlayingOrCooldown,
+      this.audioControls.bargeInEnabled !== false,
+    );
+    if (userRequestedHalfDuplex) {
+      if (now - this.lastAudioLevelReportAt >= 80) {
+        this.lastAudioLevelReportAt = now;
+        this.callbacks.onAudioLevel(0);
+      }
       this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
       return;
     }
-
-    // 2. Speech-band VAD gating with 280ms pre-roll ring buffer
-    if (!gate.isSpeechActive) {
-      this.speechPreRollFrames.push(new Uint8Array(pcmBytes));
-      if (this.speechPreRollFrames.length > 14) {
-        this.speechPreRollFrames.shift();
-      }
-      this.callbacks.onAudioLevel(Math.min(0.12, rawRms * 1.4));
-      this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
-      return;
+    // Never locally gate or attenuate source speech. Send every actual PCM frame,
+    // including low-energy consonants and speech while translated audio is playing.
+    if (now - this.lastAudioLevelReportAt >= 80) {
+      this.lastAudioLevelReportAt = now;
+      this.callbacks.onAudioLevel(Math.min(1, rawRms * 3.8));
     }
-
-    if (gate.justOpenedSpeech && this.speechPreRollFrames.length > 0) {
-      const preRoll = this.speechPreRollFrames.splice(0, this.speechPreRollFrames.length);
-      for (const preFrame of preRoll) {
-        this.sendSinglePcmFrameOverWs(preFrame, rawRms * 0.5, channelByte, now);
-      }
-    }
-
-    const outboundPcm = gate.shouldAttenuate ? attenuatePcm16Frame(pcmBytes, 0.14) : pcmBytes;
-    const effectiveRms = gate.shouldAttenuate ? rawRms * 0.14 : rawRms;
-    this.callbacks.onAudioLevel(Math.min(1, effectiveRms * 3.8));
-    this.sendSinglePcmFrameOverWs(outboundPcm, effectiveRms, channelByte, now);
+    this.sendSinglePcmFrameOverWs(pcmBytes, rawRms, channelByte, now);
   }
 
   /**
@@ -1580,11 +1716,11 @@ export class InterpreterAudioEngine {
     return comp;
   }
 
-  private startLocalLevelMeter() {
-    if (!this.micStream) return;
-    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-    const ctx = new Ctx({ latencyHint: 'interactive' });
-    this.captureCtx = ctx;
+  private async startLocalLevelMeter() {
+    if (!this.micStream || this.captureNode) return;
+    const ctx = this.ensureCaptureContext();
+    if (ctx.state !== 'running') await ctx.resume();
+    if (ctx.state !== 'running') throw new Error('浏览器音频采集仍处于暂停状态。请重新点击开始并允许音频运行。');
     const src = ctx.createMediaStreamSource(this.micStream);
     const proc = ctx.createScriptProcessor(1024, 1, 1);
     const silent = ctx.createGain();
@@ -1596,25 +1732,25 @@ export class InterpreterAudioEngine {
       let sum = 0;
       for (let i = 0; i < ch0.length; i++) sum += ch0[i] * ch0[i];
       const rms = Math.min(1, Math.sqrt(sum / ch0.length) * 3.8);
-      this.callbacks.onAudioLevel(rms);
+      this.markCaptureFrameReceived();
+      const now = Date.now();
+      if (now - this.lastAudioLevelReportAt >= 80) {
+        this.lastAudioLevelReportAt = now;
+        this.callbacks.onAudioLevel(rms);
+      }
     };
     src.connect(proc);
     proc.connect(silent);
     silent.connect(ctx.destination);
+    await this.waitForFirstCapturedFrame();
   }
 
   private async startPcm16Streaming() {
-    if (!this.micStream || this.captureCtx) return;
-    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
-    let ctx: AudioContext;
-    try {
-      ctx = new Ctx({ sampleRate: 16000, latencyHint: 'interactive' });
-    } catch {
-      ctx = new Ctx({ latencyHint: 'interactive' });
-    }
-    this.captureCtx = ctx;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+    if (!this.micStream || this.captureNode) return;
+    const ctx = this.ensureCaptureContext();
+    if (ctx.state !== 'running') await ctx.resume();
+    if (ctx.state !== 'running') {
+      throw new Error('浏览器麦克风音频上下文没有启动。请重新点击开始，保持页面处于前台。');
     }
 
     const src = ctx.createMediaStreamSource(this.micStream);
@@ -1625,30 +1761,43 @@ export class InterpreterAudioEngine {
 
     // Prefer off-main-thread AudioWorklet (20ms / 320-sample frames, zero UI jank!)
     if (typeof AudioWorkletNode !== 'undefined' && ctx.audioWorklet) {
+      let worklet: AudioWorkletNode | null = null;
+      let workletConnected = false;
       try {
         const blob = new Blob([PCM16_WORKLET_CODE], { type: 'application/javascript' });
         const blobUrl = URL.createObjectURL(blob);
         this.workletBlobUrl = blobUrl;
         await ctx.audioWorklet.addModule(blobUrl);
         if (this.intentionalStop || this.captureCtx !== ctx) return;
-        const worklet = new AudioWorkletNode(ctx, 'one-pcm16-capture', {
+        worklet = new AudioWorkletNode(ctx, 'one-pcm16-capture', {
           numberOfInputs: 1,
           numberOfOutputs: 1,
           channelCount: 1,
         });
-        worklet.port.onmessage = (ev) => {
+        worklet.port.onmessage = (ev: MessageEvent) => {
           const data = ev.data as { pcm?: ArrayBuffer; rms?: number };
-          if (data?.pcm) {
-            this.emitCapturedPcm16Frame(new Uint8Array(data.pcm), Number(data.rms || 0));
-          }
+          if (data?.pcm) this.emitCapturedPcm16Frame(new Uint8Array(data.pcm), Number(data.rms || 0));
         };
         this.captureNode = worklet;
         dspOut.connect(worklet);
         worklet.connect(silentSink);
         silentSink.connect(ctx.destination);
-        return;
+        workletConnected = true;
       } catch {
-        // Fall through cleanly to ScriptProcessorNode fallback
+        if (worklet) {
+          worklet.port.onmessage = null;
+          try { worklet.disconnect(); } catch {}
+        }
+        if (this.captureNode === worklet) this.captureNode = null;
+        if (this.workletBlobUrl) {
+          try { URL.revokeObjectURL(this.workletBlobUrl); } catch {}
+          this.workletBlobUrl = null;
+        }
+      }
+      if (workletConnected) {
+        // Keep the failure visible; do not start a second graph over a connected worklet.
+        await this.waitForFirstCapturedFrame();
+        return;
       }
     }
 
@@ -1669,6 +1818,7 @@ export class InterpreterAudioEngine {
     dspOut.connect(proc);
     proc.connect(silentSink);
     silentSink.connect(ctx.destination);
+    await this.waitForFirstCapturedFrame();
   }
 
   /**
@@ -1676,6 +1826,12 @@ export class InterpreterAudioEngine {
    * 打字翻译继续走同一条 WS（text.translate），不需要再上行音频。
    */
   private stopMicCapture() {
+    if (this.captureFrameWaiter) {
+      const waiter = this.captureFrameWaiter;
+      this.captureFrameWaiter = null;
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error('麦克风采集已停止。'));
+    }
     if (this.captureNode) {
       try {
         if ('port' in this.captureNode) {
@@ -1703,6 +1859,7 @@ export class InterpreterAudioEngine {
       } catch {}
       this.captureCtx = null;
     }
+    this.detachMicrophoneTrackHandlers();
     if (this.micStream) {
       for (const t of this.micStream.getTracks()) t.stop();
       this.micStream = null;
@@ -1869,6 +2026,12 @@ export class InterpreterAudioEngine {
     this.intentionalStop = true;
     this.stopSpeculativeSpeechHint();
     this.clearKeepalive();
+    if (this.captureFrameWaiter) {
+      const waiter = this.captureFrameWaiter;
+      this.captureFrameWaiter = null;
+      clearTimeout(waiter.timer);
+      waiter.reject(new Error('麦克风采集已停止。'));
+    }
     this.preRollQueue = [];
     this.textOnlyChannels.clear();
 
@@ -1906,6 +2069,7 @@ export class InterpreterAudioEngine {
       } catch {}
       this.captureCtx = null;
     }
+    this.detachMicrophoneTrackHandlers();
     if (this.micStream) {
       for (const t of this.micStream.getTracks()) t.stop();
       this.micStream = null;

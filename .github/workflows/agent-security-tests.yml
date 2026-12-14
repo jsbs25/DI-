@@ -22,7 +22,7 @@ jobs:
         with:
           node-version: '24'
       - name: Install dependencies
-        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund --ignore-scripts --package-lock=false
       - name: TypeScript type check
         run: npm run lint
       - name: Build frontend regression check
@@ -50,7 +50,7 @@ jobs:
       - name: Test Agent verification contracts
         run: node --import tsx --test server/ai/resultVerifier.test.ts
       - name: Test Browser and Live Interpreter reliability
-        run: node --import tsx --test src/components/browser/previewRequest.test.ts src/components/browser/browserViewPolicy.test.ts server/remoteBrowser/sealskinClient.test.ts server/interpreter/test/liveVadConfig.test.ts src/features/search/services/translationChunks.test.ts src/components/learning/intel/reviewCounts.test.ts src/components/library/one/libraryStorage.test.ts src/services/interpreter/speculativePreview.test.ts server/interpreter/fallbackLivePreview.test.ts server/interpreter/liveLatency.test.ts server/interpreter/evaluation/audioPacketization.test.ts
+        run: node --import tsx --test src/components/browser/previewRequest.test.ts src/components/browser/browserViewPolicy.test.ts server/remoteBrowser/sealskinClient.test.ts server/interpreter/test/liveVadConfig.test.ts src/features/search/services/translationChunks.test.ts src/components/learning/intel/reviewCounts.test.ts src/components/library/one/libraryStorage.test.ts src/services/interpreter/speculativePreview.test.ts server/interpreter/fallbackLivePreview.test.ts server/interpreter/liveLatency.test.ts src/services/interpreter/liveTranslationLatency.test.ts src/services/interpreter/adaptiveNoiseGate.test.ts src/services/interpreter/audioCapturePolicy.test.ts server/interpreter/languageDetector.test.ts server/interpreter/evaluation/audioPacketization.test.ts
       - name: Test ONE Reading Engine contracts
         run: npm run test:one-reading-engine
       - name: Test ONE Library regression suite

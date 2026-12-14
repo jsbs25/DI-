@@ -32,7 +32,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm install --no-save --package-lock=false
+        run: npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund
 
       - name: Run deterministic multilingual V2 acceptance benchmark
         run: npx --no-install tsx server/interpreter/v2/eval/runBenchmark.ts

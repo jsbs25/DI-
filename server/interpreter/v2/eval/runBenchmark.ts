@@ -1,7 +1,7 @@
 /**
  * ONE LIVE TRANSLATION — Isolated Legacy vs. v2 Acceptance Benchmark Runner (Phases 5, 7 & 8)
  *
- * Replays the EXACT same 12 scenarios through:
+ * Replays the EXACT same 14 scenarios through:
  *  A) Faithful Legacy Pipeline Simulation:
  *     - 150ms aggressive VAD pause cut + 280ms/900ms auto-finalize + 260ms fallback debounce
  *     - Naive `appendTranscriptDelta` (only suppresses duplicates when length >= 6)
@@ -133,6 +133,11 @@ const PHRASE_DICTIONARY: Array<{ match: string; target: string; out: string; req
   { match: 'تخرجت من جامعه اليموك', target: 'zh', out: '我毕业于耶穆克大学' },
   { match: 'تخرجت من جامعه اليرموك في قسم الحاسوب', target: 'zh', out: '我毕业于雅尔穆克大学计算机系。', requiresContext: true },
   { match: 'تخرجت من جامعه اليرموك في قسم الهندسه', target: 'zh', out: '我毕业于雅尔穆克大学工程系。', requiresContext: true },
+  // Scenario 13 (Jordanian colloquial Arabic -> Chinese)
+  { match: 'بدي اروح هسا على الجامعه', target: 'zh', out: '我现在想去大学，' },
+  { match: 'بدي اروح هسا على الجامعه بس قبل هيك لازم اتصل بالدكتور', target: 'zh', out: '我现在想去大学，不过在那之前我得先给医生打电话。', requiresContext: true },
+  // Scenario 14 (MSA Arabic with a named institution and time -> Chinese)
+  { match: 'ستبدا المحاضره في جامعه الاردن الساعه التاسعه صباحا ويجب على الطلاب احضار بطاقاتهم', target: 'zh', out: '讲座将于上午九点在约旦大学开始，学生必须携带证件。', requiresContext: true },
 ];
 
 function createDeterministicTranslator(simulatedLatencyMs = 110): TranslationProviderFn {

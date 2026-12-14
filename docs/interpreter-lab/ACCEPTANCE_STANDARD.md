@@ -35,6 +35,8 @@ Record timestamps on a monotonic clock and associate every measurement with a se
 |---|---|
 | Time to first source text | First audible input frame → first useful source transcript |
 | Time to first translated text | First audible input frame → first useful target-language text |
+| First-visible latency event | Emit `first_visible_translated_text_ms` once per utterance, from first audible input to the first target text actually delivered to the UI; count native provider text and speculative preview, whichever appears first. |
+| Client capture-to-receive latency | Emit `client_first_visible_translated_text_ms` once per server segment, measured with the same browser monotonic clock from local speech-activity detection to receipt of the first non-empty translated-text event. Includes capture/VAD, uplink, server processing, and downlink; excludes React paint and audio playback. |
 | Time to first translated audio | First audible input frame → first playable target audio |
 | Partial update cadence | Time between visible provisional target updates while speech continues |
 | Stable-prefix latency | Time from a spoken word/phrase to the point its translation is no longer revised |
@@ -45,7 +47,7 @@ Record timestamps on a monotonic clock and associate every measurement with a se
 | Reliability | Reconnect success, packet loss tolerance, duplicate/missing segment rate, crash rate, and recovery time |
 | Uplink packetization | Capture frame size, provider packet size, packets/s, payload bytes, max/mean buffering delay, and dropped/reordered frames |
 
-Report p50, p90, and p95. Do not use the most recent 20 ms microphone packet as the start time for latency.
+Report p50, p90, and p95. Keep user-visible first-text latency separate from provider request/token-generation latency; a speculative preview counts only when it is actually delivered to the UI. The current server-side event measures bridge ingress (first audible frame received by the server) to the translated-text WebSocket emit; it does not include device capture-to-server transit or browser paint time. Do not use the most recent 20 ms microphone packet as the start time for latency.
 
 ## Initial engineering targets
 
