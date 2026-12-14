@@ -1439,8 +1439,8 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             onSelect: () => {
               const passage =
                 selectionState?.text ||
-                activePage?.blocks.map((b) => b.text).join('\\n').slice(0, 1400) ||
-                currentChapterSegments.slice(0, 3).map((seg) => seg.text).join('\\n').slice(0, 1400);
+                activePage?.blocks.map((b) => b.text).join('\n').slice(0, 1400) ||
+                currentChapterSegments.slice(0, 3).map((seg) => seg.text).join('\n').slice(0, 1400);
               setAiPayload((prev) => ({
                 text: passage,
                 chapterId: currentChapterId,
