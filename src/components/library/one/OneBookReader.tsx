@@ -1030,6 +1030,20 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         } else if (readerAdapterDefinition?.id.startsWith('one.reader.epub.')) {
           window.dispatchEvent(new CustomEvent('one-epub-reader-command', { detail: { type: 'previous' } }));
         } else turnPrev();
+      } else if (detail.type === 'setPreferences') {
+        const preferences = detail.payload;
+        window.dispatchEvent(new CustomEvent('one-reading-engine-preferences', { detail: preferences }));
+        const next = preferences as Partial<ReaderPreferences> | undefined;
+        if (!next) return;
+        if (typeof next.fontSize === 'number') setFontSize(Math.min(34, Math.max(14, next.fontSize)));
+        if (typeof next.lineHeight === 'number') setLineHeight(Math.min(2.4, Math.max(1.4, next.lineHeight)));
+        if (next.fontFamily) setFontFamilyId(next.fontFamily);
+        if (next.marginMode) setMarginMode(next.marginMode);
+        if (next.widthMode) setWidthMode(next.widthMode);
+        if (next.layoutMode) setLayoutMode(next.layoutMode === 'scroll' ? 'scroll' : 'paged');
+        if (typeof next.brightness === 'number') setBrightness(Math.min(100, Math.max(45, next.brightness)));
+        if (next.appleTheme || next.bgPreset) setThemeKey(mapPresetToTheme(next.bgPreset, next.appleTheme));
+        saveReaderPreferences({ ...loadReaderPreferences(), ...next });
       } else if (detail.type === 'goTo') {
         const locator = detail.payload as BookReadingPosition;
         if (locator?.type === 'segment') {
