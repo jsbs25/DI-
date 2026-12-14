@@ -16,7 +16,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { Book } from '../../../types/index.ts';
+import type { Book, BookReadingPosition } from '../../../types/index.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import type { LibraryLocale } from './libraryTypes.ts';
 import { cleanAiText } from '../../../utils/cleanAiText.ts';
@@ -30,6 +30,8 @@ export interface AiReadingAssistantProps {
   chapterId: string;
   chapterTitle: string;
   pageNumber?: number;
+  readerLocation?: BookReadingPosition;
+  readerFormat?: 'epub' | 'pdf' | 'text';
   selectedText: string;
   contextPassage?: string;
   pageImageBase64?: string;
@@ -375,6 +377,8 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
           question: trimmedQuestion || undefined,
           history: recentHistory.length > 0 ? recentHistory : undefined,
           pageNumber,
+          readerLocation,
+          readerFormat,
           stream: true,
         }),
       });
