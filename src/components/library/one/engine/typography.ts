@@ -72,11 +72,17 @@ export function buildReadingTypographyCss(): string {
       font-kerning: normal;
       font-synthesis: none;
     }
+    .one-reading-content p {
+      line-height: 1.78;
+      margin-block: 0 0.82em;
+    }
     p:lang(zh), p:lang(ja), p:lang(ko),
     .one-reading-content p[data-script="cjk"] {
       text-align: justify;
       text-align-last: start;
       text-justify: inter-character;
+      line-height: 1.78;
+      margin-block: 0 0.82em;
       line-break: strict;
       word-break: normal;
       text-indent: 2em;
@@ -87,13 +93,17 @@ export function buildReadingTypographyCss(): string {
     .one-reading-content p[data-script="arabic"] {
       direction: rtl;
       text-align: start;
-      line-height: max(1.95, 1.95em);
+      line-height: 1.95;
       letter-spacing: 0;
       word-break: normal;
       text-indent: 0;
     }
     bdi, [dir="auto"], .one-bidi-isolate {
       unicode-bidi: isolate;
+    }
+    bdi[dir="rtl"], .one-bidi-isolate[dir="rtl"] {
+      margin-inline: 3px;
+      padding-inline: 3px;
     }
     ruby { ruby-position: over; }
     rt { font-size: 0.52em; }

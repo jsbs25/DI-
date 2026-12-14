@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, CloudDownload, Heart, Loader2, MoreHorizontal } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import { formatBookFormat, isBookRtl } from './libraryTypes.ts';
+import { normalizeLibraryAuthor } from './authorMetadata.ts';
 
 /**
  * Quiet editorial cloth/paper palettes for typographic fallback covers.
@@ -72,6 +73,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
     setImgError(false);
   }, [src]);
   const hasRealCover = Boolean(src && src.trim() && !imgError);
+  const displayAuthor = normalizeLibraryAuthor(author);
   const displayTitle = cleanCoverTitle(title);
   const palette = CLOTH_PALETTES[hashTitle(displayTitle) % CLOTH_PALETTES.length];
   const rtl = isBookRtl({ language: language || '', title, description: '' });
@@ -112,7 +114,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
               {title}
             </div>
           </div>
-          {size !== 'xs' && author && (
+          {size !== 'xs' && displayAuthor && (
             <div
               className="truncate opacity-75"
               style={{
@@ -120,7 +122,7 @@ export const BookCover: React.FC<BookCoverProps> = ({
                 color: palette.accent,
               }}
             >
-              {author}
+              {displayAuthor}
             </div>
           )}
         </div>
@@ -176,6 +178,7 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
   onToggleFavorite,
 }) => {
   const rtl = isBookRtl(book);
+  const displayAuthor = normalizeLibraryAuthor(book.author);
   const fmt = formatBookFormat(book);
   const pct = Math.min(100, Math.max(0, Math.round(progress)));
   const pages = typeof book.pageCount === 'number' && book.pageCount > 0 ? book.pageCount : 0;
@@ -206,8 +209,8 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
     <div
       role="button"
       tabIndex={0}
-      title={`${book.title}${book.author ? ` · ${book.author}` : ''}`}
-      aria-label={`${book.title}${book.author ? ` — ${book.author}` : ''}`}
+      title={`${book.title}${displayAuthor ? ` · ${displayAuthor}` : ''}`}
+      aria-label={`${book.title}${displayAuthor ? ` — ${displayAuthor}` : ''}`}
       onClick={() => (onQuickRead ? onQuickRead() : onSelect())}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -231,7 +234,7 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
         <BookCover
           src={book.coverImage}
           title={book.title}
-          author={book.author}
+          author={displayAuthor}
           language={book.language}
           progress={pct}
           className="!w-full !h-full !rounded-[5px] transition-transform duration-200 group-hover:-translate-y-1"
@@ -304,7 +307,7 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
           {book.title}
         </h3>
         <div className="text-[11.5px] text-[#7A756D] dark:text-[#9A948B] truncate tabular-nums">
-          {[book.author, pagesLabel, fmt === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
+          {[displayAuthor, pagesLabel, fmt === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
         </div>
       </div>
     </div>
@@ -344,6 +347,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
   onCloudDownload,
   onInspect,
 }) => {
+  const displayAuthor = normalizeLibraryAuthor(author);
   const rtl = language === 'ar' || /[\u0600-\u06FF]/.test(title);
   const pages = typeof pageCount === 'number' && pageCount > 0 ? pageCount : 0;
   const pagesText =
@@ -363,8 +367,8 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
     <div
       role="button"
       tabIndex={0}
-      title={`${title}${author ? ` · ${author}` : ''}`}
-      aria-label={`${title}${author ? ` — ${author}` : ''}`}
+      title={`${title}${displayAuthor ? ` · ${displayAuthor}` : ''}`}
+      aria-label={`${title}${displayAuthor ? ` — ${displayAuthor}` : ''}`}
       onClick={() => {
         if (!isOpening) onOpen();
       }}
@@ -383,7 +387,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
         <BookCover
           src={coverImage}
           title={title}
-          author={author}
+          author={displayAuthor}
           language={language}
           className="!w-full !h-full !rounded-[5px] transition-transform duration-200 group-hover:-translate-y-1"
         />
@@ -454,7 +458,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
           {title}
         </h3>
         <div className="text-[11.5px] text-[#7A756D] dark:text-[#9A948B] truncate tabular-nums">
-          {[author, pagesText, format === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
+          {[displayAuthor, pagesText, format === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
         </div>
       </div>
     </div>

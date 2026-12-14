@@ -323,14 +323,19 @@ export default function App() {
         : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
-    const metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
+    let metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
+    if (metaTags.length === 0) {
+      const themeMeta = document.createElement('meta');
+      themeMeta.name = 'theme-color';
+      document.head.appendChild(themeMeta);
+      metaTags = [themeMeta];
+    }
     metaTags.forEach((m) => m.setAttribute('content', bgColor));
     document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', effectiveDark ? 'black-translucent' : 'default');
-    return () => {
-      root.classList.remove('pink-theme');
-      root.classList.remove('one-reader-active');
-      root.style.removeProperty('--one-reader-bg');
-    };
+    // Do not clear reader styles in effect cleanup: the cleanup runs on every
+    // theme/progress change and briefly exposes the underlying Library surface.
+    // State-driven class/style updates above already restore the Library theme
+    // as soon as the reader becomes inactive.
   }, [isWifePinkTheme, libraryReaderActive, readerSurface, theme, currentTab]);
   const [nodes, setNodes] = useState<GlobeUserNode[]>([]);
   const [countries, setCountries] = useState<GlobeCountryStat[]>([]);

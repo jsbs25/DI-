@@ -253,7 +253,7 @@ export function captureStageSnapshotCanvas(
   const stageRect = stageEl.getBoundingClientRect();
   if (stageRect.width < 20 || stageRect.height < 20) return null;
 
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 600 ? 1.5 : 2);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(2, Math.round(stageRect.width * dpr));
   canvas.height = Math.max(2, Math.round(stageRect.height * dpr));
@@ -972,17 +972,25 @@ export const PaperFlipOverlay: React.FC<{
     const glCanvas = canvasRef.current;
     if (!glCanvas) return;
 
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      setWebglUnsupported(true);
+    };
+    glCanvas.addEventListener('webglcontextlost', onContextLost, { once: true });
+
     const parent = glCanvas.parentElement;
     const width = Math.max(2, parent?.clientWidth || window.innerWidth || 800);
     const height = Math.max(2, parent?.clientHeight || window.innerHeight || 600);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const mobileViewport = window.innerWidth < 600;
+    const dpr = Math.min(window.devicePixelRatio || 1, mobileViewport ? 1.5 : 2);
     glCanvas.width = Math.round(width * dpr);
     glCanvas.height = Math.round(height * dpr);
 
     const gl = glCanvas.getContext('webgl', {
       alpha: true,
       premultipliedAlpha: true,
-      antialias: true,
+      antialias: !mobileViewport,
+      powerPreference: 'high-performance',
       depth: false,
       stencil: false,
     });
@@ -1169,9 +1177,10 @@ export const PaperFlipOverlay: React.FC<{
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
-      gl.deleteTexture(tex);
-      gl.deleteBuffer(buf);
-      gl.deleteProgram(prog);
+      glCanvas.removeEventListener('webglcontextlost', onContextLost);
+      try { gl.deleteTexture(tex); } catch {}
+      try { gl.deleteBuffer(buf); } catch {}
+      try { gl.deleteProgram(prog); } catch {}
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flip.id]);

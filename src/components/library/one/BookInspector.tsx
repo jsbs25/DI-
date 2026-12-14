@@ -28,6 +28,7 @@ import {
 } from './libraryTypes.ts';
 import { BookCover } from './BookCover.tsx';
 import { estimateReadingMinutesFromChars } from '../../../utils/readerPreferences.ts';
+import { normalizeLibraryAuthor } from './authorMetadata.ts';
 
 const INSPECTOR_UI_SANS_FONT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
@@ -77,6 +78,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
 }) => {
   const t = LIBRARY_COPY[locale];
   const uiRtl = locale === 'ar';
+  const displayAuthor = normalizeLibraryAuthor(book?.author);
   const [outline, setOutline] = useState<BookChapterOutline[]>([]);
   const [loadingOutline, setLoadingOutline] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -220,7 +222,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
             <BookCover
               src={book.coverImage}
               title={book.title}
-              author={book.author}
+              author={displayAuthor}
               language={book.language}
               size={mode === 'sheet' ? 'hero' : 'lg'}
               progress={progress}
@@ -237,7 +239,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
             >
               {book.title}
             </h2>
-            <p className="mt-1 text-[13.5px] text-[var(--i2-text-secondary)]">{book.author}</p>
+            <p className="mt-1 text-[13.5px] text-[var(--i2-text-secondary)]">{displayAuthor}</p>
 
             {/* Reading Time Estimate & Progress */}
             <div className="mt-3 w-full max-w-[244px]">

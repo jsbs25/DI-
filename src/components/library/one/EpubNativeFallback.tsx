@@ -16,6 +16,7 @@ import type { Book, BookAnnotation, BookReadingPosition } from '../../../types/i
 import { AiReadingAssistant } from './AiReadingAssistant.tsx';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import { createReaderQuoteContext } from './engine/annotations.ts';
+import { extractWordPrefetchCandidates, prefetchWordsBatch } from '../../../utils/wordLookup.ts';
 import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
 import { deleteLocalAnnotation, loadLocalAnnotations, loadLocalBookBinary, saveLocalAnnotation } from './libraryStorage.ts';
 import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
@@ -202,6 +203,8 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
             'text-align': 'justify',
             'text-align-last': 'start',
             'text-justify': 'inter-character',
+            'line-height': '1.78',
+            'margin-block': '0 0.82em',
             'text-indent': '2em',
             'line-break': 'strict',
             'unicode-bidi': 'plaintext',
@@ -210,11 +213,13 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
             'direction': 'rtl',
             'text-align': 'start',
             'text-indent': '0',
+            'margin-block': '0 0.82em',
             'line-height': '1.95',
             'letter-spacing': '0',
             'unicode-bidi': 'plaintext',
           },
           'bdi, [dir="auto"]': { 'unicode-bidi': 'isolate' },
+          'bdi[dir="rtl"]': { 'margin-inline': '3px', 'padding-inline': '3px' },
         };
         rendition.themes.register('day', { body: { background: '#FCFBF9', color: '#1E1D1B' }, ...cjkParagraphStyle });
         rendition.themes.register('paper', { body: { background: '#FAF7F0', color: '#211C16' }, ...cjkParagraphStyle });
@@ -339,6 +344,25 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
     }
   }, []);
 
+  const prefetchedFallbackCfisRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (loading) return;
+    const words = extractWordPrefetchCandidates(extractVisiblePageText(), 12);
+    if (words.length === 0) return;
+    const locationKey = currentCfi || `progress:${progressPct}`;
+    const key = `${book.id}:${locationKey}:${locale}`;
+    if (prefetchedFallbackCfisRef.current.has(key)) return;
+    prefetchedFallbackCfisRef.current.add(key);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void prefetchWordsBatch(words, { bookTitle: book.title, lang: locale, signal: controller.signal });
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [book.id, book.title, currentCfi, extractVisiblePageText, loading, locale, progressPct]);
+
   const openAiWithCurrentPage = useCallback((action: ReadingAiAction = 'explain') => {
     const text = extractVisiblePageText() || book.title;
     setAiPayload((previous) => ({ text, action, seq: previous.seq + 1 }));
@@ -370,6 +394,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         title={book.title}
         visible={controlsActive}
         dark={palette.isDark}
+        surfaceColor={palette.bg}
         progress={progressPct}
         caption={readerChromeCaption}
         curling={Boolean(flip)}
@@ -553,7 +578,6 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
         book={book}
         chapterId={currentCfi || 'epub-current-page'}
         chapterTitle={book.title}
-        pageNumber={Math.max(1, Math.round(progressPct || 1))}
         readerFormat="epub"
         readerLocation={currentCfi ? {
           type: 'epub-cfi',

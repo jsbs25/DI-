@@ -99,6 +99,7 @@ import {
   type ShelfMetaFallback,
 } from './one/libraryTypes.ts';
 import { buildLocalSegments } from './one/readerCore.ts';
+import { normalizeLibraryAuthor } from './one/authorMetadata.ts';
 import { prewarmPdfWorker } from './one/pdfWorkerClient.ts';
 import { arrayBufferToBase64Async } from './one/epubPdfImporter.ts';
 
@@ -1073,7 +1074,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   // Share book + progress
   const handleShareBook = useCallback((book: Book, progress: number) => {
-    const shareText = `《${book.title}》 · ${book.author}${progress > 0 ? ` (${progress}%)` : ''} — ONE Library`;
+    const shareText = `《${book.title}》 · ${normalizeLibraryAuthor(book.author)}${progress > 0 ? ` (${progress}%)` : ''} — ONE Library`;
     navigator.clipboard?.writeText(shareText).catch(() => {});
   }, []);
 
@@ -1287,7 +1288,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         return {
           id: book.id,
           title: book.title,
-          author: book.author || undefined,
+          author: normalizeLibraryAuthor(book.author) || undefined,
           color: palette.bg,
           textColor: palette.ink,
           coverImage: book.coverImage || undefined,
@@ -1449,7 +1450,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               }`}
             >
               <Icon className="w-4 h-4 opacity-80 shrink-0" />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate">{item.id === 'all' ? `${item.label} (${books.length})` : item.label}</span>
             </button>
           );
         })}
@@ -1805,8 +1806,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         )}
 
         {/* Main Scrollable Library Canvas */}
-        <main className="flex-1 overflow-y-auto px-5 sm:px-8 py-6 pb-28 md:pb-10 bg-white dark:bg-[#141413]">
-          <div className="max-w-5xl mx-auto space-y-8">
+        <main className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 pb-28 md:pb-10 bg-white dark:bg-[#141413]">
+          <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
             {/* ---- VIEW 0: APPLE BOOKS HOME (Previously Read + Reading Goal Ring + Clean Shelf) ---- */}
             {navSection === 'home' && !searchQuery.trim() && (
               <div className="space-y-9">
@@ -1904,7 +1905,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                             <BookCover
                               src={book.coverImage}
                               title={book.title}
-                              author={book.author}
+                              author={normalizeLibraryAuthor(book.author)}
                               language={book.language}
                               size="sm"
                             />
@@ -1913,7 +1914,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                 {book.title}
                               </div>
                               <div className="mt-0.5 text-[12px] text-[var(--i2-text-secondary)] truncate">
-                                {book.author || '—'}
+                                {normalizeLibraryAuthor(book.author) || '—'}
                               </div>
                               <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-[var(--i2-text-tertiary)] tabular-nums">
                                 <span>
@@ -2341,7 +2342,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   <div className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 no-scrollbar">
                     {(
                       [
-                        { id: 'all' as ShelfFilterKey, label: t.allBooks },
+                        { id: 'all' as ShelfFilterKey, label: `${t.allBooks} (${books.length})` },
                         { id: 'want_to_read' as ShelfFilterKey, label: t.wantToRead },
                         { id: 'finished' as ShelfFilterKey, label: t.finished },
                         { id: 'books_only' as ShelfFilterKey, label: t.booksOnly },
@@ -2584,7 +2585,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
             {/* ---- BOOK COLLECTION RENDERER (Grid / List / History Timeline) ---- */}
             {navSection === 'search' || navSection === 'external' || navSection === 'notes' ? null : loading ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-5 pt-2">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-3 sm:gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2.5">
                     <Skeleton className="w-full aspect-[2/3] rounded-lg" />
@@ -2638,7 +2639,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     <div dir={isBookRtl(shelfOpenBook) ? 'rtl' : 'ltr'} className="flex-1 min-w-0">
                       <h3 className="text-[14.5px] font-medium truncate">{shelfOpenBook.title}</h3>
                       <p className="text-[12.5px] text-[var(--i2-text-secondary)] truncate mt-0.5">
-                        {shelfOpenBook.author} · {formatLanguageLabel(shelfOpenBook.language, locale)} · {formatBookFormat(shelfOpenBook)}
+                        {normalizeLibraryAuthor(shelfOpenBook.author)} · {formatLanguageLabel(shelfOpenBook.language, locale)} · {formatBookFormat(shelfOpenBook)}
                       </p>
                       <div className="mt-2 flex items-center gap-3 max-w-xs">
                         <div className="flex-1 h-[3px] rounded-full bg-[var(--i2-separator-opaque)] overflow-hidden">
@@ -2682,7 +2683,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       <BookCover
                         src={book.coverImage}
                         title={book.title}
-                        author={book.author}
+                        author={normalizeLibraryAuthor(book.author)}
                         language={book.language}
                         size="sm"
                         progress={pct}
@@ -2690,7 +2691,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       <div dir={rtl ? 'rtl' : 'ltr'} className="flex-1 min-w-0">
                         <h3 className="text-[14.5px] font-medium truncate">{book.title}</h3>
                         <p className="text-[12.5px] text-[var(--i2-text-secondary)] truncate mt-0.5">
-                          {book.author} · {formatLanguageLabel(book.language, locale)} · {formatBookFormat(book)}
+                          {normalizeLibraryAuthor(book.author)} · {formatLanguageLabel(book.language, locale)} · {formatBookFormat(book)}
                         </p>
                         <div className="mt-2 flex items-center gap-3 max-w-xs">
                           <div className="flex-1 h-[3px] rounded-full bg-[var(--i2-separator-opaque)] overflow-hidden">
@@ -2778,7 +2779,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
                 {resourceCategory !== '全部' ? (
                   categoryBooks.length > 0 ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7 sm:gap-x-7 sm:gap-y-10">
                       {categoryBooks.map((record) => (
                         <AppleGalleryBookCard
                           key={record.id}
@@ -2821,7 +2822,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                             </h2>
                           </div>
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7 sm:gap-x-7 sm:gap-y-10">
                           {shelf.books.map((record) => (
                             <AppleGalleryBookCard
                               key={record.id}
@@ -2854,7 +2855,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 ) : null}
               </div>
               ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7 sm:gap-x-7 sm:gap-y-10">
                 {(navSection === 'home' && !searchQuery.trim() ? filteredBooks.slice(0, 8) : filteredBooks).map((book) => (
                   <LibraryBookCard
                     key={book.id}

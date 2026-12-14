@@ -56,6 +56,51 @@ export function normalizeLookupWordKey(raw: string): string {
     .toLowerCase();
 }
 
+
+const PREFETCH_AR_STOP_WORDS = new Set([
+  'من', 'في', 'على', 'إلى', 'الى', 'عن', 'مع', 'هذا', 'هذه', 'ذلك', 'تلك',
+  'الذي', 'التي', 'الذين', 'كان', 'كانت', 'يكون', 'ليس', 'كما', 'بين', 'عند',
+  'بعد', 'قبل', 'حتى', 'وقد', 'فإن', 'فان', 'لأن', 'لان', 'وهو', 'وهي', 'وهم',
+]);
+
+const PREFETCH_EN_STOP_WORDS = new Set([
+  'that', 'this', 'with', 'from', 'they', 'have', 'were', 'been', 'will',
+  'would', 'there', 'their', 'about', 'which', 'when', 'what', 'where',
+  'your', 'more', 'also', 'some', 'into', 'than', 'then', 'them', 'these',
+  'those', 'only', 'very', 'just', 'like', 'over', 'such', 'most', 'many',
+  'much', 'even', 'made', 'make', 'could', 'should', 'after', 'before',
+  'other', 'first', 'through', 'because', 'between',
+]);
+
+/**
+ * Extract likely Arabic/English vocabulary from the visible reading surface.
+ * This powers silent batch prewarming and never sends the passage itself.
+ */
+export function extractWordPrefetchCandidates(rawText: string, limit = 12): string[] {
+  const max = Math.max(0, Math.min(24, Math.floor(Number(limit) || 12)));
+  if (!max) return [];
+  const tokens = String(rawText || '').match(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]{2,}|[A-Za-z][A-Za-z'-]{3,}/gu) || [];
+  const ranked = new Map<string, { word: string; count: number; firstIndex: number }>();
+  tokens.forEach((token, index) => {
+    const normalized = normalizeLookupWordKey(token);
+    if (!normalized) return;
+    const isArabic = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/u.test(normalized);
+    if (isArabic) {
+      const letters = normalized.replace(/[^\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/gu, '');
+      if (letters.length < 3 || PREFETCH_AR_STOP_WORDS.has(normalized)) return;
+    } else if (!/^[a-z][a-z'-]{3,}$/i.test(normalized) || PREFETCH_EN_STOP_WORDS.has(normalized)) {
+      return;
+    }
+    const existing = ranked.get(normalized);
+    if (existing) existing.count += 1;
+    else ranked.set(normalized, { word: token, count: 1, firstIndex: index });
+  });
+  return Array.from(ranked.values())
+    .sort((a, b) => b.count - a.count || a.firstIndex - b.firstIndex)
+    .slice(0, max)
+    .map((item) => item.word);
+}
+
 function hydratePersistentCacheOnce(): void {
   if (hydratedFromStorage) return;
   hydratedFromStorage = true;
