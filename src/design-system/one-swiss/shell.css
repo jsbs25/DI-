@@ -472,3 +472,23 @@ html:not(.pink-theme):not(.one-reader-active) .one-search .os-web-viewport {
 html:not(.pink-theme):not(.one-reader-active) .one-search .os-web button:not(.sr-only) {
   border-radius: 8px !important;
 }
+
+
+/* App footer: complete the shell with the same paper surface and hairline
+   separator. Content, links and account/privacy actions stay unchanged. */
+html:not(.pink-theme):not(.one-reader-active) #root > div > footer {
+  background: var(--one-swiss-surface) !important;
+  border-top: 1px solid var(--one-swiss-line) !important;
+  color: var(--one-swiss-text-muted) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root > div > footer span {
+  color: inherit;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root > div > footer .text-sky-600,
+html:not(.pink-theme):not(.one-reader-active) #root > div > footer .dark\:text-cyan-300 {
+  color: var(--one-swiss-text-muted) !important;
+}
