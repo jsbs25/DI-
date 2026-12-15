@@ -492,3 +492,135 @@ html:not(.pink-theme):not(.one-reader-active) #root > div > footer .text-sky-600
 html:not(.pink-theme):not(.one-reader-active) #root > div > footer .dark\:text-cyan-300 {
   color: var(--one-swiss-text-muted) !important;
 }
+
+
+/* Bridge legacy visual tokens into ONE SWISS.
+   This deliberately remaps presentation variables only. The existing
+   .i2-vars-original / .eo-original-vars scopes keep their purpose, but now
+   resolve to the same Swiss palette instead of restoring an older visual
+   generation. No clock or weather palette/font tokens are overridden. */
+html:not(.pink-theme):not(.one-reader-active) {
+  --color-one-bg: var(--one-swiss-canvas);
+  --color-one-bg-deep: var(--one-swiss-canvas);
+  --color-one-surface: var(--one-swiss-surface);
+  --color-one-surface-soft: var(--one-swiss-surface-soft);
+  --color-one-surface-elevated: var(--one-swiss-surface);
+  --color-one-text: var(--one-swiss-text);
+  --color-one-text-muted: var(--one-swiss-text-muted);
+  --color-one-text-dim: var(--one-swiss-text-muted);
+  --color-one-accent: var(--one-swiss-accent);
+  --color-one-accent-soft: var(--one-swiss-accent-soft);
+  --color-one-gold: var(--one-swiss-text-muted);
+  --color-one-gold-soft: var(--one-swiss-surface-soft);
+  --color-one-border: var(--one-swiss-line);
+  --color-one-border-strong: var(--one-swiss-line-strong);
+
+  --i2-bg: var(--one-swiss-canvas);
+  --i2-bg-secondary: var(--one-swiss-surface-soft);
+  --i2-bg-tertiary: var(--one-swiss-surface-soft);
+  --i2-surface: var(--one-swiss-surface);
+  --i2-surface-elevated: var(--one-swiss-surface);
+  --i2-surface-sunken: var(--one-swiss-surface-soft);
+  --i2-surface-grouped: var(--one-swiss-surface-soft);
+  --i2-text: var(--one-swiss-text);
+  --i2-text-secondary: var(--one-swiss-text-muted);
+  --i2-text-tertiary: var(--one-swiss-text-muted);
+  --i2-text-quaternary: var(--one-swiss-text-muted);
+  --i2-brand: var(--one-swiss-text);
+  --i2-brand-hover: var(--one-swiss-text-muted);
+  --i2-brand-active: var(--one-swiss-accent);
+  --i2-brand-soft: var(--one-swiss-accent-soft);
+  --i2-on-brand: var(--one-swiss-surface);
+  --i2-border: var(--one-swiss-line);
+  --i2-border-strong: var(--one-swiss-line-strong);
+  --i2-separator: var(--one-swiss-line);
+  --i2-separator-opaque: var(--one-swiss-line);
+  --i2-fill: var(--one-swiss-surface-soft);
+  --i2-fill-secondary: var(--one-swiss-surface-soft);
+  --i2-seal: var(--one-swiss-accent);
+  --i2-on-seal: #ffffff;
+  --i2-seal-soft: var(--one-swiss-accent-soft);
+  --i2-silver-1: var(--one-swiss-surface-soft);
+  --i2-silver-2: var(--one-swiss-line-strong);
+  --i2-silver-3: var(--one-swiss-surface);
+  --i2-on-metal: var(--one-swiss-text);
+  --i2-card-border: var(--one-swiss-line);
+  --i2-glass-bg: var(--one-swiss-surface);
+  --i2-glass-bg-strong: var(--one-swiss-surface);
+  --i2-glass-border: var(--one-swiss-line);
+  --i2-glass-highlight: rgba(255, 255, 255, 0.52);
+  --i2-shadow-sm: var(--one-swiss-shadow);
+  --i2-shadow-md: var(--one-swiss-shadow);
+  --i2-shadow-lg: var(--one-swiss-shadow);
+  --i2-shadow-nav: var(--one-swiss-shadow);
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) {
+  --i2-on-brand: #171a1c;
+  --i2-on-seal: #171a1c;
+  --i2-glass-highlight: rgba(255, 255, 255, 0.045);
+}
+
+html:not(.pink-theme):not(.one-reader-active) .i2-vars-original {
+  --i2-bg: var(--one-swiss-canvas);
+  --i2-bg-secondary: var(--one-swiss-surface-soft);
+  --i2-bg-tertiary: var(--one-swiss-surface-soft);
+  --i2-surface: var(--one-swiss-surface);
+  --i2-surface-elevated: var(--one-swiss-surface);
+  --i2-surface-sunken: var(--one-swiss-surface-soft);
+  --i2-surface-grouped: var(--one-swiss-surface-soft);
+  --i2-text: var(--one-swiss-text);
+  --i2-text-secondary: var(--one-swiss-text-muted);
+  --i2-text-tertiary: var(--one-swiss-text-muted);
+  --i2-text-quaternary: var(--one-swiss-text-muted);
+  --i2-brand: var(--one-swiss-text);
+  --i2-brand-hover: var(--one-swiss-text-muted);
+  --i2-brand-active: var(--one-swiss-accent);
+  --i2-brand-soft: var(--one-swiss-accent-soft);
+  --i2-on-brand: var(--one-swiss-surface);
+  --i2-border: var(--one-swiss-line);
+  --i2-border-strong: var(--one-swiss-line-strong);
+  --i2-separator: var(--one-swiss-line);
+  --i2-separator-opaque: var(--one-swiss-line);
+  --i2-fill: var(--one-swiss-surface-soft);
+  --i2-fill-secondary: var(--one-swiss-surface-soft);
+  --i2-seal: var(--one-swiss-accent);
+  --i2-on-seal: #ffffff;
+  --i2-seal-soft: var(--one-swiss-accent-soft);
+  --i2-silver-1: var(--one-swiss-surface-soft);
+  --i2-silver-2: var(--one-swiss-line-strong);
+  --i2-silver-3: var(--one-swiss-surface);
+  --i2-on-metal: var(--one-swiss-text);
+  --i2-card-border: var(--one-swiss-line);
+  --i2-glass-bg: var(--one-swiss-surface);
+  --i2-glass-bg-strong: var(--one-swiss-surface);
+  --i2-glass-border: var(--one-swiss-line);
+  --i2-glass-highlight: rgba(255, 255, 255, 0.52);
+  --i2-shadow-sm: var(--one-swiss-shadow);
+  --i2-shadow-md: var(--one-swiss-shadow);
+  --i2-shadow-lg: var(--one-swiss-shadow);
+  --i2-shadow-nav: var(--one-swiss-shadow);
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-vars-original {
+  --i2-on-brand: #171a1c;
+  --i2-on-seal: #171a1c;
+  --i2-glass-highlight: rgba(255, 255, 255, 0.045);
+}
+
+html:not(.pink-theme):not(.one-reader-active) .eo-original-vars {
+  --color-one-bg: var(--one-swiss-canvas);
+  --color-one-bg-deep: var(--one-swiss-canvas);
+  --color-one-surface: var(--one-swiss-surface);
+  --color-one-surface-soft: var(--one-swiss-surface-soft);
+  --color-one-surface-elevated: var(--one-swiss-surface);
+  --color-one-text: var(--one-swiss-text);
+  --color-one-text-muted: var(--one-swiss-text-muted);
+  --color-one-text-dim: var(--one-swiss-text-muted);
+  --color-one-accent: var(--one-swiss-accent);
+  --color-one-accent-soft: var(--one-swiss-accent-soft);
+  --color-one-gold: var(--one-swiss-text-muted);
+  --color-one-gold-soft: var(--one-swiss-surface-soft);
+  --color-one-border: var(--one-swiss-line);
+  --color-one-border-strong: var(--one-swiss-line-strong);
+}
