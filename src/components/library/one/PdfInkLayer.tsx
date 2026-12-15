@@ -241,7 +241,8 @@ export const PdfInkLayer: React.FC<PdfInkLayerProps> = ({
       className="absolute inset-0 z-[5] h-full w-full"
       style={{
         pointerEvents: enabled ? 'auto' : 'none',
-        touchAction: enabled ? 'none' : 'auto',
+        // When Apple Pencil-only mode is active, ordinary finger gestures must still scroll the PDF.
+        touchAction: enabled && allowFinger ? 'none' : 'auto',
         cursor: enabled ? tool === 'eraser' ? 'cell' : 'crosshair' : 'default',
       }}
       onPointerDown={handlePointerDown}
