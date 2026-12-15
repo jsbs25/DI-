@@ -42,6 +42,7 @@ import { oneAiDb } from './server/oneAi/db.ts';
 import { autoActivateReadyEndpoints, runGlobalModelDiscovery } from './server/oneAi/discovery.ts';
 import { oneAiRouter } from './server/oneAi/router.ts';
 import { sanitizeBookReadingPosition, sanitizeQuoteContext } from './server/library/readerLocation.ts';
+import { sanitizeBookInkStroke } from './server/library/ink.ts';
 import {
   ALLOWED_EXPRESSIVE_VOICES,
   buildExpressiveTtsStyle,
@@ -12518,26 +12519,34 @@ app.post('/api/library/books/:id/annotations', (req, res) => {
   const user = requireSessionUser(req, res);
   if (!user) return;
   if (!requireVisibleBook(req, res, req.params.id)) return;
-  const { chapterId, selectedText, note, aiExplanation, color, kind, pageIndex, readerLocation, quoteContext } = req.body || {};
-  if (!selectedText || typeof selectedText !== 'string') {
+  const { chapterId, selectedText, note, aiExplanation, color, kind, pageIndex, readerLocation, quoteContext, inkStroke: rawInkStroke } = req.body || {};
+  const isInk = kind === 'ink';
+  const inkStroke = isInk ? sanitizeBookInkStroke(rawInkStroke) : null;
+  if (isInk && (!inkStroke || !Number.isInteger(pageIndex) || Number(pageIndex) < 1)) {
+    return res.status(400).json({ success: false, error: 'Invalid ink stroke or PDF page.' });
+  }
+  if (!isInk && (!selectedText || typeof selectedText !== 'string')) {
     return res.status(400).json({ success: false, error: 'Selected text required' });
   }
+  const safeSelectedText = typeof selectedText === 'string' ? selectedText.slice(0, 2000) : '';
   const ann = store.addAnnotation(
     req.params.id,
-    String(chapterId || 'ch1'),
-    selectedText.slice(0, 2000),
+    String(chapterId || (isInk ? `page_${pageIndex}` : 'ch1')),
+    safeSelectedText,
     typeof note === 'string' ? note.slice(0, 4000) : '',
     typeof aiExplanation === 'string' ? aiExplanation.slice(0, 8000) : undefined,
     user?.id,
     {
       color: ['yellow', 'green', 'blue', 'pink', 'purple'].includes(color) ? color : undefined,
-      kind: ['highlight', 'bookmark', 'note'].includes(kind) ? kind : undefined,
+      kind: isInk ? 'ink' : ['highlight', 'bookmark', 'note'].includes(kind) ? kind : undefined,
       pageIndex: typeof pageIndex === 'number' && Number.isFinite(pageIndex) ? pageIndex : undefined,
       readerLocation: sanitizeBookReadingPosition(readerLocation) || undefined,
       quoteContext: sanitizeQuoteContext(quoteContext),
+      inkStroke: inkStroke || undefined,
     }
   );
   try {
+    if (isInk) return res.json({ success: true, annotation: ann });
     const book = store.books.find((b) => b.id === req.params.id);
     const ch = book?.chapters?.find((c) => c.id === String(chapterId || 'ch1'));
     if (!isGuestTempUserId(user.id)) recordReadingEvent({
