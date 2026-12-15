@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import './ai-center-swiss.css';
 import { Language, type User } from '../../types/index.ts';
 import { ProfileAvatarButton } from '../layout/ProfileAvatarButton.tsx';
 import {
@@ -3987,7 +3988,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           void handleImageFiles(e.dataTransfer.files);
         }
       }}
-      className={`one-ai-center i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars relative flex h-full min-h-0 flex-col bg-transparent pt-[var(--one-safe-top)] text-[var(--i2-text)] ${sysKbOpen ? 'pb-0' : 'pb-[var(--one-safe-bottom)]'}`}
+      className={`one-ai-center one-ai-center-swiss i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars relative flex h-full min-h-0 flex-col bg-transparent pt-[var(--one-safe-top)] text-[var(--i2-text)] ${sysKbOpen ? 'pb-0' : 'pb-[var(--one-safe-bottom)]'}`}
     >
       {/* Calm Muse Full-Canvas Drag-and-Drop Overlay */}
       {isDragOver && (
@@ -4230,6 +4231,27 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
           ) : (
             <>
+          {/* ONE Swiss editorial top bar: navigation and context only; no avatar stage. */}
+          <header className="one-ai-swiss-topbar relative z-20 flex h-12 shrink-0 items-center justify-between border-b border-[#E4E4E0] bg-white px-3 sm:px-5">
+            <div className="flex min-w-0 items-center gap-2">
+              <button type="button" onClick={() => { if (typeof window !== 'undefined' && window.innerWidth >= 1024) setDesktopSidebarOpen((v) => !v); else setShowHubMenu((v) => !v); }} aria-label={isZh ? '切换目录栏' : 'Toggle navigation'} aria-expanded={showHubMenu || desktopSidebarOpen} className="flex h-11 w-11 shrink-0 items-center justify-center border border-[#E4E4E0] bg-white text-[#111111] transition-colors hover:bg-[#F7F7F5] lg:hidden">
+                <PanelLeftOpen className="h-4 w-4" strokeWidth={1.6} />
+              </button>
+              {!desktopSidebarOpen && <button type="button" onClick={() => setDesktopSidebarOpen(true)} aria-label={isZh ? '展开目录栏' : 'Expand navigation'} className="hidden h-11 w-11 shrink-0 items-center justify-center border border-[#E4E4E0] bg-white text-[#111111] transition-colors hover:bg-[#F7F7F5] lg:flex"><PanelLeftOpen className="h-4 w-4" strokeWidth={1.6} /></button>}
+              <span className="truncate font-mono text-[10px] tracking-[0.14em] text-[#6B6B68]">ONE / AI</span>
+              <span className="hidden text-[#E4E4E0] sm:inline">/</span>
+              <span className="hidden truncate text-[12px] text-[#111111] sm:inline">{isZh ? '对话工作台' : 'Conversation workspace'}</span>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button type="button" onClick={() => setShowComputerUseDrawer(true)} className="hidden h-9 border border-[#E4E4E0] px-2.5 font-mono text-[10px] tracking-[0.08em] text-[#6B6B68] transition-colors hover:border-[#FF4F00] hover:text-[#FF4F00] sm:inline-flex sm:items-center">{isZh ? '执行视窗' : 'VIEWPORT'}</button>
+              <button type="button" onClick={() => setShowMemoryLedgerDrawer(true)} className="hidden h-9 border border-[#E4E4E0] px-2.5 font-mono text-[10px] tracking-[0.08em] text-[#6B6B68] transition-colors hover:border-[#FF4F00] hover:text-[#FF4F00] sm:inline-flex sm:items-center">{isZh ? '记忆账簿' : 'MEMORY'}</button>
+              {onOpenProfile && currentUser && <ProfileAvatarButton currentUser={currentUser} onOpenProfile={onOpenProfile} size={32} className="!rounded-none !border !border-[#E4E4E0] !shadow-none" />}
+              {onBack && <button type="button" onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); onBack(); }} aria-label={isZh ? '返回主页' : 'Back to home'} className="flex h-11 w-11 items-center justify-center border border-[#E4E4E0] bg-white text-[#111111] transition-colors hover:bg-[#F7F7F5]"><X className="h-4 w-4" strokeWidth={1.6} /></button>}
+            </div>
+          </header>
+          {/* Legacy avatar surface intentionally not mounted. Existing voice transport/state machine remains intact. */}
+          {false && (
+            <>
           {/* Serene Top Area: Single Floating Circular '=' Button (Top-Left) + Centered Avatar with Overlapping White Name Pill.
               2026-12-01 透明覆盖层（用户定版）：活体形态区改成透明覆盖在聊天区上方，
               聊天记录从它下面滑过去，聊天区占满整高。活体形态本身/名字/动画不动；
@@ -4444,9 +4466,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
           {/* 夫妻聊天卡已于 2026-12-01 下线（AI 中心内夫妻通话下线，代码保留在 CoupleChatPanel.tsx） */}
 
+
+            </>
+          )}
           {/* Memory Drawer (only shown when opened via '=' menu) */}
           {showMemoryDrawer && (
-            <div className={`mx-auto mb-3 w-full max-w-[620px] shrink-0 px-5 ${sysKbOpen ? (liveVoiceActive ? 'mt-[152px]' : 'mt-[112px]') : liveVoiceActive ? 'mt-[248px] sm:mt-[256px]' : 'mt-[208px] sm:mt-[216px]'}`}>
+            <div className="one-ai-swiss-memory-inline mx-auto mb-3 mt-3 w-full max-w-[780px] shrink-0 px-4 sm:px-6">
               <div className="i2-glass rounded-[22px] p-4">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <span className="qh-serif text-xs font-semibold text-[var(--i2-text)]">
@@ -4526,7 +4551,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             style={{ fontFamily: AI_EDITORIAL_FONT }}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
           >
-            <div className={`mx-auto flex w-full max-w-[760px] flex-col pb-4 sm:pb-6 ${showMemoryDrawer ? 'pt-3 sm:pt-5' : sysKbOpen ? (liveVoiceActive ? 'pt-[152px]' : 'pt-[112px]') : liveVoiceActive ? 'pt-[248px] sm:pt-[256px]' : 'pt-[208px] sm:pt-[216px]'}`}>
+            <div className={`one-ai-swiss-ledger mx-auto flex w-full max-w-[780px] flex-col pb-4 sm:pb-6 ${showMemoryDrawer ? 'pt-3 sm:pt-5' : 'pt-5 sm:pt-6'}`}>
               {messages.length === 0 && (() => {
                 return (
                   <div className="mx-auto mt-4 flex w-full max-w-[460px] flex-col items-center text-center">
@@ -4719,6 +4744,26 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   <ArrowDown className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
                   <span>{isZh ? '回到底部' : 'Jump to latest'}</span>
                 </button>
+              </div>
+            )}
+            {liveVoiceActive && (
+              <div className="one-ai-swiss-acoustic mx-auto mb-3 flex w-full max-w-[780px] items-center gap-3 border-y border-[#E4E4E0] bg-white px-3 py-2.5 sm:px-4" role="status" aria-live="polite">
+                <span className="shrink-0 font-mono text-[10px] tracking-[0.12em] text-[#FF4F00]">LIVE</span>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="one-ai-swiss-ruler flex h-7 flex-1 items-center gap-[3px]" aria-label={isZh ? '实时音量刻度' : 'Live audio level'}>
+                    {Array.from({ length: 31 }, (_, index) => {
+                      const level = Math.max(liveEnergy.input, liveEnergy.output);
+                      const center = Math.abs(index - 15);
+                      const threshold = Math.max(0.08, 0.82 - center * 0.045);
+                      const active = level >= threshold;
+                      return <span key={index} className={active ? 'is-active' : ''} style={{ height: `${5 + (index % 4) * 3}px` }} />;
+                    })}
+                  </div>
+                  <span className="max-w-[118px] truncate text-[11px] text-[#6B6B68]">{liveActionText || liveStatusNote || (voiceThinking ? (isZh ? '思考中' : 'Thinking') : isSpeaking || livePhase === 'speaking' ? (isZh ? '播报中' : 'Speaking') : livePhase === 'connecting' ? (isZh ? '连接中' : 'Connecting') : isZh ? '正在聆听' : 'Listening')}</span>
+                </div>
+                {(isSpeaking || livePhase === 'speaking') && <button type="button" onClick={() => stopLiveAiOutput(true)} className="min-h-11 min-w-11 border border-[#E4E4E0] px-2 text-[11px] text-[#111111] hover:border-[#FF4F00]">{isZh ? '打断' : 'Stop'}</button>}
+                <button type="button" onClick={() => setLiveMuted((m) => !m)} aria-label={liveMuted ? (isZh ? '取消静音' : 'Unmute') : (isZh ? '静音' : 'Mute')} className="flex h-11 w-11 shrink-0 items-center justify-center border border-[#E4E4E0] text-[#111111] hover:border-[#FF4F00]">{liveMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}</button>
+                <button type="button" onClick={stopHubLiveVoice} aria-label={isZh ? '结束语音' : 'End voice'} className="flex h-11 w-11 shrink-0 items-center justify-center border border-[#E4E4E0] text-[#FF4F00] hover:bg-[#FFF4EF]"><X className="h-4 w-4" /></button>
               </div>
             )}
             {/* Muse Action-Approval Card：敏感或外部动作先征得用户授权 */}
