@@ -727,3 +727,95 @@ html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-li
   background: var(--one-swiss-surface) !important;
   border-inline-end-color: var(--one-swiss-line) !important;
 }
+
+
+/* AI Center: collapse the floating portrait zone into a compact identity /
+   live-voice control. The existing button and toggleHubLiveVoice handler stay
+   in place; only the visual size, capsule material and transcript offset change. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane > div.pointer-events-none.absolute.inset-x-0.top-0 {
+  max-width: none !important;
+  padding: 10px 16px 8px !important;
+  gap: 4px;
+  background: var(--one-swiss-surface) !important;
+  border-bottom: 1px solid var(--one-swiss-line);
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane > div.pointer-events-none.absolute.inset-x-0.top-0
+  > div.pointer-events-auto.relative.flex.flex-col.items-center {
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 9px !important;
+  min-height: 40px;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane > div.pointer-events-none.absolute.inset-x-0.top-0
+  > div.pointer-events-auto.relative.flex.flex-col.items-center > button.group {
+  min-width: 40px !important;
+  min-height: 40px !important;
+  padding: 0 !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane > div.pointer-events-none.absolute.inset-x-0.top-0
+  > div.pointer-events-auto.relative.flex.flex-col.items-center > button.group
+  > div.relative.overflow-hidden.rounded-full {
+  width: 40px !important;
+  height: 40px !important;
+  border: 1px solid var(--one-swiss-line) !important;
+  border-radius: 10px !important;
+  background: var(--one-swiss-surface-soft) !important;
+  box-shadow: none !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane > div.pointer-events-none.absolute.inset-x-0.top-0
+  > div.pointer-events-auto.relative.flex.flex-col.items-center > button.group
+  > div.relative.overflow-hidden.rounded-full > span {
+  width: 40px !important;
+  height: 40px !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane > div.pointer-events-none.absolute.inset-x-0.top-0
+  > div.pointer-events-auto.relative.flex.flex-col.items-center
+  > div.relative.inline-flex.flex-col.items-center > span.relative.z-20.inline-flex.items-center {
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 11px !important;
+  letter-spacing: 0.1em !important;
+  text-transform: uppercase;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane > div.pointer-events-none.absolute.inset-x-0.top-0
+  > div.pointer-events-auto.relative.flex.flex-col.items-center
+  > div.relative.inline-flex.flex-col.items-center > span.mt-1 {
+  margin-top: 2px !important;
+  font-size: 10px !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane > div.min-h-0.flex-1.overflow-y-auto
+  > div[class*="max-w-[760px]"] {
+  padding-top: 104px !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane:has(> div.pointer-events-none.absolute.inset-x-0.top-0 button[aria-pressed="true"])
+  > div.min-h-0.flex-1.overflow-y-auto > div[class*="max-w-[760px]"] {
+  padding-top: 140px !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane > div.mx-auto.mb-3.w-full.max-w-\[620px\].shrink-0.px-5 {
+  margin-top: 8px !important;
+}
