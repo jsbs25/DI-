@@ -379,7 +379,7 @@ export async function translateTextUniversal(opts: {
   const routerTimer = setTimeout(() => routerController.abort(), 900);
   try {
     const routerUserContent = opts.contextHint
-      ? `Recent conversation context:\\n${opts.contextHint.slice(0, 1400)}\\n\\nCurrent spoken utterance:\\n${textToTranslate}`
+      ? `Recent conversation context:\n${opts.contextHint.slice(0, 1400)}\n\nCurrent spoken utterance:\n${textToTranslate}`
       : textToTranslate;
     const routed = await oneAiRouter.executeUnifiedTurn({
       requestId: `interp_ai_center_${Date.now().toString(36)}`,
@@ -400,8 +400,8 @@ export async function translateTextUniversal(opts: {
       signal: routerController.signal,
     });
     if (routed.success && routed.content.trim()) {
-      const raw = routed.content.replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();
-      const match = raw.match(/\\{[\\s\\S]*\\}/);
+      const raw = routed.content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      const match = raw.match(/\{[\s\S]*\}/);
       let translated = raw;
       let detected = source;
       if (match) {
