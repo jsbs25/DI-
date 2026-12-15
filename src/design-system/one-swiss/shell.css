@@ -67,7 +67,6 @@ html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) #root {
 
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) #root {
   min-height: 100dvh;
-  isolation: isolate;
 }
 
 /* Global top bar: same height, slots, controls and click targets; only the
