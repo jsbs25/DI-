@@ -51,6 +51,7 @@
     "motion": "^12.23.24",
     "pdfjs-dist": "^6.5.438",
     "pdfkit": "^0.21.0",
+    "playwright": "1.49.1",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "react-error-boundary": "^6.1.6",
@@ -63,9 +64,6 @@
     "vite-plugin-pwa": "^2.0.0",
     "web-push": "^4.0.0",
     "ws": "^8.23.0"
-  },
-  "optionalDependencies": {
-    "playwright": "1.49.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.3",

@@ -1,3 +1,4 @@
+import { AdaptiveQuietSpeechController, buildAdaptiveQuietSpeechDspChain } from '../../services/audio/adaptiveSpeechFrontEnd';
 /**
  * Real-time bidirectional PCM WebAudio client for Gemini Live API:
  * - Captures mic at 16kHz PCM little-endian base64
@@ -53,6 +54,9 @@ export class AudioLiveClient {
   private outputCtx: AudioContext | null = null;
   private micStream: MediaStream | null = null;
   private micSource: MediaStreamAudioSourceNode | null = null;
+  private dspNodes: AudioNode[] = [];
+  private adaptiveGainNode: GainNode | null = null;
+  private quietSpeechController = new AdaptiveQuietSpeechController();
   private processor: ScriptProcessorNode | null = null;
   private muteSink: GainNode | null = null;
 
@@ -203,7 +207,7 @@ export class AudioLiveClient {
         channelCount: 1,
         sampleRate: 16000,
         echoCancellation: true,
-        noiseSuppression: true,
+        noiseSuppression: false,
         autoGainControl: true,
       },
     });
@@ -249,6 +253,12 @@ export class AudioLiveClient {
         sumSq += samples[i] * samples[i];
       }
       const rms = Math.sqrt(sumSq / Math.max(1, samples.length));
+      const adapted = this.quietSpeechController.stepFromPostGainRms(rms, Date.now());
+      if (this.adaptiveGainNode && this.inputCtx) {
+        try {
+          this.adaptiveGainNode.gain.setTargetAtTime(adapted.nextGain, this.inputCtx.currentTime, 0.035);
+        } catch {}
+      }
       this.micEnergy = Math.min(1, rms * 8.0);
 
       // Adaptive ambient noise floor when AI isn't speaking
@@ -338,7 +348,11 @@ export class AudioLiveClient {
       }
     };
 
-    source.connect(processor);
+    this.quietSpeechController.reset();
+    const dspChain = buildAdaptiveQuietSpeechDspChain(inputCtx, source);
+    this.adaptiveGainNode = dspChain.adaptiveGainNode;
+    this.dspNodes = dspChain.nodes;
+    dspChain.outputNode.connect(processor);
     processor.connect(muteSink);
     muteSink.connect(inputCtx.destination);
   }

@@ -222,17 +222,7 @@ export function getCoupleCallIceServers(): Array<{ urls: string | string[]; user
     ...(s.username ? { username: s.username } : {}),
     ...(s.credential ? { credential: s.credential } : {}),
   }));
-  const hasTurn = base.some((s) => {
-    const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
-    return urls.some((u) => String(u || '').toLowerCase().startsWith('turn'));
-  });
-  if (!hasTurn) {
-    base.push(
-      { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
-      { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
-      { urls: 'turns:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' }
-    );
-  }
+  // TURN servers come solely from server environment configuration via getWebRtcIceServers().
   return base;
 }
 

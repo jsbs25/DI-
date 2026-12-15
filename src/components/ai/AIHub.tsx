@@ -22,6 +22,8 @@ import {
 } from '../../utils/steadyVoicePlayer.ts';
 import { OneAiAdminConsole } from './OneAiAdminConsole.tsx';
 import { AgentWorkspacePanel } from './AgentWorkspacePanel.tsx';
+import { ComputerUseViewportDrawer } from './ComputerUseViewportDrawer.tsx';
+import { MemoryLedgerDrawer } from './MemoryLedgerDrawer.tsx';
 import { AiCenterStudioDrawer, type AiStudioTab } from './AiCenterStudioDrawer.tsx';
 import { AiSlashCommandMenu, filterSlashCommands, type SlashCommandItem } from './AiSlashCommandMenu.tsx';
 import {
@@ -435,6 +437,22 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [activeGoalsCount, setActiveGoalsCount] = useState<number>(0);
   const [expandedOrchCards, setExpandedOrchCards] = useState<Record<string, boolean>>({});
   const [strictPrivacyMode, setStrictPrivacyMode] = useState(false);
+  const [showComputerUseDrawer, setShowComputerUseDrawer] = useState(false);
+  const [showMemoryLedgerDrawer, setShowMemoryLedgerDrawer] = useState(false);
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    void fetch('/api/perception/page-event', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        route: `/ai/${activeSurface}`,
+        module: 'aihub',
+        title: `${activeSurface}:${capabilityMode}`,
+        action: 'surface_change',
+      }),
+    }).catch(() => {});
+  }, [activeSurface, capabilityMode, currentUser?.id]);
   const [isLoading, setIsLoading] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [voiceOutput, setVoiceOutput] = useState(false);
@@ -4083,6 +4101,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 </div>
 
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowComputerUseDrawer(true)}
+                    className="h-8 border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 font-mono text-[11px] tracking-[0.06em] text-[var(--i2-text-secondary)] transition-colors hover:border-[#FF4F00] hover:text-[#FF4F00] cursor-pointer"
+                  >
+                    {isZh ? '执行视窗' : 'VIEWPORT'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowMemoryLedgerDrawer(true)}
+                    className="h-8 border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 font-mono text-[11px] tracking-[0.06em] text-[var(--i2-text-secondary)] transition-colors hover:border-[#FF4F00] hover:text-[#FF4F00] cursor-pointer"
+                  >
+                    {isZh ? '记忆账簿' : 'MEMORY'}
+                  </button>
                   {onOpenProfile && currentUser && (
                     <ProfileAvatarButton
                       currentUser={currentUser}
@@ -4204,6 +4236,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               容器 pointer-events-none 让触摸穿透到聊天，只有按钮/头像/名字/语音条可点。 */}
           <div className={`pointer-events-none absolute inset-x-0 top-0 z-30 mx-auto flex w-full max-w-[620px] flex-col items-center px-5 ${sysKbOpen ? 'pt-3 pb-2' : 'pt-6 pb-3 sm:pt-8'}`}>
             {/* Mobile '=' Menu Button + Desktop Expand Rail Button (only visible on desktop when rail is collapsed) */}
+            <div className="pointer-events-auto absolute left-20 top-7 z-30 flex items-center gap-1.5 sm:top-9 lg:left-6">
+              <button
+                type="button"
+                onClick={() => setShowComputerUseDrawer(true)}
+                title={isZh ? '打开可见浏览器执行视窗' : 'Open Computer Use Viewport'}
+                className="h-8 border border-[var(--i2-border)] bg-[var(--i2-surface)]/90 px-2.5 font-mono text-[11px] tracking-[0.05em] text-[var(--i2-text-secondary)] backdrop-blur-sm transition-colors hover:border-[#FF4F00] hover:text-[#FF4F00] cursor-pointer"
+              >
+                {isZh ? '视窗' : 'VIEW'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMemoryLedgerDrawer(true)}
+                title={isZh ? '打开长期记忆账簿' : 'Open Memory Ledger'}
+                className="h-8 border border-[var(--i2-border)] bg-[var(--i2-surface)]/90 px-2.5 font-mono text-[11px] tracking-[0.05em] text-[var(--i2-text-secondary)] backdrop-blur-sm transition-colors hover:border-[#FF4F00] hover:text-[#FF4F00] cursor-pointer"
+              >
+                {isZh ? '记忆' : 'MEM'}
+              </button>
+            </div>
             <div ref={hubMenuRef} className={`pointer-events-auto absolute left-5 top-6 z-30 sm:top-8 ${desktopSidebarOpen ? 'lg:hidden' : ''}`}>
               <button
                 type="button"
@@ -5107,6 +5157,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           onClose={() => setShowAgentWorkspace(false)}
         />
       )}
+      <ComputerUseViewportDrawer
+        open={showComputerUseDrawer}
+        onClose={() => setShowComputerUseDrawer(false)}
+        theme="light"
+      />
+      <MemoryLedgerDrawer
+        open={showMemoryLedgerDrawer}
+        onClose={() => setShowMemoryLedgerDrawer(false)}
+        isDark={false}
+      />
     </div>
   );
 };

@@ -1,0 +1,515 @@
+/**
+ * ONE PERSISTENT INTELLIGENCE · M4 In-Site Vector Memory & Fact Governance
+ *
+ * Implements the three-layer memory foundation with zero paid APIs:
+ * - Strict userId isolation (rejects guest / anonymous IDs from persistent storage)
+ * - Reuses ONE's local `@huggingface/transformers` embedder (`server/libraryIntel/embed.ts`)
+ *   with a strict single-flight CPU concurrency limiter (maxConcurrent = 1) and
+ *   graceful CJK+Latin lexical fallback when the local model is unavailable.
+ * - Full user governance: every fact records source, category, confidence, createdAt,
+ *   updatedAt, supports inline edit (re-indexing), and hard-deletes both row & vector
+ *   so deleted memories are strictly non-recallable.
+ */
+import type { DatabaseSync } from 'node:sqlite';
+import { getRuntimeDb, newRuntimeId } from '../agentRuntime/runtimeDb.ts';
+import { embedTexts } from '../libraryIntel/embed.ts';
+
+export type PersistentFactCategory = 'preference' | 'profile' | 'project' | 'constraint' | 'note';
+
+export const PERSISTENT_FACT_CATEGORIES: PersistentFactCategory[] = [
+  'preference',
+  'profile',
+  'project',
+  'constraint',
+  'note',
+];
+
+export interface PersistentMemoryFact {
+  id: string;
+  userId: string;
+  content: string;
+  category: PersistentFactCategory;
+  source: string;
+  confidence: number;
+  hasVector: boolean;
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number | null;
+}
+
+export interface PersistentMemorySearchHit {
+  fact: PersistentMemoryFact;
+  score: number;
+  mode: 'hybrid' | 'lexical';
+}
+
+export interface PersistentEpisodicEvent {
+  id: string;
+  userId: string;
+  channel: string;
+  summary: string;
+  source: string;
+  createdAt: number;
+}
+
+interface FactRow {
+  id: string;
+  user_id: string;
+  content: string;
+  category: string;
+  source: string;
+  confidence: number;
+  embedding_blob: Uint8Array | null;
+  created_at: number;
+  updated_at: number;
+  expires_at: number | null;
+}
+
+interface EventRow {
+  id: string;
+  user_id: string;
+  channel: string;
+  summary: string;
+  source: string;
+  created_at: number;
+}
+
+const GUEST_USER_PATTERNS = [
+  /^guest/i,
+  /^anon/i,
+  /^tmp_/i,
+  /^temp_/i,
+  /^visitor/i,
+];
+
+export function isEligiblePersistentUserId(userId: string | null | undefined): boolean {
+  const id = String(userId || '').trim();
+  if (!id || id.length < 2) return false;
+  return !GUEST_USER_PATTERNS.some((re) => re.test(id));
+}
+
+let initializedDb: DatabaseSync | null = null;
+
+function ensurePersistentMemoryTables(db: DatabaseSync): void {
+  if (initializedDb === db) return;
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS persistent_memory_facts (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      content TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'note',
+      source TEXT NOT NULL DEFAULT 'user',
+      confidence REAL NOT NULL DEFAULT 0.9,
+      embedding_blob BLOB,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      expires_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_persistent_memory_facts_user
+      ON persistent_memory_facts (user_id, updated_at DESC);
+
+    CREATE TABLE IF NOT EXISTS persistent_memory_events (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      channel TEXT NOT NULL DEFAULT 'chat',
+      summary TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'system',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_persistent_memory_events_user
+      ON persistent_memory_events (user_id, created_at DESC);
+  `);
+  initializedDb = db;
+}
+
+function hydrateFact(row: FactRow): PersistentMemoryFact {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    content: row.content,
+    category: PERSISTENT_FACT_CATEGORIES.includes(row.category as PersistentFactCategory)
+      ? (row.category as PersistentFactCategory)
+      : 'note',
+    source: row.source,
+    confidence: Number(row.confidence ?? 0.9),
+    hasVector: Boolean(row.embedding_blob && row.embedding_blob.byteLength >= 16),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    expiresAt: row.expires_at ?? null,
+  };
+}
+
+// Single-flight CPU rate limiter for local embedding inference (prevents Enzonic CPU spikes)
+let embedChain: Promise<void> = Promise.resolve();
+
+async function computeSingleEmbeddingLimited(
+  text: string,
+  skipVector?: boolean,
+): Promise<Float32Array | null> {
+  if (skipVector || process.env.ONE_MEMORY_DISABLE_LOCAL_EMBED === '1') return null;
+
+  let release!: () => void;
+  const prev = embedChain;
+  embedChain = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await prev;
+
+  try {
+    const out = await Promise.race([
+      embedTexts([text]),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2200)),
+    ]);
+    if (!out || !out[0] || out[0].length === 0) return null;
+    return Float32Array.from(out[0]);
+  } catch {
+    return null;
+  } finally {
+    release();
+  }
+}
+
+function float32ToBytes(vec: Float32Array | null): Uint8Array | null {
+  if (!vec) return null;
+  return new Uint8Array(vec.buffer.slice(vec.byteOffset, vec.byteOffset + vec.byteLength));
+}
+
+function bytesToFloat32(bytes: Uint8Array | null): Float32Array | null {
+  if (!bytes || bytes.byteLength < 16 || bytes.byteLength % 4 !== 0) return null;
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return new Float32Array(copy.buffer);
+}
+
+function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+  if (a.length !== b.length || a.length === 0) return 0;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  const denom = Math.sqrt(na) * Math.sqrt(nb);
+  return denom > 1e-8 ? dot / denom : 0;
+}
+
+/**
+ * Unicode-aware tokenizer supporting Latin words + CJK bigrams/characters
+ * so Chinese, Arabic, and English queries recall accurately even without embeddings.
+ */
+function extractQueryTerms(text: string): string[] {
+  const normalized = text.toLowerCase().trim();
+  if (!normalized) return [];
+  const terms = new Set<string>();
+
+  const words = normalized.match(/[a-z0-9_\u0600-\u06ff]{2,}/g) || [];
+  for (const w of words) terms.add(w);
+
+  const cjkRuns = normalized.match(/[\u4e00-\u9fff]+/g) || [];
+  for (const run of cjkRuns) {
+    if (run.length === 1) {
+      terms.add(run);
+    } else {
+      for (let i = 0; i < run.length - 1; i += 1) {
+        terms.add(run.slice(i, i + 2));
+      }
+      if (run.length <= 6) terms.add(run);
+    }
+  }
+  return Array.from(terms);
+}
+
+function computeLexicalScore(query: string, content: string): number {
+  const qNorm = query.toLowerCase().trim();
+  const cNorm = content.toLowerCase();
+  if (!qNorm || !cNorm) return 0;
+
+  let exactBonus = 0;
+  if (cNorm.includes(qNorm)) exactBonus = 0.45;
+
+  const qTerms = extractQueryTerms(qNorm);
+  if (qTerms.length === 0) return exactBonus;
+
+  let matched = 0;
+  for (const term of qTerms) {
+    if (cNorm.includes(term)) matched += 1;
+  }
+  const coverage = matched / qTerms.length;
+  return Math.min(1, coverage * 0.75 + exactBonus);
+}
+
+export async function createPersistentFact(input: {
+  userId: string;
+  content: string;
+  category?: PersistentFactCategory;
+  source?: string;
+  confidence?: number;
+  expiresAt?: number | null;
+  skipVector?: boolean;
+}): Promise<{ ok: boolean; fact?: PersistentMemoryFact; error?: string }> {
+  if (!isEligiblePersistentUserId(input.userId)) {
+    return { ok: false, error: 'guest_memory_forbidden' };
+  }
+  const content = String(input.content || '').trim().slice(0, 1200);
+  if (!content) return { ok: false, error: 'content_required' };
+
+  const db = getRuntimeDb();
+  ensurePersistentMemoryTables(db);
+
+  const now = Date.now();
+  const category: PersistentFactCategory =
+    input.category && PERSISTENT_FACT_CATEGORIES.includes(input.category)
+      ? input.category
+      : 'note';
+  const source = String(input.source || 'user').trim().slice(0, 120) || 'user';
+  const confidence = Math.max(0.1, Math.min(1, Number(input.confidence ?? 0.9)));
+  const expiresAt = typeof input.expiresAt === 'number' && input.expiresAt > now ? input.expiresAt : null;
+
+  const vec = await computeSingleEmbeddingLimited(content, input.skipVector);
+  const blob = float32ToBytes(vec);
+
+  // Deduplicate exact same fact text for this user
+  const existing = db
+    .prepare('SELECT id FROM persistent_memory_facts WHERE user_id = ? AND content = ? LIMIT 1')
+    .get(input.userId, content) as { id: string } | undefined;
+
+  if (existing) {
+    db.prepare(
+      `UPDATE persistent_memory_facts
+       SET category = ?, source = ?, confidence = ?, embedding_blob = COALESCE(?, embedding_blob),
+           updated_at = ?, expires_at = ?
+       WHERE id = ? AND user_id = ?`,
+    ).run(category, source, confidence, blob, now, expiresAt, existing.id, input.userId);
+    const updated = db
+      .prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
+      .get(existing.id, input.userId) as unknown as FactRow;
+    return { ok: true, fact: hydrateFact(updated) };
+  }
+
+  const id = newRuntimeId('mem');
+  db.prepare(
+    `INSERT INTO persistent_memory_facts
+      (id, user_id, content, category, source, confidence, embedding_blob, created_at, updated_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, input.userId, content, category, source, confidence, blob, now, now, expiresAt);
+
+  const row = db
+    .prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
+    .get(id, input.userId) as unknown as FactRow;
+  return { ok: true, fact: hydrateFact(row) };
+}
+
+export function listPersistentFacts(
+  userId: string,
+  opts?: { category?: PersistentFactCategory; limit?: number },
+): PersistentMemoryFact[] {
+  if (!isEligiblePersistentUserId(userId)) return [];
+  const db = getRuntimeDb();
+  ensurePersistentMemoryTables(db);
+  const now = Date.now();
+  const limit = Math.max(1, Math.min(200, opts?.limit ?? 100));
+
+  const rows = opts?.category
+    ? (db
+        .prepare(
+          `SELECT * FROM persistent_memory_facts
+           WHERE user_id = ? AND category = ? AND (expires_at IS NULL OR expires_at > ?)
+           ORDER BY updated_at DESC LIMIT ?`,
+        )
+        .all(userId, opts.category, now, limit) as unknown as FactRow[])
+    : (db
+        .prepare(
+          `SELECT * FROM persistent_memory_facts
+           WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)
+           ORDER BY updated_at DESC LIMIT ?`,
+        )
+        .all(userId, now, limit) as unknown as FactRow[]);
+
+  return rows.map(hydrateFact);
+}
+
+export async function updatePersistentFact(input: {
+  userId: string;
+  factId: string;
+  content?: string;
+  category?: PersistentFactCategory;
+  confidence?: number;
+  skipVector?: boolean;
+}): Promise<{ ok: boolean; fact?: PersistentMemoryFact; error?: string }> {
+  if (!isEligiblePersistentUserId(input.userId)) {
+    return { ok: false, error: 'guest_memory_forbidden' };
+  }
+  const db = getRuntimeDb();
+  ensurePersistentMemoryTables(db);
+
+  const existing = db
+    .prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ? LIMIT 1')
+    .get(input.factId, input.userId) as unknown as FactRow | undefined;
+  if (!existing) return { ok: false, error: 'fact_not_found' };
+
+  const nextContent =
+    typeof input.content === 'string' && input.content.trim()
+      ? input.content.trim().slice(0, 1200)
+      : existing.content;
+  const nextCategory: PersistentFactCategory =
+    input.category && PERSISTENT_FACT_CATEGORIES.includes(input.category)
+      ? input.category
+      : (existing.category as PersistentFactCategory);
+  const nextConfidence =
+    typeof input.confidence === 'number'
+      ? Math.max(0.1, Math.min(1, input.confidence))
+      : existing.confidence;
+
+  const contentChanged = nextContent !== existing.content;
+  const nextBlob = contentChanged
+    ? float32ToBytes(await computeSingleEmbeddingLimited(nextContent, input.skipVector))
+    : existing.embedding_blob;
+
+  const now = Date.now();
+  db.prepare(
+    `UPDATE persistent_memory_facts
+     SET content = ?, category = ?, confidence = ?, embedding_blob = ?, updated_at = ?
+     WHERE id = ? AND user_id = ?`,
+  ).run(nextContent, nextCategory, nextConfidence, nextBlob, now, input.factId, input.userId);
+
+  const updated = db
+    .prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
+    .get(input.factId, input.userId) as unknown as FactRow;
+  return { ok: true, fact: hydrateFact(updated) };
+}
+
+/**
+ * Permanently deletes both the fact row and its stored embedding blob for this user.
+ * Guarantees deleted memory is immediately non-recallable.
+ */
+export function deletePersistentFact(
+  userId: string,
+  factId: string,
+): { ok: boolean; deleted: boolean } {
+  if (!isEligiblePersistentUserId(userId)) return { ok: false, deleted: false };
+  const db = getRuntimeDb();
+  ensurePersistentMemoryTables(db);
+  const res = db
+    .prepare('DELETE FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
+    .run(factId, userId);
+  return { ok: true, deleted: Number(res.changes || 0) > 0 };
+}
+
+export async function queryPersistentFacts(input: {
+  userId: string;
+  query: string;
+  limit?: number;
+  category?: PersistentFactCategory;
+  skipVector?: boolean;
+}): Promise<PersistentMemorySearchHit[]> {
+  if (!isEligiblePersistentUserId(input.userId)) return [];
+  const q = String(input.query || '').trim();
+  if (!q) return [];
+
+  const db = getRuntimeDb();
+  ensurePersistentMemoryTables(db);
+  const now = Date.now();
+  const limit = Math.max(1, Math.min(30, input.limit ?? 8));
+
+  const rows = input.category
+    ? (db
+        .prepare(
+          `SELECT * FROM persistent_memory_facts
+           WHERE user_id = ? AND category = ? AND (expires_at IS NULL OR expires_at > ?)
+           ORDER BY updated_at DESC LIMIT 400`,
+        )
+        .all(input.userId, input.category, now) as unknown as FactRow[])
+    : (db
+        .prepare(
+          `SELECT * FROM persistent_memory_facts
+           WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)
+           ORDER BY updated_at DESC LIMIT 400`,
+        )
+        .all(input.userId, now) as unknown as FactRow[]);
+
+  if (rows.length === 0) return [];
+
+  const anyRowHasVec = rows.some((r) => r.embedding_blob && r.embedding_blob.byteLength >= 16);
+  const qVec = anyRowHasVec ? await computeSingleEmbeddingLimited(q, input.skipVector) : null;
+
+  const hits: PersistentMemorySearchHit[] = [];
+  for (const row of rows) {
+    const lex = computeLexicalScore(q, row.content);
+    let score = lex;
+    let mode: 'hybrid' | 'lexical' = 'lexical';
+
+    if (qVec && row.embedding_blob) {
+      const rVec = bytesToFloat32(row.embedding_blob);
+      if (rVec && rVec.length === qVec.length) {
+        const cos = Math.max(0, cosineSimilarity(qVec, rVec));
+        score = cos * 0.65 + lex * 0.35;
+        mode = 'hybrid';
+      }
+    }
+
+    if (score >= 0.14) {
+      hits.push({
+        fact: hydrateFact(row),
+        score: Number(score.toFixed(4)),
+        mode,
+      });
+    }
+  }
+
+  hits.sort((a, b) => b.score - a.score || b.fact.updatedAt - a.fact.updatedAt);
+  return hits.slice(0, limit);
+}
+
+export function appendPersistentEpisodicEvent(input: {
+  userId: string;
+  channel: string;
+  summary: string;
+  source?: string;
+}): { ok: boolean; event?: PersistentEpisodicEvent; error?: string } {
+  if (!isEligiblePersistentUserId(input.userId)) {
+    return { ok: false, error: 'guest_memory_forbidden' };
+  }
+  const summary = String(input.summary || '').trim().slice(0, 600);
+  if (!summary) return { ok: false, error: 'summary_required' };
+
+  const db = getRuntimeDb();
+  ensurePersistentMemoryTables(db);
+  const id = newRuntimeId('mev');
+  const now = Date.now();
+  const channel = String(input.channel || 'chat').slice(0, 40);
+  const source = String(input.source || 'system').slice(0, 80);
+
+  db.prepare(
+    `INSERT INTO persistent_memory_events (id, user_id, channel, summary, source, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(id, input.userId, channel, summary, source, now);
+
+  return {
+    ok: true,
+    event: { id, userId: input.userId, channel, summary, source, createdAt: now },
+  };
+}
+
+export function listPersistentEpisodicEvents(userId: string, limit = 40): PersistentEpisodicEvent[] {
+  if (!isEligiblePersistentUserId(userId)) return [];
+  const db = getRuntimeDb();
+  ensurePersistentMemoryTables(db);
+  const clamped = Math.max(1, Math.min(100, limit));
+  const rows = db
+    .prepare(
+      `SELECT * FROM persistent_memory_events
+       WHERE user_id = ?
+       ORDER BY created_at DESC LIMIT ?`,
+    )
+    .all(userId, clamped) as unknown as EventRow[];
+  return rows.map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    channel: r.channel,
+    summary: r.summary,
+    source: r.source,
+    createdAt: r.created_at,
+  }));
+}

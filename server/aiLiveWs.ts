@@ -1061,8 +1061,10 @@ export function attachAiLiveWs(
                   }
                 : {
                     disabled: false,
-                    // 低灵敏度起音：扬声器回声/环境声不容易被误判成用户说话，避免自问自答
-                    startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_LOW,
+                    // 自适应轻声起音（ONE_REALTIME_PERCEPTION）：配合前端自适应底噪+增益，轻声开口也能秒抓
+                    startOfSpeechSensitivity: isOneAiSwitchOn('ONE_REALTIME_PERCEPTION')
+                      ? StartSensitivity.START_SENSITIVITY_HIGH
+                      : StartSensitivity.START_SENSITIVITY_LOW,
                     // 等用户把话说完：静默满 1.1 秒才判定说完，避免抢话/自问自答
                     endOfSpeechSensitivity: EndSensitivity.END_SENSITIVITY_LOW,
                     prefixPaddingMs: 300,

@@ -3,6 +3,7 @@
  * Unified with EARTH ONE "ONE F 朱砂印 · Bright Clear Glass × Quiet Heritage" design system.
  * Google-first sub-second hybrid engine (Gemini Live Translate + Gemini Flash-Lite speculative captions + OneAI router).
  */
+import type { AcousticTelemetry } from '../../services/audio/adaptiveSpeechFrontEnd.ts';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -599,6 +600,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [currentFolder, setCurrentFolder] = useState<string>('未分类');
   const [selectedArchiveFolder, setSelectedArchiveFolder] = useState<string>('all');
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [acousticTelemetry, setAcousticTelemetry] = useState<AcousticTelemetry | null>(null);
   const [syncAiMessages, setSyncAiMessages] = useState<SyncAiMessage[]>([]);
   const [syncAiLoading, setSyncAiLoading] = useState<boolean>(false);
   const [myLanguage, setMyLanguage] = useState<string>('zh');
@@ -1184,6 +1186,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             }
           },
           onAudioLevel: (lvl) => setAudioLevel(lvl),
+        onAcousticTelemetry: (t) => setAcousticTelemetry(t),
           onCaptureStatus: (status) => {
             setCaptureStatus(status);
             if (status.state === 'capturing' && navigator.mediaDevices?.enumerateDevices) {
@@ -2165,32 +2168,32 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         paddingRight: 'var(--one-safe-right, 0px)',
         ...(theme === 'dark'
           ? {
-              backgroundColor: '#0C0B0F',
-              color: '#F5F3EE',
-              '--i2-bg': '#0C0B0F',
-              '--i2-surface': '#15141B',
-              '--i2-surface-raised': '#1C1B24',
-              '--i2-surface-sunken': '#121117',
-              '--i2-fill-secondary': '#201F2A',
-              '--i2-border': '#26242F',
-              '--i2-separator': '#25232E',
-              '--i2-text': '#F5F3EE',
-              '--i2-text-secondary': '#9B958C',
-              '--i2-text-tertiary': '#787268',
+              backgroundColor: '#0B0B0C',
+              color: '#F4F4F0',
+              '--i2-bg': '#0B0B0C',
+              '--i2-surface': '#131316',
+              '--i2-surface-raised': '#1A1A1E',
+              '--i2-surface-sunken': '#0E0E10',
+              '--i2-fill-secondary': '#1C1C20',
+              '--i2-border': '#222226',
+              '--i2-separator': '#222226',
+              '--i2-text': '#F4F4F0',
+              '--i2-text-secondary': '#8A8A8E',
+              '--i2-text-tertiary': '#636368',
             }
           : {
-              backgroundColor: '#FAF8F4',
-              color: '#1C1A17',
-              '--i2-bg': '#FAF8F4',
-              '--i2-surface': '#FFFFFF',
+              backgroundColor: '#FFFFFF',
+              color: '#111111',
+              '--i2-bg': '#FFFFFF',
+              '--i2-surface': '#F7F7F5',
               '--i2-surface-raised': '#FFFFFF',
-              '--i2-surface-sunken': '#F3EFE8',
-              '--i2-fill-secondary': '#F0EBE1',
-              '--i2-border': '#E6E0D4',
-              '--i2-separator': '#EFEAE0',
-              '--i2-text': '#1C1A17',
-              '--i2-text-secondary': '#6E6552',
-              '--i2-text-tertiary': '#9A9183',
+              '--i2-surface-sunken': '#F2F2EE',
+              '--i2-fill-secondary': '#EBEBE6',
+              '--i2-border': '#E4E4E0',
+              '--i2-separator': '#E4E4E0',
+              '--i2-text': '#111111',
+              '--i2-text-secondary': '#6B6B68',
+              '--i2-text-tertiary': '#8C8C88',
             }),
       } as React.CSSProperties}
       dir={isAr ? 'rtl' : 'ltr'}
@@ -2229,7 +2232,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     type="button"
                     onClick={() => triggerHalfMic('B')}
                     className="inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white cursor-pointer"
-                    style={{ background: isLive && activeSpeakerDir === 'B' ? '#D9553B' : '#62855A' }}
+                    style={{ background: isLive && activeSpeakerDir === 'B' ? '#FF4F00' : '#111111' }}
                   >
                     <span>{isLive && activeSpeakerDir === 'B' ? '停止' : '对方说话'}</span>
                   </button>
@@ -2262,7 +2265,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     type="button"
                     onClick={() => triggerHalfMic('A')}
                     className="inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white cursor-pointer"
-                    style={{ background: isLive && activeSpeakerDir === 'A' ? '#D9553B' : '#62855A' }}
+                    style={{ background: isLive && activeSpeakerDir === 'A' ? '#FF4F00' : '#111111' }}
                   >
                     <span>{isLive && activeSpeakerDir === 'A' ? '停止' : '我方说话'}</span>
                   </button>
@@ -2297,6 +2300,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               onOpenSettings={() => setLecTab('settings')}
               onNavigateHome={onNavigateHome}
               degradedNotice={degradedNotice}
+              acousticTelemetry={acousticTelemetry}
             />
           )}
 
@@ -2344,6 +2348,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               aiLoading={syncAiLoading}
               onAskSyncAi={(opts) => void handleAskSyncAi(opts)}
               onOpenFullSyncAi={() => setLecTab('ai')}
+              acousticTelemetry={acousticTelemetry}
             />
           )}
 

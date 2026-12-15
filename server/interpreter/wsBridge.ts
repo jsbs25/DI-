@@ -1136,6 +1136,7 @@ export function attachInterpreterWs(
         liveConfig.realtimeInputConfig = {
           automaticActivityDetection: {
             ...activityDetection,
+            prefixPaddingMs: Math.max(260, Number(activityDetection.prefixPaddingMs || 120)),
             startOfSpeechSensitivity: StartSensitivity.START_SENSITIVITY_HIGH,
             endOfSpeechSensitivity: endSpeechSensitivity === 'low'
               ? EndSensitivity.END_SENSITIVITY_LOW

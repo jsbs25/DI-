@@ -14,10 +14,12 @@ import type { Express, Request, Response } from 'express';
 import { getAgentBrowserTaskStore, type AgentBrowserTaskStore } from './browserTasks.ts';
 import { detectHeadless, headlessScreenshot } from './headless.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
+import { computerUseLoopManager, classifyActionRisk } from './actionLoop.ts';
 
 export interface AgentBrowserRouteDeps {
   getSessionUser: (req: Request) => unknown;
   isBoss?: (req: Request) => boolean;
+  verifyMutationOrigin?: (req: Request, res: Response) => boolean;
   /** 测试可注入临时库；默认进程单例 */
   taskStore?: AgentBrowserTaskStore;
 }
@@ -134,5 +136,128 @@ export function registerAgentBrowserRoutes(app: Express, deps: AgentBrowserRoute
       return;
     }
     res.json({ ok: true, taskId: task.id, available: true, imageBase64: result.imageBase64, url: result.url });
+  });
+
+  // === M1: One Computer Use (Visible Perceive -> Decide -> Act -> Verify Loop) ===
+  const requireComputerUseOn = (res: Response): boolean => {
+    if (agentBrowserEnabled() && isOneAiSwitchOn('ONE_COMPUTER_USE_LOOP')) return true;
+    res.status(503).json({ ok: false, error: 'ONE Computer Use 浏览器可见循环未开启' });
+    return false;
+  };
+
+  app.post('/api/agent-browser/computer-use/start', async (req, res) => {
+    if (!requireComputerUseOn(res)) return;
+    if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
+    const uid = requireUser(deps, req, res);
+    if (!uid) return;
+    const body = (req.body || {}) as Record<string, unknown>;
+    const startUrl = validHttpUrl(body.url);
+    if (!startUrl) {
+      res.status(400).json({ ok: false, error: '请提供有效的 http/https 目标网址' });
+      return;
+    }
+    const goal = String(body.goal || '核查并提取页面核心信息').trim();
+    const maxSteps = Number(body.maxSteps || 6);
+    try {
+      const explicitAction =
+        body.actionKind && typeof body.actionKind === 'string'
+          ? {
+              kind: body.actionKind as any,
+              targetLabel: String(body.targetLabel || ''),
+              ...classifyActionRisk({
+                kind: body.actionKind as any,
+                targetLabel: String(body.targetLabel || ''),
+              }),
+            }
+          : undefined;
+      const run = await computerUseLoopManager.startRun({
+        userId: uid,
+        goal,
+        startUrl,
+        maxSteps,
+        requireConfirmAction: explicitAction,
+      });
+      res.json({ ok: true, run });
+    } catch (err) {
+      res.status(400).json({ ok: false, error: err instanceof Error ? err.message : '启动浏览器循环失败' });
+    }
+  });
+
+  app.get('/api/agent-browser/computer-use/runs', (req, res) => {
+    if (!requireComputerUseOn(res)) return;
+    const uid = requireUser(deps, req, res);
+    if (!uid) return;
+    res.json({ ok: true, runs: computerUseLoopManager.listRuns(uid, 20) });
+  });
+
+  app.get('/api/agent-browser/computer-use/runs/:runId', (req, res) => {
+    if (!requireComputerUseOn(res)) return;
+    const uid = requireUser(deps, req, res);
+    if (!uid) return;
+    const run = computerUseLoopManager.getRun(String(req.params.runId || ''), uid);
+    if (!run) {
+      res.status(404).json({ ok: false, error: '未找到该执行记录' });
+      return;
+    }
+    res.json({ ok: true, run });
+  });
+
+  app.post('/api/agent-browser/computer-use/runs/:runId/confirm', (req, res) => {
+    if (!requireComputerUseOn(res)) return;
+    if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
+    const uid = requireUser(deps, req, res);
+    if (!uid) return;
+    const approved = Boolean((req.body as Record<string, unknown> | undefined)?.approved);
+    const run = computerUseLoopManager.confirmPendingStep(String(req.params.runId || ''), uid, approved);
+    if (!run) {
+      res.status(404).json({ ok: false, error: '未找到该执行记录' });
+      return;
+    }
+    res.json({ ok: true, run });
+  });
+
+  app.post('/api/agent-browser/computer-use/runs/:runId/stop', (req, res) => {
+    if (!requireComputerUseOn(res)) return;
+    if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
+    const uid = requireUser(deps, req, res);
+    if (!uid) return;
+    const run = computerUseLoopManager.stopRun(String(req.params.runId || ''), uid);
+    if (!run) {
+      res.status(404).json({ ok: false, error: '未找到该执行记录' });
+      return;
+    }
+    res.json({ ok: true, run });
+  });
+
+  app.get('/api/agent-browser/computer-use/runs/:runId/stream', (req, res) => {
+    if (!requireComputerUseOn(res)) return;
+    const uid = requireUser(deps, req, res);
+    if (!uid) return;
+    const runId = String(req.params.runId || '');
+    const current = computerUseLoopManager.getRun(runId, uid);
+    if (!current) {
+      res.status(404).json({ ok: false, error: '未找到该执行记录' });
+      return;
+    }
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    const push = (payload: unknown) => {
+      try {
+        res.write(`data: ${JSON.stringify(payload)}
+
+`);
+      } catch {}
+    };
+    push(current);
+    const unsub = computerUseLoopManager.onRunUpdate(runId, (updated) => {
+      if (updated.userId !== uid) return;
+      push(updated);
+      if (updated.status === 'completed' || updated.status === 'failed' || updated.status === 'stopped') {
+        unsub();
+        try { res.end(); } catch {}
+      }
+    });
+    req.on('close', () => unsub());
   });
 }

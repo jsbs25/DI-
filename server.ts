@@ -294,6 +294,9 @@ import { registerRemoteBrowserRoutes, stopRemoteBrowserSessionForUser } from './
 import { registerAgentSecurityRoutes } from './server/agentSecurity/index.ts';
 import { registerAgentMemoryRoutes } from './server/agentMemory/routes.ts';
 import { registerAgentDeveloperRoutes } from './server/agentDeveloper/routes.ts';
+import { registerRealtimePerceptionRoutes } from './server/voiceTurns/routes.ts';
+import { registerMcpAndUnifiedRuntimeRoutes } from './server/mcp/routes.ts';
+import { registerPersistentMemoryRoutes } from './server/agentMemory/persistentRoutes.ts';
 // ONE LIBRARY INTELLIGENCE（2026-11-29 批次）：智能图书馆，开关 ONE_LIBRARY_INTEL 控制
 import { mountLibraryIntel } from './server/libraryIntel/index.ts';
 import { mountReadingEngine } from './server/readingEngine/index.ts';
@@ -702,18 +705,45 @@ function requireShelfUser(req: express.Request, res: express.Response): { id: st
 function verifyMutationOrigin(req: express.Request, res: express.Response): boolean {
   const authHeader = String(req.headers.authorization || '').trim();
   if (authHeader.startsWith('Bearer ') && authHeader.length > 12) return true;
-  if (String(req.headers['x-requested-with'] || '').trim()) return true;
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
+  if (secFetchSite === 'cross-site') {
+    res.status(403).json({ success: false, error: 'Cross-site mutation blocked.' });
+    return false;
+  }
+  const expectedHost = String(
+    (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || ''
+  ).toLowerCase();
   const origin = String(req.headers.origin || '').trim();
-  if (!origin) return true;
-  try {
-    const originHost = new URL(origin).host.toLowerCase();
-    const expectedHost = String(
-      (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || ''
-    ).toLowerCase();
-    if (expectedHost && originHost === expectedHost) return true;
-  } catch {}
-  res.status(403).json({ success: false, error: 'Invalid request origin.' });
-  return false;
+  if (origin) {
+    try {
+      const originUrl = new URL(origin);
+      const originHost = originUrl.host.toLowerCase();
+      if (expectedHost && originHost === expectedHost) return true;
+      // Allow Capacitor/Electron local webview origins explicitly paired with expected API calls
+      if (originUrl.protocol === 'capacitor:' || originUrl.protocol === 'ionic:' || originHost === 'localhost') {
+        return true;
+      }
+    } catch {}
+    res.status(403).json({ success: false, error: 'Invalid request origin.' });
+    return false;
+  }
+  if (String(req.headers['x-requested-with'] || '').trim()) return true;
+  const referer = String(req.headers.referer || '').trim();
+  if (referer) {
+    try {
+      const refHost = new URL(referer).host.toLowerCase();
+      if (expectedHost && refHost === expectedHost) return true;
+    } catch {}
+    res.status(403).json({ success: false, error: 'Invalid request referer.' });
+    return false;
+  }
+  if (secFetchSite === 'same-origin' || secFetchSite === 'none') return true;
+  // Cookie-authenticated browser requests with neither Origin, Referer, X-Requested-With, nor same-origin Sec-Fetch-Site fail closed.
+  if (req.headers.cookie && req.headers['user-agent']) {
+    res.status(403).json({ success: false, error: 'Missing origin header for cookie-authenticated mutation.' });
+    return false;
+  }
+  return true;
 }
 
 function requireBossUser(req: express.Request, res: express.Response) {
@@ -12575,7 +12605,7 @@ registerAgentWorkspaceRoutes(app, {
   getSessionUser,
   isBoss: (user: any) => !!user && isBossUser(user),
 });
-registerAgentBrowserRoutes(app, { getSessionUser, isBoss: agentIsBoss });
+registerAgentBrowserRoutes(app, { getSessionUser, isBoss: agentIsBoss, verifyMutationOrigin });
 registerRemoteBrowserRoutes(app, { getSessionUser, verifyMutationOrigin });
 registerAgentSecurityRoutes(app, { getSessionUser });
 registerAgentMemoryRoutes(app, {
@@ -12593,6 +12623,13 @@ registerAgentMemoryRoutes(app, {
   },
 });
 registerAgentDeveloperRoutes(app, { getSessionUser, isBoss: agentIsBoss });
+registerRealtimePerceptionRoutes(app, { getSessionUser, verifyMutationOrigin });
+registerMcpAndUnifiedRuntimeRoutes(app, {
+  getSessionUser,
+  isBoss: (user: any) => !!user && isBossUser(user),
+  verifyMutationOrigin,
+});
+registerPersistentMemoryRoutes(app, { getSessionUser, verifyMutationOrigin });
 
 // -------------------------------------------------------------
 // 9. WEB CRAWLER & CONTENT INGESTION (CHAPTER 6)

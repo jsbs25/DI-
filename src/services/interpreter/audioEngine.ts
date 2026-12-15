@@ -15,6 +15,11 @@
  *  5) Smart Opposite-Channel Echo Guard (prevents speaker output from self-triggering the opposite channel)
  *  6) 4ms Interactive Playback Cushion + Click-Free Micro-Fade + 20s Keepalive Ping + Full BCP-47 Speech Hint
  */
+import {
+  AdaptiveQuietSpeechController,
+  buildAdaptiveQuietSpeechDspChain,
+  type AcousticTelemetry,
+} from '../audio/adaptiveSpeechFrontEnd.ts';
 import type {
   AudioControlState,
   InterpreterGlossaryEntry,
@@ -352,6 +357,7 @@ export interface InterpreterEngineCallbacks {
   onPartial: (partial: LivePartialState) => void;
   onSegmentFinalized: (segment: InterpreterSegment, meta?: { sequenceNumber?: number; version?: number; isRevision?: boolean }) => void;
   onAudioLevel: (level: number) => void;
+  onAcousticTelemetry?: (telemetry: AcousticTelemetry) => void;
   onCaptureStatus?: (status: InterpreterCaptureStatus) => void;
   onLatencyMetric: (metric: string, latencyMs: number) => void;
   onError: (message: string) => void;
@@ -401,6 +407,8 @@ export class InterpreterAudioEngine {
   private captureNode: AudioNode | null = null;
   private workletBlobUrl: string | null = null;
   private dspNodes: AudioNode[] = [];
+  private adaptiveGainNode: GainNode | null = null;
+  private quietSpeechController = new AdaptiveQuietSpeechController();
 
   private playbackCtx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
@@ -1772,9 +1780,16 @@ export class InterpreterAudioEngine {
     }
     // Never locally gate or attenuate source speech. Send every actual PCM frame,
     // including low-energy consonants and speech while translated audio is playing.
-    if (now - this.lastAudioLevelReportAt >= 80) {
+    const adapted = this.quietSpeechController.stepFromPostGainRms(rawRms, now);
+    if (this.adaptiveGainNode && this.captureCtx) {
+      try {
+        this.adaptiveGainNode.gain.setTargetAtTime(adapted.nextGain, this.captureCtx.currentTime, 0.035);
+      } catch {}
+    }
+    if (now - this.lastAudioLevelReportAt >= 55) {
       this.lastAudioLevelReportAt = now;
-      this.callbacks.onAudioLevel(Math.min(1, rawRms * 3.8));
+      this.callbacks.onAudioLevel(Math.min(1, adapted.telemetry.rms * 3.8));
+      this.callbacks.onAcousticTelemetry?.(adapted.telemetry);
     }
     this.sendSinglePcmFrameOverWs(pcmBytes, rawRms, channelByte, now);
   }
@@ -1784,54 +1799,11 @@ export class InterpreterAudioEngine {
    * Mic -> 85Hz High-Pass -> 3kHz Consonant Presence (+2.8dB) -> 7.2kHz Anti-Alias Low-Pass -> Soft Compressor
    */
   private buildSpeechDspChain(ctx: AudioContext, source: MediaStreamAudioSourceNode): AudioNode {
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 85;
-    hp.Q.value = 0.707;
-
-    if (this.pipelineVersion === 'v2') {
-      // Clean ASR-safe front-end: 85Hz HPF + cascaded 4th-order Butterworth 7.2kHz anti-alias LPF
-      // (removes stacked AGC/DynamicsCompressor noise-pumping during pauses)
-      const aa1 = ctx.createBiquadFilter();
-      aa1.type = 'lowpass';
-      aa1.frequency.value = Math.min(7200, ctx.sampleRate * 0.45);
-      aa1.Q.value = 0.541;
-      const aa2 = ctx.createBiquadFilter();
-      aa2.type = 'lowpass';
-      aa2.frequency.value = Math.min(7200, ctx.sampleRate * 0.45);
-      aa2.Q.value = 1.307;
-      source.connect(hp);
-      hp.connect(aa1);
-      aa1.connect(aa2);
-      this.dspNodes = [source, hp, aa1, aa2];
-      return aa2;
-    }
-
-    const clarity = ctx.createBiquadFilter();
-    clarity.type = 'peaking';
-    clarity.frequency.value = 3000;
-    clarity.Q.value = 0.9;
-    clarity.gain.value = 2.8;
-
-    const aa = ctx.createBiquadFilter();
-    aa.type = 'lowpass';
-    aa.frequency.value = Math.min(7200, ctx.sampleRate * 0.45);
-    aa.Q.value = 0.707;
-
-    const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -24;
-    comp.knee.value = 18;
-    comp.ratio.value = 3.5;
-    comp.attack.value = 0.003;
-    comp.release.value = 0.12;
-
-    source.connect(hp);
-    hp.connect(clarity);
-    clarity.connect(aa);
-    aa.connect(comp);
-
-    this.dspNodes = [source, hp, clarity, aa, comp];
-    return comp;
+    this.quietSpeechController.reset();
+    const chain = buildAdaptiveQuietSpeechDspChain(ctx, source);
+    this.adaptiveGainNode = chain.adaptiveGainNode;
+    this.dspNodes = chain.nodes;
+    return chain.outputNode;
   }
 
   private async startLocalLevelMeter() {
