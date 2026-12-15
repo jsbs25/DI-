@@ -374,12 +374,6 @@ html.dark:not(.pink-theme):not(.one-reader-active) .i2-glass-nav {
 /* Home shell refinement: widen only the content frame and polish its editorial
    metadata/title hierarchy. Clock and weather components are intentionally
    excluded from every selector in this block. */
-html:not(.pink-theme):not(.one-reader-active) #root > div > div > main > main > div:first-child {
-  max-width: 1040px !important;
-  padding-left: clamp(16px, 3vw, 42px) !important;
-  padding-right: clamp(16px, 3vw, 42px) !important;
-}
-
 html:not(.pink-theme):not(.one-reader-active) #root > div > div > main > main .qh-meta {
   color: var(--one-swiss-text-muted) !important;
   font-size: 10px !important;
