@@ -23,7 +23,6 @@ import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
 import { HomeClockWidget } from './HomeClockWidget.tsx';
 import { HomeContinueWidget } from './HomeContinueWidget.tsx';
 import { HomeWeatherCard, type WeatherData } from './HomeWeatherCard.tsx';
-import { HomeInterpreterWidget } from './HomeInterpreterWidget.tsx';
 import { TextReveal, TiltCard } from '../ui/interactions.tsx';
 
 // One Interface 2.0 阶段 2：主页去 3D（不再挂载 ParadiseWorld3D），
@@ -336,12 +335,12 @@ export const OneHome: React.FC<Props> = ({
           {/* 深浅切换只留顶栏右上角一个（2026-12-15 浏览器实测去重） */}
         </div>
         <section className="i2-enter pt-5 pb-2 one-home-final" style={{ animationDelay: '100ms' }}>
-          {/* 时钟恢复同行显示（2026-12-15 23:40 用户改定）：名言挪走后时钟不再被挤到折行外，
-              实时翻译小组件在时钟右侧同行，手机也不折行 */}
+          {/* 主页翻译器已撤（2026-12-15 23:55 用户下令）；每日名言放回时钟旁边，融入背景 */}
           <div className="flex flex-row flex-nowrap items-start gap-4">
             <div className="flex shrink-0 justify-start"><HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} /></div>
-            <div className="ml-auto w-[300px] min-w-0 max-w-full flex-1 sm:flex-none">
-              <HomeInterpreterWidget lang={lang} pinkTheme={pinkTheme} onOpenInterpreter={() => onSelectTab('interpreter')} />
+            <div className="ml-auto min-w-0 max-w-[420px] flex-1 pt-6" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
+              <p className="qh-arabic" dir="rtl" lang="ar" style={{ fontSize: 'clamp(1.25rem,4.5vw,1.75rem)', lineHeight: 1.8, textAlign: 'right' }}><TextReveal key={verseIdx} text={verse.ar} /></p>
+              <p className="qh-serif mt-1" style={{ fontSize: '0.875rem', letterSpacing: '0.06em', textAlign: 'right', color: 'var(--i2-text-secondary)' }}>{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
             </div>
           </div>
         </section>
@@ -354,12 +353,6 @@ export const OneHome: React.FC<Props> = ({
             pinkTheme={pinkTheme}
             onOpenBook={onOpenBook}
             onSelectTab={onSelectTab}
-            proverb={(
-              <div className="min-w-0" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
-                <p className="qh-arabic" dir="rtl" lang="ar" style={{ fontSize: 'clamp(1.05rem,4vw,1.35rem)', lineHeight: 1.7, textAlign: 'right' }}><TextReveal key={verseIdx} text={verse.ar} /></p>
-                <p className="qh-serif mt-0.5" style={{ fontSize: '0.8125rem', letterSpacing: '0.06em', textAlign: 'right', color: 'var(--i2-text-secondary)' }}>{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
-              </div>
-            )}
           />
         </section>
 
