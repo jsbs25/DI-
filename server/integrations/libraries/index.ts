@@ -2880,8 +2880,8 @@ export class OpenITIConnector implements LibraryConnector {
         const manuscriptTitles = Array.isArray(manuscript.titles)
           ? manuscript.titles.map((item: any) => this.field(item?.title)).filter(Boolean)
           : [];
-        const rawTitle = this.field(text.title_lat_prefered) ||
-          this.field(text.title_ar_prefered) ||
+        const rawTitle = this.field(text.title_ar_prefered) ||
+          this.field(text.title_lat_prefered) ||
           this.field(manuscript.shelfmark) ||
           manuscriptTitles[0] ||
           this.field(row.book_title) ||
@@ -2898,8 +2898,8 @@ export class OpenITIConnector implements LibraryConnector {
           : rawTitle;
 
         const rawAuthors = [
-          this.field(firstAuthor.author_lat_prefered),
           this.field(firstAuthor.author_ar_prefered),
+          this.field(firstAuthor.author_lat_prefered),
           this.field(row.author_name),
           this.field(row.author_ar),
           this.field(row.author_ara),
