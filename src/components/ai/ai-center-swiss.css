@@ -36,3 +36,43 @@
 .one-ai-center-swiss :where(.one-ai-center-pane > section) { background: var(--ai-canvas) !important; }
 @media (max-width: 1023px) { .one-ai-center-swiss .one-ai-swiss-ledger { padding-top: 16px; } .one-ai-center-swiss .one-ai-swiss-acoustic { gap: 8px; padding-inline: 10px; } }
 @media (prefers-reduced-motion: reduce) { .one-ai-center-swiss *, .one-ai-center-swiss *::before, .one-ai-center-swiss *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
+
+/* Editorial message ledger: remove speech balloons without changing message data/actions. */
+.one-ai-center-swiss .group.flex.flex-col.items-end > [class*="max-w-[82%]"] {
+  width: 100% !important; max-width: 100% !important; padding: 0 0 14px !important;
+  border: 0 !important; border-bottom: 1px solid var(--ai-border) !important;
+  border-radius: 0 !important; background: transparent !important;
+  color: var(--ai-ink) !important; box-shadow: none !important;
+}
+.one-ai-center-swiss .group.flex.w-full.flex-col.items-start > .w-full.rounded-2xl {
+  padding: 14px 0 18px !important; border: 0 !important;
+  border-bottom: 1px solid var(--ai-border) !important;
+  border-radius: 0 !important; background: transparent !important;
+  color: var(--ai-ink) !important; box-shadow: none !important;
+}
+.one-ai-center-swiss .group.flex.w-full.flex-col.items-start > .mb-2\.5.w-full {
+  border: 0 !important; border-bottom: 1px solid var(--ai-border) !important;
+  border-radius: 0 !important; background: var(--ai-surface) !important;
+  box-shadow: none !important;
+}
+.one-ai-center-swiss aside {
+  border-color: var(--ai-border) !important; background: var(--ai-canvas) !important;
+}
+.one-ai-center-swiss aside :where(button, a) {
+  border-radius: 2px !important; box-shadow: none !important;
+}
+.one-ai-center-swiss .one-ai-center-pane :where(h1, h2, h3) {
+  letter-spacing: -0.025em;
+}
+.one-ai-center-swiss .one-ai-center-pane :where(p, li) {
+  line-height: 1.65;
+}
+.one-ai-center-swiss .one-ai-center-pane :where(.grid > *) {
+  border-color: var(--ai-border) !important;
+}
+.one-ai-center-swiss .one-ai-center-pane :where(button[class*="bg-[var(--i2-gray-900)]"], button[class*="bg-[var(--i2-brand)]"]) {
+  background: var(--ai-ink) !important; color: white !important;
+}
+.one-ai-center-swiss .one-ai-center-pane :where(button[class*="bg-[var(--i2-brand-soft)]"], [class*="bg-[var(--i2-brand-soft)]"]) {
+  background: var(--ai-surface) !important; color: var(--ai-accent) !important;
+}
