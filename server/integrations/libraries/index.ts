@@ -3031,7 +3031,7 @@ export class AsfarConnector implements LibraryConnector {
     return enabledSourceInformation(this.source, [
       'Uses the Hugging Face Dataset Viewer full-text search API over HeshamHaroon/asfar Parquet shards (123,062 page records).',
       'Search results are page-level records with book and Archive.org provenance. No source PDF is downloaded or imported by this connector.',
-      'The dataset normalization/metadata is CC BY 4.0; the dataset card identifies the underlying scans as public domain. Cite the original book and source item.'
+      'The dataset normalization/metadata is CC BY 4.0; that does not automatically license every underlying scan. Verify the individual original item. This connector classifies every result as metadata-only and never imports source PDFs.'
     ]);
   }
 }
