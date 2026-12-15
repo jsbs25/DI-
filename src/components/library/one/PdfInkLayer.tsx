@@ -249,6 +249,11 @@ export const PdfInkLayer: React.FC<PdfInkLayerProps> = ({
       onPointerMove={handlePointerMove}
       onPointerUp={finishStroke}
       onPointerCancel={finishStroke}
+      onClick={(event) => {
+        if (!enabled) return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       onLostPointerCapture={() => {
         activeStrokeRef.current = null;
         redrawRef.current();
