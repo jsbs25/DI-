@@ -4844,6 +4844,8 @@ class DataStore {
   }
 
   addBook(book: Book): Book {
+    // 入库时间戳：主页书架按最新 20 本滚动排序靠它（2026-12-15）
+    if (!(book as any).importedAt) (book as any).importedAt = new Date().toISOString();
     this.writeBookContent(book);
     const existing = this.books.find(b => b.id === book.id);
     if (existing) {

@@ -161,9 +161,10 @@ export const HomeBookshelf3D: React.FC<Props> = ({ books, selectedId, onSelect, 
       builtKey = key;
       entries.forEach((e) => { group.remove(e.mesh); e.mesh.geometry.dispose(); });
       entries.clear();
-      list.slice(0, 10).forEach((book, i) => {
+      list.slice(0, 20).forEach((book, i) => {
         const cloth = CLOTH[i % CLOTH.length];
-        const thickness = Math.min(0.3, Math.max(0.13, 0.11 + (book.pages || 220) / 1500));
+        const thin = list.length > 12 ? 0.68 : 1; // 20本滚动书架：书脊收薄一层放下
+        const thickness = Math.min(0.3, Math.max(0.13, 0.11 + (book.pages || 220) / 1500)) * thin;
         const height = 1.52 - (i % 3) * 0.07;
         // x=封面宽, y=高, z=厚度；+z 真实封面, -x 书脊(真实封面左缘), +x/+y 页边, -z 素色封底
         const geo = new THREE.BoxGeometry(BOOK_W, height, thickness);
@@ -187,9 +188,9 @@ export const HomeBookshelf3D: React.FC<Props> = ({ books, selectedId, onSelect, 
     const layout = () => {
       build();
       const { books: list, selectedId: sel } = stateRef.current;
-      const items = list.slice(0, 10);
+      const items = list.slice(0, 20);
       const selIndex = items.findIndex((b) => b.id === sel); // -1 = 默认全书脊
-      const gap = 0.045;
+      const gap = items.length > 12 ? 0.028 : 0.045;
       // 自然居中分布：选中书封面朝外占封面宽，其余书脊占厚度，不排满一层
       const widths = items.map((b, i) => {
         const e = entries.get(b.id);
