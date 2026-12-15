@@ -1259,26 +1259,16 @@ html.dark .eo-original-vars {
     box-shadow: inset 0 1px 0 var(--i2-glass-highlight), 0 10px 28px rgba(90, 100, 118, 0.1);
   }
 
-  /* iOS PWA 顶部规格（Boss 2026-12-01《iOS PWA Top Safe Area & Status Bar Fix》+
-     17:42 对照 11:22 好版定版）：独立模式顶栏与页面同底连续，不另起实色带、
-     不把白色光泽层压到色层之上（#334 的实色底+光泽在上使顶部泛白成雾带，已撤销）。
-     浅色独立模式状态栏走 default（系统绘制、网页视图在其下），顶栏 backdrop
-     不进状态栏区，与 11:22 好版一致。深色独立模式状态栏走 black-translucent
-     （网页视图延伸入状态区），按规格该区不使用 backdrop-filter——深色独立模式
-     顶栏去 backdrop，底色仍为半透明同底（水墨层本身已虚化，无双层模糊），
-     与 Safe Area 内边距（--one-safe-top）配合。002 粉色分支不碰。 */
+  /* Standalone mode keeps the topbar free of backdrop blur. The iOS/iPadOS
+     Home Screen mode adds a stronger opaque colour-extension guard at the end
+     of this file; browser tabs and non-iOS standalone installs keep their normal shell. */
   html.dark.pwa-standalone:not(.pink-theme) .one-topbar,
   html.dark.pwa-standalone:not(.pink-theme) .one-lib-topbar {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
-  /* 2026-12-03 顶部去雾（Boss 定版：手机加到主屏幕后与平板顶部、书库顶部
-     不得白雾/泛白/模糊蒙层；背景自然延伸到顶部，状态栏文字清晰）：
-     独立模式全主题（浅+深）顶栏去 backdrop——水墨底本身已虚化，
-     顶栏再叠 12px 模糊+提亮即成雾；去后只剩同底半透明渐变，
-     背景连续延伸、无双层模糊。浅色状态栏仍走 default（深色图标可读，
-     与 11:22 好版一致），安全区内边距 --one-safe-top 已接线。
-     玻璃只留在卡片/导航等该留的位置，不全局删 backdrop。002 粉色不碰。 */
+  /* In standalone mode the topbar does not add a second blur layer. The
+     iOS-specific solid top edge is applied by the final guard below. */
   html.pwa-standalone:not(.pink-theme) .one-topbar,
   html.pwa-standalone:not(.pink-theme) .one-lib-topbar {
     backdrop-filter: none;
