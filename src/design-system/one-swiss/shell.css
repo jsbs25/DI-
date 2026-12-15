@@ -416,3 +416,59 @@ html.dark.one-interpreter-active:not(.pink-theme) #root > div > div > main > div
   background-color: var(--one-swiss-canvas) !important;
   color: var(--one-swiss-text) !important;
 }
+
+
+/* ONE Search / ONE Web use their own presentation tokens. Map those tokens
+   to the Swiss shell at the page boundary so the search engine, browser
+   session, result data and URL handling remain completely untouched. */
+html:not(.pink-theme):not(.one-reader-active) .one-search {
+  --os-seal: var(--one-swiss-accent);
+  --os-seal-soft: var(--one-swiss-accent-soft);
+  --os-text: var(--one-swiss-text);
+  --os-text-2: var(--one-swiss-text-muted);
+  --os-text-3: var(--one-swiss-text-muted);
+  --os-border: var(--one-swiss-line);
+  --os-border-strong: var(--one-swiss-line-strong);
+  --os-surface: var(--one-swiss-surface);
+  --os-surface-solid: var(--one-swiss-surface);
+  --os-fill: var(--one-swiss-surface-soft);
+  --os-focus-ring: var(--one-swiss-accent);
+  color: var(--one-swiss-text);
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-search .os-searchbox,
+html:not(.pink-theme):not(.one-reader-active) .one-search .os-addr-form {
+  border: 1px solid var(--one-swiss-line-strong) !important;
+  border-radius: 11px !important;
+  background: var(--one-swiss-surface) !important;
+  box-shadow: none !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-search .os-searchbox:focus-within,
+html:not(.pink-theme):not(.one-reader-active) .one-search .os-addr-form:focus-within {
+  border-color: var(--one-swiss-accent) !important;
+  box-shadow: 0 0 0 1px var(--one-swiss-accent) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-search .os-results {
+  border-top-color: var(--one-swiss-line);
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-search .os-result {
+  border-bottom-color: var(--one-swiss-line);
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-search .os-result-title a {
+  color: var(--one-swiss-text);
+  text-decoration-color: var(--one-swiss-line-strong);
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-search .os-web-viewport {
+  border-radius: 12px !important;
+  border-color: var(--one-swiss-line) !important;
+  box-shadow: none !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-search .os-web button:not(.sr-only) {
+  border-radius: 8px !important;
+}
