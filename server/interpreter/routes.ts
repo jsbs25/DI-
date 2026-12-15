@@ -551,6 +551,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       sourceLanguage: targetSeg.sourceLanguage,
       targetLanguage: targetSeg.targetLanguage,
       contextHint: contextWindow,
+      subjectKey: `interpreter:${user.id}`,
       tone,
       glossary,
     });
@@ -1133,6 +1134,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       sourceLanguage: typeof b.sourceLanguage === 'string' ? b.sourceLanguage : 'auto',
       targetLanguage: String(b.targetLanguage || 'en'),
       contextHint: typeof b.contextHint === 'string' ? b.contextHint.slice(0, 400) : undefined,
+      subjectKey: `interpreter:${user.id}`,
     });
 
     if (!result.ok) {
