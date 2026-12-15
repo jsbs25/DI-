@@ -78,7 +78,7 @@ export const HomeWeatherCard: React.FC<{
   return (
     <div className="one-weather-card" data-one-weather-card="1" style={{ background: SKY_BG[sky] }}>
       <style>{`
-        .one-weather-card{position:relative;overflow:hidden;border-radius:28px;color:#fff;padding:18px 20px 16px;box-shadow:0 18px 40px rgba(10,16,32,.35);isolation:isolate}
+        .one-weather-card{position:relative;overflow:hidden;border-radius:22px;color:#fff;padding:13px 15px 12px;box-shadow:0 18px 40px rgba(10,16,32,.35);isolation:isolate}
         .owc-star{position:absolute;background:#fff;border-radius:50%;animation:owcTw 2.8s ease-in-out infinite;z-index:0}
         @keyframes owcTw{0%,100%{opacity:.2}50%{opacity:.95}}
         .owc-cloud{position:absolute;width:240px;height:46px;border-radius:50%;background:radial-gradient(ellipse,rgba(255,255,255,.13),transparent 70%);filter:blur(7px);animation:owcDrift 28s linear infinite;z-index:0}
@@ -116,7 +116,7 @@ export const HomeWeatherCard: React.FC<{
       <div className="owc-z flex items-start justify-between gap-3">
         <div>
           <div style={{ fontSize: 16, fontWeight: 600 }}>{data.city} ↗</div>
-          <div style={{ fontSize: 40, fontWeight: 300, lineHeight: 1.08, fontVariantNumeric: 'tabular-nums' }}>{Math.round(data.tempC)}°</div>
+          <div style={{ fontSize: 31, fontWeight: 300, lineHeight: 1.08, fontVariantNumeric: 'tabular-nums' }}>{Math.round(data.tempC)}°</div>
         </div>
         <div style={{ textAlign: 'right' }}>
           <div className="flex justify-end"><Icon code={data.weatherCode} isDay={data.isDay} size={20} /></div>
