@@ -3404,3 +3404,23 @@ html:not(.one-reader-active) .one-ai-center-pane {
   background-image: none !important;
 }
 .one-ai-center .one-composer-field { line-height: 24px; }
+
+/* 2026-12-15 用户定版：AI中心不要花纹、纯色底；聊天框贴底（底导航上方）。
+   根因：全局 main 底部留白(6.75rem)与 AI 容器底部留白(5.5rem)叠加，
+   输入框被顶到屏幕中间。视口工作区(main.one-workspace-fixed)自带底部留白，
+   全局那份收回，只留容器一份贴底导航。 */
+html:not(.pink-theme) main.one-workspace-fixed { padding-bottom: 0 !important; }
+html:not(.pink-theme):not(.one-reader-active) .one-aihub-wrap,
+html:not(.pink-theme):not(.one-reader-active) .one-ai-center,
+html:not(.pink-theme):not(.one-reader-active) .one-ai-center-pane {
+  background: var(--i2-bg) !important;
+  background-color: var(--i2-bg) !important;
+  background-image: none !important;
+}
+/* 手机顶部：视窗/记忆移到第二行左侧，不再与中间头像/名字挤成一团 */
+@media (max-width: 767px) {
+  .one-ai-center-pane > div.pointer-events-none.absolute.inset-x-0.top-0 > div[class*="left-20"] {
+    top: 4.25rem !important;
+    left: 1rem !important;
+  }
+}
