@@ -418,6 +418,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   } | null>(null);
   const suppressNextClickRef = useRef<boolean>(false);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 720, height: 640 });
+  const [articleHeight, setArticleHeight] = useState<number>(0);
   const [pageCapacityFactor, setPageCapacityFactor] = useState<number>(0.985);
 
   // Notify global App shell to suppress floating back button, bottom nav, and AI launcher while reading
@@ -469,6 +470,21 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     window.addEventListener('resize', updateSize);
     return () => window.removeEventListener('resize', updateSize);
   }, [drawerTab, aiOpen]);
+
+  // Measure the actual article box (after top/bottom chrome padding) so page
+  // capacity matches the visible text area instead of a guessed reserve.
+  // A wrong reserve left the last line clipped above a large blank band
+  // (2026-12-15 phone screenshot).
+  useEffect(() => {
+    const el = articleRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      const h = el.clientHeight;
+      setArticleHeight((prev) => (Math.abs(prev - h) > 1 ? h : prev));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [layoutMode, loadingContent]);
 
   // Fetch annotations from server if available
   useEffect(() => {
@@ -702,7 +718,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   // Reset auto-fit capacity factor whenever layout/font metrics change
   useEffect(() => {
     setPageCapacityFactor(0.985);
-  }, [stageSize.width, stageSize.height, fontSize, effectiveLineHeight, isSpread, currentChapterIndex]);
+  }, [stageSize.width, stageSize.height, articleHeight, fontSize, effectiveLineHeight, isSpread, currentChapterIndex]);
 
   const chapterPages = useMemo<ReaderPage[]>(() => {
     if (currentChapterSegments.length === 0) return [];
@@ -714,13 +730,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       const lines = Math.max(1, Math.ceil((block.text.length || 1) / charsPerLine));
       return lines * fontSize * effectiveLineHeight;
     };
-    // Reserve the shared chrome safe zones before measuring page capacity.
-    const usableHeight = Math.max(260, stageSize.height - 168);
+    // Page capacity = measured article box height (chrome padding already
+    // excluded); fall back to the old reserve only before first measure.
+    const usableHeight = articleHeight > 0 ? Math.max(260, articleHeight) : Math.max(260, stageSize.height - 168);
     // 双栏展开按 columnFill: auto 充满左栏底部再流向右栏，搭配溢出保护确保零裁切且底部不留空
     const pageHeight = (isSpread ? usableHeight * 2 : usableHeight) * pageCapacityFactor;
     const firstReserve = isSpread ? 72 : 48;
     return paginateBlocks(blocks, measure, pageHeight, paraGap, firstReserve);
-  }, [bookRtl, columnLineWidth, currentChapterSegments, effectiveLineHeight, fontSize, isSpread, pageCapacityFactor, sampleText, stageSize.height]);
+  }, [articleHeight, bookRtl, columnLineWidth, currentChapterSegments, effectiveLineHeight, fontSize, isSpread, pageCapacityFactor, sampleText, stageSize.height]);
 
   const initialOffsetAppliedRef = useRef(false);
   useEffect(() => {
@@ -2437,7 +2454,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             // Tap screen center -> smoothly toggle all floating liquid-glass reader controls
             setChromeVisible((v) => !v);
           }}
-          className="relative flex-1 overflow-hidden flex flex-col"
+          className="one-reader-stage relative flex-1 overflow-hidden flex flex-col"
         >
           {loadingContent ? (
             <div className="flex-1 flex flex-col items-center justify-center gap-3 opacity-65">
