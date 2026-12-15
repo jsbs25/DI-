@@ -2384,6 +2384,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               activeSessionId={activeSession?.id || null}
               activeAudioUrl={activeAudioUrl}
               documents={documents}
+              latestPdfUrl={latestPdfUrl}
               pdfLayout={pdfLayout}
               onChangePdfLayout={setPdfLayout}
               generatingPdf={generatingPdf}
