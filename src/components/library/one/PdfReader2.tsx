@@ -27,9 +27,14 @@ import {
   Highlighter,
   StickyNote,
   Trash2,
+  PenLine,
+  Eraser,
+  Undo2,
+  Redo2,
+  Hand,
 } from 'lucide-react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import type { Book, BookAnnotation } from '../../../types/index.ts';
+import type { Book, BookAnnotation, BookInkStroke } from '../../../types/index.ts';
 
 const PDF_UI_SANS_FONT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
@@ -64,6 +69,7 @@ import {
 } from '../../../utils/readerPreferences.ts';
 import { prefetchWordsBatch } from '../../../utils/wordLookup.ts';
 import { ReaderChrome } from './ReaderChrome.tsx';
+import { PdfInkLayer, type PdfInkTool } from './PdfInkLayer.tsx';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -113,6 +119,7 @@ export interface PdfReader2Props {
   bookmarkedPages?: number[];
   annotations?: BookAnnotation[];
   onSaveHighlight?: (text: string, pageNumber: number) => void;
+  onSaveInkStroke?: (stroke: BookInkStroke, pageNumber: number) => Promise<BookAnnotation | null>;
   onDeleteAnnotation?: (annotationId: string) => void;
 }
 
@@ -140,6 +147,14 @@ interface PdfPageCanvasProps {
   onPageMeasured?: (w: number, h: number) => void;
   onTextSelected: (text: string, pageNumber: number) => void;
   onWordTapped: (word: string, contextSentence: string, pageNumber: number) => void;
+  annotations: BookAnnotation[];
+  inkEnabled: boolean;
+  inkTool: PdfInkTool;
+  inkColor: string;
+  inkWidth: number;
+  allowFingerInk: boolean;
+  onInkCreate: (stroke: BookInkStroke, pageNumber: number) => void;
+  onInkErase: (annotation: BookAnnotation) => void;
 }
 
 const PDF_THEME_TOKENS: Record<
@@ -407,6 +422,14 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
     onPageMeasured,
     onTextSelected,
     onWordTapped,
+    annotations,
+    inkEnabled,
+    inkTool,
+    inkColor,
+    inkWidth,
+    allowFingerInk,
+    onInkCreate,
+    onInkErase,
   }) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [dimensions, setDimensions] = useState<{ w: number; h: number }>({
@@ -706,6 +729,17 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
             })}
           </div>
         )}
+        <PdfInkLayer
+          pageNumber={pageNumber}
+          enabled={inkEnabled}
+          tool={inkTool}
+          color={inkColor}
+          width={inkWidth}
+          allowFinger={allowFingerInk}
+          annotations={annotations}
+          onCreate={onInkCreate}
+          onErase={onInkErase}
+        />
         {renderError && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 bg-[#FAF6EE] px-4 text-center text-[#5A4E3F]">
             <p className="text-[13px]">{renderError}</p>
@@ -745,6 +779,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   bookmarkedPages = [],
   annotations = [],
   onSaveHighlight,
+  onSaveInkStroke,
   onDeleteAnnotation,
 }) => {
   const rtl = isBookRtl(book);
@@ -767,6 +802,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const [theme, setTheme] = useState<PdfThemeMode>(initialTheme);
   const [isScannedNotice, setIsScannedNotice] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(false);
+  const [inkMode, setInkMode] = useState(false);
+  const [inkTool, setInkTool] = useState<PdfInkTool>('pen');
+  const [inkColor, setInkColor] = useState('#242424');
+  const [inkWidth, setInkWidth] = useState(2.8);
+  const [allowFingerInk, setAllowFingerInk] = useState(false);
+  const [inkUndoStack, setInkUndoStack] = useState<Array<{ action: 'add' | 'delete'; annotation: BookAnnotation }>>([]);
+  const [inkRedoStack, setInkRedoStack] = useState<Array<{ action: 'add' | 'delete'; annotation: BookAnnotation }>>([]);
 
   // Native Platform Typography settings (saved locally)
   const [readerFontSize, setReaderFontSize] = useState<number>(() => {
@@ -1963,7 +2005,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     return [currentPage];
   }, [currentPage, isSpreadActive, numPages, rtl, spreadBasePage, viewMode]);
 
-  const controlsActive = chromeVisible || showToc || showSearch || showNotes || showReaderSettings;
+  const controlsActive = chromeVisible || showToc || showSearch || showNotes || showReaderSettings || inkMode;
   const glassSurfaceBg = theme === 'night' ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
   const glassBorder = theme === 'night' ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
   const remainingPdfPages = Math.max(0, numPages - (isSpreadActive && spreadBasePage + 1 <= numPages ? spreadBasePage + 1 : currentPage));
@@ -2073,6 +2115,51 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     });
   };
 
+  const createInkStroke = useCallback(async (stroke: BookInkStroke, pageNumber: number) => {
+    if (!onSaveInkStroke) return;
+    const saved = await onSaveInkStroke(stroke, pageNumber);
+    if (!saved) return;
+    setInkUndoStack((prev) => [...prev, { action: 'add', annotation: saved }].slice(-100));
+    setInkRedoStack([]);
+  }, [onSaveInkStroke]);
+
+  const eraseInkStroke = useCallback((annotation: BookAnnotation) => {
+    if (!onDeleteAnnotation) return;
+    onDeleteAnnotation(annotation.id);
+    setInkUndoStack((prev) => [...prev, { action: 'delete', annotation }].slice(-100));
+    setInkRedoStack([]);
+  }, [onDeleteAnnotation]);
+
+  const undoInk = useCallback(async () => {
+    const entry = inkUndoStack[inkUndoStack.length - 1];
+    if (!entry) return;
+    setInkUndoStack((prev) => prev.slice(0, -1));
+    if (entry.action === 'add') {
+      await onDeleteAnnotation?.(entry.annotation.id);
+      setInkRedoStack((prev) => [...prev, entry].slice(-100));
+      return;
+    }
+    const stroke = entry.annotation.inkStroke;
+    if (!stroke || !onSaveInkStroke) return;
+    const restored = await onSaveInkStroke(stroke, entry.annotation.pageIndex || currentPage);
+    if (restored) setInkRedoStack((prev) => [...prev, { action: 'delete', annotation: restored }].slice(-100));
+  }, [currentPage, inkUndoStack, onDeleteAnnotation, onSaveInkStroke]);
+
+  const redoInk = useCallback(async () => {
+    const entry = inkRedoStack[inkRedoStack.length - 1];
+    if (!entry) return;
+    setInkRedoStack((prev) => prev.slice(0, -1));
+    if (entry.action === 'add') {
+      const stroke = entry.annotation.inkStroke;
+      if (!stroke || !onSaveInkStroke) return;
+      const restored = await onSaveInkStroke(stroke, entry.annotation.pageIndex || currentPage);
+      if (restored) setInkUndoStack((prev) => [...prev, { action: 'add', annotation: restored }].slice(-100));
+      return;
+    }
+    await onDeleteAnnotation?.(entry.annotation.id);
+    setInkUndoStack((prev) => [...prev, entry].slice(-100));
+  }, [currentPage, inkRedoStack, onDeleteAnnotation, onSaveInkStroke]);
+
   return (
     <div
       ref={readerRootRef}
@@ -2157,6 +2244,28 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             onSelect: () => setTheme((value) => value === 'night' ? 'paper' : 'night'),
           },
           {
+            id: 'ink',
+            label: locale === 'en' ? 'Handwriting & markup' : locale === 'ar' ? 'الكتابة والتعليق' : '手写与标注',
+            icon: PenLine,
+            active: inkMode,
+            onSelect: () => {
+              if (inkMode) {
+                setInkMode(false);
+                return;
+              }
+              setDisplayMode('original');
+              setInkMode(true);
+              setInkTool('pen');
+              setShowToc(false);
+              setShowSearch(false);
+              setShowNotes(false);
+              setShowReaderSettings(false);
+              setSelectedSnippet(null);
+              setTappedWord(null);
+              setChromeVisible(true);
+            },
+          },
+          {
             id: 'pdf-mode',
             label: displayMode === 'original'
               ? (locale === 'en' ? 'Switch to text view' : locale === 'ar' ? 'التبديل إلى عرض النص' : '切换文字阅读')
@@ -2182,6 +2291,47 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           },
         ]}
       />
+
+      {inkMode && (
+        <div
+          className="fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.25rem)] left-1/2 z-[170] flex max-w-[96vw] -translate-x-1/2 items-center gap-2 overflow-x-auto rounded-2xl border px-3 py-2 shadow-[0_14px_40px_rgba(0,0,0,0.18)] backdrop-blur-2xl"
+          style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder, color: tStyle.ink }}
+          role="toolbar"
+          aria-label={locale === 'en' ? 'PDF handwriting tools' : locale === 'ar' ? 'أدوات الكتابة على PDF' : 'PDF 手写工具'}
+        >
+          <button type="button" onClick={() => setInkTool('pen')} aria-pressed={inkTool === 'pen'} title="Pen" className="rounded-xl p-2">
+            <PenLine className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={() => setInkTool('highlighter')} aria-pressed={inkTool === 'highlighter'} title="Highlighter" className="rounded-xl p-2">
+            <Highlighter className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={() => setInkTool('eraser')} aria-pressed={inkTool === 'eraser'} title="Eraser" className="rounded-xl p-2">
+            <Eraser className="h-4 w-4" />
+          </button>
+          <span className="mx-0.5 h-6 w-px shrink-0" style={{ backgroundColor: glassBorder }} />
+          {['#242424', '#D8493F', '#3478C8', '#D8AA35', '#39875B'].map((swatch) => (
+            <button key={swatch} type="button" onClick={() => setInkColor(swatch)} aria-label={"Ink color " + swatch} aria-pressed={inkColor === swatch} className="h-5 w-5 shrink-0 rounded-full border-2" style={{ backgroundColor: swatch, borderColor: inkColor === swatch ? '#9B5B2E' : 'rgba(255,255,255,0.7)' }} />
+          ))}
+          <span className="mx-0.5 h-6 w-px shrink-0" style={{ backgroundColor: glassBorder }} />
+          {[2, 3.5, 5.5].map((size) => (
+            <button key={size} type="button" onClick={() => setInkWidth(size)} aria-pressed={inkWidth === size} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" title="Stroke width">
+              <span className="rounded-full" style={{ width: Math.max(3, size * 1.5), height: Math.max(3, size * 1.5), backgroundColor: tStyle.ink, opacity: inkWidth === size ? 1 : 0.55 }} />
+            </button>
+          ))}
+          <button type="button" onClick={() => setAllowFingerInk((value) => !value)} aria-pressed={allowFingerInk} title="Allow finger drawing" className="rounded-xl p-2">
+            <Hand className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={() => void undoInk()} disabled={inkUndoStack.length === 0} title="Undo" className="rounded-xl p-2 disabled:opacity-30">
+            <Undo2 className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={() => void redoInk()} disabled={inkRedoStack.length === 0} title="Redo" className="rounded-xl p-2 disabled:opacity-30">
+            <Redo2 className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={() => setInkMode(false)} title="Done" className="ml-1 rounded-xl bg-[#1E1D1B] px-3 py-2 text-[12px] font-medium text-white dark:bg-[#EAE6DF] dark:text-[#181715]">
+            {locale === 'en' ? 'Done' : locale === 'ar' ? 'تم' : '完成'}
+          </button>
+        </div>
+      )}
 
       {/* Typography, Layout & Appearance Popover (anchored near bottom-right glass button) */}
       {showReaderSettings && (
@@ -2962,6 +3112,14 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                       onPageMeasured={handlePageMeasured}
                       onTextSelected={handleTextSelected}
                       onWordTapped={handleWordTapped}
+                      annotations={annotations}
+                      inkEnabled={inkMode}
+                      inkTool={inkTool}
+                      inkColor={inkColor}
+                      inkWidth={inkWidth}
+                      allowFingerInk={allowFingerInk}
+                      onInkCreate={(stroke, page) => { void createInkStroke(stroke, page); }}
+                      onInkErase={eraseInkStroke}
                     />
                   </div>
                 );
