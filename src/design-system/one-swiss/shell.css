@@ -825,3 +825,39 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
   > div.mx-auto.mb-3.w-full.max-w-\[620px\].shrink-0.px-5 {
   margin-top: 100px !important;
 }
+
+
+/* AI composer: remove the legacy metallic gradient ring and keep a precise
+   one-pixel boundary with a restrained focus accent. Input/send behaviour is
+   unchanged; the live voice and attachment controls remain in their slots. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-ai-center .one-composer-ring {
+  background: var(--one-swiss-line) !important;
+  border-radius: 14px !important;
+  box-shadow: none !important;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-ai-center .one-composer-ring:focus-within {
+  background: var(--one-swiss-accent) !important;
+  box-shadow: 0 0 0 2px var(--one-swiss-accent-soft) !important;
+}
+
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-ai-center .one-composer-ring {
+  background: var(--one-swiss-line) !important;
+  box-shadow: none !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-ai-center .one-composer-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  box-shadow: none !important;
+  scale: 1 !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-ai-center .one-composer-send {
+  background: var(--one-swiss-text) !important;
+  color: var(--one-swiss-surface) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
