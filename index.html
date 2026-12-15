@@ -29,6 +29,19 @@
           };
         }
         try {
+          // Identify iOS/iPadOS Home Screen launches before the first paint so the
+          // top-edge protection is active before React mounts.
+          var earlyNav = window.navigator;
+          var earlyIsIOS =
+            /iP(hone|ad|od)/i.test(earlyNav.userAgent || '') ||
+            (earlyNav.platform === 'MacIntel' && (earlyNav.maxTouchPoints || 0) > 1);
+          var earlyStandalone =
+            earlyNav.standalone === true ||
+            window.matchMedia?.('(display-mode: standalone)').matches ||
+            window.matchMedia?.('(display-mode: fullscreen)').matches;
+          document.documentElement.classList.toggle('pwa-ios-standalone', Boolean(earlyIsIOS && earlyStandalone));
+        } catch (e) {}
+        try {
           // 定版：默认明亮底，深色只作手动切换。v2 键一次性迁移：旧键（含旧版自动写入的 dark）不再决定默认，手动切过的 v2 值才尊重。
           var saved = localStorage.getItem('earth-one-theme-v2');
           var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
@@ -43,9 +56,9 @@
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', bg);
           var statusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-          // 状态栏样式跟主题走（PWA 顶部清晰修复）：浅色用 default（深色图标、状态栏区由系统按底色绘制，
-          // 不再白字压浅底、内容不再钻进状态栏区被水墨虚化层糊住）；深色用 black-translucent（白字压深底）。
-          if (statusBar) statusBar.setAttribute('content', isDark ? 'black-translucent' : 'default');
+          // iOS 主屏幕网页应用不使用 black-translucent：新版本 WebKit 会在状态栏边缘
+          // 叠加系统磨砂层。深色用不透明 black，浅色用 default，顶部由全宽实色栏承接。
+          if (statusBar) statusBar.setAttribute('content', isDark ? 'black' : 'default');
         } catch (e) {}
       })();
     </script>
