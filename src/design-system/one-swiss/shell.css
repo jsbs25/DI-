@@ -249,3 +249,88 @@ html.dark:not(.pink-theme):not(.one-reader-active) body::after {
   background: none !important;
   background-image: none !important;
 }
+
+
+/* Shared surface primitives used by module shells. These rules alter only
+   presentation; component markup and every control's interaction stay intact. */
+html:not(.pink-theme):not(.one-reader-active) .i2-glass,
+html:not(.pink-theme):not(.one-reader-active) .i2-glass-strong,
+html:not(.pink-theme):not(.one-reader-active) .i2-input,
+html:not(.pink-theme):not(.one-reader-active) .i2-list {
+  background: var(--one-swiss-surface) !important;
+  border: 1px solid var(--one-swiss-line) !important;
+  border-radius: 12px !important;
+  box-shadow: var(--one-swiss-shadow) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: var(--one-swiss-text);
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-glass,
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-glass-strong,
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-input,
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-list {
+  background: var(--one-swiss-surface) !important;
+  border-color: var(--one-swiss-line) !important;
+  color: var(--one-swiss-text);
+}
+
+html:not(.pink-theme):not(.one-reader-active) .i2-list-row {
+  border-bottom-color: var(--one-swiss-line) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .i2-chip {
+  border: 1px solid var(--one-swiss-line) !important;
+  border-radius: 6px !important;
+  background: var(--one-swiss-surface-soft) !important;
+  color: var(--one-swiss-text-muted) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .i2-chip[data-active="true"] {
+  background: var(--one-swiss-accent-soft) !important;
+  border-color: color-mix(in srgb, var(--one-swiss-accent) 25%, transparent) !important;
+  color: var(--one-swiss-accent) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .i2-btn,
+html:not(.pink-theme):not(.one-reader-active) .one-btn {
+  border-radius: 9px !important;
+  box-shadow: none !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-btn-secondary,
+html:not(.pink-theme):not(.one-reader-active) .i2-btn-ghost {
+  background: var(--one-swiss-surface) !important;
+  border: 1px solid var(--one-swiss-line) !important;
+  color: var(--one-swiss-text) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-btn-ghost {
+  color: var(--one-swiss-text-muted) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-btn-primary {
+  background: #202529 !important;
+  color: #ffffff !important;
+  border: 1px solid #202529 !important;
+  box-shadow: none !important;
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) .one-btn-primary {
+  background: #eef0ee !important;
+  color: #171a1c !important;
+  border-color: #eef0ee !important;
+  box-shadow: none !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .i2-btn {
+  background: #202529 !important;
+  color: #ffffff !important;
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-btn {
+  background: #eef0ee !important;
+  color: #171a1c !important;
+}
