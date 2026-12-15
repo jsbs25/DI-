@@ -798,6 +798,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   // Default to Native Platform Typography Mode ('reader') so every PDF renders as crisp,
   // full-screen, balanced platform text where every word is directly tappable!
   const [displayMode, setDisplayMode] = useState<PdfDisplayMode>('reader');
+  const preInkDisplayModeRef = useRef<PdfDisplayMode | null>(null);
   const [viewMode, setViewMode] = useState<'single' | 'spread' | 'scroll'>('single');
   const [fitMode, setFitMode] = useState<PdfFitMode>('auto');
   const [zoom, setZoom] = useState(1.0);
@@ -2275,8 +2276,11 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             onSelect: () => {
               if (inkMode) {
                 setInkMode(false);
+                if (preInkDisplayModeRef.current) setDisplayMode(preInkDisplayModeRef.current);
+                preInkDisplayModeRef.current = null;
                 return;
               }
+              preInkDisplayModeRef.current = displayMode;
               setDisplayMode('original');
               setInkMode(true);
               setInkTool('pen');
@@ -2351,7 +2355,11 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           <button type="button" onClick={() => void redoInk()} disabled={inkRedoStack.length === 0} title={locale === 'en' ? 'Redo' : locale === 'ar' ? 'إعادة' : '重做'} className="rounded-xl p-2 disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10">
             <Redo2 className="h-4 w-4" />
           </button>
-          <button type="button" onClick={() => setInkMode(false)} title={locale === 'en' ? 'Done' : locale === 'ar' ? 'تم' : '完成'} className="ml-1 rounded-xl bg-[#1E1D1B] px-3 py-2 text-[12px] font-medium text-white dark:bg-[#EAE6DF] dark:text-[#181715]">
+          <button type="button" onClick={() => {
+            setInkMode(false);
+            if (preInkDisplayModeRef.current) setDisplayMode(preInkDisplayModeRef.current);
+            preInkDisplayModeRef.current = null;
+          }} title={locale === 'en' ? 'Done' : locale === 'ar' ? 'تم' : '完成'} className="ml-1 rounded-xl bg-[#1E1D1B] px-3 py-2 text-[12px] font-medium text-white dark:bg-[#EAE6DF] dark:text-[#181715]">
             {locale === 'en' ? 'Done' : locale === 'ar' ? 'تم' : '完成'}
           </button>
         </div>
