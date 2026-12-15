@@ -1,0 +1,240 @@
+/*
+ * ONE SWISS — Global shell skin
+ * Visual-only layer. This file must never contain application behaviour.
+ *
+ * Protected by contract:
+ * - No clock/weather selectors (HomeClockWidget / HomeWeatherCard are untouched).
+ * - No reader surface overrides while the reader is active.
+ * - No business logic, state, event, route, API, storage or timer changes.
+ * - The 002 pink theme remains on its existing visual system.
+ */
+
+:root {
+  --one-swiss-canvas: #f3f4f1;
+  --one-swiss-surface: #ffffff;
+  --one-swiss-surface-soft: #f8f9f7;
+  --one-swiss-text: #191d20;
+  --one-swiss-text-muted: #687078;
+  --one-swiss-line: rgba(25, 29, 32, 0.12);
+  --one-swiss-line-strong: rgba(25, 29, 32, 0.2);
+  --one-swiss-accent: #b8381f;
+  --one-swiss-accent-soft: rgba(184, 56, 31, 0.085);
+  --one-swiss-shadow: 0 8px 24px rgba(24, 30, 34, 0.045);
+}
+
+html:not(.pink-theme):not(.one-reader-active) {
+  color-scheme: light;
+  --one-swiss-canvas: #f3f4f1;
+  --one-swiss-surface: rgba(255, 255, 255, 0.96);
+  --one-swiss-surface-soft: #f8f9f7;
+  --one-swiss-text: #191d20;
+  --one-swiss-text-muted: #687078;
+  --one-swiss-line: rgba(25, 29, 32, 0.12);
+  --one-swiss-line-strong: rgba(25, 29, 32, 0.2);
+  --one-swiss-accent: #b8381f;
+  --one-swiss-accent-soft: rgba(184, 56, 31, 0.085);
+  --one-swiss-shadow: 0 8px 24px rgba(24, 30, 34, 0.045);
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) {
+  color-scheme: dark;
+  --one-swiss-canvas: #151719;
+  --one-swiss-surface: #1e2225;
+  --one-swiss-surface-soft: #24292d;
+  --one-swiss-text: #f0f2f1;
+  --one-swiss-text-muted: #a2a9ad;
+  --one-swiss-line: rgba(240, 242, 241, 0.12);
+  --one-swiss-line-strong: rgba(240, 242, 241, 0.2);
+  --one-swiss-accent: #e0785f;
+  --one-swiss-accent-soft: rgba(224, 120, 95, 0.13);
+  --one-swiss-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+}
+
+/* App canvas only. The previous decorative full-screen texture is replaced
+   by the Swiss paper/graphite canvas; page content remains in its own modules. */
+html:not(.pink-theme):not(.one-reader-active),
+html:not(.pink-theme):not(.one-reader-active) body,
+html:not(.pink-theme):not(.one-reader-active) #root {
+  background: var(--one-swiss-canvas) !important;
+  background-color: var(--one-swiss-canvas) !important;
+  background-image: none !important;
+  color: var(--one-swiss-text);
+}
+
+html:not(.pink-theme):not(.one-reader-active) body::before,
+html:not(.pink-theme):not(.one-reader-active) body::after {
+  content: none !important;
+  display: none !important;
+  background: none !important;
+  background-image: none !important;
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active),
+html.dark:not(.pink-theme):not(.one-reader-active) body,
+html.dark:not(.pink-theme):not(.one-reader-active) #root {
+  background: var(--one-swiss-canvas) !important;
+  background-color: var(--one-swiss-canvas) !important;
+  background-image: none !important;
+  color: var(--one-swiss-text);
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root {
+  min-height: 100dvh;
+  isolation: isolate;
+}
+
+/* Global top bar: same height, slots, controls and click targets; only the
+   material, separator and shadow change. PWA safe-area rules stay in place. */
+html:not(.pink-theme):not(.one-reader-active) .one-topbar,
+html:not(.pink-theme):not(.one-reader-active) .one-lib-topbar {
+  background: color-mix(in srgb, var(--one-swiss-surface) 94%, transparent) !important;
+  border-bottom: 1px solid var(--one-swiss-line) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.55), 0 5px 18px rgba(20, 25, 28, 0.035) !important;
+  color: var(--one-swiss-text) !important;
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) .one-topbar,
+html.dark:not(.pink-theme):not(.one-reader-active) .one-lib-topbar {
+  background: rgba(25, 28, 31, 0.94) !important;
+  border-bottom-color: var(--one-swiss-line) !important;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.025), 0 8px 20px rgba(0, 0, 0, 0.13) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-topbar h1,
+html:not(.pink-theme):not(.one-reader-active) .one-topbar .qh-brand,
+html:not(.pink-theme):not(.one-reader-active) .one-topbar .qh-sealmark {
+  color: var(--one-swiss-text);
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-topbar button,
+html:not(.pink-theme):not(.one-reader-active) .one-lib-topbar button {
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .one-topbar button:hover,
+html:not(.pink-theme):not(.one-reader-active) .one-lib-topbar button:hover {
+  background-color: var(--one-swiss-accent-soft);
+}
+
+/* Desktop navigation: keep the current fixed positioning and 72/232px
+   collapse behaviour; remove the heavy glass treatment from the shell only. */
+html:not(.pink-theme):not(.one-reader-active) #root > div > aside.i2-glass {
+  background: var(--one-swiss-surface) !important;
+  border-right: 1px solid var(--one-swiss-line) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: var(--one-swiss-text) !important;
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) #root > div > aside.i2-glass {
+  background: #1a1d20 !important;
+  border-right-color: var(--one-swiss-line) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root > div > aside.i2-glass nav button {
+  min-height: 42px;
+  border-radius: 9px !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root > div > aside.i2-glass nav button[aria-current="page"] {
+  background: var(--one-swiss-accent-soft) !important;
+  border-color: color-mix(in srgb, var(--one-swiss-accent) 22%, transparent) !important;
+  color: var(--one-swiss-text) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root > div > aside.i2-glass nav button[aria-current="page"] svg {
+  color: var(--one-swiss-accent) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root > div > aside.i2-glass .qh-seal {
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--one-swiss-accent);
+}
+
+/* Mobile primary navigation: retain the five-slot geometry, AI companion,
+   safe-area spacing and sliding selection state; flatten only its container. */
+html:not(.pink-theme):not(.one-reader-active) #root nav[aria-label="底部主导航"] > .i2-glass-nav,
+html:not(.pink-theme):not(.one-reader-active) #root nav[aria-label="Bottom primary navigation"] > .i2-glass-nav {
+  border: 1px solid var(--one-swiss-line) !important;
+  border-radius: 17px !important;
+  background: var(--one-swiss-surface) !important;
+  box-shadow: 0 8px 26px rgba(20, 25, 28, 0.09) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) #root nav[aria-label="底部主导航"] > .i2-glass-nav,
+html.dark:not(.pink-theme):not(.one-reader-active) #root nav[aria-label="Bottom primary navigation"] > .i2-glass-nav {
+  background: rgba(30, 34, 37, 0.98) !important;
+  border-color: var(--one-swiss-line) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.26) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root nav[aria-label="底部主导航"] .one-tabbar-pill,
+html:not(.pink-theme):not(.one-reader-active) #root nav[aria-label="Bottom primary navigation"] .one-tabbar-pill {
+  border-radius: 10px !important;
+  background: var(--one-swiss-accent-soft) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--one-swiss-accent) 22%, transparent) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root nav[aria-label="底部主导航"] button[aria-current="page"],
+html:not(.pink-theme):not(.one-reader-active) #root nav[aria-label="Bottom primary navigation"] button[aria-current="page"] {
+  color: var(--one-swiss-text) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root nav[aria-label="底部主导航"] button[aria-current="page"] svg,
+html:not(.pink-theme):not(.one-reader-active) #root nav[aria-label="Bottom primary navigation"] button[aria-current="page"] svg {
+  color: var(--one-swiss-accent) !important;
+}
+
+/* Shared outer surfaces. The content inside these panels is deliberately not
+   restructured; this is a presentation-only surface treatment. */
+html:not(.pink-theme):not(.one-reader-active) .i2-card,
+html:not(.pink-theme):not(.one-reader-active) .i2-card-elevated,
+html:not(.pink-theme):not(.one-reader-active) .i2-card-grouped,
+html:not(.pink-theme):not(.one-reader-active) .i2-panel {
+  background: var(--one-swiss-surface) !important;
+  border: 1px solid var(--one-swiss-line) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--one-swiss-shadow) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-card,
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-card-elevated,
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-card-grouped,
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-panel {
+  background: var(--one-swiss-surface) !important;
+  border-color: var(--one-swiss-line) !important;
+  box-shadow: var(--one-swiss-shadow) !important;
+}
+
+/* Quiet headings and separators: typographic hierarchy without changing copy,
+   DOM order, component state, input behaviour or reader typography. */
+html:not(.pink-theme):not(.one-reader-active) .i2-section-title {
+  color: var(--one-swiss-text) !important;
+  letter-spacing: -0.025em;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .i2-section-subtitle {
+  color: var(--one-swiss-text-muted) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) .qh-rule,
+html:not(.pink-theme):not(.one-reader-active) .i2-separator {
+  background: var(--one-swiss-line) !important;
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) .qh-rule,
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-separator {
+  background: var(--one-swiss-line) !important;
+}
+
+/* Focus indication remains visible and uses the restrained Swiss accent. */
+html:not(.pink-theme):not(.one-reader-active) :where(button, a, input, textarea, select):focus-visible {
+  outline-color: var(--one-swiss-accent);
+}
