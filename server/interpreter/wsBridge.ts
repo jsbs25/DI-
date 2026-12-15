@@ -1840,6 +1840,7 @@ export function attachInterpreterWs(
                         text: phrase,
                         sourceLanguage: ch.sourceLanguage,
                         targetLanguage: ch.targetLanguage,
+                        subjectKey: `interpreter:${user.id}`,
                       });
                       if (!tr.ok || !tr.translatedText || ch.closing) return;
                       ch.sourceLanguage = tr.detectedSourceLanguage || ch.sourceLanguage;
@@ -2188,6 +2189,7 @@ export function attachInterpreterWs(
             sourceLanguage: sourceLang,
             targetLanguage: targetLang,
             contextHint: formatRecentContext(),
+            subjectKey: `interpreter:${user.id}`,
           });
           if (!tr.ok) {
             safeSend(ws, { type: 'session.error', channel: dir, message: tr.error || 'Translation failed' });

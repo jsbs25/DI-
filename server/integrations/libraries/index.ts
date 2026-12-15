@@ -53,7 +53,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall' | 'planetebook' | 'kanripo' | 'asfar' | 'openiti';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall' | 'planetebook' | 'kanripo' | 'openiti' | 'asfar' | 'ishamela';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -158,6 +158,12 @@ export interface LibrarySearchOptions {
   timeoutMs?: number;
 }
 
+/** ONE Library 阿拉伯数字图书馆统一搜索默认书源（2026-12-16 规格）。
+ * 只含阿拉伯文书源；中文/英文源基础设施保留但不进默认搜索，不混入结果。 */
+export const ARABIC_LIBRARY_SOURCES: LibrarySource[] = [
+  'shamela', 'noorbook', 'waqfeya', 'aco', 'hindawi', 'openiti', 'asfar', 'ishamela',
+  'qurangallery', 'turath', 'islamhouse',
+];
 export interface LibraryFacetEntry {
   value: string;
   count: number;
@@ -237,8 +243,9 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   unpaywall: 'Unpaywall',
   planetebook: 'Planet eBook',
   kanripo: 'Kanripo 汉籍库',
+  openiti: 'OpenITI / KITAB 古典阿拉伯文献语料',
   asfar: 'Asfar 阿拉伯古典文献语料',
-  openiti: 'OpenITI / KITAB 古典阿拉伯文献语料'
+  ishamela: 'iShamela'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -278,12 +285,13 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   unpaywall: { env: 'EARTH_ONE_LIBRARY_UNPAYWALL_ENABLED', website: 'https://unpaywall.org', api: 'https://api.unpaywall.org/v2/' },
   planetebook: { env: 'EARTH_ONE_LIBRARY_PLANETEBOOK_ENABLED', website: 'https://www.planetebook.com', api: 'https://www.planetebook.com/wp-json/wp/v2/posts' },
   kanripo: { env: 'EARTH_ONE_LIBRARY_KANRIPO_ENABLED', website: 'https://www.kanripo.org', api: 'https://api.github.com/repos/kanripo/' },
+  openiti: { env: 'EARTH_ONE_LIBRARY_OPENITI_ENABLED', website: 'https://kitab-project.org/explore', api: 'https://kitab-metadata-api.azurewebsites.net/' },
   asfar: { env: 'EARTH_ONE_LIBRARY_ASFAR_ENABLED', website: 'https://huggingface.co/datasets/HeshamHaroon/asfar', api: 'https://datasets-server.huggingface.co/search' },
-  openiti: { env: 'EARTH_ONE_LIBRARY_OPENITI_ENABLED', website: 'https://kitab-project.org/explore', api: 'https://kitab-metadata-api.azurewebsites.net/' }
+  ishamela: { env: 'EARTH_ONE_LIBRARY_ISHAMELA_ENABLED', website: 'https://www.ishamela.online', api: 'https://www.ishamela.online' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
-const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, qurangallery: 1_500, aco: 1_500, waqfeya: 2_000, openiti: 1_500, alwaraq: 2_000, islamweb: 2_000, noorbook: 2_000, qdl: 2_000, qaf: 1_500, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500, standardebooks: 2_000 };
+const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, qurangallery: 1_500, aco: 1_500, waqfeya: 2_000, openiti: 1_500, asfar: 2_000, alwaraq: 2_000, islamweb: 2_000, noorbook: 2_000, qdl: 2_000, qaf: 1_500, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500, standardebooks: 2_000 };
 const cache = new Map<string, { expiresAt: number; value: string }>();
 const LIBRARY_CACHE_MAX = 200;
 const LIBRARY_CACHE_MAX_VALUE_CHARS = 256 * 1024;
@@ -2796,6 +2804,1036 @@ export class CoreConnector implements LibraryConnector {
   }
 }
 
+function validHindawiId(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const value = raw.trim();
+  const urlMatch = value.match(/hindawi\.org\/books\/(\d{6,10})/i);
+  const id = urlMatch?.[1] || value.replace(/^hindawi:/i, '');
+  return /^\d{6,10}$/.test(id) ? id : undefined;
+}
+
+function hindawiRecord(id: string, title: string, author?: string): ExternalLibraryRecord {
+  return baseRecord('hindawi', {
+    id: `hindawi:${id}`,
+    externalId: id,
+    title: title.trim() || `Hindawi book ${id}`,
+    author: author?.trim() || 'Unknown Author',
+    language: 'ar',
+    description: '',
+    sourceUrl: `https://www.hindawi.org/books/${id}/`,
+    pdfUrl: `https://downloads.hindawi.org/books/${id}.pdf`,
+    epubUrl: `https://www.hindawi.org/books/${id}.epub`,
+    rights: RightsCategory.OPEN_ACCESS,
+    rightsNote: 'Hindawi Foundation publishes this book for free download (PDF/EPUB) under its publisher terms; per-book rights vary (public domain, CC, or author-approved free editions). In-site import keeps a personal reading copy of the official free PDF.',
+    availability: 'provider-download',
+    canImport: true,
+    downloadLinks: [`https://downloads.hindawi.org/books/${id}.pdf`],
+    metadata: { resourceType: 'book' }
+  });
+}
+
+function parseHindawiSearchHtml(html: string, limit: number): ExternalLibraryRecord[] {
+  const seen = new Set<string>();
+  const records: ExternalLibraryRecord[] = [];
+  const linkPattern = /<a\b[^>]*href=["'](?:https?:\/\/www\.hindawi\.org)?\/books\/(\d{6,10})\/?["'][^>]*>([\s\S]*?)<\/a>/gi;
+  for (const match of html.matchAll(linkPattern)) {
+    const id = match[1];
+    if (seen.has(id)) continue;
+    const innerText = decodeXml(match[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+    const titleAttr = attr(match[0], 'title');
+    const title = innerText.length >= 2 ? innerText : (titleAttr || '').trim();
+    if (!title || /^(?:تحميل|قراءة|download|read)$/i.test(title)) continue;
+    seen.add(id);
+    records.push(hindawiRecord(id, title.slice(0, 300)));
+    if (records.length >= cap(limit)) break;
+  }
+  return records;
+}
+
+export class HindawiConnector implements LibraryConnector {
+  readonly source = 'hindawi' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    if (!query.trim()) return ok([]);
+    try {
+      const url = `${SOURCE_CONFIG[this.source].api}?q=${encodeURIComponent(query.trim())}`;
+      const html = await requestText(this.source, url, 15_000);
+      return ok(parseHindawiSearchHtml(html, limit));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const id = validHindawiId(locator.record?.externalId || locator.identifier || locator.id);
+    if (!id) return failed(new Error('Hindawi requires a numeric book ID from an official Hindawi book URL.'));
+    const pageUrl = `https://www.hindawi.org/books/${id}/`;
+    try {
+      const html = await requestText(this.source, pageUrl, 15_000);
+      const ogTitle = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1]
+        || html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i)?.[1];
+      const docTitle = xmlText(html, 'title');
+      const metaAuthor = html.match(/<meta[^>]+name=["']author["'][^>]+content=["']([^"']+)["']/i)?.[1];
+      const byline = decodeXml(html.replace(/<[^>]+>/g, ' ')).match(/تأليف\s*[:：]?\s*([^\n\r<]{2,80})/)?.[1]?.trim();
+      const title = decodeXml((ogTitle || docTitle || '').trim()).replace(/\s*\|\s*مؤسسة هنداوي.*$/u, '').trim();
+      return ok(hindawiRecord(id, title || locator.record?.title || `Hindawi book ${id}`, metaAuthor ? decodeXml(metaAuthor.trim()) : byline));
+    } catch {
+      // The book page may be unreachable while the official download host is
+      // up; verify the deterministic official PDF exists before importing.
+      try {
+        const head = await fetch(`https://downloads.hindawi.org/books/${id}.pdf`, {
+          method: 'HEAD',
+          headers: { 'User-Agent': userAgent() },
+          signal: AbortSignal.timeout(10_000)
+        });
+        if (head.ok) return ok(hindawiRecord(id, locator.record?.title || `Hindawi book ${id}`, locator.record?.author));
+      } catch { /* fall through to failure */ }
+      return failed(new Error('Could not verify the Hindawi book page or its official PDF.'));
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the Hindawi book.');
+    return ok({ rights: result.data.rights, pdfUrl: result.data.pdfUrl, reuse: 'verify-publisher-terms', canImport: result.data.canImport });
+  }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('Hindawi full text is the official free PDF/EPUB; use the in-site PDF import instead of text extraction.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Hindawi book.');
+    return ok(result.data.downloadLinks || []);
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Hindawi Foundation (مؤسسة هنداوي) is a non-profit publisher offering its Arabic books as free official PDF/EPUB downloads; there is no public API, so search reads the official site search page and book pages only.',
+      'PDF links use the official downloads.hindawi.org pattern. Per-book rights vary (public domain, CC, or author-approved free editions); in-site import keeps a personal reading copy.'
+    ]);
+  }
+}
+
+function turathRecord(bookId: number, title: string, author: string, description = ''): ExternalLibraryRecord {
+  return baseRecord('turath', {
+    id: `turath:${bookId}`,
+    externalId: String(bookId),
+    identifier: String(bookId),
+    title: title.trim() || `Turath book ${bookId}`,
+    author: author.trim() && author.trim() !== '-' ? author.trim() : 'Unknown Author',
+    language: 'ar',
+    description: description.slice(0, 400),
+    sourceUrl: `https://turath.io/book/${bookId}`,
+    providerFullTextUrl: `https://turath.io/book/${bookId}`,
+    rights: RightsCategory.OPEN_LICENSE,
+    rightsNote: 'Turath.io (Nuqayah) provides a free public API for classical Arabic texts; the underlying works are classical public-domain texts, while modern editorial additions remain their editors’ rights. In-site import keeps a personal reading copy.',
+    availability: 'open-access',
+    canImport: true,
+    metadata: { resourceType: 'book', bookId }
+  });
+}
+
+function stripTurathHtml(value: string): string {
+  return decodeXml(value.replace(/<[^>]+>/g, '')).replace(/\s+\n/g, '\n').trim();
+}
+
+export class TurathConnector implements LibraryConnector {
+  readonly source = 'turath' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const normalizedQuery = query.trim();
+    if (!normalizedQuery) return ok([]);
+    if (!containsArabicScript(normalizedQuery)) {
+      return unsupported('Turath.io search expects an Arabic query; this source was not queried for a non-Arabic search to avoid misleading matches.');
+    }
+    try {
+      const url = `${SOURCE_CONFIG[this.source].api}/search?q=${encodeURIComponent(normalizedQuery)}&ver=3`;
+      const payload = JSON.parse(await requestText(this.source, url, 12_000));
+      const hits = Array.isArray(payload?.data) ? payload.data : [];
+      const seenBooks = new Set<number>();
+      const records: ExternalLibraryRecord[] = [];
+      for (const hit of hits) {
+        const bookId = Number(hit?.book_id);
+        if (!Number.isSafeInteger(bookId) || bookId < 1 || seenBooks.has(bookId)) continue;
+        let meta: any = {};
+        try { meta = typeof hit?.meta === 'string' ? JSON.parse(hit.meta) : (hit?.meta || {}); } catch { meta = {}; }
+        const title = typeof meta.book_name === 'string' ? meta.book_name : '';
+        if (!title.trim()) continue;
+        seenBooks.add(bookId);
+        records.push(turathRecord(bookId, title, typeof meta.author_name === 'string' ? meta.author_name : ''));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const rawId = locator.record?.externalId || locator.identifier || locator.id || '';
+    const bookId = Number(String(rawId).replace(/^turath:/, ''));
+    if (!Number.isSafeInteger(bookId) || bookId < 1) return failed(new Error('Turath requires a numeric book ID from an official Turath search result.'));
+    try {
+      const payload = JSON.parse(await requestText(this.source, `${SOURCE_CONFIG[this.source].api}/book?id=${bookId}&ver=3`, 12_000));
+      const meta = payload?.meta || {};
+      const name = typeof meta.name === 'string' ? meta.name : '';
+      if (!name.trim()) return failed(new Error('Turath returned no book metadata for this ID.'));
+      const info = typeof meta.info === 'string' ? meta.info : '';
+      const authorMatch = info.match(/المؤلف\s*[:：]\s*([^\n\r]+)/u)?.[1]?.trim() || '';
+      return ok(turathRecord(bookId, name, authorMatch || locator.record?.author || '', info));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the Turath book.');
+    return ok({ rights: result.data.rights, reuse: 'free-public-api-classical-text', canImport: result.data.canImport });
+  }
+
+  async getFullText(locator: BookLocator): Promise<ConnectorResponse<FullText>> {
+    const bookResult = await this.getBook(locator);
+    if (bookResult.status !== 'ok' || !bookResult.data) return propagateFailure<FullText>(bookResult, 'Could not verify the Turath book.');
+    const bookId = Number(bookResult.data.externalId);
+    const MAX_PAGES = 300;
+    const CONCURRENCY = 8;
+    const pageTexts: string[] = [];
+    let exhausted = false;
+    for (let start = 1; start <= MAX_PAGES && !exhausted; start += CONCURRENCY) {
+      const batch = await Promise.all(Array.from({ length: CONCURRENCY }, async (_, offset) => {
+        const pg = start + offset;
+        if (pg > MAX_PAGES) return '';
+        try {
+          const res = await fetch(`${SOURCE_CONFIG[this.source].api}/page?book_id=${bookId}&pg=${pg}&ver=3`, {
+            headers: { 'User-Agent': userAgent(), Accept: 'application/json' },
+            signal: AbortSignal.timeout(15_000)
+          });
+          if (!res.ok) return '';
+          const payload: any = await res.json().catch(() => null);
+          return typeof payload?.text === 'string' ? stripTurathHtml(payload.text) : '';
+        } catch { return ''; }
+      }));
+      for (const text of batch) {
+        if (!text) { exhausted = true; break; }
+        pageTexts.push(text);
+      }
+    }
+    if (pageTexts.length === 0) return failed(new Error('Turath returned no readable pages for this book.'));
+    const chapters: Array<{ title: string; content: string }> = [];
+    const PAGES_PER_CHAPTER = 20;
+    for (let i = 0; i < pageTexts.length; i += PAGES_PER_CHAPTER) {
+      chapters.push({ title: `الصفحات ${i + 1}–${Math.min(i + PAGES_PER_CHAPTER, pageTexts.length)}`, content: pageTexts.slice(i, i + PAGES_PER_CHAPTER).join('\n\n') });
+    }
+    return ok({ title: bookResult.data.title, author: bookResult.data.author, chapters });
+  }
+
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Turath book.');
+    return ok([result.data.sourceUrl]);
+  }
+
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Turath.io (Nuqayah) offers a free, key-less public API over 8,500+ classical Arabic books with full-text search and per-page text.',
+      'There is no official PDF; in-site reading uses the API text. Very long books import up to 300 pages per import.'
+    ]);
+  }
+}
+
+function islamHouseRecord(item: any): ExternalLibraryRecord | null {
+  const id = Number(item?.id);
+  if (!Number.isSafeInteger(id) || id < 1) return null;
+  const title = String(item?.title || '').trim();
+  if (!title) return null;
+  const attachments = Array.isArray(item?.attachments) ? item.attachments : [];
+  const pdfAtt = attachments.find((a: any) => String(a?.extension_type || '').toUpperCase() === 'PDF' && typeof a?.url === 'string' && a.url.startsWith('https://'));
+  const authors = Array.isArray(item?.prepared_by)
+    ? item.prepared_by.map((p: any) => String(p?.title || '').trim()).filter(Boolean).join(' · ')
+    : '';
+  const pdfUrl = pdfAtt ? String(pdfAtt.url) : undefined;
+  return baseRecord('islamhouse', {
+    id: `islamhouse:${id}`,
+    externalId: String(id),
+    identifier: String(id),
+    title,
+    author: authors || 'Unknown Author',
+    language: typeof item?.source_language === 'string' ? item.source_language : 'ar',
+    description: String(item?.description || '').trim().slice(0, 400),
+    sourceUrl: `https://islamhouse.com/ar/books/${id}`,
+    pdfUrl,
+    downloadLinks: pdfUrl ? [pdfUrl] : [],
+    rights: RightsCategory.OPEN_LICENSE,
+    rightsNote: 'IslamHouse distributes these books free of charge through its official API and download host; per-item rights remain with their authors/publishers. In-site import keeps a personal reading copy.',
+    availability: 'open-access',
+    canImport: !!pdfUrl,
+    metadata: { resourceType: 'book', islamHouseId: id, attachmentCount: attachments.length }
+  });
+}
+
+export class IslamHouseConnector implements LibraryConnector {
+  readonly source = 'islamhouse' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const normalizedQuery = query.trim();
+    if (!normalizedQuery) return ok([]);
+    // The official API has no keyword-search endpoint; scan the Arabic books
+    // category listing (newest first) and match title/author locally.
+    try {
+      const records: ExternalLibraryRecord[] = [];
+      const needle = normalizedQuery.toLowerCase();
+      for (let page = 1; page <= 4 && records.length < cap(limit); page += 1) {
+        const url = `${SOURCE_CONFIG[this.source].api}/books/ar/ar/${page}/40/json`;
+        const payload = JSON.parse(await requestText(this.source, url, 12_000));
+        const rows = Array.isArray(payload?.data) ? payload.data : [];
+        if (rows.length === 0) break;
+        for (const row of rows) {
+          const record = islamHouseRecord(row);
+          if (!record) continue;
+          if (`${record.title} ${record.author}`.toLowerCase().includes(needle)) records.push(record);
+          if (records.length >= cap(limit)) break;
+        }
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const rawId = locator.record?.externalId || locator.identifier || locator.id || '';
+    const id = Number(String(rawId).replace(/^islamhouse:/, ''));
+    if (!Number.isSafeInteger(id) || id < 1) return failed(new Error('IslamHouse requires a numeric item ID from an official IslamHouse result.'));
+    try {
+      const payload = JSON.parse(await requestText(this.source, `${SOURCE_CONFIG[this.source].api}/get-item/${id}/ar/json`, 12_000));
+      const record = islamHouseRecord(payload);
+      if (!record) return failed(new Error('IslamHouse returned no book record for this ID.'));
+      return ok(record);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator): Promise<ConnectorResponse<unknown>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<unknown>(result, 'Could not verify the IslamHouse book.');
+    return ok({ rights: result.data.rights, pdfUrl: result.data.pdfUrl, reuse: 'free-official-distribution', canImport: result.data.canImport });
+  }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('IslamHouse full text is the official free PDF; use the in-site PDF import instead of text extraction.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the IslamHouse book.');
+    return ok(result.data.downloadLinks || []);
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'IslamHouse provides an official multilingual API; Arabic books carry official free PDF attachments on its download host.',
+      'The API has no keyword-search endpoint, so search scans the Arabic books category listing and matches title/author; recall is limited to recent listings.'
+    ]);
+  }
+}
+
+
+// Standard Ebooks: OPDS feed requires Patrons Circle login (401, verified
+// 2026-12-14), so search uses the public website search; downloads are the
+// official free EPUB files. Works are public domain; SE production is CC0.
+function standardEbooksRecord(slug: string, title: string, author: string, coverImage?: string): ExternalLibraryRecord {
+  const file = slug.replace(/\//g, '_');
+  return baseRecord('standardebooks', {
+    id: `standardebooks:${slug}`,
+    externalId: slug,
+    title,
+    author: author || 'Unknown Author',
+    language: 'en',
+    sourceUrl: `https://standardebooks.org/ebooks/${slug}`,
+    coverImage,
+    epubUrl: `https://standardebooks.org/ebooks/${slug}/downloads/${file}.epub`,
+    downloadLinks: [`https://standardebooks.org/ebooks/${slug}/downloads/${file}.epub`],
+    rights: RightsCategory.PUBLIC_DOMAIN,
+    rightsNote: 'Standard Ebooks editions of public-domain works; production released under CC0. Official free EPUB download.',
+    availability: 'provider-download',
+    canImport: true,
+    description: ''
+  });
+}
+
+export class StandardEbooksConnector implements LibraryConnector {
+  readonly source = 'standardebooks' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    if (!query.trim()) return ok([]);
+    try {
+      const html = await requestText(this.source, `https://standardebooks.org/ebooks?query=${encodeURIComponent(query.trim())}`);
+      const records: ExternalLibraryRecord[] = [];
+      const seen = new Set<string>();
+      for (const li of html.matchAll(/<li typeof="schema:Book" about="\/ebooks\/([^"]+)">([\s\S]*?)<\/li>/g)) {
+        const slug = li[1];
+        if (seen.has(slug) || slug.split('/').length < 2) continue;
+        seen.add(slug);
+        const body = li[2];
+        const title = decodeXml((body.match(/property="schema:name">([^<]+)<\/span>/)?.[1] || '').trim());
+        if (!title) continue;
+        const author = decodeXml((body.match(/class="author"[\s\S]*?property="schema:name">([^<]+)<\/span>/)?.[1] || '').trim());
+        const cover = body.match(/srcset="([^"]*cover@2x\.jpg)/)?.[1]?.split(/\s+/)[0] || body.match(/<img[^>]+src="([^"]+cover[^"]*\.jpg)"/)?.[1];
+        records.push(standardEbooksRecord(slug, title, author, cover ? `https://standardebooks.org${cover}` : undefined));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const slug = String(locator.externalId || locator.identifier || locator.id || locator.record?.externalId || '').replace(/^standardebooks:/, '').replace(/^\/?ebooks\//, '');
+    if (!/^[a-z0-9-]+\/[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(slug)) return failed(new Error('Standard Ebooks requires an author/title slug'));
+    try {
+      const html = await requestText(this.source, `https://standardebooks.org/ebooks/${slug}`);
+      const title = decodeXml((html.match(/property="schema:name">([^<]+)<\/span>/)?.[1] || locator.record?.title || '').trim());
+      if (!title) return failed(new Error('Standard Ebooks record was not found'));
+      const author = decodeXml((html.match(/class="author"[\s\S]*?property="schema:name">([^<]+)<\/span>/)?.[1] || locator.record?.author || '').trim());
+      const cover = html.match(/<img[^>]+src="([^"]+cover@2x\.jpg)"/)?.[1] || locator.record?.coverImage;
+      return ok(standardEbooksRecord(slug, title, author, cover && cover.startsWith('/') ? `https://standardebooks.org${cover}` : cover));
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok') return result;
+    return ok({ read: 'provider-download', borrow: 'not-required-for-public-domain-items' });
+  }
+  async getFullText(_locator: BookLocator) { return unsupported<FullText>('Standard Ebooks full text is the official free EPUB; use the in-site EPUB import.'); }
+  async getDownloadLinks(locator: BookLocator): Promise<ConnectorResponse<string[]>> {
+    const result = await this.getBook(locator);
+    if (result.status !== 'ok' || !result.data) return propagateFailure<string[]>(result, 'Could not verify the Standard Ebooks record.');
+    return ok(result.data.downloadLinks || []);
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Public website search (the OPDS feed requires a paid Patrons Circle login, so it is not used).',
+      'Public-domain works, CC0 production, official free EPUB downloads with high-quality covers.'
+    ]);
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// QuranGallery Shamela MCP (8,594+ classical Arabic works — zero-key JSON-RPC)
+// ---------------------------------------------------------------------------
+function parseQuranGalleryMarkdownBooks(md: string): Array<{ bookId: number; title: string; author: string; category: string; snippet: string }> {
+  const sections = md.split(/\n(?=##\s+)/);
+  const out: Array<{ bookId: number; title: string; author: string; category: string; snippet: string }> = [];
+  for (const sec of sections) {
+    const heading = sec.match(/^##\s+(.+?)\s+\(id=(\d+)\)/m);
+    if (!heading) continue;
+    const title = heading[1].replace(/\s+—\s+منزَّل.*$/u, "").trim();
+    const bookId = Number(heading[2]);
+    if (!title || !Number.isSafeInteger(bookId) || bookId < 1) continue;
+    const authorMatch = sec.match(/^\*([^\n*]+)\*/m);
+    const catMatch = sec.match(/^التصنيف:\s*([^\n]+)/m);
+    const quoteMatch = sec.match(/^>\s*([^\n]+)/m);
+    out.push({
+      bookId,
+      title,
+      author: authorMatch ? authorMatch[1].trim() : "",
+      category: catMatch ? catMatch[1].trim() : "",
+      snippet: quoteMatch ? quoteMatch[1].replace(/<\/?mark>/gi, "").trim() : "",
+    });
+  }
+  return out;
+}
+
+async function callQuranGalleryMcp(toolName: string, args: Record<string, unknown>, timeoutMs = 15_000): Promise<any> {
+  const res = await fetch(SOURCE_CONFIG.qurangallery.api, {
+    method: "POST",
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "User-Agent": userAgent(),
+    },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: Date.now(),
+      method: "tools/call",
+      params: { name: toolName, arguments: args },
+    }),
+  });
+  if (!res.ok) throw new Error(`QuranGallery Shamela MCP HTTP ${res.status}`);
+  return res.json();
+}
+
+export class QuranGalleryShamelaConnector implements LibraryConnector {
+  readonly source = "qurangallery" as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const env = await callQuranGalleryMcp("shamela_find", { query: q, kind: "book", limit: cap(limit) });
+      const text = String(env?.result?.content?.find((c: any) => c.type === "text")?.text || "");
+      const parsed = parseQuranGalleryMarkdownBooks(text);
+      const records: ExternalLibraryRecord[] = parsed.slice(0, cap(limit)).map((b) =>
+        baseRecord(this.source, {
+          id: `qurangallery:${b.bookId}`,
+          externalId: String(b.bookId),
+          identifier: String(b.bookId),
+          title: b.title,
+          author: b.author || "مؤلف كلاسيكي",
+          language: "ar",
+          description: b.snippet.slice(0, 320),
+          sourceUrl: `https://shamela.ws/book/${b.bookId}`,
+          providerFullTextUrl: `https://shamela.ws/book/${b.bookId}`,
+          textUrl: `https://qurangallery.com/mcp/shamela#book-${b.bookId}`,
+          rights: RightsCategory.OPEN_ACCESS,
+          rightsNote: "QuranGallery Shamela MCP classical catalog with verbatim in-app page reading.",
+          availability: "open-access",
+          canImport: true,
+          metadata: { bookId: b.bookId, categories: b.category ? [b.category] : undefined },
+        })
+      );
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const raw = String(locator.record?.externalId || locator.identifier || locator.id || "").replace(/^qurangallery:/, "").split(/[:/]/)[0];
+    const bookId = Number(raw);
+    if (!Number.isSafeInteger(bookId) || bookId < 1) return failed(new Error("Invalid QuranGallery Shamela book ID."));
+    try {
+      const env = await callQuranGalleryMcp("shamela_get_details", { book_id: bookId, include_cover: true });
+      const sc = env?.result?.structuredContent || {};
+      const md = String(env?.result?.content?.find((c: any) => c.type === "text")?.text || "");
+      const title = String(sc.book_name || md.match(/^#\s+([^\n]+)/m)?.[1] || locator.record?.title || `كتاب ${bookId}`).trim();
+      const author = String(
+        sc.author_name ||
+        md.match(/\*\*المؤلف\*\*:\s*([^\n]+)/)?.[1]?.replace(/\s*\(ت[^)]*\)/, "") ||
+        locator.record?.author ||
+        ""
+      ).trim();
+      const cover = typeof sc.cover_url === "string" && sc.cover_url.startsWith("https://") ? sc.cover_url : undefined;
+      return ok(
+        baseRecord(this.source, {
+          id: `qurangallery:${bookId}`,
+          externalId: String(bookId),
+          identifier: String(bookId),
+          title,
+          author,
+          language: "ar",
+          coverImage: cover,
+          sourceUrl: `https://shamela.ws/book/${bookId}`,
+          providerFullTextUrl: `https://shamela.ws/book/${bookId}`,
+          textUrl: `https://qurangallery.com/mcp/shamela#book-${bookId}`,
+          rights: RightsCategory.OPEN_ACCESS,
+          rightsNote: "QuranGallery Shamela MCP classical catalog with verbatim in-app page reading.",
+          availability: "open-access",
+          canImport: true,
+          metadata: { bookId },
+        })
+      );
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    return r.status === "ok" ? ok({ canImport: true, rights: RightsCategory.OPEN_ACCESS }) : propagateFailure<unknown>(r, "Unavailable");
+  }
+
+  async getFullText(locator: BookLocator): Promise<ConnectorResponse<FullText>> {
+    const bookRes = await this.getBook(locator);
+    if (bookRes.status !== "ok" || !bookRes.data) return propagateFailure<FullText>(bookRes, "Could not resolve Shamela book.");
+    const bookId = Number(bookRes.data.externalId);
+    try {
+      const env = await callQuranGalleryMcp("shamela_read", { book_id: bookId, start_page_id: 1, count: 14 }, 20_000);
+      const md = String(env?.result?.content?.find((c: any) => c.type === "text")?.text || "").trim();
+      if (!md || env?.result?.isError) return failed(new Error("QuranGallery Shamela returned empty text."));
+      const sections = md.split(/\n(?=###\s+)/);
+      const chapters: Array<{ title: string; content: string }> = [];
+      let currentTitle = bookRes.data.title;
+      let currentChunk = "";
+      for (const part of sections) {
+        const clean = part.replace(/^#[^\n]*\n/gm, "").replace(/^\*[^\n]+\*\n/gm, "").trim();
+        if (!clean) continue;
+        const heading = part.match(/^###\s+([^\n]+)/m)?.[1]?.trim();
+        const body = part.replace(/^###\s+[^\n]+\n?/m, "").trim();
+        if (!body) continue;
+        if (currentChunk.length > 3500) {
+          chapters.push({ title: currentTitle, content: currentChunk.trim() });
+          currentTitle = heading || `القسم ${chapters.length + 1}`;
+          currentChunk = body;
+        } else {
+          if (!currentChunk && heading) currentTitle = heading;
+          currentChunk += (currentChunk ? "\n\n" : "") + (heading ? `【${heading}】\n` : "") + body;
+        }
+      }
+      if (currentChunk.trim()) chapters.push({ title: currentTitle, content: currentChunk.trim() });
+      if (chapters.length === 0) chapters.push({ title: bookRes.data.title, content: md });
+      return ok({ title: bookRes.data.title, author: bookRes.data.author, chapters });
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      "QuranGallery Shamela MCP (8,594+ classical Arabic books, zero-key JSON-RPC).",
+      "Supports structured catalogue lookup, edition details, and verbatim in-app page reading.",
+    ]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// NYU Arabic Collections Online (ACO) — 17,000+ Open public-domain Arabic books with official PDFs & covers
+// ---------------------------------------------------------------------------
+export class AcoConnector implements LibraryConnector {
+  readonly source = "aco" as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const url = `${SOURCE_CONFIG.aco.api}/search?q=${encodeURIComponent(q)}`;
+      const html = await requestText(this.source, url, 12_000);
+      const records: ExternalLibraryRecord[] = [];
+      const seen = new Set<string>();
+      for (const m of html.matchAll(/href="https:\/\/aco\.dlib\.nyu\.edu\/book\/([a-z0-9_]+)\/1\?lang=ar"[^>]*>([^<]{2,140})</gi)) {
+        const id = m[1];
+        const title = decodeXml(m[2]).trim();
+        if (!title || seen.has(id)) continue;
+        seen.add(id);
+        records.push(
+          baseRecord(this.source, {
+            id: `aco:${id}`,
+            externalId: id,
+            identifier: id,
+            title,
+            author: "NYU Arabic Collections Online",
+            language: "ar",
+            coverImage: `https://sites.dlib.nyu.edu/viewer/api/image/books/${id}/1/full/!400,400/0/default.jpg`,
+            sourceUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
+            providerFullTextUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
+            rights: RightsCategory.PUBLIC_DOMAIN,
+            rightsNote: "Public-domain digitized Arabic volume from NYU Arabic Collections Online with official free PDF.",
+            availability: "open-access",
+            canImport: true,
+            metadata: { acoId: id },
+          })
+        );
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const id = String(locator.record?.externalId || locator.identifier || locator.id || "").replace(/^aco:/, "");
+    if (!/^[a-z0-9_]{4,40}$/i.test(id)) return failed(new Error("Invalid NYU ACO book identifier."));
+    try {
+      const apiUrl = `https://sites.dlib.nyu.edu/viewer/api/v1/books/${encodeURIComponent(id)}?lang=ar`;
+      const payload = JSON.parse(await requestText(this.source, apiUrl, 15_000));
+      const meta = payload?.metadata || {};
+      const pdfObj = meta?.pdf_file?.value || {};
+      const loUri = typeof pdfObj?.lo?.uri === "string" ? pdfObj.lo.uri : "";
+      const hiUri = typeof pdfObj?.hi?.uri === "string" ? pdfObj.hi.uri : "";
+      // Prefer lower-bandwidth web PDF (usually 3-20 MB, well within 60 MB vault cap), fallback to hi if <= 55 MB
+      const loSize = Number(pdfObj?.lo?.filesize || 0);
+      const hiSize = Number(pdfObj?.hi?.filesize || 0);
+      let pdfUrl = "";
+      if (loUri && (loSize === 0 || loSize <= 58 * 1024 * 1024)) pdfUrl = loUri;
+      else if (hiUri && (hiSize === 0 || hiSize <= 58 * 1024 * 1024)) pdfUrl = hiUri;
+      else pdfUrl = loUri || hiUri;
+
+      const authors = Array.isArray(meta?.author?.value) ? meta.author.value.filter((a: any) => typeof a === "string" && a.trim()) : [];
+      const title = String(locator.record?.title || payload?.title || payload?.displayTitle || `NYU ACO ${id}`).trim();
+      const thumb =
+        typeof payload?.thumbnail === "string" && payload.thumbnail.startsWith("https://")
+          ? payload.thumbnail
+          : `https://sites.dlib.nyu.edu/viewer/api/image/books/${id}/1/full/!400,400/0/default.jpg`;
+
+      return ok(
+        baseRecord(this.source, {
+          id: `aco:${id}`,
+          externalId: id,
+          identifier: id,
+          title,
+          author: authors.join("، ") || locator.record?.author || "NYU Arabic Collections Online",
+          language: "ar",
+          coverImage: thumb,
+          pdfUrl: pdfUrl || undefined,
+          downloadLinks: pdfUrl ? [pdfUrl] : [],
+          sourceUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
+          providerFullTextUrl: `https://aco.dlib.nyu.edu/book/${id}/1?lang=ar`,
+          rights: RightsCategory.PUBLIC_DOMAIN,
+          rightsNote: "Open public-domain Arabic volume from NYU Arabic Collections Online.",
+          availability: pdfUrl ? "open-access" : "official-source-only",
+          canImport: Boolean(pdfUrl),
+        })
+      );
+    } catch (error) {
+      return failed(error);
+    }
+  }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    if (r.status !== "ok" || !r.data) return propagateFailure<unknown>(r, "Could not verify NYU ACO book.");
+    return ok({ rights: RightsCategory.PUBLIC_DOMAIN, pdfUrl: r.data.pdfUrl, canImport: r.data.canImport });
+  }
+  async getFullText() { return unsupported<FullText>("NYU ACO full text is its official public-domain PDF; import into the built-in PDF reader."); }
+  async getDownloadLinks(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    return r.status === "ok" && r.data ? ok(r.data.downloadLinks || []) : propagateFailure<string[]>(r, "Unavailable");
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      "NYU Arabic Collections Online (ACO) — 17,000+ public-domain Arabic books with official direct PDF downloads.",
+    ]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Waqfeya (waqfeya.net) — Open Arabic Book Catalog + Direct Official PDF Import
+// ---------------------------------------------------------------------------
+export class WaqfeyaConnector implements LibraryConnector {
+  readonly source = "waqfeya" as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const url = `https://waqfeya.net/books?q=${encodeURIComponent(q)}`;
+      const html = await requestText(this.source, url, 12_000);
+      const records: ExternalLibraryRecord[] = [];
+      const seen = new Set<string>();
+      const cardRe = /href="(\/books\/[^"?#]+)"[^>]*>[\s\S]{0,650}?<img[^>]+alt="([^"]{2,140})"[^>]+src="([^"]+)"/gi;
+      for (const m of html.matchAll(cardRe)) {
+        const slugPath = m[1];
+        const title = decodeXml(m[2]).trim();
+        const cover = m[3].startsWith("https://") ? m[3] : undefined;
+        if (!title || seen.has(slugPath)) continue;
+        seen.add(slugPath);
+        records.push(
+          baseRecord(this.source, {
+            id: `waqfeya:${slugPath.replace(/^\/books\//, "")}`,
+            externalId: slugPath.replace(/^\/books\//, ""),
+            title,
+            author: "",
+            language: "ar",
+            coverImage: cover,
+            sourceUrl: `https://waqfeya.net${slugPath}`,
+            providerFullTextUrl: `https://waqfeya.net${slugPath}`,
+            rights: RightsCategory.OPEN_ACCESS,
+            rightsNote: "Waqfeya open Arabic library with direct official PDF download.",
+            availability: "open-access",
+            canImport: true,
+          })
+        );
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const slug = String(locator.record?.externalId || locator.identifier || locator.id || "").replace(/^waqfeya:/, "").replace(/^\/books\//, "");
+    if (!slug || slug.includes("..") || slug.includes("?") || slug.includes("#")) {
+      return failed(new Error("Invalid Waqfeya book slug."));
+    }
+    const pageUrl = `https://waqfeya.net/books/${encodeURI(slug)}`;
+    try {
+      const html = await requestText(this.source, pageUrl, 15_000);
+      // Extract direct HTTPS PDF URLs from the official Waqfeya book page (typically archive.org/download/.../*.pdf)
+      const allPdfs = [...new Set([...html.matchAll(/https:\/\/[^"'\s<>\\]+\.pdf(?:\?[^"'\s<>\\]*)?/gi)].map((m) => m[0]))];
+      // Prefer main book PDF, skipping obvious cover/front-matter PDFs (00 / cover / ghilaf / waqfeya0)
+      const rankedPdfs = allPdfs
+        .filter((u) => {
+          try {
+            const parsed = new URL(u);
+            const h = parsed.hostname.toLowerCase();
+            return h === "archive.org" || h.endsWith(".archive.org") || h === "waqfeya.net" || h.endsWith(".waqfeya.net") || h.endsWith(".us.archive.org");
+          } catch {
+            return false;
+          }
+        })
+        .sort((a, b) => {
+          const score = (u: string) => {
+            const low = u.toLowerCase();
+            let s = 0;
+            if (/(?:cover|ghilaf|wagheha|front|00_|_00\.pdf|fihris)/i.test(low)) s -= 10;
+            if (/-pdf\.pdf$/i.test(low)) s += 3;
+            if (/archive\.org\/download\//i.test(low)) s += 2;
+            return s;
+          };
+          return score(b) - score(a);
+        });
+      const pdfUrl = rankedPdfs[0] || undefined;
+      const titleMatch = html.match(/<h1[^>]*>([^<]{2,160})<\/h1>/i);
+      const coverMatch = html.match(/<meta[^>]+property="og:image"[^>]+content="(https:\/\/[^"]+)"/i);
+      const title = decodeXml(titleMatch?.[1] || locator.record?.title || slug).trim();
+      const cover = locator.record?.coverImage || (coverMatch?.[1] && coverMatch[1].startsWith("https://") ? coverMatch[1] : undefined);
+
+      return ok(
+        baseRecord(this.source, {
+          id: `waqfeya:${slug}`,
+          externalId: slug,
+          title,
+          author: locator.record?.author || "",
+          language: "ar",
+          coverImage: cover,
+          pdfUrl,
+          downloadLinks: rankedPdfs.slice(0, 6),
+          sourceUrl: pageUrl,
+          providerFullTextUrl: pageUrl,
+          rights: RightsCategory.OPEN_ACCESS,
+          rightsNote: "Waqfeya open Arabic library PDF.",
+          availability: pdfUrl ? "open-access" : "official-source-only",
+          canImport: Boolean(pdfUrl),
+        })
+      );
+    } catch (error) {
+      return failed(error);
+    }
+  }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    if (r.status !== "ok" || !r.data) return propagateFailure<unknown>(r, "Could not verify Waqfeya book.");
+    return ok({ pdfUrl: r.data.pdfUrl, canImport: r.data.canImport });
+  }
+  async getFullText() { return unsupported<FullText>("Waqfeya full text is its official PDF; import into the built-in PDF reader."); }
+  async getDownloadLinks(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    return r.status === "ok" && r.data ? ok(r.data.downloadLinks || []) : propagateFailure<string[]>(r, "Unavailable");
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, ["Waqfeya open Arabic PDF library (waqfeya.net) with direct in-app PDF import."]);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Discovery Connectors: Alwaraq, Islamweb Library, Noor-Book, QDL, optional Qaf.ai MCP
+// ---------------------------------------------------------------------------
+class PortalDiscoveryConnector implements LibraryConnector {
+  readonly source: LibrarySource;
+  private readonly buildSearchUrl: (q: string) => string;
+  private readonly note: string;
+
+  constructor(source: LibrarySource, buildSearchUrl: (q: string) => string, note: string) {
+    this.source = source;
+    this.buildSearchUrl = buildSearchUrl;
+    this.note = note;
+  }
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const searchUrl = this.buildSearchUrl(q);
+      const html = await requestText(this.source, searchUrl, 12_000);
+      const allowedHosts: Record<string, string[]> = {
+        alwaraq: ["www.alwaraq.net", "alwaraq.net"],
+        islamweb: ["www.islamweb.net", "islamweb.net"],
+        noorbook: ["www.noor-book.com", "noor-book.com"],
+        qdl: ["www.qdl.qa", "qdl.qa"],
+      };
+      const hosts = allowedHosts[this.source] || [];
+      const records: ExternalLibraryRecord[] = [];
+      const seen = new Set<string>();
+      const anchorRe = /<a\b([^>]*?)href\s*=\s*["']([^"'#]+)["']([^>]*)>([\s\S]{1,1800}?)<\/a>/gi;
+      for (const match of html.matchAll(anchorRe)) {
+        const attrs = `${match[1]} ${match[3]}`;
+        const rawHref = match[2].replace(/&amp;/gi, "&");
+        const labelHtml = match[4];
+        const label = decodeXml(
+          (attrs.match(/(?:title|aria-label)\s*=\s*["']([^"']{2,220})["']/i)?.[1] || labelHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "))
+        ).replace(/\s+/g, " ").trim();
+        if (label.length < 3 || label.length > 220) continue;
+        let url: URL;
+        try { url = new URL(rawHref, searchUrl); } catch { continue; }
+        if (url.protocol !== "https:" || !hosts.includes(url.hostname.toLowerCase())) continue;
+        if (url.href === searchUrl || url.pathname === "/" || /(?:login|register|contact|privacy|terms|facebook|twitter)/i.test(url.href)) continue;
+        const pathLooksLikeRecord =
+          this.source === "qdl"
+            ? /\/(?:archive|item|record|collection|manuscript|catalogue|search)\//i.test(url.pathname)
+            : this.source === "islamweb"
+              ? /\/(?:ar\/library|library|fatwa|books?)\//i.test(url.pathname)
+              : this.source === "noorbook"
+                ? /\/(?:book|books|author|\d+)/i.test(url.pathname)
+                : /(?:book|author|search|\.aspx|\.jsp)/i.test(url.pathname);
+        if (!pathLooksLikeRecord || seen.has(url.href)) continue;
+        seen.add(url.href);
+        const description = labelHtml.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        const stableIdParameter = ['docid', 'id', 'nid'].find(key => /^[A-Za-z0-9_-]{1,80}$/.test(url.searchParams.get(key) || ''));
+        const recordIdentity = stableIdParameter
+          ? `${url.pathname}?${stableIdParameter}=${url.searchParams.get(stableIdParameter)}`
+          : url.pathname;
+        records.push(baseRecord(this.source, {
+          id: `${this.source}:${recordIdentity}`,
+          externalId: recordIdentity,
+          title: label,
+          author: "",
+          language: "ar",
+          description: decodeXml(description).slice(0, 500),
+          sourceUrl: url.href,
+          providerFullTextUrl: url.href,
+          rights: RightsCategory.METADATA_ONLY,
+          rightsNote: this.note + " Search results are discovery links; verify item-level rights on the provider site.",
+          availability: "official-source-only",
+          canImport: false,
+        }));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const id = String(locator.record?.externalId || locator.id || "entry");
+    const url = locator.record?.sourceUrl || this.buildSearchUrl(locator.record?.title || id);
+    return ok(
+      baseRecord(this.source, {
+        id: `${this.source}:${id}`,
+        externalId: id,
+        title: locator.record?.title || SOURCE_NAMES[this.source],
+        author: locator.record?.author || "",
+        language: "ar",
+        sourceUrl: url,
+        providerFullTextUrl: url,
+        rights: RightsCategory.METADATA_ONLY,
+        rightsNote: this.note,
+        availability: "official-source-only",
+        canImport: false,
+      })
+    );
+  }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability() { return unsupported("Official portal discovery only."); }
+  async getFullText() { return unsupported<FullText>(this.note); }
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() { return enabledSourceInformation(this.source, [this.note]); }
+}
+
+export class QafAiConnector implements LibraryConnector {
+  readonly source = "qaf" as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const apiKey = process.env.QAF_AI_API_KEY?.trim();
+    if (!apiKey) return unsupported("Requires server-side QAF_AI_API_KEY.");
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const res = await fetch(SOURCE_CONFIG.qaf.api, {
+        method: "POST",
+        signal: AbortSignal.timeout(12_000),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+          Accept: "application/json, text/event-stream",
+          "User-Agent": userAgent(),
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: Date.now(),
+          method: "tools/call",
+          params: { name: "search", arguments: { query: q, limit: cap(limit) } },
+        }),
+      });
+      if (!res.ok) return failed(new Error(`Qaf.ai MCP HTTP ${res.status}`));
+      const data: any = await res.json();
+      const items: any[] = Array.isArray(data?.result?.structuredContent?.results) ? data.result.structuredContent.results : [];
+      return ok(
+        items.slice(0, cap(limit)).map((item: any, idx: number) =>
+          baseRecord(this.source, {
+            id: `qaf:${item.id || idx}`,
+            externalId: String(item.id || idx),
+            title: String(item.title || "Qaf.ai Book"),
+            author: String(item.author || ""),
+            language: "ar",
+            description: String(item.snippet || item.description || "").slice(0, 300),
+            sourceUrl: typeof item.url === "string" && item.url.startsWith("https://") ? item.url : "https://qaf.ai/",
+            rights: RightsCategory.METADATA_ONLY,
+            rightsNote: "Qaf.ai MCP server-side integration.",
+            availability: "official-source-only",
+            canImport: false,
+          })
+        )
+      );
+    } catch (error) {
+      return failed(error);
+    }
+  }
+  async getBook(locator: BookLocator) { return unsupported<ExternalLibraryRecord>("Qaf.ai book detail requires an active QAF_AI_API_KEY session."); }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability() { return unsupported("Qaf.ai availability lookup is not exposed."); }
+  async getFullText() { return unsupported<FullText>("Qaf.ai full text is accessed via qaf.ai."); }
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, ["Optional Qaf.ai MCP connector (enabled when QAF_AI_API_KEY is set on the server)."]);
+  }
+}
+
+
+class UnpaywallConnector implements LibraryConnector {
+  readonly source = "unpaywall" as const;
+  async search(query: string): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const clean = query.trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+    if (!/^10\.\d{4,9}\//.test(clean)) return ok([]);
+    const oa = await resolveUnpaywallOpenAccess(clean);
+    if (!oa || (!oa.pdfUrl && !oa.oaUrl)) return ok([]);
+    const officialUrl = oa.oaUrl || oa.pdfUrl || `https://doi.org/${encodeURIComponent(clean)}`;
+    return ok([
+      baseRecord("unpaywall", {
+        id: `unpaywall_${clean}`,
+        externalId: clean,
+        doi: clean,
+        title: `Open Access DOI: ${clean}`,
+        author: "Unpaywall Open Access",
+        language: "en",
+        description: "Open-access scholarly article / monograph resolved via Unpaywall.",
+        sourceUrl: officialUrl,
+        providerFullTextUrl: oa.pdfUrl || officialUrl,
+        pdfUrl: oa.pdfUrl,
+        downloadLinks: oa.pdfUrl ? [oa.pdfUrl] : [],
+        rights: RightsCategory.OPEN_ACCESS,
+        rightsNote: oa.license ? `Open access (${oa.license})` : "Open-access publication resolved via Unpaywall.",
+        availability: oa.pdfUrl ? "open-access" : "official-source-only",
+        canImport: Boolean(oa.pdfUrl),
+      })
+    ]);
+  }
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const doi = String(locator.doi || locator.externalId || locator.id || "").replace(/^unpaywall_/, "");
+    if (!/^10\.\d{4,9}\//.test(doi)) return failed(new Error("Valid DOI required for Unpaywall."));
+    const res = await this.search(doi);
+    if (res.status !== "ok" || !res.data?.length) return failed(new Error("No open-access Unpaywall record found."));
+    return ok(res.data[0]);
+  }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) { return this.getBook(locator); }
+  async getFullText() { return unsupported<FullText>("Unpaywall resolves official open-access PDFs."); }
+  async getDownloadLinks(locator: BookLocator) {
+    const r = await this.getBook(locator);
+    return r.status === "ok" && r.data ? ok(r.data.downloadLinks || []) : ok([]);
+  }
+  getSourceInformation() { return enabledSourceInformation("unpaywall", ["Resolves open-access PDF editions for DOIs via Unpaywall."]); }
+}
+
+
 /**
  * OpenITI / KITAB historical Arabic corpus.
  *
@@ -3921,210 +4959,20 @@ export class WaqfeyaConnector implements LibraryConnector {
 // ---------------------------------------------------------------------------
 // Discovery Connectors: Alwaraq, Islamweb Library, Noor-Book, QDL, optional Qaf.ai MCP
 // ---------------------------------------------------------------------------
-class PortalDiscoveryConnector implements LibraryConnector {
-  readonly source: LibrarySource;
-  private readonly buildSearchUrl: (q: string) => string;
-  private readonly note: string;
 
-  constructor(source: LibrarySource, buildSearchUrl: (q: string) => string, note: string) {
-    this.source = source;
-    this.buildSearchUrl = buildSearchUrl;
-    this.note = note;
+/** iShamela：非官方阅读器 App，代码 MIT，书数据为第三方转存，不构成授权。
+ * 适配器如实 unsupported；文本走 Shamela 官方 MCP。 */
+export class IShamelaConnector implements LibraryConnector {
+  readonly source = 'ishamela' as const;
+  async search(): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    return unsupported('iShamela 无对外搜索 API，书数据非官方授权；请用 Shamela 官方源。');
   }
-
-  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
-    const q = query.trim();
-    if (!q) return ok([]);
-    try {
-      const searchUrl = this.buildSearchUrl(q);
-      const html = await requestText(this.source, searchUrl, 12_000);
-      const allowedHosts: Record<string, string[]> = {
-        alwaraq: ["www.alwaraq.net", "alwaraq.net"],
-        islamweb: ["www.islamweb.net", "islamweb.net"],
-        noorbook: ["www.noor-book.com", "noor-book.com"],
-        qdl: ["www.qdl.qa", "qdl.qa"],
-      };
-      const hosts = allowedHosts[this.source] || [];
-      const records: ExternalLibraryRecord[] = [];
-      const seen = new Set<string>();
-      const anchorRe = /<a\b([^>]*?)href\s*=\s*["']([^"'#]+)["']([^>]*)>([\s\S]{1,1800}?)<\/a>/gi;
-      for (const match of html.matchAll(anchorRe)) {
-        const attrs = `${match[1]} ${match[3]}`;
-        const rawHref = match[2].replace(/&amp;/gi, "&");
-        const labelHtml = match[4];
-        const label = decodeXml(
-          (attrs.match(/(?:title|aria-label)\s*=\s*["']([^"']{2,220})["']/i)?.[1] || labelHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "))
-        ).replace(/\s+/g, " ").trim();
-        if (label.length < 3 || label.length > 220) continue;
-        let url: URL;
-        try { url = new URL(rawHref, searchUrl); } catch { continue; }
-        if (url.protocol !== "https:" || !hosts.includes(url.hostname.toLowerCase())) continue;
-        if (url.href === searchUrl || url.pathname === "/" || /(?:login|register|contact|privacy|terms|facebook|twitter)/i.test(url.href)) continue;
-        const pathLooksLikeRecord =
-          this.source === "qdl"
-            ? /\/(?:archive|item|record|collection|manuscript|catalogue|search)\//i.test(url.pathname)
-            : this.source === "islamweb"
-              ? /\/(?:ar\/library|library|fatwa|books?)\//i.test(url.pathname)
-              : this.source === "noorbook"
-                ? /\/(?:book|books|author|\d+)/i.test(url.pathname)
-                : /(?:book|author|search|\.aspx|\.jsp)/i.test(url.pathname);
-        if (!pathLooksLikeRecord || seen.has(url.href)) continue;
-        seen.add(url.href);
-        const description = labelHtml.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-        const stableIdParameter = ['docid', 'id', 'nid'].find(key => /^[A-Za-z0-9_-]{1,80}$/.test(url.searchParams.get(key) || ''));
-        const recordIdentity = stableIdParameter
-          ? `${url.pathname}?${stableIdParameter}=${url.searchParams.get(stableIdParameter)}`
-          : url.pathname;
-        records.push(baseRecord(this.source, {
-          id: `${this.source}:${recordIdentity}`,
-          externalId: recordIdentity,
-          title: label,
-          author: "",
-          language: "ar",
-          description: decodeXml(description).slice(0, 500),
-          sourceUrl: url.href,
-          providerFullTextUrl: url.href,
-          rights: RightsCategory.METADATA_ONLY,
-          rightsNote: this.note + " Search results are discovery links; verify item-level rights on the provider site.",
-          availability: "official-source-only",
-          canImport: false,
-        }));
-        if (records.length >= cap(limit)) break;
-      }
-      return ok(records);
-    } catch (error) {
-      return failed(error);
-    }
-  }
-  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
-    const id = String(locator.record?.externalId || locator.id || "entry");
-    const url = locator.record?.sourceUrl || this.buildSearchUrl(locator.record?.title || id);
-    return ok(
-      baseRecord(this.source, {
-        id: `${this.source}:${id}`,
-        externalId: id,
-        title: locator.record?.title || SOURCE_NAMES[this.source],
-        author: locator.record?.author || "",
-        language: "ar",
-        sourceUrl: url,
-        providerFullTextUrl: url,
-        rights: RightsCategory.METADATA_ONLY,
-        rightsNote: this.note,
-        availability: "official-source-only",
-        canImport: false,
-      })
-    );
-  }
-  getMetadata(locator: BookLocator) { return this.getBook(locator); }
-  async getAvailability() { return unsupported("Official portal discovery only."); }
-  async getFullText() { return unsupported<FullText>(this.note); }
+  async getBook() { return unsupported<ExternalLibraryRecord>('iShamela 无官方书籍详情接口。'); }
+  getMetadata(locator: BookLocator) { return this.getBook(); }
+  async getAvailability() { return unsupported('iShamela 不提供书目可用性接口。'); }
+  async getFullText() { return unsupported<FullText>('iShamela 文本非官方授权，不接入。'); }
   async getDownloadLinks() { return ok([]); }
-  getSourceInformation() { return enabledSourceInformation(this.source, [this.note]); }
-}
-
-export class QafAiConnector implements LibraryConnector {
-  readonly source = "qaf" as const;
-
-  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
-    const apiKey = process.env.QAF_AI_API_KEY?.trim();
-    if (!apiKey) return unsupported("Requires server-side QAF_AI_API_KEY.");
-    const q = query.trim();
-    if (!q) return ok([]);
-    try {
-      const res = await fetch(SOURCE_CONFIG.qaf.api, {
-        method: "POST",
-        signal: AbortSignal.timeout(12_000),
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-          Accept: "application/json, text/event-stream",
-          "User-Agent": userAgent(),
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: Date.now(),
-          method: "tools/call",
-          params: { name: "search", arguments: { query: q, limit: cap(limit) } },
-        }),
-      });
-      if (!res.ok) return failed(new Error(`Qaf.ai MCP HTTP ${res.status}`));
-      const data: any = await res.json();
-      const items: any[] = Array.isArray(data?.result?.structuredContent?.results) ? data.result.structuredContent.results : [];
-      return ok(
-        items.slice(0, cap(limit)).map((item: any, idx: number) =>
-          baseRecord(this.source, {
-            id: `qaf:${item.id || idx}`,
-            externalId: String(item.id || idx),
-            title: String(item.title || "Qaf.ai Book"),
-            author: String(item.author || ""),
-            language: "ar",
-            description: String(item.snippet || item.description || "").slice(0, 300),
-            sourceUrl: typeof item.url === "string" && item.url.startsWith("https://") ? item.url : "https://qaf.ai/",
-            rights: RightsCategory.METADATA_ONLY,
-            rightsNote: "Qaf.ai MCP server-side integration.",
-            availability: "official-source-only",
-            canImport: false,
-          })
-        )
-      );
-    } catch (error) {
-      return failed(error);
-    }
-  }
-  async getBook(locator: BookLocator) { return unsupported<ExternalLibraryRecord>("Qaf.ai book detail requires an active QAF_AI_API_KEY session."); }
-  getMetadata(locator: BookLocator) { return this.getBook(locator); }
-  async getAvailability() { return unsupported("Qaf.ai availability lookup is not exposed."); }
-  async getFullText() { return unsupported<FullText>("Qaf.ai full text is accessed via qaf.ai."); }
-  async getDownloadLinks() { return ok([]); }
-  getSourceInformation() {
-    return enabledSourceInformation(this.source, ["Optional Qaf.ai MCP connector (enabled when QAF_AI_API_KEY is set on the server)."]);
-  }
-}
-
-
-class UnpaywallConnector implements LibraryConnector {
-  readonly source = "unpaywall" as const;
-  async search(query: string): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
-    const clean = query.trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
-    if (!/^10\.\d{4,9}\//.test(clean)) return ok([]);
-    const oa = await resolveUnpaywallOpenAccess(clean);
-    if (!oa || (!oa.pdfUrl && !oa.oaUrl)) return ok([]);
-    const officialUrl = oa.oaUrl || oa.pdfUrl || `https://doi.org/${encodeURIComponent(clean)}`;
-    return ok([
-      baseRecord("unpaywall", {
-        id: `unpaywall_${clean}`,
-        externalId: clean,
-        doi: clean,
-        title: `Open Access DOI: ${clean}`,
-        author: "Unpaywall Open Access",
-        language: "en",
-        description: "Open-access scholarly article / monograph resolved via Unpaywall.",
-        sourceUrl: officialUrl,
-        providerFullTextUrl: oa.pdfUrl || officialUrl,
-        pdfUrl: oa.pdfUrl,
-        downloadLinks: oa.pdfUrl ? [oa.pdfUrl] : [],
-        rights: RightsCategory.OPEN_ACCESS,
-        rightsNote: oa.license ? `Open access (${oa.license})` : "Open-access publication resolved via Unpaywall.",
-        availability: oa.pdfUrl ? "open-access" : "official-source-only",
-        canImport: Boolean(oa.pdfUrl),
-      })
-    ]);
-  }
-  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
-    const doi = String(locator.doi || locator.externalId || locator.id || "").replace(/^unpaywall_/, "");
-    if (!/^10\.\d{4,9}\//.test(doi)) return failed(new Error("Valid DOI required for Unpaywall."));
-    const res = await this.search(doi);
-    if (res.status !== "ok" || !res.data?.length) return failed(new Error("No open-access Unpaywall record found."));
-    return ok(res.data[0]);
-  }
-  getMetadata(locator: BookLocator) { return this.getBook(locator); }
-  async getAvailability(locator: BookLocator) { return this.getBook(locator); }
-  async getFullText() { return unsupported<FullText>("Unpaywall resolves official open-access PDFs."); }
-  async getDownloadLinks(locator: BookLocator) {
-    const r = await this.getBook(locator);
-    return r.status === "ok" && r.data ? ok(r.data.downloadLinks || []) : ok([]);
-  }
-  getSourceInformation() { return enabledSourceInformation("unpaywall", ["Resolves open-access PDF editions for DOIs via Unpaywall."]); }
+  getSourceInformation() { return enabledSourceInformation('ishamela', ['非官方 App；代码 MIT，书数据不构成 Shamela 授权。']); }
 }
 
 export function createLibraryConnectors(): Record<LibrarySource, LibraryConnector> {
@@ -4167,8 +5015,9 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     unpaywall: new UnpaywallConnector(),
     planetebook: createPlanetEbookConnector(megaDeps),
     kanripo: createKanripoConnector(megaDeps),
+    openiti: new OpenITIConnector(),
     asfar: new AsfarConnector(),
-    openiti: new OpenITIConnector()
+    ishamela: new IShamelaConnector()
   };
 }
 
@@ -4270,11 +5119,41 @@ function dedupeByExactIdentifier(records: ExternalLibraryRecord[]): ExternalLibr
   return output;
 }
 
+
+/** 阿拉伯语拼写变体归一：去变音符号/ tatweel，统一 ة/ه、ي/ى、إأآ/ا、ؤ/و、ئ/ي。 */
+export function normalizeArabicKey(value: string): string {
+  return String(value || '')
+    .replace(/[ً-ٰٟـ]/g, '')
+    .replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+    .toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+}
+/** 跨源同书合并：归一书名+作者相同则合并，保留 alternateSources 显示真实来源。 */
+function dedupeByTitleAuthor(records: ExternalLibraryRecord[]): ExternalLibraryRecord[] {
+  const byKey = new Map<string, ExternalLibraryRecord>();
+  const out: ExternalLibraryRecord[] = [];
+  for (const r of records) {
+    const key = `${normalizeArabicKey(r.title)}|${normalizeArabicKey(r.author)}`;
+    if (!normalizeArabicKey(r.title)) { out.push(r); continue; }
+    const existing = byKey.get(key);
+    if (!existing) { byKey.set(key, r); out.push(r); continue; }
+    existing.alternateSources ||= [];
+    if (r.source !== existing.source && !existing.alternateSources.some(a => a.source === r.source && a.url === r.sourceUrl)) {
+      existing.alternateSources.push({ source: r.source, name: r.sourceName, url: r.sourceUrl });
+    }
+    if (!existing.coverImage && r.coverImage) existing.coverImage = r.coverImage;
+    if (!existing.pdfUrl && r.pdfUrl) existing.pdfUrl = r.pdfUrl;
+    if (!existing.epubUrl && r.epubUrl) existing.epubUrl = r.epubUrl;
+    if (!existing.textUrl && r.textUrl) existing.textUrl = r.textUrl;
+  }
+  return out;
+}
+
 export async function searchLibrary(query: string, options: LibrarySearchOptions = {}): Promise<{ results: ExternalLibraryRecord[]; sources: SourceSearchStatus[] }> {
   if (!isQueryCompliant(query)) {
     return { results: [], sources: [] };
   }
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex', 'asfar', 'openiti', 'qurangallery', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
@@ -4306,7 +5185,7 @@ export async function searchLibrary(query: string, options: LibrarySearchOptions
     if (response.status === 'ok') results.push(...filteredData);
     sources.push({ source: connector.source, name: SOURCE_NAMES[connector.source], status: response.status, count: filteredData.length, reason: response.reason });
   }
-  const deduped = dedupeByExactIdentifier(results);
+  const deduped = dedupeByTitleAuthor(dedupeByExactIdentifier(results));
   deduped.sort((a, b) => Number(hasVerifiedRealCover(b.coverImage)) - Number(hasVerifiedRealCover(a.coverImage)));
   return { results: deduped, sources };
 }

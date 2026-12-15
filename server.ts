@@ -10707,7 +10707,7 @@ function publicBookRecord(r: any): any {
   const safeOfficial = typeof r.sourceUrl === 'string' && r.sourceUrl.startsWith('https://') ? r.sourceUrl : '';
   return {
     id: token, externalId: token, source: String(r.source || 'one'),
-    sourceName: '',
+    sourceName: String(r.sourceName || r.source || ''), // 2026-12-16 规格：显示真实来源
     sourceUrl: safeOfficial, officialUrl: safeOfficial,
     title: r.title, subtitle: r.subtitle, author: r.author || '', language: r.language || '', year: r.year || r.era, publisher: r.publisher,
     description: r.description || '', coverImage: cover, category: r.category, tradition: r.tradition, traditionLabel: r.traditionLabel, era: r.era, editionNote: r.editionNote,
@@ -10838,7 +10838,7 @@ app.get('/api/library/search', async (req, res) => {
     if (!isQueryCompliant(q.trim())) {
       return res.json({ success: true, query: q.trim(), results: [], facets: buildLibraryFacets([]) });
     }
-    const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall', 'asfar', 'openiti'];
+    const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall', 'openiti', 'asfar', 'ishamela'];
     let selectedSources: LibrarySource[] | undefined;
     const sourceParam = req.query.sources ?? req.query.source;
     if (typeof sourceParam === 'string' && sourceParam.trim()) {
@@ -10851,7 +10851,9 @@ app.get('/api/library/search', async (req, res) => {
     const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 8;
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(10, Math.floor(rawLimit))) : 8;
     const coverOnly = req.query.coverOnly === 'true' || req.query.coverOnly === '1';
-    const defaultSearchSources: LibrarySource[] = ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','gutenberg','standardebooks','planetebook','kanripo','hindawi','openlibrary','ctext','shuge','doab','gutendex','asfar','openiti','alwaraq','islamweb','noorbook','qdl', ...(process.env.QAF_AI_API_KEY?.trim() ? ['qaf' as LibrarySource] : [])];
+    // 2026-12-16 阿拉伯数字图书馆：默认只查阿拉伯文书源，中文/英文源不混入
+    // （基础设施保留，显式 ?sources= 仍可查）。八源 + 已接阿语源并行。
+    const defaultSearchSources: LibrarySource[] = ['shamela','noorbook','waqfeya','aco','hindawi','openiti','asfar','ishamela','qurangallery','turath','islamhouse','alwaraq','islamweb','qdl', ...(process.env.QAF_AI_API_KEY?.trim() ? ['qaf' as LibrarySource] : [])];
     const effectiveSources = (selectedSources
       ? selectedSources.filter(src => src !== 'archive')
       : defaultSearchSources.filter(src => src !== 'archive' && src !== 'wikisource' && src !== 'ar_wikisource')) as LibrarySource[];
@@ -10865,8 +10867,8 @@ app.get('/api/library/search', async (req, res) => {
       !isJunkBook(r.title, r.author, r.source, r.description) &&
       (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall','planetebook','kanripo','asfar','openiti','alwaraq','islamweb','noorbook','qdl','qaf'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl)
     );
-    try { absorbExternalRecords(cleanResults); } catch { /* 入库失败不挡搜索 */ }
-    res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), sources: result.sources, facets: buildLibraryFacets(cleanResults) });
+    // 2026-12-16：搜索/打开/阅读不自动入库、不自动上书架；只有用户主动加入书架才保存。
+    res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), facets: buildLibraryFacets(cleanResults), sources: result.sources });
   } catch (err: any) {
     console.error('Library connector search failed:', err);
     res.status(502).json({ success: false, error: 'Library search failed; retry later.' });
@@ -11208,7 +11210,7 @@ app.post('/api/library/ingest', async (req, res) => {
   if (!isBookCompliant({ title: typeof title === 'string' ? title : undefined, author: typeof author === 'string' ? author : undefined, description: typeof description === 'string' ? description : undefined, sourceUrl: typeof tokenRecord?.sourceUrl === 'string' ? tokenRecord.sourceUrl : undefined, externalId: typeof externalId === 'string' ? externalId : undefined, identifier: typeof identifier === 'string' ? identifier : undefined, pageTitle: typeof pageTitle === 'string' ? pageTitle : undefined })) {
     return res.status(403).json({ success: false, error: '该书目未通过内容合规审查，无法导入。' });
   }
-  const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
+  const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall', 'openiti', 'asfar', 'ishamela'];
   if (typeof rawSource !== 'string' || !knownSources.includes(rawSource as LibrarySource)) {
     return res.status(400).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
   }

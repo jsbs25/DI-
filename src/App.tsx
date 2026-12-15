@@ -385,7 +385,8 @@ export default function App() {
         m.setAttribute('content', bgColor);
       });
     }
-    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', effectiveDark ? 'black-translucent' : 'default');
+    // Keep the system status bar opaque in installed iOS PWAs; black-translucent triggers the top scroll-edge blur.
+    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', effectiveDark ? 'black' : 'default');
     // Do not clear reader styles in effect cleanup: the cleanup runs on every
     // theme/progress change and briefly exposes the underlying Library surface.
     // State-driven class/style updates above already restore the Library theme
@@ -668,6 +669,7 @@ export default function App() {
         window.matchMedia?.('(display-mode: standalone)').matches ||
         window.matchMedia?.('(display-mode: fullscreen)').matches;
       root.classList.toggle('pwa-standalone', Boolean(isStandalone));
+      root.classList.toggle('pwa-ios-standalone', Boolean(isIOS && isStandalone));
 
       if (!isIOS || !isStandalone) {
         root.style.setProperty('--one-safe-top-fallback', '0px');
@@ -697,7 +699,8 @@ export default function App() {
       // 不能再加兜底偏移，否则顶栏会被重复顶下去，顶部多出一截空的毛玻璃带（看着发糊）。
       // 阈值取 10：iPad 状态栏只有 20–24px，旧阈值 30 测不到，平板浅色独立模式
       // 被误判成「没顶下去」而多加 24px 兜底（2026-12-01 平板顶部模糊修复）。
-      // 真全屏（black-translucent 且 env 报 0 的 WebKit 异常）时高度差≈0，不受影响。
+      // 非透明状态栏模式下，视口若已被系统缩到状态栏下方，
+      // screenH - innerHeight 会识别这段缩进，避免重复添加顶部兜底。
       const screenH = window.screen?.height || 0;
       const webviewAlreadyInset = measuredTop === 0 && screenH > 0 && screenH - window.innerHeight >= 10;
       const fallbackTop = measuredTop > 0 || webviewAlreadyInset ? 0 : isLandscape ? 0 : isFaceIdIphone ? 54 : 24;
