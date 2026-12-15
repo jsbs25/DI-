@@ -67,11 +67,22 @@ export async function requestInterpreterMicStream(deviceId = ''): Promise<MediaS
   try {
     stream = await navigator.mediaDevices.getUserMedia(buildInterpreterMicrophoneConstraints(deviceId));
   } catch (firstError) {
-    if (deviceId) throw new Error(describeMicrophoneError(firstError));
+    const firstName = (firstError as { name?: string })?.name;
+    // A denied permission is an explicit user choice: never retry with another constraint.
+    if (firstName === 'NotAllowedError' || firstName === 'SecurityError') {
+      throw new Error(describeMicrophoneError(firstError));
+    }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      // Saved device IDs can become stale after Bluetooth/device changes or browser resets.
+      stream = await navigator.mediaDevices.getUserMedia(
+        deviceId ? buildInterpreterMicrophoneConstraints() : { audio: true, video: false },
+      );
     } catch (fallbackError) {
-      throw new Error(describeMicrophoneError(fallbackError || firstError));
+      throw new Error(
+        deviceId
+          ? '所选麦克风不可用（' + describeMicrophoneError(firstError) + '）系统默认麦克风也无法启动：' + describeMicrophoneError(fallbackError)
+          : describeMicrophoneError(fallbackError || firstError),
+      );
     }
   }
   const audioTracks = stream.getAudioTracks();
