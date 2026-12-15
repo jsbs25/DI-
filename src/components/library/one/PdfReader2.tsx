@@ -2141,11 +2141,14 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     setInkRedoStack([]);
   }, [onSaveInkStroke]);
 
-  const eraseInkStroke = useCallback((annotation: BookAnnotation) => {
+  const eraseInkStroke = useCallback(async (annotation: BookAnnotation) => {
     if (!onDeleteAnnotation) return;
-    onDeleteAnnotation(annotation.id);
+    await onDeleteAnnotation(annotation.id);
     const historyEntry: InkHistoryEntry = { action: 'delete', annotation };
-    setInkUndoStack((prev) => [...prev, historyEntry].slice(-100));
+    setInkUndoStack((prev) => [
+      ...prev.filter((entry) => !(entry.action === 'add' && entry.annotation.id === annotation.id)),
+      historyEntry,
+    ].slice(-100));
     setInkRedoStack([]);
   }, [onDeleteAnnotation]);
 
@@ -2162,8 +2165,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     if (!stroke || !onSaveInkStroke) return;
     const restored = await onSaveInkStroke(stroke, entry.annotation.pageIndex || currentPage);
     if (restored) {
-      const historyEntry: InkHistoryEntry = { action: 'delete', annotation: restored };
-      setInkRedoStack((prev) => [...prev, historyEntry].slice(-100));
+      const undoEntry: InkHistoryEntry = { action: 'add', annotation: restored };
+      const redoEntry: InkHistoryEntry = { action: 'delete', annotation: restored };
+      setInkUndoStack((prev) => [...prev, undoEntry].slice(-100));
+      setInkRedoStack((prev) => [...prev, redoEntry].slice(-100));
     }
   }, [currentPage, inkUndoStack, onDeleteAnnotation, onSaveInkStroke]);
 
@@ -2182,7 +2187,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       return;
     }
     await onDeleteAnnotation?.(entry.annotation.id);
-    setInkUndoStack((prev) => [...prev, entry].slice(-100));
+    const undoEntry: InkHistoryEntry = { action: 'delete', annotation: entry.annotation };
+    setInkUndoStack((prev) => [...prev, undoEntry].slice(-100));
   }, [currentPage, inkRedoStack, onDeleteAnnotation, onSaveInkStroke]);
 
   return (
