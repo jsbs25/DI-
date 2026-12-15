@@ -555,6 +555,12 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     });
   }
 
+  if (url.hostname === 'www.alwaraq.net' && url.pathname === '/Core/SearchServlet/searchabsone') {
+    const encodedQuery = url.searchParams.get('searchtext') || '';
+    assert.equal(Buffer.from(encodedQuery, 'base64').toString('utf8'), 'ابن خلدون');
+    return new Response('<html><a href="/Core/SearchServlet/searchone?docid=3269&offset=1">مقدمة ابن خلدون</a></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  }
+
   if (url.hostname === 'mcp.shamela.ws') {
     const body = JSON.parse(String(init?.body || '{}'));
     shamelaCalls.push(body);
@@ -732,6 +738,16 @@ async function main() {
     if (oldOpenitiToggle === undefined) delete process.env.EARTH_ONE_LIBRARY_OPENITI_ENABLED;
     else process.env.EARTH_ONE_LIBRARY_OPENITI_ENABLED = oldOpenitiToggle;
   }
+
+  const alwaraq = getLibraryConnector('alwaraq');
+  assert.ok(alwaraq);
+  const alwaraqResults = await searchLibrary('ابن خلدون', { sources: ['alwaraq'], limit: 5 });
+  assert.equal(alwaraqResults.sources[0].status, 'ok');
+  assert.equal(alwaraqResults.results.length, 1);
+  assert.equal(alwaraqResults.results[0].title, 'مقدمة ابن خلدون');
+  assert.equal(alwaraqResults.results[0].externalId, '/Core/SearchServlet/searchone?docid=3269');
+  assert.equal(alwaraqResults.results[0].rights, RightsCategory.METADATA_ONLY);
+  assert.equal(alwaraqResults.results[0].canImport, false);
 
   const asfar = new AsfarConnector();
   const asfarResults = await asfar.search('ابن خلدون', 5);
