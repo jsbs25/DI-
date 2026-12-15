@@ -53,7 +53,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall' | 'planetebook' | 'kanripo';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall' | 'planetebook' | 'kanripo' | 'asfar';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -236,7 +236,8 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   gutendex: 'Gutendex',
   unpaywall: 'Unpaywall',
   planetebook: 'Planet eBook',
-  kanripo: 'Kanripo 汉籍库'
+  kanripo: 'Kanripo 汉籍库',
+  asfar: 'Asfar 阿拉伯古典文献语料'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -275,7 +276,8 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   gutendex: { env: 'EARTH_ONE_LIBRARY_GUTENDEX_ENABLED', website: 'https://gutendex.com', api: 'https://gutendex.com/books/' },
   unpaywall: { env: 'EARTH_ONE_LIBRARY_UNPAYWALL_ENABLED', website: 'https://unpaywall.org', api: 'https://api.unpaywall.org/v2/' },
   planetebook: { env: 'EARTH_ONE_LIBRARY_PLANETEBOOK_ENABLED', website: 'https://www.planetebook.com', api: 'https://www.planetebook.com/wp-json/wp/v2/posts' },
-  kanripo: { env: 'EARTH_ONE_LIBRARY_KANRIPO_ENABLED', website: 'https://www.kanripo.org', api: 'https://api.github.com/repos/kanripo/' }
+  kanripo: { env: 'EARTH_ONE_LIBRARY_KANRIPO_ENABLED', website: 'https://www.kanripo.org', api: 'https://api.github.com/repos/kanripo/' },
+  asfar: { env: 'EARTH_ONE_LIBRARY_ASFAR_ENABLED', website: 'https://huggingface.co/datasets/HeshamHaroon/asfar', api: 'https://datasets-server.huggingface.co/search' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
@@ -2792,6 +2794,98 @@ export class CoreConnector implements LibraryConnector {
   }
 }
 
+/**
+ * Asfar Arabic heritage corpus. The Hugging Face Dataset Viewer indexes its
+ * Parquet shards and exposes a bounded full-text search API. Results are
+ * page-level discoveries grouped by their source volume; the connector does
+ * not download, mirror, or repackage the corpus.
+ */
+export class AsfarConnector implements LibraryConnector {
+  readonly source = 'asfar' as const;
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const url = new URL(SOURCE_CONFIG[this.source].api);
+      url.searchParams.set('dataset', 'HeshamHaroon/asfar');
+      url.searchParams.set('config', 'default');
+      url.searchParams.set('split', 'train');
+      url.searchParams.set('query', q);
+      const payload = JSON.parse(await requestText(this.source, url.toString(), 12_000));
+      const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+      const seen = new Set<string>();
+      const records: ExternalLibraryRecord[] = [];
+      for (const entry of rows) {
+        const row = entry?.row;
+        if (!row || typeof row !== 'object') continue;
+        const title = typeof row.book_title === 'string' ? row.book_title.trim() : '';
+        const itemId = typeof row.item_id === 'string' ? row.item_id.trim() : '';
+        const page = Number(row.page);
+        if (!title || !/^[A-Za-z0-9._-]{1,120}$/.test(itemId) || !Number.isSafeInteger(page) || page < 1) continue;
+        const id = `${itemId}:${page}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const detailUrl = providerHttpUrl(row.source_detail_url);
+        const pdfUrl = providerHttpUrl(row.pdf_url);
+        const snippet = typeof row.text_norm === 'string' ? row.text_norm.replace(/\\s+/g, ' ').trim().slice(0, 500) : '';
+        records.push(baseRecord(this.source, {
+          id: `asfar:${id}`,
+          externalId: id,
+          title,
+          author: typeof row.author === 'string' && row.author.trim() ? row.author.trim() : 'Unknown Author',
+          language: 'ar',
+          description: snippet,
+          sourceUrl: detailUrl || 'https://huggingface.co/datasets/HeshamHaroon/asfar',
+          providerFullTextUrl: detailUrl,
+          rights: RightsCategory.PUBLIC_DOMAIN,
+          rightsNote: 'Asfar documents public-domain source scans and CC BY 4.0 corpus normalization. Cite the original book and source item; this connector only exposes discovery metadata and snippets.',
+          availability: pdfUrl ? 'official-source-only' : 'metadata-only',
+          canImport: false,
+          downloadLinks: [],
+          metadata: { itemId, page, totalPages: row.total_pages, collection: row.collection, pdfFilename: row.pdf_filename, pdfUrl, bookTitleSource: row.book_title_source, corpusLicense: 'CC-BY-4.0' }
+        }));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    const id = String(locator.record?.externalId || locator.externalId || locator.id || '');
+    if (!/^([A-Za-z0-9._-]{1,120}):[1-9]\\d*$/.test(id)) {
+      return failed(new Error('Asfar requires a source item ID and page number from a search result.'));
+    }
+    const result = await this.search(id.split(':')[0], 25);
+    if (result.status !== 'ok') return propagateFailure(result, 'Asfar page lookup failed.');
+    const record = result.data?.find(item => item.externalId === id);
+    return record ? ok(record) : failed(new Error('Asfar page was not found in the indexed search results.'));
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) {
+    const result = await this.getBook(locator);
+    return result.status === 'ok' && result.data
+      ? ok({ rights: result.data.rights, canImport: false, providerFullTextUrl: result.data.providerFullTextUrl })
+      : propagateFailure(result, 'Asfar availability lookup failed.');
+  }
+  async getFullText(_locator: BookLocator) {
+    return unsupported<FullText>('Asfar is a page-level discovery corpus; use the original Archive.org item for the complete volume.');
+  }
+  async getDownloadLinks(_locator: BookLocator) {
+    return unsupported<string[]>('Asfar does not authorize ONE to mirror or redistribute the source PDFs; open the original source item.');
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Uses the Hugging Face Dataset Viewer full-text search API over HeshamHaroon/asfar Parquet shards (123,062 page records).',
+      'Search results are page-level records with book and Archive.org provenance. No source PDF is downloaded or imported by this connector.',
+      'The dataset normalization/metadata is CC BY 4.0; the dataset card identifies the underlying scans as public domain. Cite the original book and source item.'
+    ]);
+  }
+}
+
 function validHindawiId(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   const value = raw.trim();
@@ -3801,7 +3895,8 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     gutendex: createGutendexConnector(megaDeps),
     unpaywall: new UnpaywallConnector(),
     planetebook: createPlanetEbookConnector(megaDeps),
-    kanripo: createKanripoConnector(megaDeps)
+    kanripo: createKanripoConnector(megaDeps),
+    asfar: new AsfarConnector()
   };
 }
 
@@ -3907,7 +4002,7 @@ export async function searchLibrary(query: string, options: LibrarySearchOptions
   if (!isQueryCompliant(query)) {
     return { results: [], sources: [] };
   }
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex', 'qurangallery', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex', 'asfar', 'qurangallery', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
