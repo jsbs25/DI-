@@ -702,7 +702,11 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) {
   --i2-shadow-xs: 0 1px 2px rgba(25, 29, 32, 0.035);
   --i2-shadow-xl: 0 16px 40px rgba(25, 29, 32, 0.09);
   --shadow-i2-xs: var(--i2-shadow-xs);
+  --shadow-i2-sm: var(--i2-shadow-sm);
+  --shadow-i2-md: var(--i2-shadow-md);
+  --shadow-i2-lg: var(--i2-shadow-lg);
   --shadow-i2-xl: var(--i2-shadow-xl);
+  --shadow-i2-nav: var(--i2-shadow-nav);
 }
 
 html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) {
