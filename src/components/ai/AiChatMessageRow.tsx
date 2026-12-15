@@ -322,7 +322,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
     };
 
     return (
-      <div className="group flex flex-col items-end">
+      <div className="one-ai-message-user group flex flex-col items-start">
         {isEditing ? (
           <div className="w-full max-w-[92%] rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] p-3 shadow-[var(--i2-shadow-sm)]">
             <textarea
@@ -372,7 +372,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
           </div>
         ) : (
           <>
-            <div className="max-w-[82%] rounded-[22px] rounded-br-[6px] bg-[var(--i2-gray-900)] px-4 py-2.5 text-[15px] leading-[1.65] text-[var(--i2-gray-50)] shadow-[var(--i2-shadow-xs)]">
+            <div className="one-ai-user-content max-w-full px-0 py-1 text-[15px] leading-[1.65] text-[var(--i2-text)]">
               {Array.isArray(msg.images) && msg.images.length > 0 && (
                 <div className="mb-2 flex flex-wrap gap-2">
                   {msg.images.map((src, i) => (
@@ -499,10 +499,10 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
   const canExpandThought = Boolean(thought);
 
   return (
-    <div className="group flex w-full flex-col items-start">
+    <div className="one-ai-message-assistant group flex w-full flex-col items-start">
       {/* 1. Collapsible Thinking Duration Bar (ChatGPT / Gemini 2.5 Pro style) */}
       {showThinkingBar && (
-        <div className="mb-2.5 w-full overflow-hidden rounded-xl border border-[var(--i2-border)]/80 bg-[var(--i2-surface)]/85">
+        <div className="one-ai-thought-bar mb-2.5 w-full overflow-hidden border-y border-[var(--i2-border)] bg-transparent">
           <button
             type="button"
             disabled={!canExpandThought}
@@ -536,7 +536,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
       )}
 
       {/* 2. Clean High-Contrast Editorial Reading Surface */}
-      <div className="w-full rounded-2xl border border-[var(--i2-border)]/65 bg-[var(--i2-surface)]/92 px-5 py-4 text-[var(--i2-text)] shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      <div className="one-ai-assistant-content w-full px-0 py-1 text-[var(--i2-text)]">
         {/* Multi-Agent Orchestrator Subtasks */}
         {Array.isArray(activeOrchestrator) && activeOrchestrator.length > 0 && (() => {
           const doneCount = activeOrchestrator.filter(
