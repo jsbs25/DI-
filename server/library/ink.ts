@@ -20,7 +20,7 @@ export function sanitizeBookInkStroke(value: unknown): BookInkStroke | null {
   ) return null;
   if (
     !Array.isArray(input.points) ||
-    input.points.length < 2 ||
+    input.points.length < 1 ||
     input.points.length > MAX_INK_POINTS
   ) return null;
 
