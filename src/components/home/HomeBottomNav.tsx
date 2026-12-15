@@ -114,7 +114,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
         onClick={() => onSelectTab(item.tab)}
         aria-current={active ? 'page' : undefined}
         title={label}
-        className={`group relative flex min-h-[54px] sm:min-h-[56px] flex-col items-center justify-center gap-1.5 rounded-2xl px-1.5 py-1.5 transition-[color,background-color,scale] duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
+        className={`group relative flex min-h-[46px] sm:min-h-[48px] flex-col items-center justify-center gap-1.5 rounded-2xl px-1.5 py-1.5 transition-[color,background-color,scale] duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
           active
             ? pinkTheme ? 'bg-pink-100/80 text-rose-500' : 'text-white'
             : pinkTheme ? 'text-rose-400/80 hover:text-rose-500 active:scale-[0.96]' : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] active:scale-[0.96]'
@@ -146,7 +146,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
     >
       <div
         ref={navBoxRef}
-        className={`pointer-events-auto relative mx-auto grid w-full max-w-[480px] md:max-w-[520px] lg:max-w-[520px] grid-cols-5 items-center rounded-full border px-2 py-1.5 ${
+        className={`pointer-events-auto relative mx-auto grid w-full max-w-[440px] md:max-w-[480px] lg:max-w-[480px] grid-cols-5 items-center rounded-full border px-1.5 py-1 ${
           pinkTheme
             ? 'border-pink-200/80 bg-white/88 text-rose-500 shadow-[var(--i2-pink-shadow-md)] backdrop-blur-2xl'
             : 'i2-glass-nav text-[var(--i2-text)]'
@@ -162,7 +162,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
           onClick={() => onOpenAiChat?.()}
           aria-label={lang === 'zh' ? '和 ONE AI 聊天' : 'Chat with ONE AI'}
           title={lang === 'zh' ? '和 ONE AI 聊天' : 'Chat with ONE AI'}
-          className="group relative flex min-h-[58px] sm:min-h-[60px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-transform duration-150 ease-out cursor-pointer active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
+          className="group relative flex min-h-[50px] sm:min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-transform duration-150 ease-out cursor-pointer active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
         >
           <span
             className={`relative block rounded-full transition-transform duration-200 group-hover:scale-[1.06] ${
@@ -170,9 +170,9 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
             }`}
           >
             {companionEdition ? (
-              <CompanionAvatar edition={companionEdition} size={42} phase={aiPhase} />
+              <CompanionAvatar edition={companionEdition} size={34} phase={aiPhase} />
             ) : (
-              <span className="flex h-[42px] w-[42px] items-center justify-center text-[15px] font-bold text-[var(--i2-brand)]">AI</span>
+              <span className="flex h-[34px] w-[34px] items-center justify-center text-[15px] font-bold text-[var(--i2-brand)]">AI</span>
             )}
             {partnerBadge && (
               <span

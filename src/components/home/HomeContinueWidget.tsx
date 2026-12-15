@@ -23,8 +23,6 @@ type Props = {
   onSelectTab: (tab: string) => void;
 };
 
-const SPINE_COLORS = ['#2e4057', '#33523f', '#8a6a48', '#7a4a3a', '#96714a', '#2f4a3e', '#5b3a4a'];
-
 export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, onOpenBook, onSelectTab }) => {
   const isZh = lang !== 'en' && lang !== 'ar';
   const [all, setAll] = useState<ShelfBook[] | null>(null);
@@ -33,7 +31,6 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
   });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [flipping, setFlipping] = useState(false);
-  const [mode, setMode] = useState<'spine' | 'face' | 'flat'>('face');
   const dragRef = useRef<{ id: string; x: number; moved: boolean } | null>(null);
   const [goal, setGoal] = useState(() => loadDailyReadingGoalState(ownerId));
 
@@ -49,9 +46,9 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
       const catalog: any[] = Array.isArray(booksRes?.books) ? booksRes.books : Array.isArray(booksRes) ? booksRes : [];
       const byId = new Map<string, any>(catalog.map((b) => [String(b.id), b]));
       const merged = new Map<string, ShelfBook>();
-      const put = (id: string, pct: number, updatedAt: string, title?: string) => {
+      const put = (id: string, pct: number, updatedAt: string, title?: string, shelfBook?: any) => {
         if (!id) return;
-        const book = byId.get(id);
+        const book = shelfBook || byId.get(id);
         const prev = merged.get(id);
         if (prev && prev.updatedAt >= updatedAt) return;
         merged.set(id, {
@@ -59,13 +56,13 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
           title: String(book?.title || title || ''),
           author: book?.author ? String(book.author) : undefined,
           pages: Number(book?.pageCount || book?.totalPages || 0) || undefined,
-          cover: book?.coverImage || book?.coverUrl || undefined,
+          cover: book?.coverImage || book?.coverUrl || book?.cover || undefined,
           pct: Math.min(100, Math.max(0, Math.round(pct || 0))),
           updatedAt,
         });
       };
       const shelf: any[] = Array.isArray(shelfRes?.items) ? shelfRes.items : [];
-      shelf.forEach((it) => put(String(it.bookId || ''), Number(it.progress || 0), String(it.updatedAt || it.savedAt || '')));
+      shelf.forEach((it) => put(String(it.bookId || ''), Number(it.progress || 0), String(it.updatedAt || it.savedAt || ''), it.book?.title, it.book));
       listRecentReadingHistory(20, ownerId).forEach((rec) => {
         const id = extractBookIdFromProgressKey(rec.bookKey);
         if (id) put(id, Number(rec.progressPct || 0), String(rec.updatedAt || ''), rec.title);
@@ -83,11 +80,9 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
     const ia = order.indexOf(a.id); const ib = order.indexOf(b.id);
     if (ia >= 0 || ib >= 0) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
     return b.updatedAt.localeCompare(a.updatedAt);
-  }).slice(0, 14);
-  const selected = ordered.find((b) => b.id === selectedId)
-    || ordered.find((b) => b.pct > 0 && b.pct < 99)
-    || ordered[0]
-    || null;
+  }).slice(0, 10);
+  // 默认书脊陈列，点书才转封面（2026-12-15 定版）
+  const selected = ordered.find((b) => b.id === selectedId) || null;
   const reorder = (dragId: string, overId: string) => {
     if (dragId === overId) return;
     const ids = ordered.map((b) => b.id);
@@ -112,12 +107,6 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
         </h2>
       </div>
       <span className="one-bookshelf-pill">{isZh ? '继续' : lang === 'ar' ? 'متابعة' : 'Continue'}</span>
-      <span className="one-bookshelf-modes" role="group" aria-label={isZh ? '陈列方式' : 'Display mode'}>
-        {([['spine', 'SPINE OUT'], ['face', 'FACE OUT'], ['flat', 'LAY FLAT']] as const).map(([m, label]) => (
-          <button key={m} type="button" onClick={() => setMode(m)} aria-pressed={mode === m}
-            className={mode === m ? 'one-bookshelf-mode-active' : undefined}>{label}</button>
-        ))}
-      </span>
 
       <div className={`one-bookshelf${pinkTheme ? ' one-bookshelf-pink' : ''}`}>
         {all === null ? (
@@ -139,8 +128,7 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
             <HomeBookshelf3D
               books={ordered}
               selectedId={selected?.id || null}
-              mode={mode}
-              onSelect={(id) => { setSelectedId(id); setMode('face'); setFlipping(false); }}
+              onSelect={(id) => { setSelectedId(id); setFlipping(false); }}
               onReorder={reorder}
               onOpen={(id) => {
                 if (flipping) return;

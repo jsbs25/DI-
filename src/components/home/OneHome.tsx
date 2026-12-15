@@ -323,8 +323,8 @@ export const OneHome: React.FC<Props> = ({
       <div
         className="mx-auto w-full max-w-[720px] md:max-w-[860px] lg:max-w-[920px] px-4 sm:px-6"
         style={{
-          paddingTop: 'calc(4.25rem + var(--one-safe-top, 0px))',
-          paddingBottom: 'calc(10rem + var(--one-safe-bottom, 0px))',
+          paddingTop: 'calc(var(--one-topbar-h, 54px) + var(--one-safe-top, 0px) + 22px)',
+          paddingBottom: 'calc(7.5rem + var(--one-safe-bottom, 0px))',
         }}
       >
         {/* ── 赞赏横幅：顶栏下方，全站唯一一处 ── */}
