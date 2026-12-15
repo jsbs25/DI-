@@ -9,19 +9,6 @@
  * - The 002 pink theme remains on its existing visual system.
  */
 
-:root {
-  --one-swiss-canvas: #f3f4f1;
-  --one-swiss-surface: #ffffff;
-  --one-swiss-surface-soft: #f8f9f7;
-  --one-swiss-text: #191d20;
-  --one-swiss-text-muted: #687078;
-  --one-swiss-line: rgba(25, 29, 32, 0.12);
-  --one-swiss-line-strong: rgba(25, 29, 32, 0.2);
-  --one-swiss-accent: #b8381f;
-  --one-swiss-accent-soft: rgba(184, 56, 31, 0.085);
-  --one-swiss-shadow: 0 8px 24px rgba(24, 30, 34, 0.045);
-}
-
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) {
   color-scheme: light;
   --one-swiss-canvas: #f3f4f1;
