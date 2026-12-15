@@ -500,3 +500,4 @@ export const OneHome: React.FC<Props> = ({
       />
     </main>
   );
+};
