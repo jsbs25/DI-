@@ -11542,25 +11542,43 @@ app.get('/api/library/shelf', (req, res) => {
   });
 });
 
-// 主页小书架（2026-12-15 定版）：全站公开/外部添加的书自动上主页，去重后滚动保留最新 20 本，
-// 新加一本挤掉最旧一本；本人保存的公开书优先保留不被挤掉。私人自传书（ownerId）永不进主页书架，
-// 001/002 私人书不暴露。游客保存仍走 3 天临时规则，登录保存永久。
+// 主页小书架（2026-12-15 纠正定版）：只放 001 本人自己上传的 PDF/EPUB，
+// 不放别人/外部添加的书。最新 20 本滚动，新加一本挤掉最旧一本。
+// 他发来收进书库的本地 PDF（/books/，无 ownerId 的旧书）也算他上传的。
 app.get('/api/library/home-shelf', (req, res) => {
-  const userId = shelfUserId(req);
   const saved = new Map<string, { savedAt: string; progress: number }>();
-  if (userId) {
-    for (const item of store.getBookShelf(userId)) {
+  const viewerShelfId = shelfUserId(req);
+  if (viewerShelfId) {
+    for (const item of store.getBookShelf(viewerShelfId)) {
       saved.set(item.bookId, { savedAt: String(item.savedAt || item.updatedAt || ''), progress: Number(item.progress || 0) });
     }
   }
+  // 001 本人所有可能的 ownerId 写法：boss 固定 id、会员号、users 里 boss/00001 的 id
+  const ownerIds = new Set<string>([BOSS_USER_ID, '00001']);
+  for (const u of store.users as any[]) {
+    if (u?.isBoss === true || u?.role === 'boss' || String(u?.memberNumber || u?.earthId || '') === '00001') {
+      if (u?.id) ownerIds.add(String(u.id));
+    }
+  }
+  const isOwnUpload = (book: any): boolean => {
+    const owner = String(book.ownerId || book.uploadedByUserId || '');
+    const legacyLocalPdf = typeof book.pdfUrl === 'string' && book.pdfUrl.startsWith('/books/');
+    if (!ownerIds.has(owner) && !legacyLocalPdf) return false;
+    if (legacyLocalPdf && !owner) return true;
+    const fmt = String(book.formatType || '');
+    const urls = [book.pdfUrl, book.epubUrl, book.externalReadUrl].filter(Boolean).join(' ');
+    return (
+      fmt === 'pdf' || fmt === 'epub' ||
+      urls.includes('/api/library/local-pdfs/') || urls.includes('/api/library/local-epubs/') ||
+      String(book.id || '').startsWith('book_pdf_') || String(book.id || '').startsWith('book_epub_')
+    );
+  };
   const norm = (v: unknown) => String(v || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
   const seen = new Set<string>();
-  const candidates = store.books
+  const books = store.books
     .map((book, index) => ({ book, index }))
     .filter(({ book }) => {
-      const b: any = book;
-      if (b.ownerId || b.uploadedByUserId || b.origin === 'user_upload') return false;
-      if (isJunkBook(book.title, book.author, b.connectorId || book.source, book.description)) return false;
+      if (!isOwnUpload(book)) return false;
       const key = `${norm(book.title)}|${norm(book.author)}`;
       if (!norm(book.title) || seen.has(key)) return false;
       seen.add(key);
@@ -11571,20 +11589,20 @@ app.get('/api/library/home-shelf', (req, res) => {
       const tb = Date.parse(String((b.book as any).importedAt || '')) || 0;
       if (tb !== ta) return tb - ta;
       return a.index - b.index; // store 新书 unshift 在前，无时间戳时按入库顺序新到旧
+    })
+    .slice(0, 20)
+    .map(({ book }) => {
+      const { ownerId: _ownerId, uploadedByUserId: _uploadedBy, ...rest } = attachUnifiedEpubMeta(stripBookContent(book)) as any;
+      return {
+        ...rest,
+        homeShelf: {
+          saved: saved.has(book.id),
+          savedAt: saved.get(book.id)?.savedAt || (book as any).importedAt || '',
+          progress: saved.get(book.id)?.progress || 0,
+        },
+      };
     });
-  const savedFirst = candidates
-    .filter(({ book }) => saved.has(book.id))
-    .sort((a, b) => String(saved.get(b.book.id)?.savedAt || '').localeCompare(String(saved.get(a.book.id)?.savedAt || '')));
-  const rest = candidates.filter(({ book }) => !saved.has(book.id));
-  const books = [...savedFirst, ...rest].slice(0, 20).map(({ book }) => ({
-    ...attachUnifiedEpubMeta(stripBookContent(book)),
-    homeShelf: {
-      saved: saved.has(book.id),
-      savedAt: saved.get(book.id)?.savedAt || (book as any).importedAt || '',
-      progress: saved.get(book.id)?.progress || 0,
-    },
-  }));
-  res.json({ success: true, books, cap: 20 });
+  res.json({ success: true, books, cap: 20, source: 'own_uploads' });
 });
 
 app.post('/api/library/shelf', (req, res) => {
