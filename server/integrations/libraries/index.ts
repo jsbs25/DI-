@@ -3971,7 +3971,7 @@ export class OpenITIConnector implements LibraryConnector {
           this.field(releaseInfo.tags) ||
           this.field(row.genre) ||
           this.field(row.text_type);
-        const textUrl = originalUrl && /\.(?:txt|md|markdown|ya?ml)(?:$|[?#])/i.test(originalUrl)
+        const textUrl = originalUrl && /\.(?:txt|md|mARkdown|markdown|ya?ml)(?:$|[?#])/i.test(originalUrl)
           ? originalUrl
           : undefined;
         const authorDeathDate = this.field(firstAuthor.date) || this.field(row.date);
