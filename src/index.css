@@ -3371,3 +3371,18 @@ html:not(.dark):not(.pink-theme):not(.one-reader-active) body::before {
 html:not(.pink-theme):not(.one-reader-active) body::after {
   background: none !important; background-image: none !important;
 }
+
+/* 2026-12-15 书库页花纹透出：容器透明，不再纯白/纯黑实色盖花纹；导航不压内容 */
+html:not(.pink-theme):not(.one-reader-active) .one-library-root,
+html:not(.pink-theme):not(.one-reader-active) .one-library-main,
+html:not(.pink-theme):not(.one-reader-active) .one-library-sidebar {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+html:not(.pink-theme):not(.one-reader-active) #root div[class*="--i2-bg"],
+html:not(.pink-theme):not(.one-reader-active) #root div[class*="--color-one-bg"] {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+html:not(.pink-theme):not(.one-reader-active) .one-library-main { scroll-padding-bottom: calc(10rem + var(--one-safe-bottom, 0px)); }
