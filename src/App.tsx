@@ -385,7 +385,8 @@ export default function App() {
         m.setAttribute('content', bgColor);
       });
     }
-    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', effectiveDark ? 'black-translucent' : 'default');
+    // Keep the system status bar opaque in installed iOS PWAs; black-translucent triggers the top scroll-edge blur.
+    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', effectiveDark ? 'black' : 'default');
     // Do not clear reader styles in effect cleanup: the cleanup runs on every
     // theme/progress change and briefly exposes the underlying Library surface.
     // State-driven class/style updates above already restore the Library theme
@@ -668,6 +669,7 @@ export default function App() {
         window.matchMedia?.('(display-mode: standalone)').matches ||
         window.matchMedia?.('(display-mode: fullscreen)').matches;
       root.classList.toggle('pwa-standalone', Boolean(isStandalone));
+      root.classList.toggle('pwa-ios-standalone', Boolean(isIOS && isStandalone));
 
       if (!isIOS || !isStandalone) {
         root.style.setProperty('--one-safe-top-fallback', '0px');
