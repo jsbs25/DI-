@@ -3907,7 +3907,7 @@ export async function searchLibrary(query: string, options: LibrarySearchOptions
   if (!isQueryCompliant(query)) {
     return { results: [], sources: [] };
   }
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex', 'qurangallery', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
