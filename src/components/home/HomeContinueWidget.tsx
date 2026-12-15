@@ -10,8 +10,8 @@ const HomeBookshelf3D = lazy(() =>
 
 // 主页中间图书小书架（2026-12-15 定版，只取手法不搬原图）：
 // 木质书架一层，左侧 3D 书脊，正在读的书封面朝外带百分比，底部阅读目标。
-// 真实数据：/api/library/home-shelf（全站公开新书自动上架、去重、滚动最新20本、
-// 本人保存优先保留、私人书不进）+ 本地阅读进度百分比；
+// 真实数据：/api/library/home-shelf（只放001本人上传的PDF/EPUB、去重、滚动最新20本）
+// + 本地阅读进度百分比；
 // 阅读目标走书库同一份 loadDailyReadingGoalState。没数据如实空状态，不编假。
 
 type ShelfBook = { id: string; title: string; author?: string; cover?: string; pct: number; updatedAt: string; pages?: number };
