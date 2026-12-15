@@ -3066,8 +3066,8 @@ html.dark:not(.pink-theme) .one-topbar { background: rgba(0,0,0,.72) !important;
 /* 深浅成对修复：深色纯黑铺满+白字，浅色浅底+黑字，杜绝一半黑一半灰/白字压白底 */
 html.dark:not(.pink-theme), html.dark:not(.pink-theme) body, html.dark:not(.pink-theme) #root { background-color:#000 !important; }
 html.dark:not(.pink-theme) main, html.dark:not(.pink-theme) footer { background-color:transparent !important; }
-html.dark:not(.pink-theme) [class*="bg-white"] { background-color:rgba(30,30,36,.88) !important; }
-html.dark:not(.pink-theme) [class*="bg-[#F"], html.dark:not(.pink-theme) [class*="bg-[#f"] { background-color:rgba(30,30,36,.88) !important; }
+html.dark:not(.pink-theme) [class*="bg-white"]:not([class*="dark:bg-white"]) { background-color:rgba(30,30,36,.88) !important; }
+html.dark:not(.pink-theme) [class*="bg-[#F"]:not([class*="dark:bg-[#F"]), html.dark:not(.pink-theme) [class*="bg-[#f"]:not([class*="dark:bg-[#f"]) { background-color:rgba(30,30,36,.88) !important; }
 html:not(.dark):not(.pink-theme), html:not(.dark):not(.pink-theme) body, html:not(.dark):not(.pink-theme) #root { background-color:#ffffff !important; color:#111214; --i2-bg:#ffffff; --color-one-bg:#ffffff; --i2-text:#111214; --color-one-text:#111214; }
 html:not(.dark):not(.pink-theme):not(.one-reader-active) body::before { background:url("/one-bg-vine.webp") right center / auto 100% no-repeat !important; opacity:.16 !important; filter:invert(1) grayscale(1) !important; }
 html:not(.dark):not(.pink-theme) body::after { background:none !important; }
@@ -3098,9 +3098,9 @@ html.dark:not(.pink-theme) .i2-glass-strong,
 html.dark:not(.pink-theme) .i2-glass { background:rgba(24,24,28,.92) !important; color:#fff !important; }
 html.dark:not(.pink-theme) input::placeholder,
 html.dark:not(.pink-theme) textarea::placeholder { color:rgba(255,255,255,.55) !important; opacity:1; }
-html.dark:not(.pink-theme) button[class*="bg-white"],
-html.dark:not(.pink-theme) button[class*="bg-[#F"],
-html.dark:not(.pink-theme) button[class*="bg-[#f"] { background-color:rgba(36,36,42,.95) !important; color:#fff !important; }
+html.dark:not(.pink-theme) button[class*="bg-white"]:not([class*="dark:bg-white"]),
+html.dark:not(.pink-theme) button[class*="bg-[#F"]:not([class*="dark:bg-[#F"]),
+html.dark:not(.pink-theme) button[class*="bg-[#f"]:not([class*="dark:bg-[#f"]) { background-color:rgba(36,36,42,.95) !important; color:#fff !important; }
 /* 3 导航胶囊不裁切、内容底部留白 */
 .i2-glass-nav { overflow:visible !important; }
 html:not(.pink-theme) main { padding-bottom:calc(6.5rem + var(--one-safe-bottom,0px)); }
@@ -3121,12 +3121,13 @@ html:not(.dark):not(.pink-theme) {
 }
 html:not(.dark):not(.pink-theme) main,
 html:not(.dark):not(.pink-theme) footer { background-color:transparent !important; }
-html:not(.dark):not(.pink-theme) [class*="bg-[#F"],
-html:not(.dark):not(.pink-theme) [class*="bg-[#f"],
-html:not(.dark):not(.pink-theme) [class*="bg-gray"],
-html:not(.dark):not(.pink-theme) [class*="bg-zinc"],
-html:not(.dark):not(.pink-theme) [class*="bg-neutral"],
-html:not(.dark):not(.pink-theme) [class*="bg-stone"] { background-color:#ffffff !important; }
+/* 子串选择器必须排除 dark: 变体，否则 dark:bg-[#F2ECE0] 的主按钮在浅色被刷白底、白字消失（继续阅读） */
+html:not(.dark):not(.pink-theme) [class*="bg-[#F"]:not([class*="dark:bg-[#F"]),
+html:not(.dark):not(.pink-theme) [class*="bg-[#f"]:not([class*="dark:bg-[#f"]),
+html:not(.dark):not(.pink-theme) [class*="bg-gray"]:not([class*="dark:bg-gray"]),
+html:not(.dark):not(.pink-theme) [class*="bg-zinc"]:not([class*="dark:bg-zinc"]),
+html:not(.dark):not(.pink-theme) [class*="bg-neutral"]:not([class*="dark:bg-neutral"]),
+html:not(.dark):not(.pink-theme) [class*="bg-stone"]:not([class*="dark:bg-stone"]) { background-color:#ffffff !important; }
 html:not(.dark):not(.pink-theme) .qh-clock { background:#ffffff !important; }
 html:not(.dark):not(.pink-theme) .qh-clock-time { color:#111113 !important; }
 html:not(.dark):not(.pink-theme) .qh-clock-date,
