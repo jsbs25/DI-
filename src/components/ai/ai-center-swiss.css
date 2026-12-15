@@ -1,0 +1,38 @@
+/* ONE AI Center — Swiss editorial shell. Scoped to this module only. */
+.one-ai-center-swiss {
+  --ai-canvas: #ffffff; --ai-surface: #f7f7f5; --ai-border: #e4e4e0;
+  --ai-ink: #111111; --ai-ink-muted: #6b6b68; --ai-accent: #ff4f00;
+  --i2-bg: var(--ai-canvas); --i2-surface: var(--ai-canvas);
+  --i2-surface-elevated: var(--ai-surface); --i2-fill-secondary: var(--ai-surface);
+  --i2-border: var(--ai-border); --i2-border-strong: var(--ai-border);
+  --i2-text: var(--ai-ink); --i2-text-secondary: var(--ai-ink-muted);
+  --i2-text-tertiary: var(--ai-ink-muted); --i2-brand: var(--ai-accent);
+  --i2-brand-soft: #fff0e9; --i2-seal: var(--ai-accent); --i2-seal-soft: #fff0e9;
+  color: var(--ai-ink); background: var(--ai-canvas) !important;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+}
+.one-ai-center-swiss, .one-ai-center-swiss * { scrollbar-color: #c9c9c4 transparent; }
+.one-ai-center-swiss :where(button, input, textarea, select, [class*="rounded-"]) { border-radius: 2px !important; }
+.one-ai-center-swiss :where(button) { transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease, opacity 160ms ease; }
+.one-ai-center-swiss :where([class*="backdrop-blur"]) { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.one-ai-center-swiss :where([class*="shadow-"]) { box-shadow: none !important; }
+.one-ai-center-swiss .one-ai-center-pane, .one-ai-center-swiss .one-ai-swiss-topbar { background: var(--ai-canvas) !important; }
+.one-ai-center-swiss .one-ai-swiss-topbar { border-color: var(--ai-border) !important; }
+.one-ai-center-swiss .one-ai-swiss-ledger { max-width: 780px; padding-top: 22px; }
+.one-ai-center-swiss .one-ai-swiss-acoustic { border-color: var(--ai-border); }
+.one-ai-center-swiss .one-ai-swiss-ruler { min-width: 72px; border-bottom: 1px solid var(--ai-border); }
+.one-ai-center-swiss .one-ai-swiss-ruler span { display: block; width: 1px; min-width: 1px; background: #c8c8c2; opacity: .75; transform-origin: center; }
+.one-ai-center-swiss .one-ai-swiss-ruler span.is-active { background: var(--ai-accent); opacity: 1; }
+.one-ai-center-swiss :where(textarea, input, select) { border-color: var(--ai-border) !important; background: var(--ai-canvas) !important; color: var(--ai-ink) !important; }
+.one-ai-center-swiss :where(textarea:focus, input:focus, select:focus) { outline: 1px solid var(--ai-accent) !important; outline-offset: 1px; }
+.one-ai-center-swiss .one-composer-ring { padding: 0 !important; border: 1px solid var(--ai-border) !important; border-radius: 2px !important; background: var(--ai-canvas) !important; box-shadow: none !important; }
+.one-ai-center-swiss .one-composer-ring > .i2-glass-strong { border-radius: 2px !important; background: var(--ai-canvas) !important; box-shadow: none !important; }
+.one-ai-center-swiss .one-composer-dot { width: 3px; height: 3px; border-radius: 0 !important; background: var(--ai-accent); }
+.one-ai-center-swiss .one-composer-send { border-radius: 2px !important; background: var(--ai-ink) !important; color: white !important; }
+.one-ai-center-swiss .one-composer-field { min-height: 44px; font-size: 15px; line-height: 1.65; }
+.one-ai-center-swiss :where(.one-ai-swiss-topbar button, .one-ai-swiss-acoustic button) { min-height: 44px; min-width: 44px; }
+.one-ai-center-swiss :where(.i2-glass, .i2-glass-strong) { border: 1px solid var(--ai-border) !important; background: var(--ai-canvas) !important; box-shadow: none !important; }
+.one-ai-center-swiss :where([class*="divide-y"]) > :where(*) { border-color: var(--ai-border) !important; }
+.one-ai-center-swiss :where(.one-ai-center-pane > section) { background: var(--ai-canvas) !important; }
+@media (max-width: 1023px) { .one-ai-center-swiss .one-ai-swiss-ledger { padding-top: 16px; } .one-ai-center-swiss .one-ai-swiss-acoustic { gap: 8px; padding-inline: 10px; } }
+@media (prefers-reduced-motion: reduce) { .one-ai-center-swiss *, .one-ai-center-swiss *::before, .one-ai-center-swiss *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; } }
