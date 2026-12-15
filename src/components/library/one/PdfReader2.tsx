@@ -2323,13 +2323,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           role="toolbar"
           aria-label={locale === 'en' ? 'PDF handwriting tools' : locale === 'ar' ? 'أدوات الكتابة على PDF' : 'PDF 手写工具'}
         >
-          <button type="button" onClick={() => setInkTool('pen')} aria-pressed={inkTool === 'pen'} title="Pen" className="rounded-xl p-2">
+          <button type="button" onClick={() => setInkTool('pen')} aria-pressed={inkTool === 'pen'} title={locale === 'en' ? 'Pen' : locale === 'ar' ? 'قلم' : '钢笔'} className={`rounded-xl p-2 ${inkTool === 'pen' ? 'bg-[#9B5B2E] text-white' : 'hover:bg-black/5 dark:hover:bg-white/10'}`}>
             <PenLine className="h-4 w-4" />
           </button>
-          <button type="button" onClick={() => setInkTool('highlighter')} aria-pressed={inkTool === 'highlighter'} title="Highlighter" className="rounded-xl p-2">
+          <button type="button" onClick={() => setInkTool('highlighter')} aria-pressed={inkTool === 'highlighter'} title={locale === 'en' ? 'Highlighter' : locale === 'ar' ? 'قلم تمييز' : '荧光笔'} className={`rounded-xl p-2 ${inkTool === 'highlighter' ? 'bg-[#9B5B2E] text-white' : 'hover:bg-black/5 dark:hover:bg-white/10'}`}>
             <Highlighter className="h-4 w-4" />
           </button>
-          <button type="button" onClick={() => setInkTool('eraser')} aria-pressed={inkTool === 'eraser'} title="Eraser" className="rounded-xl p-2">
+          <button type="button" onClick={() => setInkTool('eraser')} aria-pressed={inkTool === 'eraser'} title={locale === 'en' ? 'Eraser' : locale === 'ar' ? 'ممحاة' : '橡皮擦'} className={`rounded-xl p-2 ${inkTool === 'eraser' ? 'bg-[#9B5B2E] text-white' : 'hover:bg-black/5 dark:hover:bg-white/10'}`}>
             <Eraser className="h-4 w-4" />
           </button>
           <span className="mx-0.5 h-6 w-px shrink-0" style={{ backgroundColor: glassBorder }} />
@@ -2338,20 +2338,20 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           ))}
           <span className="mx-0.5 h-6 w-px shrink-0" style={{ backgroundColor: glassBorder }} />
           {[2, 3.5, 5.5].map((size) => (
-            <button key={size} type="button" onClick={() => setInkWidth(size)} aria-pressed={inkWidth === size} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" title="Stroke width">
+            <button key={size} type="button" onClick={() => setInkWidth(size)} aria-pressed={inkWidth === size} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg" title={locale === 'en' ? 'Stroke width' : locale === 'ar' ? 'سماكة الخط' : '笔迹粗细'}>
               <span className="rounded-full" style={{ width: Math.max(3, size * 1.5), height: Math.max(3, size * 1.5), backgroundColor: tStyle.ink, opacity: inkWidth === size ? 1 : 0.55 }} />
             </button>
           ))}
-          <button type="button" onClick={() => setAllowFingerInk((value) => !value)} aria-pressed={allowFingerInk} title="Allow finger drawing" className="rounded-xl p-2">
+          <button type="button" onClick={() => setAllowFingerInk((value) => !value)} aria-pressed={allowFingerInk} title={allowFingerInk ? (locale === 'en' ? 'Finger drawing enabled' : locale === 'ar' ? 'الرسم بالإصبع مفعّل' : '已允许手指书写') : (locale === 'en' ? 'Allow finger drawing' : locale === 'ar' ? 'السماح بالرسم بالإصبع' : '允许手指书写')} className={`rounded-xl p-2 ${allowFingerInk ? 'bg-black/10 dark:bg-white/15' : 'hover:bg-black/5 dark:hover:bg-white/10'}`}>
             <Hand className="h-4 w-4" />
           </button>
-          <button type="button" onClick={() => void undoInk()} disabled={inkUndoStack.length === 0} title="Undo" className="rounded-xl p-2 disabled:opacity-30">
+          <button type="button" onClick={() => void undoInk()} disabled={inkUndoStack.length === 0} title={locale === 'en' ? 'Undo' : locale === 'ar' ? 'تراجع' : '撤销'} className="rounded-xl p-2 disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10">
             <Undo2 className="h-4 w-4" />
           </button>
-          <button type="button" onClick={() => void redoInk()} disabled={inkRedoStack.length === 0} title="Redo" className="rounded-xl p-2 disabled:opacity-30">
+          <button type="button" onClick={() => void redoInk()} disabled={inkRedoStack.length === 0} title={locale === 'en' ? 'Redo' : locale === 'ar' ? 'إعادة' : '重做'} className="rounded-xl p-2 disabled:opacity-30 hover:bg-black/5 dark:hover:bg-white/10">
             <Redo2 className="h-4 w-4" />
           </button>
-          <button type="button" onClick={() => setInkMode(false)} title="Done" className="ml-1 rounded-xl bg-[#1E1D1B] px-3 py-2 text-[12px] font-medium text-white dark:bg-[#EAE6DF] dark:text-[#181715]">
+          <button type="button" onClick={() => setInkMode(false)} title={locale === 'en' ? 'Done' : locale === 'ar' ? 'تم' : '完成'} className="ml-1 rounded-xl bg-[#1E1D1B] px-3 py-2 text-[12px] font-medium text-white dark:bg-[#EAE6DF] dark:text-[#181715]">
             {locale === 'en' ? 'Done' : locale === 'ar' ? 'تم' : '完成'}
           </button>
         </div>
