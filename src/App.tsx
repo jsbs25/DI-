@@ -1248,7 +1248,7 @@ export default function App() {
 
   return (
     <PlayerProvider>
-    <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
+    <div className="one-swiss-shell min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
       {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
