@@ -2145,10 +2145,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     if (!onDeleteAnnotation) return;
     await onDeleteAnnotation(annotation.id);
     const historyEntry: InkHistoryEntry = { action: 'delete', annotation };
-    setInkUndoStack((prev) => [
-      ...prev.filter((entry) => !(entry.action === 'add' && entry.annotation.id === annotation.id)),
-      historyEntry,
-    ].slice(-100));
+    setInkUndoStack((prev) => [...prev, historyEntry].slice(-100));
     setInkRedoStack([]);
   }, [onDeleteAnnotation]);
 
@@ -2165,9 +2162,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     if (!stroke || !onSaveInkStroke) return;
     const restored = await onSaveInkStroke(stroke, entry.annotation.pageIndex || currentPage);
     if (restored) {
-      const undoEntry: InkHistoryEntry = { action: 'add', annotation: restored };
       const redoEntry: InkHistoryEntry = { action: 'delete', annotation: restored };
-      setInkUndoStack((prev) => [...prev, undoEntry].slice(-100));
+      // Keep the original command's chronological position, but point it at the new server ID.
+      setInkUndoStack((prev) => prev.map((item) =>
+        item.action === 'add' && item.annotation.id === entry.annotation.id
+          ? { action: 'add', annotation: restored }
+          : item
+      ));
       setInkRedoStack((prev) => [...prev, redoEntry].slice(-100));
     }
   }, [currentPage, inkUndoStack, onDeleteAnnotation, onSaveInkStroke]);
