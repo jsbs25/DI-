@@ -90,6 +90,8 @@ html:not(.pink-theme):not(.one-reader-active) .one-lib-topbar {
   background: color-mix(in srgb, var(--one-swiss-surface) 94%, transparent) !important;
   border-bottom: 1px solid var(--one-swiss-line) !important;
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.55), 0 5px 18px rgba(20, 25, 28, 0.035) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   color: var(--one-swiss-text) !important;
 }
 
