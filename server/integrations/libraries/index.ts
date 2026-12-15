@@ -2972,8 +2972,19 @@ export class AsfarConnector implements LibraryConnector {
         const id = `${itemId}:${page}`;
         if (seen.has(id)) continue;
         seen.add(id);
-        const detailUrl = providerHttpUrl(row.source_detail_url);
-        const pdfUrl = providerHttpUrl(row.pdf_url);
+        const archiveSourceUrl = (raw: unknown): string | undefined => {
+          const candidate = providerHttpUrl(raw);
+          if (!candidate) return undefined;
+          try {
+            const url = new URL(candidate);
+            if (url.protocol !== 'https:' || !(url.hostname === 'archive.org' || url.hostname.endsWith('.archive.org'))) return undefined;
+            return url.toString();
+          } catch {
+            return undefined;
+          }
+        };
+        const detailUrl = archiveSourceUrl(row.source_detail_url);
+        const pdfUrl = archiveSourceUrl(row.pdf_url);
         const snippet = typeof row.text_norm === 'string' ? row.text_norm.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
         records.push(baseRecord(this.source, {
           id: `asfar:${id}`,
@@ -2984,8 +2995,8 @@ export class AsfarConnector implements LibraryConnector {
           description: snippet,
           sourceUrl: detailUrl || 'https://huggingface.co/datasets/HeshamHaroon/asfar',
           providerFullTextUrl: detailUrl,
-          rights: RightsCategory.PUBLIC_DOMAIN,
-          rightsNote: 'Asfar documents public-domain source scans and CC BY 4.0 corpus normalization. Cite the original book and source item; this connector only exposes discovery metadata and snippets.',
+          rights: RightsCategory.METADATA_ONLY,
+          rightsNote: 'The Asfar dataset normalization/metadata is CC BY 4.0, but that does not by itself grant rights to every underlying scan. Verify the original Archive.org item and book edition before reuse; ONE only exposes discovery metadata and short search snippets.',
           availability: pdfUrl ? 'official-source-only' : 'metadata-only',
           canImport: false,
           downloadLinks: [],
@@ -3898,9 +3909,13 @@ class PortalDiscoveryConnector implements LibraryConnector {
         if (!pathLooksLikeRecord || seen.has(url.href)) continue;
         seen.add(url.href);
         const description = labelHtml.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        const stableIdParameter = ['docid', 'id', 'nid'].find(key => /^[A-Za-z0-9_-]{1,80}$/.test(url.searchParams.get(key) || ''));
+        const recordIdentity = stableIdParameter
+          ? `${url.pathname}?${stableIdParameter}=${url.searchParams.get(stableIdParameter)}`
+          : url.pathname;
         records.push(baseRecord(this.source, {
-          id: `${this.source}:${url.pathname}`,
-          externalId: url.pathname,
+          id: `${this.source}:${recordIdentity}`,
+          externalId: recordIdentity,
           title: label,
           author: "",
           language: "ar",
