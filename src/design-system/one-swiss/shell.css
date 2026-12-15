@@ -382,10 +382,6 @@ html:not(.pink-theme):not(.one-reader-active) #root > div > div > main > main .q
   border-bottom-color: var(--one-swiss-line) !important;
 }
 
-html:not(.pink-theme):not(.one-reader-active) #root > div > div > main > main section.one-home-final:not(:has(.qh-clock)):not(:has(.one-weather-card)) {
-  scroll-margin-top: calc(var(--one-topbar-h, 54px) + 18px);
-}
-
 html:not(.pink-theme):not(.one-reader-active) #root > div > div > main > main .one-home-final h2 {
   color: var(--one-swiss-text) !important;
   letter-spacing: -0.018em !important;
