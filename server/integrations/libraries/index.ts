@@ -2809,7 +2809,7 @@ export class OpenITIConnector implements LibraryConnector {
 
   private release(): string {
     const value = process.env.EARTH_ONE_LIBRARY_OPENITI_RELEASE?.trim() || '2025.1.9';
-    if (!/^\d{4}\.\d{1,2}\.\d{1,2}$/.test(value)) {
+    if (!/^\\d{4}\\.\\d{1,2}\\.\\d{1,2}$/.test(value)) {
       throw new Error('Invalid EARTH_ONE_LIBRARY_OPENITI_RELEASE; expected a release such as 2025.1.9.');
     }
     return value;
@@ -2823,11 +2823,29 @@ export class OpenITIConnector implements LibraryConnector {
       if (url.protocol !== 'https:') return undefined;
       const host = url.hostname.toLowerCase();
       if (host !== 'github.com' && host !== 'raw.githubusercontent.com') return undefined;
-      if (!/^\/OpenITI(?:\/|$)/i.test(url.pathname)) return undefined;
+      if (!/^\\/OpenITI(?:\\/|$)/i.test(url.pathname)) return undefined;
       return url.toString();
     } catch {
       return undefined;
     }
+  }
+
+  private field(value: unknown): string {
+    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    return '';
+  }
+
+  private displayIdentifier(value: string): string {
+    // OpenITI's older flat catalogue stores machine identifiers such as
+    // "0748AbdAlRahmanIbnKhaldun.KitabAlIbar"; remove the author/URI prefix
+    // where possible and turn identifier separators into readable words.
+    const tail = value.includes('.') ? value.slice(value.indexOf('.') + 1) : value;
+    return tail
+      .replace(/[_-]+/g, ' ')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/\\s+/g, ' ')
+      .trim() || value;
   }
 
   async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
@@ -2849,46 +2867,82 @@ export class OpenITIConnector implements LibraryConnector {
             : undefined;
       if (!rows) throw new Error('OpenITI metadata API returned an unsupported response shape.');
 
-      const field = (row: Record<string, unknown>, keys: string[]): string => {
-        for (const key of keys) {
-          const raw = row[key];
-          const value = Array.isArray(raw) ? raw.find(item => typeof item === 'string') : raw;
-          if (typeof value === 'string' && value.trim()) return value.trim();
-          if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-        }
-        return '';
-      };
-
       const seen = new Set<string>();
       const records: ExternalLibraryRecord[] = [];
       for (const candidate of rows) {
         if (!candidate || typeof candidate !== 'object') continue;
-        const row = candidate as Record<string, unknown>;
-        const title = field(row, ['title', 'book_title', 'title_ar', 'title_ara', 'title_latin', 'name']);
-        if (!title) continue;
-        const author = field(row, ['author', 'author_name', 'author_ar', 'author_ara', 'author_full']) || 'Unknown Author';
-        const originalUrl = this.officialRecordUrl(row.url) ||
+        const row = candidate as Record<string, any>;
+        const text = row.text && typeof row.text === 'object' ? row.text : {};
+        const manuscript = row.manuscript && typeof row.manuscript === 'object' ? row.manuscript : {};
+        const releaseInfo = row.release_version && typeof row.release_version === 'object' ? row.release_version : {};
+        const firstAuthor = Array.isArray(text.author) ? text.author.find((item: any) => item && typeof item === 'object') || {} : {};
+
+        const manuscriptTitles = Array.isArray(manuscript.titles)
+          ? manuscript.titles.map((item: any) => this.field(item?.title)).filter(Boolean)
+          : [];
+        const rawTitle = this.field(text.title_lat_prefered) ||
+          this.field(text.title_ar_prefered) ||
+          this.field(manuscript.shelfmark) ||
+          manuscriptTitles[0] ||
+          this.field(row.book_title) ||
+          this.field(row.book) ||
+          this.field(row.title) ||
+          this.field(row.title_ar) ||
+          this.field(row.title_ara) ||
+          this.field(row.title_latin) ||
+          this.field(row.name);
+        if (!rawTitle) continue;
+
+        const title = row.book || row.book_title
+          ? this.displayIdentifier(rawTitle)
+          : rawTitle;
+
+        const rawAuthors = [
+          this.field(firstAuthor.author_lat_prefered),
+          this.field(firstAuthor.author_ar_prefered),
+          this.field(row.author_name),
+          this.field(row.author_ar),
+          this.field(row.author_ara),
+          this.field(row.author_full),
+          this.field(row.author)
+        ].filter(Boolean);
+        const author = rawAuthors[0] || 'Unknown Author';
+        const authors = [...new Set(rawAuthors)].slice(0, 5);
+
+        const originalUrl = this.officialRecordUrl(releaseInfo.url) ||
+          this.officialRecordUrl(row.url) ||
           this.officialRecordUrl(row.github_url) ||
           this.officialRecordUrl(row.text_url);
-        const rawIdentity = field(row, ['id', 'version_uri', 'version_id', 'uri']) || originalUrl || `${title}|${author}`;
+        const rawIdentity = this.field(row.version_code) ||
+          this.field(row.version_uri) ||
+          this.field(row.version_id) ||
+          this.field(row.id) ||
+          originalUrl ||
+          `${rawTitle}|${author}`;
         const externalId = rawIdentity.slice(0, 240);
         const key = externalId.toLowerCase();
         if (seen.has(key)) continue;
         seen.add(key);
 
-        const year = field(row, ['year', 'edition_year', 'date']);
-        const tags = field(row, ['tags', 'genre', 'text_type']);
-        const textUrl = originalUrl && /\.(?:txt|md|markdown|ya?ml)(?:$|[?#])/i.test(originalUrl)
+        const rawYear = this.field(row.year) || this.field(row.edition_year);
+        const tags = this.field(row.tags) ||
+          this.field(releaseInfo.tags) ||
+          this.field(row.genre) ||
+          this.field(row.text_type);
+        const textUrl = originalUrl && /\\.(?:txt|md|markdown|ya?ml)(?:$|[?#])/i.test(originalUrl)
           ? originalUrl
           : undefined;
+        const authorDeathDate = this.field(firstAuthor.date) || this.field(row.date);
+        const language = this.field(row.language).split(',')[0]?.trim() || 'ar';
+
         records.push(baseRecord(this.source, {
           id: `openiti:${encodeURIComponent(externalId).slice(0, 240)}`,
           externalId,
           title,
           author,
-          authors: author === 'Unknown Author' ? [] : [author],
-          language: 'ar',
-          year: /^\d{3,4}$/.test(year) ? year : undefined,
+          authors,
+          language: language.toLowerCase() === 'ara' ? 'ar' : language,
+          year: /^\\d{3,4}$/.test(rawYear) ? rawYear : undefined,
           description: tags ? `OpenITI catalogue tags: ${tags.slice(0, 300)}` : '',
           sourceUrl: originalUrl || 'https://kitab-project.org/explore',
           providerFullTextUrl: textUrl,
@@ -2900,10 +2954,14 @@ export class OpenITIConnector implements LibraryConnector {
           downloadLinks: [],
           metadata: {
             release,
-            versionUri: field(row, ['version_uri', 'uri']),
-            textType: field(row, ['text_type']),
+            versionCode: this.field(row.version_code),
+            versionUri: this.field(row.version_uri) || this.field(row.uri),
+            textType: this.field(row.text_type) || this.field(releaseInfo.text_type),
+            authorDeathDate: authorDeathDate || undefined,
+            manuscriptShelfmark: this.field(manuscript.shelfmark) || undefined,
             tags: tags || undefined,
-            recordId: field(row, ['id'])
+            recordId: this.field(row.id),
+            analysisPriority: this.field(releaseInfo.analysis_priority) || undefined
           }
         }));
         if (records.length >= cap(limit)) break;
@@ -2926,7 +2984,7 @@ export class OpenITIConnector implements LibraryConnector {
       : propagateFailure(result, 'OpenITI item rights must be verified from the original text version.');
   }
   async getFullText() {
-    return unsupported<FullText>('OpenITI text files are hosted by the corpus maintainers; verify the individual version and license at the official source before opening or importing.');
+    return unsupported<FullText>('OpenITI text files are hosted by the corpus maintainers; verify the individual text version and license at the official source before opening or importing.');
   }
   async getDownloadLinks() {
     return unsupported<string[]>('OpenITI metadata discovery does not itself authorize bulk download or local import.');
@@ -2934,6 +2992,7 @@ export class OpenITIConnector implements LibraryConnector {
   getSourceInformation() {
     return enabledSourceInformation(this.source, [
       'Uses the public KITAB Metadata API used by the official Explore frontend: /{release}/version/all/ with server-side pagination and search.',
+      'Maps the official response fields (version_code, text.title_lat_prefered/title_ar_prefered, text.author, release_version.url) and the legacy flat OpenITI catalogue fields.',
       'The default release follows the official client default (2025.1.9) and can be overridden with EARTH_ONE_LIBRARY_OPENITI_RELEASE.',
       'Returns Arabic corpus metadata and validated OpenITI GitHub provenance links only. Rights are METADATA_ONLY until each text version is independently verified.'
     ]);
