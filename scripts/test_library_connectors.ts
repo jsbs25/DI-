@@ -751,6 +751,7 @@ async function main() {
     assert.equal(ibnKhaldun.canImport, false);
     assert.equal(ibnKhaldun.sourceUrl, 'https://raw.githubusercontent.com/OpenITI/0748AH/master/data/0748AH.Abd-al-Rahman-Ibn-Khaldun.Kitab_al-Ibar.mARkdown');
     assert.equal(ibnKhaldun.providerFullTextUrl, ibnKhaldun.sourceUrl);
+    assert.equal(ibnKhaldun.textUrl, undefined, 'OpenITI provenance links must not be exposed as importable in-site text URLs');
     assert.equal(openitiResults.results[1].sourceUrl, 'https://kitab-project.org/explore', 'untrusted record URLs are never promoted to clickable source links');
     assert.equal(openitiResults.results[1].providerFullTextUrl, undefined);
     const openitiRequest = new URL(requests.find(url => url.includes('kitab-metadata-api.azurewebsites.net/'))!);
