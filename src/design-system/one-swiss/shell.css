@@ -659,3 +659,55 @@ html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
   [class*="bg-[var(--i2-seal)]"][class*="text-white"]:not([class*="hover:text-white"]) {
   color: #171a1c !important;
 }
+
+
+/* Shared geometry tokens: reduce the legacy 20–28px radius scale and glass
+   blur to a quieter, more precise Swiss system. Clock/weather use independent
+   component tokens and are intentionally unaffected. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) {
+  --i2-radius-xs: 4px;
+  --i2-radius-sm: 6px;
+  --i2-radius-md: 8px;
+  --i2-radius-lg: 10px;
+  --i2-radius-xl: 14px;
+  --i2-radius-card: 14px;
+  --i2-radius-card-lg: 16px;
+  --i2-radius-button: 8px;
+  --i2-radius-btn: 8px;
+  --i2-radius-nav: 16px;
+  --i2-radius-sheet: 16px;
+  --i2-radius-pill: 999px;
+
+  --radius-i2-xs: var(--i2-radius-xs);
+  --radius-i2-sm: var(--i2-radius-sm);
+  --radius-i2-md: var(--i2-radius-md);
+  --radius-i2-lg: var(--i2-radius-lg);
+  --radius-i2-xl: var(--i2-radius-xl);
+  --radius-i2-card: var(--i2-radius-card);
+  --radius-i2-card-lg: var(--i2-radius-card-lg);
+  --radius-i2-button: var(--i2-radius-button);
+  --radius-i2-nav: var(--i2-radius-nav);
+  --radius-i2-sheet: var(--i2-radius-sheet);
+  --radius-i2-pill: var(--i2-radius-pill);
+
+  --i2-blur-sm: 4px;
+  --i2-blur-md: 8px;
+  --i2-blur-lg: 12px;
+  --i2-blur-nav: 8px;
+  --blur-i2-sm: var(--i2-blur-sm);
+  --blur-i2-md: var(--i2-blur-md);
+  --blur-i2-lg: var(--i2-blur-lg);
+  --blur-i2-nav: var(--i2-blur-nav);
+
+  --i2-shadow-xs: 0 1px 2px rgba(25, 29, 32, 0.035);
+  --i2-shadow-xl: 0 16px 40px rgba(25, 29, 32, 0.09);
+  --shadow-i2-xs: var(--i2-shadow-xs);
+  --shadow-i2-xl: var(--i2-shadow-xl);
+}
+
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) {
+  --i2-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.16);
+  --i2-shadow-xl: 0 18px 44px rgba(0, 0, 0, 0.3);
+  --shadow-i2-xs: var(--i2-shadow-xs);
+  --shadow-i2-xl: var(--i2-shadow-xl);
+}
