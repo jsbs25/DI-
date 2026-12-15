@@ -320,69 +320,30 @@ export const OneHome: React.FC<Props> = ({
       }}
     >
       <div className="one-home-container mx-auto w-full px-4 sm:px-6">
-        <header className="one-home-masthead">
-          <div className="one-home-masthead-meta">
-            <span>{isZh ? '个人数字空间' : lang === 'ar' ? 'مساحتك الرقمية' : 'PERSONAL DIGITAL SPACE'}</span>
-          </div>
-          <div className="one-home-masthead-meta">
-            <span>EST. 2026</span>
-            <span>AMMAN · JORDAN</span>
-          </div>
-        </header>
+        
 
-        <section className="one-home-hero" aria-label={isZh ? '欢迎回到 ONE' : 'Welcome to ONE'}>
-          <div className="one-home-hero-copy">
-            <div className="one-home-eyebrow">
-              <span className="one-home-eyebrow-rule" />
-              <span>{isZh ? '一个属于你的数字空间' : lang === 'ar' ? 'مساحتك الرقمية الخاصة' : 'YOUR PERSONAL DIGITAL SPACE'}</span>
-            </div>
-            <h1 dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang === 'ar' ? 'ar' : undefined}>
-              {isZh
-                ? <>让阅读、学习与连接，<br className="hidden sm:block" />回到简单。</>
-                : lang === 'ar'
-                  ? 'مساحة هادئة للقراءة والتعلم والتواصل'
-                  : 'A quieter space to read, learn and connect.'}
-            </h1>
-            <p className="one-home-hero-subtitle">
-              {isZh
-                ? '把时间留给值得的事情。'
-                : lang === 'ar'
-                  ? 'امنح وقتك لما يستحق.'
-                  : 'Make room for what matters.'}
-            </p>
-            <div className="one-home-quote" dir="rtl">
-              <p className="qh-arabic" lang="ar">{verse.ar}</p>
-              <p dir={lang === 'ar' ? 'rtl' : 'ltr'} className="one-home-quote-translation">
-                {isZh ? verse.zh : lang === 'ar' ? '' : verse.en}
-              </p>
-            </div>
+        <section className="one-home-hero" aria-label={isZh ? '时间、名言与天气' : 'Time, proverb and weather'}>
+          <div className="one-home-clock-open">
+            <HomeClockWidget dateLine={clockDateLine} weatherLine={null} pinkTheme={pinkTheme} />
           </div>
-
-          <aside className="one-home-time-column" aria-label={isZh ? '时间与天气' : 'Time and weather'}>
-            <div className="one-home-clock-panel">
-              <div className="one-home-panel-label">
-                <span>{isZh ? '当地时间' : lang === 'ar' ? 'الوقت المحلي' : 'LOCAL TIME'}</span>
-                <span>AMM / 001</span>
-              </div>
-              <div className="one-home-clock-wrap">
-                <HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} />
-              </div>
+          <div className="one-home-quote" dir="rtl" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
+            <p className="qh-arabic" lang="ar">{verse.ar}</p>
+            <p dir={lang === 'ar' ? 'rtl' : 'ltr'} className="one-home-quote-translation">{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
+          </div>
+          {weatherData && (
+            <div className="one-home-weather-compact" aria-label={isZh ? '实时天气' : 'Live weather'}>
+              <HomeWeatherCard data={weatherData} lang={lang} proverbAr="" proverbSub="" />
             </div>
-            {weatherData && (
-              <div className="one-home-weather-compact" aria-label={isZh ? '实时天气' : 'Live weather'}>
-                <HomeWeatherCard data={weatherData} lang={lang} proverbAr="" proverbSub="" />
-              </div>
-            )}
-          </aside>
+          )}
         </section>
 
         <section className="one-home-spaces" aria-label={isZh ? '核心空间' : 'Core spaces'}>
           <div className="one-home-section-heading">
             <div>
-              <span className="one-home-section-index">01 / SPACES</span>
+              
               <h2>{isZh ? '你的空间' : lang === 'ar' ? 'مساحاتك' : 'Your spaces'}</h2>
             </div>
-            <span className="one-home-section-note">{isZh ? '四个入口 · 一个空间' : 'FOUR ENTRANCES · ONE SPACE'}</span>
+            
           </div>
 
           <div className="one-home-feature-grid">
@@ -399,7 +360,7 @@ export const OneHome: React.FC<Props> = ({
                     aria-label={feature.title}
                   >
                     <span className="one-home-feature-topline">
-                      <span>0{index + 1}</span>
+                      <span />
                       <Icon aria-hidden="true" />
                     </span>
                     <span className="one-home-feature-name">{feature.title}</span>
@@ -415,7 +376,7 @@ export const OneHome: React.FC<Props> = ({
 
         <section className="one-home-tools" aria-label={isZh ? '快捷工具' : 'Quick tools'}>
           <div className="one-home-tools-label">
-            <span className="one-home-section-index">02 / TOOLS</span>
+            
             <span>{isZh ? '快捷工具' : lang === 'ar' ? 'أدوات سريعة' : 'Quick tools'}</span>
           </div>
           {features.filter((feature) => feature.id === 'interpreter').map((feature) => {
@@ -464,7 +425,7 @@ export const OneHome: React.FC<Props> = ({
         <section className="one-home-reading-section">
           <div className="one-home-section-heading">
             <div>
-              <span className="one-home-section-index">03 / READING</span>
+              
               <h2>{isZh ? '继续阅读' : lang === 'ar' ? 'متابعة القراءة' : 'Continue reading'}</h2>
             </div>
             <button type="button" className="one-home-section-link" onClick={() => onSelectTab('library')}>
@@ -483,10 +444,7 @@ export const OneHome: React.FC<Props> = ({
           </div>
         </section>
 
-        <footer className="one-home-footer">
-          <span>ONE — ONE ORIGIN. BOUNDLESS CONNECTION.</span>
-          <span>AMMAN · 2026</span>
-        </footer>
+        
       </div>
 
       <DailyStudyPlaque
