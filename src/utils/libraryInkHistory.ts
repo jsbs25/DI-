@@ -14,7 +14,7 @@ export function replaceRestoredInkHistoryEntry(
   previousAnnotationId: string,
   restoredAnnotation: BookAnnotation,
 ): InkHistoryEntry[] {
-  return entries.map((entry) =>
+  return entries.map<InkHistoryEntry>((entry) =>
     entry.action === 'add' && entry.annotation.id === previousAnnotationId
       ? { action: 'add', annotation: restoredAnnotation }
       : entry
