@@ -10838,7 +10838,7 @@ app.get('/api/library/search', async (req, res) => {
     if (!isQueryCompliant(q.trim())) {
       return res.json({ success: true, query: q.trim(), results: [], facets: buildLibraryFacets([]) });
     }
-    const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
+    const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall', 'asfar', 'openiti'];
     let selectedSources: LibrarySource[] | undefined;
     const sourceParam = req.query.sources ?? req.query.source;
     if (typeof sourceParam === 'string' && sourceParam.trim()) {
@@ -10851,7 +10851,7 @@ app.get('/api/library/search', async (req, res) => {
     const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 8;
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(10, Math.floor(rawLimit))) : 8;
     const coverOnly = req.query.coverOnly === 'true' || req.query.coverOnly === '1';
-    const defaultSearchSources: LibrarySource[] = ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','gutenberg','standardebooks','planetebook','kanripo','hindawi','openlibrary','ctext','shuge','doab','gutendex', ...(process.env.QAF_AI_API_KEY?.trim() ? ['qaf' as LibrarySource] : [])];
+    const defaultSearchSources: LibrarySource[] = ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','gutenberg','standardebooks','planetebook','kanripo','hindawi','openlibrary','ctext','shuge','doab','gutendex','asfar','openiti','alwaraq','islamweb','noorbook','qdl', ...(process.env.QAF_AI_API_KEY?.trim() ? ['qaf' as LibrarySource] : [])];
     const effectiveSources = (selectedSources
       ? selectedSources.filter(src => src !== 'archive')
       : defaultSearchSources.filter(src => src !== 'archive' && src !== 'wikisource' && src !== 'ar_wikisource')) as LibrarySource[];
@@ -10863,7 +10863,7 @@ app.get('/api/library/search', async (req, res) => {
       isBookCompliant(r) &&
       (!coverOnly || hasVerifiedRealCover(r.coverImage)) &&
       !isJunkBook(r.title, r.author, r.source, r.description) &&
-      (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall','planetebook','kanripo'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl)
+      (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall','planetebook','kanripo','asfar','openiti','alwaraq','islamweb','noorbook','qdl','qaf'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl)
     );
     try { absorbExternalRecords(cleanResults); } catch { /* 入库失败不挡搜索 */ }
     res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), facets: buildLibraryFacets(cleanResults) });
