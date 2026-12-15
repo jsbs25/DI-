@@ -358,9 +358,8 @@ html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .i2-gla
 }
 
 
-/* Home shell refinement: widen only the content frame and polish its editorial
-   metadata/title hierarchy. Clock and weather components are intentionally
-   excluded from every selector in this block. */
+/* Home metadata and headings: retain existing dimensions and geometry.
+   Clock/weather component elements and the adjacent clock placement stay intact. */
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) #root > div > div > main > main .qh-meta {
   /* Color only: preserve its exact dimensions so the adjacent clock stays in place. */
   color: var(--one-swiss-text-muted) !important;
