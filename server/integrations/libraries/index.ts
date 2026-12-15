@@ -53,7 +53,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall' | 'planetebook' | 'kanripo';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall' | 'planetebook' | 'kanripo' | 'openiti' | 'asfar' | 'ishamela';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -158,6 +158,12 @@ export interface LibrarySearchOptions {
   timeoutMs?: number;
 }
 
+/** ONE Library 阿拉伯数字图书馆统一搜索默认书源（2026-12-16 规格）。
+ * 只含阿拉伯文书源；中文/英文源基础设施保留但不进默认搜索，不混入结果。 */
+export const ARABIC_LIBRARY_SOURCES: LibrarySource[] = [
+  'shamela', 'noorbook', 'waqfeya', 'aco', 'hindawi', 'openiti', 'asfar', 'ishamela',
+  'qurangallery', 'turath', 'islamhouse',
+];
 export interface LibraryFacetEntry {
   value: string;
   count: number;
@@ -236,7 +242,10 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   gutendex: 'Gutendex',
   unpaywall: 'Unpaywall',
   planetebook: 'Planet eBook',
-  kanripo: 'Kanripo 汉籍库'
+  kanripo: 'Kanripo 汉籍库',
+  openiti: 'OpenITI',
+  asfar: 'Asfar',
+  ishamela: 'iShamela'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -275,7 +284,10 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   gutendex: { env: 'EARTH_ONE_LIBRARY_GUTENDEX_ENABLED', website: 'https://gutendex.com', api: 'https://gutendex.com/books/' },
   unpaywall: { env: 'EARTH_ONE_LIBRARY_UNPAYWALL_ENABLED', website: 'https://unpaywall.org', api: 'https://api.unpaywall.org/v2/' },
   planetebook: { env: 'EARTH_ONE_LIBRARY_PLANETEBOOK_ENABLED', website: 'https://www.planetebook.com', api: 'https://www.planetebook.com/wp-json/wp/v2/posts' },
-  kanripo: { env: 'EARTH_ONE_LIBRARY_KANRIPO_ENABLED', website: 'https://www.kanripo.org', api: 'https://api.github.com/repos/kanripo/' }
+  kanripo: { env: 'EARTH_ONE_LIBRARY_KANRIPO_ENABLED', website: 'https://www.kanripo.org', api: 'https://api.github.com/repos/kanripo/' },
+  openiti: { env: 'EARTH_ONE_LIBRARY_OPENITI_ENABLED', website: 'https://kitab-project.org/docs/openITI', api: 'https://api.github.com/search/repositories' },
+  asfar: { env: 'EARTH_ONE_LIBRARY_ASFAR_ENABLED', website: 'https://huggingface.co/datasets/HeshamHaroon/asfar', api: 'https://huggingface.co/api/datasets/HeshamHaroon/asfar' },
+  ishamela: { env: 'EARTH_ONE_LIBRARY_ISHAMELA_ENABLED', website: 'https://www.ishamela.online', api: 'https://www.ishamela.online' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
@@ -3762,6 +3774,86 @@ class UnpaywallConnector implements LibraryConnector {
   getSourceInformation() { return enabledSourceInformation("unpaywall", ["Resolves open-access PDF editions for DOIs via Unpaywall."]); }
 }
 
+
+/** OpenITI：CC BY-NC-SA 4.0 开放语料，无官方搜索 API；用 GitHub 公开仓库搜索
+ * 检索 OpenITI 组织下的文本仓库（真实结果，非编造）。全文为 mARkdown，
+ * 仅非商业+署名+相同许可；不提供 PDF/EPUB 下载。 */
+export class OpenItiConnector implements LibraryConnector {
+  readonly source = 'openiti' as const;
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(`${q} org:OpenITI`)}&per_page=${cap(limit)}`;
+      const body = await requestText('openiti', url);
+      const data = JSON.parse(body);
+      const items: any[] = Array.isArray(data?.items) ? data.items : [];
+      return ok(items.slice(0, cap(limit)).map((it: any) => baseRecord('openiti', {
+        id: `openiti:${it.full_name}`,
+        externalId: String(it.full_name || ''),
+        title: String(it.name || it.full_name || ''),
+        author: '',
+        language: 'ar',
+        description: String(it.description || 'OpenITI 阿拉伯文开放语料文本仓库（mARkdown 全文）'),
+        sourceUrl: String(it.html_url || 'https://github.com/OpenITI'),
+        providerFullTextUrl: String(it.html_url || ''),
+        rights: RightsCategory.OPEN_LICENSE,
+        rightsNote: 'OpenITI 语料 CC BY-NC-SA 4.0：非商业、署名、相同方式共享。',
+        availability: 'open-corpus',
+        canImport: false,
+      })));
+    } catch (e) { return failed(e); }
+  }
+  async getBook(locator: BookLocator) {
+    const id = String(locator.record?.externalId || locator.id || '');
+    if (!id) return unsupported<ExternalLibraryRecord>('OpenITI 需要仓库全名定位。');
+    return ok(baseRecord('openiti', {
+      id: `openiti:${id}`, externalId: id, title: locator.record?.title || id,
+      author: locator.record?.author || '', language: 'ar',
+      description: locator.record?.description || '',
+      sourceUrl: `https://github.com/${id}`, providerFullTextUrl: `https://github.com/${id}`,
+      rights: RightsCategory.OPEN_LICENSE,
+      rightsNote: 'OpenITI 语料 CC BY-NC-SA 4.0：非商业、署名、相同方式共享。',
+      availability: 'open-corpus', canImport: false,
+    }));
+  }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability() { return ok({ availability: 'open-corpus', license: 'CC BY-NC-SA 4.0' }); }
+  async getFullText() { return unsupported<FullText>('OpenITI 全文为 GitHub/Zenodo mARkdown 语料，需自建索引后接入；当前不伪造全文。'); }
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() { return enabledSourceInformation('openiti', ['CC BY-NC-SA 4.0，非商业+署名+相同许可；GitHub 公开检索。']); }
+}
+
+/** Asfar（HF 数据集 HeshamHaroon/asfar）：无官方搜索 API，底层书权利须逐书核。
+ * 适配器如实返回 unsupported，不抓取、不编造结果；仅提供数据集入口信息。 */
+export class AsfarConnector implements LibraryConnector {
+  readonly source = 'asfar' as const;
+  async search(): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    return unsupported('Asfar 无官方搜索 API；数据集须逐书核权利后自建索引，当前不提供搜索结果。');
+  }
+  async getBook() { return unsupported<ExternalLibraryRecord>('Asfar 无官方书籍详情接口。'); }
+  getMetadata(locator: BookLocator) { return this.getBook(); }
+  async getAvailability() { return unsupported('Asfar 逐书权利未核，不提供可用性承诺。'); }
+  async getFullText() { return unsupported<FullText>('Asfar 全文须逐书核权利后接入。'); }
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() { return enabledSourceInformation('asfar', ['HF 数据集声明 CC BY 4.0，底层书逐书核权利；无搜索 API。']); }
+}
+
+/** iShamela：非官方阅读器 App，代码 MIT，书数据为第三方转存，不构成授权。
+ * 适配器如实 unsupported；文本走 Shamela 官方 MCP。 */
+export class IShamelaConnector implements LibraryConnector {
+  readonly source = 'ishamela' as const;
+  async search(): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    return unsupported('iShamela 无对外搜索 API，书数据非官方授权；请用 Shamela 官方源。');
+  }
+  async getBook() { return unsupported<ExternalLibraryRecord>('iShamela 无官方书籍详情接口。'); }
+  getMetadata(locator: BookLocator) { return this.getBook(); }
+  async getAvailability() { return unsupported('iShamela 不提供书目可用性接口。'); }
+  async getFullText() { return unsupported<FullText>('iShamela 文本非官方授权，不接入。'); }
+  async getDownloadLinks() { return ok([]); }
+  getSourceInformation() { return enabledSourceInformation('ishamela', ['非官方 App；代码 MIT，书数据不构成 Shamela 授权。']); }
+}
+
 export function createLibraryConnectors(): Record<LibrarySource, LibraryConnector> {
   const megaDeps = { RightsCategory, ok, unsupported, failed, requestText, baseRecord, enabledSourceInformation, cap };
   return {
@@ -3801,7 +3893,10 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     gutendex: createGutendexConnector(megaDeps),
     unpaywall: new UnpaywallConnector(),
     planetebook: createPlanetEbookConnector(megaDeps),
-    kanripo: createKanripoConnector(megaDeps)
+    kanripo: createKanripoConnector(megaDeps),
+    openiti: new OpenItiConnector(),
+    asfar: new AsfarConnector(),
+    ishamela: new IShamelaConnector()
   };
 }
 
@@ -3903,6 +3998,36 @@ function dedupeByExactIdentifier(records: ExternalLibraryRecord[]): ExternalLibr
   return output;
 }
 
+
+/** 阿拉伯语拼写变体归一：去变音符号/ tatweel，统一 ة/ه、ي/ى、إأآ/ا、ؤ/و、ئ/ي。 */
+export function normalizeArabicKey(value: string): string {
+  return String(value || '')
+    .replace(/[ً-ٰٟـ]/g, '')
+    .replace(/[إأآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
+    .replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+    .toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+}
+/** 跨源同书合并：归一书名+作者相同则合并，保留 alternateSources 显示真实来源。 */
+function dedupeByTitleAuthor(records: ExternalLibraryRecord[]): ExternalLibraryRecord[] {
+  const byKey = new Map<string, ExternalLibraryRecord>();
+  const out: ExternalLibraryRecord[] = [];
+  for (const r of records) {
+    const key = `${normalizeArabicKey(r.title)}|${normalizeArabicKey(r.author)}`;
+    if (!normalizeArabicKey(r.title)) { out.push(r); continue; }
+    const existing = byKey.get(key);
+    if (!existing) { byKey.set(key, r); out.push(r); continue; }
+    existing.alternateSources ||= [];
+    if (r.source !== existing.source && !existing.alternateSources.some(a => a.source === r.source && a.url === r.sourceUrl)) {
+      existing.alternateSources.push({ source: r.source, name: r.sourceName, url: r.sourceUrl });
+    }
+    if (!existing.coverImage && r.coverImage) existing.coverImage = r.coverImage;
+    if (!existing.pdfUrl && r.pdfUrl) existing.pdfUrl = r.pdfUrl;
+    if (!existing.epubUrl && r.epubUrl) existing.epubUrl = r.epubUrl;
+    if (!existing.textUrl && r.textUrl) existing.textUrl = r.textUrl;
+  }
+  return out;
+}
+
 export async function searchLibrary(query: string, options: LibrarySearchOptions = {}): Promise<{ results: ExternalLibraryRecord[]; sources: SourceSearchStatus[] }> {
   if (!isQueryCompliant(query)) {
     return { results: [], sources: [] };
@@ -3939,7 +4064,7 @@ export async function searchLibrary(query: string, options: LibrarySearchOptions
     if (response.status === 'ok') results.push(...filteredData);
     sources.push({ source: connector.source, name: SOURCE_NAMES[connector.source], status: response.status, count: filteredData.length, reason: response.reason });
   }
-  const deduped = dedupeByExactIdentifier(results);
+  const deduped = dedupeByTitleAuthor(dedupeByExactIdentifier(results));
   deduped.sort((a, b) => Number(hasVerifiedRealCover(b.coverImage)) - Number(hasVerifiedRealCover(a.coverImage)));
   return { results: deduped, sources };
 }
