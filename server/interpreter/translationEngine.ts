@@ -690,6 +690,7 @@ export async function optimizeSessionTranscript(opts: {
   sessionTitle: string;
   sourceLanguage: string;
   targetLanguage: string;
+  mode?: string;
   segments: InterpreterTranscriptSegmentRow[];
 }): Promise<{
   ok: boolean;
@@ -729,8 +730,16 @@ export async function optimizeSessionTranscript(opts: {
     translation: s.translatedText,
   }));
 
+  const modeStyleGuide =
+    opts.mode === 'meeting'
+      ? `Scene mode is MEETING NOTES (会议速记): In executiveSummary, focus on key conclusions, decisions reached, open disagreements, and explicit action items with owners/deadlines in clear Simplified Chinese (or matching targetLanguage). In learningNotes, list concrete next steps and follow-up reminders.`
+      : opts.mode === 'live_call' || opts.mode === 'face_to_face'
+        ? `Scene mode is MULTI-PERSON SHARED SESSION (多人共享): In executiveSummary, summarize each speaker's key viewpoints, shared consensus, and next steps clearly. In learningNotes, note important takeaways and cross-language clarifications.`
+        : `Scene mode is CLASSROOM LECTURE (上课听讲): In executiveSummary, break down the core knowledge points, concepts explained by the instructor, and any homework/exam reminders in clear, structured Simplified Chinese (or matching targetLanguage). In learningNotes, provide intuitive plain-language explanations of difficult grammar, rules, or academic concepts mentioned.`;
+
   const systemInstruction = [
-    `You are an expert bilingual conference editor preparing a professional transcript record.`,
+    `You are an expert bilingual lecture and meeting editor preparing a high-clarity structured record.`,
+    modeStyleGuide,
     `Rules (STRICT):`,
     `1. Correct obvious ASR mistakes, restore natural punctuation and grammar, remove accidental duplicate ASR fragments.`,
     `2. NEVER invent missing sentences, NEVER alter the speaker's intended meaning, NEVER omit important facts, numbers, dates, currency, religious, legal, medical, or academic terms.`,
@@ -1218,4 +1227,164 @@ export async function polishFinalizedTurn(opts: {
     translatedText: rawTgt,
     provider: 'none',
   };
+}
+
+
+export type SyncAiIntent = 'custom' | 'explain_missed' | 'action_items' | 'summarize';
+
+/**
+ * LecSync-style Live Transcript-Grounded AI Assistant (Sync AI).
+ */
+export async function answerLiveSessionQuestion(opts: {
+  question?: string;
+  intent?: SyncAiIntent;
+  mode?: string;
+  sessionTitle?: string;
+  myLanguage?: string;
+  otherLanguage?: string;
+  uiLanguage?: string;
+  segments: Array<{
+    speakerLabel?: string;
+    sourceLanguage?: string;
+    targetLanguage?: string;
+    sourceText: string;
+    translatedText: string;
+  }>;
+  livePartial?: { sourceText?: string; translatedText?: string } | null;
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
+}): Promise<{ ok: boolean; answer: string; provider: string; error?: string }> {
+  const intent: SyncAiIntent = opts.intent || 'custom';
+  const uiLang = normalizeLangCode(opts.uiLanguage || opts.myLanguage || 'zh');
+  const replyLangLabel = uiLang === 'en' ? 'English' : uiLang === 'ar' ? 'Arabic' : 'Simplified Chinese (简体中文)';
+
+  const cleanSegs = (opts.segments || [])
+    .filter((s) => (s.sourceText || '').trim() || (s.translatedText || '').trim())
+    .slice(-80);
+
+  const transcriptLines = cleanSegs.map((s, idx) => {
+    const spk = (s.speakerLabel || `发言人 ${(idx % 2) + 1}`).trim();
+    const src = (s.sourceText || '').trim();
+    const tgt = (s.translatedText || '').trim();
+    return `[${idx + 1}] ${spk}\n  原文: ${src || '(无)'}\n  译文: ${tgt || '(无)'}`;
+  });
+
+  if (opts.livePartial && ((opts.livePartial.sourceText || '').trim() || (opts.livePartial.translatedText || '').trim())) {
+    transcriptLines.push(
+      `[正在说 / LIVE]\n  原文: ${(opts.livePartial.sourceText || '').trim() || '(识别中)'}\n  译文: ${(opts.livePartial.translatedText || '').trim() || '(翻译中)'}`,
+    );
+  }
+
+  const hasTranscript = transcriptLines.length > 0;
+  const recentWindow = transcriptLines.slice(-8).join('\n');
+  const fullContext = transcriptLines.join('\n').slice(-14000);
+
+  const modeTone =
+    opts.mode === 'meeting'
+      ? '当前场景为【会议速记】：回答干练直接，重点突出结论、负责人、决策分歧与待办事项。'
+      : opts.mode === 'live_call' || opts.mode === 'face_to_face'
+        ? '当前场景为【多人共享对话】：回答清晰标注不同发言人的核心观点、共识与后续衔接事项。'
+        : '当前场景为【上课听讲】：像一位耐心的双语助教，把刚讲的知识点、语法/术语拆解成通俗易懂的大白话，并点明考点或作业要求。';
+
+  let intentInstruction = '';
+  let effectiveQuestion = String(opts.question || '').trim();
+  if (intent === 'explain_missed') {
+    intentInstruction =
+      '用户刚刚点击了「没听懂」。请重点聚焦【最近几段话】，用最直观的大白话分点解释：1) 刚刚核心在讲什么；2) 里面容易卡壳的关键外语词/语法/专业概念（附上原文词对照）；3) 结合前面上下文为什么这么讲。';
+    if (!effectiveQuestion) effectiveQuestion = '刚才那几句我没听懂，请用大白话帮我拆解讲明白。';
+  } else if (intent === 'action_items') {
+    intentInstruction =
+      opts.mode === 'meeting'
+        ? '用户点击了「要干嘛」。请严格从转录内容里提取所有待办任务、分工、截止时间与下一步行动清单；如果目前还没提到明确任务，诚实说明并给出当前最值得跟进的确认点。'
+        : '用户点击了「要干嘛」。请严格从转录内容里提取老师/讲者布置的作业、课堂练习、需要记住的重点或接下来要做的步骤；如果目前还没布置明确任务，诚实告知当前阶段只需先掌握哪些要点。';
+    if (!effectiveQuestion) effectiveQuestion = '根据目前讲的内容，接下来我要干嘛？有哪些任务或重点行动？';
+  } else if (intent === 'summarize') {
+    intentInstruction = '请基于目前所有转录记录，生成一份结构清晰、可快速扫读的实时要点总结（核心主题 + 3-5条关键要点 + 关键词）。';
+    if (!effectiveQuestion) effectiveQuestion = '帮我整理一下到目前为止的核心要点。';
+  } else {
+    intentInstruction = '请紧扣当前实时转录上下文准确回答用户问题；若转录中尚未提及，请坦诚说明再给出谨慎的常识辅助。';
+  }
+
+  const systemInstruction = [
+    `You are Sync AI, a real-time bilingual lecture and meeting companion.`,
+    `Always respond in ${replyLangLabel}. Keep formatting clean, scannable, and concise (short bullet points, no fluff, no meta commentary).`,
+    modeTone,
+    intentInstruction,
+    `STRICT GROUNDING: Base your explanation strictly on the provided live transcript. Never fabricate quotes, deadlines, or assignments that were not spoken.`,
+  ].join('\n');
+
+  const historyText = (opts.history || [])
+    .slice(-6)
+    .map((m) => `${m.role === 'user' ? '用户' : 'Sync AI'}: ${String(m.content || '').slice(0, 600)}`)
+    .join('\n');
+
+  const userPrompt = [
+    opts.sessionTitle ? `场次标题: ${opts.sessionTitle}` : '',
+    hasTranscript
+      ? `=== 当前实时双语转录记录 ===\n${intent === 'explain_missed' ? `(完整背景节选)\n${fullContext}\n\n(重点关注最近片段)\n${recentWindow}` : fullContext}`
+      : '=== 当前实时双语转录记录 ===\n(尚未录到任何语音内容)',
+    historyText ? `=== 刚才的问答记录 ===\n${historyText}` : '',
+    `=== 用户问题 ===\n${effectiveQuestion || '请帮我梳理目前内容'}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  if (!hasTranscript && (intent === 'explain_missed' || intent === 'action_items' || intent === 'summarize')) {
+    return {
+      ok: true,
+      provider: 'local-guard',
+      answer:
+        uiLang === 'en'
+          ? 'No speech has been transcribed yet. Tap the orb to start listening, and I will explain or extract action items as soon as speech appears.'
+          : '目前还没有识别到语音内容。轻点圆球开始收音后，只要出现字幕，随时点「没听懂」或「要干嘛」我就能立刻为你解答。',
+    };
+  }
+
+  const ai = getInterpreterGeminiClient();
+  if (ai) {
+    for (const modelName of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const) {
+      try {
+        const resp = await ai.models.generateContent({
+          model: modelName,
+          contents: userPrompt,
+          config: {
+            systemInstruction,
+            thinkingConfig: {
+              thinkingLevel: modelName === 'gemini-3.5-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+            },
+          },
+        });
+        const text = String(resp.text || '').trim();
+        if (text) {
+          return { ok: true, answer: text, provider: modelName };
+        }
+      } catch {
+        // fall through
+      }
+    }
+  }
+
+  try {
+    const routed = await oneAiRouter.executeUnifiedTurn({
+      requestId: `interp_syncai_${Date.now().toString(36)}`,
+      subjectKey: 'system:interpreter-sync-ai',
+      userTier: 'admin',
+      prompt: userPrompt,
+      messages: [
+        { role: 'system', content: systemInstruction },
+        { role: 'user', content: userPrompt },
+      ],
+      mode: 'fast',
+      maxTokens: 1024,
+      reasoningEffort: 'none',
+      stream: false,
+    });
+    const text = String((routed as any)?.text || (routed as any)?.content || '').trim();
+    if (text) {
+      return { ok: true, answer: text, provider: String((routed as any)?.provider || 'one-ai-router') };
+    }
+  } catch (err: any) {
+    return { ok: false, answer: '', provider: 'none', error: String(err?.message || 'Sync AI 暂时不可用') };
+  }
+
+  return { ok: false, answer: '', provider: 'none', error: 'Sync AI 暂时不可用，请稍后重试。' };
 }

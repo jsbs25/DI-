@@ -82,6 +82,62 @@ export async function requestInterpreterMicStream(deviceId = ''): Promise<MediaS
   return stream;
 }
 
+export function supportsSystemAudioCapture(): boolean {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) return false;
+  const ua = navigator.userAgent || '';
+  if (/iP(hone|ad|od)|Android|Mobile/i.test(ua)) return false;
+  return true;
+}
+
+export async function requestInterpreterSystemAudioStream(
+  fallbackDeviceId = '',
+): Promise<{ stream: MediaStream; usedSource: 'system' | 'mic'; notice?: string }> {
+  if (!supportsSystemAudioCapture()) {
+    const mic = await requestInterpreterMicStream(fallbackDeviceId);
+    return {
+      stream: mic,
+      usedSource: 'mic',
+      notice: '当前设备或浏览器暂不支持直接采集系统声音，已自动切换为麦克风收音。',
+    };
+  }
+  let displayStream: MediaStream;
+  try {
+    displayStream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+      } as MediaTrackConstraints,
+    });
+  } catch (err: any) {
+    if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') {
+      throw new Error('已取消系统声音共享。如需录制网课或会议声音，请在弹窗中选择标签页并勾选「分享音频」。');
+    }
+    const mic = await requestInterpreterMicStream(fallbackDeviceId);
+    return {
+      stream: mic,
+      usedSource: 'mic',
+      notice: '系统声音采集不可用，已自动回退为麦克风收音。',
+    };
+  }
+  const audioTracks = displayStream.getAudioTracks().filter((t) => t.readyState === 'live');
+  if (!audioTracks.length) {
+    for (const t of displayStream.getTracks()) t.stop();
+    throw new Error('未检测到系统音轨。请在共享弹窗中勾选「分享标签页音频 / 分享系统音频」后重试。');
+  }
+  // Release unneeded video track cleanly while keeping live system audio track
+  for (const vt of displayStream.getVideoTracks()) {
+    try {
+      vt.stop();
+    } catch {}
+  }
+  return {
+    stream: new MediaStream(audioTracks),
+    usedSource: 'system',
+  };
+}
+
 const BIN_UP_AUTO = 0x01;
 const BIN_UP_A = 0x02;
 const BIN_UP_B = 0x03;
@@ -373,6 +429,7 @@ export class InterpreterAudioEngine {
   private keepaliveTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectAttempt = 0;
   private intentionalStop = false;
+  private capturePaused = false;
 
   // OpenAI WebRTC transport (gpt-realtime-translate)
   private pc: RTCPeerConnection | null = null;
@@ -493,6 +550,32 @@ export class InterpreterAudioEngine {
           binaryAudio: true,
         }),
       );
+    }
+  }
+
+  public isPaused(): boolean {
+    return this.capturePaused;
+  }
+
+  public setPaused(paused: boolean) {
+    if (this.capturePaused === paused) return;
+    this.capturePaused = paused;
+    if (this.micTrack && this.micTrack.readyState === 'live') {
+      try {
+        this.micTrack.enabled = !paused;
+      } catch {}
+    }
+    if (paused) {
+      this.stopSpeculativeSpeechHint();
+      this.callbacks.onAudioLevel(0);
+      this.callbacks.onCaptureStatus?.({ state: 'muted', detail: '录音已暂停' });
+    } else {
+      this.startSpeculativeSpeechHint();
+      this.callbacks.onCaptureStatus?.({
+        state: 'capturing',
+        detail: this.micTrack?.label || '正在收音',
+        sampleRate: this.captureCtx?.sampleRate,
+      });
     }
   }
 
@@ -862,9 +945,12 @@ export class InterpreterAudioEngine {
     bidirectional: boolean;
     preferProvider?: 'auto' | 'openai' | 'gemini' | 'fallback';
     pipelineVersion?: PipelineVersion;
+    audioSource?: 'mic' | 'system';
+    onAudioSourceNotice?: (notice: string, actualSource: 'mic' | 'system') => void;
     preAcquiredStream?: MediaStream | null;
-  }): Promise<{ ok: boolean; error?: string }> {
+  }): Promise<{ ok: boolean; error?: string; actualSource?: 'mic' | 'system' }> {
     this.intentionalStop = false;
+    this.capturePaused = false;
     this.captureFrameObserved = false;
     this.lastAudioLevelReportAt = 0;
     this.callbacks.onCaptureStatus?.({ state: 'requesting', detail: '正在打开麦克风…' });
@@ -893,7 +979,16 @@ export class InterpreterAudioEngine {
       this.ensurePlaybackContext();
       this.ensureCaptureContext();
       const useOpenAiExplicit = this.preferProvider === 'openai';
-      const micPromise = opts.preAcquiredStream ? Promise.resolve(opts.preAcquiredStream) : this.requestOptimizedMic();
+      let actualSource: 'mic' | 'system' = opts.audioSource === 'system' ? 'system' : 'mic';
+      const micPromise = opts.preAcquiredStream
+        ? Promise.resolve(opts.preAcquiredStream)
+        : opts.audioSource === 'system'
+          ? requestInterpreterSystemAudioStream(this.audioControls.inputDeviceId || '').then((res) => {
+              actualSource = res.usedSource;
+              if (res.notice) opts.onAudioSourceNotice?.(res.notice, res.usedSource);
+              return res.stream;
+            })
+          : this.requestOptimizedMic();
 
       if (!useOpenAiExplicit) {
         // Start capturing mic into the 400ms pre-roll buffer the instant mic resolves — in parallel with WS connect!
@@ -909,7 +1004,7 @@ export class InterpreterAudioEngine {
         // Audio frame format is a transport detail. It must never disable live
         // source previews or their streamed provisional translations.
         this.startSpeculativeSpeechHint();
-        return { ok: true };
+        return { ok: true, actualSource };
       }
 
       this.micStream = await micPromise;
@@ -1600,7 +1695,7 @@ export class InterpreterAudioEngine {
   }
 
   private emitCapturedPcm16Frame(pcmBytes: Uint8Array, rawRms: number) {
-    if (this.intentionalStop) return;
+    if (this.intentionalStop || this.capturePaused) return;
     if (pcmBytes.byteLength < 2 || pcmBytes.byteLength % 2 !== 0) return;
     this.markCaptureFrameReceived();
     const now = Date.now();
@@ -2024,6 +2119,7 @@ export class InterpreterAudioEngine {
   public stop() {
     this.unbindDeviceChangeWatcher();
     this.intentionalStop = true;
+    this.capturePaused = false;
     this.stopSpeculativeSpeechHint();
     this.clearKeepalive();
     if (this.captureFrameWaiter) {

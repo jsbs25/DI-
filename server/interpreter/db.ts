@@ -27,6 +27,7 @@ export interface InterpreterSessionRow {
   id: string;
   ownerUserId: string;
   title: string;
+  folderName: string;
   mode: InterpreterMode;
   myLanguage: string;
   otherLanguage: string;
@@ -775,6 +776,11 @@ class InterpreterDatabase {
         created_at TEXT NOT NULL
       );
     `);
+    try {
+      this.db.exec(`ALTER TABLE interpreter_sessions ADD COLUMN folder_name TEXT NOT NULL DEFAULT '未分类'`);
+    } catch {
+      // Column already exists
+    }
   }
 
   private mapSession(r: any): InterpreterSessionRow {
@@ -782,6 +788,7 @@ class InterpreterDatabase {
       id: r.id,
       ownerUserId: r.owner_user_id,
       title: r.title,
+      folderName: String(r.folder_name || '未分类').trim() || '未分类',
       mode: r.mode,
       myLanguage: r.my_language,
       otherLanguage: r.other_language,
@@ -807,6 +814,7 @@ class InterpreterDatabase {
   public createSession(input: {
     ownerUserId: string;
     title?: string;
+    folderName?: string;
     mode?: InterpreterMode;
     myLanguage: string;
     otherLanguage: string;
@@ -830,6 +838,7 @@ class InterpreterDatabase {
         title:
           (input.title || '').trim().slice(0, 120) ||
           `Interpreter Session ${now.slice(0, 16).replace('T', ' ')}`,
+        folderName: String(input.folderName || '未分类').trim().slice(0, 48) || '未分类',
         mode: input.mode || 'face_to_face',
         myLanguage: input.myLanguage,
         otherLanguage: input.otherLanguage,
@@ -883,16 +892,17 @@ class InterpreterDatabase {
     this.db
       .prepare(
         `INSERT INTO interpreter_sessions (
-          id, owner_user_id, title, mode, my_language, other_language,
+          id, owner_user_id, title, folder_name, mode, my_language, other_language,
           source_language, target_language, bidirectional, provider, model_id,
           is_fallback_provider, status, recording_consent_confirmed, livekit_room_name,
           started_at, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)`
       )
       .run(
         id,
         input.ownerUserId,
         title,
+        String(input.folderName || '未分类').trim().slice(0, 48) || '未分类',
         mode,
         input.myLanguage,
         input.otherLanguage,
@@ -934,9 +944,30 @@ class InterpreterDatabase {
     }
   }
 
+  public listFoldersForUser(userId: string): string[] {
+    const defaults = ['未分类', '上课', '会议'];
+    const set = new Set<string>(defaults);
+    if (isGuestInterpreterUser(userId)) {
+      for (const s of this.guestSessions.values()) {
+        if (s.ownerUserId === userId && s.folderName) set.add(s.folderName);
+      }
+      return [...set];
+    }
+    try {
+      const rows = this.db
+        .prepare(`SELECT DISTINCT folder_name FROM interpreter_sessions WHERE owner_user_id = ? AND folder_name != ''`)
+        .all(userId) as Array<{ folder_name: string }>;
+      for (const r of rows) {
+        const clean = String(r.folder_name || '').trim();
+        if (clean) set.add(clean);
+      }
+    } catch {}
+    return [...set];
+  }
+
   public listSessionsForUser(
     userId: string,
-    opts?: { search?: string; mode?: string; limit?: number; offset?: number },
+    opts?: { search?: string; mode?: string; folder?: string; limit?: number; offset?: number },
   ): Array<
     InterpreterSessionRow & {
       segmentCount: number;
@@ -952,8 +983,10 @@ class InterpreterDatabase {
       const offset = Math.max(0, Number(opts?.offset || 0));
       const search = String(opts?.search || '').trim().toLowerCase();
       const mode = String(opts?.mode || '').trim();
+      const folder = String(opts?.folder || '').trim();
       let list = [...this.guestSessions.values()].filter((s) => s.ownerUserId === userId);
       if (mode && mode !== 'all') list = list.filter((s) => s.mode === mode);
+      if (folder && folder !== 'all') list = list.filter((s) => (s.folderName || '未分类') === folder);
       if (search) {
         list = list.filter((s) => {
           if (s.title.toLowerCase().includes(search)) return true;
@@ -983,6 +1016,7 @@ class InterpreterDatabase {
     const offset = Math.max(0, Number(opts?.offset || 0));
     const search = String(opts?.search || '').trim();
     const mode = String(opts?.mode || '').trim();
+    const folder = String(opts?.folder || '').trim();
 
     let sql = `
       SELECT s.*,
@@ -997,6 +1031,10 @@ class InterpreterDatabase {
     if (mode && mode !== 'all') {
       sql += ` AND s.mode = ?`;
       params.push(mode);
+    }
+    if (folder && folder !== 'all') {
+      sql += ` AND COALESCE(NULLIF(s.folder_name, ''), '未分类') = ?`;
+      params.push(folder);
     }
     if (search) {
       sql += ` AND (s.title LIKE ? OR EXISTS (SELECT 1 FROM interpreter_transcript_segments ts WHERE ts.session_id = s.id AND (ts.source_text LIKE ? OR ts.translated_text LIKE ?)))`;
@@ -1020,6 +1058,7 @@ class InterpreterDatabase {
     sessionId: string,
     patch: Partial<{
       title: string;
+      folderName: string;
       mode: InterpreterMode;
       myLanguage: string;
       otherLanguage: string;
@@ -1041,6 +1080,7 @@ class InterpreterDatabase {
       const cur = this.guestSessions.get(clean)!;
       const next: InterpreterSessionRow = { ...cur };
       if (patch.title !== undefined) next.title = String(patch.title).trim().slice(0, 120);
+      if (patch.folderName !== undefined) next.folderName = String(patch.folderName).trim().slice(0, 48) || '未分类';
       if (patch.mode !== undefined) next.mode = patch.mode;
       if (patch.myLanguage !== undefined) next.myLanguage = patch.myLanguage;
       if (patch.otherLanguage !== undefined) next.otherLanguage = patch.otherLanguage;
@@ -1067,6 +1107,7 @@ class InterpreterDatabase {
       vals.push(val);
     };
     if (patch.title !== undefined) mapField('title', String(patch.title).trim().slice(0, 120));
+    if (patch.folderName !== undefined) mapField('folder_name', String(patch.folderName).trim().slice(0, 48) || '未分类');
     if (patch.mode !== undefined) mapField('mode', patch.mode);
     if (patch.myLanguage !== undefined) mapField('my_language', patch.myLanguage);
     if (patch.otherLanguage !== undefined) mapField('other_language', patch.otherLanguage);

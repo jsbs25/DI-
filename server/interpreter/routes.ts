@@ -32,6 +32,8 @@ import {
   getInterpreterProviderAvailability,
   mintOpenAiRealtimeTranslationSecret,
   optimizeSessionTranscript,
+  answerLiveSessionQuestion,
+  type SyncAiIntent,
   resolveSessionRoute,
   synthesizeInterpreterSpeech,
   sanitizeGlossaryEntries,
@@ -241,6 +243,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     const session = interpreterDb.createSession({
       ownerUserId: user.id,
       title: typeof body.title === 'string' ? body.title : undefined,
+      folderName: typeof body.folderName === 'string' ? body.folderName : undefined,
       mode,
       myLanguage: myLanguage === 'auto' ? 'zh' : myLanguage,
       otherLanguage: otherLanguage === 'auto' ? 'en' : otherLanguage,
@@ -269,10 +272,12 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     const sessions = interpreterDb.listSessionsForUser(user.id, {
       search: typeof req.query.search === 'string' ? req.query.search : undefined,
       mode: typeof req.query.mode === 'string' ? req.query.mode : undefined,
+      folder: typeof req.query.folder === 'string' ? req.query.folder : undefined,
       limit: Number(req.query.limit || 50),
       offset: Number(req.query.offset || 0),
     });
-    res.json({ sessions });
+    const folders = interpreterDb.listFoldersForUser(user.id);
+    res.json({ sessions, folders });
   });
 
   // 4. Get full session detail
@@ -311,6 +316,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     const body = req.body || {};
     const patch: any = {};
     if (typeof body.title === 'string' && body.title.trim()) patch.title = body.title.trim();
+    if (typeof body.folderName === 'string' && body.folderName.trim()) patch.folderName = body.folderName.trim();
     if (VALID_MODES.has(body.mode)) patch.mode = body.mode;
     if (typeof body.myLanguage === 'string') patch.myLanguage = normalizeLangCode(body.myLanguage);
     if (typeof body.otherLanguage === 'string') patch.otherLanguage = normalizeLangCode(body.otherLanguage);
@@ -807,6 +813,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       sessionTitle: session.title,
       sourceLanguage: session.sourceLanguage,
       targetLanguage: session.targetLanguage,
+      mode: session.mode,
       segments,
     });
 
@@ -836,6 +843,102 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     res.json({
       ok: true,
       refinement: interpreterDb.getRefinement(session.id),
+      latencyMs: Date.now() - started,
+    });
+  });
+
+  // 14b. Sync AI Live & Archive Transcript Q&A ("问 AI..." / "没听懂" / "要干嘛" / "要点")
+  app.post('/api/interpreter/ask-ai', async (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireInterpreterGuest(req, res);
+    if (!user) return;
+    if (!isAnyGuest(user) && !checkRateLimit(`syncai:${user.id}`, 40)) {
+      return res.status(429).json({ error: '提问过于频繁，请稍候片刻再试。' });
+    }
+    const body = req.body || {};
+    const validIntents = new Set<SyncAiIntent>(['custom', 'explain_missed', 'action_items', 'summarize']);
+    const intent: SyncAiIntent = validIntents.has(body.intent) ? body.intent : 'custom';
+    const question = typeof body.question === 'string' ? body.question.trim().slice(0, 1000) : '';
+    const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+
+    let sessionTitle = typeof body.sessionTitle === 'string' ? body.sessionTitle.slice(0, 120) : '';
+    let mode = VALID_MODES.has(body.mode) ? body.mode : 'classroom';
+    let myLanguage = typeof body.myLanguage === 'string' ? normalizeLangCode(body.myLanguage) : 'zh';
+    let otherLanguage = typeof body.otherLanguage === 'string' ? normalizeLangCode(body.otherLanguage) : 'en';
+
+    let segments: Array<{
+      speakerLabel?: string;
+      sourceLanguage?: string;
+      targetLanguage?: string;
+      sourceText: string;
+      translatedText: string;
+    }> = [];
+
+    if (Array.isArray(body.segments) && body.segments.length > 0) {
+      segments = body.segments.slice(-80).map((s: any) => ({
+        speakerLabel: typeof s?.speakerLabel === 'string' ? s.speakerLabel.slice(0, 40) : undefined,
+        sourceLanguage: typeof s?.sourceLanguage === 'string' ? s.sourceLanguage : undefined,
+        targetLanguage: typeof s?.targetLanguage === 'string' ? s.targetLanguage : undefined,
+        sourceText: String(s?.sourceText || '').slice(0, 2000),
+        translatedText: String(s?.translatedText || '').slice(0, 2000),
+      }));
+    }
+
+    if (sessionId) {
+      const owned = interpreterDb.getSessionById(sessionId);
+      if (owned && (owned.ownerUserId === user.id || isBossUser(user))) {
+        if (!sessionTitle) sessionTitle = owned.title;
+        mode = owned.mode;
+        myLanguage = owned.myLanguage;
+        otherLanguage = owned.otherLanguage;
+        if (segments.length === 0) {
+          segments = interpreterDb.listSegments(owned.id).map((s) => ({
+            speakerLabel: s.speakerLabel,
+            sourceLanguage: s.sourceLanguage,
+            targetLanguage: s.targetLanguage,
+            sourceText: s.sourceText,
+            translatedText: s.translatedText,
+          }));
+        }
+      }
+    }
+
+    const livePartial =
+      body.livePartial && typeof body.livePartial === 'object'
+        ? {
+            sourceText: String(body.livePartial.sourceText || '').slice(0, 1200),
+            translatedText: String(body.livePartial.translatedText || '').slice(0, 1200),
+          }
+        : null;
+
+    const history = Array.isArray(body.history)
+      ? body.history
+          .slice(-8)
+          .filter((h: any) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string')
+          .map((h: any) => ({ role: h.role as 'user' | 'assistant', content: String(h.content).slice(0, 800) }))
+      : [];
+
+    const started = Date.now();
+    const result = await answerLiveSessionQuestion({
+      question,
+      intent,
+      mode,
+      sessionTitle,
+      myLanguage,
+      otherLanguage,
+      uiLanguage: typeof body.uiLanguage === 'string' ? body.uiLanguage : myLanguage,
+      segments,
+      livePartial,
+      history,
+    });
+
+    if (!result.ok) {
+      return res.status(503).json({ error: result.error || 'Sync AI 暂时不可用。' });
+    }
+    res.json({
+      ok: true,
+      answer: result.answer,
+      provider: result.provider,
       latencyMs: Date.now() - started,
     });
   });

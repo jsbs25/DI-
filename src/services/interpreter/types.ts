@@ -95,6 +95,7 @@ export interface InterpreterSession {
   id: string;
   ownerUserId: string;
   title: string;
+  folderName?: string;
   mode: InterpreterMode;
   myLanguage: string;
   otherLanguage: string;
@@ -268,4 +269,17 @@ export interface LiveKitCaptionEvent {
   translatedText: string;
   isFinal: boolean;
   ts: number;
+}
+
+export type InterpreterAudioSource = 'mic' | 'system';
+
+export type SyncAiIntent = 'custom' | 'explain_missed' | 'action_items' | 'summarize';
+
+export interface SyncAiMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  intent?: SyncAiIntent;
+  provider?: string;
+  createdAt: number;
 }
