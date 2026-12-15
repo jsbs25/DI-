@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { BookAnnotation, BookInkPoint, BookInkStroke } from '../../../types/index.ts';
+import { hitTestInkStroke } from '../../../utils/libraryInkGeometry.ts';
 
 export type PdfInkTool = 'pen' | 'highlighter' | 'eraser';
 
@@ -69,33 +70,6 @@ function drawStroke(
     ctx.stroke();
   }
   ctx.restore();
-}
-
-function pointToSegmentDistanceSq(
-  px: number,
-  py: number,
-  ax: number,
-  ay: number,
-  bx: number,
-  by: number,
-): number {
-  const dx = bx - ax;
-  const dy = by - ay;
-  const lengthSq = dx * dx + dy * dy;
-  const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lengthSq));
-  const x = ax + t * dx;
-  const y = ay + t * dy;
-  return (px - x) ** 2 + (py - y) ** 2;
-}
-
-function hitTestStroke(stroke: BookInkStroke, point: BookInkPoint, tolerance: number): boolean {
-  const limit = tolerance * tolerance;
-  for (let i = 1; i < stroke.points.length; i += 1) {
-    const a = stroke.points[i - 1];
-    const b = stroke.points[i];
-    if (pointToSegmentDistanceSq(point.x, point.y, a.x, a.y, b.x, b.y) <= limit) return true;
-  }
-  return false;
 }
 
 export const PdfInkLayer: React.FC<PdfInkLayerProps> = ({
@@ -179,7 +153,7 @@ export const PdfInkLayer: React.FC<PdfInkLayerProps> = ({
     for (let i = pageStrokes.length - 1; i >= 0; i -= 1) {
       const annotation = pageStrokes[i];
       if (!annotation.id || erasedInGestureRef.current.has(annotation.id) || !annotation.inkStroke) continue;
-      if (hitTestStroke(annotation.inkStroke, point, tolerance)) {
+      if (hitTestInkStroke(annotation.inkStroke, point, tolerance)) {
         erasedInGestureRef.current.add(annotation.id);
         onErase(annotation);
         return;
