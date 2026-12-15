@@ -369,3 +369,60 @@ html.dark:not(.pink-theme):not(.one-reader-active) .i2-glass-nav {
   border-color: var(--one-swiss-line) !important;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24) !important;
 }
+
+
+/* Home shell refinement: widen only the content frame and polish its editorial
+   metadata/title hierarchy. Clock and weather components are intentionally
+   excluded from every selector in this block. */
+html:not(.pink-theme):not(.one-reader-active) #root > div > div > main > main > div:first-child {
+  max-width: 1040px !important;
+  padding-left: clamp(16px, 3vw, 42px) !important;
+  padding-right: clamp(16px, 3vw, 42px) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root > div > div > main > main .qh-meta {
+  color: var(--one-swiss-text-muted) !important;
+  font-size: 10px !important;
+  font-weight: 600;
+  letter-spacing: 0.16em !important;
+  border-bottom-color: var(--one-swiss-line) !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root > div > div > main > main section.one-home-final:not(:has(.qh-clock)):not(:has(.one-weather-card)) {
+  scroll-margin-top: calc(var(--one-topbar-h, 54px) + 18px);
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root > div > div > main > main .one-home-final h2 {
+  color: var(--one-swiss-text) !important;
+  letter-spacing: -0.018em !important;
+}
+
+html:not(.pink-theme):not(.one-reader-active) #root > div > div > main > main .one-bookshelf-pill {
+  border-radius: 5px !important;
+  letter-spacing: 0.12em;
+}
+
+/* Interpreter has an intentionally self-contained workspace root with inline
+   theme tokens. Map those tokens at the outer boundary only; audio, transcript,
+   session state, controls and all inner behaviour remain untouched. */
+html.one-interpreter-active:not(.pink-theme) #root > div > div > main > div > div[dir] {
+  background: var(--one-swiss-canvas) !important;
+  background-color: var(--one-swiss-canvas) !important;
+  color: var(--one-swiss-text) !important;
+  --i2-bg: var(--one-swiss-canvas) !important;
+  --i2-surface: var(--one-swiss-surface) !important;
+  --i2-surface-raised: var(--one-swiss-surface) !important;
+  --i2-surface-sunken: var(--one-swiss-surface-soft) !important;
+  --i2-fill-secondary: var(--one-swiss-surface-soft) !important;
+  --i2-border: var(--one-swiss-line) !important;
+  --i2-separator: var(--one-swiss-line) !important;
+  --i2-text: var(--one-swiss-text) !important;
+  --i2-text-secondary: var(--one-swiss-text-muted) !important;
+  --i2-text-tertiary: var(--one-swiss-text-muted) !important;
+}
+
+html.dark.one-interpreter-active:not(.pink-theme) #root > div > div > main > div > div[dir] {
+  background: var(--one-swiss-canvas) !important;
+  background-color: var(--one-swiss-canvas) !important;
+  color: var(--one-swiss-text) !important;
+}
