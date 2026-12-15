@@ -3728,14 +3728,14 @@ class PortalDiscoveryConnector implements LibraryConnector {
       const hosts = allowedHosts[this.source] || [];
       const records: ExternalLibraryRecord[] = [];
       const seen = new Set<string>();
-      const anchorRe = /<a\\b([^>]*?)href\\s*=\\s*["']([^"'#]+)["']([^>]*)>([\\s\\S]{1,1800}?)<\\/a>/gi;
+      const anchorRe = /<a\b([^>]*?)href\s*=\s*["']([^"'#]+)["']([^>]*)>([\s\S]{1,1800}?)<\/a>/gi;
       for (const match of html.matchAll(anchorRe)) {
         const attrs = `${match[1]} ${match[3]}`;
         const rawHref = match[2].replace(/&amp;/gi, "&");
         const labelHtml = match[4];
         const label = decodeXml(
-          (attrs.match(/(?:title|aria-label)\\s*=\\s*["']([^"']{2,220})["']/i)?.[1] || labelHtml.replace(/<[^>]+>/g, " ").replace(/\\s+/g, " "))
-        ).replace(/\\s+/g, " ").trim();
+          (attrs.match(/(?:title|aria-label)\s*=\s*["']([^"']{2,220})["']/i)?.[1] || labelHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "))
+        ).replace(/\s+/g, " ").trim();
         if (label.length < 3 || label.length > 220) continue;
         let url: URL;
         try { url = new URL(rawHref, searchUrl); } catch { continue; }
@@ -3743,15 +3743,15 @@ class PortalDiscoveryConnector implements LibraryConnector {
         if (url.href === searchUrl || url.pathname === "/" || /(?:login|register|contact|privacy|terms|facebook|twitter)/i.test(url.href)) continue;
         const pathLooksLikeRecord =
           this.source === "qdl"
-            ? /\\/(?:archive|item|record|collection|manuscript|catalogue|search)\\//i.test(url.pathname)
+            ? /\/(?:archive|item|record|collection|manuscript|catalogue|search)\//i.test(url.pathname)
             : this.source === "islamweb"
-              ? /\\/(?:ar\\/library|library|fatwa|books?)\\//i.test(url.pathname)
+              ? /\/(?:ar\/library|library|fatwa|books?)\//i.test(url.pathname)
               : this.source === "noorbook"
-                ? /\\/(?:book|books|author|\\d+)/i.test(url.pathname)
-                : /(?:book|author|search|\\.aspx|\\.jsp)/i.test(url.pathname);
+                ? /\/(?:book|books|author|\d+)/i.test(url.pathname)
+                : /(?:book|author|search|\.aspx|\.jsp)/i.test(url.pathname);
         if (!pathLooksLikeRecord || seen.has(url.href)) continue;
         seen.add(url.href);
-        const description = labelHtml.replace(/<script[\\s\\S]*?<\\/script>|<style[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim();
+        const description = labelHtml.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
         records.push(baseRecord(this.source, {
           id: `${this.source}:${url.pathname}`,
           externalId: url.pathname,
