@@ -1477,8 +1477,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       note: string;
       aiExplanation?: string;
       color?: BookAnnotation['color'];
-      kind: 'highlight' | 'bookmark' | 'note';
+      kind: 'highlight' | 'bookmark' | 'note' | 'ink';
       pageIndex?: number;
+      inkStroke?: BookAnnotation['inkStroke'];
       readerLocation?: BookReadingPosition;
       quoteContext?: BookAnnotation['quoteContext'];
     }) => {
@@ -1500,6 +1501,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         color: payload.color,
         kind: payload.kind,
         pageIndex: payload.pageIndex,
+        inkStroke: payload.inkStroke,
         readerLocation: anchoredPayload.readerLocation,
         quoteContext: anchoredPayload.quoteContext,
         createdAt: new Date().toISOString(),
@@ -1519,6 +1521,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           onAnnotationsChange?.(next);
           return next;
         });
+        return saved;
       } catch {
         saveLocalAnnotation(book.id, optimistic, book.ownerId || 'shared');
         setAnnotations((prev) => {
@@ -1526,6 +1529,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           onAnnotationsChange?.(next);
           return next;
         });
+        return optimistic;
       }
     },
     [activePage, book.id, onAnnotationsChange]
@@ -1696,6 +1700,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             }
           }}
           annotations={annotations}
+          onSaveInkStroke={async (stroke, page) => persistAnnotation({
+            chapterId: 'page_' + page,
+            selectedText: '',
+            note: '',
+            kind: 'ink',
+            pageIndex: page,
+            inkStroke: stroke,
+          })}
           onSaveHighlight={(text, page) => {
             void persistAnnotation({
               chapterId: `page_${page}`,
