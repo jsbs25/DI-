@@ -624,3 +624,18 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .eo-original
   --color-one-border: var(--one-swiss-line);
   --color-one-border-strong: var(--one-swiss-line-strong);
 }
+
+
+/* Shared module header bars use the same editorial paper surface. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .i2-page-header {
+  background: var(--one-swiss-surface) !important;
+  border-bottom: 1px solid var(--one-swiss-line) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .i2-page-header {
+  background: var(--one-swiss-surface) !important;
+  border-bottom-color: var(--one-swiss-line) !important;
+}
