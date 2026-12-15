@@ -214,45 +214,45 @@ export const OneHome: React.FC<Props> = ({
     };
   }, [lang, isZh]);
 
-  // 五大功能卡：真实入口直达现有模块（页签 id 与 HomeBottomNav/App 一致）
+  // 四个核心空间：主页只负责入口，具体工作在独立空间内完成。
   const features = [
     {
       id: 'library',
       icon: BookOpen,
-      title: isZh ? '书库' : lang === 'ar' ? 'المكتبة' : 'Our Library',
-      sub: isZh ? '阅读 · 知识' : lang === 'ar' ? 'القراءة والمعرفة' : 'Read · Knowledge',
+      title: isZh ? '图书馆' : lang === 'ar' ? 'المكتبة' : 'Library',
+      sub: isZh ? '阅读 · 收藏 · 探索知识' : lang === 'ar' ? 'اقرأ واكتشف المعرفة' : 'Read · collect · discover',
       action: () => onSelectTab('library'),
-    },
-    {
-      id: 'language',
-      icon: GraduationCap,
-      title: isZh ? '语言中心' : lang === 'ar' ? 'اللغات' : 'Language',
-      sub: isZh ? '课程 · 陪练 · 考试' : lang === 'ar' ? 'دروس وتدريب وامتحان' : 'Learn · Practice · Exam',
-      action: () => onSelectTab('arabic-learning'),
-    },
-    {
-      id: 'garden',
-      icon: MessageCircle,
-      title: isZh ? '通讯中心' : lang === 'ar' ? 'التواصل' : 'Garden',
-      sub: badgeCount > 0 ? (isZh ? `${badgeCount} 条未读` : `${badgeCount} unread`) : isZh ? '消息 · 通话' : 'Messages · Calls',
-      action: () => onSelectTab('chat'),
     },
     {
       id: 'ai',
       icon: Sparkles,
-      title: 'One AI',
-      sub: isZh ? '陪你学' : lang === 'ar' ? 'رفيق الدراسة' : 'Your companion',
+      title: isZh ? 'AI 中心' : lang === 'ar' ? 'مركز الذكاء' : 'AI Center',
+      sub: isZh ? '研究 · 思考 · 创造' : lang === 'ar' ? 'بحث · تفكير · إبداع' : 'Research · think · create',
       action: () => onSelectTab('aihub'),
+    },
+    {
+      id: 'language',
+      icon: GraduationCap,
+      title: isZh ? '语言中心' : lang === 'ar' ? 'مركز اللغات' : 'Language',
+      sub: isZh ? '课程 · 陪练 · 进步' : lang === 'ar' ? 'دروس · تدريب · تقدم' : 'Lessons · practice · progress',
+      action: () => onSelectTab('arabic-learning'),
+    },
+    {
+      id: 'communication',
+      icon: MessageCircle,
+      title: isZh ? '通讯中心' : lang === 'ar' ? 'التواصل' : 'Communication',
+      sub: badgeCount > 0 ? (isZh ? `${badgeCount} 条未读` : `${badgeCount} unread`) : isZh ? '消息 · 语音 · 通话' : 'Messages · voice · calls',
+      action: () => onSelectTab('chat'),
     },
     {
       id: 'interpreter',
       icon: Languages,
       title: isZh ? '实时翻译' : lang === 'ar' ? 'الترجمة الفورية' : 'Live Translate',
-      sub: isZh ? '实时口译 · 双语 PDF' : lang === 'ar' ? 'ترجمة فورية و PDF' : 'Real-Time · Bilingual PDF',
+      sub: isZh ? '实时口译 · 双语记录' : lang === 'ar' ? 'ترجمة فورية · سجل ثنائي اللغة' : 'Live interpretation · bilingual notes',
       action: () => onSelectTab('interpreter'),
     },
-  ].filter((f) => !(f.id === 'garden' && !currentUser));
-  // 2026-12-11 游客藏通讯：游客不显示庭院通讯中心卡（登录后恢复）
+  ].filter((f) => !(f.id === 'communication' && !currentUser));
+  // 实时翻译保留为快捷工具，不与四个核心空间争夺主页主视觉。
 
   const recentConversations = useMemo(
     () => [...conversations].slice(0, 3),
@@ -313,120 +313,180 @@ export const OneHome: React.FC<Props> = ({
 
   return (
     <main
-      className="relative min-h-[100dvh] w-full overflow-x-clip"
+      className="one-home-page relative min-h-[100dvh] w-full overflow-x-clip"
       style={{
         background: pinkTheme ? 'var(--i2-pink-bg)' : 'transparent',
         color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)',
       }}
     >
-      <div
-        className="mx-auto w-full max-w-[720px] md:max-w-[860px] lg:max-w-[1180px] px-4 sm:px-6"
-        style={{
-          paddingTop: 'calc(var(--one-topbar-h, 54px) + var(--one-safe-top, 0px) + 22px)',
-          paddingBottom: 'calc(7.5rem + var(--one-safe-bottom, 0px))',
-        }}
-      >
-        <div className="min-w-0">
-        {/* ── 晨光：瑞士元信息条 + 大号轻字日期（描边月）+ 天气行 + 阿文书法（与定版预览一致） ── */}
-        <div className="qh-meta i2-enter one-home-final">
-          <span>ONE 独一</span>
-          <span>EST. 2026</span>
-          <span>安曼 AMMAN</span>
-          {/* 深浅切换只留顶栏右上角一个（2026-12-15 浏览器实测去重） */}
-        </div>
-        <section className="i2-enter pt-5 pb-2 one-home-final" style={{ animationDelay: '100ms' }}>
-          {/* 主页翻译器已撤（2026-12-15 23:55 用户下令）；每日名言放回时钟旁边，融入背景 */}
-          <div className="flex flex-row flex-nowrap items-start gap-4">
-            <div className="flex shrink-0 justify-start"><HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} /></div>
-            <div className="ml-auto min-w-0 max-w-[420px] flex-1 pt-6" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
-              <p className="qh-arabic" dir="rtl" lang="ar" style={{ fontSize: 'clamp(1.25rem,4.5vw,1.75rem)', lineHeight: 1.8, textAlign: 'right' }}><TextReveal key={verseIdx} text={verse.ar} /></p>
-              <p className="qh-serif mt-1" style={{ fontSize: '0.875rem', letterSpacing: '0.06em', textAlign: 'right', color: 'var(--i2-text-secondary)' }}>{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
+      <div className="one-home-container mx-auto w-full px-4 sm:px-6">
+        <header className="one-home-masthead">
+          <div className="one-home-masthead-meta">
+            <span>{isZh ? '个人数字空间' : lang === 'ar' ? 'مساحتك الرقمية' : 'PERSONAL DIGITAL SPACE'}</span>
+          </div>
+          <div className="one-home-masthead-meta">
+            <span>EST. 2026</span>
+            <span>AMMAN · JORDAN</span>
+          </div>
+        </header>
+
+        <section className="one-home-hero" aria-label={isZh ? '欢迎回到 ONE' : 'Welcome to ONE'}>
+          <div className="one-home-hero-copy">
+            <div className="one-home-eyebrow">
+              <span className="one-home-eyebrow-rule" />
+              <span>{isZh ? '一个属于你的数字空间' : lang === 'ar' ? 'مساحتك الرقمية الخاصة' : 'YOUR PERSONAL DIGITAL SPACE'}</span>
             </div>
+            <h1 dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang === 'ar' ? 'ar' : undefined}>
+              {isZh
+                ? <>让阅读、学习与连接，<br className="hidden sm:block" />回到简单。</>
+                : lang === 'ar'
+                  ? 'مساحة هادئة للقراءة والتعلم والتواصل'
+                  : 'A quieter space to read, learn and connect.'}
+            </h1>
+            <p className="one-home-hero-subtitle">
+              {isZh
+                ? '把时间留给值得的事情。'
+                : lang === 'ar'
+                  ? 'امنح وقتك لما يستحق.'
+                  : 'Make room for what matters.'}
+            </p>
+            <div className="one-home-quote" dir="rtl">
+              <p className="qh-arabic" lang="ar">{verse.ar}</p>
+              <p dir={lang === 'ar' ? 'rtl' : 'ltr'} className="one-home-quote-translation">
+                {isZh ? verse.zh : lang === 'ar' ? '' : verse.en}
+              </p>
+            </div>
+          </div>
+
+          <aside className="one-home-time-column" aria-label={isZh ? '时间与天气' : 'Time and weather'}>
+            <div className="one-home-clock-panel">
+              <div className="one-home-panel-label">
+                <span>{isZh ? '当地时间' : lang === 'ar' ? 'الوقت المحلي' : 'LOCAL TIME'}</span>
+                <span>AMM / 001</span>
+              </div>
+              <div className="one-home-clock-wrap">
+                <HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} />
+              </div>
+            </div>
+            {weatherData && (
+              <div className="one-home-weather-compact" aria-label={isZh ? '实时天气' : 'Live weather'}>
+                <HomeWeatherCard data={weatherData} lang={lang} proverbAr="" proverbSub="" />
+              </div>
+            )}
+          </aside>
+        </section>
+
+        <section className="one-home-spaces" aria-label={isZh ? '核心空间' : 'Core spaces'}>
+          <div className="one-home-section-heading">
+            <div>
+              <span className="one-home-section-index">01 / SPACES</span>
+              <h2>{isZh ? '你的空间' : lang === 'ar' ? 'مساحاتك' : 'Your spaces'}</h2>
+            </div>
+            <span className="one-home-section-note">{isZh ? '四个入口 · 一个空间' : 'FOUR ENTRANCES · ONE SPACE'}</span>
+          </div>
+
+          <div className="one-home-feature-grid">
+            {features
+              .filter((feature) => ['library', 'ai', 'language', 'communication'].includes(feature.id))
+              .map((feature, index) => {
+                const Icon = feature.icon;
+                return (
+                  <button
+                    key={feature.id}
+                    type="button"
+                    onClick={feature.action}
+                    className="one-home-feature-card"
+                    aria-label={feature.title}
+                  >
+                    <span className="one-home-feature-topline">
+                      <span>0{index + 1}</span>
+                      <Icon aria-hidden="true" />
+                    </span>
+                    <span className="one-home-feature-name">{feature.title}</span>
+                    <span className="one-home-feature-description">{feature.sub}</span>
+                    <span className="one-home-feature-open" aria-hidden="true">
+                      <ChevronRight />
+                    </span>
+                  </button>
+                );
+              })}
           </div>
         </section>
 
-        {/* 今日单词已撤（2026-12-15）：原位置换苹果图书「继续」小组件，DailyWordsStage 代码保留 */}
-        <section className="i2-enter pt-4 pb-6 one-home-final" style={{ animationDelay: '200ms' }}>
-          <HomeContinueWidget
-            lang={lang}
-            ownerId={currentUser?.id || 'guest'}
-            pinkTheme={pinkTheme}
-            onOpenBook={onOpenBook}
-            onSelectTab={onSelectTab}
-          />
+        <section className="one-home-tools" aria-label={isZh ? '快捷工具' : 'Quick tools'}>
+          <div className="one-home-tools-label">
+            <span className="one-home-section-index">02 / TOOLS</span>
+            <span>{isZh ? '快捷工具' : lang === 'ar' ? 'أدوات سريعة' : 'Quick tools'}</span>
+          </div>
+          {features.filter((feature) => feature.id === 'interpreter').map((feature) => {
+            const Icon = feature.icon;
+            return (
+              <button key={feature.id} type="button" onClick={feature.action} className="one-home-tool-link">
+                <Icon aria-hidden="true" />
+                <span>{feature.title}</span>
+                <ChevronRight aria-hidden="true" />
+              </button>
+            );
+          })}
+          {canUseBrowser && (
+            <>
+              <button type="button" onClick={openOneWeb} className="one-home-tool-link">
+                <Globe aria-hidden="true" />
+                <span>{isZh ? 'ONE 浏览器' : lang === 'ar' ? 'متصفح ONE' : 'ONE Browser'}</span>
+                <ChevronRight aria-hidden="true" />
+              </button>
+              <form
+                className="one-home-web-search"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  openWebSearch(webSearchQuery);
+                }}
+                aria-label={isZh ? '搜索互联网' : 'Search the web'}
+              >
+                <Search aria-hidden="true" />
+                <input
+                  type="search"
+                  value={webSearchQuery}
+                  onChange={(e) => setWebSearchQuery(e.target.value)}
+                  placeholder={isZh ? '搜索互联网或输入网址' : lang === 'ar' ? 'ابحث أو أدخل عنوان موقع' : 'Search the web or enter a URL'}
+                  aria-label={isZh ? '搜索互联网或输入网址' : 'Search the web or enter a URL'}
+                  autoComplete="off"
+                  enterKeyHint="search"
+                />
+                <button type="submit" disabled={!webSearchQuery.trim()}>
+                  {isZh ? '搜索' : lang === 'ar' ? 'بحث' : 'Search'}
+                </button>
+              </form>
+            </>
+          )}
         </section>
 
-
-        {/* ── ONE Search：主页统一互联网入口，只对 001/002 显示 ── */}
-        {canUseBrowser && (
-        <section className="i2-enter mt-1" style={{ animationDelay: '250ms' }} aria-label={isZh ? '搜索互联网' : 'Search the web'}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              openWebSearch(webSearchQuery);
-            }}
-            className="i2-glass flex items-center gap-3 p-2.5"
-            style={{ borderRadius: '20px' }}
-          >
-            <Search className="h-5 w-5 shrink-0" style={{ color: 'var(--i2-text-secondary)' }} aria-hidden="true" />
-            <input
-              type="search"
-              value={webSearchQuery}
-              onChange={(e) => setWebSearchQuery(e.target.value)}
-              placeholder={isZh ? '在浏览器里搜，或输入网址…' : lang === 'ar' ? 'ابحث في الإنترنت أو أدخل عنوان موقع…' : 'Search the web or enter a website…'}
-              aria-label={isZh ? '搜索互联网或输入网址' : 'Search the web or enter a website'}
-              className="i2-text-body min-w-0 flex-1 bg-transparent outline-none"
-              style={{ color: 'var(--i2-text)', minHeight: 42 }}
-              autoComplete="off"
-              enterKeyHint="search"
-            />
-            <button
-              type="submit"
-              disabled={!webSearchQuery.trim()}
-              className="i2-pressable shrink-0 rounded-full px-4 py-2.5 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40"
-              style={{ background: accent, color: 'var(--i2-on-brand, #fff)' }}
-            >
-              {isZh ? '搜索' : lang === 'ar' ? 'بحث' : 'Search'}
-            </button>
-          </form>
-        </section>
-        )}
-
-        {/* ONE Browser：主入口，只对 001/002 显示 */}
-        {canUseBrowser && (
-        <button
-          type="button"
-          onClick={openOneWeb}
-          className="i2-card i2-pressable mt-3 flex w-full items-center gap-3.5 rounded-[22px] p-4 text-left cursor-pointer"
-          aria-label={isZh ? '打开 ONE 浏览器' : 'Open ONE Browser'}
-        >
-          <span className="i2-glass flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl" style={{ color: accent }}>
-            <Globe className="h-6 w-6" aria-hidden="true" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="i2-text-headline block font-semibold">{isZh ? 'ONE 浏览器' : lang === 'ar' ? 'متصفح ONE' : 'ONE Browser'}</span>
-            <span className="i2-text-footnote mt-0.5 block" style={{ color: pinkTheme ? 'var(--i2-pink-text-secondary)' : 'var(--i2-text-secondary)' }}>
-              {isZh ? '直接打开网址 · 多标签浏览 · 原网页优先' : lang === 'ar' ? 'افتح المواقع وتصفح بعلامات متعددة' : 'Open websites · Tabs · Original pages'}
-            </span>
-          </span>
-          <ChevronRight className="h-5 w-5 shrink-0" style={{ color: 'var(--i2-text-tertiary)' }} />
-        </button>
-        )}
-
-        {/* 常用空间已撤（2026-12-13 用户下令去掉）：板块代码保留在 git 历史，features 数据仍在上方，不再渲染。 */}
-
-        {/* 一周天气预报已并入上方天气动态卡（点开看逐日温度条），旧板块撤渲染 */}
-        {/* 学习总结入口先撤了（2026-12-15 定版）：代码保留在 git 历史/DailyStudyPlaque，只摘主界面渲染 */}
-        {/* 最近活动已撤（2026-12-15 用户下令去掉）：代码保留在 git 历史，不再渲染；天气在最底部 */}
-        {/* 天气最底部实时动态卡，框往左收紧不压花纹 */}
-        {weatherData && (
-          <section className="i2-enter pt-2 pb-4 one-home-final" style={{ animationDelay: '250ms' }} aria-label={isZh ? '实时天气' : 'Live weather'}>
-            <div style={{ maxWidth: 360 }}>
-              <HomeWeatherCard data={weatherData} lang={lang} proverbAr="" proverbSub="" />
+        <section className="one-home-reading-section">
+          <div className="one-home-section-heading">
+            <div>
+              <span className="one-home-section-index">03 / READING</span>
+              <h2>{isZh ? '继续阅读' : lang === 'ar' ? 'متابعة القراءة' : 'Continue reading'}</h2>
             </div>
-          </section>
-        )}
-        </div>
+            <button type="button" className="one-home-section-link" onClick={() => onSelectTab('library')}>
+              {isZh ? '打开图书馆' : lang === 'ar' ? 'افتح المكتبة' : 'Open library'}
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </div>
+          <div className="one-home-reading-shelf">
+            <HomeContinueWidget
+              lang={lang}
+              ownerId={currentUser?.id || 'guest'}
+              pinkTheme={pinkTheme}
+              onOpenBook={onOpenBook}
+              onSelectTab={onSelectTab}
+            />
+          </div>
+        </section>
+
+        <footer className="one-home-footer">
+          <span>ONE — ONE ORIGIN. BOUNDLESS CONNECTION.</span>
+          <span>AMMAN · 2026</span>
+        </footer>
       </div>
 
       <DailyStudyPlaque
@@ -437,7 +497,6 @@ export const OneHome: React.FC<Props> = ({
         onOpenBook={onOpenBook}
         chatMode={false}
       />
-      {/* 底部导航已提升为全站常驻（App 统一挂载 HomeBottomNav，阶段 3），主页不再单独渲染 */}
     </main>
   );
 };

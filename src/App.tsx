@@ -1241,13 +1241,10 @@ export default function App() {
     );
   }
 
-  // 平板/电脑端左侧导航所有页常驻（2026-12-15 用户定版：实时翻译/AI 中心也不许消失）；
-  // 仅 Boss 会话、沉浸模式、阅读器沉浸阅读时隐藏。
-  const showDesktopSidebar = !isBossSession && !immersive && !libraryReaderActive;
-  // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
-  // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
-  // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
-  const showMobileNav = !isBossSession && !immersive; // 底导航全页常驻含 AI 中心/同传（2026-12-15 定版）
+  // ONE 单入口导航：主页面集中展示所有功能；工作空间内部只保留返回主页入口。
+  // 旧桌面侧栏与底部导航组件保留在代码库，但不再挂载，不影响现有功能模块。
+  const showDesktopSidebar = false;
+  const showMobileNav = false;
 
   return (
     <PlayerProvider>
@@ -1277,7 +1274,8 @@ export default function App() {
         <Navbar
           currentTab={currentTab}
           immersive={immersive}
-          desktopSidebarVisible={showDesktopSidebar}
+          desktopSidebarVisible={false}
+          minimalWorkspace={currentTab !== 'globe'}
           onSelectTab={navigateToTab}
           lang={lang}
           onSelectLang={setLang}
@@ -1650,16 +1648,7 @@ export default function App() {
 
       {currentTab !== 'interpreter' && <OfflineIndicator lang={lang} />}
       </div>
-      {!libraryReaderActive && currentTab !== 'globe' && currentTab !== 'aihub' && currentTab !== 'interpreter' && !isBossSession && (
-        <button
-          type="button"
-          onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
-          aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
-          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/85 text-white shadow-lg backdrop-blur transition active:scale-[0.96]"
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
-        </button>
-      )}
+      {/* 普通工作空间的返回主页入口由 Navbar 的 Swiss 极简模式统一提供；AI 与同传保留各自内置返回操作。 */}
       {/* 阶段 3：手机底部悬浮导航常驻（正中间活 AI）。002 粉色只在主页，专属叫法全站一致；功能页恢复原色 */}
       {showMobileNav && !libraryReaderActive && (
         <HomeBottomNav
