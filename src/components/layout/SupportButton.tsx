@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from 'react';
 
-// 赞赏横幅：庭院主页顶部、顶栏下方，静止居中精简呈现，点击打开赞赏码大图。
-const TEXT = '网站一直免费开放 · 维护需要成本 · 愿行善者可扫码赞赏，支持燃灯同学';
-
-export function DonationBanner() {
+// 支持按钮：顶栏深浅切换旁边，点击打开赞赏码（2026-12-15 定版）。
+export function SupportButton({ lang = 'zh' }: { lang?: string }) {
   const [open, setOpen] = useState(false);
+  const label = lang === 'en' ? 'Support' : lang === 'ar' ? 'دعم' : '支持';
 
   useEffect(() => {
     if (!open) return;
@@ -16,33 +15,16 @@ export function DonationBanner() {
   }, [open]);
 
   return (
-    <div className="mb-3">
-      <div
-        role="region"
-        aria-label="赞赏横幅"
-        className="mx-auto flex max-w-[680px] items-center justify-center gap-2.5 rounded-xl border border-stone-900/10 bg-[#f4f3f0]/90 px-3.5 py-2 backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.04]"
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label="支持：打开赞赏码"
+        title="支持"
+        className="flex h-9 shrink-0 items-center rounded-full border border-[#B8381F] px-3 text-[12px] font-semibold text-[#B8381F] transition hover:bg-[#B8381F]/10 active:scale-[0.96] cursor-pointer"
       >
-        <span
-          aria-hidden="true"
-          className="h-2 w-2 shrink-0 rounded-full bg-[#B8381F]"
-        />
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="打开赞赏码"
-          className="min-w-0 truncate text-center text-[13px] sm:text-[14px] leading-snug text-[#2b2a28] dark:text-[#e7e5e0] hover:opacity-80 transition-opacity cursor-pointer"
-        >
-          {TEXT}
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="赞赏：打开赞赏码"
-          className="shrink-0 rounded-full border border-[#B8381F] px-2.5 py-0.5 text-xs font-semibold text-[#B8381F] hover:bg-[#B8381F]/10 transition-colors cursor-pointer"
-        >
-          赞赏
-        </button>
-      </div>
+        {label}
+      </button>
 
       {open && (
         <div
@@ -97,14 +79,11 @@ export function DonationBanner() {
               style={{ width: '100%', height: 'auto', display: 'block', borderRadius: '8px' }}
             />
             <p style={{ margin: '0.625rem 0 0.25rem', fontSize: '0.9375rem', color: '#2b2a28' }}>
-              网站一直免费开放，维护需要成本
-            </p>
-            <p style={{ margin: 0, fontSize: '0.8125rem', color: '#6b6862' }}>
-              愿行善者可扫码赞赏，支持燃灯同学
+              扫码赞赏，支持燃灯同学
             </p>
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 }

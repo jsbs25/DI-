@@ -23,6 +23,7 @@ import {
   Crown,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
+import { SupportButton } from './SupportButton.tsx';
 import { ParadiseBrandEmblem } from '../brand/ParadiseBrandEmblem.tsx';
 import { useAgentUiState } from '../../agent/uiStateManager.ts';
 import { getCompanionEdition, getMemberCompanionEdition } from '../ai/companionEditions.ts';
@@ -350,6 +351,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 {theme === 'dark' ? <Sun className="h-4 w-4 text-[var(--color-one-gold)]" /> : <Moon className="h-4 w-4 text-[var(--i2-text-secondary)]" />}
               </button>
             )}
+
+            {/* 支持：深浅切换旁边，点开赞赏码（2026-12-15 定版） */}
+            <SupportButton lang={lang} />
 
             <div ref={langMenuRef} className="relative">
               <button
