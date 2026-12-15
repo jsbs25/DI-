@@ -522,7 +522,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
           version_uri: '0748AH.Abd-al-Rahman-Ibn-Khaldun.Kitab_al-Ibar',
           language: 'ara',
           text: {
-            title_lat_prefered: '',
+            title_lat_prefered: 'The Muqaddimah',
             title_ar_prefered: 'مقدمة ابن خلدون',
             author: [{ author_lat_prefered: 'Ibn Khaldun', author_ar_prefered: 'ابن خلدون', date: '0808' }]
           },
@@ -742,8 +742,8 @@ async function main() {
     assert.equal(openitiResults.results.length, 2);
     const ibnKhaldun = openitiResults.results[0];
     assert.equal(ibnKhaldun.title, 'مقدمة ابن خلدون');
-    assert.equal(ibnKhaldun.author, 'Ibn Khaldun');
-    assert.ok(ibnKhaldun.authors?.includes('ابن خلدون'));
+    assert.equal(ibnKhaldun.author, 'ابن خلدون');
+    assert.ok(ibnKhaldun.authors?.includes('Ibn Khaldun'));
     assert.equal(ibnKhaldun.year, undefined, 'author death date is not misrepresented as publication year');
     assert.equal((ibnKhaldun.metadata as any)?.authorDeathDate, '0808');
     assert.equal(ibnKhaldun.language, 'ar');
