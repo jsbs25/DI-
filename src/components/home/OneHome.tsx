@@ -336,15 +336,11 @@ export const OneHome: React.FC<Props> = ({
           {/* 深浅切换只留顶栏右上角一个（2026-12-15 浏览器实测去重） */}
         </div>
         <section className="i2-enter pt-5 pb-2 one-home-final" style={{ animationDelay: '100ms' }}>
-          {/* 时钟原位融入背景 + 名人名言在时钟旁边融入背景（2026-12-15 十三版定版） */}
-          {/* 实时翻译弄小放时钟那边（2026-12-15 23:29 用户改定），不再占右侧大列 */}
-          <div className="flex flex-row flex-wrap items-start gap-5">
+          {/* 时钟恢复同行显示（2026-12-15 23:40 用户改定）：名言挪走后时钟不再被挤到折行外，
+              实时翻译小组件在时钟右侧同行，手机也不折行 */}
+          <div className="flex flex-row flex-nowrap items-start gap-4">
             <div className="flex shrink-0 justify-start"><HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} /></div>
-            <div className="min-w-[170px] flex-1 pt-2" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
-              <p className="qh-arabic" dir="rtl" lang="ar" style={{ fontSize: 'clamp(1.25rem,5vw,1.7rem)', lineHeight: 1.8, textAlign: 'right' }}><TextReveal key={verseIdx} text={verse.ar} /></p>
-              <p className="qh-serif mt-1" style={{ fontSize: '0.875rem', letterSpacing: '0.06em', textAlign: 'right', color: 'var(--i2-text-secondary)' }}>{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
-            </div>
-            <div className="w-[300px] max-w-full shrink-0">
+            <div className="ml-auto w-[300px] min-w-0 max-w-full flex-1 sm:flex-none">
               <HomeInterpreterWidget lang={lang} pinkTheme={pinkTheme} onOpenInterpreter={() => onSelectTab('interpreter')} />
             </div>
           </div>
@@ -358,6 +354,12 @@ export const OneHome: React.FC<Props> = ({
             pinkTheme={pinkTheme}
             onOpenBook={onOpenBook}
             onSelectTab={onSelectTab}
+            proverb={(
+              <div className="min-w-0" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
+                <p className="qh-arabic" dir="rtl" lang="ar" style={{ fontSize: 'clamp(1.05rem,4vw,1.35rem)', lineHeight: 1.7, textAlign: 'right' }}><TextReveal key={verseIdx} text={verse.ar} /></p>
+                <p className="qh-serif mt-0.5" style={{ fontSize: '0.8125rem', letterSpacing: '0.06em', textAlign: 'right', color: 'var(--i2-text-secondary)' }}>{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
+              </div>
+            )}
           />
         </section>
 

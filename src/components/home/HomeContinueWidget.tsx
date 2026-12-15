@@ -22,9 +22,11 @@ type Props = {
   pinkTheme?: boolean;
   onOpenBook?: (bookId: string) => void;
   onSelectTab: (tab: string) => void;
+  /** 每日名言（2026-12-15 23:40 用户改定）：挪到书架上面空的那一行右侧 */
+  proverb?: React.ReactNode;
 };
 
-export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, onOpenBook, onSelectTab }) => {
+export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, onOpenBook, onSelectTab, proverb }) => {
   const isZh = lang !== 'en' && lang !== 'ar';
   const [all, setAll] = useState<ShelfBook[] | null>(null);
   const [order, setOrder] = useState<string[]>(() => {
@@ -97,10 +99,11 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
 
   return (
     <div aria-label={isZh ? '继续阅读' : 'Continue reading'}>
-      <div className="flex items-baseline gap-3">
-        <h2 className="qh-serif text-[17px] font-semibold tracking-[0.06em]">
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="qh-serif shrink-0 pt-1 text-[17px] font-semibold tracking-[0.06em]">
           {isZh ? '图书继续 · 阅读' : lang === 'ar' ? 'متابعة القراءة' : 'Continue Reading'}
         </h2>
+        {proverb}
       </div>
       <span className="one-bookshelf-pill">{isZh ? '继续' : lang === 'ar' ? 'متابعة' : 'Continue'}</span>
 

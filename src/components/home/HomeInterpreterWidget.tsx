@@ -199,6 +199,8 @@ export const HomeInterpreterWidget: React.FC<{
     background: 'transparent',
     color: 'inherit',
     maxWidth: 104,
+    flex: '1 1 0',
+    minWidth: 0,
   };
 
   return (
