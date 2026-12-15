@@ -122,7 +122,7 @@ export interface PdfReader2Props {
   annotations?: BookAnnotation[];
   onSaveHighlight?: (text: string, pageNumber: number) => void;
   onSaveInkStroke?: (stroke: BookInkStroke, pageNumber: number) => Promise<BookAnnotation | null>;
-  onDeleteAnnotation?: (annotationId: string) => void;
+  onDeleteAnnotation?: (annotationId: string) => void | Promise<void>;
 }
 
 interface CachedPageBitmap {
