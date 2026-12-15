@@ -817,5 +817,11 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
 
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
   .one-ai-center-pane > div.mx-auto.mb-3.w-full.max-w-\[620px\].shrink-0.px-5 {
-  margin-top: 8px !important;
+  margin-top: 68px !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  .one-ai-center-pane:has(> div.pointer-events-none.absolute.inset-x-0.top-0 button[aria-pressed="true"])
+  > div.mx-auto.mb-3.w-full.max-w-\[620px\].shrink-0.px-5 {
+  margin-top: 100px !important;
 }
