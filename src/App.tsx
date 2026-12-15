@@ -1452,7 +1452,7 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />)}
         {hasOpenedAiHub && (
-          <div className={currentTab === 'aihub' ? `h-full w-full max-w-full bg-[var(--i2-bg)] text-[var(--i2-text)] pb-[calc(5.5rem+var(--one-safe-bottom))] box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+          <div className={currentTab === 'aihub' ? `one-aihub-wrap h-full w-full max-w-full bg-[var(--i2-bg)] text-[var(--i2-text)] pb-[calc(5.5rem+var(--one-safe-bottom))] lg:pb-[calc(1.5rem+var(--one-safe-bottom))] box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
             <AIHub lang={lang} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
           </div>
         )}

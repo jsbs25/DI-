@@ -4805,8 +4805,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             )}
 
             {/* Quiet Muse Quick-Mode Strip directly above the Silver-Ring Composer */}
-            <div className="mb-1.5 flex items-center justify-between gap-2 overflow-x-auto px-1 no-scrollbar">
-              <div className="flex items-center gap-1">
+            <div className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-1">
+              <div className="flex flex-wrap items-center gap-1">
                 {modes.slice(0, 4).map((m) => {
                   const active = !contemplatingMode && capabilityMode === m.id;
                   return (
