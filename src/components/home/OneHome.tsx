@@ -23,7 +23,6 @@ import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
 import { HomeClockWidget } from './HomeClockWidget.tsx';
 import { HomeContinueWidget } from './HomeContinueWidget.tsx';
 import { HomeWeatherCard, type WeatherData } from './HomeWeatherCard.tsx';
-import { DonationBanner } from './DonationBanner.tsx';
 import { TextReveal, TiltCard } from '../ui/interactions.tsx';
 
 // One Interface 2.0 阶段 2：主页去 3D（不再挂载 ParadiseWorld3D），
@@ -327,8 +326,6 @@ export const OneHome: React.FC<Props> = ({
           paddingBottom: 'calc(7.5rem + var(--one-safe-bottom, 0px))',
         }}
       >
-        {/* ── 赞赏横幅：顶栏下方，全站唯一一处 ── */}
-        <DonationBanner />
         {/* ── 晨光：瑞士元信息条 + 大号轻字日期（描边月）+ 天气行 + 阿文书法（与定版预览一致） ── */}
         <div className="qh-meta i2-enter one-home-final">
           <span>ONE 独一</span>
