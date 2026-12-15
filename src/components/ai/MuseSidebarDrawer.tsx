@@ -242,7 +242,7 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
   const sidebarContent = (
     <aside
       className={`flex h-full flex-col border-r border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text)] ${
-        isDrawer ? 'w-[min(86vw,324px)] shadow-2xl' : 'w-[272px] shrink-0'
+        isDrawer ? 'w-[min(86vw,324px)] shadow-2xl' : 'w-[248px] shrink-0'
       }`}
     >
       {/* Top Row */}
