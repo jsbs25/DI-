@@ -238,3 +238,14 @@ html.dark:not(.pink-theme):not(.one-reader-active) .i2-separator {
 html:not(.pink-theme):not(.one-reader-active) :where(button, a, input, textarea, select):focus-visible {
   outline-color: var(--one-swiss-accent);
 }
+
+
+/* Dark-mode wallpaper reset uses a more specific legacy selector; match it
+   explicitly so the neutral graphite canvas is consistent in both themes. */
+html.dark:not(.pink-theme):not(.one-reader-active) body::before,
+html.dark:not(.pink-theme):not(.one-reader-active) body::after {
+  content: none !important;
+  display: none !important;
+  background: none !important;
+  background-image: none !important;
+}
