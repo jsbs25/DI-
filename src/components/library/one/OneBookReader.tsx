@@ -1477,8 +1477,9 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       note: string;
       aiExplanation?: string;
       color?: BookAnnotation['color'];
-      kind: 'highlight' | 'bookmark' | 'note';
+      kind: 'highlight' | 'bookmark' | 'note' | 'ink';
       pageIndex?: number;
+      inkStroke?: BookAnnotation['inkStroke'];
       readerLocation?: BookReadingPosition;
       quoteContext?: BookAnnotation['quoteContext'];
     }) => {
@@ -1500,10 +1501,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         color: payload.color,
         kind: payload.kind,
         pageIndex: payload.pageIndex,
+        inkStroke: payload.inkStroke,
         readerLocation: anchoredPayload.readerLocation,
         quoteContext: anchoredPayload.quoteContext,
         createdAt: new Date().toISOString(),
       };
+      // Paint the stroke immediately so the ink layer never disappears while the API request is in flight.
+      setAnnotations((prev) => {
+        const next = [optimistic, ...prev.filter((a) => a.id !== optimistic.id)];
+        onAnnotationsChange?.(next);
+        return next;
+      });
       try {
         const res = await fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, {
           method: 'POST',
@@ -1513,19 +1521,21 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         });
         const data = await res.json().catch(() => null);
         const saved: BookAnnotation = res.ok && data?.annotation ? data.annotation : optimistic;
-        saveLocalAnnotation(book.id, saved, book.ownerId || 'shared');
+        if (saved.id !== optimistic.id) {
+          deleteLocalAnnotation(book.id, optimistic.id, book.ownerId || 'shared');
+          saveLocalAnnotation(book.id, saved, book.ownerId || 'shared');
+        } else {
+          saveLocalAnnotation(book.id, optimistic, book.ownerId || 'shared');
+        }
         setAnnotations((prev) => {
-          const next = [saved, ...prev.filter((a) => a.id !== saved.id)];
+          const next = [saved, ...prev.filter((a) => a.id !== saved.id && a.id !== optimistic.id)];
           onAnnotationsChange?.(next);
           return next;
         });
+        return saved;
       } catch {
         saveLocalAnnotation(book.id, optimistic, book.ownerId || 'shared');
-        setAnnotations((prev) => {
-          const next = [optimistic, ...prev];
-          onAnnotationsChange?.(next);
-          return next;
-        });
+        return optimistic;
       }
     },
     [activePage, book.id, onAnnotationsChange]
@@ -1696,6 +1706,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             }
           }}
           annotations={annotations}
+          onSaveInkStroke={async (stroke, page) => persistAnnotation({
+            chapterId: 'page_' + page,
+            selectedText: '',
+            note: '',
+            kind: 'ink',
+            pageIndex: page,
+            inkStroke: stroke,
+          })}
           onSaveHighlight={(text, page) => {
             void persistAnnotation({
               chapterId: `page_${page}`,
@@ -1706,9 +1724,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               pageIndex: page,
             });
           }}
-          onDeleteAnnotation={(annId) => {
-            void removeAnnotation(annId);
-          }}
+          onDeleteAnnotation={(annId) => removeAnnotation(annId)}
           onTogglePageBookmark={(page, excerpt) => {
             const existing = annotations.find((a) => a.kind === 'bookmark' && a.pageIndex === page);
             if (existing) {
