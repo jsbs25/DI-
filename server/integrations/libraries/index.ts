@@ -53,7 +53,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall' | 'planetebook' | 'kanripo' | 'asfar';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall' | 'planetebook' | 'kanripo' | 'asfar' | 'openiti';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -237,7 +237,8 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   unpaywall: 'Unpaywall',
   planetebook: 'Planet eBook',
   kanripo: 'Kanripo 汉籍库',
-  asfar: 'Asfar 阿拉伯古典文献语料'
+  asfar: 'Asfar 阿拉伯古典文献语料',
+  openiti: 'OpenITI / KITAB 古典阿拉伯文献语料'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -277,11 +278,12 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   unpaywall: { env: 'EARTH_ONE_LIBRARY_UNPAYWALL_ENABLED', website: 'https://unpaywall.org', api: 'https://api.unpaywall.org/v2/' },
   planetebook: { env: 'EARTH_ONE_LIBRARY_PLANETEBOOK_ENABLED', website: 'https://www.planetebook.com', api: 'https://www.planetebook.com/wp-json/wp/v2/posts' },
   kanripo: { env: 'EARTH_ONE_LIBRARY_KANRIPO_ENABLED', website: 'https://www.kanripo.org', api: 'https://api.github.com/repos/kanripo/' },
-  asfar: { env: 'EARTH_ONE_LIBRARY_ASFAR_ENABLED', website: 'https://huggingface.co/datasets/HeshamHaroon/asfar', api: 'https://datasets-server.huggingface.co/search' }
+  asfar: { env: 'EARTH_ONE_LIBRARY_ASFAR_ENABLED', website: 'https://huggingface.co/datasets/HeshamHaroon/asfar', api: 'https://datasets-server.huggingface.co/search' },
+  openiti: { env: 'EARTH_ONE_LIBRARY_OPENITI_ENABLED', website: 'https://kitab-project.org/explore', api: 'https://kitab-metadata-api.azurewebsites.net/' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
-const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, qurangallery: 1_500, aco: 1_500, waqfeya: 2_000, alwaraq: 2_000, islamweb: 2_000, noorbook: 2_000, qdl: 2_000, qaf: 1_500, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500, standardebooks: 2_000 };
+const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, qurangallery: 1_500, aco: 1_500, waqfeya: 2_000, openiti: 1_500, alwaraq: 2_000, islamweb: 2_000, noorbook: 2_000, qdl: 2_000, qaf: 1_500, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500, standardebooks: 2_000 };
 const cache = new Map<string, { expiresAt: number; value: string }>();
 const LIBRARY_CACHE_MAX = 200;
 const LIBRARY_CACHE_MAX_VALUE_CHARS = 256 * 1024;
@@ -2795,6 +2797,150 @@ export class CoreConnector implements LibraryConnector {
 }
 
 /**
+ * OpenITI / KITAB historical Arabic corpus.
+ *
+ * This uses the same public metadata API as the official KITAB Explore client:
+ * /{release}/version/all/?page=1&page_size=...&search=...
+ * Search returns catalog metadata plus the original OpenITI GitHub provenance.
+ * It deliberately does not mirror the underlying text files or infer reuse rights.
+ */
+export class OpenITIConnector implements LibraryConnector {
+  readonly source = 'openiti' as const;
+
+  private release(): string {
+    const value = process.env.EARTH_ONE_LIBRARY_OPENITI_RELEASE?.trim() || '2025.1.9';
+    if (!/^\d{4}\.\d{1,2}\.\d{1,2}$/.test(value)) {
+      throw new Error('Invalid EARTH_ONE_LIBRARY_OPENITI_RELEASE; expected a release such as 2025.1.9.');
+    }
+    return value;
+  }
+
+  private officialRecordUrl(raw: unknown): string | undefined {
+    const candidate = providerHttpUrl(raw);
+    if (!candidate) return undefined;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol !== 'https:') return undefined;
+      const host = url.hostname.toLowerCase();
+      if (host !== 'github.com' && host !== 'raw.githubusercontent.com') return undefined;
+      if (!/^\/OpenITI(?:\/|$)/i.test(url.pathname)) return undefined;
+      return url.toString();
+    } catch {
+      return undefined;
+    }
+  }
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const release = this.release();
+      const url = new URL(`${release}/version/all/`, SOURCE_CONFIG[this.source].api);
+      url.searchParams.set('page', '1');
+      url.searchParams.set('page_size', String(cap(limit)));
+      url.searchParams.set('search', q);
+      const payload = JSON.parse(await requestText(this.source, url.toString(), 15_000));
+      const rows = Array.isArray(payload?.results)
+        ? payload.results
+        : Array.isArray(payload?.data)
+          ? payload.data
+          : Array.isArray(payload)
+            ? payload
+            : undefined;
+      if (!rows) throw new Error('OpenITI metadata API returned an unsupported response shape.');
+
+      const field = (row: Record<string, unknown>, keys: string[]): string => {
+        for (const key of keys) {
+          const raw = row[key];
+          const value = Array.isArray(raw) ? raw.find(item => typeof item === 'string') : raw;
+          if (typeof value === 'string' && value.trim()) return value.trim();
+          if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+        }
+        return '';
+      };
+
+      const seen = new Set<string>();
+      const records: ExternalLibraryRecord[] = [];
+      for (const candidate of rows) {
+        if (!candidate || typeof candidate !== 'object') continue;
+        const row = candidate as Record<string, unknown>;
+        const title = field(row, ['title', 'book_title', 'title_ar', 'title_ara', 'title_latin', 'name']);
+        if (!title) continue;
+        const author = field(row, ['author', 'author_name', 'author_ar', 'author_ara', 'author_full']) || 'Unknown Author';
+        const originalUrl = this.officialRecordUrl(row.url) ||
+          this.officialRecordUrl(row.github_url) ||
+          this.officialRecordUrl(row.text_url);
+        const rawIdentity = field(row, ['id', 'version_uri', 'version_id', 'uri']) || originalUrl || `${title}|${author}`;
+        const externalId = rawIdentity.slice(0, 240);
+        const key = externalId.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const year = field(row, ['year', 'edition_year', 'date']);
+        const tags = field(row, ['tags', 'genre', 'text_type']);
+        const textUrl = originalUrl && /\.(?:txt|md|markdown|ya?ml)(?:$|[?#])/i.test(originalUrl)
+          ? originalUrl
+          : undefined;
+        records.push(baseRecord(this.source, {
+          id: `openiti:${encodeURIComponent(externalId).slice(0, 240)}`,
+          externalId,
+          title,
+          author,
+          authors: author === 'Unknown Author' ? [] : [author],
+          language: 'ar',
+          year: /^\d{3,4}$/.test(year) ? year : undefined,
+          description: tags ? `OpenITI catalogue tags: ${tags.slice(0, 300)}` : '',
+          sourceUrl: originalUrl || 'https://kitab-project.org/explore',
+          providerFullTextUrl: textUrl,
+          textUrl,
+          rights: RightsCategory.METADATA_ONLY,
+          rightsNote: 'OpenITI / KITAB search returns scholarly corpus metadata and a source provenance link. The corpus record is not a per-book reuse license; verify the underlying text version and license before copying or importing.',
+          availability: originalUrl ? 'official-source-only' : 'metadata-only',
+          canImport: false,
+          downloadLinks: [],
+          metadata: {
+            release,
+            versionUri: field(row, ['version_uri', 'uri']),
+            textType: field(row, ['text_type']),
+            tags: tags || undefined,
+            recordId: field(row, ['id'])
+          }
+        }));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
+  }
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    if (locator.record?.source === this.source) return ok(locator.record);
+    return unsupported<ExternalLibraryRecord>('OpenITI exposes a public metadata search API; reopen a result from unified search to retain its source record.');
+  }
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) {
+    const result = await this.getBook(locator);
+    return result.status === 'ok' && result.data
+      ? ok({ rights: result.data.rights, canImport: false, sourceUrl: result.data.sourceUrl })
+      : propagateFailure(result, 'OpenITI item rights must be verified from the original text version.');
+  }
+  async getFullText() {
+    return unsupported<FullText>('OpenITI text files are hosted by the corpus maintainers; verify the individual version and license at the official source before opening or importing.');
+  }
+  async getDownloadLinks() {
+    return unsupported<string[]>('OpenITI metadata discovery does not itself authorize bulk download or local import.');
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Uses the public KITAB Metadata API used by the official Explore frontend: /{release}/version/all/ with server-side pagination and search.',
+      'The default release follows the official client default (2025.1.9) and can be overridden with EARTH_ONE_LIBRARY_OPENITI_RELEASE.',
+      'Returns Arabic corpus metadata and validated OpenITI GitHub provenance links only. Rights are METADATA_ONLY until each text version is independently verified.'
+    ]);
+  }
+}
+
+/**
  * Asfar Arabic heritage corpus. The Hugging Face Dataset Viewer indexes its
  * Parquet shards and exposes a bounded full-text search API. Results are
  * page-level discoveries grouped by their source volume; the connector does
@@ -3932,7 +4078,7 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     qurangallery: new QuranGalleryShamelaConnector(),
     aco: new AcoConnector(),
     waqfeya: new WaqfeyaConnector(),
-    alwaraq: new PortalDiscoveryConnector("alwaraq", (q) => `https://www.alwaraq.net/Core/SearchServlet/searchone?searchstr=${encodeURIComponent(q)}`, "Alwaraq classical Arabic heritage portal."),
+    alwaraq: new PortalDiscoveryConnector("alwaraq", (q) => `https://www.alwaraq.net/Core/SearchServlet/searchabsone?AllOffset=1&RangeOp=-1&WordForm=1&offset=1&option=1&searchtext=${Buffer.from(q, 'utf8').toString('base64')}`, "Alwaraq classical Arabic heritage portal."),
     islamweb: new PortalDiscoveryConnector("islamweb", (q) => `https://www.islamweb.net/ar/library/?q=${encodeURIComponent(q)}`, "Islamweb classical Islamic library portal."),
     noorbook: new PortalDiscoveryConnector("noorbook", (q) => `https://www.noor-book.com/?search_for=${encodeURIComponent(q)}`, "Noor Book Arabic digital library portal."),
     qdl: new PortalDiscoveryConnector("qdl", (q) => `https://www.qdl.qa/en/search/site/${encodeURIComponent(q)}`, "Qatar Digital Library historical manuscripts portal."),
@@ -3944,7 +4090,8 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     unpaywall: new UnpaywallConnector(),
     planetebook: createPlanetEbookConnector(megaDeps),
     kanripo: createKanripoConnector(megaDeps),
-    asfar: new AsfarConnector()
+    asfar: new AsfarConnector(),
+    openiti: new OpenITIConnector()
   };
 }
 
@@ -4050,7 +4197,7 @@ export async function searchLibrary(query: string, options: LibrarySearchOptions
   if (!isQueryCompliant(query)) {
     return { results: [], sources: [] };
   }
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex', 'asfar', 'qurangallery', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex', 'asfar', 'openiti', 'qurangallery', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
