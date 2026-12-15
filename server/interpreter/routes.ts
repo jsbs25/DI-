@@ -551,6 +551,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       sourceLanguage: targetSeg.sourceLanguage,
       targetLanguage: targetSeg.targetLanguage,
       contextHint: contextWindow,
+      subjectKey: `interpreter:${user.id}`,
       tone,
       glossary,
     });
@@ -1038,7 +1039,12 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     if (!doc) return res.status(404).json({ error: 'Document not found.' });
 
     const token = typeof req.query.token === 'string' ? req.query.token : '';
-    const user = getSessionUser(req) || (guestTempUserId(req) ? { id: guestTempUserId(req) } : null);
+    // Match the same guest:<ip> identity used by session/PDF creation. Without this,
+    // an anonymous guest could generate a PDF but the archive's plain download link
+    // would always be rejected (only guest-temp sessions were recognized here).
+    const user =
+      getSessionUser(req) ||
+      (guestTempUserId(req) ? { id: guestTempUserId(req) } : { id: `guest:${req.ip || ''}` });
     const tokenCheck = token ? verifySignedDownloadToken(token, 'document', doc.id) : { valid: false };
 
     const authorized =
@@ -1133,6 +1139,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
       sourceLanguage: typeof b.sourceLanguage === 'string' ? b.sourceLanguage : 'auto',
       targetLanguage: String(b.targetLanguage || 'en'),
       contextHint: typeof b.contextHint === 'string' ? b.contextHint.slice(0, 400) : undefined,
+      subjectKey: `interpreter:${user.id}`,
     });
 
     if (!result.ok) {

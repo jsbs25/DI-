@@ -1584,7 +1584,13 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         return;
       }
       if (data.document) setDocuments((prev) => [data.document, ...prev]);
-      if (data.downloadUrl) setLatestPdfUrl(data.downloadUrl);
+      if (data.document?.id) {
+        // Stable same-origin URL: the download route re-checks the current account
+        // or guest:<ip> owner, so the visible link does not expire after 15 minutes.
+        setLatestPdfUrl(`/api/interpreter/documents/${encodeURIComponent(data.document.id)}/download`);
+      } else if (data.downloadUrl) {
+        setLatestPdfUrl(data.downloadUrl);
+      }
       showToast(t.toastPdfDone(data.document?.pageCount || 1));
     } catch {
       showToast(t.toastNetwork);
@@ -2384,6 +2390,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               activeSessionId={activeSession?.id || null}
               activeAudioUrl={activeAudioUrl}
               documents={documents}
+              latestPdfUrl={latestPdfUrl}
               pdfLayout={pdfLayout}
               onChangePdfLayout={setPdfLayout}
               generatingPdf={generatingPdf}
