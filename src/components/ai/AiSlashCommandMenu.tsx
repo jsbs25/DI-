@@ -234,7 +234,7 @@ export const AiSlashCommandMenu: React.FC<{
     <div
       role="listbox"
       aria-label={isZh ? '快捷指令菜单' : 'Slash commands'}
-      className="i2-glass-strong mb-2 max-h-64 overflow-y-auto rounded-2xl border border-[var(--i2-border)] p-1.5 shadow-[var(--i2-shadow-md)]"
+      className="one-ai-slash-menu mb-2 max-h-64 overflow-y-auto border border-[var(--i2-border)] bg-white p-1.5"
     >
       <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-[var(--i2-text-tertiary)]">
         <span>{isZh ? '快捷能力指令' : 'Commands'}</span>

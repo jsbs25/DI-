@@ -318,7 +318,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
     return (
       <div
         ref={viewportRef}
-        className={`flex min-h-0 flex-1 flex-col bg-[var(--i2-bg)] ${
+        className={`one-ai-surface one-ai-space-view flex min-h-0 flex-1 flex-col bg-[var(--i2-bg)] ${
           fullscreen && !document.fullscreenElement ? 'fixed inset-0 z-[95]' : ''
         }`}
       >
@@ -502,7 +502,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
 
   // Spaces Gallery + On-Demand Space Generator
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-6 sm:px-8">
+    <div className="one-ai-surface one-ai-spaces-surface min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-6 sm:px-8">
       <div className="mx-auto w-full max-w-[920px] space-y-8">
         <header className="border-b border-[var(--i2-border)] pb-5">
           <div className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--i2-text-tertiary)]">

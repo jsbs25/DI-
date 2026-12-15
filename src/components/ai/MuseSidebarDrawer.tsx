@@ -241,8 +241,8 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
 
   const sidebarContent = (
     <aside
-      className={`flex h-full flex-col border-r border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text)] ${
-        isDrawer ? 'w-[min(86vw,324px)] shadow-2xl' : 'w-[272px] shrink-0'
+      className={`one-ai-sidebar flex h-full flex-col border-r border-[var(--i2-border)] bg-[var(--i2-bg)] text-[var(--i2-text)] ${
+        isDrawer ? 'w-[min(86vw,324px)]' : 'w-[248px] shrink-0'
       }`}
     >
       {/* Top Row */}
@@ -301,6 +301,7 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
                   onSelectSurface(item.id);
                   closeIfDrawer();
                 }}
+                data-active={active}
                 className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-[13px] transition-colors cursor-pointer ${
                   active
                     ? 'bg-[var(--i2-fill-secondary)] font-medium text-[var(--i2-text)]'

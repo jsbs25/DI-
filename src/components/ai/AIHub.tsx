@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import './ai-center-swiss.css';
 import { Language, type User } from '../../types/index.ts';
 import { ProfileAvatarButton } from '../layout/ProfileAvatarButton.tsx';
 import {
@@ -3963,6 +3964,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     return () => window.removeEventListener('keydown', onGlobalKeyDown);
   }, [handleClearChat]);
 
+  const liveMicLevel = Math.max(0.001, Math.min(1, liveEnergy.input || 0));
+  const liveMicDbfs = Math.max(-60, Math.round(20 * Math.log10(liveMicLevel)));
+  const liveMicMeterPercent = Math.max(0, Math.min(100, ((liveMicDbfs + 60) / 60) * 100));
+
   return (
     <div
       onPointerDown={() => {
@@ -4068,7 +4073,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           {activeSurface !== 'chat' ? (
             <div className="flex min-h-0 flex-1 flex-col">
               {/* Quiet Top Surface Bar */}
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--i2-border)] px-4 py-3 sm:px-6">
+              <div className="one-ai-topbar one-ai-topbar-secondary flex shrink-0 items-center justify-between gap-2 border-b border-[var(--i2-border)] px-4 py-3 sm:px-6">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -4230,223 +4235,29 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
           ) : (
             <>
-          {/* Serene Top Area: Single Floating Circular '=' Button (Top-Left) + Centered Avatar with Overlapping White Name Pill.
-              2026-12-01 透明覆盖层（用户定版）：活体形态区改成透明覆盖在聊天区上方，
-              聊天记录从它下面滑过去，聊天区占满整高。活体形态本身/名字/动画不动；
-              容器 pointer-events-none 让触摸穿透到聊天，只有按钮/头像/名字/语音条可点。 */}
-          <div className={`pointer-events-none absolute inset-x-0 top-0 z-30 mx-auto flex w-full max-w-[620px] flex-col items-center px-5 ${sysKbOpen ? 'pt-3 pb-2' : 'pt-6 pb-3 sm:pt-8'}`}>
-            {/* Mobile '=' Menu Button + Desktop Expand Rail Button (only visible on desktop when rail is collapsed) */}
-            <div className="pointer-events-auto absolute left-20 top-7 z-30 flex items-center gap-1.5 sm:top-9 lg:left-6">
-              <button
-                type="button"
-                onClick={() => setShowComputerUseDrawer(true)}
-                title={isZh ? '打开可见浏览器执行视窗' : 'Open Computer Use Viewport'}
-                className="h-8 border border-[var(--i2-border)] bg-[var(--i2-surface)]/90 px-2.5 font-mono text-[11px] tracking-[0.05em] text-[var(--i2-text-secondary)] backdrop-blur-sm transition-colors hover:border-[#FF4F00] hover:text-[#FF4F00] cursor-pointer"
-              >
-                {isZh ? '视窗' : 'VIEW'}
+          <header className="one-ai-topbar">
+            <div className="one-ai-topbar-leading">
+              <button type="button" onClick={() => {
+                if (typeof window !== 'undefined' && window.innerWidth >= 1024) setDesktopSidebarOpen((open) => !open);
+                else setShowHubMenu(true);
+              }} aria-label={isZh ? '打开导航目录' : 'Open navigation'} className="one-ai-icon-button">
+                <PanelLeftOpen className="h-4 w-4" />
               </button>
-              <button
-                type="button"
-                onClick={() => setShowMemoryLedgerDrawer(true)}
-                title={isZh ? '打开长期记忆账簿' : 'Open Memory Ledger'}
-                className="h-8 border border-[var(--i2-border)] bg-[var(--i2-surface)]/90 px-2.5 font-mono text-[11px] tracking-[0.05em] text-[var(--i2-text-secondary)] backdrop-blur-sm transition-colors hover:border-[#FF4F00] hover:text-[#FF4F00] cursor-pointer"
-              >
-                {isZh ? '记忆' : 'MEM'}
-              </button>
+              <span className="one-ai-wordmark">ONE</span>
+              <span className="one-ai-topbar-divider">/</span>
+              <span className="one-ai-topbar-section">{isZh ? 'AI 中心' : 'AI CENTER'}</span>
+              <span className="one-ai-topbar-path">{isZh ? '对话台' : 'CHAT'} / {capabilityMode.toUpperCase()}</span>
             </div>
-            <div ref={hubMenuRef} className={`pointer-events-auto absolute left-5 top-6 z-30 sm:top-8 ${desktopSidebarOpen ? 'lg:hidden' : ''}`}>
-              <button
-                type="button"
-                onClick={() => {
-                  if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
-                    setDesktopSidebarOpen(true);
-                  } else {
-                    setShowHubMenu((v) => !v);
-                  }
-                }}
-                aria-label={isZh ? '打开对话与空间侧栏' : 'Open Muse sidebar'}
-                aria-expanded={showHubMenu}
-                className="flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-[0.96] cursor-pointer"
-              >
-                <span className="flex flex-col gap-[5px]" aria-hidden="true">
-                  <span className="block h-[2px] w-[15px] rounded-full bg-[var(--i2-text)]" />
-                  <span className="block h-[2px] w-[15px] rounded-full bg-[var(--i2-text)]" />
-                </span>
-              </button>
+            <div className="one-ai-topbar-actions">
+              <button type="button" onClick={() => setShowComputerUseDrawer(true)} className="one-ai-topbar-action">{isZh ? '执行视窗' : 'VIEWPORT'}</button>
+              <button type="button" onClick={() => setShowMemoryLedgerDrawer(true)} className="one-ai-topbar-action">{isZh ? '记忆账簿' : 'MEMORY'}</button>
+              {onOpenProfile && currentUser && <ProfileAvatarButton currentUser={currentUser} onOpenProfile={onOpenProfile} size={32} className="one-ai-profile-button" />}
+              {onBack && <button type="button" onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); onBack(); }} aria-label={isZh ? '返回主页' : 'Back to home'} className="one-ai-icon-button"><X className="h-4 w-4" /></button>}
             </div>
-
-            {onBack && (
-              <button
-                type="button"
-                onClick={() => {
-                  // 保活（Boss 2026-11-29）：离开 AI 中心不再杀会话——切页后语音继续，
-                  // 回来还是同一个会话；结束语音仍是再点头像那一下。
-                  window.dispatchEvent(new Event('one-close-live-companion'));
-                  onBack();
-                }}
-                aria-label={isZh ? '返回主页' : 'Back to home'}
-                className="pointer-events-auto absolute right-5 top-6 z-30 flex h-11 w-11 items-center justify-center i2-glass-strong rounded-full text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)] transition-transform hover:scale-[1.03] active:scale-[0.96] cursor-pointer sm:top-8"
-              >
-                <X className="h-[18px] w-[18px]" strokeWidth={2} />
-              </button>
-            )}
-
-            {/* 个人中心入口（与庭院/通讯中心顶栏右上角头像一致，位于关闭钮左侧） */}
-            {onOpenProfile && currentUser && (
-              <ProfileAvatarButton
-                currentUser={currentUser}
-                onOpenProfile={onOpenProfile}
-                size={44}
-                className="pointer-events-auto absolute right-[4.75rem] top-6 z-30 i2-glass-strong shadow-[var(--i2-shadow-sm)] sm:top-8"
-              />
-            )}
-
-            {/* Centered Living Avatar + Overlapping Pure-White Name Pill (Clickable for Live Voice) + Live Photo/Expression Switcher */}
-            <div className="pointer-events-auto relative flex flex-col items-center">
-              <button
-                type="button"
-                onClick={toggleHubLiveVoice}
-                aria-pressed={liveVoiceActive}
-                aria-label={
-                  liveVoiceActive
-                    ? isZh ? '点击头像结束实时对话' : 'Tap avatar to end live conversation'
-                    : isZh ? '点击头像开始实时语音对话' : 'Tap avatar to start live voice conversation'
-                }
-                title={
-                  liveVoiceActive
-                    ? isZh ? '点击结束实时对话' : 'Tap to end live voice'
-                    : isZh ? '点击头像开启实时语音对话' : 'Tap avatar to talk live'
-                }
-                className="group relative flex flex-col items-center cursor-pointer focus:outline-none"
-              >
-                {/* 头像框静止定版（第 3 批）：去掉随电平呼吸缩放的光环与语音开启时
-                    108→152 的尺寸跳变——框安静不动，动的是角色本身（眨眼/口型/头部小动作）。 */}
-                <div
-                  className="relative overflow-hidden rounded-full bg-[var(--i2-glass-bg-strong)]"
-                  style={{
-                    boxShadow: 'var(--i2-shadow-sm), inset 0 0 0 1px var(--i2-border)',
-                  }}
-                >
-                  <CompanionAvatar
-                    edition={hubCompanionEdition}
-                    size={sysKbOpen ? 72 : 152}
-                    srcOverride={hubEffectiveAvatarSrc}
-                    outfitKey={hubEffectiveOutfitKey}
-                    activity={hubEffectiveActivity}
-                    phase={
-                      isSpeaking || livePhase === 'speaking'
-                        ? 'speaking'
-                        : hubWorking
-                          ? 'thinking'
-                          : livePhase === 'listening' || isListening
-                            ? 'listening'
-                            : isLoading || livePhase === 'thinking' || livePhase === 'connecting'
-                              ? 'thinking'
-                              : 'idle'
-                    }
-                    behavior={hubWorking && !isSpeaking && livePhase !== 'speaking' ? 'studying' : 'normal'}
-                    working={hubWorking && !isSpeaking && livePhase !== 'speaking'}
-                    mouthLevel={liveVoiceActive ? liveEnergy.output : undefined}
-                    mouthLevelSource={() => Math.max(liveAudioRef.current?.getEnergies().output ?? 0, getSteadyVoiceLevel())}
-                    visemeSource={hubVisemeSourceRef.current}
-                    lipSyncSource={hubLipSyncSourceRef.current}
-                    inputLevelSource={() => liveAudioRef.current?.getEnergies().input ?? 0}
-                    prosodyEmotionSource={() => liveAudioRef.current?.getDetectedUserProsody() ?? null}
-                    emotion={hubLiveEmotion.emotion}
-                    emotionIntensity={hubLiveEmotion.intensity}
-                    livePortrait
-                  />
-                </div>
-              </button>
-
-              {/* 点击名字弹出隐藏的 5 位伴侣选单（默认完全收起，界面只留干净单个头像与名字） */}
-              <div className="relative z-20 -mt-3.5">
-                <FixedCompanionPicker
-                  selectedId={hubCompanionEdition.id}
-                  onSelect={setHubCompanionId}
-                  displayName={companionDisplayName}
-                  liveDotColor={
-                    liveVoiceActive
-                      ? isSpeaking || livePhase === 'speaking'
-                        ? 'sky'
-                        : 'emerald'
-                      : null
-                  }
-                  statusText={liveActionText || null}
-                  isZh={isZh}
-                  variant="pill"
-                  align="center"
-                />
-              </div>
-            </div>
-
-            {/* Minimal Live Voice Controls (only shown while actively in a voice call) */}
-            {liveVoiceActive && (
-              <div className="i2-glass pointer-events-auto mt-2.5 flex items-center gap-2 rounded-full px-3 py-1 text-xs text-[var(--i2-text-secondary)]">
-                {liveActionText ? (
-                  <WorkingDots className="text-[var(--i2-text-secondary)]" />
-                ) : (
-                  <div className="flex h-3.5 items-center gap-0.5">
-                    {[0.45, 0.8, 1.0, 0.75, 0.55, 0.9, 0.6].map((w, idx) => {
-                      const lvl = Math.max(liveEnergy.input, liveEnergy.output);
-                      const scale = Math.max(0.24, Math.min(1, 0.24 + lvl * w * 1.15));
-                      return (
-                        <span
-                          key={idx}
-                          style={{ transform: `scaleY(${scale})` }}
-                          className={`h-3 w-1 rounded-full transition-transform duration-75 ${
-                            isSpeaking || livePhase === 'speaking' ? 'bg-[var(--i2-seal)]' : 'bg-[var(--i2-silver-2)]'
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-                <span className="text-[11px] font-medium">
-                  {liveActionText ||
-                    liveStatusNote ||
-                    (voiceThinking
-                      ? isZh ? '思考中…' : 'Thinking…'
-                      : isSpeaking || livePhase === 'speaking'
-                        ? isZh ? '正在说话' : 'Speaking'
-                        : livePhase === 'connecting'
-                          ? isZh ? '连接中…' : 'Connecting…'
-                          : isZh ? '正在聆听' : 'Listening')}
-                </span>
-                {(isSpeaking || livePhase === 'speaking') && (
-                  <button
-                    type="button"
-                    onClick={() => stopLiveAiOutput(true)}
-                    className="rounded-full bg-[var(--i2-surface-elevated)] px-2 py-0.5 text-[11px] font-medium text-[var(--i2-text)] shadow-xs cursor-pointer"
-                  >
-                    {isZh ? '打断' : 'Stop'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setLiveMuted((m) => !m)}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[var(--i2-surface-elevated)] cursor-pointer"
-                  title={liveMuted ? (isZh ? '取消静音' : 'Unmute') : (isZh ? '静音' : 'Mute')}
-                >
-                  {liveMuted ? <VolumeX className="h-3.5 w-3.5 text-[var(--i2-danger)]" /> : <Volume2 className="h-3.5 w-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={stopHubLiveVoice}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-[var(--i2-surface-elevated)] hover:text-[var(--i2-danger)] cursor-pointer"
-                  title={isZh ? '结束通话' : 'End call'}
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* 夫妻聊天卡已于 2026-12-01 下线（AI 中心内夫妻通话下线，代码保留在 CoupleChatPanel.tsx） */}
-
+          </header>
           {/* Memory Drawer (only shown when opened via '=' menu) */}
           {showMemoryDrawer && (
-            <div className={`mx-auto mb-3 w-full max-w-[620px] shrink-0 px-5 ${sysKbOpen ? (liveVoiceActive ? 'mt-[152px]' : 'mt-[112px]') : liveVoiceActive ? 'mt-[248px] sm:mt-[256px]' : 'mt-[208px] sm:mt-[216px]'}`}>
+            <div className="one-ai-memory-inline mx-auto mb-3 w-full max-w-[68ch] shrink-0 px-5">
               <div className="i2-glass rounded-[22px] p-4">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
                   <span className="qh-serif text-xs font-semibold text-[var(--i2-text)]">
@@ -4524,9 +4335,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             ref={chatScrollRef}
             onScroll={handleChatScroll}
             style={{ fontFamily: AI_EDITORIAL_FONT }}
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
+            className="one-ai-chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 sm:px-6"
           >
-            <div className={`mx-auto flex w-full max-w-[760px] flex-col pb-4 sm:pb-6 ${showMemoryDrawer ? 'pt-3 sm:pt-5' : sysKbOpen ? (liveVoiceActive ? 'pt-[152px]' : 'pt-[112px]') : liveVoiceActive ? 'pt-[248px] sm:pt-[256px]' : 'pt-[208px] sm:pt-[216px]'}`}>
+            <div className={`one-ai-editorial-column mx-auto flex w-full max-w-[68ch] flex-col pb-4 ${showMemoryDrawer ? 'pt-3' : 'pt-7 sm:pt-9'}`}>
               {messages.length === 0 && (() => {
                 return (
                   <div className="mx-auto mt-4 flex w-full max-w-[460px] flex-col items-center text-center">
@@ -4576,11 +4387,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 }
                 return (
                 <div className="space-y-5 pb-4">
-                  {messages.map((msg) => {
+                  {messages.map((msg, msgIndex) => {
                     const rowIsStreaming =
                       msg.id === streamingMessageId ||
                       (isLoading && msg.role === 'assistant' && msg.id === messages[messages.length - 1]?.id && !String(msg.content || '').trim());
                     return (
+                      <div className="one-ai-ledger-entry" data-sequence={String(Math.floor(msgIndex / 2) + 1).padStart(2, '0')} data-role={msg.role} key={msg.id}>
+                        <div className="one-ai-ledger-index">
+                          <span>{String(Math.floor(msgIndex / 2) + 1).padStart(2, '0')}</span>
+                          <small>{msg.role === 'user' ? (isZh ? '你' : 'YOU') : 'ONE'}</small>
+                        </div>
                       <AiChatMessageRow
                         key={msg.id}
                         msg={msg}
@@ -4604,6 +4420,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         onOpenCreatedFile={handleRowOpenCreatedFile}
                         onInspectTrace={handleRowInspectTrace}
                       />
+                      </div>
                     );
                   })}
 
@@ -4707,7 +4524,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           {/* ONE 专属输入框 · 方案 C 银环朱砂点（用户选定）：银环+玻璃+环心朱砂点，与主界面一体（与 760px 旗舰阅读栏对齐） */}
           <div
             style={{ fontFamily: AI_EDITORIAL_FONT }}
-            className={`relative mx-auto w-full max-w-[760px] shrink-0 px-4 pt-2 sm:px-6 ${sysKbOpen ? 'pb-2' : 'pb-4'}`}
+            className={`one-ai-composer-wrap relative mx-auto w-full max-w-[780px] shrink-0 px-4 pt-2 sm:px-6 ${sysKbOpen ? 'pb-2' : 'pb-4'}`}
           >
             {showScrollToBottom && messages.length > 0 && (
               <div className="pointer-events-none absolute -top-11 left-0 right-0 z-20 flex justify-center">
@@ -4804,8 +4621,31 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               />
             )}
 
-            {/* Quiet Muse Quick-Mode Strip directly above the Silver-Ring Composer */}
-            <div className="mb-1.5 flex items-center justify-between gap-2 overflow-x-auto px-1 no-scrollbar">
+            {liveVoiceActive && (
+              <section className="one-ai-acoustic-strip" aria-label={isZh ? '实时语音声学状态' : 'Live voice acoustic status'}>
+                <div className="one-ai-acoustic-heading">
+                  <span className="one-ai-acoustic-kicker">LIVE / AUDIO</span>
+                  <span className="one-ai-acoustic-status">{liveActionText || liveStatusNote || (voiceThinking ? (isZh ? '思考中' : 'Thinking') : isSpeaking || livePhase === 'speaking' ? (isZh ? '正在播报' : 'Speaking') : livePhase === 'connecting' ? (isZh ? '连接中' : 'Connecting') : livePhase === 'error' ? (isZh ? '连接异常' : 'Connection issue') : (isZh ? '正在聆听' : 'Listening'))}</span>
+                </div>
+                <div className="one-ai-acoustic-ruler-wrap">
+                  <span className="one-ai-acoustic-unit">−60</span>
+                  <div className="one-ai-acoustic-ruler" role="progressbar" aria-label={isZh ? '麦克风输入电平 dBFS' : 'Microphone input level in dBFS'} aria-valuemin={-60} aria-valuemax={0} aria-valuenow={liveMicDbfs}>
+                    {Array.from({ length: 31 }, (_, idx) => <span key={idx} className={idx % 5 === 0 ? 'one-ai-ruler-major' : ''} />)}
+                    <i className="one-ai-acoustic-needle" style={{ left: `${liveMicMeterPercent}%` }} />
+                  </div>
+                  <span className="one-ai-acoustic-unit">0 dBFS</span>
+                </div>
+                <div className="one-ai-acoustic-controls">
+                  <span className="one-ai-acoustic-readout">{liveMicDbfs} dBFS <small>{isZh ? '输入' : 'INPUT'}</small></span>
+                  <button type="button" onClick={() => setLiveMuted((muted) => !muted)} aria-pressed={liveMuted} className="one-ai-acoustic-control">{liveMuted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}<span>{liveMuted ? (isZh ? '取消静音' : 'UNMUTE') : (isZh ? '静音' : 'MUTE')}</span></button>
+                  {(isSpeaking || livePhase === 'speaking') && <button type="button" onClick={() => stopLiveAiOutput(true)} className="one-ai-acoustic-control"><Square className="h-3 w-3" /><span>{isZh ? '打断' : 'INTERRUPT'}</span></button>}
+                  <button type="button" onClick={stopHubLiveVoice} className="one-ai-acoustic-end"><X className="h-3.5 w-3.5" /><span>{isZh ? '结束' : 'END'}</span></button>
+                </div>
+              </section>
+            )}
+
+            {/* ONE capability selector · Swiss utility strip */}
+            <div className="one-ai-mode-strip mb-1.5 flex items-center justify-between gap-2 overflow-x-auto px-1 no-scrollbar">
               <div className="flex items-center gap-1">
                 {modes.slice(0, 4).map((m) => {
                   const active = !contemplatingMode && capabilityMode === m.id;
@@ -4817,7 +4657,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         setContemplatingMode(false);
                         setCapabilityMode(m.id);
                       }}
-                      className={`rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      data-active={active}
+                      className={`one-ai-mode-option rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                         active
                           ? 'bg-[var(--i2-gray-900)] text-white'
                           : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
@@ -4830,7 +4671,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 <button
                   type="button"
                   onClick={() => setContemplatingMode((v) => !v)}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                  data-active={contemplatingMode}
+                  className={`one-ai-mode-option inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                     contemplatingMode
                       ? 'bg-[var(--i2-brand)] text-white'
                       : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
@@ -4852,7 +4694,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   setCapabilityMode('browser');
                   openWorkspaceTo('browser');
                 }}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                data-active={capabilityMode === 'browser' || (workspaceOpen && workspaceTab === 'browser')}
+                className={`one-ai-mode-option inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   capabilityMode === 'browser' || (workspaceOpen && workspaceTab === 'browser')
                     ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
                     : 'text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
@@ -4865,11 +4708,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             </div>
 
             {/* 方案 C 银环朱砂点：外层银环（29.5px）+ 内层玻璃（28px，同心） */}
-            <div className="one-composer-ring rounded-[29.5px] p-[1.5px]">
-            <div className="i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2">
-              <span aria-hidden="true" className="flex h-9 w-5 shrink-0 items-center justify-center">
-                <span className="one-composer-dot" />
-              </span>
+            <div className="one-ai-composer-frame one-composer-ring rounded-[29.5px] p-[1.5px]">
+            <div className="one-ai-composer-inner i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -4937,21 +4777,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               <button
                 type="button"
                 onClick={toggleHubLiveVoice}
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full cursor-pointer transition-[background-color,color,scale] duration-150 ease-out enabled:active:scale-[0.96] ${
-                  liveVoiceActive || isListening
-                    ? 'bg-[var(--i2-seal-soft)] text-[var(--i2-seal)]'
-                    : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)]'
-                }`}
-                title={liveVoiceActive ? (isZh ? '结束实时语音' : 'End live voice') : (isZh ? '实时语音对话' : 'Start live voice')}
+                aria-pressed={liveVoiceActive}
+                className={`one-ai-voice-toggle flex h-11 shrink-0 items-center justify-center gap-2 px-3 cursor-pointer transition-colors duration-150 ${liveVoiceActive || isListening ? 'is-active' : ''}`}
+                title={liveVoiceActive ? (isZh ? '结束实时语音' : 'End live voice') : (isZh ? '开启实时语音' : 'Start live voice')}
               >
-                <Mic className={`h-4 w-4 ${liveVoiceActive ? 'animate-pulse' : ''}`} strokeWidth={1.75} />
+                <Mic className="h-4 w-4" strokeWidth={1.75} />
+                <span>{liveVoiceActive ? (isZh ? '语音中' : 'LIVE') : (isZh ? '语音' : 'VOICE')}</span>
               </button>
 
               {isLoading ? (
                 <button
                   type="button"
                   onClick={handleAbort}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--i2-gray-900)] text-white hover:bg-[var(--i2-gray-800)] cursor-pointer transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+                  className="one-ai-send-button one-ai-stop-button flex h-11 w-11 shrink-0 items-center justify-center bg-[var(--i2-gray-900)] text-white hover:bg-[var(--i2-gray-800)] cursor-pointer transition-[background-color,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                   title={isZh ? '停止' : 'Stop'}
                 >
                   <Square className="h-3.5 w-3.5 fill-current" strokeWidth={1.75} />
@@ -4961,7 +4799,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   type="button"
                   onClick={() => void handleSend()}
                   disabled={!promptInput.trim() && attachedImages.length === 0 && attachedDocs.length === 0}
-                  className="one-composer-send flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:opacity-90 disabled:opacity-25 cursor-pointer transition-[opacity,scale] duration-150 ease-out enabled:active:scale-[0.96]"
+                  className="one-ai-send-button one-composer-send flex h-11 w-11 shrink-0 items-center justify-center hover:opacity-90 disabled:opacity-25 cursor-pointer transition-[opacity,scale] duration-150 ease-out enabled:active:scale-[0.96]"
                   title={isZh ? '发送' : 'Send'}
                 >
                   <ArrowUp className="h-4 w-4" strokeWidth={1.75} />

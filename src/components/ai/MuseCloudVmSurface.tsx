@@ -485,7 +485,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
   const canRunSelectedAsNode = Boolean(selectedFile && /\.(js|mjs|cjs)$/i.test(selectedFile.path));
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-6 sm:px-8">
+    <div className="one-ai-surface one-ai-cloud-surface min-h-0 flex-1 overflow-y-auto px-5 pb-10 pt-6 sm:px-8">
       <div className="mx-auto w-full max-w-[960px] space-y-6">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-[var(--i2-border)] pb-5">
           <div>
