@@ -1,20 +1,21 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Language } from '../../types/index.ts';
 import { listRecentReadingHistory } from '../../utils/readerPreferences.ts';
 import { extractBookIdFromProgressKey } from '../../utils/readingSessionSummary.ts';
 import { loadDailyReadingGoalState } from '../library/one/libraryStorage.ts';
 
-const HomeBookshelf3D = lazy(() =>
-  import('./HomeBookshelf3D.tsx').then((m) => ({ default: m.HomeBookshelf3D })),
-);
+// 首页阅读区采用二维编辑式书目排版，不挂载 Three.js 书架。
+// 仍读取真实个人书架、最近阅读进度和书库共同使用的每日阅读目标。
 
-// 主页中间图书小书架（2026-12-15 定版，只取手法不搬原图）：
-// 木质书架一层，左侧 3D 书脊，正在读的书封面朝外带百分比，底部阅读目标。
-// 真实数据：/api/library/home-shelf（只放001本人上传的PDF/EPUB、去重、滚动最新20本）
-// + 本地阅读进度百分比；
-// 阅读目标走书库同一份 loadDailyReadingGoalState。没数据如实空状态，不编假。
-
-type ShelfBook = { id: string; title: string; author?: string; cover?: string; pct: number; updatedAt: string; pages?: number };
+type ShelfBook = {
+  id: string;
+  title: string;
+  author?: string;
+  cover?: string;
+  pct: number;
+  updatedAt: string;
+  pages?: number;
+};
 
 type Props = {
   lang: Language;
@@ -22,42 +23,59 @@ type Props = {
   pinkTheme?: boolean;
   onOpenBook?: (bookId: string) => void;
   onSelectTab: (tab: string) => void;
-  /** 每日名言（2026-12-15 23:40 用户改定）：挪到书架上面空的那一行右侧 */
   proverb?: React.ReactNode;
 };
 
-export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, onOpenBook, onSelectTab, proverb }) => {
+export const HomeContinueWidget: React.FC<Props> = ({
+  lang,
+  ownerId,
+  pinkTheme,
+  onOpenBook,
+  onSelectTab,
+  proverb,
+}) => {
   const isZh = lang !== 'en' && lang !== 'ar';
   const [all, setAll] = useState<ShelfBook[] | null>(null);
-  const [order, setOrder] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem(`one-bookshelf-order:${ownerId}`) || '[]'); } catch { return []; }
+  const [order] = useState<string[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(`one-bookshelf-order:${ownerId}`) || '[]');
+      return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
   });
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [flipping, setFlipping] = useState(false);
-  const dragRef = useRef<{ id: string; x: number; moved: boolean } | null>(null);
   const [goal, setGoal] = useState(() => loadDailyReadingGoalState(ownerId));
 
   useEffect(() => {
     setGoal(loadDailyReadingGoalState(ownerId));
     let alive = true;
+
     (async () => {
       const homeRes = await fetch('/api/library/home-shelf', { credentials: 'include' })
-        .then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null);
+
       if (!alive) return;
+
       const catalog: any[] = Array.isArray(homeRes?.books) ? homeRes.books : [];
       const historyPct = new Map<string, number>();
-      listRecentReadingHistory(20, ownerId).forEach((rec) => {
-        const id = extractBookIdFromProgressKey(rec.bookKey);
-        if (id) historyPct.set(id, Number(rec.progressPct || 0));
+
+      listRecentReadingHistory(20, ownerId).forEach((record) => {
+        const id = extractBookIdFromProgressKey(record.bookKey);
+        if (id) historyPct.set(id, Number(record.progressPct || 0));
       });
+
       const seen = new Set<string>();
       const list: ShelfBook[] = [];
+
       for (const book of catalog) {
         const id = String(book.id || '');
         const title = String(book.title || '');
-        const key = `${title.toLowerCase().replace(/\s+/g, '')}|${String(book.author || '').toLowerCase().replace(/\s+/g, '')}`;
+        const key = `${title.toLowerCase().replace(/\\s+/g, '')}|${String(book.author || '').toLowerCase().replace(/\\s+/g, '')}`;
+
         if (!id || !title || seen.has(key)) continue;
         seen.add(key);
+
         list.push({
           id,
           title,
@@ -67,92 +85,112 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
           pct: Math.min(100, Math.max(0, Math.round(Number(book.homeShelf?.progress || historyPct.get(id) || 0)))),
           updatedAt: String(book.homeShelf?.savedAt || ''),
         });
-        if (list.length >= 20) break; // 滚动保留最新20本，新加挤掉最旧
+
+        if (list.length >= 20) break;
       }
+
       setAll(list);
     })();
-    return () => { alive = false; };
+
+    return () => {
+      alive = false;
+    };
   }, [ownerId]);
 
   const ordered = [...(all || [])].sort((a, b) => {
-    const ia = order.indexOf(a.id); const ib = order.indexOf(b.id);
-    if (ia >= 0 || ib >= 0) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+    const indexA = order.indexOf(a.id);
+    const indexB = order.indexOf(b.id);
+    if (indexA >= 0 || indexB >= 0) {
+      return (indexA < 0 ? 999 : indexA) - (indexB < 0 ? 999 : indexB);
+    }
     return b.updatedAt.localeCompare(a.updatedAt);
-  }).slice(0, 20);
-  // 默认书脊陈列，点书才转封面（2026-12-15 定版）
-  const selected = ordered.find((b) => b.id === selectedId) || null;
-  const reorder = (dragId: string, overId: string) => {
-    if (dragId === overId) return;
-    const ids = ordered.map((b) => b.id);
-    const from = ids.indexOf(dragId); const to = ids.indexOf(overId);
-    if (from < 0 || to < 0) return;
-    ids.splice(to, 0, ids.splice(from, 1)[0]);
-    setOrder(ids);
-    try { localStorage.setItem(`one-bookshelf-order:${ownerId}`, JSON.stringify(ids)); } catch {}
-  };
+  });
+  const visibleBooks = ordered.slice(0, 4);
 
   const goalSecs = Math.max(60, goal.goalMinutes * 60);
   const remainMin = Math.max(0, Math.ceil((goalSecs - goal.secondsToday) / 60));
   const ring = Math.min(1, goal.secondsToday / goalSecs);
-  const C = 2 * Math.PI * 7;
+  const circumference = 2 * Math.PI * 7;
   const open = (id: string) => (onOpenBook ? onOpenBook(id) : onSelectTab('library'));
 
   return (
-    <div aria-label={isZh ? '继续阅读' : 'Continue reading'}>
-      <div className="flex items-start justify-between gap-4">
-        <h2 className="qh-serif shrink-0 pt-1 text-[17px] font-semibold tracking-[0.06em]">
-          {isZh ? '图书继续 · 阅读' : lang === 'ar' ? 'متابعة القراءة' : 'Continue Reading'}
-        </h2>
+    <div className={`one-home-reading-widget${pinkTheme ? ' one-home-reading-widget-pink' : ''}`} aria-label={isZh ? '继续阅读' : 'Continue reading'}>
+      <div className="one-home-reading-widget-heading">
+        <div>
+          <span className="one-home-reading-widget-kicker">{isZh ? '你的书架' : lang === 'ar' ? 'رف كتبك' : 'YOUR SHELF'}</span>
+          <h3>{isZh ? '继续阅读' : lang === 'ar' ? 'متابعة القراءة' : 'Continue reading'}</h3>
+        </div>
         {proverb}
-      </div>
-      <span className="one-bookshelf-pill">{isZh ? '继续' : lang === 'ar' ? 'متابعة' : 'Continue'}</span>
-
-      <div className={`one-bookshelf${pinkTheme ? ' one-bookshelf-pink' : ''}`}>
-        {all === null ? (
-          <div className="flex items-end gap-2 px-4 py-10" aria-hidden="true">
-            {[0, 1, 2, 3].map((i) => (
-              <span key={i} className="i2-skeleton block w-6 rounded-[3px]" style={{ height: 118 - i * 6 }} />
-            ))}
-          </div>
-        ) : all.length === 0 ? (
-          <button
-            type="button"
-            onClick={() => onSelectTab('library')}
-            className="block w-full cursor-pointer px-4 py-10 text-left text-sm leading-relaxed text-[#e8dcc8]"
-          >
-            {isZh ? '书架还空着，去书库挑一本开始读。' : lang === 'ar' ? 'الرف فارغ، اختر كتابًا من المكتبة.' : 'Your shelf is empty — pick a book in the library.'}
-          </button>
-        ) : (
-          <Suspense fallback={<div className="one-bookshelf-3d" aria-hidden="true" />}>
-            <HomeBookshelf3D
-              books={ordered}
-              selectedId={selected?.id || null}
-              onSelect={(id) => { setSelectedId(id); setFlipping(false); }}
-              onReorder={reorder}
-              onOpen={(id) => {
-                if (flipping) return;
-                setFlipping(true);
-                window.setTimeout(() => open(id), 420);
-              }}
-            />
-          </Suspense>
-        )}
-        {selected && all && all.length > 0 && (
-          <div className="one-bookshelf-selected-tag">{selected.title} · {selected.pct}%</div>
-        )}
+        <button type="button" className="one-home-section-link" onClick={() => onSelectTab('library')}>
+          {isZh ? '全部书籍' : lang === 'ar' ? 'كل الكتب' : 'All books'}
+        </button>
       </div>
 
-      <div className="mt-3 flex items-center gap-2 text-[13px] opacity-80">
+      {all === null ? (
+        <div className="one-home-books-grid" aria-hidden="true">
+          {[0, 1, 2, 3].map((index) => (
+            <div key={index} className="one-home-book-skeleton">
+              <span className="i2-skeleton" />
+              <span className="i2-skeleton" />
+            </div>
+          ))}
+        </div>
+      ) : visibleBooks.length === 0 ? (
+        <button type="button" onClick={() => onSelectTab('library')} className="one-home-empty-shelf">
+          <span className="one-home-empty-shelf-mark" aria-hidden="true">＋</span>
+          <span className="one-home-empty-shelf-title">
+            {isZh ? '书架还空着' : lang === 'ar' ? 'رف كتبك فارغ' : 'Your shelf is empty'}
+          </span>
+          <span className="one-home-empty-shelf-copy">
+            {isZh ? '去图书馆发现一本值得收藏的书。' : lang === 'ar' ? 'اكتشف كتابًا وأضفه إلى رفك.' : 'Discover a book and add it to your shelf.'}
+          </span>
+        </button>
+      ) : (
+        <div className="one-home-books-grid">
+          {visibleBooks.map((book, index) => (
+            <button
+              key={book.id}
+              type="button"
+              className="one-home-book-item"
+              onClick={() => open(book.id)}
+              aria-label={isZh ? `继续阅读：${book.title}` : `Continue reading: ${book.title}`}
+            >
+              <span className="one-home-book-cover-wrap">
+                {book.cover ? (
+                  <img src={book.cover} alt="" loading="lazy" className="one-home-book-cover" />
+                ) : (
+                  <span className="one-home-book-cover-fallback" aria-hidden="true">
+                    <span>ONE</span>
+                    <span>{String(index + 1).padStart(2, '0')}</span>
+                  </span>
+                )}
+                <span className="one-home-book-index">{String(index + 1).padStart(2, '0')}</span>
+              </span>
+              <span className="one-home-book-meta">
+                <span className="one-home-book-title">{book.title}</span>
+                <span className="one-home-book-author">{book.author || (isZh ? '作者未提供' : lang === 'ar' ? 'المؤلف غير متاح' : 'Author unavailable')}</span>
+                <span className="one-home-book-progress">
+                  <span><span style={{ width: `${book.pct}%` }} /></span>
+                  <small>{book.pct}%</small>
+                </span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="one-home-reading-goal">
         <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" className="shrink-0 -rotate-90">
-          <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.5" />
+          <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeOpacity="0.22" strokeWidth="2.5" />
           <circle
             cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"
-            strokeDasharray={C} strokeDashoffset={C * (1 - ring)}
+            strokeDasharray={circumference}
+            strokeDashoffset={circumference * (1 - ring)}
           />
         </svg>
         <span className="tabular-nums">
           {remainMin > 0
-            ? isZh ? `距离目标还有 ${remainMin} 分钟` : lang === 'ar' ? `تبقّى ${remainMin} دقيقة للهدف` : `${remainMin} min to your goal`
+            ? isZh ? `距离今日阅读目标还有 ${remainMin} 分钟` : lang === 'ar' ? `تبقّى ${remainMin} دقيقة لهدف القراءة` : `${remainMin} min left to today's reading goal`
             : isZh ? '今日阅读目标已达成' : lang === 'ar' ? 'تحقق هدف القراءة اليوم' : 'Daily reading goal reached'}
         </span>
       </div>
