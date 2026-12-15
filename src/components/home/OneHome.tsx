@@ -252,7 +252,7 @@ export const OneHome: React.FC<Props> = ({
       action: () => onSelectTab('interpreter'),
     },
   ].filter((f) => !(f.id === 'communication' && !currentUser));
-  // 实时翻译保留为快捷工具，不与四个核心空间争夺主页主视觉。
+  // 实时翻译与图书馆/AI中心/语言中心同列主入口，纯文字无卡片。
 
   const recentConversations = useMemo(
     () => [...conversations].slice(0, 3),
@@ -348,7 +348,7 @@ export const OneHome: React.FC<Props> = ({
 
           <div className="one-home-feature-grid">
             {features
-              .filter((feature) => ['library', 'ai', 'language', 'communication'].includes(feature.id))
+              .filter((feature) => ['library', 'ai', 'language', 'interpreter', 'communication'].includes(feature.id))
               .map((feature, index) => {
                 const Icon = feature.icon;
                 return (
@@ -374,21 +374,12 @@ export const OneHome: React.FC<Props> = ({
           </div>
         </section>
 
+        {canUseBrowser && (
         <section className="one-home-tools" aria-label={isZh ? '快捷工具' : 'Quick tools'}>
           <div className="one-home-tools-label">
             
             <span>{isZh ? '快捷工具' : lang === 'ar' ? 'أدوات سريعة' : 'Quick tools'}</span>
           </div>
-          {features.filter((feature) => feature.id === 'interpreter').map((feature) => {
-            const Icon = feature.icon;
-            return (
-              <button key={feature.id} type="button" onClick={feature.action} className="one-home-tool-link">
-                <Icon aria-hidden="true" />
-                <span>{feature.title}</span>
-                <ChevronRight aria-hidden="true" />
-              </button>
-            );
-          })}
           {canUseBrowser && (
             <>
               <button type="button" onClick={openOneWeb} className="one-home-tool-link">
@@ -421,6 +412,7 @@ export const OneHome: React.FC<Props> = ({
             </>
           )}
         </section>
+        )}
 
         <section className="one-home-reading-section">
           <div className="one-home-section-heading">

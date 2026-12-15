@@ -1588,7 +1588,7 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-ai-cent
 .one-home-weather-compact .one-weather-card{border:0!important;border-radius:0!important;box-shadow:none!important;padding:14px 16px!important;
   -webkit-mask-image:radial-gradient(115% 115% at 50% 50%,#000 62%,transparent 98%);mask-image:radial-gradient(115% 115% at 50% 50%,#000 62%,transparent 98%)}
 .one-home-spaces,.one-home-reading-section{padding-top:clamp(18px,2.6vw,32px)}
-.one-home-feature-grid{border:0;gap:clamp(18px,3vw,44px)}
+.one-home-feature-grid{border:0;gap:clamp(18px,3vw,44px);grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
 .one-home-feature-card{border:0!important;min-height:0;padding:6px 0 10px;background:transparent}
 .one-home-feature-card:hover{background:transparent}
 .one-home-feature-card:hover .one-home-feature-name{color:var(--one-home-accent)}
