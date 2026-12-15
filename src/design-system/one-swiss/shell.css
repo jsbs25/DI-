@@ -336,3 +336,36 @@ html.dark:not(.pink-theme):not(.one-reader-active) .i2-btn {
   background: #eef0ee !important;
   color: #171a1c !important;
 }
+
+
+/* Module-level page roots are part of the shell. Their internal workspaces,
+   reading surfaces and functional content remain owned by their modules. */
+html:not(.pink-theme):not(.one-reader-active) .i2-page.i2-mod,
+html:not(.pink-theme):not(.one-reader-active) .one-library-root {
+  background: var(--one-swiss-canvas) !important;
+  background-color: var(--one-swiss-canvas) !important;
+  color: var(--one-swiss-text);
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-page.i2-mod,
+html.dark:not(.pink-theme):not(.one-reader-active) .one-library-root {
+  background: var(--one-swiss-canvas) !important;
+  background-color: var(--one-swiss-canvas) !important;
+  color: var(--one-swiss-text);
+}
+
+/* Other floating docks share the same neutral material as the primary nav. */
+html:not(.pink-theme):not(.one-reader-active) .i2-glass-nav {
+  background: var(--one-swiss-surface) !important;
+  border: 1px solid var(--one-swiss-line) !important;
+  box-shadow: 0 8px 24px rgba(20, 25, 28, 0.08) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: var(--one-swiss-text) !important;
+}
+
+html.dark:not(.pink-theme):not(.one-reader-active) .i2-glass-nav {
+  background: var(--one-swiss-surface) !important;
+  border-color: var(--one-swiss-line) !important;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24) !important;
+}
