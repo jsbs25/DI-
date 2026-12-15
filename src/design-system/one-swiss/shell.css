@@ -375,10 +375,8 @@ html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .i2-gla
    metadata/title hierarchy. Clock and weather components are intentionally
    excluded from every selector in this block. */
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) #root > div > div > main > main .qh-meta {
+  /* Color only: preserve its exact dimensions so the adjacent clock stays in place. */
   color: var(--one-swiss-text-muted) !important;
-  font-size: 10px !important;
-  font-weight: 600;
-  letter-spacing: 0.16em !important;
   border-bottom-color: var(--one-swiss-line) !important;
 }
 
