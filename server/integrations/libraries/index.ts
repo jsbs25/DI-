@@ -2950,7 +2950,6 @@ export class OpenITIConnector implements LibraryConnector {
           description: tags ? `OpenITI catalogue tags: ${tags.slice(0, 300)}` : '',
           sourceUrl: originalUrl || 'https://kitab-project.org/explore',
           providerFullTextUrl: textUrl,
-          textUrl,
           rights: RightsCategory.METADATA_ONLY,
           rightsNote: 'OpenITI / KITAB search returns scholarly corpus metadata and a source provenance link. The corpus record is not a per-book reuse license; verify the underlying text version and license before copying or importing.',
           availability: originalUrl ? 'official-source-only' : 'metadata-only',
