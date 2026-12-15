@@ -702,3 +702,29 @@ html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) {
   --shadow-i2-xs: var(--i2-shadow-xs);
   --shadow-i2-xl: var(--i2-shadow-xl);
 }
+
+
+/* Library navigation shell: keep resize geometry and drawer behaviour while
+   replacing the legacy parchment / translucent drawer materials. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-library-root .one-library-sidebar {
+  background: var(--one-swiss-surface) !important;
+  border-inline-end-color: var(--one-swiss-line) !important;
+}
+
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-library-root .one-library-sidebar {
+  background: var(--one-swiss-surface) !important;
+  border-inline-end-color: var(--one-swiss-line) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-library-root .one-library-drawer {
+  background: var(--one-swiss-surface) !important;
+  border-inline-end-color: var(--one-swiss-line) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-library-root .one-library-drawer {
+  background: var(--one-swiss-surface) !important;
+  border-inline-end-color: var(--one-swiss-line) !important;
+}
