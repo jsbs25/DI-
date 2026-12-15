@@ -3713,10 +3713,65 @@ class PortalDiscoveryConnector implements LibraryConnector {
     this.note = note;
   }
 
-  async search(query: string): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
     const q = query.trim();
     if (!q) return ok([]);
-    return ok([]);
+    try {
+      const searchUrl = this.buildSearchUrl(q);
+      const html = await requestText(this.source, searchUrl, 12_000);
+      const allowedHosts: Record<string, string[]> = {
+        alwaraq: ["www.alwaraq.net", "alwaraq.net"],
+        islamweb: ["www.islamweb.net", "islamweb.net"],
+        noorbook: ["www.noor-book.com", "noor-book.com"],
+        qdl: ["www.qdl.qa", "qdl.qa"],
+      };
+      const hosts = allowedHosts[this.source] || [];
+      const records: ExternalLibraryRecord[] = [];
+      const seen = new Set<string>();
+      const anchorRe = /<a\\b([^>]*?)href\\s*=\\s*["']([^"'#]+)["']([^>]*)>([\\s\\S]{1,1800}?)<\\/a>/gi;
+      for (const match of html.matchAll(anchorRe)) {
+        const attrs = `${match[1]} ${match[3]}`;
+        const rawHref = match[2].replace(/&amp;/gi, "&");
+        const labelHtml = match[4];
+        const label = decodeXml(
+          (attrs.match(/(?:title|aria-label)\\s*=\\s*["']([^"']{2,220})["']/i)?.[1] || labelHtml.replace(/<[^>]+>/g, " ").replace(/\\s+/g, " "))
+        ).replace(/\\s+/g, " ").trim();
+        if (label.length < 3 || label.length > 220) continue;
+        let url: URL;
+        try { url = new URL(rawHref, searchUrl); } catch { continue; }
+        if (url.protocol !== "https:" || !hosts.includes(url.hostname.toLowerCase())) continue;
+        if (url.href === searchUrl || url.pathname === "/" || /(?:login|register|contact|privacy|terms|facebook|twitter)/i.test(url.href)) continue;
+        const pathLooksLikeRecord =
+          this.source === "qdl"
+            ? /\\/(?:archive|item|record|collection|manuscript|catalogue|search)\\//i.test(url.pathname)
+            : this.source === "islamweb"
+              ? /\\/(?:ar\\/library|library|fatwa|books?)\\//i.test(url.pathname)
+              : this.source === "noorbook"
+                ? /\\/(?:book|books|author|\\d+)/i.test(url.pathname)
+                : /(?:book|author|search|\\.aspx|\\.jsp)/i.test(url.pathname);
+        if (!pathLooksLikeRecord || seen.has(url.href)) continue;
+        seen.add(url.href);
+        const description = labelHtml.replace(/<script[\\s\\S]*?<\\/script>|<style[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim();
+        records.push(baseRecord(this.source, {
+          id: `${this.source}:${url.pathname}`,
+          externalId: url.pathname,
+          title: label,
+          author: "",
+          language: "ar",
+          description: decodeXml(description).slice(0, 500),
+          sourceUrl: url.href,
+          providerFullTextUrl: url.href,
+          rights: RightsCategory.METADATA_ONLY,
+          rightsNote: this.note + " Search results are discovery links; verify item-level rights on the provider site.",
+          availability: "official-source-only",
+          canImport: false,
+        }));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
   }
   async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
     const id = String(locator.record?.externalId || locator.id || "entry");
@@ -3995,7 +4050,7 @@ export async function searchLibrary(query: string, options: LibrarySearchOptions
   if (!isQueryCompliant(query)) {
     return { results: [], sources: [] };
   }
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex', 'asfar', 'qurangallery', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl'];
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex', 'asfar', 'qurangallery', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
