@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Cloud, CloudMoon, CloudRain, CloudSnow, CloudSun, MoonStar, Sun, Zap } from 'lucide-react';
+import { Cloud, CloudMoon, CloudRain, CloudSnow, CloudSun, MoonStar, Sun, Zap } from 'lucide-react';
 
 // 主页天气动态宽卡（2026-12-15 定版）：放在原名言名句位置，谚语在天气框里出来。
 // 苹果式克制真实：晴夜星空薄云 / 微雨细雨丝水珠 / 雷暴乌云雨丝、闪电只照亮云层 /
@@ -45,7 +45,6 @@ export const HomeWeatherCard: React.FC<{
 }> = ({ data, lang, proverbAr, proverbSub, proverbFading }) => {
   const isZh = lang !== 'en' && lang !== 'ar';
   const sky = skyOf(data.weatherCode, data.isDay);
-  const [open, setOpen] = useState(false);
   const [flash, setFlash] = useState(0);
   const reduced = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, []);
 
@@ -71,9 +70,6 @@ export const HomeWeatherCard: React.FC<{
     left: (i * 31.7 + 3) % 100, s: 2 + (i % 4), dur: 5 + (i % 6), delay: -(i % 10) * 0.8,
   })), []);
   const today = data.daily[0];
-  const weekMin = Math.min(...data.daily.map((d) => d.tempMinC));
-  const weekMax = Math.max(...data.daily.map((d) => d.tempMaxC));
-  const span = Math.max(weekMax - weekMin, 1);
 
   return (
     <div className="one-weather-card" data-one-weather-card="1" style={{ background: SKY_BG[sky] }}>
@@ -134,41 +130,16 @@ export const HomeWeatherCard: React.FC<{
         {proverbSub && <p style={{ fontSize: 12.5, color: 'rgba(255,255,255,.82)', textAlign: 'right', marginTop: 1 }}>{proverbSub}</p>}
       </div>
 
-      {data.hourly.length > 0 && (
-        <div className="owc-z flex justify-between" style={{ marginTop: 8, textAlign: 'center' }}>
-          {data.hourly.slice(0, 7).map((h, i) => (
-            <div key={h.time} style={{ fontSize: 12.5, minWidth: 34 }}>
-              <div style={{ color: 'rgba(255,255,255,.85)' }}>{i === 0 ? (isZh ? '现在' : 'Now') : `${Number(h.time.slice(11, 13))}${isZh ? '时' : ''}`}</div>
-              <div className="flex justify-center" style={{ margin: '4px 0' }}><Icon code={h.weatherCode} isDay={h.isDay} /></div>
-              <div style={{ fontVariantNumeric: 'tabular-nums' }}>{Math.round(h.tempC)}°</div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
-        className="owc-z flex w-full items-center justify-center gap-1"
-        style={{ marginTop: 6, fontSize: 12, color: 'rgba(255,255,255,.85)', cursor: 'pointer', background: 'none', border: 'none' }}>
-        {isZh ? '未来一周' : '7-day forecast'}
-        <ChevronDown size={15} style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 260ms cubic-bezier(.2,0,0,1)' }} />
-      </button>
-      {open && (
-        <div className="owc-z" style={{ marginTop: 6 }}>
-          {data.daily.map((d, i) => {
+      {data.daily.length > 0 && (
+        <div className="owc-z flex justify-between" style={{ marginTop: 10, paddingTop: 9, borderTop: '1px solid rgba(255,255,255,.18)', textAlign: 'center' }}>
+          {data.daily.slice(0, 7).map((d, i) => {
             const dt = new Date(`${d.date}T12:00:00`);
             const wd = isZh ? ['周日','周一','周二','周三','周四','周五','周六'][dt.getDay()] : ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dt.getDay()];
-            const left = ((d.tempMinC - weekMin) / span) * 100;
-            const width = Math.max(((d.tempMaxC - d.tempMinC) / span) * 100, 6);
             return (
-              <div key={d.date} className="flex items-center gap-2.5" style={{ padding: '6px 0', borderTop: i ? '1px solid rgba(255,255,255,.14)' : 'none', fontSize: 13.5 }}>
-                <span style={{ width: 38 }}>{i === 0 ? (isZh ? '今天' : 'Today') : wd}</span>
-                <Icon code={d.weatherCode} isDay size={16} />
-                <span style={{ width: 30, textAlign: 'right', color: 'rgba(255,255,255,.75)', fontVariantNumeric: 'tabular-nums' }}>{Math.round(d.tempMinC)}°</span>
-                <span style={{ flex: 1, height: 5, borderRadius: 99, background: 'rgba(255,255,255,.18)', position: 'relative' }}>
-                  <span style={{ position: 'absolute', left: `${left}%`, width: `${width}%`, top: 0, bottom: 0, borderRadius: 99, background: '#5ac8d8' }} />
-                </span>
-                <span style={{ width: 30, fontVariantNumeric: 'tabular-nums' }}>{Math.round(d.tempMaxC)}°</span>
-                <span style={{ width: 38, textAlign: 'right', color: '#8fd8ff', fontSize: 12 }}>{d.precipProbMaxPct ? `${d.precipProbMaxPct}%` : ''}</span>
+              <div key={d.date} style={{ fontSize: 12, minWidth: 34 }}>
+                <div style={{ color: 'rgba(255,255,255,.85)' }}>{i === 0 ? (isZh ? '今天' : 'Today') : wd}</div>
+                <div className="flex justify-center" style={{ margin: '4px 0' }}><Icon code={d.weatherCode} isDay size={17} /></div>
+                <div style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{Math.round(d.tempMinC)}°/{Math.round(d.tempMaxC)}°</div>
               </div>
             );
           })}
