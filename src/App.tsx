@@ -1226,8 +1226,9 @@ export default function App() {
     );
   }
 
-  // 阶段 3：桌面左侧导航常驻（含主页；AI 中心是全屏聊天工作区，保持无侧栏）
-  const showDesktopSidebar = !isBossSession && !immersive && currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive;
+  // 平板/电脑端左侧导航所有页常驻（2026-12-15 用户定版：实时翻译/AI 中心也不许消失）；
+  // 仅 Boss 会话、沉浸模式、阅读器沉浸阅读时隐藏。
+  const showDesktopSidebar = !isBossSession && !immersive && !libraryReaderActive;
   // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
   // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
   // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
@@ -1247,6 +1248,7 @@ export default function App() {
         onToggleCollapsed={() => setShowGlobeTools((v) => !v)}
         onOpenPrivateSpace={handleOpenPrivateSpace}
         hidden={!showDesktopSidebar}
+        flushTop={currentTab === 'aihub' || currentTab === 'interpreter'}
         wifeNames={currentUser?.memberNumber === '00002'}
         hideCommunication={!currentUser}
         hideBrowser={!(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')}
