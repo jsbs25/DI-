@@ -588,6 +588,22 @@ export interface BookShelfItem {
   updatedAt: string;
 }
 
+export interface BookInkPoint {
+  /** Normalized page coordinates (0..1), independent of PDF zoom and device pixel ratio. */
+  x: number;
+  y: number;
+  /** Pointer pressure normalized to 0..1; mouse input uses a stable fallback. */
+  pressure: number;
+}
+
+export interface BookInkStroke {
+  tool: 'pen' | 'highlighter';
+  color: string;
+  /** Stroke width normalized to a 1000-unit page width. */
+  width: number;
+  points: BookInkPoint[];
+}
+
 export interface BookAnnotation {
   id: string;
   bookId: string;
@@ -598,12 +614,14 @@ export interface BookAnnotation {
   note: string;
   aiExplanation?: string;
   color?: 'yellow' | 'green' | 'blue' | 'pink' | 'purple';
-  kind?: 'highlight' | 'bookmark' | 'note';
+  kind?: 'highlight' | 'bookmark' | 'note' | 'ink';
   pageIndex?: number;
   /** Stable EPUB/PDF/text anchor, independent of the visible page layout. */
   readerLocation?: BookReadingPosition;
   /** Optional quote context for robust highlight re-anchoring after repagination. */
   quoteContext?: { exact: string; prefix?: string; suffix?: string };
+  /** One normalized freehand stroke on a fixed-layout PDF page. */
+  inkStroke?: BookInkStroke;
   citation?: {
     title: string;
     author: string;
