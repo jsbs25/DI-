@@ -327,7 +327,6 @@ export const OneHome: React.FC<Props> = ({
           paddingBottom: 'calc(7.5rem + var(--one-safe-bottom, 0px))',
         }}
       >
-        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10 lg:items-start">
         <div className="min-w-0">
         {/* ── 晨光：瑞士元信息条 + 大号轻字日期（描边月）+ 天气行 + 阿文书法（与定版预览一致） ── */}
         <div className="qh-meta i2-enter one-home-final">
@@ -338,11 +337,15 @@ export const OneHome: React.FC<Props> = ({
         </div>
         <section className="i2-enter pt-5 pb-2 one-home-final" style={{ animationDelay: '100ms' }}>
           {/* 时钟原位融入背景 + 名人名言在时钟旁边融入背景（2026-12-15 十三版定版） */}
-          <div className="flex flex-row items-center gap-5">
+          {/* 实时翻译弄小放时钟那边（2026-12-15 23:29 用户改定），不再占右侧大列 */}
+          <div className="flex flex-row flex-wrap items-start gap-5">
             <div className="flex shrink-0 justify-start"><HomeClockWidget dateLine={clockDateLine} weatherLine={clockWeather} pinkTheme={pinkTheme} /></div>
-            <div className="min-w-0 flex-1" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
+            <div className="min-w-[170px] flex-1 pt-2" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
               <p className="qh-arabic" dir="rtl" lang="ar" style={{ fontSize: 'clamp(1.25rem,5vw,1.7rem)', lineHeight: 1.8, textAlign: 'right' }}><TextReveal key={verseIdx} text={verse.ar} /></p>
               <p className="qh-serif mt-1" style={{ fontSize: '0.875rem', letterSpacing: '0.06em', textAlign: 'right', color: 'var(--i2-text-secondary)' }}>{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
+            </div>
+            <div className="w-[300px] max-w-full shrink-0">
+              <HomeInterpreterWidget lang={lang} pinkTheme={pinkTheme} onOpenInterpreter={() => onSelectTab('interpreter')} />
             </div>
           </div>
         </section>
@@ -423,15 +426,11 @@ export const OneHome: React.FC<Props> = ({
         {/* 天气最底部实时动态卡，框往左收紧不压花纹 */}
         {weatherData && (
           <section className="i2-enter pt-2 pb-4 one-home-final" style={{ animationDelay: '250ms' }} aria-label={isZh ? '实时天气' : 'Live weather'}>
-            <div style={{ maxWidth: 520 }}>
+            <div style={{ maxWidth: 360 }}>
               <HomeWeatherCard data={weatherData} lang={lang} proverbAr="" proverbSub="" />
             </div>
           </section>
         )}
-        </div>
-        <div className="mt-6 lg:mt-16 lg:sticky lg:top-24">
-          <HomeInterpreterWidget lang={lang} pinkTheme={pinkTheme} onOpenInterpreter={() => onSelectTab('interpreter')} />
-        </div>
         </div>
       </div>
 
