@@ -654,8 +654,8 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-library
 html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
   [class*="bg-[var(--i2-brand)]"][class*="text-white"]:not([class*="hover:text-white"]),
 html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
-  [class*="bg-[var(--color-one-accent)]"][class*="text-white"],
+  [class*="bg-[var(--color-one-accent)]"][class*="text-white"]:not([class*="hover:text-white"]),
 html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
-  [class*="bg-[var(--i2-seal)]"][class*="text-white"] {
+  [class*="bg-[var(--i2-seal)]"][class*="text-white"]:not([class*="hover:text-white"]) {
   color: #171a1c !important;
 }
