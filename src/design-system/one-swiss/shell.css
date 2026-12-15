@@ -647,3 +647,15 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-library
   font-kerning: normal;
   text-rendering: optimizeLegibility;
 }
+
+
+/* Dark-mode contrast guard for legacy controls that pair pale brand/accent
+   fills with hard-coded white text. Hover-only white labels are left alone. */
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  [class*="bg-[var(--i2-brand)]"][class*="text-white"]:not([class*="hover:text-white"]),
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  [class*="bg-[var(--color-one-accent)]"][class*="text-white"],
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active)
+  [class*="bg-[var(--i2-seal)]"][class*="text-white"] {
+  color: #171a1c !important;
+}
