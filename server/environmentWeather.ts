@@ -327,9 +327,9 @@ export async function fetchRealEnvironmentWeather(params: {
     }
   }
 
-  // Fallback 1: Standard client IP geolocation
+  // Fallback 2: client IP geolocation (device timezone below wins: IP can be VPN/proxy, e.g. showed United States for Amman user)
   if (typeof lat !== 'number' || typeof lon !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lon)) {
-    if (params.clientIp) {
+    if (params.clientIp && !TIMEZONE_CITY_MAP[(params.tz || '').trim()]) {
       const ipLoc = await detectLocationByIp(params.clientIp);
       if (ipLoc) {
         lat = ipLoc.lat;
