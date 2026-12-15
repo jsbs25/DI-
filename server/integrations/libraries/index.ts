@@ -2842,7 +2842,7 @@ export class OpenITIConnector implements LibraryConnector {
     // where possible and turn identifier separators into readable words.
     const tail = value.includes('.') ? value.slice(value.indexOf('.') + 1) : value;
     return tail
-      .replace(/[_-]+/g, ' ')
+      .replace(/[._-]+/g, ' ')
       .replace(/([a-z])([A-Z])/g, '$1 $2')
       .replace(/\\s+/g, ' ')
       .trim() || value;
@@ -2906,8 +2906,12 @@ export class OpenITIConnector implements LibraryConnector {
           this.field(row.author_full),
           this.field(row.author)
         ].filter(Boolean);
-        const author = rawAuthors[0] || 'Unknown Author';
-        const authors = [...new Set(rawAuthors)].slice(0, 5);
+        const author = rawAuthors[0]
+          ? (/^\\d{3,4}(?:AH)?\\./i.test(rawAuthors[0]) ? this.displayIdentifier(rawAuthors[0]) : rawAuthors[0])
+          : 'Unknown Author';
+        const authors = [...new Set(rawAuthors.map(value =>
+          /^\\d{3,4}(?:AH)?\\./i.test(value) ? this.displayIdentifier(value) : value
+        ))].slice(0, 5);
 
         const originalUrl = this.officialRecordUrl(releaseInfo.url) ||
           this.officialRecordUrl(row.url) ||
