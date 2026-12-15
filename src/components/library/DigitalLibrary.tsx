@@ -1618,14 +1618,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         setPendingImportFiles(supported);
         setImportModalOpen(true);
       }}
-      className={`relative h-full w-full flex overflow-hidden ${
+      className={`one-library-root relative h-full w-full flex overflow-hidden ${
         isDark ? 'dark bg-[var(--i2-bg)] text-[var(--i2-text)]' : 'bg-[var(--i2-bg)] text-[var(--i2-text)]'
       }`}
     >
       {/* DESKTOP (>=1024px): Resizable Left Navigation Sidebar */}
       <aside
         style={{ width: `${sidebarWidth}px` }}
-        className="hidden lg:block shrink-0 bg-white dark:bg-black border-e border-[#E5E3DF] dark:border-white/[0.08] relative"
+        className="one-library-sidebar hidden lg:block shrink-0 bg-transparent border-e border-[#E5E3DF] dark:border-white/[0.08] relative"
       >
         {renderSidebarContent()}
         <div
@@ -1646,7 +1646,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="w-64 h-full bg-white dark:bg-black border-e border-[#E5E3DF] dark:border-white/[0.08] shadow-2xl"
+            className="one-library-drawer w-64 h-full bg-white/90 dark:bg-black/90 backdrop-blur-xl border-e border-[#E5E3DF] dark:border-white/[0.08] shadow-2xl"
           >
             {renderSidebarContent()}
           </aside>
@@ -1688,7 +1688,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         )}
 
         {/* Main Scrollable Library Canvas */}
-        <main className="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 pb-28 md:pb-10 bg-white dark:bg-black">
+        <main className="one-library-main flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 pb-[calc(10rem+var(--one-safe-bottom,0px))] lg:pb-[calc(8rem+var(--one-safe-bottom,0px))] bg-transparent scroll-pb-40">
           <div className="max-w-5xl mx-auto space-y-6 sm:space-y-8">
             {/* ---- VIEW 0: APPLE BOOKS HOME (Previously Read + Reading Goal Ring + Clean Shelf) ---- */}
             {navSection === 'home' && !searchQuery.trim() && (
