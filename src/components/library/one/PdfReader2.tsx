@@ -70,6 +70,7 @@ import {
 import { prefetchWordsBatch } from '../../../utils/wordLookup.ts';
 import { ReaderChrome } from './ReaderChrome.tsx';
 import { PdfInkLayer, type PdfInkTool } from './PdfInkLayer.tsx';
+import { replaceRestoredInkHistoryEntry, type InkHistoryEntry } from '../../../utils/libraryInkHistory.ts';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
@@ -95,8 +96,6 @@ interface PdfOutlineNode {
   title: string;
   pageNumber: number;
 }
-
-type InkHistoryEntry = { action: 'add' | 'delete'; annotation: BookAnnotation };
 
 export interface PdfAiSelectionOptions {
   action?: ReadingAiAction;
@@ -2164,11 +2163,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     if (restored) {
       const redoEntry: InkHistoryEntry = { action: 'delete', annotation: restored };
       // Keep the original command's chronological position, but point it at the new server ID.
-      setInkUndoStack((prev) => prev.map((item) =>
-        item.action === 'add' && item.annotation.id === entry.annotation.id
-          ? { action: 'add', annotation: restored }
-          : item
-      ));
+      setInkUndoStack((prev) => replaceRestoredInkHistoryEntry(prev, entry.annotation.id, restored));
       setInkRedoStack((prev) => [...prev, redoEntry].slice(-100));
     }
   }, [currentPage, inkUndoStack, onDeleteAnnotation, onSaveInkStroke]);
