@@ -321,9 +321,8 @@ export const OneHome: React.FC<Props> = ({
     >
       <div className="one-home-container mx-auto w-full px-4 sm:px-6">
         <header className="one-home-masthead">
-          <div className="one-home-masthead-brand">
-            <span className="one-home-brand-mark">ONE</span>
-            <span className="one-home-brand-cn">独一</span>
+          <div className="one-home-masthead-meta">
+            <span>{isZh ? '个人数字空间' : lang === 'ar' ? 'مساحتك الرقمية' : 'PERSONAL DIGITAL SPACE'}</span>
           </div>
           <div className="one-home-masthead-meta">
             <span>EST. 2026</span>
@@ -337,7 +336,7 @@ export const OneHome: React.FC<Props> = ({
               <span className="one-home-eyebrow-rule" />
               <span>{isZh ? '一个属于你的数字空间' : lang === 'ar' ? 'مساحتك الرقمية الخاصة' : 'YOUR PERSONAL DIGITAL SPACE'}</span>
             </div>
-            <h1>
+            <h1 dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang === 'ar' ? 'ar' : undefined}>
               {isZh
                 ? <>让阅读、学习与连接，<br className="hidden sm:block" />回到简单。</>
                 : lang === 'ar'
