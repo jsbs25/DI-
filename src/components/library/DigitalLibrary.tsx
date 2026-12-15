@@ -265,6 +265,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   }, [resourceCategory]);
 
   useEffect(() => {
+    // 2026-12-16：主页是个人书架，不再用策展/轮换/随机书填充。
+    if (true) return;
     let alive = true;
     const load = () => {
       fetch('/api/library/home-curated', { credentials: 'include' })
@@ -1235,7 +1237,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         return getProgress(b) > 0 || getLastUpdatedTs(b) > 0;
       }
       if (navSection === 'home') {
-        return true;
+        // 只有主动加入书架、或本人上传的书，才出现在图书馆主页。
+        const ownUpload = !!currentUser?.id && (b as any).ownerId === currentUser.id;
+        return shelfByBookId.has(b.id) || ownUpload;
       }
       // My Library filters
       if (shelfFilter === 'favorites') return isFavoriteBook(b.id);
@@ -1291,6 +1295,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     shelfByBookId,
     shelfFilter,
     sortBy,
+    currentUser?.id,
   ]);
 
   // Shelf view: same filtered books, mapped to cloth spines (ONE palettes).
@@ -2483,14 +2488,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                     ? t.emptyHistoryTitle
                     : searchQuery.trim()
                       ? t.emptySearchTitle
-                      : t.emptyShelfTitle}
+                      : navSection === 'home' ? '探索阿拉伯文藏书' : t.emptyShelfTitle}
                 </h3>
                 <p className="text-[13px] text-[var(--i2-text-secondary)] dark:text-[var(--i2-text-quaternary)] leading-relaxed">
                   {navSection === 'history'
                     ? t.emptyHistoryDesc
                     : searchQuery.trim()
                       ? t.emptySearchDesc
-                      : t.emptyShelfDesc}
+                      : navSection === 'home' ? '搜索并发现你的下一本书，加入书架后会出现在这里。' : t.emptyShelfDesc}
                 </p>
               </div>
             ) : viewMode === 'shelf' && navSection !== 'history' ? (

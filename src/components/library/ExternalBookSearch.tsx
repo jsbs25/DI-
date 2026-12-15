@@ -219,7 +219,7 @@ export async function importExternalRecord(
 /**
  * One external-catalog result card with its own import state.
  * Shared by the External Sources page and the unified main-search results.
- * Shows rights/PDF badges only — never lists source names to readers.
+ * Shows real source name, rights/PDF badges (2026-12-16 规格：显示真实来源).
  */
 export function ExternalRecordCard({
   record,
@@ -289,6 +289,11 @@ export function ExternalRecordCard({
           {record.year ? ` · ${record.year}` : ''}
         </p>
         <div className="mt-1.5 flex flex-wrap gap-1">
+          {(record as any).sourceName && (
+            <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[var(--i2-bg-secondary)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]">
+              {(record as any).sourceName}
+            </span>
+          )}
           {record.language && (
             <span className="rounded px-1.5 py-0.5 text-[10.5px] bg-[var(--i2-bg-secondary)] dark:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]">
               {record.language}
