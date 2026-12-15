@@ -563,6 +563,20 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     });
   }
 
+  if (url.hostname === 'www.noor-book.com' && url.pathname === '/') {
+    assert.equal(url.searchParams.get('search_for'), 'ابن خلدون');
+    return new Response('<html><a href="/book/123456">مقدمة ابن خلدون</a></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  }
+
+  if (url.hostname === 'www.islamweb.net' && url.pathname === '/ar/library/') {
+    assert.equal(url.searchParams.get('q'), 'ابن خلدون');
+    return new Response('<html><a href="/ar/library/content/3/84/index.php">مقدمة ابن خلدون</a></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  }
+
+  if (url.hostname === 'www.qdl.qa' && url.pathname.startsWith('/en/search/site/')) {
+    return new Response('<html><a href="/en/archive/collections/manuscripts/item/123">Manuscript of Ibn Khaldun</a></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  }
+
   if (url.hostname === 'www.alwaraq.net' && url.pathname === '/Core/SearchServlet/searchabsone') {
     const encodedQuery = url.searchParams.get('searchtext') || '';
     assert.equal(Buffer.from(encodedQuery, 'base64').toString('utf8'), 'ابن خلدون');
@@ -748,6 +762,25 @@ async function main() {
     if (oldOpenitiToggle === undefined) delete process.env.EARTH_ONE_LIBRARY_OPENITI_ENABLED;
     else process.env.EARTH_ONE_LIBRARY_OPENITI_ENABLED = oldOpenitiToggle;
   }
+
+  const noorResults = await searchLibrary('ابن خلدون', { sources: ['noorbook'], limit: 5 });
+  assert.equal(noorResults.sources[0].status, 'ok');
+  assert.equal(noorResults.results.length, 1);
+  assert.equal(noorResults.results[0].title, 'مقدمة ابن خلدون');
+  assert.equal(noorResults.results[0].rights, RightsCategory.METADATA_ONLY);
+  assert.equal(noorResults.results[0].canImport, false);
+
+  const islamwebResults = await searchLibrary('ابن خلدون', { sources: ['islamweb'], limit: 5 });
+  assert.equal(islamwebResults.sources[0].status, 'ok');
+  assert.equal(islamwebResults.results.length, 1);
+  assert.equal(islamwebResults.results[0].sourceUrl, 'https://www.islamweb.net/ar/library/content/3/84/index.php');
+  assert.equal(islamwebResults.results[0].canImport, false);
+
+  const qdlResults = await searchLibrary('ابن خلدون', { sources: ['qdl'], limit: 5 });
+  assert.equal(qdlResults.sources[0].status, 'ok');
+  assert.equal(qdlResults.results.length, 1);
+  assert.equal(qdlResults.results[0].title, 'Manuscript of Ibn Khaldun');
+  assert.equal(qdlResults.results[0].canImport, false);
 
   const alwaraq = getLibraryConnector('alwaraq');
   assert.ok(alwaraq);
