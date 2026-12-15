@@ -11,6 +11,8 @@ import { ErrorBoundary } from 'react-error-boundary';
 import App from './App.tsx';
 import ErrorFallback from './components/ErrorFallback.tsx';
 import './index.css';
+// ONE SWISS changes the presentation shell only; protected modules keep their existing code.
+import './design-system/one-swiss/shell.css';
 import { getApiBase } from './apiBase.ts';
 import { initNativeRuntime, isNativeApp } from './utils/nativeRuntime.ts';
 
