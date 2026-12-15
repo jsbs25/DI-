@@ -15,7 +15,7 @@ import {
   isBossIdentifier,
   isBossUser,
 } from './server/store.ts';
-import { bossAccountId, bossEmail, scrubBossSecretText } from './server/bossIdentity.ts';
+import { bossAccountId, bossEmail, legacyBossUserId, scrubBossSecretText } from './server/bossIdentity.ts';
 import { estimateSegmentTimings, type TtsTimingSegmentInput } from './server/ttsTiming.ts';
 import { getTtsDiskCache, setTtsDiskCache, TTS_DISK_CACHE_MAX_TEXT_LEN } from './server/ttsDiskCache.ts';
 import { extractPublicClientIp, resolvePresenceLocation } from './server/presenceGeo.ts';
@@ -11554,9 +11554,9 @@ app.get('/api/library/home-shelf', (req, res) => {
     }
   }
   // 001 本人所有可能的 ownerId 写法：boss 固定 id、会员号、users 里 boss/00001 的 id
-  const ownerIds = new Set<string>([BOSS_USER_ID, '00001']);
+  const ownerIds = new Set<string>([BOSS_USER_ID, '00001', legacyBossUserId()].filter(Boolean));
   for (const u of store.users as any[]) {
-    if (u?.isBoss === true || u?.role === 'boss' || String(u?.memberNumber || u?.earthId || '') === '00001') {
+    if (isBossUser(u) || String(u?.memberNumber || u?.earthId || '') === '00001') {
       if (u?.id) ownerIds.add(String(u.id));
     }
   }
