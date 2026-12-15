@@ -23,6 +23,7 @@ import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
 import { HomeClockWidget } from './HomeClockWidget.tsx';
 import { HomeContinueWidget } from './HomeContinueWidget.tsx';
 import { HomeWeatherCard, type WeatherData } from './HomeWeatherCard.tsx';
+import { HomeInterpreterWidget } from './HomeInterpreterWidget.tsx';
 import { TextReveal, TiltCard } from '../ui/interactions.tsx';
 
 // One Interface 2.0 阶段 2：主页去 3D（不再挂载 ParadiseWorld3D），
@@ -320,12 +321,14 @@ export const OneHome: React.FC<Props> = ({
       }}
     >
       <div
-        className="mx-auto w-full max-w-[720px] md:max-w-[860px] lg:max-w-[920px] px-4 sm:px-6"
+        className="mx-auto w-full max-w-[720px] md:max-w-[860px] lg:max-w-[1180px] px-4 sm:px-6"
         style={{
           paddingTop: 'calc(var(--one-topbar-h, 54px) + var(--one-safe-top, 0px) + 22px)',
           paddingBottom: 'calc(7.5rem + var(--one-safe-bottom, 0px))',
         }}
       >
+        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-10 lg:items-start">
+        <div className="min-w-0">
         {/* ── 晨光：瑞士元信息条 + 大号轻字日期（描边月）+ 天气行 + 阿文书法（与定版预览一致） ── */}
         <div className="qh-meta i2-enter one-home-final">
           <span>ONE 独一</span>
@@ -425,6 +428,11 @@ export const OneHome: React.FC<Props> = ({
             </div>
           </section>
         )}
+        </div>
+        <div className="mt-6 lg:mt-16 lg:sticky lg:top-24">
+          <HomeInterpreterWidget lang={lang} pinkTheme={pinkTheme} onOpenInterpreter={() => onSelectTab('interpreter')} />
+        </div>
+        </div>
       </div>
 
       <DailyStudyPlaque
