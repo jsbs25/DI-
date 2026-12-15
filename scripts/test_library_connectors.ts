@@ -516,19 +516,27 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       results: [
         {
           id: 101,
-          title: 'مقدمة ابن خلدون',
-          author: 'ابن خلدون',
-          year: '1377',
-          version_uri: '0748AH/Abd-al-Rahman-Ibn-Khaldun/Kitab_al-Ibar',
+          version_code: '0748AH/Abd-al-Rahman-Ibn-Khaldun/Kitab_al-Ibar',
+          version_uri: '0748AH.Abd-al-Rahman-Ibn-Khaldun.Kitab_al-Ibar',
+          language: 'ara',
+          text: {
+            title_lat_prefered: '',
+            title_ar_prefered: 'مقدمة ابن خلدون',
+            author: [{ author_lat_prefered: 'Ibn Khaldun', author_ar_prefered: 'ابن خلدون', date: '0808' }]
+          },
+          release_version: {
+            url: 'https://raw.githubusercontent.com/OpenITI/0748AH/master/data/0748AH.Abd-al-Rahman-Ibn-Khaldun.Kitab_al-Ibar.mARkdown',
+            release_code: '2025.1.9',
+            analysis_priority: 'pri'
+          },
           text_type: 'text',
-          tags: 'تاريخ، تراجم',
-          url: 'https://github.com/OpenITI/0748AH/data/0748IbnKhaldun.Kitab_al-Ibar.mARkdown'
+          tags: 'تاريخ، تراجم'
         },
         {
           id: 102,
-          title: 'سيرة ذاتية تجريبية',
-          author: 'مؤلف تجريبي',
-          year: '1999',
+          book: '0799AH.TestAuthor.TestBookTitle',
+          author: '0799AH.TestAuthor',
+          date: '0850',
           url: 'https://example.invalid/private-copy.mARkdown'
         }
       ]
