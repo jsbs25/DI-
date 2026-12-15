@@ -376,7 +376,7 @@ export async function translateTextUniversal(opts: {
   // free-only tier. A strict deadline protects the live caption path; legacy providers
   // remain available immediately afterward when the shared router is slow/unavailable.
   const routerController = new AbortController();
-  const routerTimer = setTimeout(() => routerController.abort(), 900);
+  const routerTimer = setTimeout(() => routerController.abort(), 700);
   try {
     const routerUserContent = opts.contextHint
       ? `Recent conversation context:\n${opts.contextHint.slice(0, 1400)}\n\nCurrent spoken utterance:\n${textToTranslate}`
