@@ -10,7 +10,8 @@ const HomeBookshelf3D = lazy(() =>
 
 // 主页中间图书小书架（2026-12-15 定版，只取手法不搬原图）：
 // 木质书架一层，左侧 3D 书脊，正在读的书封面朝外带百分比，底部阅读目标。
-// 真实数据：/api/library/books + /api/library/shelf + 本地阅读进度；
+// 真实数据：/api/library/home-shelf（全站公开新书自动上架、去重、滚动最新20本、
+// 本人保存优先保留、私人书不进）+ 本地阅读进度百分比；
 // 阅读目标走书库同一份 loadDailyReadingGoalState。没数据如实空状态，不编假。
 
 type ShelfBook = { id: string; title: string; author?: string; cover?: string; pct: number; updatedAt: string; pages?: number };
@@ -38,40 +39,35 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
     setGoal(loadDailyReadingGoalState(ownerId));
     let alive = true;
     (async () => {
-      const [booksRes, shelfRes] = await Promise.all([
-        fetch('/api/library/books', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/library/shelf', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      ]);
+      const homeRes = await fetch('/api/library/home-shelf', { credentials: 'include' })
+        .then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (!alive) return;
-      const catalog: any[] = Array.isArray(booksRes?.books) ? booksRes.books : Array.isArray(booksRes) ? booksRes : [];
-      const byId = new Map<string, any>(catalog.map((b) => [String(b.id), b]));
-      const merged = new Map<string, ShelfBook>();
-      const put = (id: string, pct: number, updatedAt: string, title?: string, shelfBook?: any) => {
-        if (!id) return;
-        const book = shelfBook || byId.get(id);
-        const prev = merged.get(id);
-        if (prev && prev.updatedAt >= updatedAt) return;
-        merged.set(id, {
-          id,
-          title: String(book?.title || title || ''),
-          author: book?.author ? String(book.author) : undefined,
-          pages: Number(book?.pageCount || book?.totalPages || 0) || undefined,
-          cover: book?.coverImage || book?.coverUrl || book?.cover || undefined,
-          pct: Math.min(100, Math.max(0, Math.round(pct || 0))),
-          updatedAt,
-        });
-      };
-      const shelf: any[] = Array.isArray(shelfRes?.items) ? shelfRes.items : [];
-      shelf.forEach((it) => put(String(it.bookId || ''), Number(it.progress || 0), String(it.updatedAt || it.savedAt || ''), it.book?.title, it.book));
+      const catalog: any[] = Array.isArray(homeRes?.books) ? homeRes.books : [];
+      const historyPct = new Map<string, number>();
       listRecentReadingHistory(20, ownerId).forEach((rec) => {
         const id = extractBookIdFromProgressKey(rec.bookKey);
-        if (id) put(id, Number(rec.progressPct || 0), String(rec.updatedAt || ''), rec.title);
+        if (id) historyPct.set(id, Number(rec.progressPct || 0));
       });
-      setAll(
-        [...merged.values()]
-          .filter((b) => b.title)
-          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-      );
+      const seen = new Set<string>();
+      const list: ShelfBook[] = [];
+      for (const book of catalog) {
+        const id = String(book.id || '');
+        const title = String(book.title || '');
+        const key = `${title.toLowerCase().replace(/\s+/g, '')}|${String(book.author || '').toLowerCase().replace(/\s+/g, '')}`;
+        if (!id || !title || seen.has(key)) continue;
+        seen.add(key);
+        list.push({
+          id,
+          title,
+          author: book.author ? String(book.author) : undefined,
+          pages: Number(book.pageCount || book.totalPages || 0) || undefined,
+          cover: book.coverImage || book.coverUrl || book.cover || undefined,
+          pct: Math.min(100, Math.max(0, Math.round(Number(book.homeShelf?.progress || historyPct.get(id) || 0)))),
+          updatedAt: String(book.homeShelf?.savedAt || ''),
+        });
+        if (list.length >= 20) break; // 滚动保留最新20本，新加挤掉最旧
+      }
+      setAll(list);
     })();
     return () => { alive = false; };
   }, [ownerId]);
@@ -80,7 +76,7 @@ export const HomeContinueWidget: React.FC<Props> = ({ lang, ownerId, pinkTheme, 
     const ia = order.indexOf(a.id); const ib = order.indexOf(b.id);
     if (ia >= 0 || ib >= 0) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
     return b.updatedAt.localeCompare(a.updatedAt);
-  }).slice(0, 10);
+  }).slice(0, 20);
   // 默认书脊陈列，点书才转封面（2026-12-15 定版）
   const selected = ordered.find((b) => b.id === selectedId) || null;
   const reorder = (dragId: string, overId: string) => {

@@ -11542,6 +11542,51 @@ app.get('/api/library/shelf', (req, res) => {
   });
 });
 
+// 主页小书架（2026-12-15 定版）：全站公开/外部添加的书自动上主页，去重后滚动保留最新 20 本，
+// 新加一本挤掉最旧一本；本人保存的公开书优先保留不被挤掉。私人自传书（ownerId）永不进主页书架，
+// 001/002 私人书不暴露。游客保存仍走 3 天临时规则，登录保存永久。
+app.get('/api/library/home-shelf', (req, res) => {
+  const userId = shelfUserId(req);
+  const saved = new Map<string, { savedAt: string; progress: number }>();
+  if (userId) {
+    for (const item of store.getBookShelf(userId)) {
+      saved.set(item.bookId, { savedAt: String(item.savedAt || item.updatedAt || ''), progress: Number(item.progress || 0) });
+    }
+  }
+  const norm = (v: unknown) => String(v || '').toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, '');
+  const seen = new Set<string>();
+  const candidates = store.books
+    .map((book, index) => ({ book, index }))
+    .filter(({ book }) => {
+      const b: any = book;
+      if (b.ownerId || b.uploadedByUserId || b.origin === 'user_upload') return false;
+      if (isJunkBook(book.title, book.author, b.connectorId || book.source, book.description)) return false;
+      const key = `${norm(book.title)}|${norm(book.author)}`;
+      if (!norm(book.title) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => {
+      const ta = Date.parse(String((a.book as any).importedAt || '')) || 0;
+      const tb = Date.parse(String((b.book as any).importedAt || '')) || 0;
+      if (tb !== ta) return tb - ta;
+      return a.index - b.index; // store 新书 unshift 在前，无时间戳时按入库顺序新到旧
+    });
+  const savedFirst = candidates
+    .filter(({ book }) => saved.has(book.id))
+    .sort((a, b) => String(saved.get(b.book.id)?.savedAt || '').localeCompare(String(saved.get(a.book.id)?.savedAt || '')));
+  const rest = candidates.filter(({ book }) => !saved.has(book.id));
+  const books = [...savedFirst, ...rest].slice(0, 20).map(({ book }) => ({
+    ...attachUnifiedEpubMeta(stripBookContent(book)),
+    homeShelf: {
+      saved: saved.has(book.id),
+      savedAt: saved.get(book.id)?.savedAt || (book as any).importedAt || '',
+      progress: saved.get(book.id)?.progress || 0,
+    },
+  }));
+  res.json({ success: true, books, cap: 20 });
+});
+
 app.post('/api/library/shelf', (req, res) => {
   const user = requireShelfUser(req, res);
   if (!user) return;
