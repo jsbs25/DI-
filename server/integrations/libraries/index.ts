@@ -2893,7 +2893,7 @@ export class OpenITIConnector implements LibraryConnector {
           this.field(row.name);
         if (!rawTitle) continue;
 
-        const title = row.book || row.book_title
+        const title = rawTitle === this.field(row.book) || rawTitle === this.field(row.book_title)
           ? this.displayIdentifier(rawTitle)
           : rawTitle;
 
