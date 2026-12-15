@@ -34,11 +34,12 @@ export function isTextRtl(text: string, langCode?: string, langByCode?: Map<stri
   return false;
 }
 
-const SPEAKER_PALETTE = [
-  { bar: '#5B9BF3', text: '#4A89E8', darkText: '#7AB3FF' }, // 发言人 1 - Sky Blue
-  { bar: '#34C78A', text: '#2EB37B', darkText: '#56DDA4' }, // 发言人 2 - Emerald
-  { bar: '#F59E0B', text: '#D97706', darkText: '#FBBF24' }, // 发言人 3 - Amber
-  { bar: '#8B5CF6', text: '#7C3AED', darkText: '#A78BFA' }, // 发言人 4 - Violet
+/** ONE Quiet Heritage mineral speaker palette (ochre / moss jade / cinnabar / slate) */
+const ONE_SPEAKER_PALETTE = [
+  { dot: '#A97845', text: '#8C6239', darkText: '#D2A673' }, // 发言人 1 — 矿石古铜
+  { dot: '#62855A', text: '#4E6E47', darkText: '#8CB580' }, // 发言人 2 — 苔青玉色
+  { dot: '#D9553B', text: '#C0442D', darkText: '#EC8269' }, // 发言人 3 — 朱砂印色
+  { dot: '#6E7480', text: '#575D68', darkText: '#AAB1BC' }, // 发言人 4 — 墨石银灰
 ];
 
 export interface LiveStreamCardItem {
@@ -81,16 +82,13 @@ interface LecSyncLiveStreamViewProps {
   copiedId: string | null;
   onExpandAttention: (card: LiveStreamCardItem) => void;
   onRenameSpeaker: (segId: string, nextName: string) => void;
-  // Quick silent text input (optional, toggled in settings or text-only fallback)
   showQuickText: boolean;
   quickText: string;
   onChangeQuickText: (v: string) => void;
   onSubmitQuickText: (e: React.FormEvent) => void;
   sendingQuickText: boolean;
-  // QR Share shortcut for 多人共享 mode
   onOpenQrShare?: () => void;
   creatingQrShare?: boolean;
-  // Sync AI companion dock
   aiMessages: SyncAiMessage[];
   aiLoading: boolean;
   onAskSyncAi: (opts: { intent: SyncAiIntent; question?: string }) => void;
@@ -135,6 +133,9 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
   onOpenFullSyncAi,
 }) => {
   const isDark = theme === 'dark';
+  const sealColor = isDark ? '#E0684A' : '#D9553B';
+  const jadeColor = isDark ? '#7FA372' : '#62855A';
+
   const [folderMenuOpen, setFolderMenuOpen] = useState(false);
   const [newFolderDraft, setNewFolderDraft] = useState('');
   const [aiInput, setAiInput] = useState('');
@@ -150,7 +151,6 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
   const isLive = lifecycle === 'recording' || lifecycle === 'connecting';
   const isPaused = lifecycle === 'paused';
 
-  // Map distinct speakerIds stably to 发言人 1, 发言人 2, ...
   const speakerMetaMap = useMemo(() => {
     const map = new Map<string, { index: number; defaultLabel: string }>();
     for (const c of finalizedCards) {
@@ -166,17 +166,14 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
   const resolveSpeakerDisplay = (card: LiveStreamCardItem) => {
     const key = (card.speakerId || card.speakerLabel || 'spk_1').trim();
     const meta = speakerMetaMap.get(key) || { index: 0, defaultLabel: '发言人 1' };
-    const palette = SPEAKER_PALETTE[meta.index % SPEAKER_PALETTE.length];
+    const palette = ONE_SPEAKER_PALETTE[meta.index % ONE_SPEAKER_PALETTE.length];
     const raw = (card.speakerLabel || '').trim();
-    // Present generic engine labels (我方/对方/Me/Participant B/Speaker) as clean LecSync 发言人 1 / 发言人 2
     const isGeneric =
       !raw ||
       /^(我方|对方|me|other|participant\s*[ab]|speaker\s*\d*|spk_[ab])$/i.test(raw);
-    const label = isGeneric ? meta.defaultLabel : raw;
-    return { label, palette };
+    return { label: isGeneric ? meta.defaultLabel : raw, palette };
   };
 
-  // Auto-scroll smoothly when near bottom
   useEffect(() => {
     if (isNearBottomRef.current) {
       feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -192,8 +189,7 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
   const handleFeedScroll = () => {
     const el = feedScrollRef.current;
     if (!el) return;
-    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    isNearBottomRef.current = distance < 140;
+    isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 140;
   };
 
   const submitAiCustom = (e?: React.FormEvent) => {
@@ -211,11 +207,17 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
     onAskSyncAi({ intent });
   };
 
-  // 3-bar emerald live audio meter driven by real RMS audioLevel
-  const normalizedLevel = isLive ? Math.min(1, Math.max(0.08, audioLevel * 1.45)) : 0;
-  const bar1H = isLive ? Math.round(5 + normalizedLevel * 9) : 4;
-  const bar2H = isLive ? Math.round(7 + normalizedLevel * 13) : 4;
-  const bar3H = isLive ? Math.round(10 + normalizedLevel * 10) : 4;
+  // Organic 5-bar moss-jade harmonic audio meter driven by real RMS audioLevel
+  const lvl = isLive ? Math.min(1, Math.max(0.08, audioLevel * 1.45)) : 0;
+  const waveHeights = isLive
+    ? [
+        Math.round(4 + lvl * 8),
+        Math.round(6 + lvl * 13),
+        Math.round(8 + lvl * 15),
+        Math.round(6 + lvl * 11),
+        Math.round(4 + lvl * 7),
+      ]
+    : [4, 4, 4, 4, 4];
 
   const liveSrcText = (livePartial?.sourceText || '').trim();
   const liveTgtText = (livePartial?.translatedText || '').trim();
@@ -224,57 +226,53 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
 
   return (
     <div
-      className={`relative flex min-h-0 flex-1 flex-col overflow-hidden ${
-        isDark ? 'bg-[#0B101B]' : 'bg-[#F7F8FA]'
-      }`}
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+      style={{ backgroundColor: isDark ? '#0C0B0F' : '#FAF8F4' }}
     >
-      {/* Compact Sticky Top Header (h-14) */}
+      {/* Compact Sticky ONE Header */}
       <header
-        className={`relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:px-5 border-b backdrop-blur-md ${
+        className={`relative z-30 flex h-14 shrink-0 items-center justify-between gap-2 px-3 sm:px-5 border-b backdrop-blur-xl ${
           isDark
-            ? 'bg-[#0B101B]/90 border-slate-800/80'
-            : 'bg-[#F7F8FA]/92 border-slate-200/70'
+            ? 'bg-[#0C0B0F]/88 border-white/10'
+            : 'bg-[#FAF8F4]/90 border-[#EAE3D7]'
         }`}
       >
         <div className="flex min-w-0 items-center gap-1.5">
           <button
             type="button"
             onClick={onBackToOrb}
-            aria-label="返回圆球页"
+            aria-label="返回星环台"
             className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-95 cursor-pointer ${
-              isDark ? 'text-slate-200 hover:bg-white/10' : 'text-slate-800 hover:bg-slate-200/60'
+              isDark ? 'text-[#F5F3EE] hover:bg-white/10' : 'text-[#1C1A17] hover:bg-[#1C1A17]/5'
             }`}
           >
-            <ChevronLeft className="h-6 w-6" strokeWidth={2.1} />
+            <ChevronLeft className="h-5 w-5" strokeWidth={2.1} />
           </button>
 
-          {/* Folder Selector Pill: 📁 未分类 ∨ */}
+          {/* Archive Folder Picker */}
           <div className="relative">
             <button
               type="button"
               onClick={() => setFolderMenuOpen((v) => !v)}
-              className={`inline-flex min-h-[40px] max-w-[165px] items-center gap-1.5 rounded-full px-2.5 text-[15px] font-medium transition cursor-pointer ${
+              className={`inline-flex min-h-[38px] max-w-[168px] items-center gap-1.5 rounded-full px-3 text-[14.5px] font-medium transition cursor-pointer ${
                 isDark
-                  ? 'text-slate-100 hover:bg-white/10'
-                  : 'text-slate-800 hover:bg-slate-200/60'
+                  ? 'text-[#F5F3EE] hover:bg-white/10'
+                  : 'text-[#1C1A17] hover:bg-[#1C1A17]/5'
               }`}
             >
-              <Folder className="h-[18px] w-[18px] shrink-0 text-slate-400" strokeWidth={1.8} />
+              <Folder className="h-4 w-4 shrink-0 text-[#9E9484]" strokeWidth={1.8} />
               <span className="truncate">{folderName || '未分类'}</span>
-              <ChevronDown className="h-4 w-4 shrink-0 text-slate-400" />
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#9E9484]" />
             </button>
 
             {folderMenuOpen && (
               <>
+                <div className="fixed inset-0 z-40" onClick={() => setFolderMenuOpen(false)} />
                 <div
-                  className="fixed inset-0 z-40"
-                  onClick={() => setFolderMenuOpen(false)}
-                />
-                <div
-                  className={`absolute left-0 top-12 z-50 w-56 rounded-2xl p-2 shadow-2xl border ${
+                  className={`absolute left-0 top-12 z-50 w-56 rounded-2xl p-2 shadow-2xl border backdrop-blur-xl ${
                     isDark
-                      ? 'bg-[#161F2E] border-slate-700/80 text-slate-100'
-                      : 'bg-white border-slate-200/80 text-slate-800'
+                      ? 'bg-[#17161E]/96 border-white/14 text-[#F5F3EE]'
+                      : 'bg-white/96 border-[#E6DFD3] text-[#1C1A17]'
                   }`}
                 >
                   <div className="max-h-52 overflow-y-auto space-y-0.5">
@@ -291,11 +289,11 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                           className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-[13.5px] font-medium transition cursor-pointer ${
                             selected
                               ? isDark
-                                ? 'bg-blue-500/20 text-blue-300'
-                                : 'bg-blue-50 text-blue-600'
+                                ? 'bg-[#E0684A]/18 text-[#F29078]'
+                                : 'bg-[#FDF1EE] text-[#D9553B]'
                               : isDark
-                                ? 'hover:bg-white/5 text-slate-200'
-                                : 'hover:bg-slate-100 text-slate-700'
+                                ? 'hover:bg-white/6 text-[#F5F3EE]/85'
+                                : 'hover:bg-[#F4EFE6] text-[#1C1A17]'
                           }`}
                         >
                           <span className="truncate">{f}</span>
@@ -314,25 +312,26 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                       setFolderMenuOpen(false);
                     }}
                     className={`mt-2 flex items-center gap-1.5 border-t pt-2 ${
-                      isDark ? 'border-slate-700/80' : 'border-slate-100'
+                      isDark ? 'border-white/10' : 'border-[#EFE9DF]'
                     }`}
                   >
                     <input
                       type="text"
                       value={newFolderDraft}
                       onChange={(e) => setNewFolderDraft(e.target.value)}
-                      placeholder="新建文件夹…"
+                      placeholder="新建归档文件夹…"
                       maxLength={30}
                       className={`min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-xs outline-none ${
                         isDark
-                          ? 'bg-slate-800 text-slate-100 placeholder:text-slate-500'
-                          : 'bg-slate-100 text-slate-800 placeholder:text-slate-400'
+                          ? 'bg-white/8 text-[#F5F3EE] placeholder:text-white/35'
+                          : 'bg-[#F3EFE8] text-[#1C1A17] placeholder:text-[#9E9484]'
                       }`}
                     />
                     <button
                       type="submit"
                       aria-label="创建文件夹"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#3B82F6] text-white cursor-pointer"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white cursor-pointer"
+                      style={{ backgroundColor: sealColor }}
                     >
                       <FolderPlus className="h-3.5 w-3.5" />
                     </button>
@@ -343,7 +342,7 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
           </div>
         </div>
 
-        {/* Right Controls: QR Share (for 多人共享) + Pause / Resume / Finish */}
+        {/* Right Controls */}
         <div className="flex shrink-0 items-center gap-2">
           {mode === 'live_call' && onOpenQrShare && (
             <button
@@ -351,14 +350,13 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
               disabled={creatingQrShare}
               onClick={onOpenQrShare}
               aria-label="扫码共享实时字幕"
-              title="扫码共享实时字幕"
-              className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition cursor-pointer ${
+              className={`flex h-9 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition cursor-pointer border ${
                 isDark
-                  ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                  : 'bg-white text-slate-700 border border-slate-200/80 hover:bg-slate-50'
+                  ? 'bg-white/[0.06] border-white/12 text-[#F5F3EE] hover:bg-white/10'
+                  : 'bg-white border-[#E4DCD0] text-[#1C1A17] hover:bg-[#F4EFE6]'
               }`}
             >
-              <QrCode className="h-4 w-4 text-[#3B82F6]" />
+              <QrCode className="h-4 w-4" style={{ color: sealColor }} />
               <span className="hidden sm:inline">{creatingQrShare ? '生成中' : '扫码共享'}</span>
             </button>
           )}
@@ -368,20 +366,21 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
               <button
                 type="button"
                 onClick={onEndAndSave}
-                title="结束录音并保存纪要"
-                className={`inline-flex h-9 items-center gap-1 rounded-full px-3 text-[13px] font-medium transition active:scale-95 cursor-pointer ${
+                title="结束录音并归档纪要"
+                className={`inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition active:scale-95 cursor-pointer border ${
                   isDark
-                    ? 'bg-slate-800 text-slate-200 hover:bg-slate-700'
-                    : 'bg-white text-slate-700 border border-slate-200/90 hover:bg-slate-100'
+                    ? 'bg-white/[0.06] border-white/14 text-[#F5F3EE] hover:bg-white/10'
+                    : 'bg-white border-[#E4DCD0] text-[#1C1A17] hover:bg-[#F3EFE8]'
                 }`}
               >
                 <Square className="h-3 w-3 fill-current" />
-                <span>保存</span>
+                <span>归档</span>
               </button>
               <button
                 type="button"
                 onClick={onPause}
-                className="inline-flex h-9 items-center justify-center rounded-full bg-[#EF4E5A] px-4 text-[14px] font-semibold text-white shadow-[0_4px_14px_rgba(239,78,90,0.32)] transition hover:bg-[#E13E4B] active:scale-95 cursor-pointer"
+                className="inline-flex h-9 items-center justify-center rounded-full px-4 text-[13.5px] font-semibold text-white shadow-sm transition active:scale-95 cursor-pointer"
+                style={{ backgroundColor: sealColor }}
               >
                 暂停
               </button>
@@ -393,19 +392,20 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
               <button
                 type="button"
                 onClick={onEndAndSave}
-                className={`inline-flex h-9 items-center gap-1 rounded-full px-3.5 text-[13px] font-medium transition active:scale-95 cursor-pointer ${
+                className={`inline-flex h-9 items-center gap-1 rounded-full px-3.5 text-[13px] font-medium transition active:scale-95 cursor-pointer border ${
                   isDark
-                    ? 'bg-slate-800 text-slate-100 hover:bg-slate-700'
-                    : 'bg-slate-200/90 text-slate-800 hover:bg-slate-300/80'
+                    ? 'bg-white/[0.06] border-white/14 text-[#F5F3EE]'
+                    : 'bg-white border-[#E4DCD0] text-[#1C1A17]'
                 }`}
               >
                 <Square className="h-3 w-3 fill-current" />
-                <span>结束保存</span>
+                <span>结束归档</span>
               </button>
               <button
                 type="button"
                 onClick={onResume}
-                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#3B82F6] px-4 text-[14px] font-semibold text-white shadow-sm transition hover:bg-[#2563EB] active:scale-95 cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13.5px] font-semibold text-white shadow-sm transition active:scale-95 cursor-pointer"
+                style={{ backgroundColor: jadeColor }}
               >
                 <Play className="h-3.5 w-3.5 fill-current" />
                 <span>继续</span>
@@ -417,23 +417,24 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
             <button
               type="button"
               onClick={onStartNew}
-              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#3B82F6] px-4 text-[13.5px] font-semibold text-white shadow-sm transition hover:bg-[#2563EB] active:scale-95 cursor-pointer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13.5px] font-semibold text-white shadow-sm transition active:scale-95 cursor-pointer"
+              style={{ backgroundColor: sealColor }}
             >
-              <span>开始同传</span>
+              <span>开始连译</span>
             </button>
           )}
         </div>
       </header>
 
-      {/* Main Content Area: Responsive 2-column on desktop (lg:), Single-column + Sticky AI Dock on mobile */}
+      {/* Main Content: Responsive 2-column desktop + single-column mobile */}
       <div className="mx-auto flex min-h-0 w-full max-w-6xl flex-1 overflow-hidden lg:gap-5 lg:px-5 lg:py-4">
-        {/* Left / Primary Scrollable Bilingual Speaker Feed */}
+        {/* Left: Editorial Bilingual Feed */}
         <div
           ref={feedScrollRef}
           onScroll={handleFeedScroll}
           className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3.5 pt-3.5 pb-6 lg:px-1 lg:pt-0"
         >
-          <div className="space-y-3.5">
+          <div className="space-y-3">
             {finalizedCards.map((card) => {
               const { label, palette } = resolveSpeakerDisplay(card);
               const srcRtl = isTextRtl(card.sourceText, card.sourceLanguage, langByCode);
@@ -443,20 +444,13 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
               return (
                 <article
                   key={card.id}
-                  className={`group relative overflow-hidden rounded-[20px] px-4 py-3.5 transition ${
+                  className={`group relative rounded-[20px] px-4 py-3.5 transition border ${
                     isDark
-                      ? 'bg-[#141B29] border border-slate-800/80 shadow-[0_2px_12px_rgba(0,0,0,0.22)]'
-                      : 'bg-white border border-slate-100/90 shadow-[0_2px_14px_rgba(15,23,42,0.035)]'
+                      ? 'bg-[#15141B] border-white/[0.08] shadow-[0_2px_12px_rgba(0,0,0,0.24)]'
+                      : 'bg-white/92 border-[#EAE3D7] shadow-[0_2px_14px_rgba(43,38,32,0.035)]'
                   }`}
                 >
-                  {/* Delicate LecSync Left Speaker Indicator Pill aligned with Header */}
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-0 top-3.5 h-6 w-[3.5px] rounded-r-full"
-                    style={{ backgroundColor: palette.bar }}
-                  />
-
-                  {/* Speaker Label Row + Hover/Tap Micro Actions */}
+                  {/* Minimal ONE Speaker Header (Mineral Dot — No Copied Left Stripe) */}
                   <div className="flex items-center justify-between gap-2">
                     {isEditingThis ? (
                       <form
@@ -476,20 +470,21 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                           maxLength={24}
                           className={`h-7 w-32 rounded-lg px-2 text-xs outline-none ${
                             isDark
-                              ? 'bg-slate-800 text-slate-100 border border-slate-600'
-                              : 'bg-slate-100 text-slate-900 border border-slate-200'
+                              ? 'bg-white/10 text-[#F5F3EE] border border-white/20'
+                              : 'bg-[#F3EFE8] text-[#1C1A17] border border-[#DFD7C9]'
                           }`}
                         />
                         <button
                           type="submit"
-                          className="rounded-md bg-[#3B82F6] px-2 py-1 text-[11px] font-medium text-white cursor-pointer"
+                          className="rounded-md px-2 py-1 text-[11px] font-medium text-white cursor-pointer"
+                          style={{ backgroundColor: sealColor }}
                         >
                           保存
                         </button>
                         <button
                           type="button"
                           onClick={() => setEditingSpeakerId(null)}
-                          className="rounded-md px-1.5 py-1 text-[11px] text-slate-400 cursor-pointer"
+                          className="rounded-md px-1.5 py-1 text-[11px] text-[#9E9484] cursor-pointer"
                         >
                           取消
                         </button>
@@ -501,26 +496,31 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                           setEditingSpeakerId(card.segment.id);
                           setEditingSpeakerDraft(label);
                         }}
-                        title="点击修改发言人名称"
-                        className="text-[14px] font-medium tracking-tight hover:underline cursor-pointer"
+                        title="点击修改发言人称呼"
+                        className="inline-flex items-center gap-2 text-[13px] font-medium tracking-wide hover:underline cursor-pointer"
                         style={{ color: isDark ? palette.darkText : palette.text }}
                       >
-                        {label}
+                        <span
+                          aria-hidden="true"
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: palette.dot }}
+                        />
+                        <span>{label}</span>
                       </button>
                     )}
 
-                    <div className="flex items-center gap-0.5 opacity-70 transition group-hover:opacity-100">
+                    <div className="flex items-center gap-0.5 opacity-65 transition group-hover:opacity-100">
                       <button
                         type="button"
                         onClick={() => onReplaySegment(card.segment)}
                         aria-label="朗读译文"
-                        title="朗读译文"
+                        title="用锁定声线重听"
                         className={`flex h-8 w-8 items-center justify-center rounded-full transition cursor-pointer ${
                           replayingSegId === card.segment.id
-                            ? 'text-[#3B82F6] bg-blue-50 dark:bg-blue-500/15'
+                            ? 'text-[#D9553B] bg-[#FDF1EE] dark:bg-[#E0684A]/18'
                             : isDark
-                              ? 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
-                              : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                              ? 'text-[#F5F3EE]/50 hover:bg-white/10 hover:text-[#F5F3EE]'
+                              : 'text-[#8A8172] hover:bg-[#F3EFE8] hover:text-[#1C1A17]'
                         }`}
                       >
                         <Volume2 className="h-3.5 w-3.5" />
@@ -532,12 +532,12 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                         title="复制双语"
                         className={`flex h-8 w-8 items-center justify-center rounded-full transition cursor-pointer ${
                           isDark
-                            ? 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
-                            : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                            ? 'text-[#F5F3EE]/50 hover:bg-white/10 hover:text-[#F5F3EE]'
+                            : 'text-[#8A8172] hover:bg-[#F3EFE8] hover:text-[#1C1A17]'
                         }`}
                       >
                         {copiedId === card.id ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-500" />
+                          <Check className="h-3.5 w-3.5" style={{ color: jadeColor }} />
                         ) : (
                           <Copy className="h-3.5 w-3.5" />
                         )}
@@ -549,8 +549,8 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                         title="全屏大字展示"
                         className={`flex h-8 w-8 items-center justify-center rounded-full transition cursor-pointer ${
                           isDark
-                            ? 'text-slate-400 hover:bg-white/10 hover:text-slate-200'
-                            : 'text-slate-400 hover:bg-slate-100 hover:text-slate-700'
+                            ? 'text-[#F5F3EE]/50 hover:bg-white/10 hover:text-[#F5F3EE]'
+                            : 'text-[#8A8172] hover:bg-[#F3EFE8] hover:text-[#1C1A17]'
                         }`}
                       >
                         <Maximize2 className="h-3.5 w-3.5" />
@@ -558,23 +558,22 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Source Transcript (Muted, Proper RTL/LTR) */}
+                  {/* Source Transcript */}
                   {card.sourceText && (
                     <p
                       dir={srcRtl ? 'rtl' : 'ltr'}
-                      className={`mt-2 text-[14.5px] leading-[1.6] break-words ${
+                      className={`mt-2 text-[14px] leading-[1.65] break-words ${
                         srcRtl ? 'text-right' : 'text-left'
-                      } ${isDark ? 'text-slate-400' : 'text-slate-500'}`}
+                      } ${isDark ? 'text-[#F5F3EE]/58' : 'text-[#6E6552]'}`}
                     >
                       {card.sourceText}
                     </p>
                   )}
 
-                  {/* Hairline Divider */}
                   {card.sourceText && card.translatedText && (
                     <div
                       className={`my-2.5 h-px w-full ${
-                        isDark ? 'bg-slate-800/90' : 'bg-slate-100'
+                        isDark ? 'bg-white/[0.07]' : 'bg-[#F1ECE2]'
                       }`}
                     />
                   )}
@@ -583,9 +582,9 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                   {card.translatedText && (
                     <p
                       dir={tgtRtl ? 'rtl' : 'ltr'}
-                      className={`text-[17px] sm:text-[18px] font-semibold leading-[1.55] break-words ${
+                      className={`text-[17.5px] sm:text-[18.5px] font-semibold leading-[1.58] break-words ${
                         tgtRtl ? 'text-right' : 'text-left'
-                      } ${isDark ? 'text-slate-100' : 'text-slate-900'}`}
+                      } ${isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'}`}
                     >
                       {card.translatedText}
                     </p>
@@ -594,13 +593,13 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
               );
             })}
 
-            {/* Live Active Streaming Card (Sky-Blue Ambient Glow + 录音中 00:11 + Real 3-Bar Emerald Meter) */}
+            {/* Live Active Flowing Card (Warm Cinnabar-Jade Rim + 5-bar Organic Moss-Jade Meter) */}
             {(isLive || isPaused || Boolean(liveSrcText || liveTgtText)) && (
               <div
-                className={`rounded-[22px] p-4 transition-all ${
+                className={`rounded-[22px] p-4 transition-all border ${
                   isDark
-                    ? 'bg-[#131C2D] border border-sky-500/35 shadow-[0_8px_28px_rgba(59,130,246,0.14)]'
-                    : 'bg-white border border-sky-200/80 shadow-[0_8px_28px_rgba(59,130,246,0.09)]'
+                    ? 'bg-[#17161F] border-[#E0684A]/32 shadow-[0_10px_28px_rgba(0,0,0,0.34)]'
+                    : 'bg-white border-[#DFC7BC] shadow-[0_8px_28px_rgba(217,85,59,0.08)]'
                 }`}
               >
                 {liveSrcText || liveTgtText ? (
@@ -608,9 +607,9 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                     {liveSrcText && (
                       <p
                         dir={liveSrcRtl ? 'rtl' : 'ltr'}
-                        className={`text-[16px] sm:text-[17px] font-medium leading-[1.55] break-words ${
+                        className={`text-[15.5px] sm:text-[16.5px] font-medium leading-[1.58] break-words ${
                           liveSrcRtl ? 'text-right' : 'text-left'
-                        } ${isDark ? 'text-slate-200' : 'text-slate-900'}`}
+                        } ${isDark ? 'text-[#F5F3EE]/82' : 'text-[#4B4439]'}`}
                       >
                         {liveSrcText}
                       </p>
@@ -618,94 +617,72 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                     {liveTgtText && (
                       <p
                         dir={liveTgtRtl ? 'rtl' : 'ltr'}
-                        className={`text-[18px] sm:text-[19px] font-bold leading-[1.5] break-words ${
+                        className={`text-[18.5px] sm:text-[19.5px] font-bold leading-[1.52] break-words ${
                           liveTgtRtl ? 'text-right' : 'text-left'
-                        } ${isDark ? 'text-white' : 'text-slate-950'}`}
+                        } ${isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'}`}
                       >
                         {liveTgtText}
                       </p>
                     )}
                   </div>
                 ) : (
-                  <p
-                    className={`py-1 text-[15px] ${
-                      isDark ? 'text-slate-400' : 'text-slate-400'
-                    }`}
-                  >
+                  <p className={`py-1 text-[14.5px] ${isDark ? 'text-[#F5F3EE]/48' : 'text-[#8A8172]'}`}>
                     {lifecycle === 'connecting'
-                      ? '正在建立低延迟流式同传连接…'
+                      ? '正在连通恒定声线自然同传通道…'
                       : isPaused
-                        ? '录音已暂停，轻点右上角「继续」恢复实时转录'
-                        : '正在聆听，开口即可实时流式双语同传…'}
+                        ? '已暂停，轻点「继续」从容衔接连译'
+                        : '请自然开口讲话，译文与恒定声线将如流水般顺畅跟进…'}
                   </p>
                 )}
 
                 <div
                   className={`mt-3.5 flex items-center justify-between border-t pt-3 ${
-                    isDark ? 'border-slate-800/90' : 'border-slate-100'
+                    isDark ? 'border-white/[0.08]' : 'border-[#F1ECE2]'
                   }`}
                 >
-                  <div className="flex items-center gap-2 text-[14px]">
+                  <div className="flex items-center gap-2 text-[13.5px]">
                     <span
-                      className={`h-2 w-2 rounded-full ${
-                        isPaused
-                          ? 'bg-[#EF4E5A]'
-                          : lifecycle === 'connecting'
-                            ? 'bg-amber-400 animate-pulse'
-                            : isDark
-                              ? 'bg-slate-200 animate-pulse'
-                              : 'bg-slate-900 animate-pulse'
-                      }`}
+                      className={`h-2 w-2 rounded-full ${isPaused ? '' : 'animate-pulse'}`}
+                      style={{
+                        backgroundColor: isPaused ? sealColor : lifecycle === 'connecting' ? '#D9A45B' : jadeColor,
+                      }}
                     />
-                    <span
-                      className={`font-medium ${
-                        isDark ? 'text-slate-200' : 'text-slate-900'
-                      }`}
-                    >
-                      {isPaused ? '已暂停' : lifecycle === 'connecting' ? '连接中' : '录音中'}
+                    <span className={`font-medium ${isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'}`}>
+                      {isPaused ? '已暂停' : lifecycle === 'connecting' ? '连接中' : '自然连译'}
                     </span>
-                    <span className="font-mono tabular-nums text-slate-400">
+                    <span className="font-mono tabular-nums text-[#8A8172]">
                       {formatTimerMMSS(elapsedSec)}
                     </span>
                   </div>
 
-                  {/* 3-Bar Emerald Live Audio Meter driven by real RMS audioLevel */}
-                  <div
-                    className="flex h-5 items-end gap-[3px]"
-                    aria-label="实时音量指示"
-                  >
-                    <span
-                      className="w-[3.5px] rounded-full bg-emerald-500 transition-[height] duration-75"
-                      style={{ height: `${bar1H}px` }}
-                    />
-                    <span
-                      className="w-[3.5px] rounded-full bg-emerald-500 transition-[height] duration-75"
-                      style={{ height: `${bar2H}px` }}
-                    />
-                    <span
-                      className="w-[3.5px] rounded-full bg-emerald-500 transition-[height] duration-75"
-                      style={{ height: `${bar3H}px` }}
-                    />
+                  {/* 5-bar Organic Moss-Jade Harmonic Waveform driven by real RMS */}
+                  <div className="flex h-5 items-end gap-[3px]" aria-label="实时收音声波">
+                    {waveHeights.map((h, i) => (
+                      <span
+                        key={i}
+                        className="w-[3px] rounded-full transition-[height] duration-75"
+                        style={{ height: `${h}px`, backgroundColor: jadeColor }}
+                      />
+                    ))}
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Empty State when idle & no segments yet */}
             {!isLive && !isPaused && finalizedCards.length === 0 && (
               <div
                 className={`mt-10 flex flex-col items-center justify-center rounded-3xl px-6 py-12 text-center border ${
                   isDark
-                    ? 'bg-[#131A27] border-slate-800/80 text-slate-400'
-                    : 'bg-white border-slate-100 text-slate-500'
+                    ? 'bg-[#15141B] border-white/[0.08] text-[#F5F3EE]/55'
+                    : 'bg-white/90 border-[#EAE3D7] text-[#6E6552]'
                 }`}
               >
-                <Sparkles className="h-8 w-8 text-[#3B82F6]/70" />
-                <p className={`mt-3 text-[16px] font-semibold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                  当前还没有实时转录记录
+                <Sparkles className="h-7 w-7" style={{ color: sealColor }} />
+                <p className={`mt-3 text-[16px] font-semibold ${isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'}`}>
+                  当前尚无实时双语实录
                 </p>
                 <p className="mt-1.5 max-w-xs text-[13.5px]">
-                  点击右上角「开始同传」或返回圆球页轻点蓝球，即可秒开边听边译与 Sync AI 伴听。
+                  轻点右上角「开始连译」或返回星环启动台，即可自然顺畅连续同传。
                 </p>
               </div>
             )}
@@ -714,42 +691,43 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
           <div ref={feedEndRef} className="h-4 shrink-0" />
         </div>
 
-        {/* Desktop Sidecar Sync AI Panel (lg: always visible 38% column, responsive per 10_mobile_touch_apps.md) */}
+        {/* Desktop Sidecar 「问思伴听」 Panel */}
         <aside
           className={`hidden lg:flex lg:w-[360px] xl:w-[400px] shrink-0 flex-col overflow-hidden rounded-3xl border ${
             isDark
-              ? 'bg-[#131A27] border-slate-800/90'
-              : 'bg-white border-slate-200/75 shadow-[0_6px_28px_rgba(15,23,42,0.04)]'
+              ? 'bg-[#15141B] border-white/[0.09]'
+              : 'bg-white/92 border-[#EAE3D7] shadow-[0_8px_28px_rgba(43,38,32,0.04)]'
           }`}
         >
           <div
             className={`flex items-center justify-between border-b px-4 py-3 ${
-              isDark ? 'border-slate-800' : 'border-slate-100'
+              isDark ? 'border-white/[0.08]' : 'border-[#F1ECE2]'
             }`}
           >
             <div className="flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-[#3B82F6]" />
-              <span className={`text-[14px] font-semibold ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>
-                Sync AI 实时伴听
+              <Sparkles className="h-4 w-4" style={{ color: sealColor }} />
+              <span className={`text-[14px] font-semibold ${isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'}`}>
+                问思伴听
               </span>
             </div>
             <button
               type="button"
               onClick={onOpenFullSyncAi}
-              className="text-[12px] font-medium text-[#3B82F6] hover:underline cursor-pointer"
+              className="text-[12px] font-medium hover:underline cursor-pointer"
+              style={{ color: sealColor }}
             >
-              全屏打开
+              全屏问思
             </button>
           </div>
 
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
             {aiMessages.length === 0 ? (
-              <div className={`py-8 text-center text-[13px] leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                <p className={`font-medium ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                  随时提问，不打断录音
+              <div className={`py-8 text-center text-[13px] leading-relaxed ${isDark ? 'text-[#F5F3EE]/52' : 'text-[#6E6552]'}`}>
+                <p className={`font-medium ${isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'}`}>
+                  随听随问，不打断语音连译
                 </p>
                 <p className="mt-1.5">
-                  轻点下方「没听懂」拆解刚才的难点，或点「要干嘛」提取作业与待办事项。
+                  点下方「没听懂」拆解刚讲的难点，或点「要干嘛」即刻梳理任务与待办。
                 </p>
               </div>
             ) : (
@@ -758,11 +736,12 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                   key={m.id}
                   className={`rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words ${
                     m.role === 'user'
-                      ? 'ml-8 bg-[#3B82F6] text-white'
+                      ? 'ml-8 text-white'
                       : isDark
-                        ? 'mr-2 bg-slate-800/90 text-slate-100'
-                        : 'mr-2 bg-slate-100/90 text-slate-800'
+                        ? 'mr-2 bg-white/[0.06] text-[#F5F3EE]'
+                        : 'mr-2 bg-[#F5F1E8] text-[#1C1A17]'
                   }`}
+                  style={m.role === 'user' ? { backgroundColor: sealColor } : undefined}
                 >
                   {m.content}
                 </div>
@@ -771,71 +750,56 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
             {aiLoading && (
               <div
                 className={`inline-flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-[13px] ${
-                  isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'
+                  isDark ? 'bg-white/[0.06] text-[#F5F3EE]/75' : 'bg-[#F5F1E8] text-[#6E6552]'
                 }`}
               >
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#3B82F6]" />
-                <span>Sync AI 正在结合实时字幕思考…</span>
+                <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: sealColor }} />
+                <span>问思 AI 正在结合实录作答…</span>
               </div>
             )}
             <div ref={aiEndRef} />
           </div>
 
-          <div className={`border-t p-3 space-y-2.5 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
+          <div className={`border-t p-3 space-y-2.5 ${isDark ? 'border-white/[0.08]' : 'border-[#F1ECE2]'}`}>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={aiLoading}
-                onClick={() => triggerQuickIntent('explain_missed')}
-                className={`flex-1 min-h-[38px] rounded-full text-[13px] font-medium transition cursor-pointer disabled:opacity-50 ${
-                  isDark
-                    ? 'bg-slate-800 text-slate-100 hover:bg-slate-700'
-                    : 'bg-slate-100 text-slate-800 hover:bg-slate-200/80'
-                }`}
-              >
-                没听懂
-              </button>
-              <button
-                type="button"
-                disabled={aiLoading}
-                onClick={() => triggerQuickIntent('action_items')}
-                className={`flex-1 min-h-[38px] rounded-full text-[13px] font-medium transition cursor-pointer disabled:opacity-50 ${
-                  isDark
-                    ? 'bg-slate-800 text-slate-100 hover:bg-slate-700'
-                    : 'bg-slate-100 text-slate-800 hover:bg-slate-200/80'
-                }`}
-              >
-                要干嘛
-              </button>
-              <button
-                type="button"
-                disabled={aiLoading}
-                onClick={() => triggerQuickIntent('summarize')}
-                className={`flex-1 min-h-[38px] rounded-full text-[13px] font-medium transition cursor-pointer disabled:opacity-50 ${
-                  isDark
-                    ? 'bg-slate-800 text-slate-100 hover:bg-slate-700'
-                    : 'bg-slate-100 text-slate-800 hover:bg-slate-200/80'
-                }`}
-              >
-                实时要点
-              </button>
+              {(
+                [
+                  ['explain_missed', '没听懂'],
+                  ['action_items', '要干嘛'],
+                  ['summarize', '理要点'],
+                ] as Array<[SyncAiIntent, string]>
+              ).map(([intent, txt]) => (
+                <button
+                  key={intent}
+                  type="button"
+                  disabled={aiLoading}
+                  onClick={() => triggerQuickIntent(intent)}
+                  className={`flex-1 min-h-[38px] rounded-full text-[13px] font-medium transition cursor-pointer disabled:opacity-50 ${
+                    isDark
+                      ? 'bg-white/[0.07] text-[#F5F3EE] hover:bg-white/[0.12]'
+                      : 'bg-[#F3EFE8] text-[#1C1A17] hover:bg-[#EAE3D7]'
+                  }`}
+                >
+                  {txt}
+                </button>
+              ))}
             </div>
             <form onSubmit={submitAiCustom} className="flex items-center gap-2">
               <div
                 className={`flex flex-1 items-center gap-2 rounded-full px-3.5 h-11 ${
-                  isDark ? 'bg-slate-800/90' : 'bg-slate-100/95'
+                  isDark ? 'bg-white/[0.06]' : 'bg-[#F3EFE8]'
                 }`}
               >
-                <Sparkles className="h-4 w-4 shrink-0 text-slate-400" />
+                <Sparkles className="h-4 w-4 shrink-0 text-[#9E9484]" />
                 <input
                   type="text"
                   value={aiInput}
                   onChange={(e) => setAiInput(e.target.value)}
-                  placeholder="问 AI..."
+                  placeholder="问思 AI..."
                   className={`min-w-0 flex-1 bg-transparent text-[14px] outline-none ${
                     isDark
-                      ? 'text-slate-100 placeholder:text-slate-500'
-                      : 'text-slate-900 placeholder:text-slate-400'
+                      ? 'text-[#F5F3EE] placeholder:text-white/35'
+                      : 'text-[#1C1A17] placeholder:text-[#9E9484]'
                   }`}
                 />
               </div>
@@ -843,7 +807,8 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                 type="submit"
                 disabled={!aiInput.trim() || aiLoading}
                 aria-label="发送问题"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#3B82F6] text-white transition hover:bg-[#2563EB] disabled:opacity-40 cursor-pointer"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white disabled:opacity-40 cursor-pointer"
+                style={{ backgroundColor: sealColor }}
               >
                 <Send className="h-4 w-4" />
               </button>
@@ -852,88 +817,82 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
         </aside>
       </div>
 
-      {/* Optional Silent Quick-Text Translation Input (only when enabled in Settings or degraded text-only) */}
+      {/* Optional Silent Quick-Text Input */}
       {showQuickText && (
         <form
           onSubmit={onSubmitQuickText}
           className={`mx-auto flex w-full max-w-6xl items-center gap-2 px-3.5 py-2 border-t ${
-            isDark ? 'bg-[#0F1624] border-slate-800' : 'bg-white border-slate-100'
+            isDark ? 'bg-[#121118] border-white/10' : 'bg-white border-[#EAE3D7]'
           }`}
         >
           <input
             type="text"
             value={quickText}
             onChange={(e) => onChangeQuickText(e.target.value)}
-            placeholder="静音打字实时翻译…"
+            placeholder="静音打字即时翻译…"
             className={`min-w-0 flex-1 rounded-full px-4 h-10 text-[14px] outline-none ${
               isDark
-                ? 'bg-slate-800 text-slate-100 placeholder:text-slate-500'
-                : 'bg-slate-100 text-slate-900 placeholder:text-slate-400'
+                ? 'bg-white/[0.07] text-[#F5F3EE] placeholder:text-white/35'
+                : 'bg-[#F3EFE8] text-[#1C1A17] placeholder:text-[#9E9484]'
             }`}
           />
           <button
             type="submit"
             disabled={!quickText.trim() || sendingQuickText}
-            className="inline-flex h-10 items-center justify-center rounded-full bg-[#3B82F6] px-4 text-[13px] font-medium text-white disabled:opacity-40 cursor-pointer"
+            className="inline-flex h-10 items-center justify-center rounded-full px-4 text-[13px] font-medium text-white disabled:opacity-40 cursor-pointer"
+            style={{ backgroundColor: sealColor }}
           >
             {sendingQuickText ? '翻译中' : '发送'}
           </button>
         </form>
       )}
 
-      {/* Mobile / Tablet Sticky Bottom AI Companion Dock (exact LecSync Image 3 bottom sheet) */}
+      {/* Mobile Floating ONE「问思伴听」Dock */}
       <div
-        className={`lg:hidden shrink-0 rounded-t-[26px] border-t backdrop-blur-md transition-all duration-200 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] ${
+        className={`lg:hidden shrink-0 rounded-t-[26px] border-t backdrop-blur-xl transition-all duration-200 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] ${
           isDark
-            ? 'bg-[#131A28]/96 border-slate-800 shadow-[0_-8px_30px_rgba(0,0,0,0.45)]'
-            : 'bg-white/96 border-slate-200/70 shadow-[0_-8px_28px_rgba(15,23,42,0.06)]'
+            ? 'bg-[#14131A]/96 border-white/12 shadow-[0_-10px_30px_rgba(0,0,0,0.48)]'
+            : 'bg-white/95 border-[#E8E1D5] shadow-[0_-8px_28px_rgba(43,38,32,0.06)]'
         }`}
       >
-        {/* Drag Handle & Expand Toggle Row */}
         <div className="relative flex items-center justify-center pt-2.5 pb-1.5 px-4">
           <button
             type="button"
             onClick={() => setAiDrawerExpanded((v) => !v)}
-            aria-label={aiDrawerExpanded ? '收起 AI 回答' : '展开 AI 回答'}
+            aria-label={aiDrawerExpanded ? '收起问思解答' : '展开问思解答'}
             className="flex h-5 w-20 items-center justify-center cursor-pointer"
           >
-            <span
-              className={`h-1 w-9 rounded-full ${
-                isDark ? 'bg-slate-600' : 'bg-slate-300'
-              }`}
-            />
+            <span className={`h-1 w-9 rounded-full ${isDark ? 'bg-white/20' : 'bg-[#D8CFC1]'}`} />
           </button>
           <button
             type="button"
             onClick={() => setAiDrawerExpanded((v) => !v)}
             aria-label={aiDrawerExpanded ? '收起' : '展开'}
             className={`absolute right-3 top-1.5 flex h-8 w-8 items-center justify-center rounded-full transition cursor-pointer ${
-              isDark ? 'text-slate-400 hover:bg-white/10' : 'text-slate-400 hover:bg-slate-100'
+              isDark ? 'text-white/45 hover:bg-white/10' : 'text-[#8A8172] hover:bg-[#F3EFE8]'
             }`}
           >
             {aiDrawerExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
           </button>
         </div>
 
-        {/* Expandable Live Answer Drawer (never interrupts audio recording!) */}
         {aiDrawerExpanded && (
           <div
             className={`mx-3 mb-2.5 max-h-[42dvh] overflow-y-auto rounded-2xl p-3 space-y-2.5 border ${
-              isDark
-                ? 'bg-[#0D1320] border-slate-800'
-                : 'bg-slate-50/90 border-slate-200/70'
+              isDark ? 'bg-[#0E0D13] border-white/10' : 'bg-[#FAF8F4] border-[#EAE3D7]'
             }`}
           >
             <div className="flex items-center justify-between">
-              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#3B82F6]">
+              <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold" style={{ color: sealColor }}>
                 <Sparkles className="h-3.5 w-3.5" />
-                Sync AI 实时解答
+                问思实时解答
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={onOpenFullSyncAi}
-                  className="text-[12px] font-medium text-[#3B82F6] cursor-pointer"
+                  className="text-[12px] font-medium cursor-pointer"
+                  style={{ color: sealColor }}
                 >
                   全屏查看
                 </button>
@@ -941,7 +900,7 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                   type="button"
                   onClick={() => setAiDrawerExpanded(false)}
                   aria-label="收起抽屉"
-                  className="text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="text-[#9E9484] hover:text-[#1C1A17] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -949,8 +908,8 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
             </div>
 
             {aiMessages.length === 0 && !aiLoading ? (
-              <p className={`text-[13px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                直接输入问题，或轻点「没听懂 / 要干嘛」，我会结合当前实时双语字幕为你秒答。
+              <p className={`text-[13px] ${isDark ? 'text-[#F5F3EE]/52' : 'text-[#6E6552]'}`}>
+                随时输入问题，或轻点「没听懂 / 要干嘛」，结合实录即刻为你拆解。
               </p>
             ) : (
               aiMessages.map((m) => (
@@ -958,34 +917,34 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                   key={m.id}
                   className={`rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed whitespace-pre-wrap break-words ${
                     m.role === 'user'
-                      ? 'ml-10 bg-[#3B82F6] text-white'
+                      ? 'ml-10 text-white'
                       : isDark
-                        ? 'mr-2 bg-[#172033] text-slate-100'
-                        : 'mr-2 bg-white text-slate-800 shadow-[0_1px_4px_rgba(15,23,42,0.05)]'
+                        ? 'mr-2 bg-[#1A1922] text-[#F5F3EE]'
+                        : 'mr-2 bg-white text-[#1C1A17] border border-[#EFE9DF]'
                   }`}
+                  style={m.role === 'user' ? { backgroundColor: sealColor } : undefined}
                 >
                   {m.content}
                 </div>
               ))
             )}
             {aiLoading && (
-              <div className="inline-flex items-center gap-2 text-[13px] text-[#3B82F6]">
+              <div className="inline-flex items-center gap-2 text-[13px]" style={{ color: sealColor }}>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>Sync AI 正在理解刚才的内容…</span>
+                <span>问思 AI 正在理解刚才的话…</span>
               </div>
             )}
           </div>
         )}
 
-        {/* Exact LecSync Bottom Action Bar: ✨ 问 AI... | 没听懂 | 要干嘛 */}
         <div className="flex items-center gap-2 px-3.5 pt-1">
           <form
             onSubmit={submitAiCustom}
             className={`flex min-w-0 flex-1 items-center gap-2 rounded-full px-3.5 h-11 ${
-              isDark ? 'bg-slate-800/95' : 'bg-[#F2F3F5]'
+              isDark ? 'bg-white/[0.07]' : 'bg-[#F3EFE8]'
             }`}
           >
-            <Sparkles className="h-[18px] w-[18px] shrink-0 text-slate-400" />
+            <Sparkles className="h-[17px] w-[17px] shrink-0" style={{ color: sealColor }} />
             <input
               type="text"
               value={aiInput}
@@ -994,10 +953,10 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                 if (aiMessages.length > 0) setAiDrawerExpanded(true);
               }}
               placeholder="问 AI..."
-              className={`min-w-0 flex-1 bg-transparent text-[15px] outline-none ${
+              className={`min-w-0 flex-1 bg-transparent text-[14.5px] outline-none ${
                 isDark
-                  ? 'text-slate-100 placeholder:text-slate-500'
-                  : 'text-slate-900 placeholder:text-slate-400'
+                  ? 'text-[#F5F3EE] placeholder:text-white/38'
+                  : 'text-[#1C1A17] placeholder:text-[#9E9484]'
               }`}
             />
             {aiInput.trim() && (
@@ -1005,7 +964,8 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
                 type="submit"
                 disabled={aiLoading}
                 aria-label="发送"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#3B82F6] text-white cursor-pointer"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white cursor-pointer"
+                style={{ backgroundColor: sealColor }}
               >
                 <Send className="h-3.5 w-3.5" />
               </button>
@@ -1016,10 +976,10 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
             type="button"
             disabled={aiLoading}
             onClick={() => triggerQuickIntent('explain_missed')}
-            className={`min-h-[44px] shrink-0 rounded-full px-4 text-[14.5px] font-medium transition active:scale-95 cursor-pointer disabled:opacity-50 ${
+            className={`min-h-[44px] shrink-0 rounded-full px-4 text-[14px] font-medium transition active:scale-95 cursor-pointer disabled:opacity-50 ${
               isDark
-                ? 'bg-slate-800 text-slate-100 hover:bg-slate-700'
-                : 'bg-[#F2F3F5] text-slate-900 hover:bg-slate-200/80'
+                ? 'bg-white/[0.08] text-[#F5F3EE] hover:bg-white/[0.14]'
+                : 'bg-[#F3EFE8] text-[#1C1A17] hover:bg-[#EAE3D7]'
             }`}
           >
             没听懂
@@ -1029,10 +989,10 @@ export const LecSyncLiveStreamView: React.FC<LecSyncLiveStreamViewProps> = ({
             type="button"
             disabled={aiLoading}
             onClick={() => triggerQuickIntent('action_items')}
-            className={`min-h-[44px] shrink-0 rounded-full px-4 text-[14.5px] font-medium transition active:scale-95 cursor-pointer disabled:opacity-50 ${
+            className={`min-h-[44px] shrink-0 rounded-full px-4 text-[14px] font-medium transition active:scale-95 cursor-pointer disabled:opacity-50 ${
               isDark
-                ? 'bg-slate-800 text-slate-100 hover:bg-slate-700'
-                : 'bg-[#F2F3F5] text-slate-900 hover:bg-slate-200/80'
+                ? 'bg-white/[0.08] text-[#F5F3EE] hover:bg-white/[0.14]'
+                : 'bg-[#F3EFE8] text-[#1C1A17] hover:bg-[#EAE3D7]'
             }`}
           >
             要干嘛

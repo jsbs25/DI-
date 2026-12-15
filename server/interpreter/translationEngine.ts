@@ -598,6 +598,9 @@ export async function translateTextUniversal(opts: {
  * Generates real WAV speech audio for fallback playback or segment replay via Gemini 3.8 Flash Lite TTS
  * (or OpenAI /v1/audio/speech if configured).
  */
+/** Canonical locked neural voice shared across Gemini Live & TTS so voice timbre NEVER shifts mid-session. */
+export const LOCKED_INTERPRETER_VOICE = 'Kore';
+
 export async function synthesizeInterpreterSpeech(opts: {
   text: string;
   targetLanguage: string;
@@ -605,46 +608,55 @@ export async function synthesizeInterpreterSpeech(opts: {
 }): Promise<{ ok: boolean; mimeType?: string; base64Audio?: string; provider?: string; error?: string }> {
   const cleanText = String(opts.text || '').trim().slice(0, 1200);
   if (!cleanText) return { ok: false, error: 'Empty text' };
+  const lockedVoice =
+    opts.voiceName && /^[A-Za-z]{2,24}$/.test(opts.voiceName)
+      ? opts.voiceName
+      : LOCKED_INTERPRETER_VOICE;
 
   const ttsAi = getInterpreterTtsAiClient();
   if (ttsAi) {
-    try {
-      const resp = await ttsAi.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: cleanText,
-                speechMetadata: {
-                  style: 'Clear, calm, natural simultaneous interpreter delivery',
-                },
-              } as any,
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName: opts.voiceName || 'Kore' },
+    // Retry once on transient hiccup instead of flipping to a different voice provider mid-session
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await ttsAi.models.generateContent({
+          model: 'gemini-3.8-flash-lite-tts',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: {
+                    style: 'Warm, steady, fluid simultaneous interpreter delivery with natural continuous phrasing',
+                  },
+                } as any,
+              ],
             },
-          },
-        } as any,
-      });
-      const b64 = (resp as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-      if (b64) {
-        return {
-          ok: true,
-          mimeType: 'audio/wav',
-          base64Audio: String(b64),
-          provider: 'Gemini 3.8 Flash Lite TTS',
-        };
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: lockedVoice },
+              },
+            },
+          } as any,
+        });
+        const b64 = (resp as any)?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+        if (b64) {
+          return {
+            ok: true,
+            mimeType: 'audio/wav',
+            base64Audio: String(b64),
+            provider: 'Gemini 3.8 Flash Lite TTS',
+          };
+        }
+      } catch {
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 120));
       }
-    } catch {
-      // try OpenAI TTS if available
     }
+    // Keep voice timbre strictly locked: when Gemini TTS is configured, never jump to another voice mid-session
+    return { ok: false, provider: 'Gemini 3.8 Flash Lite TTS', error: 'Voice synthesis busy' };
   }
 
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();

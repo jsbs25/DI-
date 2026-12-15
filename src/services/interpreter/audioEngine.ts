@@ -407,6 +407,8 @@ export class InterpreterAudioEngine {
   private nextStartTime = 0;
   private activePlaybackSources = new Set<AudioBufferSourceNode>();
   private activeEncodedAudio: { el: HTMLAudioElement; url: string } | null = null;
+  private encodedAudioQueue: Array<{ b64: string; mimeType: string; segmentId?: string; channel?: 'A' | 'B' }> = [];
+  private isDrainingEncodedQueue = false;
   private isPlayingTranslated = false;
 
   // Smart speaker-bleed echo guard state
@@ -566,6 +568,7 @@ export class InterpreterAudioEngine {
       } catch {}
     }
     if (paused) {
+      this.stopPlayback();
       this.stopSpeculativeSpeechHint();
       this.callbacks.onAudioLevel(0);
       this.callbacks.onCaptureStatus?.({ state: 'muted', detail: '录音已暂停' });
@@ -699,25 +702,34 @@ export class InterpreterAudioEngine {
     for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768;
 
     const now = this.playbackCtx.currentTime;
-    const isFreshBurst = this.nextStartTime < now || this.nextStartTime > now + 2.2;
+    // Steady 65ms jitter cushion eliminates mobile/Wi-Fi micro-stutters and clicks;
+    // NEVER reset nextStartTime back onto 'now' when queue grows — smoothly pace rate instead!
+    const isFreshBurst = this.nextStartTime < now + 0.005;
     if (isFreshBurst) {
-      // Micro 2ms fade-in on burst onset eliminates speaker click without adding perceptible latency
-      const fadeSamples = Math.min(48, float32.length);
-      for (let i = 0; i < fadeSamples; i++) {
-        float32[i] *= i / fadeSamples;
+      const fadeInSamples = Math.min(Math.round(sampleRate * 0.006), Math.floor(float32.length / 4));
+      for (let i = 0; i < fadeInSamples; i++) {
+        float32[i] *= i / Math.max(1, fadeInSamples);
       }
-      this.nextStartTime = now + 0.004;
+      this.nextStartTime = now + 0.065;
     }
+
+    const queuedSec = Math.max(0, this.nextStartTime - now);
+    const baseRate = Math.min(1.25, Math.max(0.85, this.audioControls.playbackRate || 1));
+    // Gentle adaptive catch-up pacing during continuous speech (zero clipping, zero overlap!)
+    const catchupMultiplier =
+      queuedSec >= 5.5 ? 1.16 : queuedSec >= 3.5 ? 1.11 : queuedSec >= 1.8 ? 1.05 : 1.0;
+    const effectiveRate = Math.min(1.25, baseRate * catchupMultiplier);
 
     const buffer = this.playbackCtx.createBuffer(1, float32.length, sampleRate);
     buffer.getChannelData(0).set(float32);
 
     const src = this.playbackCtx.createBufferSource();
     src.buffer = buffer;
+    src.playbackRate.value = effectiveRate;
     src.connect(this.gainNode);
 
     const startAt = this.nextStartTime;
-    this.nextStartTime = startAt + buffer.duration;
+    this.nextStartTime = startAt + buffer.duration / effectiveRate;
 
     // Record echo-guard window for the speaking channel so opposite channel ignores speaker bleed
     const playEndMs = Date.now() + Math.max(0, (this.nextStartTime - now) * 1000) + SPEAKER_POST_PLAYBACK_TAIL_MS;
@@ -761,6 +773,7 @@ export class InterpreterAudioEngine {
   }
 
   /** A4：system-tts 指令播放（浏览器 speechSynthesis），播完/出错回传。 */
+  /** Voice-Lock Policy: never interrupt consistent neural voice with robotic browser speechSynthesis during live sessions. */
   public playSystemTts(msg: {
     segmentId?: string;
     channel?: 'A' | 'B';
@@ -771,29 +784,7 @@ export class InterpreterAudioEngine {
   }) {
     const segmentId = msg.segmentId;
     const channel = msg.channel === 'B' ? 'B' : 'A';
-    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !msg.text) {
-      this.sendPlaybackEvent('playback.error', segmentId, channel, 'speechSynthesis unsupported');
-      this.callbacks.onError('当前浏览器不支持系统朗读');
-      return;
-    }
-    const utterance = new SpeechSynthesisUtterance(msg.text);
-    utterance.lang = BCP47_MAP[String(msg.language || 'zh').toLowerCase()] || msg.language || 'zh-CN';
-    utterance.rate = Math.min(2, Math.max(0.5, msg.rate || this.audioControls.playbackRate || 1));
-    utterance.volume = Math.min(1, Math.max(0, msg.volume ?? 1));
-    utterance.onstart = () => {
-      this.callbacks.onTranslatedSpeechActive?.(true);
-      this.sendPlaybackEvent('playback.started', segmentId, channel);
-    };
-    utterance.onend = () => {
-      this.lastPlayedUntil = Math.max(this.lastPlayedUntil, Date.now() + SPEAKER_POST_PLAYBACK_TAIL_MS);
-      this.callbacks.onTranslatedSpeechActive?.(false);
-      this.sendPlaybackEvent('playback.ended', segmentId, channel);
-    };
-    utterance.onerror = (event) => {
-      this.callbacks.onTranslatedSpeechActive?.(false);
-      this.sendPlaybackEvent('playback.error', segmentId, channel, String(event.error || 'tts error'));
-    };
-    window.speechSynthesis.speak(utterance);
+    this.sendPlaybackEvent('playback.ended', segmentId, channel);
   }
 
   public async playEncodedAudioBase64(
@@ -802,51 +793,88 @@ export class InterpreterAudioEngine {
     segmentId?: string,
     channel?: 'A' | 'B',
   ) {
-    if (this.audioControls.muted || !this.audioControls.autoPlay) return;
-    this.stopEncodedAudio();
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const blob = new Blob([bytes], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    try {
-      const audio = new Audio(url);
-      audio.volume = this.audioControls.translatedVolume;
-      audio.playbackRate = Math.min(1.5, Math.max(0.65, this.audioControls.playbackRate || 1));
-      this.activeEncodedAudio = { el: audio, url };
-      if (this.audioControls.outputDeviceId && typeof (audio as any).setSinkId === 'function') {
-        await (audio as any).setSinkId(this.audioControls.outputDeviceId).catch(() => {});
-      }
-      this.callbacks.onTranslatedSpeechActive?.(true);
-      this.sendPlaybackEvent('playback.started', segmentId, channel);
-      audio.onended = () => {
-        if (this.activeEncodedAudio?.url === url) {
-          this.activeEncodedAudio = null;
-        }
-        this.lastPlayedUntil = Math.max(this.lastPlayedUntil, Date.now() + SPEAKER_POST_PLAYBACK_TAIL_MS);
-        URL.revokeObjectURL(url);
-        this.callbacks.onTranslatedSpeechActive?.(false);
-        this.sendPlaybackEvent('playback.ended', segmentId, channel);
-      };
-      audio.onerror = () => {
-        if (this.activeEncodedAudio?.url === url) {
-          this.activeEncodedAudio = null;
-        }
-        URL.revokeObjectURL(url);
-        this.callbacks.onTranslatedSpeechActive?.(false);
-        this.sendPlaybackEvent('playback.error', segmentId, channel, 'audio playback error');
-      };
-      await audio.play();
-    } catch {
-      if (this.activeEncodedAudio?.url === url) {
-        this.activeEncodedAudio = null;
-      }
-      URL.revokeObjectURL(url);
-      this.callbacks.onTranslatedSpeechActive?.(false);
+    if (this.audioControls.muted || !this.audioControls.autoPlay || !b64) return;
+    if (this.encodedAudioQueue.length >= 6) {
+      this.encodedAudioQueue.shift();
+    }
+    this.encodedAudioQueue.push({ b64, mimeType, segmentId, channel });
+    if (!this.isDrainingEncodedQueue) {
+      void this.drainEncodedAudioQueue();
     }
   }
 
+  private async drainEncodedAudioQueue() {
+    if (this.isDrainingEncodedQueue) return;
+    this.isDrainingEncodedQueue = true;
+    try {
+      while (this.encodedAudioQueue.length > 0) {
+        if (this.intentionalStop || this.capturePaused || this.audioControls.muted || !this.audioControls.autoPlay) {
+          this.encodedAudioQueue = [];
+          break;
+        }
+        const item = this.encodedAudioQueue.shift()!;
+        await this.playSingleEncodedItem(item);
+      }
+    } finally {
+      this.isDrainingEncodedQueue = false;
+      if (!this.isPlayingTranslated) {
+        this.callbacks.onTranslatedSpeechActive?.(false);
+      }
+    }
+  }
+
+  private async playSingleEncodedItem(item: {
+    b64: string;
+    mimeType: string;
+    segmentId?: string;
+    channel?: 'A' | 'B';
+  }): Promise<void> {
+    const bin = atob(item.b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: item.mimeType });
+    const url = URL.createObjectURL(blob);
+    await new Promise<void>((resolve) => {
+      const cleanup = () => {
+        if (this.activeEncodedAudio?.url === url) {
+          this.activeEncodedAudio = null;
+        }
+        URL.revokeObjectURL(url);
+        resolve();
+      };
+      try {
+        const audio = new Audio(url);
+        audio.volume = this.audioControls.translatedVolume;
+        const baseRate = Math.min(1.3, Math.max(0.75, this.audioControls.playbackRate || 1));
+        const qDepth = this.encodedAudioQueue.length;
+        const catchup = qDepth >= 3 ? 1.15 : qDepth === 2 ? 1.1 : qDepth === 1 ? 1.05 : 1.0;
+        audio.playbackRate = Math.min(1.28, baseRate * catchup);
+        (audio as any).preservesPitch = true;
+        (audio as any).webkitPreservesPitch = true;
+        this.activeEncodedAudio = { el: audio, url };
+        if (this.audioControls.outputDeviceId && typeof (audio as any).setSinkId === 'function') {
+          void (audio as any).setSinkId(this.audioControls.outputDeviceId).catch(() => {});
+        }
+        this.callbacks.onTranslatedSpeechActive?.(true);
+        this.sendPlaybackEvent('playback.started', item.segmentId, item.channel);
+        audio.onended = () => {
+          this.lastPlayedUntil = Math.max(this.lastPlayedUntil, Date.now() + SPEAKER_POST_PLAYBACK_TAIL_MS);
+          this.sendPlaybackEvent('playback.ended', item.segmentId, item.channel);
+          cleanup();
+        };
+        audio.onerror = () => {
+          this.sendPlaybackEvent('playback.error', item.segmentId, item.channel, 'audio playback error');
+          cleanup();
+        };
+        void audio.play().catch(() => cleanup());
+      } catch {
+        cleanup();
+      }
+    });
+  }
+
   private stopEncodedAudio() {
+    this.encodedAudioQueue = [];
     if (this.activeEncodedAudio) {
       try {
         this.activeEncodedAudio.el.pause();
@@ -1476,7 +1504,7 @@ export class InterpreterAudioEngine {
         } else if (msg.type === 'session.metrics' && typeof msg.latencyMs === 'number') {
           this.callbacks.onLatencyMetric(msg.metric, msg.latencyMs);
         } else if (msg.type === 'session.interrupted') {
-          this.stopPlayback();
+          // Continuous natural flow: let the in-flight translated phrase finish smoothly instead of cutting mid-word
         } else if (msg.type === 'session.pipeline') {
           this.callbacks.onPipelineStatus?.({
             channel: msg.channel === 'B' ? 'B' : 'A',
@@ -1722,13 +1750,8 @@ export class InterpreterAudioEngine {
       const startedAtMs = typeof performance !== 'undefined' && Number.isFinite(performance.now()) ? performance.now() : now;
       markClientSpeechStart(this.clientLiveLatency, onsetChannel, startedAtMs);
     }
-    if (gate.shouldBargeIn) {
-      this.stopPlayback();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try { window.speechSynthesis.cancel(); } catch {}
-      }
-      this.callbacks.onTranslatedSpeechActive?.(false);
-    }
+    // Continuous natural simultaneous interpretation: do NOT chop off the active translated sentence
+    // while the user keeps speaking — adaptive queue pacing smoothly finishes and catches up.
 
     const channelByte = this.isBidirectional && this.activeChannel === 'AUTO' ? BIN_UP_AUTO :
       this.activeChannel === 'B' ? BIN_UP_B : BIN_UP_A;

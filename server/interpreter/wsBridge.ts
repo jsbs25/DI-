@@ -43,6 +43,7 @@ import {
   getInterpreterLiveAiClient,
   getInterpreterProviderAvailability,
   resolveSessionRoute,
+  LOCKED_INTERPRETER_VOICE,
   synthesizeInterpreterSpeech,
   polishFinalizedTurn,
   translateSpeculativePhraseStream,
@@ -1143,11 +1144,13 @@ export function attachInterpreterWs(
         };
       }
 
-      if (ch.voiceName && /^[A-Za-z]{2,24}$/.test(ch.voiceName)) {
-        liveConfig.speechConfig = {
-          voiceConfig: { prebuiltVoiceConfig: { voiceName: ch.voiceName } },
-        };
-      }
+      const pinnedVoice =
+        ch.voiceName && /^[A-Za-z]{2,24}$/.test(ch.voiceName)
+          ? ch.voiceName
+          : LOCKED_INTERPRETER_VOICE;
+      liveConfig.speechConfig = {
+        voiceConfig: { prebuiltVoiceConfig: { voiceName: pinnedVoice } },
+      };
 
       return await liveAi.live.connect({
         model: 'gemini-4-live-translate',
@@ -1529,7 +1532,7 @@ export function attachInterpreterWs(
           channel: dir,
           sourceLanguage: effectiveSource,
           targetLanguage: ch.targetLanguage,
-          voiceName: ch.voiceName,
+          voiceName: ch.voiceName || LOCKED_INTERPRETER_VOICE,
           sessionOriginMs,
           emit: (payload) => safeSend(ws, payload),
           onFinalize: (input) => {
@@ -1855,7 +1858,7 @@ export function attachInterpreterWs(
                       const tts = await synthesizeInterpreterSpeech({
                         text: tr.translatedText,
                         targetLanguage: ch.targetLanguage,
-                        voiceName: ch.voiceName,
+                        voiceName: ch.voiceName || LOCKED_INTERPRETER_VOICE,
                       });
                       if (tts.ok && tts.base64Audio && !ch.closing) {
                         safeSend(ws, {
@@ -1985,7 +1988,7 @@ export function attachInterpreterWs(
         sourceLanguage: sourceLang,
         speakerId,
         speakerLabel,
-        voiceName: pkt.voiceName,
+        voiceName: pkt.voiceName && /^[A-Za-z]{2,24}$/.test(pkt.voiceName) ? pkt.voiceName : LOCKED_INTERPRETER_VOICE,
         mode: useDirectLiveTranslate ? 'gemini_live_translate' : 'universal_fallback',
         providerLabel: useDirectLiveTranslate
           ? route.isFallback
@@ -2222,7 +2225,7 @@ export function attachInterpreterWs(
               const tts = await synthesizeInterpreterSpeech({
                 text: tr.translatedText,
                 targetLanguage: targetLang,
-                voiceName: ch?.voiceName,
+                voiceName: ch?.voiceName || LOCKED_INTERPRETER_VOICE,
               });
               if (tts.ok && tts.base64Audio) {
                 safeSend(ws, {

@@ -1388,7 +1388,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const handleReplaySegment = async (seg: InterpreterSegment, rateOverride?: number) => {
     stopActiveReplay();
     setReplayingSegId(seg.id);
-    try {
+    const requestLockedTts = async () => {
       const res = await fetch('/api/interpreter/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1396,10 +1396,19 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         body: JSON.stringify({
           text: seg.translatedText,
           targetLanguage: seg.targetLanguage,
+          voiceName: 'Kore',
         }),
       });
-      const data = await res.json();
-      if (res.ok && data?.base64Audio) {
+      const data = await res.json().catch(() => null);
+      return res.ok && data?.base64Audio ? data : null;
+    };
+    try {
+      let data = await requestLockedTts();
+      if (!data) {
+        await new Promise((r) => setTimeout(r, 140));
+        data = await requestLockedTts();
+      }
+      if (data?.base64Audio) {
         const bin = atob(data.base64Audio);
         const bytes = new Uint8Array(bin.length);
         for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -1408,6 +1417,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         const audio = new Audio(url);
         audio.volume = audioControls.muted ? 0 : audioControls.translatedVolume;
         audio.playbackRate = Math.min(1.5, Math.max(0.65, rateOverride ?? audioControls.playbackRate ?? 1));
+        if ('preservesPitch' in audio) {
+          (audio as HTMLAudioElement & { preservesPitch: boolean }).preservesPitch = true;
+        }
         replayAudioRef.current = { el: audio, url };
         audio.onended = () => {
           if (replayAudioRef.current?.url === url) replayAudioRef.current = null;
@@ -1420,13 +1432,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           setReplayingSegId((cur) => (cur === seg.id ? null : cur));
         };
         await audio.play();
-        return;
-      }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        const u = new SpeechSynthesisUtterance(seg.translatedText);
-        u.lang = seg.targetLanguage;
-        u.onend = () => setReplayingSegId((cur) => (cur === seg.id ? null : cur));
-        window.speechSynthesis.speak(u);
         return;
       }
     } catch {}
@@ -2160,32 +2165,32 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         paddingRight: 'var(--one-safe-right, 0px)',
         ...(theme === 'dark'
           ? {
-              backgroundColor: '#0B101B',
-              color: '#F1F5F9',
-              '--i2-bg': '#0B101B',
-              '--i2-surface': '#141C2B',
-              '--i2-surface-raised': '#1A2438',
-              '--i2-surface-sunken': '#0F1624',
-              '--i2-fill-secondary': '#1E293B',
-              '--i2-border': '#1E293B',
-              '--i2-separator': '#1E293B',
-              '--i2-text': '#F1F5F9',
-              '--i2-text-secondary': '#94A3B8',
-              '--i2-text-tertiary': '#64748B',
+              backgroundColor: '#0C0B0F',
+              color: '#F5F3EE',
+              '--i2-bg': '#0C0B0F',
+              '--i2-surface': '#15141B',
+              '--i2-surface-raised': '#1C1B24',
+              '--i2-surface-sunken': '#121117',
+              '--i2-fill-secondary': '#201F2A',
+              '--i2-border': '#26242F',
+              '--i2-separator': '#25232E',
+              '--i2-text': '#F5F3EE',
+              '--i2-text-secondary': '#9B958C',
+              '--i2-text-tertiary': '#787268',
             }
           : {
-              backgroundColor: '#FFFFFF',
-              color: '#0F172A',
-              '--i2-bg': '#FFFFFF',
+              backgroundColor: '#FAF8F4',
+              color: '#1C1A17',
+              '--i2-bg': '#FAF8F4',
               '--i2-surface': '#FFFFFF',
               '--i2-surface-raised': '#FFFFFF',
-              '--i2-surface-sunken': '#F7F8FA',
-              '--i2-fill-secondary': '#F1F5F9',
-              '--i2-border': '#E2E8F0',
-              '--i2-separator': '#F1F5F9',
-              '--i2-text': '#0F172A',
-              '--i2-text-secondary': '#475569',
-              '--i2-text-tertiary': '#94A3B8',
+              '--i2-surface-sunken': '#F3EFE8',
+              '--i2-fill-secondary': '#F0EBE1',
+              '--i2-border': '#E6E0D4',
+              '--i2-separator': '#EFEAE0',
+              '--i2-text': '#1C1A17',
+              '--i2-text-secondary': '#6E6552',
+              '--i2-text-tertiary': '#9A9183',
             }),
       } as React.CSSProperties}
       dir={isAr ? 'rtl' : 'ltr'}
@@ -2224,7 +2229,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     type="button"
                     onClick={() => triggerHalfMic('B')}
                     className="inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white cursor-pointer"
-                    style={{ background: isLive && activeSpeakerDir === 'B' ? '#EF4E5A' : '#3B82F6' }}
+                    style={{ background: isLive && activeSpeakerDir === 'B' ? '#D9553B' : '#62855A' }}
                   >
                     <span>{isLive && activeSpeakerDir === 'B' ? '停止' : '对方说话'}</span>
                   </button>
@@ -2257,7 +2262,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     type="button"
                     onClick={() => triggerHalfMic('A')}
                     className="inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white cursor-pointer"
-                    style={{ background: isLive && activeSpeakerDir === 'A' ? '#EF4E5A' : '#3B82F6' }}
+                    style={{ background: isLive && activeSpeakerDir === 'A' ? '#D9553B' : '#62855A' }}
                   >
                     <span>{isLive && activeSpeakerDir === 'A' ? '停止' : '我方说话'}</span>
                   </button>

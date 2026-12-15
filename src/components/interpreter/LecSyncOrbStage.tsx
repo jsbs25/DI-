@@ -15,45 +15,6 @@ import {
 } from 'lucide-react';
 import type { InterpreterAudioSource, InterpreterMode } from '../../services/interpreter/types';
 
-export const LANG_FLAG_EMOJI: Record<string, string> = {
-  zh: '🇨🇳',
-  'zh-tw': '🇹🇼',
-  yue: '🇭🇰',
-  en: '🇺🇸',
-  ar: '🇸🇦',
-  ja: '🇯🇵',
-  ko: '🇰🇷',
-  fr: '🇫🇷',
-  es: '🇪🇸',
-  de: '🇩🇪',
-  ru: '🇷🇺',
-  pt: '🇧🇷',
-  it: '🇮🇹',
-  hi: '🇮🇳',
-  ur: '🇵🇰',
-  tr: '🇹🇷',
-  vi: '🇻🇳',
-  th: '🇹🇭',
-  id: '🇮🇩',
-  ms: '🇲🇾',
-  nl: '🇳🇱',
-  pl: '🇵🇱',
-  uk: '🇺🇦',
-  el: '🇬🇷',
-  he: '🇮🇱',
-  fa: '🇮🇷',
-  sv: '🇸🇪',
-  no: '🇳🇴',
-  da: '🇩🇰',
-  fi: '🇫🇮',
-  cs: '🇨🇿',
-  ro: '🇷🇴',
-  hu: '🇭🇺',
-  bn: '🇧🇩',
-  fil: '🇵🇭',
-  sw: '🇰🇪',
-};
-
 export function formatTimerMMSS(sec: number): string {
   const safe = Math.max(0, Math.floor(sec || 0));
   const m = Math.floor(safe / 60);
@@ -70,18 +31,18 @@ export interface LecSyncModeOption {
 export const LECSYNC_MODES: LecSyncModeOption[] = [
   {
     id: 'meeting',
-    label: '会议速记',
-    subtitle: '自动区分发言人并提炼会议结论与待办事项',
+    label: '会议纪要',
+    subtitle: '恒定声线顺畅连译，自动沉淀结论与待办',
   },
   {
     id: 'classroom',
-    label: '上课听讲',
-    subtitle: '极速翻译并实时整理要点，随时问 AI 回答',
+    label: '课堂听讲',
+    subtitle: '自然流式同传不卡顿，随时向问思 AI 拆解难点',
   },
   {
     id: 'live_call',
     label: '多人共享',
-    subtitle: '一键扫码共享实时双语字幕，跨设备同步听译',
+    subtitle: '跨设备扫码同步双语实录，多方交流一镜联通',
   },
 ];
 
@@ -110,6 +71,9 @@ interface LecSyncOrbStageProps {
   degradedNotice?: string | null;
 }
 
+/**
+ * ONE 原创启动台 — 东方留白 × 地球星环声纹仪 × 朱砂印
+ */
 export const LecSyncOrbStage: React.FC<LecSyncOrbStageProps> = ({
   theme,
   mode,
@@ -147,27 +111,36 @@ export const LecSyncOrbStage: React.FC<LecSyncOrbStageProps> = ({
   const isRecording = lifecycle === 'recording';
   const isConnecting = lifecycle === 'connecting';
 
-  const myFlag = LANG_FLAG_EMOJI[myLanguage] || '🌐';
-  const otherFlag = LANG_FLAG_EMOJI[otherLanguage] || '🌐';
+  const sealColor = isDark ? '#E0684A' : '#D9553B';
+  const jadeColor = isDark ? '#7FA372' : '#62855A';
 
-  const renderModeIcon = () => {
-    if (isPaused) {
-      return <Mic className="h-14 w-14 text-white drop-shadow-[0_2px_10px_rgba(255,255,255,0.45)]" strokeWidth={1.9} />;
-    }
-    if (activeModeObj.id === 'meeting') {
-      return <FileText className="h-14 w-14 text-white drop-shadow-[0_2px_10px_rgba(255,255,255,0.45)]" strokeWidth={1.8} />;
-    }
-    if (activeModeObj.id === 'live_call') {
-      return <Users className="h-14 w-14 text-white drop-shadow-[0_2px_10px_rgba(255,255,255,0.45)]" strokeWidth={1.8} />;
-    }
-    return <BookOpen className="h-14 w-14 text-white drop-shadow-[0_2px_10px_rgba(255,255,255,0.45)]" strokeWidth={1.8} />;
+  const renderCenterGlyph = () => {
+    const cls = isPaused
+      ? 'h-11 w-11 text-[#D9553B] dark:text-[#F48C72]'
+      : isRecording
+        ? 'h-11 w-11 text-[#62855A] dark:text-[#8FB882]'
+        : isDark
+          ? 'h-11 w-11 text-[#F5F3EE]'
+          : 'h-11 w-11 text-[#1C1A17]';
+
+    if (isPaused) return <Mic className={cls} strokeWidth={1.7} />;
+    if (activeModeObj.id === 'meeting') return <FileText className={cls} strokeWidth={1.65} />;
+    if (activeModeObj.id === 'live_call') return <Users className={cls} strokeWidth={1.65} />;
+    return <BookOpen className={cls} strokeWidth={1.65} />;
   };
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-2 pb-6 select-none">
-      {/* Top Bar: Home + Settings on left | 麦克风 / 系统声音 segmented control on right */}
+    <div
+      className="relative flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pt-2 pb-6 select-none"
+      style={{
+        background: isDark
+          ? 'radial-gradient(ellipse 85% 48% at 50% 0%, rgba(224,104,74,0.08), transparent 64%), #0C0B0F'
+          : 'radial-gradient(ellipse 85% 48% at 50% 0%, rgba(217,85,59,0.055), transparent 64%), #FAF8F4',
+      }}
+    >
+      {/* Top Editorial Bar: Home + ONE Cinnabar Seal Brand | 麦克风 · 系统声音 + Settings */}
       <div className="mx-auto flex w-full max-w-2xl items-center justify-between gap-2 py-1">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           {onNavigateHome && (
             <button
               type="button"
@@ -176,94 +149,113 @@ export const LecSyncOrbStage: React.FC<LecSyncOrbStageProps> = ({
               title="返回主页"
               className={`flex h-11 w-11 items-center justify-center rounded-full transition active:scale-95 cursor-pointer ${
                 isDark
-                  ? 'text-slate-300 hover:bg-white/10'
-                  : 'text-slate-600 hover:bg-slate-100'
+                  ? 'text-[#F5F3EE]/80 hover:bg-white/10'
+                  : 'text-[#1C1A17]/80 hover:bg-[#1C1A17]/5'
               }`}
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
           )}
+          <div className="flex items-center gap-2">
+            <span
+              className="inline-flex h-6 w-6 items-center justify-center rounded-[7px] text-[10px] font-bold tracking-tighter text-white shadow-sm"
+              style={{ backgroundColor: sealColor }}
+              aria-hidden="true"
+            >
+              一
+            </span>
+            <span
+              className={`text-[15px] font-semibold tracking-[0.04em] ${
+                isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'
+              }`}
+            >
+              ONE 同传
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {/* Warm Frosted Glass Audio Source Switcher */}
+          <div
+            className={`inline-flex items-center rounded-full p-0.5 text-[12.5px] font-medium transition border ${
+              isDark
+                ? 'bg-white/[0.05] border-white/12'
+                : 'bg-[#F1ECE2]/90 border-[#E5DDD0]'
+            }`}
+            role="tablist"
+            aria-label="音源切换"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={audioSource === 'mic'}
+              onClick={() => onSelectAudioSource('mic')}
+              className={`min-h-[34px] rounded-full px-3 transition cursor-pointer ${
+                audioSource === 'mic'
+                  ? isDark
+                    ? 'bg-[#26232D] text-[#F5F3EE] shadow-sm'
+                    : 'bg-white text-[#1C1A17] shadow-[0_1px_4px_rgba(28,26,23,0.08)]'
+                  : isDark
+                    ? 'text-[#F5F3EE]/55 hover:text-[#F5F3EE]/85'
+                    : 'text-[#6E6552] hover:text-[#1C1A17]'
+              }`}
+            >
+              麦克风
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={audioSource === 'system'}
+              onClick={() => onSelectAudioSource('system')}
+              className={`min-h-[34px] rounded-full px-3 transition cursor-pointer ${
+                audioSource === 'system'
+                  ? isDark
+                    ? 'bg-[#26232D] text-[#F5F3EE] shadow-sm'
+                    : 'bg-white text-[#1C1A17] shadow-[0_1px_4px_rgba(28,26,23,0.08)]'
+                  : isDark
+                    ? 'text-[#F5F3EE]/55 hover:text-[#F5F3EE]/85'
+                    : 'text-[#6E6552] hover:text-[#1C1A17]'
+              }`}
+            >
+              系统声音
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={onOpenSettings}
-            aria-label="翻译设置"
-            title="翻译设置"
-            className={`flex h-11 w-11 items-center justify-center rounded-full transition active:scale-95 cursor-pointer ${
+            aria-label="同传偏好"
+            title="同传偏好"
+            className={`flex h-10 w-10 items-center justify-center rounded-full transition active:scale-95 cursor-pointer ${
               isDark
-                ? 'text-slate-300 hover:bg-white/10'
-                : 'text-slate-700 hover:bg-slate-100'
+                ? 'text-[#F5F3EE]/75 hover:bg-white/10'
+                : 'text-[#6E6552] hover:bg-[#1C1A17]/5'
             }`}
           >
-            <SlidersHorizontal className="h-[19px] w-[19px]" />
-          </button>
-        </div>
-
-        {/* 麦克风 | 系统声音 segmented toggle */}
-        <div
-          className={`inline-flex items-center rounded-full p-1 text-[13px] font-medium transition ${
-            isDark
-              ? 'bg-slate-800/90 border border-slate-700/80'
-              : 'bg-slate-100/95 border border-slate-200/70'
-          }`}
-          role="tablist"
-          aria-label="音源选择"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={audioSource === 'mic'}
-            onClick={() => onSelectAudioSource('mic')}
-            className={`min-h-[34px] rounded-full px-3.5 transition cursor-pointer ${
-              audioSource === 'mic'
-                ? isDark
-                  ? 'bg-slate-700 text-white shadow-sm'
-                  : 'bg-white text-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.08)]'
-                : isDark
-                  ? 'text-slate-400 hover:text-slate-200'
-                  : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            麦克风
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={audioSource === 'system'}
-            onClick={() => onSelectAudioSource('system')}
-            className={`min-h-[34px] rounded-full px-3.5 transition cursor-pointer ${
-              audioSource === 'system'
-                ? isDark
-                  ? 'bg-slate-700 text-white shadow-sm'
-                  : 'bg-white text-slate-900 shadow-[0_1px_4px_rgba(15,23,42,0.08)]'
-                : isDark
-                  ? 'text-slate-400 hover:text-slate-200'
-                  : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            系统声音
+            <SlidersHorizontal className="h-[18px] w-[18px]" />
           </button>
         </div>
       </div>
 
-      {/* Dismissible Saved Toast Banner (exact LecSync green check bar) */}
+      {/* Dismissible Saved Notice Banner */}
       {savedBanner && (
-        <div className="mx-auto mt-2 w-full max-w-md animate-in fade-in slide-in-from-top-2 duration-200">
+        <div className="mx-auto mt-2.5 w-full max-w-md animate-in fade-in slide-in-from-top-2 duration-200">
           <div
-            className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-[14px] ${
+            className={`flex items-center justify-between gap-3 rounded-2xl px-4 py-3 text-[13.5px] border backdrop-blur-md ${
               isDark
-                ? 'bg-[#161F2E] border border-slate-700/80 text-slate-100 shadow-lg'
-                : 'bg-white border border-slate-100 text-slate-900 shadow-[0_8px_28px_rgba(15,23,42,0.07)]'
+                ? 'bg-[#17161E]/92 border-white/12 text-[#F5F3EE] shadow-lg'
+                : 'bg-white/92 border-[#E6DFD3] text-[#1C1A17] shadow-[0_8px_24px_rgba(28,26,23,0.06)]'
             }`}
           >
             <div className="flex min-w-0 items-center gap-2.5">
-              <CheckCircle2 className="h-[18px] w-[18px] shrink-0 text-emerald-500" />
+              <CheckCircle2 className="h-[18px] w-[18px] shrink-0" style={{ color: jadeColor }} />
               <span className="truncate font-medium">{savedBanner}</span>
             </div>
             <button
               type="button"
               onClick={onDismissSavedBanner}
               aria-label="关闭提示"
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#8A8172] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -274,10 +266,10 @@ export const LecSyncOrbStage: React.FC<LecSyncOrbStageProps> = ({
       {degradedNotice && (
         <div className="mx-auto mt-2 w-full max-w-md">
           <div
-            className={`rounded-xl px-3.5 py-2 text-xs ${
+            className={`rounded-xl px-3.5 py-2 text-xs border ${
               isDark
-                ? 'bg-amber-950/40 border border-amber-800/50 text-amber-200'
-                : 'bg-amber-50 border border-amber-200 text-amber-800'
+                ? 'bg-amber-950/35 border-amber-800/40 text-amber-200'
+                : 'bg-[#FBF3E4] border-[#E8D5B5] text-[#7A541E]'
             }`}
           >
             {degradedNotice}
@@ -285,147 +277,250 @@ export const LecSyncOrbStage: React.FC<LecSyncOrbStageProps> = ({
         </div>
       )}
 
-      {/* Center Stage: Translucent Glowing Orb + Mode/Pause Controls */}
-      <div className="mx-auto my-auto flex w-full max-w-xl flex-col items-center justify-center py-6">
-        {/* Interactive Orb Button */}
-        <div className="relative flex items-center justify-center">
-          {/* Soft Outer Ambient Halo */}
+      {/* Center Stage: Original ONE 地球星环 · 声纹仪 */}
+      <div className="mx-auto my-auto flex w-full max-w-xl flex-col items-center justify-center py-5">
+        <div className="relative flex h-60 w-60 sm:h-64 sm:w-64 items-center justify-center">
+          {/* Outer Planetary Orbit Ring SVG (Unmistakably EARTH ONE) */}
+          <svg
+            viewBox="0 0 260 260"
+            className={`pointer-events-none absolute inset-0 h-full w-full ${
+              isRecording ? 'animate-[spin_18s_linear_infinite]' : 'animate-[spin_42s_linear_infinite]'
+            }`}
+            aria-hidden="true"
+          >
+            {/* Tilted Orbital Ellipse 1 */}
+            <ellipse
+              cx="130"
+              cy="130"
+              rx="116"
+              ry="72"
+              transform="rotate(-24 130 130)"
+              fill="none"
+              stroke={isPaused ? sealColor : isRecording ? jadeColor : isDark ? 'rgba(245,243,238,0.22)' : 'rgba(110,101,82,0.24)'}
+              strokeWidth="1.15"
+              strokeDasharray="4 6"
+            />
+            {/* Tilted Orbital Ellipse 2 */}
+            <ellipse
+              cx="130"
+              cy="130"
+              rx="108"
+              ry="108"
+              fill="none"
+              stroke={isPaused ? 'rgba(217,85,59,0.22)' : isRecording ? 'rgba(98,133,90,0.28)' : isDark ? 'rgba(245,243,238,0.12)' : 'rgba(110,101,82,0.14)'}
+              strokeWidth="1"
+            />
+            {/* Orbiting Cinnabar / Jade Planet Node */}
+            <circle
+              cx="236"
+              cy="84"
+              r="4.5"
+              fill={isRecording ? jadeColor : sealColor}
+            />
+          </svg>
+
+          {/* Soft Atmospheric Halo Behind Globe */}
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute -inset-5 rounded-full blur-2xl transition-all duration-500 ${
-              isPaused
-                ? isDark
-                  ? 'bg-rose-500/25 opacity-90'
-                  : 'bg-rose-400/20 opacity-85'
-                : isRecording
-                  ? 'bg-sky-500/30 opacity-100 animate-pulse'
-                  : isDark
-                    ? 'bg-blue-500/25 opacity-80'
-                    : 'bg-sky-400/22 opacity-80'
+            className={`pointer-events-none absolute h-44 w-44 rounded-full blur-2xl transition-all duration-500 ${
+              isRecording ? 'animate-pulse' : ''
             }`}
+            style={{
+              background: isPaused
+                ? 'radial-gradient(circle, rgba(217,85,59,0.28) 0%, transparent 72%)'
+                : isRecording
+                  ? 'radial-gradient(circle, rgba(98,133,90,0.28) 0%, transparent 72%)'
+                  : isDark
+                    ? 'radial-gradient(circle, rgba(224,104,74,0.16) 0%, rgba(194,163,107,0.10) 50%, transparent 72%)'
+                    : 'radial-gradient(circle, rgba(194,163,107,0.24) 0%, rgba(217,85,59,0.12) 55%, transparent 74%)',
+            }}
           />
+
+          {/* Main Interactive ONE Globe Core */}
           <button
             type="button"
             onClick={isPaused ? onResumeLive : onTapOrb}
             disabled={isConnecting}
             aria-label={
               isPaused
-                ? '继续实时转录'
+                ? '继续自然连译'
                 : isRecording
-                  ? '返回实时转录'
-                  : `开始${activeModeObj.label}`
+                  ? '返回实时双语实录'
+                  : `开启${activeModeObj.label}`
             }
-            className={`group relative flex h-44 w-44 sm:h-48 sm:w-48 items-center justify-center rounded-full transition-transform duration-300 active:scale-[0.96] hover:scale-[1.02] cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-400/50 ${
+            className={`group relative flex h-44 w-44 sm:h-48 sm:w-48 items-center justify-center overflow-hidden rounded-full transition-transform duration-300 active:scale-[0.96] hover:scale-[1.02] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#D9553B]/50 ${
               isConnecting ? 'animate-pulse opacity-90' : ''
             }`}
             style={{
               background: isPaused
                 ? isDark
-                  ? 'radial-gradient(circle at 46% 40%, #FFC2C7 0%, #F46B76 36%, #E13D4C 74%, #F28B95 100%)'
-                  : 'radial-gradient(circle at 46% 38%, #FFF0F2 0%, #F8A5AE 32%, #EB5864 70%, #F59DA6 100%)'
-                : isDark
-                  ? 'radial-gradient(circle at 46% 40%, #DBEAFE 0%, #7BB4FF 34%, #3B82F6 74%, #82B9FF 100%)'
-                  : 'radial-gradient(circle at 46% 38%, #FFFFFF 0%, #CFE4FF 34%, #7BB3FF 72%, #A9CEFF 100%)',
-              boxShadow: isPaused
-                ? isDark
-                  ? 'inset 0 -10px 24px rgba(190,18,60,0.45), inset 0 8px 20px rgba(255,255,255,0.45), 0 18px 42px rgba(239,68,68,0.32)'
-                  : 'inset 0 -12px 26px rgba(225,29,72,0.34), inset 0 10px 24px rgba(255,255,255,0.75), 0 16px 38px rgba(239,68,68,0.22)'
-                : isDark
-                  ? 'inset 0 -10px 24px rgba(37,99,235,0.45), inset 0 8px 20px rgba(255,255,255,0.5), 0 18px 42px rgba(59,130,246,0.34)'
-                  : 'inset 0 -12px 28px rgba(59,130,246,0.34), inset 0 10px 24px rgba(255,255,255,0.85), 0 16px 38px rgba(59,130,246,0.22)',
+                  ? 'radial-gradient(circle at 38% 32%, rgba(244,140,114,0.28), rgba(217,85,59,0.16) 52%, rgba(20,18,24,0.92) 100%)'
+                  : 'radial-gradient(circle at 38% 32%, #FFFFFF 0%, #FDF1EE 48%, #F8DCD5 100%)'
+                : isRecording
+                  ? isDark
+                    ? 'radial-gradient(circle at 38% 32%, rgba(127,163,114,0.28), rgba(98,133,90,0.14) 54%, rgba(20,18,24,0.92) 100%)'
+                    : 'radial-gradient(circle at 38% 32%, #FFFFFF 0%, #F1F6EE 50%, #DDE9D8 100%)'
+                  : isDark
+                    ? 'radial-gradient(circle at 36% 30%, rgba(255,255,255,0.14), rgba(255,255,255,0.05) 52%, rgba(18,17,22,0.92) 100%)'
+                    : 'radial-gradient(circle at 36% 30%, #FFFFFF 0%, #F7F3EB 58%, #EAE2D3 100%)',
+              border: isPaused
+                ? `1.5px solid ${isDark ? 'rgba(224,104,74,0.55)' : 'rgba(217,85,59,0.42)'}`
+                : isRecording
+                  ? `1.5px solid ${isDark ? 'rgba(127,163,114,0.55)' : 'rgba(98,133,90,0.45)'}`
+                  : `1.5px solid ${isDark ? 'rgba(255,255,255,0.18)' : 'rgba(178,165,142,0.42)'}`,
+              boxShadow: isDark
+                ? '0 22px 54px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.22)'
+                : '0 20px 48px rgba(43,38,32,0.09), inset 0 2px 0 rgba(255,255,255,0.95)',
             }}
           >
-            <div className="transition-transform duration-300 group-hover:scale-105">
-              {renderModeIcon()}
+            {/* Subtle Engraved Globe Latitude / Longitude Meridians */}
+            <svg
+              viewBox="0 0 180 180"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              aria-hidden="true"
+            >
+              <ellipse
+                cx="90"
+                cy="90"
+                rx="44"
+                ry="86"
+                fill="none"
+                stroke={isDark ? 'rgba(245,243,238,0.08)' : 'rgba(110,101,82,0.12)'}
+                strokeWidth="1"
+              />
+              <ellipse
+                cx="90"
+                cy="90"
+                rx="86"
+                ry="34"
+                fill="none"
+                stroke={isDark ? 'rgba(245,243,238,0.08)' : 'rgba(110,101,82,0.12)'}
+                strokeWidth="1"
+              />
+              <line
+                x1="90"
+                y1="4"
+                x2="90"
+                y2="176"
+                stroke={isDark ? 'rgba(245,243,238,0.06)' : 'rgba(110,101,82,0.08)'}
+                strokeWidth="1"
+              />
+            </svg>
+
+            {/* Center Glyph + Restrained Cinnabar Horizon Dot */}
+            <div className="relative flex flex-col items-center justify-center transition-transform duration-300 group-hover:scale-105">
+              {renderCenterGlyph()}
+              <span
+                className="mt-2.5 text-[11px] font-medium tracking-[0.14em]"
+                style={{
+                  color: isPaused
+                    ? sealColor
+                    : isRecording
+                      ? jadeColor
+                      : isDark
+                        ? 'rgba(245,243,238,0.58)'
+                        : '#6E6552',
+                }}
+              >
+                {isPaused ? '已暂停' : isRecording ? '连译中' : isConnecting ? '连接中' : '轻点聆听'}
+              </span>
             </div>
           </button>
         </div>
 
-        {/* State-specific Caption & Controls Below Orb */}
+        {/* State-Specific Details Below Star-Ring */}
         {isPaused ? (
-          <div className="mt-8 flex flex-col items-center text-center">
+          <div className="mt-5 flex flex-col items-center text-center">
             <div
-              className={`flex items-center gap-2 text-[17px] font-semibold tracking-tight ${
-                isDark ? 'text-slate-100' : 'text-slate-900'
+              className={`flex items-center gap-2 text-[16px] font-semibold tracking-tight ${
+                isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'
               }`}
             >
               <span>{activeModeObj.label}</span>
-              <span className="text-slate-400">·</span>
+              <span className="text-[#9E9484]">·</span>
               <span>已暂停</span>
             </div>
-            <div className="mt-2 font-mono text-[32px] font-bold tracking-wider tabular-nums text-[#E54D58]">
+            <div
+              className="mt-2 font-mono text-[32px] font-bold tracking-wider tabular-nums"
+              style={{ color: sealColor }}
+            >
               {formatTimerMMSS(elapsedSec)}
             </div>
-            <p className={`mt-2 text-[14px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              轻点红色圆球返回实时转录
+            <p className={`mt-1.5 text-[13.5px] ${isDark ? 'text-[#F5F3EE]/55' : 'text-[#6E6552]'}`}>
+              轻点星环继续自然连译 · 原声线保持不变
             </p>
             <div className="mt-6 flex items-center gap-3">
               <button
                 type="button"
                 onClick={onResumeLive}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#3B82F6] px-5 text-[14px] font-medium text-white shadow-sm transition hover:bg-[#2563EB] active:scale-[0.98] cursor-pointer"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full px-6 text-[14px] font-medium text-white shadow-sm transition active:scale-[0.98] cursor-pointer"
+                style={{ backgroundColor: sealColor }}
               >
                 <Play className="h-4 w-4 fill-current" />
-                <span>继续转录</span>
+                <span>继续连译</span>
               </button>
               <button
                 type="button"
                 onClick={onEndAndSave}
-                className={`inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 text-[14px] font-medium transition active:scale-[0.98] cursor-pointer ${
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 text-[14px] font-medium transition active:scale-[0.98] cursor-pointer border ${
                   isDark
-                    ? 'bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700'
-                    : 'bg-slate-100 text-slate-800 hover:bg-slate-200/80'
+                    ? 'bg-white/[0.06] border-white/14 text-[#F5F3EE] hover:bg-white/10'
+                    : 'bg-white border-[#E4DCD0] text-[#1C1A17] hover:bg-[#F3EFE8]'
                 }`}
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
-                <span>结束并保存</span>
+                <span>结束并归档</span>
               </button>
             </div>
           </div>
         ) : isRecording ? (
-          <div className="mt-8 flex flex-col items-center text-center">
+          <div className="mt-5 flex flex-col items-center text-center">
             <div
-              className={`flex items-center gap-2 text-[17px] font-semibold ${
-                isDark ? 'text-slate-100' : 'text-slate-900'
+              className={`flex items-center gap-2 text-[16px] font-semibold ${
+                isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'
               }`}
             >
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="h-2 w-2 rounded-full animate-pulse" style={{ backgroundColor: jadeColor }} />
               <span>{activeModeObj.label}</span>
-              <span className="text-slate-400">·</span>
-              <span>正在录音</span>
+              <span className="text-[#9E9484]">·</span>
+              <span>恒定声线自然连译中</span>
             </div>
-            <div className="mt-2 font-mono text-[32px] font-bold tracking-wider tabular-nums text-[#3B82F6]">
+            <div
+              className="mt-2 font-mono text-[32px] font-bold tracking-wider tabular-nums"
+              style={{ color: jadeColor }}
+            >
               {formatTimerMMSS(elapsedSec)}
             </div>
-            <p className={`mt-2 text-[14px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-              轻点蓝色圆球返回实时双语字幕
+            <p className={`mt-1.5 text-[13.5px] ${isDark ? 'text-[#F5F3EE]/55' : 'text-[#6E6552]'}`}>
+              轻点星环回到实时双语实录
             </p>
             <div className="mt-6 flex items-center gap-3">
               <button
                 type="button"
                 onClick={onTapOrb}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#3B82F6] px-5 text-[14px] font-medium text-white shadow-sm transition hover:bg-[#2563EB] active:scale-[0.98] cursor-pointer"
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full px-6 text-[14px] font-medium text-white shadow-sm transition active:scale-[0.98] cursor-pointer"
+                style={{ backgroundColor: jadeColor }}
               >
-                <span>查看实时转录</span>
+                <span>返回实时实录</span>
               </button>
               <button
                 type="button"
                 onClick={onEndAndSave}
-                className={`inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 text-[14px] font-medium transition active:scale-[0.98] cursor-pointer ${
+                className={`inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 text-[14px] font-medium transition active:scale-[0.98] cursor-pointer border ${
                   isDark
-                    ? 'bg-slate-800 text-slate-100 border border-slate-700 hover:bg-slate-700'
-                    : 'bg-slate-100 text-slate-800 hover:bg-slate-200/80'
+                    ? 'bg-white/[0.06] border-white/14 text-[#F5F3EE] hover:bg-white/10'
+                    : 'bg-white border-[#E4DCD0] text-[#1C1A17] hover:bg-[#F3EFE8]'
                 }`}
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
-                <span>结束并保存</span>
+                <span>结束并归档</span>
               </button>
             </div>
           </div>
         ) : (
           <>
-            {/* 3-Mode Selector: 会议速记 | 上课听讲 | 多人共享 */}
-            <div className="mt-10 flex items-center justify-center gap-7 sm:gap-10">
+            {/* Oriental Editorial Mode Switcher with Cinnabar Hairline Brush Mark */}
+            <div className="mt-6 flex items-center justify-center gap-8 sm:gap-11">
               {LECSYNC_MODES.map((item) => {
                 const isActive = activeModeObj.id === item.id;
                 return (
@@ -436,114 +531,101 @@ export const LecSyncOrbStage: React.FC<LecSyncOrbStageProps> = ({
                     className={`relative flex min-h-[44px] flex-col items-center justify-center px-1 transition cursor-pointer ${
                       isActive
                         ? isDark
-                          ? 'text-white text-[18px] font-semibold'
-                          : 'text-slate-900 text-[18px] font-semibold'
+                          ? 'text-[#F5F3EE] text-[17px] font-semibold'
+                          : 'text-[#1C1A17] text-[17px] font-semibold'
                         : isDark
-                          ? 'text-slate-500 hover:text-slate-300 text-[16px] font-medium'
-                          : 'text-slate-400 hover:text-slate-600 text-[16px] font-medium'
+                          ? 'text-[#F5F3EE]/42 hover:text-[#F5F3EE]/72 text-[15.5px] font-normal'
+                          : 'text-[#8A8172] hover:text-[#1C1A17] text-[15.5px] font-normal'
                     }`}
                   >
                     <span>{item.label}</span>
                     <span
                       aria-hidden="true"
-                      className={`mt-1.5 h-1.5 w-1.5 rounded-full transition-all ${
-                        isActive ? 'bg-[#3B82F6] scale-100 opacity-100' : 'scale-0 opacity-0'
-                      }`}
+                      className="mt-1.5 h-[2.5px] rounded-full transition-all duration-200"
+                      style={{
+                        width: isActive ? '18px' : '0px',
+                        opacity: isActive ? 1 : 0,
+                        backgroundColor: sealColor,
+                      }}
                     />
                   </button>
                 );
               })}
             </div>
 
-            {/* Concise Mode Subtitle */}
             <p
-              className={`mt-2 max-w-sm text-center text-[14px] leading-relaxed ${
-                isDark ? 'text-slate-400' : 'text-slate-500'
+              className={`mt-2 max-w-sm text-center text-[13.5px] leading-relaxed ${
+                isDark ? 'text-[#F5F3EE]/58' : 'text-[#6E6552]'
               }`}
             >
-              {isConnecting ? '正在连接流式同传通道…' : activeModeObj.subtitle}
+              {isConnecting ? '正在连通恒定声线同传通道…' : activeModeObj.subtitle}
             </p>
 
-            {/* Elevated Floating Language Pair Card */}
-            <div className="mt-7 w-full max-w-[420px]">
+            {/* Original ONE Frosted Bilingual Capsule Bar (No Copied Flag Card!) */}
+            <div className="mt-7 w-full max-w-[430px]">
               <div
-                className={`grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-2xl px-4 py-3.5 transition ${
+                className={`grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 rounded-full p-2 transition border backdrop-blur-md ${
                   isDark
-                    ? 'bg-[#151C2A] border border-slate-800 shadow-[0_12px_32px_rgba(0,0,0,0.35)]'
-                    : 'bg-white border border-slate-100 shadow-[0_10px_32px_rgba(15,23,42,0.06)]'
+                    ? 'bg-white/[0.045] border-white/12 shadow-[0_14px_34px_rgba(0,0,0,0.38)]'
+                    : 'bg-white/88 border-[#E6DFD3] shadow-[0_10px_30px_rgba(43,38,32,0.055)]'
                 }`}
               >
-                {/* Left: 对话主语言 */}
                 <button
                   type="button"
                   onClick={onOpenMyLang}
-                  className="group flex min-w-0 flex-col items-start rounded-xl px-2 py-1 text-left transition hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                  className={`group flex min-w-0 items-center justify-between gap-2 rounded-full px-3.5 py-2 text-left transition cursor-pointer ${
+                    isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-[#F5F1E8]'
+                  }`}
                 >
-                  <span className={`text-[12px] ${isDark ? 'text-slate-400' : 'text-slate-400'}`}>
-                    对话主语言
-                  </span>
-                  <div className="mt-1.5 flex w-full items-center justify-between gap-1.5">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-[15px] leading-none"
-                        aria-hidden="true"
-                      >
-                        {myFlag}
-                      </span>
-                      <span
-                        className={`truncate text-[15px] font-semibold ${
-                          isDark ? 'text-slate-100' : 'text-slate-900'
-                        }`}
-                      >
-                        {myLanguageLabel}
-                      </span>
+                  <div className="min-w-0">
+                    <div className={`text-[10.5px] tracking-wider ${isDark ? 'text-[#F5F3EE]/45' : 'text-[#8A8172]'}`}>
+                      对话主语 · {myLanguage.toUpperCase()}
                     </div>
-                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-slate-600" />
+                    <div
+                      className={`mt-0.5 truncate text-[15px] font-semibold ${
+                        isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'
+                      }`}
+                    >
+                      {myLanguageLabel}
+                    </div>
                   </div>
+                  <ChevronDown className="h-4 w-4 shrink-0 text-[#9E9484]" />
                 </button>
 
-                {/* Center Swap */}
                 <button
                   type="button"
                   onClick={onSwapLanguages}
-                  aria-label="互换语言"
-                  title="互换语言"
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition active:scale-90 cursor-pointer ${
+                  aria-label="互换双向语言"
+                  title="互换双向语言"
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition active:scale-90 cursor-pointer border ${
                     isDark
-                      ? 'text-slate-300 hover:bg-white/10'
-                      : 'text-slate-700 hover:bg-slate-100'
+                      ? 'bg-white/[0.06] border-white/12 text-[#F5F3EE]/85 hover:bg-white/12'
+                      : 'bg-[#FAF8F4] border-[#E6DFD3] text-[#1C1A17] hover:bg-[#F0EAE0]'
                   }`}
                 >
-                  <ArrowLeftRight className="h-[18px] w-[18px]" />
+                  <ArrowLeftRight className="h-4 w-4" />
                 </button>
 
-                {/* Right: 翻译语言 */}
                 <button
                   type="button"
                   onClick={onOpenOtherLang}
-                  className="group flex min-w-0 flex-col items-start rounded-xl px-2 py-1 text-left transition hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+                  className={`group flex min-w-0 items-center justify-between gap-2 rounded-full px-3.5 py-2 text-left transition cursor-pointer ${
+                    isDark ? 'hover:bg-white/[0.06]' : 'hover:bg-[#F5F1E8]'
+                  }`}
                 >
-                  <span className={`text-[12px] ${isDark ? 'text-slate-400' : 'text-slate-400'}`}>
-                    翻译语言
-                  </span>
-                  <div className="mt-1.5 flex w-full items-center justify-between gap-1.5">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800 text-[15px] leading-none"
-                        aria-hidden="true"
-                      >
-                        {otherFlag}
-                      </span>
-                      <span
-                        className={`truncate text-[15px] font-semibold ${
-                          isDark ? 'text-slate-100' : 'text-slate-900'
-                        }`}
-                      >
-                        {otherLanguageLabel}
-                      </span>
+                  <div className="min-w-0">
+                    <div className={`text-[10.5px] tracking-wider ${isDark ? 'text-[#F5F3EE]/45' : 'text-[#8A8172]'}`}>
+                      双向译语 · {otherLanguage.toUpperCase()}
                     </div>
-                    <ChevronDown className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-slate-600" />
+                    <div
+                      className={`mt-0.5 truncate text-[15px] font-semibold ${
+                        isDark ? 'text-[#F5F3EE]' : 'text-[#1C1A17]'
+                      }`}
+                    >
+                      {otherLanguageLabel}
+                    </div>
                   </div>
+                  <ChevronDown className="h-4 w-4 shrink-0 text-[#9E9484]" />
                 </button>
               </div>
             </div>
