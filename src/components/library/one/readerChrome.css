@@ -3,6 +3,14 @@
   --one-reader-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--one-safe-bottom, 0px));
 }
 
+/* The global `main { padding-bottom: calc(6.75rem + safe-bottom) }` nav
+   clearance in index.css must not shrink the reader stage: the bottom nav
+   is suppressed while reading, and that 142px on a phone clipped the last
+   text line above a large blank band (2026-12-15 screenshot). */
+main.one-reader-stage {
+  padding-bottom: 0 !important;
+}
+
 .one-reader-chrome__top {
   position: fixed;
   z-index: 145;
