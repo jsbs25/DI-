@@ -2809,7 +2809,7 @@ export class OpenITIConnector implements LibraryConnector {
 
   private release(): string {
     const value = process.env.EARTH_ONE_LIBRARY_OPENITI_RELEASE?.trim() || '2025.1.9';
-    if (!/^\\d{4}\\.\\d{1,2}\\.\\d{1,2}$/.test(value)) {
+    if (!/^\d{4}\.\d{1,2}\.\d{1,2}$/.test(value)) {
       throw new Error('Invalid EARTH_ONE_LIBRARY_OPENITI_RELEASE; expected a release such as 2025.1.9.');
     }
     return value;
@@ -2823,7 +2823,7 @@ export class OpenITIConnector implements LibraryConnector {
       if (url.protocol !== 'https:') return undefined;
       const host = url.hostname.toLowerCase();
       if (host !== 'github.com' && host !== 'raw.githubusercontent.com') return undefined;
-      if (!/^\\/OpenITI(?:\\/|$)/i.test(url.pathname)) return undefined;
+      if (!/^\/OpenITI(?:\/|$)/i.test(url.pathname)) return undefined;
       return url.toString();
     } catch {
       return undefined;
@@ -2844,7 +2844,7 @@ export class OpenITIConnector implements LibraryConnector {
     return tail
       .replace(/[._-]+/g, ' ')
       .replace(/([a-z])([A-Z])/g, '$1 $2')
-      .replace(/\\s+/g, ' ')
+      .replace(/\s+/g, ' ')
       .trim() || value;
   }
 
@@ -2907,10 +2907,10 @@ export class OpenITIConnector implements LibraryConnector {
           this.field(row.author)
         ].filter(Boolean);
         const author = rawAuthors[0]
-          ? (/^\\d{3,4}(?:AH)?\\./i.test(rawAuthors[0]) ? this.displayIdentifier(rawAuthors[0]) : rawAuthors[0])
+          ? (/^\d{3,4}(?:AH)?\./i.test(rawAuthors[0]) ? this.displayIdentifier(rawAuthors[0]) : rawAuthors[0])
           : 'Unknown Author';
         const authors = [...new Set(rawAuthors.map(value =>
-          /^\\d{3,4}(?:AH)?\\./i.test(value) ? this.displayIdentifier(value) : value
+          /^\d{3,4}(?:AH)?\./i.test(value) ? this.displayIdentifier(value) : value
         ))].slice(0, 5);
 
         const originalUrl = this.officialRecordUrl(releaseInfo.url) ||
@@ -2933,7 +2933,7 @@ export class OpenITIConnector implements LibraryConnector {
           this.field(releaseInfo.tags) ||
           this.field(row.genre) ||
           this.field(row.text_type);
-        const textUrl = originalUrl && /\\.(?:txt|md|markdown|ya?ml)(?:$|[?#])/i.test(originalUrl)
+        const textUrl = originalUrl && /\.(?:txt|md|markdown|ya?ml)(?:$|[?#])/i.test(originalUrl)
           ? originalUrl
           : undefined;
         const authorDeathDate = this.field(firstAuthor.date) || this.field(row.date);
@@ -2946,7 +2946,7 @@ export class OpenITIConnector implements LibraryConnector {
           author,
           authors,
           language: language.toLowerCase() === 'ara' ? 'ar' : language,
-          year: /^\\d{3,4}$/.test(rawYear) ? rawYear : undefined,
+          year: /^\d{3,4}$/.test(rawYear) ? rawYear : undefined,
           description: tags ? `OpenITI catalogue tags: ${tags.slice(0, 300)}` : '',
           sourceUrl: originalUrl || 'https://kitab-project.org/explore',
           providerFullTextUrl: textUrl,
