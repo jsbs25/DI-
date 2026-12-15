@@ -639,3 +639,13 @@ html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .i2-pag
   background: var(--one-swiss-surface) !important;
   border-bottom-color: var(--one-swiss-line) !important;
 }
+
+
+/* Editorial type finishing for module headings. Font sizes and hierarchy are
+   intentionally retained; only optical spacing and kerning are normalized. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .i2-page.i2-mod :is(h1, h2, h3),
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-library-root :is(h1, h2, h3) {
+  letter-spacing: -0.018em;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
+}
