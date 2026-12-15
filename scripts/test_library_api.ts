@@ -15,6 +15,18 @@ const ALLOWED_FIXED_ENDPOINTS = new Set([
   '/api/library/search?q=valid&source=pmc,not-a-real-source',
   '/api/library/search?q=valid&source=pubmed,not-a-real-source',
   '/api/library/search?q=valid&source=shamela,not-a-real-source',
+  '/api/library/search?q=valid&source=asfar,not-a-real-source',
+  '/api/library/search?q=valid&source=openiti,not-a-real-source',
+  '/api/library/search?q=valid&source=alwaraq,not-a-real-source',
+  '/api/library/search?q=valid&source=islamweb,not-a-real-source',
+  '/api/library/search?q=valid&source=noorbook,not-a-real-source',
+  '/api/library/search?q=valid&source=qdl,not-a-real-source',
+  '/api/library/search?q=valid&source=asfar',
+  '/api/library/search?q=valid&source=openiti',
+  '/api/library/search?q=valid&source=alwaraq',
+  '/api/library/search?q=valid&source=islamweb',
+  '/api/library/search?q=valid&source=noorbook',
+  '/api/library/search?q=valid&source=qdl',
   '/api/library/search?q=&source=gutenberg',
   '/api/library/search?q=valid&source=not-a-real-source',
   '/api/library/books',
@@ -75,6 +87,12 @@ async function main() {
         EARTH_ONE_LIBRARY_PMC_ENABLED: 'true',
         EARTH_ONE_LIBRARY_PUBMED_ENABLED: 'true',
         EARTH_ONE_LIBRARY_SHAMELA_ENABLED: 'true',
+        EARTH_ONE_LIBRARY_ASFAR_ENABLED: 'false',
+        EARTH_ONE_LIBRARY_OPENITI_ENABLED: 'false',
+        EARTH_ONE_LIBRARY_ALWARAQ_ENABLED: 'false',
+        EARTH_ONE_LIBRARY_ISLAMWEB_ENABLED: 'false',
+        EARTH_ONE_LIBRARY_NOORBOOK_ENABLED: 'false',
+        EARTH_ONE_LIBRARY_QDL_ENABLED: 'false',
         GOOGLE_BOOKS_API_KEY: 'api-test-key-not-a-real-secret',
         EUROPEANA_API_KEY: '',
         GEMINI_API_KEY: '',
@@ -213,6 +231,14 @@ async function main() {
     check(pubmedSourceValidation.status === 400 && pubmedSourceValidation.body.success === false, 'PubMed is accepted by the source allowlist while unknown IDs are rejected');
     const shamelaSourceValidation = await get('/api/library/search?q=valid&source=shamela,not-a-real-source');
     check(shamelaSourceValidation.status === 400 && shamelaSourceValidation.body.success === false, 'Shamela is accepted by the source allowlist while unknown IDs are rejected');
+    const arabicSourceIds = ['asfar', 'openiti', 'alwaraq', 'islamweb', 'noorbook', 'qdl'] as const;
+    for (const source of arabicSourceIds) {
+      const validation = await get(`/api/library/search?q=valid&source=${source},not-a-real-source`);
+      check(validation.status === 400 && validation.body.success === false, `${source} is accepted by the API source allowlist`);
+      const disabled = await get(`/api/library/search?q=valid&source=${source}`);
+      check(disabled.status === 200 && disabled.body.success === true && disabled.body.results.length === 0,
+        `${source} can be selected through the API and honors its disabled test flag without outbound requests`);
+    }
     const metadataOnlyImport = await post('/api/library/ingest', { source: 'openlibrary', externalId: '/works/OL1W' });
     check(metadataOnlyImport.status === 403 && metadataOnlyImport.body.success === false, 'Metadata-only Open Library records cannot be imported as full text');
     const googleBooksImport = await post('/api/library/ingest', { source: 'googlebooks', externalId: 'sample-volume' });

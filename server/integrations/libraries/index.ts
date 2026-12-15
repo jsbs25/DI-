@@ -243,8 +243,8 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   unpaywall: 'Unpaywall',
   planetebook: 'Planet eBook',
   kanripo: 'Kanripo 汉籍库',
-  openiti: 'OpenITI',
-  asfar: 'Asfar',
+  openiti: 'OpenITI / KITAB 古典阿拉伯文献语料',
+  asfar: 'Asfar 阿拉伯古典文献语料',
   ishamela: 'iShamela'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
@@ -285,13 +285,13 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   unpaywall: { env: 'EARTH_ONE_LIBRARY_UNPAYWALL_ENABLED', website: 'https://unpaywall.org', api: 'https://api.unpaywall.org/v2/' },
   planetebook: { env: 'EARTH_ONE_LIBRARY_PLANETEBOOK_ENABLED', website: 'https://www.planetebook.com', api: 'https://www.planetebook.com/wp-json/wp/v2/posts' },
   kanripo: { env: 'EARTH_ONE_LIBRARY_KANRIPO_ENABLED', website: 'https://www.kanripo.org', api: 'https://api.github.com/repos/kanripo/' },
-  openiti: { env: 'EARTH_ONE_LIBRARY_OPENITI_ENABLED', website: 'https://kitab-project.org/docs/openITI', api: 'https://api.github.com/search/repositories' },
-  asfar: { env: 'EARTH_ONE_LIBRARY_ASFAR_ENABLED', website: 'https://huggingface.co/datasets/HeshamHaroon/asfar', api: 'https://huggingface.co/api/datasets/HeshamHaroon/asfar' },
+  openiti: { env: 'EARTH_ONE_LIBRARY_OPENITI_ENABLED', website: 'https://kitab-project.org/explore', api: 'https://kitab-metadata-api.azurewebsites.net/' },
+  asfar: { env: 'EARTH_ONE_LIBRARY_ASFAR_ENABLED', website: 'https://huggingface.co/datasets/HeshamHaroon/asfar', api: 'https://datasets-server.huggingface.co/search' },
   ishamela: { env: 'EARTH_ONE_LIBRARY_ISHAMELA_ENABLED', website: 'https://www.ishamela.online', api: 'https://www.ishamela.online' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
-const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, qurangallery: 1_500, aco: 1_500, waqfeya: 2_000, alwaraq: 2_000, islamweb: 2_000, noorbook: 2_000, qdl: 2_000, qaf: 1_500, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500, standardebooks: 2_000 };
+const SOURCE_MIN_REQUEST_INTERVAL_MS: Partial<Record<LibrarySource, number>> = { arxiv: 3_000, shamela: 2_000, qurangallery: 1_500, aco: 1_500, waqfeya: 2_000, openiti: 1_500, asfar: 2_000, alwaraq: 2_000, islamweb: 2_000, noorbook: 2_000, qdl: 2_000, qaf: 1_500, semanticscholar: 1_500, core: 1_500, hindawi: 2_000, turath: 1_500, islamhouse: 1_500, standardebooks: 2_000 };
 const cache = new Map<string, { expiresAt: number; value: string }>();
 const LIBRARY_CACHE_MAX = 200;
 const LIBRARY_CACHE_MAX_VALUE_CHARS = 256 * 1024;
@@ -3638,10 +3638,69 @@ class PortalDiscoveryConnector implements LibraryConnector {
     this.note = note;
   }
 
-  async search(query: string): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
     const q = query.trim();
     if (!q) return ok([]);
-    return ok([]);
+    try {
+      const searchUrl = this.buildSearchUrl(q);
+      const html = await requestText(this.source, searchUrl, 12_000);
+      const allowedHosts: Record<string, string[]> = {
+        alwaraq: ["www.alwaraq.net", "alwaraq.net"],
+        islamweb: ["www.islamweb.net", "islamweb.net"],
+        noorbook: ["www.noor-book.com", "noor-book.com"],
+        qdl: ["www.qdl.qa", "qdl.qa"],
+      };
+      const hosts = allowedHosts[this.source] || [];
+      const records: ExternalLibraryRecord[] = [];
+      const seen = new Set<string>();
+      const anchorRe = /<a\b([^>]*?)href\s*=\s*["']([^"'#]+)["']([^>]*)>([\s\S]{1,1800}?)<\/a>/gi;
+      for (const match of html.matchAll(anchorRe)) {
+        const attrs = `${match[1]} ${match[3]}`;
+        const rawHref = match[2].replace(/&amp;/gi, "&");
+        const labelHtml = match[4];
+        const label = decodeXml(
+          (attrs.match(/(?:title|aria-label)\s*=\s*["']([^"']{2,220})["']/i)?.[1] || labelHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "))
+        ).replace(/\s+/g, " ").trim();
+        if (label.length < 3 || label.length > 220) continue;
+        let url: URL;
+        try { url = new URL(rawHref, searchUrl); } catch { continue; }
+        if (url.protocol !== "https:" || !hosts.includes(url.hostname.toLowerCase())) continue;
+        if (url.href === searchUrl || url.pathname === "/" || /(?:login|register|contact|privacy|terms|facebook|twitter)/i.test(url.href)) continue;
+        const pathLooksLikeRecord =
+          this.source === "qdl"
+            ? /\/(?:archive|item|record|collection|manuscript|catalogue|search)\//i.test(url.pathname)
+            : this.source === "islamweb"
+              ? /\/(?:ar\/library|library|fatwa|books?)\//i.test(url.pathname)
+              : this.source === "noorbook"
+                ? /\/(?:book|books|author|\d+)/i.test(url.pathname)
+                : /(?:book|author|search|\.aspx|\.jsp)/i.test(url.pathname);
+        if (!pathLooksLikeRecord || seen.has(url.href)) continue;
+        seen.add(url.href);
+        const description = labelHtml.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        const stableIdParameter = ['docid', 'id', 'nid'].find(key => /^[A-Za-z0-9_-]{1,80}$/.test(url.searchParams.get(key) || ''));
+        const recordIdentity = stableIdParameter
+          ? `${url.pathname}?${stableIdParameter}=${url.searchParams.get(stableIdParameter)}`
+          : url.pathname;
+        records.push(baseRecord(this.source, {
+          id: `${this.source}:${recordIdentity}`,
+          externalId: recordIdentity,
+          title: label,
+          author: "",
+          language: "ar",
+          description: decodeXml(description).slice(0, 500),
+          sourceUrl: url.href,
+          providerFullTextUrl: url.href,
+          rights: RightsCategory.METADATA_ONLY,
+          rightsNote: this.note + " Search results are discovery links; verify item-level rights on the provider site.",
+          availability: "official-source-only",
+          canImport: false,
+        }));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
   }
   async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
     const id = String(locator.record?.externalId || locator.id || "entry");
@@ -3775,68 +3834,352 @@ class UnpaywallConnector implements LibraryConnector {
 }
 
 
-/** OpenITI：CC BY-NC-SA 4.0 开放语料，无官方搜索 API；用 GitHub 公开仓库搜索
- * 检索 OpenITI 组织下的文本仓库（真实结果，非编造）。全文为 mARkdown，
- * 仅非商业+署名+相同许可；不提供 PDF/EPUB 下载。 */
-export class OpenItiConnector implements LibraryConnector {
+/**
+ * OpenITI / KITAB historical Arabic corpus.
+ *
+ * This uses the same public metadata API as the official KITAB Explore client:
+ * /{release}/version/all/?page=1&page_size=...&search=...
+ * Search returns catalog metadata plus the original OpenITI GitHub provenance.
+ * It deliberately does not mirror the underlying text files or infer reuse rights.
+ */
+export class OpenITIConnector implements LibraryConnector {
   readonly source = 'openiti' as const;
+
+  private release(): string {
+    const value = process.env.EARTH_ONE_LIBRARY_OPENITI_RELEASE?.trim() || '2025.1.9';
+    if (!/^\d{4}\.\d{1,2}\.\d{1,2}$/.test(value)) {
+      throw new Error('Invalid EARTH_ONE_LIBRARY_OPENITI_RELEASE; expected a release such as 2025.1.9.');
+    }
+    return value;
+  }
+
+  private officialRecordUrl(raw: unknown): string | undefined {
+    const candidate = providerHttpUrl(raw);
+    if (!candidate) return undefined;
+    try {
+      const url = new URL(candidate);
+      if (url.protocol !== 'https:') return undefined;
+      const host = url.hostname.toLowerCase();
+      if (host !== 'github.com' && host !== 'raw.githubusercontent.com') return undefined;
+      if (!/^\/OpenITI(?:\/|$)/i.test(url.pathname)) return undefined;
+      return url.toString();
+    } catch {
+      return undefined;
+    }
+  }
+
+  private field(value: unknown): string {
+    if (typeof value === 'string') return value.trim();
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+    return '';
+  }
+
+  private displayIdentifier(value: string): string {
+    // OpenITI's older flat catalogue stores machine identifiers such as
+    // "0748AbdAlRahmanIbnKhaldun.KitabAlIbar"; remove the author/URI prefix
+    // where possible and turn identifier separators into readable words.
+    const tail = value.includes('.') ? value.slice(value.indexOf('.') + 1) : value;
+    return tail
+      .replace(/[._-]+/g, ' ')
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/\s+/g, ' ')
+      .trim() || value;
+  }
+
   async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
     const q = query.trim();
     if (!q) return ok([]);
     try {
-      const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(`${q} org:OpenITI`)}&per_page=${cap(limit)}`;
-      const body = await requestText('openiti', url);
-      const data = JSON.parse(body);
-      const items: any[] = Array.isArray(data?.items) ? data.items : [];
-      return ok(items.slice(0, cap(limit)).map((it: any) => baseRecord('openiti', {
-        id: `openiti:${it.full_name}`,
-        externalId: String(it.full_name || ''),
-        title: String(it.name || it.full_name || ''),
-        author: '',
-        language: 'ar',
-        description: String(it.description || 'OpenITI 阿拉伯文开放语料文本仓库（mARkdown 全文）'),
-        sourceUrl: String(it.html_url || 'https://github.com/OpenITI'),
-        providerFullTextUrl: String(it.html_url || ''),
-        rights: RightsCategory.OPEN_LICENSE,
-        rightsNote: 'OpenITI 语料 CC BY-NC-SA 4.0：非商业、署名、相同方式共享。',
-        availability: 'open-corpus',
-        canImport: false,
-      })));
-    } catch (e) { return failed(e); }
+      const release = this.release();
+      const url = new URL(`${release}/version/all/`, SOURCE_CONFIG[this.source].api);
+      url.searchParams.set('page', '1');
+      url.searchParams.set('page_size', String(cap(limit)));
+      url.searchParams.set('search', q);
+      const payload = JSON.parse(await requestText(this.source, url.toString(), 15_000));
+      const rows = Array.isArray(payload?.results)
+        ? payload.results
+        : Array.isArray(payload?.data)
+          ? payload.data
+          : Array.isArray(payload)
+            ? payload
+            : undefined;
+      if (!rows) throw new Error('OpenITI metadata API returned an unsupported response shape.');
+
+      const seen = new Set<string>();
+      const records: ExternalLibraryRecord[] = [];
+      for (const candidate of rows) {
+        if (!candidate || typeof candidate !== 'object') continue;
+        const row = candidate as Record<string, any>;
+        const text = row.text && typeof row.text === 'object' ? row.text : {};
+        const manuscript = row.manuscript && typeof row.manuscript === 'object' ? row.manuscript : {};
+        const releaseInfo = row.release_version && typeof row.release_version === 'object' ? row.release_version : {};
+        const firstAuthor = Array.isArray(text.author) ? text.author.find((item: any) => item && typeof item === 'object') || {} : {};
+
+        const manuscriptTitles = Array.isArray(manuscript.titles)
+          ? manuscript.titles.map((item: any) => this.field(item?.title)).filter(Boolean)
+          : [];
+        const rawTitle = this.field(text.title_ar_prefered) ||
+          this.field(text.title_lat_prefered) ||
+          this.field(manuscript.shelfmark) ||
+          manuscriptTitles[0] ||
+          this.field(row.book_title) ||
+          this.field(row.book) ||
+          this.field(row.title) ||
+          this.field(row.title_ar) ||
+          this.field(row.title_ara) ||
+          this.field(row.title_latin) ||
+          this.field(row.name);
+        if (!rawTitle) continue;
+
+        const title = rawTitle === this.field(row.book) || rawTitle === this.field(row.book_title)
+          ? this.displayIdentifier(rawTitle)
+          : rawTitle;
+
+        const rawAuthors = [
+          this.field(firstAuthor.author_ar_prefered),
+          this.field(firstAuthor.author_lat_prefered),
+          this.field(row.author_name),
+          this.field(row.author_ar),
+          this.field(row.author_ara),
+          this.field(row.author_full),
+          this.field(row.author)
+        ].filter(Boolean);
+        const author = rawAuthors[0]
+          ? (/^\d{3,4}(?:AH)?\./i.test(rawAuthors[0]) ? this.displayIdentifier(rawAuthors[0]) : rawAuthors[0])
+          : 'Unknown Author';
+        const authors = [...new Set(rawAuthors.map(value =>
+          /^\d{3,4}(?:AH)?\./i.test(value) ? this.displayIdentifier(value) : value
+        ))].slice(0, 5);
+
+        const originalUrl = this.officialRecordUrl(releaseInfo.url) ||
+          this.officialRecordUrl(row.url) ||
+          this.officialRecordUrl(row.github_url) ||
+          this.officialRecordUrl(row.text_url);
+        const rawIdentity = this.field(row.version_code) ||
+          this.field(row.version_uri) ||
+          this.field(row.version_id) ||
+          this.field(row.id) ||
+          originalUrl ||
+          `${rawTitle}|${author}`;
+        const externalId = rawIdentity.slice(0, 240);
+        const key = externalId.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        const rawYear = this.field(row.year) || this.field(row.edition_year);
+        const tags = this.field(row.tags) ||
+          this.field(releaseInfo.tags) ||
+          this.field(row.genre) ||
+          this.field(row.text_type);
+        const textUrl = originalUrl && /\.(?:txt|md|mARkdown|markdown|ya?ml)(?:$|[?#])/i.test(originalUrl)
+          ? originalUrl
+          : undefined;
+        const authorDeathDate = this.field(firstAuthor.date) || this.field(row.date);
+        const language = this.field(row.language).split(',')[0]?.trim() || 'ar';
+
+        records.push(baseRecord(this.source, {
+          id: `openiti:${encodeURIComponent(externalId).slice(0, 240)}`,
+          externalId,
+          title,
+          author,
+          authors,
+          language: language.toLowerCase() === 'ara' ? 'ar' : language,
+          year: /^\d{3,4}$/.test(rawYear) ? rawYear : undefined,
+          description: tags ? `OpenITI catalogue tags: ${tags.slice(0, 300)}` : '',
+          sourceUrl: originalUrl || 'https://kitab-project.org/explore',
+          providerFullTextUrl: textUrl,
+          rights: RightsCategory.METADATA_ONLY,
+          rightsNote: 'OpenITI / KITAB search returns scholarly corpus metadata and a source provenance link. The corpus record is not a per-book reuse license; verify the underlying text version and license before copying or importing.',
+          availability: originalUrl ? 'official-source-only' : 'metadata-only',
+          canImport: false,
+          downloadLinks: [],
+          metadata: {
+            release,
+            versionCode: this.field(row.version_code),
+            versionUri: this.field(row.version_uri) || this.field(row.uri),
+            textType: this.field(row.text_type) || this.field(releaseInfo.text_type),
+            authorDeathDate: authorDeathDate || undefined,
+            manuscriptShelfmark: this.field(manuscript.shelfmark) || undefined,
+            tags: tags || undefined,
+            recordId: this.field(row.id),
+            analysisPriority: this.field(releaseInfo.analysis_priority) || undefined
+          }
+        }));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
   }
-  async getBook(locator: BookLocator) {
-    const id = String(locator.record?.externalId || locator.id || '');
-    if (!id) return unsupported<ExternalLibraryRecord>('OpenITI 需要仓库全名定位。');
-    return ok(baseRecord('openiti', {
-      id: `openiti:${id}`, externalId: id, title: locator.record?.title || id,
-      author: locator.record?.author || '', language: 'ar',
-      description: locator.record?.description || '',
-      sourceUrl: `https://github.com/${id}`, providerFullTextUrl: `https://github.com/${id}`,
-      rights: RightsCategory.OPEN_LICENSE,
-      rightsNote: 'OpenITI 语料 CC BY-NC-SA 4.0：非商业、署名、相同方式共享。',
-      availability: 'open-corpus', canImport: false,
-    }));
+
+  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    if (locator.record?.source === this.source) return ok(locator.record);
+    return unsupported<ExternalLibraryRecord>('OpenITI exposes a public metadata search API; reopen a result from unified search to retain its source record.');
   }
   getMetadata(locator: BookLocator) { return this.getBook(locator); }
-  async getAvailability() { return ok({ availability: 'open-corpus', license: 'CC BY-NC-SA 4.0' }); }
-  async getFullText() { return unsupported<FullText>('OpenITI 全文为 GitHub/Zenodo mARkdown 语料，需自建索引后接入；当前不伪造全文。'); }
-  async getDownloadLinks() { return ok([]); }
-  getSourceInformation() { return enabledSourceInformation('openiti', ['CC BY-NC-SA 4.0，非商业+署名+相同许可；GitHub 公开检索。']); }
+  async getAvailability(locator: BookLocator) {
+    const result = await this.getBook(locator);
+    return result.status === 'ok' && result.data
+      ? ok({ rights: result.data.rights, canImport: false, sourceUrl: result.data.sourceUrl })
+      : propagateFailure(result, 'OpenITI item rights must be verified from the original text version.');
+  }
+  async getFullText() {
+    return unsupported<FullText>('OpenITI text files are hosted by the corpus maintainers; verify the individual text version and license at the official source before opening or importing.');
+  }
+  async getDownloadLinks() {
+    return unsupported<string[]>('OpenITI metadata discovery does not itself authorize bulk download or local import.');
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Uses the public KITAB Metadata API used by the official Explore frontend: /{release}/version/all/ with server-side pagination and search.',
+      'Maps the official response fields (version_code, text.title_lat_prefered/title_ar_prefered, text.author, release_version.url) and the legacy flat OpenITI catalogue fields.',
+      'The default release follows the official client default (2025.1.9) and can be overridden with EARTH_ONE_LIBRARY_OPENITI_RELEASE.',
+      'Returns Arabic corpus metadata and validated OpenITI GitHub provenance links only. Rights are METADATA_ONLY until each text version is independently verified.'
+    ]);
+  }
 }
 
-/** Asfar（HF 数据集 HeshamHaroon/asfar）：无官方搜索 API，底层书权利须逐书核。
- * 适配器如实返回 unsupported，不抓取、不编造结果；仅提供数据集入口信息。 */
+/**
+ * Asfar Arabic heritage corpus. The Hugging Face Dataset Viewer indexes its
+ * Parquet shards and exposes a bounded full-text search API. Results are
+ * page-level discoveries grouped by their source volume; the connector does
+ * not download, mirror, or repackage the corpus.
+ */
 export class AsfarConnector implements LibraryConnector {
   readonly source = 'asfar' as const;
-  async search(): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
-    return unsupported('Asfar 无官方搜索 API；数据集须逐书核权利后自建索引，当前不提供搜索结果。');
+
+  async search(query: string, limit = 10): Promise<ConnectorResponse<ExternalLibraryRecord[]>> {
+    const q = query.trim();
+    if (!q) return ok([]);
+    try {
+      const url = new URL(SOURCE_CONFIG[this.source].api);
+      url.searchParams.set('dataset', 'HeshamHaroon/asfar');
+      url.searchParams.set('config', 'default');
+      url.searchParams.set('split', 'train');
+      url.searchParams.set('query', q);
+      const payload = JSON.parse(await requestText(this.source, url.toString(), 12_000));
+      const rows = Array.isArray(payload?.rows) ? payload.rows : [];
+      const seen = new Set<string>();
+      const records: ExternalLibraryRecord[] = [];
+      for (const entry of rows) {
+        const row = entry?.row;
+        if (!row || typeof row !== 'object') continue;
+        const title = typeof row.book_title === 'string' ? row.book_title.trim() : '';
+        const itemId = typeof row.item_id === 'string' ? row.item_id.trim() : '';
+        const page = Number(row.page);
+        if (!title || !/^[A-Za-z0-9._-]{1,120}$/.test(itemId) || !Number.isSafeInteger(page) || page < 1) continue;
+        const id = `${itemId}:${page}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const archiveSourceUrl = (raw: unknown): string | undefined => {
+          const candidate = providerHttpUrl(raw);
+          if (!candidate) return undefined;
+          try {
+            const url = new URL(candidate);
+            if (url.protocol !== 'https:' || !(url.hostname === 'archive.org' || url.hostname.endsWith('.archive.org'))) return undefined;
+            return url.toString();
+          } catch {
+            return undefined;
+          }
+        };
+        const detailUrl = archiveSourceUrl(row.source_detail_url);
+        const pdfUrl = archiveSourceUrl(row.pdf_url);
+        const snippet = typeof row.text_norm === 'string' ? row.text_norm.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
+        records.push(baseRecord(this.source, {
+          id: `asfar:${id}`,
+          externalId: id,
+          title,
+          author: typeof row.author === 'string' && row.author.trim() ? row.author.trim() : 'Unknown Author',
+          language: 'ar',
+          description: snippet,
+          sourceUrl: detailUrl || 'https://huggingface.co/datasets/HeshamHaroon/asfar',
+          providerFullTextUrl: detailUrl,
+          rights: RightsCategory.METADATA_ONLY,
+          rightsNote: 'The Asfar dataset normalization/metadata is CC BY 4.0, but that does not by itself grant rights to every underlying scan. Verify the original Archive.org item and book edition before reuse; ONE only exposes discovery metadata and short search snippets.',
+          availability: pdfUrl ? 'official-source-only' : 'metadata-only',
+          canImport: false,
+          downloadLinks: [],
+          metadata: { itemId, page, totalPages: row.total_pages, collection: row.collection, pdfFilename: row.pdf_filename, pdfUrl, bookTitleSource: row.book_title_source, corpusLicense: 'CC-BY-4.0' }
+        }));
+        if (records.length >= cap(limit)) break;
+      }
+      return ok(records);
+    } catch (error) {
+      return failed(error);
+    }
   }
-  async getBook() { return unsupported<ExternalLibraryRecord>('Asfar 无官方书籍详情接口。'); }
-  getMetadata(locator: BookLocator) { return this.getBook(); }
-  async getAvailability() { return unsupported('Asfar 逐书权利未核，不提供可用性承诺。'); }
-  async getFullText() { return unsupported<FullText>('Asfar 全文须逐书核权利后接入。'); }
-  async getDownloadLinks() { return ok([]); }
-  getSourceInformation() { return enabledSourceInformation('asfar', ['HF 数据集声明 CC BY 4.0，底层书逐书核权利；无搜索 API。']); }
+
+  async getBook(_locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    return unsupported<ExternalLibraryRecord>('Asfar exposes page-level dataset search; full-volume detail is available from the original Archive.org item.');
+  }
+
+  getMetadata(locator: BookLocator) { return this.getBook(locator); }
+  async getAvailability(locator: BookLocator) {
+    const result = await this.getBook(locator);
+    return result.status === 'ok' && result.data
+      ? ok({ rights: result.data.rights, canImport: false, providerFullTextUrl: result.data.providerFullTextUrl })
+      : propagateFailure(result, 'Asfar availability lookup failed.');
+  }
+  async getFullText(_locator: BookLocator) {
+    return unsupported<FullText>('Asfar is a page-level discovery corpus; use the original Archive.org item for the complete volume.');
+  }
+  async getDownloadLinks(_locator: BookLocator) {
+    return unsupported<string[]>('Asfar does not authorize ONE to mirror or redistribute the source PDFs; open the original source item.');
+  }
+  getSourceInformation() {
+    return enabledSourceInformation(this.source, [
+      'Uses the Hugging Face Dataset Viewer full-text search API over HeshamHaroon/asfar Parquet shards (123,062 page records).',
+      'Search results are page-level records with book and Archive.org provenance. No source PDF is downloaded or imported by this connector.',
+      'The dataset normalization/metadata is CC BY 4.0; that does not automatically license every underlying scan. Verify the individual original item. This connector classifies every result as metadata-only and never imports source PDFs.'
+    ]);
+  }
+}
+
+function validHindawiId(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const value = raw.trim();
+  const urlMatch = value.match(/hindawi\.org\/books\/(\d{6,10})/i);
+  const id = urlMatch?.[1] || value.replace(/^hindawi:/i, '');
+  return /^\d{6,10}$/.test(id) ? id : undefined;
+}
+
+function hindawiRecord(id: string, title: string, author?: string): ExternalLibraryRecord {
+  return baseRecord('hindawi', {
+    id: `hindawi:${id}`,
+    externalId: id,
+    title: title.trim() || `Hindawi book ${id}`,
+    author: author?.trim() || 'Unknown Author',
+    language: 'ar',
+    description: '',
+    sourceUrl: `https://www.hindawi.org/books/${id}/`,
+    pdfUrl: `https://downloads.hindawi.org/books/${id}.pdf`,
+    epubUrl: `https://www.hindawi.org/books/${id}.epub`,
+    rights: RightsCategory.OPEN_ACCESS,
+    rightsNote: 'Hindawi Foundation publishes this book for free download (PDF/EPUB) under its publisher terms; per-book rights vary (public domain, CC, or author-approved free editions). In-site import keeps a personal reading copy of the official free PDF.',
+    availability: 'provider-download',
+    canImport: true,
+    downloadLinks: [`https://downloads.hindawi.org/books/${id}.pdf`],
+    metadata: { resourceType: 'book' }
+  });
+}
+
+function parseHindawiSearchHtml(html: string, limit: number): ExternalLibraryRecord[] {
+  const seen = new Set<string>();
+  const records: ExternalLibraryRecord[] = [];
+  const linkPattern = /<a\b[^>]*href=["'](?:https?:\/\/www\.hindawi\.org)?\/books\/(\d{6,10})\/?["'][^>]*>([\s\S]*?)<\/a>/gi;
+  for (const match of html.matchAll(linkPattern)) {
+    const id = match[1];
+    if (seen.has(id)) continue;
+    const innerText = decodeXml(match[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+    const titleAttr = attr(match[0], 'title');
+    const title = innerText.length >= 2 ? innerText : (titleAttr || '').trim();
+    if (!title || /^(?:تحميل|قراءة|download|read)$/i.test(title)) continue;
+    seen.add(id);
+    records.push(hindawiRecord(id, title.slice(0, 300)));
+    if (records.length >= cap(limit)) break;
+  }
+  return records;
 }
 
 /** iShamela：非官方阅读器 App，代码 MIT，书数据为第三方转存，不构成授权。
@@ -3882,7 +4225,7 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     qurangallery: new QuranGalleryShamelaConnector(),
     aco: new AcoConnector(),
     waqfeya: new WaqfeyaConnector(),
-    alwaraq: new PortalDiscoveryConnector("alwaraq", (q) => `https://www.alwaraq.net/Core/SearchServlet/searchone?searchstr=${encodeURIComponent(q)}`, "Alwaraq classical Arabic heritage portal."),
+    alwaraq: new PortalDiscoveryConnector("alwaraq", (q) => `https://www.alwaraq.net/Core/SearchServlet/searchabsone?AllOffset=1&RangeOp=-1&WordForm=1&offset=1&option=1&searchtext=${Buffer.from(q, 'utf8').toString('base64')}`, "Alwaraq classical Arabic heritage portal."),
     islamweb: new PortalDiscoveryConnector("islamweb", (q) => `https://www.islamweb.net/ar/library/?q=${encodeURIComponent(q)}`, "Islamweb classical Islamic library portal."),
     noorbook: new PortalDiscoveryConnector("noorbook", (q) => `https://www.noor-book.com/?search_for=${encodeURIComponent(q)}`, "Noor Book Arabic digital library portal."),
     qdl: new PortalDiscoveryConnector("qdl", (q) => `https://www.qdl.qa/en/search/site/${encodeURIComponent(q)}`, "Qatar Digital Library historical manuscripts portal."),
@@ -3894,7 +4237,7 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     unpaywall: new UnpaywallConnector(),
     planetebook: createPlanetEbookConnector(megaDeps),
     kanripo: createKanripoConnector(megaDeps),
-    openiti: new OpenItiConnector(),
+    openiti: new OpenITIConnector(),
     asfar: new AsfarConnector(),
     ishamela: new IShamelaConnector()
   };

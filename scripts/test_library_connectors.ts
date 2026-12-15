@@ -13,6 +13,8 @@ import {
   PmcConnector,
   PubmedConnector,
   ShamelaConnector,
+  AsfarConnector,
+  OpenITIConnector,
   isLibraryConnectorEnabled,
   OpenLibraryConnector,
   RightsCategory,
@@ -158,7 +160,9 @@ async function testGoogleBooks() {
     assert.equal(googlePD?.rights, RightsCategory.PUBLIC_DOMAIN);
     assert.match(googlePD?.rightsNote || '', /US/);
     assert.equal(googlePD?.availability, 'provider-download');
-    assert.equal(googlePD?.canImport, false, 'Google Books data is never imported as local full text');
+    assert.equal(googlePD?.canImport, true, 'only a source-confirmed public-domain volume with unrestricted official PDF access may be imported as a personal copy');
+    assert.equal(googleResults.data?.[1].canImport, false, 'preview-only Google Books volumes are never imported');
+    assert.equal(googleResults.data?.[2].canImport, false, 'metadata-only Google Books volumes are never imported');
     assert.ok(googlePD?.coverImage?.startsWith('https://books.google.com/'), 'insecure image URLs are upgraded to HTTPS');
     assert.equal(googleResults.data?.[1].rights, RightsCategory.PREVIEW_ONLY);
     assert.equal(googleResults.data?.[1].availability, 'provider-preview');
@@ -320,7 +324,7 @@ async function testFreeAcademicConnectors() {
   const openAlexRecord = openAlexResponse.data?.[0];
   assert.equal(openAlexRecord?.title, 'Open Research Fixture');
   assert.equal(openAlexRecord?.author, 'A. Researcher');
-  assert.equal(openAlexRecord?.rights, RightsCategory.OPEN_ACCESS);
+  assert.equal(openAlexRecord?.rights, RightsCategory.OPEN_LICENSE, 'the fixture declares a CC BY license');
   assert.equal(openAlexRecord?.canImport, false, 'OpenAlex access signals never authorize local import');
   assert.equal(openAlexRecord?.providerFullTextUrl, 'https://publisher.example.org/open-paper');
   assert.equal(openAlex.getSourceInformation().data?.authentication, 'none');
@@ -505,6 +509,82 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(String(input));
   requests.push(url.toString());
 
+  if (url.hostname === 'kitab-metadata-api.azurewebsites.net' && url.pathname === '/2025.1.9/version/all/') {
+    assert.equal(url.searchParams.get('page'), '1');
+    assert.equal(url.searchParams.get('page_size'), '5');
+    assert.equal(url.searchParams.get('search'), 'ابن خلدون');
+    return json({
+      count: 2,
+      results: [
+        {
+          id: 101,
+          version_code: '0748AH/Abd-al-Rahman-Ibn-Khaldun/Kitab_al-Ibar',
+          version_uri: '0748AH.Abd-al-Rahman-Ibn-Khaldun.Kitab_al-Ibar',
+          language: 'ara',
+          text: {
+            title_lat_prefered: 'The Muqaddimah',
+            title_ar_prefered: 'مقدمة ابن خلدون',
+            author: [{ author_lat_prefered: 'Ibn Khaldun', author_ar_prefered: 'ابن خلدون', date: '0808' }]
+          },
+          release_version: {
+            url: 'https://raw.githubusercontent.com/OpenITI/0748AH/master/data/0748AH.Abd-al-Rahman-Ibn-Khaldun.Kitab_al-Ibar.mARkdown',
+            release_code: '2025.1.9',
+            analysis_priority: 'pri'
+          },
+          text_type: 'text',
+          tags: 'تاريخ، تراجم'
+        },
+        {
+          id: 102,
+          book: '0799AH.TestAuthor.TestBookTitle',
+          author: '0799AH.TestAuthor',
+          date: '0850',
+          url: 'https://example.invalid/private-copy.mARkdown'
+        }
+      ]
+    });
+  }
+
+  if (url.hostname === 'datasets-server.huggingface.co' && url.pathname === '/search') {
+    assert.equal(url.searchParams.get('dataset'), 'HeshamHaroon/asfar');
+    assert.equal(url.searchParams.get('config'), 'default');
+    assert.equal(url.searchParams.get('split'), 'train');
+    assert.equal(url.searchParams.get('query'), 'ابن خلدون');
+    return json({
+      rows: [
+        { row: {
+          book_title: 'مقدمة ابن خلدون',
+          author: 'ابن خلدون',
+          item_id: 'asfar-archive-001',
+          page: 1,
+          source_detail_url: 'https://archive.org/details/asfar-archive-001',
+          pdf_url: 'https://archive.org/download/asfar-archive-001/asfar-archive-001.pdf',
+          text_norm: 'نموذج نصي للبحث فقط'
+        } }
+      ]
+    });
+  }
+
+  if (url.hostname === 'www.noor-book.com' && url.pathname === '/') {
+    assert.equal(url.searchParams.get('search_for'), 'ابن خلدون');
+    return new Response('<html><a href="/book/123456">مقدمة ابن خلدون</a></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  }
+
+  if (url.hostname === 'www.islamweb.net' && url.pathname === '/ar/library/') {
+    assert.equal(url.searchParams.get('q'), 'ابن خلدون');
+    return new Response('<html><a href="/ar/library/content/3/84/index.php">مقدمة ابن خلدون</a></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  }
+
+  if (url.hostname === 'www.qdl.qa' && url.pathname.startsWith('/en/search/site/')) {
+    return new Response('<html><a href="/en/archive/collections/manuscripts/item/123">Manuscript of Ibn Khaldun</a></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  }
+
+  if (url.hostname === 'www.alwaraq.net' && url.pathname === '/Core/SearchServlet/searchabsone') {
+    const encodedQuery = url.searchParams.get('searchtext') || '';
+    assert.equal(Buffer.from(encodedQuery, 'base64').toString('utf8'), 'ابن خلدون');
+    return new Response('<html><a href="/Core/SearchServlet/searchone?docid=3269&offset=1">مقدمة ابن خلدون</a></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  }
+
   if (url.hostname === 'mcp.shamela.ws') {
     const body = JSON.parse(String(init?.body || '{}'));
     shamelaCalls.push(body);
@@ -653,6 +733,78 @@ function assertUnsupported(response: { status: string; reason?: string }) {
 
 async function main() {
   clearLibraryConnectorCache();
+  const oldOpenitiToggle = process.env.EARTH_ONE_LIBRARY_OPENITI_ENABLED;
+  process.env.EARTH_ONE_LIBRARY_OPENITI_ENABLED = 'true';
+  try {
+    const openiti = new OpenITIConnector();
+    const openitiResults = await searchLibrary('ابن خلدون', { sources: ['openiti'], limit: 5 });
+    assert.equal(openitiResults.sources[0].status, 'ok');
+    assert.equal(openitiResults.results.length, 2);
+    const ibnKhaldun = openitiResults.results[0];
+    assert.equal(ibnKhaldun.title, 'مقدمة ابن خلدون');
+    assert.equal(ibnKhaldun.author, 'ابن خلدون');
+    assert.ok(ibnKhaldun.authors?.includes('Ibn Khaldun'));
+    assert.equal(ibnKhaldun.year, undefined, 'author death date is not misrepresented as publication year');
+    assert.equal((ibnKhaldun.metadata as any)?.authorDeathDate, '0808');
+    assert.equal(ibnKhaldun.language, 'ar');
+    assert.equal(ibnKhaldun.rights, RightsCategory.METADATA_ONLY);
+    assert.equal(ibnKhaldun.canImport, false);
+    assert.equal(ibnKhaldun.sourceUrl, 'https://raw.githubusercontent.com/OpenITI/0748AH/master/data/0748AH.Abd-al-Rahman-Ibn-Khaldun.Kitab_al-Ibar.mARkdown');
+    assert.equal(ibnKhaldun.providerFullTextUrl, ibnKhaldun.sourceUrl);
+    assert.equal(ibnKhaldun.textUrl, undefined, 'OpenITI provenance links must not be exposed as importable in-site text URLs');
+    assert.equal(openitiResults.results[1].sourceUrl, 'https://kitab-project.org/explore', 'untrusted record URLs are never promoted to clickable source links');
+    assert.equal(openitiResults.results[1].providerFullTextUrl, undefined);
+    const openitiRequest = new URL(requests.find(url => url.includes('kitab-metadata-api.azurewebsites.net/'))!);
+    assert.equal(openitiRequest.pathname, '/2025.1.9/version/all/');
+    assert.equal(openitiRequest.searchParams.get('search'), 'ابن خلدون');
+    assert.equal((await openiti.getBook({ record: ibnKhaldun })).data?.id, ibnKhaldun.id);
+    assertUnsupported(await openiti.getFullText());
+    assertUnsupported(await openiti.getDownloadLinks());
+    assert.equal(openiti.getSourceInformation().data?.websiteUrl, 'https://kitab-project.org/explore');
+  } finally {
+    if (oldOpenitiToggle === undefined) delete process.env.EARTH_ONE_LIBRARY_OPENITI_ENABLED;
+    else process.env.EARTH_ONE_LIBRARY_OPENITI_ENABLED = oldOpenitiToggle;
+  }
+
+  const noorResults = await searchLibrary('ابن خلدون', { sources: ['noorbook'], limit: 5 });
+  assert.equal(noorResults.sources[0].status, 'ok');
+  assert.equal(noorResults.results.length, 1);
+  assert.equal(noorResults.results[0].title, 'مقدمة ابن خلدون');
+  assert.equal(noorResults.results[0].rights, RightsCategory.METADATA_ONLY);
+  assert.equal(noorResults.results[0].canImport, false);
+
+  const islamwebResults = await searchLibrary('ابن خلدون', { sources: ['islamweb'], limit: 5 });
+  assert.equal(islamwebResults.sources[0].status, 'ok');
+  assert.equal(islamwebResults.results.length, 1);
+  assert.equal(islamwebResults.results[0].sourceUrl, 'https://www.islamweb.net/ar/library/content/3/84/index.php');
+  assert.equal(islamwebResults.results[0].canImport, false);
+
+  const qdlResults = await searchLibrary('ابن خلدون', { sources: ['qdl'], limit: 5 });
+  assert.equal(qdlResults.sources[0].status, 'ok');
+  assert.equal(qdlResults.results.length, 1);
+  assert.equal(qdlResults.results[0].title, 'Manuscript of Ibn Khaldun');
+  assert.equal(qdlResults.results[0].canImport, false);
+
+  const alwaraq = getLibraryConnector('alwaraq');
+  assert.ok(alwaraq);
+  const alwaraqResults = await searchLibrary('ابن خلدون', { sources: ['alwaraq'], limit: 5 });
+  assert.equal(alwaraqResults.sources[0].status, 'ok');
+  assert.equal(alwaraqResults.results.length, 1);
+  assert.equal(alwaraqResults.results[0].title, 'مقدمة ابن خلدون');
+  assert.equal(alwaraqResults.results[0].externalId, '/Core/SearchServlet/searchone?docid=3269');
+  assert.equal(alwaraqResults.results[0].rights, RightsCategory.METADATA_ONLY);
+  assert.equal(alwaraqResults.results[0].canImport, false);
+
+  const asfar = new AsfarConnector();
+  const asfarResults = await asfar.search('ابن خلدون', 5);
+  assert.equal(asfarResults.status, 'ok');
+  assert.equal(asfarResults.data?.length, 1);
+  assert.equal(asfarResults.data?.[0].title, 'مقدمة ابن خلدون');
+  assert.equal(asfarResults.data?.[0].sourceUrl, 'https://archive.org/details/asfar-archive-001');
+  assert.equal(asfarResults.data?.[0].canImport, false);
+  assert.equal(asfarResults.data?.[0].downloadLinks?.length, 0);
+  assertUnsupported(await asfar.getDownloadLinks({ id: 'asfar-archive-001:1' }));
+
   const openLibrary = new OpenLibraryConnector();
   const olResults = await openLibrary.search('example');
   assert.equal(olResults.status, 'ok');
@@ -789,7 +941,7 @@ async function main() {
   if (oldToggle === undefined) delete process.env.EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED;
   else process.env.EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED = oldToggle;
 
-  for (const id of ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela'] as const) {
+  for (const id of ['openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'asfar', 'openiti'] as const) {
     assert.ok(getLibraryConnector(id));
   }
   console.log('library connector offline tests: PASS');

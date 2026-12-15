@@ -10853,7 +10853,7 @@ app.get('/api/library/search', async (req, res) => {
     const coverOnly = req.query.coverOnly === 'true' || req.query.coverOnly === '1';
     // 2026-12-16 阿拉伯数字图书馆：默认只查阿拉伯文书源，中文/英文源不混入
     // （基础设施保留，显式 ?sources= 仍可查）。八源 + 已接阿语源并行。
-    const defaultSearchSources: LibrarySource[] = ['shamela','noorbook','waqfeya','aco','hindawi','openiti','asfar','ishamela','qurangallery','turath','islamhouse'];
+    const defaultSearchSources: LibrarySource[] = ['shamela','noorbook','waqfeya','aco','hindawi','openiti','asfar','ishamela','qurangallery','turath','islamhouse','alwaraq','islamweb','qdl', ...(process.env.QAF_AI_API_KEY?.trim() ? ['qaf' as LibrarySource] : [])];
     const effectiveSources = (selectedSources
       ? selectedSources.filter(src => src !== 'archive')
       : defaultSearchSources.filter(src => src !== 'archive' && src !== 'wikisource' && src !== 'ar_wikisource')) as LibrarySource[];
@@ -10865,7 +10865,7 @@ app.get('/api/library/search', async (req, res) => {
       isBookCompliant(r) &&
       (!coverOnly || hasVerifiedRealCover(r.coverImage)) &&
       !isJunkBook(r.title, r.author, r.source, r.description) &&
-      (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall','planetebook','kanripo'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl)
+      (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall','planetebook','kanripo','asfar','openiti','alwaraq','islamweb','noorbook','qdl','qaf'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl)
     );
     // 2026-12-16：搜索/打开/阅读不自动入库、不自动上书架；只有用户主动加入书架才保存。
     res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), facets: buildLibraryFacets(cleanResults), sources: result.sources });
