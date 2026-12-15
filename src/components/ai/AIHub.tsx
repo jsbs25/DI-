@@ -3987,7 +3987,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           void handleImageFiles(e.dataTransfer.files);
         }
       }}
-      className={`i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars relative flex h-full min-h-0 flex-col bg-[var(--i2-bg)] pt-[var(--one-safe-top)] text-[var(--i2-text)] ${sysKbOpen ? 'pb-0' : 'pb-[var(--one-safe-bottom)]'}`}
+      className={`one-ai-center i2-page i2-mod i2-page-enter i2-vars-original eo-original-vars relative flex h-full min-h-0 flex-col bg-transparent pt-[var(--one-safe-top)] text-[var(--i2-text)] ${sysKbOpen ? 'pb-0' : 'pb-[var(--one-safe-bottom)]'}`}
     >
       {/* Calm Muse Full-Canvas Drag-and-Drop Overlay */}
       {isDragOver && (
@@ -4056,7 +4056,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
         {/* Primary Active Surface Pane */}
         <section
-          className={`relative flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--i2-bg)] transition-[width] ${
+          className={`one-ai-center-pane relative flex min-h-0 min-w-0 flex-1 flex-col bg-transparent transition-[width] ${
             workspaceOpen
               ? workspaceExpanded
                 ? 'hidden'
@@ -4528,30 +4528,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           >
             <div className={`mx-auto flex w-full max-w-[760px] flex-col pb-4 sm:pb-6 ${showMemoryDrawer ? 'pt-3 sm:pt-5' : sysKbOpen ? (liveVoiceActive ? 'pt-[152px]' : 'pt-[112px]') : liveVoiceActive ? 'pt-[248px] sm:pt-[256px]' : 'pt-[208px] sm:pt-[216px]'}`}>
               {messages.length === 0 && (() => {
-                const hr = new Date().getHours();
-                const greeting = isZh
-                  ? hr < 6
-                    ? '夜深了，我一直在'
-                    : hr < 12
-                      ? '早上好，今天想一起做点什么？'
-                      : hr < 18
-                        ? '下午好，有什么我可以帮你？'
-                        : '晚上好，随时对我说'
-                  : hr < 12
-                    ? 'Good morning — what shall we work on?'
-                    : hr < 18
-                      ? 'Good afternoon — how can I help?'
-                      : 'Good evening — I’m right here.';
                 return (
                   <div className="mx-auto mt-4 flex w-full max-w-[460px] flex-col items-center text-center">
-                    <h1 className="text-[20px] font-medium tracking-tight text-[var(--i2-text)] [text-wrap:balance] sm:text-[22px]">
-                      {greeting}
-                    </h1>
-                    <p className="mt-1.5 text-[12.5px] text-[var(--i2-text-tertiary)]">
-                      {isZh
-                        ? '点击头像随时语音聊 · 拖入图片或文档直接发给我 · 输入 / 唤起快捷指令'
-                        : 'Tap portrait to talk live · Drop images or files · Type / for commands'}
-                    </p>
 
                     {/* Whisper-quiet Muse conversational sparks (zero heavy dashboard boxes) */}
                     <div className="mt-7 w-full divide-y divide-[var(--i2-border)]/70 border-y border-[var(--i2-border)]/70 text-left">
@@ -4951,9 +4929,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     void handleSend();
                   }
                 }}
-                placeholder={isZh ? `给 ${companionDisplayName} 发消息，或输入 / 唤起能力指令…` : `Message ${companionDisplayName}, or type / for commands…`}
+                placeholder={isZh ? `给 ${companionDisplayName} 发消息` : `Message ${companionDisplayName}`}
                 aria-label={isZh ? `给 ${companionDisplayName} 发消息` : `Message ${companionDisplayName}`}
-                className="one-composer-field max-h-[130px] min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[16px] sm:text-[15px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
+                className="one-composer-field h-[36px] max-h-[130px] min-h-[36px] flex-1 resize-none overflow-y-auto bg-transparent px-1.5 py-[6px] text-[16px] leading-[24px] sm:text-[15px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] outline-none"
               />
 
               <button

@@ -3393,3 +3393,14 @@ html:not(.pink-theme):not(.one-reader-active) .one-library-main { scroll-padding
   html:not(.pink-theme) main{ padding-bottom:calc(1.5rem + var(--one-safe-bottom,0px)); }
   html:not(.pink-theme):not(.one-reader-active) .one-library-main{ scroll-padding-bottom:calc(2rem + var(--one-safe-bottom,0px)); }
 }
+
+
+/* 2026-12-15 AI中心花纹透出：根容器与主区 section 透明（此前透明规则只管 div，section 实色漏网盖花纹）；
+   输入框单行完整不切。002 粉色底、阅读器纸色不变。 */
+html:not(.one-reader-active) .one-ai-center,
+html:not(.one-reader-active) .one-ai-center-pane {
+  background: transparent !important;
+  background-color: transparent !important;
+  background-image: none !important;
+}
+.one-ai-center .one-composer-field { line-height: 24px; }
