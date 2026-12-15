@@ -35,7 +35,7 @@ function drawStroke(
   pageWidth: number,
   pageHeight: number,
 ) {
-  if (stroke.points.length < 2) return;
+  if (stroke.points.length < 1) return;
   const widthScale = pageWidth / 1000;
   ctx.save();
   ctx.strokeStyle = stroke.color;
@@ -44,6 +44,18 @@ function drawStroke(
   ctx.lineJoin = 'round';
   ctx.globalAlpha = stroke.tool === 'highlighter' ? 0.28 : 0.96;
   ctx.globalCompositeOperation = stroke.tool === 'highlighter' ? 'multiply' : 'source-over';
+
+  if (stroke.points.length === 1) {
+    const point = stroke.points[0];
+    const pressure = Math.max(0.32, point.pressure);
+    const base = stroke.tool === 'highlighter' ? Math.max(7, stroke.width * 2.4) : stroke.width;
+    const radius = Math.max(0.45, base * widthScale * pressure / 2);
+    ctx.beginPath();
+    ctx.arc(point.x * pageWidth, point.y * pageHeight, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return;
+  }
 
   for (let i = 1; i < stroke.points.length; i += 1) {
     const a = stroke.points[i - 1];
@@ -129,7 +141,7 @@ export const PdfInkLayer: React.FC<PdfInkLayerProps> = ({
       if (annotation.inkStroke) drawStroke(ctx, annotation.inkStroke, rect.width, rect.height);
     }
     const active = activeStrokeRef.current;
-    if (active && active.points.length > 1) {
+    if (active && active.points.length > 0) {
       const preview: BookInkStroke = {
         tool: tool === 'highlighter' ? 'highlighter' : 'pen',
         color,
@@ -222,7 +234,14 @@ export const PdfInkLayer: React.FC<PdfInkLayerProps> = ({
     if (!active || active.pointerId !== event.pointerId) return;
     activeStrokeRef.current = null;
     const rect = canvasRef.current?.getBoundingClientRect();
-    if (rect && active.points.length >= 2) {
+    const finalPoint = readPoint(event.nativeEvent);
+    if (finalPoint) {
+      const last = active.points[active.points.length - 1];
+      if (!last || Math.hypot(finalPoint.x - last.x, finalPoint.y - last.y) > 0.0002) {
+        active.points.push(finalPoint);
+      }
+    }
+    if (rect && active.points.length >= 1) {
       const pixelWidth = tool === 'highlighter' ? Math.max(width, 7) : width;
       onCreate({
         tool: tool === 'highlighter' ? 'highlighter' : 'pen',
@@ -232,7 +251,7 @@ export const PdfInkLayer: React.FC<PdfInkLayerProps> = ({
       }, pageNumber);
     }
     redrawRef.current();
-  }, [color, onCreate, pageNumber, tool, width]);
+  }, [color, onCreate, pageNumber, readPoint, tool, width]);
 
   return (
     <canvas
