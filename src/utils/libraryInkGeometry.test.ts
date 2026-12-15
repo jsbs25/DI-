@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hitTestInkStroke, pointToSegmentDistanceSq } from './libraryInkGeometry.ts';
 import { sanitizeBookInkStroke } from '../../server/library/ink.ts';
-import type { BookInkStroke } from '../types/index.ts';
+import type { BookInkStroke, BookAnnotation } from '../types/index.ts';
+import { replaceRestoredInkHistoryEntry, type InkHistoryEntry } from './libraryInkHistory.ts';
 
 const point = (x: number, y: number, pressure = 0.5) => ({ x, y, pressure });
 
@@ -67,4 +68,44 @@ test('hit-tests a drawn segment and does not accept distant taps', () => {
 
 test('point-to-segment distance handles a zero-length segment', () => {
   assert.equal(pointToSegmentDistanceSq(0.5, 0.5, 0.5, 0.5, 0.5, 0.5), 0);
+});
+
+
+test('restoring an erased stroke replaces its original add command in place', () => {
+  const makeAnnotation = (id: string): BookAnnotation => ({
+    id,
+    bookId: 'book-1',
+    chapterId: 'page_1',
+    selectedText: '',
+    note: '',
+    kind: 'ink',
+    pageIndex: 1,
+    createdAt: '2026-12-15T00:00:00.000Z',
+  });
+  const first = makeAnnotation('stroke-a-old');
+  const second = makeAnnotation('stroke-b');
+  const restored = makeAnnotation('stroke-a-restored');
+  const history: InkHistoryEntry[] = [
+    { action: 'add', annotation: first },
+    { action: 'add', annotation: second },
+  ];
+  const next = replaceRestoredInkHistoryEntry(history, first.id, restored);
+  assert.deepEqual(next.map((entry) => entry.annotation.id), ['stroke-a-restored', 'stroke-b']);
+  assert.deepEqual(next.map((entry) => entry.action), ['add', 'add']);
+});
+
+test('restoring a stroke from an earlier session does not invent an undo creation command', () => {
+  const restored: BookAnnotation = {
+    id: 'stroke-restored',
+    bookId: 'book-1',
+    chapterId: 'page_1',
+    selectedText: '',
+    note: '',
+    kind: 'ink',
+    pageIndex: 1,
+    createdAt: '2026-12-15T00:00:00.000Z',
+  };
+  const history: InkHistoryEntry[] = [{ action: 'add', annotation: { ...restored, id: 'other-stroke' } }];
+  const next = replaceRestoredInkHistoryEntry(history, 'old-session-stroke', restored);
+  assert.deepEqual(next, history);
 });
