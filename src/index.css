@@ -3387,3 +3387,9 @@ html:not(.pink-theme):not(.one-reader-active) #root div[class*="--color-one-bg"]
   background-image: none !important;
 }
 html:not(.pink-theme):not(.one-reader-active) .one-library-main { scroll-padding-bottom: calc(10rem + var(--one-safe-bottom, 0px)); }
+
+/* 2026-12-15 用户定版：电脑/平板(lg+,有左侧栏)去掉底部胶囊导航，手机保留；lg 底部留白同步收回 */
+@media (min-width:1024px){
+  html:not(.pink-theme) main{ padding-bottom:calc(1.5rem + var(--one-safe-bottom,0px)); }
+  html:not(.pink-theme):not(.one-reader-active) .one-library-main{ scroll-padding-bottom:calc(2rem + var(--one-safe-bottom,0px)); }
+}
