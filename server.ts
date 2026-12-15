@@ -10866,7 +10866,7 @@ app.get('/api/library/search', async (req, res) => {
       (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall','planetebook','kanripo','asfar','openiti','alwaraq','islamweb','noorbook','qdl','qaf'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl)
     );
     try { absorbExternalRecords(cleanResults); } catch { /* 入库失败不挡搜索 */ }
-    res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), facets: buildLibraryFacets(cleanResults) });
+    res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), sources: result.sources, facets: buildLibraryFacets(cleanResults) });
   } catch (err: any) {
     console.error('Library connector search failed:', err);
     res.status(502).json({ success: false, error: 'Library search failed; retry later.' });
