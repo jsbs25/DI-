@@ -1718,9 +1718,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               pageIndex: page,
             });
           }}
-          onDeleteAnnotation={(annId) => {
-            void removeAnnotation(annId);
-          }}
+          onDeleteAnnotation={(annId) => removeAnnotation(annId)}
           onTogglePageBookmark={(page, excerpt) => {
             const existing = annotations.find((a) => a.kind === 'bookmark' && a.pageIndex === page);
             if (existing) {
