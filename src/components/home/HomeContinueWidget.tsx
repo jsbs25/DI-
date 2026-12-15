@@ -115,16 +115,7 @@ export const HomeContinueWidget: React.FC<Props> = ({
 
   return (
     <div className={`one-home-reading-widget${pinkTheme ? ' one-home-reading-widget-pink' : ''}`} aria-label={isZh ? '继续阅读' : 'Continue reading'}>
-      <div className="one-home-reading-widget-heading">
-        <div>
-          <span className="one-home-reading-widget-kicker">{isZh ? '你的书架' : lang === 'ar' ? 'رف كتبك' : 'YOUR SHELF'}</span>
-          <h3>{isZh ? '继续阅读' : lang === 'ar' ? 'متابعة القراءة' : 'Continue reading'}</h3>
-        </div>
-        {proverb}
-        <button type="button" className="one-home-section-link" onClick={() => onSelectTab('library')}>
-          {isZh ? '全部书籍' : lang === 'ar' ? 'كل الكتب' : 'All books'}
-        </button>
-      </div>
+
 
       {all === null ? (
         <div className="one-home-books-grid" aria-hidden="true">
