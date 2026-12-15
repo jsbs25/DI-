@@ -14,6 +14,7 @@ import {
 import { searchYouTubeVideos } from './youtubeSearch.ts';
 import { buildBilibiliEmbedUrl, searchBilibiliVideos } from './bilibiliCrawler.ts';
 import { enrichBooksWithRealCovers } from './dailyLibraryCurator.ts';
+import { isBookCompliant, isQueryCompliant } from './integrations/libraries/complianceAndGallery.ts';
 import {
   ARCHIVE_FORMAL_BOOK_EXCLUSION,
   cleanFormalBookTitle,
@@ -299,7 +300,7 @@ export async function crawlOpenBooks(
   limit = 16
 ): Promise<{ results: CrawledBook[]; sources: Array<{ source: string; count: number; ok: boolean }> }> {
   const q = query.trim();
-  if (!q) return { results: [], sources: [] };
+  if (!q || !isQueryCompliant(q)) return { results: [], sources: [] };
 
   const [googleBooks, ol, iaTexts, gutenberg, ws, arws] = await Promise.all([
     withTimeout(searchGoogleBooksCrawler(q, Math.min(8, limit)), 4000),
@@ -337,7 +338,7 @@ export async function crawlOpenBooks(
   const filterFormal = (list: CrawledBook[]): CrawledBook[] =>
     list
       .filter((item) =>
-        isFormalPublishedBook({
+        isBookCompliant(item) && isFormalPublishedBook({
           title: item.title,
           author: item.author,
           description: item.description,

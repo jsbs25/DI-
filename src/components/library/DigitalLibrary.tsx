@@ -238,6 +238,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     books: ExternalRecord[];
   }>>([]);
   const [rotatingBooks, setRotatingBooks] = useState<ExternalRecord[]>([]);
+  const [curatedCollections, setCuratedCollections] = useState<Array<{
+    id: string;
+    title: string;
+    subtitle: string;
+    description: string;
+    items: ExternalRecord[];
+  }>>([]);
+  const [activeCuratedTab, setActiveCuratedTab] = useState<string>('all');
   const [resourceCategory, setResourceCategory] = useState('全部');
   const [categoryBooks, setCategoryBooks] = useState<ExternalRecord[]>([]);
   const [openingExternalId, setOpeningExternalId] = useState<string | null>(null);
@@ -271,6 +279,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         .catch(() => {});
     };
     load();
+    fetch('/api/library/curated-gallery', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (alive && Array.isArray(d?.collections)) {
+          setCuratedCollections(d.collections);
+        }
+      })
+      .catch(() => {});
     const timer = window.setInterval(load, 5 * 60 * 1000);
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
@@ -2459,7 +2475,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   </div>
                 ))}
               </div>
-            ) : filteredBooks.length === 0 && !(navSection === 'home' && !searchQuery.trim() && (categoryBooks.length > 0 || homeShelves.length > 0 || rotatingBooks.length > 0)) ? (
+            ) : filteredBooks.length === 0 && !(navSection === 'home' && !searchQuery.trim() && (categoryBooks.length > 0 || homeShelves.length > 0 || curatedCollections.length > 0 || rotatingBooks.length > 0)) ? (
               <div className="py-16 text-center max-w-sm mx-auto space-y-3">
                 <BookOpen className="w-8 h-8 mx-auto text-[var(--i2-text-quaternary)] dark:text-[var(--i2-text-secondary)]" />
                 <h3 className="text-[16px] font-medium">
@@ -2674,8 +2690,94 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       {locale === 'en' ? 'Loading complete books for this category…' : '该分类完整厚书正在同步中，可切换精选大厅或直接搜索。'}
                     </div>
                   )
-                ) : homeShelves.length > 0 ? (
-                  <div className="space-y-11">
+                ) : (homeShelves.length > 0 || curatedCollections.length > 0) ? (
+                  <div className="space-y-12">
+                    {curatedCollections.length > 0 && (
+                      <section className="space-y-7">
+                        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-black/[0.08] dark:border-white/[0.08] pb-3.5">
+                          <div>
+                            <p className="text-[11px] font-semibold tracking-[0.14em] uppercase text-[#7A756D] dark:text-[#9A948B]">
+                              {locale === 'en' ? 'CURATED REAL-COVER PURE LITERATURE' : locale === 'ar' ? 'مختارات الأدب العالمي بأغلفة حقيقية' : '严选高清实封纯文学典藏馆'}
+                            </p>
+                            <h2 className="text-[20px] font-bold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8] mt-1">
+                              {locale === 'en' ? 'Chinese · Arabic · Western Fine Editions' : locale === 'ar' ? 'الروائع الصينية والعربية والغربية' : '中 · 阿 · 欧美名家精装典藏'}
+                            </h2>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {[
+                              { id: 'all', label: locale === 'en' ? 'All' : locale === 'ar' ? 'الكل' : '全部精品' },
+                              { id: 'zh_literature', label: locale === 'en' ? 'Chinese Classics' : locale === 'ar' ? 'الأدب الصيني' : '中文经典' },
+                              { id: 'ar_literature', label: locale === 'en' ? 'Arabic Literature' : locale === 'ar' ? 'الأدب العربي' : '阿拉伯文学' },
+                              { id: 'western_classics', label: locale === 'en' ? 'Western Fine Editions' : locale === 'ar' ? 'الكلاسيكيات الغربية' : '欧美名著精装' },
+                            ].map((tab) => (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setActiveCuratedTab(tab.id)}
+                                className={`px-3 py-1 rounded-md text-[12px] font-medium border transition-colors ${
+                                  activeCuratedTab === tab.id
+                                    ? 'bg-[#1C1B19] text-white border-[#1C1B19] dark:bg-[#F2EFE8] dark:text-[#1C1B19] dark:border-[#F2EFE8]'
+                                    : 'bg-transparent text-[#6E6A63] border-black/[0.09] hover:text-[#1C1B19] dark:text-[#9A948B] dark:border-white/[0.10] dark:hover:text-[#F2EFE8]'
+                                }`}
+                              >
+                                {tab.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="space-y-10">
+                          {curatedCollections
+                            .filter((col) => activeCuratedTab === 'all' || col.id === activeCuratedTab)
+                            .map((col) => (
+                              <div key={col.id} className="space-y-4">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                  <h3 className="text-[16.5px] font-semibold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
+                                    {col.title}
+                                  </h3>
+                                  <span className="text-[11.5px] tracking-wider uppercase text-[#868179] dark:text-[#8E887E]">
+                                    {col.subtitle}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-4 gap-y-7 sm:gap-x-7 sm:gap-y-10">
+                                  {col.items.map((record) => (
+                                    <AppleGalleryBookCard
+                                      key={record.id}
+                                      title={record.title}
+                                      author={record.author}
+                                      coverImage={record.coverImage}
+                                      language={record.language}
+                                      pageCount={record.pageCount}
+                                      format={record.format}
+                                      sourceName={record.sourceName}
+                                      isOpening={openingExternalId === record.id}
+                                      isDownloading={cloudDownloadingIds.has(record.id)}
+                                      isInShelf={isRecordInShelf(record)}
+                                      locale={locale}
+                                      onOpen={() => {
+                                        void openExternalInReader(record).catch((err: any) => {
+                                          setExternalOpenNotice({
+                                            title: record.title,
+                                            message: err?.message || (locale === 'en' ? 'This book is temporarily unavailable. Please try again.' : '该图书暂时无法打开，请稍后再试。'),
+                                            officialUrl: record.officialUrl || record.sourceUrl,
+                                          });
+                                        });
+                                      }}
+                                      onCloudDownload={(e) => {
+                                        e.stopPropagation();
+                                        void handleCloudDownloadExternal(record);
+                                      }}
+                                      onInspect={(e) => {
+                                        e.stopPropagation();
+                                        handleInspectExternalRecord(record);
+                                      }}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+                      </section>
+                    )}
                     {homeShelves.map((shelf) => (
                       <section key={shelf.id} className="space-y-5">
                         <div className="flex items-end justify-between gap-4 border-b border-black/[0.07] dark:border-white/[0.08] pb-2.5">

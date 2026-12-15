@@ -15,6 +15,7 @@ const ALLOWED_EPUB_HOSTS = [
   'gutenberg.org', 'archive.org', 'openlibrary.org',
   'wikisource.org', 'wikimedia.org', 'wikibooks.org',
   'standardebooks.org', 'feedbooks.com',
+  'planetebook.com', 'planetebook.wpengine.com',
 ];
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
@@ -48,6 +49,7 @@ const CONNECTOR_EPUB_HOSTS: Record<string, string[]> = {
   wikibooks: ['wikibooks.org', 'wikimedia.org'],
   standardebooks: ['standardebooks.org'],
   feedbooks: ['feedbooks.com'],
+  planetebook: ['planetebook.com', 'planetebook.wpengine.com'],
 };
 
 /** Return only a stored EPUB URL backed by an explicitly reusable connector record. */

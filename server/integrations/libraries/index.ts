@@ -14,8 +14,33 @@ import {
   createShugeConnector,
   fetchCtextChapters,
   resolveUnpaywallOpenAccess,
+  createPlanetEbookConnector,
+  createKanripoConnector,
+  fetchKanripoBookChapters,
 } from './megaConnectors.ts';
-export { fetchCtextChapters, resolveUnpaywallOpenAccess };
+import {
+  ALLOWED_COVER_HOSTS,
+  buildCoverProxyUrl,
+  getCuratedLiteraryGallery,
+  hasVerifiedRealCover,
+  isBookCompliant,
+  isQueryCompliant,
+  type CuratedGalleryBook,
+  type CuratedGalleryCollection,
+} from './complianceAndGallery.ts';
+export {
+  fetchCtextChapters,
+  resolveUnpaywallOpenAccess,
+  fetchKanripoBookChapters,
+  ALLOWED_COVER_HOSTS,
+  buildCoverProxyUrl,
+  getCuratedLiteraryGallery,
+  hasVerifiedRealCover,
+  isBookCompliant,
+  isQueryCompliant,
+  type CuratedGalleryBook,
+  type CuratedGalleryCollection,
+};
 
 export enum RightsCategory {
   PUBLIC_DOMAIN = 'PUBLIC_DOMAIN',
@@ -28,7 +53,7 @@ export enum RightsCategory {
   UNKNOWN = 'UNKNOWN'
 }
 
-export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall';
+export type LibrarySource = 'openlibrary' | 'archive' | 'gutenberg' | 'googlebooks' | 'europeana' | 'wikisource' | 'ar_wikisource' | 'openalex' | 'crossref' | 'arxiv' | 'europepmc' | 'pmc' | 'pubmed' | 'shamela' | 'qurangallery' | 'loc' | 'doaj' | 'semanticscholar' | 'core' | 'hindawi' | 'turath' | 'islamhouse' | 'standardebooks' | 'aco' | 'waqfeya' | 'alwaraq' | 'islamweb' | 'noorbook' | 'qdl' | 'qaf' | 'ctext' | 'shuge' | 'doab' | 'gutendex' | 'unpaywall' | 'planetebook' | 'kanripo';
 export type ConnectorStatus = 'ok' | 'error' | 'unsupported';
 export interface ExternalLibraryRecord {
   id: string;
@@ -128,6 +153,7 @@ export interface SourceSearchStatus {
 export interface LibrarySearchOptions {
   sources?: LibrarySource[];
   limit?: number;
+  coverOnly?: boolean;
   /** Per-source search budget in ms; slower sources are reported as timed out so first results stay fast. */
   timeoutMs?: number;
 }
@@ -208,7 +234,9 @@ const SOURCE_NAMES: Record<LibrarySource, string> = {
   shuge: 'Shuge Rare Books',
   doab: 'DOAB Open Access Books',
   gutendex: 'Gutendex',
-  unpaywall: 'Unpaywall'
+  unpaywall: 'Unpaywall',
+  planetebook: 'Planet eBook',
+  kanripo: 'Kanripo 汉籍库'
 };
 const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: string }> = {
   openlibrary: { env: 'EARTH_ONE_LIBRARY_OPENLIBRARY_ENABLED', website: 'https://openlibrary.org', api: 'https://openlibrary.org/search.json' },
@@ -245,7 +273,9 @@ const SOURCE_CONFIG: Record<LibrarySource, { env: string; website: string; api: 
   shuge: { env: 'EARTH_ONE_LIBRARY_SHUGE_ENABLED', website: 'https://www.shuge.org', api: 'https://new.shuge.org/wp-json/wp/v2/posts' },
   doab: { env: 'EARTH_ONE_LIBRARY_DOAB_ENABLED', website: 'https://directory.doabooks.org', api: 'https://directory.doabooks.org/rest/search' },
   gutendex: { env: 'EARTH_ONE_LIBRARY_GUTENDEX_ENABLED', website: 'https://gutendex.com', api: 'https://gutendex.com/books/' },
-  unpaywall: { env: 'EARTH_ONE_LIBRARY_UNPAYWALL_ENABLED', website: 'https://unpaywall.org', api: 'https://api.unpaywall.org/v2/' }
+  unpaywall: { env: 'EARTH_ONE_LIBRARY_UNPAYWALL_ENABLED', website: 'https://unpaywall.org', api: 'https://api.unpaywall.org/v2/' },
+  planetebook: { env: 'EARTH_ONE_LIBRARY_PLANETEBOOK_ENABLED', website: 'https://www.planetebook.com', api: 'https://www.planetebook.com/wp-json/wp/v2/posts' },
+  kanripo: { env: 'EARTH_ONE_LIBRARY_KANRIPO_ENABLED', website: 'https://www.kanripo.org', api: 'https://api.github.com/repos/kanripo/' }
 };
 const CACHE_TTL_MS = 60_000;
 const MIN_REQUEST_INTERVAL_MS = 1_000;
@@ -3133,7 +3163,7 @@ export class StandardEbooksConnector implements LibraryConnector {
         const title = decodeXml((body.match(/property="schema:name">([^<]+)<\/span>/)?.[1] || '').trim());
         if (!title) continue;
         const author = decodeXml((body.match(/class="author"[\s\S]*?property="schema:name">([^<]+)<\/span>/)?.[1] || '').trim());
-        const cover = body.match(/<img src="([^"]+cover@2x\.jpg)"/)?.[1];
+        const cover = body.match(/srcset="([^"]*cover@2x\.jpg)/)?.[1]?.split(/\s+/)[0] || body.match(/<img[^>]+src="([^"]+cover[^"]*\.jpg)"/)?.[1];
         records.push(standardEbooksRecord(slug, title, author, cover ? `https://standardebooks.org${cover}` : undefined));
         if (records.length >= cap(limit)) break;
       }
@@ -3144,7 +3174,7 @@ export class StandardEbooksConnector implements LibraryConnector {
   }
 
   async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
-    const slug = String(locator.externalId || locator.identifier || locator.id || locator.record?.externalId || '').replace(/^standardebooks:/, '');
+    const slug = String(locator.externalId || locator.identifier || locator.id || locator.record?.externalId || '').replace(/^standardebooks:/, '').replace(/^\/?ebooks\//, '');
     if (!/^[a-z0-9-]+\/[a-z0-9-]+(\/[a-z0-9-]+)?$/.test(slug)) return failed(new Error('Standard Ebooks requires an author/title slug'));
     try {
       const html = await requestText(this.source, `https://standardebooks.org/ebooks/${slug}`);
@@ -3769,7 +3799,9 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
     shuge: createShugeConnector(megaDeps),
     doab: createDoabConnector(megaDeps),
     gutendex: createGutendexConnector(megaDeps),
-    unpaywall: new UnpaywallConnector()
+    unpaywall: new UnpaywallConnector(),
+    planetebook: createPlanetEbookConnector(megaDeps),
+    kanripo: createKanripoConnector(megaDeps)
   };
 }
 
@@ -3872,7 +3904,10 @@ function dedupeByExactIdentifier(records: ExternalLibraryRecord[]): ExternalLibr
 }
 
 export async function searchLibrary(query: string, options: LibrarySearchOptions = {}): Promise<{ results: ExternalLibraryRecord[]; sources: SourceSearchStatus[] }> {
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'ctext', 'shuge', 'doab', 'gutendex'];
+  if (!isQueryCompliant(query)) {
+    return { results: [], sources: [] };
+  }
+  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex'];
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
@@ -3898,10 +3933,15 @@ export async function searchLibrary(query: string, options: LibrarySearchOptions
   const results: ExternalLibraryRecord[] = [];
   const sources: SourceSearchStatus[] = [...disabledStatuses];
   for (const { connector, response } of settled) {
-    if (response.status === 'ok') results.push(...(response.data || []));
-    sources.push({ source: connector.source, name: SOURCE_NAMES[connector.source], status: response.status, count: response.data?.length || 0, reason: response.reason });
+    const filteredData = response.status === 'ok'
+      ? (response.data || []).filter(r => isBookCompliant(r) && (!options.coverOnly || hasVerifiedRealCover(r.coverImage)))
+      : [];
+    if (response.status === 'ok') results.push(...filteredData);
+    sources.push({ source: connector.source, name: SOURCE_NAMES[connector.source], status: response.status, count: filteredData.length, reason: response.reason });
   }
-  return { results: dedupeByExactIdentifier(results), sources };
+  const deduped = dedupeByExactIdentifier(results);
+  deduped.sort((a, b) => Number(hasVerifiedRealCover(b.coverImage)) - Number(hasVerifiedRealCover(a.coverImage)));
+  return { results: deduped, sources };
 }
 
 export function clearLibraryConnectorCache(): void {

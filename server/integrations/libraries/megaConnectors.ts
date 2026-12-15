@@ -5,6 +5,8 @@
  * - Chinese Classical & Heritage: CText (中国哲学书电子化计划), Shuge (书格)
  */
 
+import { hasVerifiedRealCover, isBookCompliant } from './complianceAndGallery.ts';
+
 export interface ConnectorSharedDeps<TSource extends string, TRecord, TFullText, TLocator, TResponse, TSourceInfo> {
   RightsCategory: {
     PUBLIC_DOMAIN: any;
@@ -583,7 +585,7 @@ export function createHindawiConnector(deps: ConnectorSharedDeps<any, any, any, 
             sourceUrl: officialUrl,
             providerFullTextUrl: officialUrl,
             epubUrl,
-            textUrl: pdfUrl,
+            pdfUrl,
             downloadLinks: [epubUrl, pdfUrl],
             rights: deps.RightsCategory.OPEN_ACCESS,
             rightsNote: 'Free open-access Arabic book published officially by Hindawi Foundation.',
@@ -643,21 +645,21 @@ export function createHindawiConnector(deps: ConnectorSharedDeps<any, any, any, 
 // ---------------------------------------------------------------------------
 // 6. CText (中国哲学书电子化计划 — Classical Chinese Texts & URN API)
 // ---------------------------------------------------------------------------
-const CURATED_CTEXT_URNS: Array<{ urn: string; title: string; author: string; year: string; desc: string }> = [
-  { urn: 'ctp:analects', title: '论语 (Analects)', author: '孔子及其弟子', year: '先秦', desc: '儒家核心经典，记录孔子及其弟子言行。' },
-  { urn: 'ctp:dao-de-jing', title: '道德经 (Dao De Jing)', author: '老子', year: '先秦', desc: '道家哲学根本典籍，八十一章阐发道与德。' },
-  { urn: 'ctp:zhuangzi', title: '庄子 (Zhuangzi)', author: '庄周', year: '战国', desc: '道家代表作，汪洋恣肆，深究天地万物与精神自由。' },
+const CURATED_CTEXT_URNS: Array<{ urn: string; title: string; author: string; year: string; desc: string; coverImage?: string }> = [
+  { urn: 'ctp:analects', title: '论语 (Analects)', author: '孔子及其弟子', year: '先秦', desc: '儒家核心经典，记录孔子及其弟子言行。', coverImage: 'https://covers.openlibrary.org/b/id/727362-L.jpg' },
+  { urn: 'ctp:dao-de-jing', title: '道德经 (Dao De Jing)', author: '老子', year: '先秦', desc: '道家哲学根本典籍，八十一章阐发道与德。', coverImage: 'https://covers.openlibrary.org/b/id/662232-L.jpg' },
+  { urn: 'ctp:zhuangzi', title: '庄子 (Zhuangzi)', author: '庄周', year: '战国', desc: '道家代表作，汪洋恣肆，深究天地万物与精神自由。', coverImage: 'https://covers.openlibrary.org/b/id/9147609-L.jpg' },
   { urn: 'ctp:mengzi', title: '孟子 (Mengzi)', author: '孟轲', year: '战国', desc: '四书之一，倡导性善论与仁政学说。' },
-  { urn: 'ctp:art-of-war', title: '孙子兵法 (The Art of War)', author: '孙武', year: '春秋', desc: '中国现存最早的兵书与战略经典。' },
+  { urn: 'ctp:art-of-war', title: '孙子兵法 (The Art of War)', author: '孙武', year: '春秋', desc: '中国现存最早的兵书与战略经典。', coverImage: 'https://covers.openlibrary.org/b/id/4849549-L.jpg' },
   { urn: 'ctp:book-of-changes', title: '周易 (I Ching)', author: '周文王 / 孔子传', year: '先秦', desc: '群经之首，阐述阴阳变化与宇宙哲理。' },
-  { urn: 'ctp:shiji', title: '史记 (Records of the Grand Historian)', author: '司马迁', year: '西汉', desc: '中国第一部纪传体通史，二十四史之首。' },
+  { urn: 'ctp:shiji', title: '史记 (Records of the Grand Historian)', author: '司马迁', year: '西汉', desc: '中国第一部纪传体通史，二十四史之首。', coverImage: 'https://covers.openlibrary.org/b/id/144072-L.jpg' },
   { urn: 'ctp:xunzi', title: '荀子 (Xunzi)', author: '荀况', year: '战国', desc: '先秦儒家集大成著作，重礼法与劝学。' },
   { urn: 'ctp:mozi', title: '墨子 (Mozi)', author: '墨翟', year: '战国', desc: '墨家经典，主张兼爱、非攻、尚贤与逻辑辨学。' },
   { urn: 'ctp:hanfeizi', title: '韩非子 (Han Feizi)', author: '韩非', year: '战国', desc: '法家集大成著作，融法、术、势于一体。' },
   { urn: 'ctp:shijing', title: '诗经 (Book of Poetry)', author: '先秦无名氏等', year: '先秦', desc: '中国最早的诗歌总集，风雅颂三体共三百零五篇。' },
-  { urn: 'ctp:hongloumeng', title: '红楼梦 (Dream of the Red Chamber)', author: '曹雪芹', year: '清', desc: '中国古典四大名著之首。' },
-  { urn: 'ctp:sanguo-yanyi', title: '三国演义 (Romance of the Three Kingdoms)', author: '罗贯中', year: '明', desc: '中国古典长篇章回体历史演义小说。' },
-  { urn: 'ctp:xiyouji', title: '西游记 (Journey to the West)', author: '吴承恩', year: '明', desc: '中国古典神魔浪漫主义长篇小说。' }
+  { urn: 'ctp:hongloumeng', title: '红楼梦 (Dream of the Red Chamber)', author: '曹雪芹', year: '清', desc: '中国古典四大名著之首。', coverImage: 'https://covers.openlibrary.org/b/id/9005335-L.jpg' },
+  { urn: 'ctp:sanguo-yanyi', title: '三国演义 (Romance of the Three Kingdoms)', author: '罗贯中', year: '明', desc: '中国古典长篇章回体历史演义小说。', coverImage: 'https://covers.openlibrary.org/b/id/5445126-L.jpg' },
+  { urn: 'ctp:xiyouji', title: '西游记 (Journey to the West)', author: '吴承恩', year: '明', desc: '中国古典神魔浪漫主义长篇小说。', coverImage: 'https://covers.openlibrary.org/b/id/8246231-L.jpg' }
 ];
 
 export async function fetchCtextChapters(urn: string, simplified = true, maxChapters = 18): Promise<{
@@ -737,6 +739,7 @@ export function createCtextConnector(deps: ConnectorSharedDeps<any, any, any, an
             author: item.author,
             language: 'zh',
             year: item.year,
+            coverImage: item.coverImage,
             description: `${item.desc} · 支持简繁转换与站内逐章精读`,
             sourceUrl: officialUrl,
             providerFullTextUrl: officialUrl,
@@ -842,8 +845,8 @@ export function createShugeConnector(deps: ConnectorSharedDeps<any, any, any, an
       if (!q) return deps.ok([]);
       try {
         const endpoints = [
-          `https://www.shuge.org/wp-json/wp/v2/posts?search=${encodeURIComponent(q)}&per_page=${deps.cap(limit)}&_embed=1`,
-          `https://new.shuge.org/wp-json/wp/v2/posts?search=${encodeURIComponent(q)}&per_page=${deps.cap(limit)}&_embed=1`
+          `https://new.shuge.org/wp-json/wp/v2/posts?search=${encodeURIComponent(q)}&per_page=${deps.cap(limit)}&_embed=1`,
+          `https://www.shuge.org/wp-json/wp/v2/posts?search=${encodeURIComponent(q)}&per_page=${deps.cap(limit)}&_embed=1`
         ];
         let posts: any[] | null = null;
         for (const ep of endpoints) {
@@ -859,40 +862,45 @@ export function createShugeConnector(deps: ConnectorSharedDeps<any, any, any, an
           }
         }
         if (!posts) return deps.ok([]);
-        const out = posts.slice(0, deps.cap(limit)).map((p: any) => {
-          const title = stripTags(String(p.title?.rendered || '书格珍本'));
-          const officialUrl = safeHttps(p.link) || 'https://www.shuge.org/';
-          const excerpt = stripTags(String(p.excerpt?.rendered || '')).slice(0, 220);
-          const contentHtml = String(p.content?.rendered || '');
-          const pdfMatch = contentHtml.match(/href="(https?:\/\/[^"]+\.pdf[^"]*)"/i);
-          const pdfUrl = safeHttps(pdfMatch?.[1]);
-          const mediaThumb = safeHttps(p._embedded?.['wp:featuredmedia']?.[0]?.source_url);
-          return deps.baseRecord('shuge', {
-            id: `shuge_${p.id}`,
-            externalId: String(p.id),
-            identifier: String(p.id),
-            title,
-            author: '书格公开古籍影印馆藏',
-            language: 'zh',
-            coverImage: mediaThumb,
-            description: excerpt || '书格（Shuge.org）公版高清古籍珍本数字化资源。',
-            sourceUrl: officialUrl,
-            providerFullTextUrl: pdfUrl || officialUrl,
-            pdfUrl,
-            downloadLinks: pdfUrl ? [pdfUrl] : [],
-            rights: deps.RightsCategory.PUBLIC_DOMAIN,
-            rightsNote: 'Public-domain ancient book scans curated by Shuge (shuge.org).',
-            availability: pdfUrl ? 'open-access-link' : 'official-source-only',
-            canImport: Boolean(pdfUrl),
-            metadata: {
-              pdfUrl,
-              formats: [
-                ...(pdfUrl ? [{ format: 'pdf' as const, label: '高清影印 PDF', url: pdfUrl, source: 'shuge', sourceName: '书格 Shuge' }] : []),
-                { format: 'html' as const, label: '书格原页', url: officialUrl, source: 'shuge', sourceName: '书格 Shuge' }
-              ]
-            }
-          });
-        });
+        const out = posts
+          .slice(0, deps.cap(limit))
+          .map((p: any) => {
+            const title = stripTags(String(p.title?.rendered || '书格珍本'));
+            const officialUrl = safeHttps(p.link) || 'https://new.shuge.org/';
+            const excerpt = stripTags(String(p.excerpt?.rendered || '')).slice(0, 220);
+            const contentHtml = String(p.content?.rendered || '');
+            const pdfMatch = contentHtml.match(/href="(https?:\/\/[^"]+\.pdf[^"]*)"/i);
+            const pdfUrl = safeHttps(pdfMatch?.[1]);
+            const embeddedImg = safeHttps(p._embedded?.['wp:featuredmedia']?.[0]?.source_url);
+            const bodyImg = safeHttps(contentHtml.match(/<img[^>]+src="(https:\/\/[^"]+)"/i)?.[1]);
+            const mediaThumb = embeddedImg || bodyImg;
+            return deps.baseRecord('shuge', {
+              id: `shuge_${p.id}`,
+              externalId: String(p.id),
+              identifier: String(p.id),
+              title,
+              author: '书格公开古籍影印馆藏',
+              language: 'zh',
+              coverImage: mediaThumb,
+              description: excerpt || '书格（Shuge.org）公版高清古籍珍本数字化资源。',
+              sourceUrl: officialUrl,
+              providerFullTextUrl: pdfUrl || officialUrl,
+              textUrl: pdfUrl,
+              downloadLinks: pdfUrl ? [pdfUrl] : [],
+              rights: deps.RightsCategory.PUBLIC_DOMAIN,
+              rightsNote: 'Public-domain ancient book scans curated by Shuge (shuge.org).',
+              availability: pdfUrl ? 'open-access-link' : 'official-source-only',
+              canImport: false,
+              metadata: {
+                pdfUrl,
+                formats: [
+                  ...(pdfUrl ? [{ format: 'pdf' as const, label: '高清影印 PDF', url: pdfUrl, source: 'shuge', sourceName: '书格 Shuge' }] : []),
+                  { format: 'html' as const, label: '书格原页', url: officialUrl, source: 'shuge', sourceName: '书格 Shuge' }
+                ]
+              }
+            });
+          })
+          .filter(rec => isBookCompliant(rec));
         return deps.ok(out);
       } catch (err) {
         return deps.failed(err);
@@ -948,3 +956,371 @@ export async function resolveUnpaywallOpenAccess(doi: string): Promise<{ pdfUrl?
     return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// 9. Planet eBook (Designer-Cover Public-Domain Classics — EPUB & PDF)
+// ---------------------------------------------------------------------------
+function normalizePlanetCoverUrl(raw?: string): string | undefined {
+  const safe = safeHttps(raw, 'https://www.planetebook.com');
+  if (!safe) return undefined;
+  return safe.replace(/^https:\/\/planetebook\.wpengine\.com/i, 'https://www.planetebook.com');
+}
+
+function extractPlanetCoverFromHtml(html: string): string | undefined {
+  const imgs = [...html.matchAll(/<img[^>]+src="([^"]+)"/gi)].map(m => m[1]);
+  const primary = imgs.find(u => /Book-Cover-/i.test(u) && !/-\d+x\d+\./i.test(u) && !/1984|animal[-_]?farm|brave[-_]?new[-_]?world/i.test(u));
+  if (primary) return normalizePlanetCoverUrl(primary);
+  const fallback = imgs.find(u => /Book-Cover-/i.test(u) && !/PE-copyright/i.test(u) && !/1984|animal[-_]?farm/i.test(u));
+  return fallback ? normalizePlanetCoverUrl(fallback) : undefined;
+}
+
+function cleanPlanetExcerpt(html: string): string {
+  // Strip Related eBooks and download lists so unrelated book titles never pollute description
+  const preDownloads = html.split(/<h[23][^>]*>(?:Related|Downloads|Free eBooks)/i)[0] || html;
+  const firstParagraph = preDownloads.match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] || preDownloads;
+  const cleaned = stripTags(firstParagraph).replace(/Download\s+.*$/i, '').trim();
+  return cleaned.slice(0, 260) || 'Planet eBook 设计师精装封面公版世界名著，支持 EPUB 与精排 PDF。';
+}
+
+export function createPlanetEbookConnector(deps: ConnectorSharedDeps<any, any, any, any, any, any>) {
+  return {
+    source: 'planetebook' as const,
+    async search(query: string, limit = 10) {
+      const q = query.trim();
+      if (!q || isArabicQuery(q) || isCjkQuery(q)) return deps.ok([]);
+      try {
+        const url = `https://www.planetebook.com/wp-json/wp/v2/posts?search=${encodeURIComponent(q)}&per_page=${deps.cap(limit)}`;
+        const raw = await deps.requestText('planetebook', url, 10_000);
+        const posts: any[] = JSON.parse(raw);
+        if (!Array.isArray(posts)) return deps.ok([]);
+        const out: any[] = [];
+        for (const p of posts) {
+          const title = stripTags(String(p.title?.rendered || 'Classic eBook'));
+          const slug = String(p.slug || p.id);
+          const contentHtml = String(p.content?.rendered || '');
+          const officialUrl = safeHttps(p.link, 'https://www.planetebook.com') || `https://www.planetebook.com/${slug}/`;
+          const epubHref = contentHtml.match(/href="([^"]+\.epub)"/i)?.[1];
+          const pdfHref = contentHtml.match(/href="([^"]+\.pdf)"/i)?.[1];
+          const epubUrl = safeHttps(epubHref, 'https://www.planetebook.com');
+          const pdfUrl = safeHttps(pdfHref, 'https://www.planetebook.com');
+          const coverImage = extractPlanetCoverFromHtml(contentHtml);
+          if (!epubUrl && !pdfUrl) continue;
+
+          const authorMatch = contentHtml.match(/\bby\s+([A-Z][A-Za-z.\s'-]{2,48})/i);
+          const author = authorMatch?.[1]?.trim() || 'Classic Literature';
+          const rec = deps.baseRecord('planetebook', {
+            id: `planetebook_${slug}`,
+            externalId: slug,
+            identifier: slug,
+            title,
+            author,
+            language: 'en',
+            coverImage: hasVerifiedRealCover(coverImage) ? coverImage : undefined,
+            description: cleanPlanetExcerpt(contentHtml),
+            sourceUrl: officialUrl,
+            providerFullTextUrl: pdfUrl || epubUrl || officialUrl,
+            epubUrl,
+            textUrl: pdfUrl,
+            downloadLinks: [epubUrl, pdfUrl].filter((u): u is string => !!u),
+            rights: deps.RightsCategory.PUBLIC_DOMAIN,
+            rightsNote: 'Public-domain classic literary edition distributed free by Planet eBook.',
+            availability: 'provider-download',
+            canImport: true,
+            metadata: {
+              pdfUrl,
+              formats: [
+                ...(epubUrl ? [{ format: 'epub' as const, label: '精排 EPUB', url: epubUrl, source: 'planetebook', sourceName: 'Planet eBook' }] : []),
+                ...(pdfUrl ? [{ format: 'pdf' as const, label: '精排 PDF', url: pdfUrl, source: 'planetebook', sourceName: 'Planet eBook' }] : []),
+                { format: 'html' as const, label: 'Planet eBook 官页', url: officialUrl, source: 'planetebook', sourceName: 'Planet eBook' }
+              ]
+            }
+          });
+          if (!isBookCompliant(rec)) continue;
+          out.push(rec);
+          if (out.length >= deps.cap(limit)) break;
+        }
+        return deps.ok(out);
+      } catch (err) {
+        return deps.failed(err);
+      }
+    },
+    async getBook(locator: any) {
+      const slug = String(locator.externalId || locator.identifier || locator.id || '').replace(/^planetebook_/, '').trim();
+      if (!slug || !/^[a-z0-9-]+$/i.test(slug)) return deps.failed(new Error('Planet eBook slug required.'));
+      try {
+        const raw = await deps.requestText('planetebook', `https://www.planetebook.com/wp-json/wp/v2/posts?slug=${encodeURIComponent(slug)}`, 10_000);
+        const posts: any[] = JSON.parse(raw);
+        const p = posts?.[0];
+        if (!p) return deps.failed(new Error('Planet eBook record not found.'));
+        const contentHtml = String(p.content?.rendered || '');
+        const title = stripTags(String(p.title?.rendered || slug));
+        const epubUrl = safeHttps(contentHtml.match(/href="([^"]+\.epub)"/i)?.[1], 'https://www.planetebook.com');
+        const pdfUrl = safeHttps(contentHtml.match(/href="([^"]+\.pdf)"/i)?.[1], 'https://www.planetebook.com');
+        const coverImage = extractPlanetCoverFromHtml(contentHtml);
+        const officialUrl = safeHttps(p.link, 'https://www.planetebook.com') || `https://www.planetebook.com/${slug}/`;
+        const rec = deps.baseRecord('planetebook', {
+          id: `planetebook_${slug}`,
+          externalId: slug,
+          identifier: slug,
+          title,
+          author: locator.record?.author || 'Classic Literature',
+          language: 'en',
+          coverImage: hasVerifiedRealCover(coverImage) ? coverImage : undefined,
+          description: cleanPlanetExcerpt(contentHtml),
+          sourceUrl: officialUrl,
+          epubUrl,
+          pdfUrl,
+          downloadLinks: [epubUrl, pdfUrl].filter((u): u is string => !!u),
+          rights: deps.RightsCategory.PUBLIC_DOMAIN,
+          rightsNote: 'Public-domain classic literary edition distributed free by Planet eBook.',
+          canImport: true
+        });
+        if (!isBookCompliant(rec)) return deps.unsupported('Blocked by content compliance policy.');
+        return deps.ok(rec);
+      } catch (err) {
+        return deps.failed(err);
+      }
+    },
+    getMetadata(locator: any) { return this.getBook(locator); },
+    async getAvailability() { return deps.ok({ rights: deps.RightsCategory.PUBLIC_DOMAIN, formats: ['epub', 'pdf'] }); },
+    async getFullText() { return deps.unsupported('Planet eBook distributes formatted EPUB and PDF editions; open in the EPUB or PDF reader.'); },
+    async getDownloadLinks(locator: any) {
+      const r = await this.getBook(locator);
+      return r.status === 'ok' ? deps.ok(r.data?.downloadLinks || []) : r;
+    },
+    getSourceInformation() {
+      return deps.enabledSourceInformation('planetebook', [
+        'Queries Planet eBook WordPress REST catalog for custom-designed public-domain literary classics in EPUB and PDF.'
+      ]);
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// 10. Kanripo 汉籍库 (Kyoto University Sibu 四部 Classical Chinese Archive)
+// ---------------------------------------------------------------------------
+const CURATED_KANRIPO_CATALOG: Array<{
+  krId: string;
+  title: string;
+  author: string;
+  era: string;
+  sibu: string;
+  desc: string;
+  coverImage?: string;
+}> = [
+  { krId: 'KR1h0004', title: '论语集注 / 论语', author: '孔子及其弟子', era: '春秋', sibu: '经部 · 四书', desc: '京都大学人文研汉籍库数字底本，学而至尧曰完整二十篇。', coverImage: 'https://covers.openlibrary.org/b/id/727362-L.jpg' },
+  { krId: 'KR3c0001', title: '老子道德经', author: '老子', era: '先秦', sibu: '子部 · 道家', desc: '汉籍库高质量校本，八十一章《道经》《德经》全文。', coverImage: 'https://covers.openlibrary.org/b/id/662232-L.jpg' },
+  { krId: 'KR5c0057', title: '庄子（南华真经）', author: '庄周', era: '战国', sibu: '道部 · 庄子', desc: '逍遥游、齐物论、养生主等内外杂三十三篇全本。', coverImage: 'https://covers.openlibrary.org/b/id/9147609-L.jpg' },
+  { krId: 'KR2a0001', title: '史记', author: '司马迁', era: '西汉', sibu: '史部 · 正史', desc: '中国首部纪传体通史，二十四史之首，汉籍库原典卷次。', coverImage: 'https://covers.openlibrary.org/b/id/144072-L.jpg' },
+  { krId: 'KR1a0001', title: '周易', author: '周文王 / 孔子传', era: '先秦', sibu: '经部 · 易类', desc: '六十四卦经文与《十翼》全传。' },
+  { krId: 'KR1c0001', title: '诗经（毛诗）', author: '先秦诗集', era: '先秦', sibu: '经部 · 诗类', desc: '风雅颂三百零五篇完整汉籍库文本。' },
+  { krId: 'KR1d0052', title: '礼记', author: '戴圣 编纂', era: '西汉', sibu: '经部 · 礼类', desc: '儒家礼制与人文经典汇编。' },
+  { krId: 'KR1e0001', title: '春秋左传', author: '左丘明', era: '春秋', sibu: '经部 · 春秋', desc: '先秦编年体史书与散文叙事巅峰。' },
+  { krId: 'KR3b0001', title: '孙子兵法', author: '孙武', era: '春秋', sibu: '子部 · 兵家', desc: '始计、作战、谋攻等十三篇军事哲学源典。', coverImage: 'https://covers.openlibrary.org/b/id/4849549-L.jpg' },
+  { krId: 'KR3l0001', title: '世说新语', author: '刘义庆', era: '南朝宋', sibu: '子部 · 小说家', desc: '魏晋风度与名士清谈经典笔记小说。' },
+  { krId: 'KR4a0001', title: '楚辞章句', author: '屈原 等 / 王逸 注', era: '战国·汉', sibu: '集部 · 楚辞', desc: '离骚、九歌、天问等浪漫主义诗歌总集。' }
+];
+
+function cleanKanripoOrgText(raw: string): string {
+  return raw
+    .split(/\r?\n/)
+    .filter(line => !/^\s*#\+/.test(line) && !/^\s*:PROPERTIES:/i.test(line) && !/^\s*:END:/i.test(line))
+    .map(line =>
+      line
+        .replace(/<pb:[^>]+>/g, '')
+        .replace(/<md:[^>]+>/g, '')
+        .replace(/^\*+\s+/, '')
+        .replace(/¶/g, '\n')
+        .replace(/【[^】]*】/g, '')
+        .trim()
+    )
+    .filter(line => line.length > 0)
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+export async function fetchKanripoBookChapters(
+  krIdRaw: string,
+  maxChapters = 24
+): Promise<{ title: string; author: string; chapters: Array<{ title: string; content: string }> }> {
+  const krId = krIdRaw.replace(/^kanripo_/, '').trim().toUpperCase();
+  if (!/^KR[1-5][A-Z]\d{4}$/.test(krId)) {
+    throw new Error('Invalid Kanripo repository ID (expected format like KR1h0004)');
+  }
+  const meta = CURATED_KANRIPO_CATALOG.find(item => item.krId === krId);
+  const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'EARTH-ONE-Library/1.0' };
+  const listRes = await fetch(`https://api.github.com/repos/kanripo/${krId}/contents`, {
+    headers,
+    signal: AbortSignal.timeout(12_000)
+  });
+  if (!listRes.ok) throw new Error(`Kanripo GitHub HTTP ${listRes.status}`);
+  const files: any[] = await listRes.json();
+  const txtFiles = (Array.isArray(files) ? files : [])
+    .filter(f => typeof f?.name === 'string' && /^KR[1-5][a-z]\d{4}_\d+\.txt$/i.test(f.name))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }))
+    .slice(0, maxChapters);
+
+  if (txtFiles.length === 0) {
+    throw new Error(`No text volumes found in Kanripo repo ${krId}`);
+  }
+
+  const chapters: Array<{ title: string; content: string }> = [];
+  for (let i = 0; i < txtFiles.length; i += 4) {
+    const batch = txtFiles.slice(i, i + 4);
+    const settled = await Promise.all(
+      batch.map(async f => {
+        try {
+          const rawRes = await fetch(`https://raw.githubusercontent.com/kanripo/${krId}/master/${encodeURIComponent(f.name)}`, {
+            headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' },
+            signal: AbortSignal.timeout(10_000)
+          });
+          if (!rawRes.ok) return null;
+          const text = await rawRes.text();
+          const titleLine = text.match(/^#\+TITLE:\s*(.+)$/m)?.[1]?.trim();
+          const cleaned = cleanKanripoOrgText(text);
+          if (!cleaned) return null;
+          const volMatch = f.name.match(/_(\d+)\.txt$/i)?.[1];
+          return {
+            name: f.name,
+            title: titleLine || `卷 ${volMatch || chapters.length + 1}`,
+            content: cleaned
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const item of settled) {
+      if (item) chapters.push({ title: item.title, content: item.content });
+    }
+  }
+
+  if (chapters.length === 0) throw new Error(`Kanripo ${krId} returned empty chapters.`);
+  return {
+    title: meta?.title || krId,
+    author: meta?.author || 'Kanripo 汉籍库',
+    chapters
+  };
+}
+
+export function createKanripoConnector(deps: ConnectorSharedDeps<any, any, any, any, any, any>) {
+  return {
+    source: 'kanripo' as const,
+    async search(query: string, limit = 10) {
+      const q = query.trim();
+      if (!q || (!isCjkQuery(q) && !/^KR[1-5]/i.test(q))) return deps.ok([]);
+      const qLower = q.toLowerCase();
+      const matches = CURATED_KANRIPO_CATALOG.filter(
+        item =>
+          item.title.toLowerCase().includes(qLower) ||
+          item.author.toLowerCase().includes(qLower) ||
+          item.krId.toLowerCase().includes(qLower) ||
+          item.sibu.toLowerCase().includes(qLower) ||
+          item.desc.toLowerCase().includes(qLower)
+      );
+
+      // Also search live KR1a / KR3l / KR4a catalogs when specific keyword isn't in core canon
+      const out: any[] = matches.slice(0, deps.cap(limit)).map(item => {
+        const officialUrl = `https://github.com/kanripo/${item.krId}`;
+        return deps.baseRecord('kanripo', {
+          id: `kanripo_${item.krId}`,
+          externalId: item.krId,
+          identifier: item.krId,
+          title: item.title,
+          author: item.author,
+          language: 'zh',
+          year: item.era,
+          coverImage: item.coverImage,
+          description: `${item.sibu} · ${item.desc}（支持站内分卷精读与 EPUB 3 导出）`,
+          sourceUrl: officialUrl,
+          providerFullTextUrl: officialUrl,
+          textUrl: `https://api.github.com/repos/kanripo/${item.krId}/contents`,
+          rights: deps.RightsCategory.OPEN_LICENSE,
+          rightsNote: 'Classical Chinese canonical edition preserved by Kanseki Repository (Kanripo).',
+          availability: 'provider-full-view',
+          canImport: true,
+          metadata: {
+            formats: [
+              { format: 'text', label: '站内精读 & EPUB 3', url: officialUrl, source: 'kanripo', sourceName: 'Kanripo 汉籍库' },
+              { format: 'html', label: 'GitHub 原典库', url: officialUrl, source: 'kanripo', sourceName: 'Kanripo 汉籍库' }
+            ]
+          }
+        });
+      });
+
+      if (out.length < deps.cap(limit) && isCjkQuery(q)) {
+        try {
+          const catRaw = await deps.requestText('kanripo', 'https://raw.githubusercontent.com/kanripo/KR-Catalog/master/KR/KR1a.txt', 8_000);
+          const seen = new Set(out.map(r => r.externalId));
+          const lines = catRaw.split(/\r?\n/);
+          for (const line of lines) {
+            const m = line.match(/\[\[kr:(KR[1-5][a-z]\d{4})\]\[([^\]]+)\]\]/i);
+            if (!m) continue;
+            const krId = m[1].toUpperCase();
+            const title = m[2].trim();
+            if (seen.has(krId) || !title.toLowerCase().includes(qLower)) continue;
+            seen.add(krId);
+            const officialUrl = `https://github.com/kanripo/${krId}`;
+            const rec = deps.baseRecord('kanripo', {
+              id: `kanripo_${krId}`,
+              externalId: krId,
+              identifier: krId,
+              title,
+              author: 'Kanripo 汉籍库',
+              language: 'zh',
+              description: '京都大学人文研 Kanripo 汉籍库开源底本，支持站内分卷加载与 EPUB 3。',
+              sourceUrl: officialUrl,
+              providerFullTextUrl: officialUrl,
+              textUrl: `https://api.github.com/repos/kanripo/${krId}/contents`,
+              rights: deps.RightsCategory.OPEN_LICENSE,
+              rightsNote: 'Open Kanseki Repository classical Chinese edition.',
+              availability: 'provider-full-view',
+              canImport: true
+            });
+            if (isBookCompliant(rec)) out.push(rec);
+            if (out.length >= deps.cap(limit)) break;
+          }
+        } catch {
+          // non-fatal live catalog fallback
+        }
+      }
+
+      return deps.ok(out.filter(r => isBookCompliant(r)).slice(0, deps.cap(limit)));
+    },
+    async getBook(locator: any) {
+      const krId = String(locator.externalId || locator.identifier || locator.id || '').replace(/^kanripo_/, '').trim().toUpperCase();
+      if (!/^KR[1-5][A-Z]\d{4}$/.test(krId)) return deps.failed(new Error('Valid Kanripo ID (e.g. KR1h0004) required.'));
+      const meta = CURATED_KANRIPO_CATALOG.find(item => item.krId === krId);
+      const officialUrl = `https://github.com/kanripo/${krId}`;
+      return deps.ok(deps.baseRecord('kanripo', {
+        id: `kanripo_${krId}`,
+        externalId: krId,
+        identifier: krId,
+        title: meta?.title || locator.record?.title || krId,
+        author: meta?.author || locator.record?.author || 'Kanripo 汉籍库',
+        language: 'zh',
+        year: meta?.era,
+        coverImage: meta?.coverImage,
+        sourceUrl: officialUrl,
+        textUrl: `https://api.github.com/repos/kanripo/${krId}/contents`,
+        rights: deps.RightsCategory.OPEN_LICENSE,
+        rightsNote: 'Open Kanseki Repository canonical edition.',
+        canImport: true
+      }));
+    },
+    getMetadata(locator: any) { return this.getBook(locator); },
+    async getAvailability() { return deps.ok({ rights: deps.RightsCategory.OPEN_LICENSE, inAppChapters: true }); },
+    async getFullText(locator: any) {
+      const krId = String(locator.externalId || locator.identifier || locator.id || '').replace(/^kanripo_/, '');
+      return deps.ok(await fetchKanripoBookChapters(krId));
+    },
+    async getDownloadLinks() { return deps.ok([]); },
+    getSourceInformation() {
+      return deps.enabledSourceInformation('kanripo', [
+        'Queries Kanseki Repository (Kanripo 汉籍库) four-category classical Chinese open editions and hydrates volumes directly for reading and EPUB 3.'
+      ]);
+    }
+  };
+}
+

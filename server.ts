@@ -169,7 +169,7 @@ import {
   type ImageAspectRatio,
   type ImageGenMode,
 } from './server/aiImageGenerator.ts';
-import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
+import { buildLibraryFacets, getCuratedLiteraryGallery, getLibraryConnector, hasVerifiedRealCover, isBookCompliant, isLibraryConnectorEnabled, isQueryCompliant, libraryConnectors, RightsCategory, searchLibrary, type ExternalLibraryRecord, type LibrarySource } from './server/integrations/libraries/index.ts';
 import { runBookHarvest } from './server/bookHarvester.ts';
 import { coverSvg } from './server/coverEngine.ts';
 import { absorbExternalRecords, crawlResourceBatch, curatedHomeShelves, isJunkBook, getResourceBook, getResourceBookByToken, loadResourceLibrary, publicBookToken, readShamelaBookChapters, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, SOURCE_DISPLAY_LABELS, startResourceCrawler, withCover } from './server/resourceLibrary.ts';
@@ -10616,6 +10616,7 @@ app.get('/api/music/youtube-search', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) return res.status(400).json({ success: false, error: 'Search query required' });
   if (q.length > 200) return res.status(400).json({ success: false, error: 'Search query must be 200 characters or fewer' });
+  if (!isQueryCompliant(q)) return res.json({ success: true, query: q, results: [], sources: [] });
   const limit = Math.max(1, Math.min(24, Number(req.query.limit) || 12));
   const regionCtx = resolveRegionFromRequest(req);
   try {
@@ -10700,7 +10701,7 @@ function publicBookRecord(r: any): any {
     ? `/api/library/cover-proxy?u=${encodeURIComponent(r.coverImage)}` : r.coverImage;
   const inSiteReadable = Boolean(
     r.canImport ||
-    ['qurangallery', 'shamela', 'turath', 'islamhouse', 'waqfeya', 'aco', 'one', 'gutenberg', 'standardebooks', 'hindawi', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'].includes(String(r.source || '')) ||
+    ['qurangallery', 'shamela', 'turath', 'islamhouse', 'waqfeya', 'aco', 'one', 'gutenberg', 'standardebooks', 'planetebook', 'kanripo', 'hindawi', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'].includes(String(r.source || '')) ||
     r.pdfUrl || r.textUrl || r.epubUrl
   );
   const safeOfficial = typeof r.sourceUrl === 'string' && r.sourceUrl.startsWith('https://') ? r.sourceUrl : '';
@@ -10708,8 +10709,8 @@ function publicBookRecord(r: any): any {
     id: token, externalId: token, source: String(r.source || 'one'),
     sourceName: '',
     sourceUrl: safeOfficial, officialUrl: safeOfficial,
-    title: r.title, author: r.author || '', language: r.language || '', year: r.year, publisher: r.publisher,
-    description: r.description || '', coverImage: cover, category: r.category,
+    title: r.title, subtitle: r.subtitle, author: r.author || '', language: r.language || '', year: r.year || r.era, publisher: r.publisher,
+    description: r.description || '', coverImage: cover, category: r.category, tradition: r.tradition, traditionLabel: r.traditionLabel, era: r.era, editionNote: r.editionNote,
     pdfUrl: typeof r.pdfUrl === 'string' && r.pdfUrl.startsWith('/') ? r.pdfUrl : undefined,
     pageCount: typeof r.pageCount === 'number' && r.pageCount > 0 ? r.pageCount : undefined,
     isCompleteBook: Boolean(r.isCompleteBook || (typeof r.pageCount === 'number' && r.pageCount >= 150)),
@@ -10718,14 +10719,37 @@ function publicBookRecord(r: any): any {
   };
 }
 app.get('/api/library/cover-proxy', async (req, res) => {
-  const raw = typeof req.query.u === 'string' ? req.query.u : '';
+  const raw = typeof req.query.u === 'string' ? req.query.u : typeof req.query.url === 'string' ? req.query.url : '';
+  const allowed = ['gutenberg.org','openlibrary.org','covers.openlibrary.org','hindawi.org','standardebooks.org','planetebook.com','planetebook.wpengine.com','wikimedia.org','upload.wikimedia.org','wikisource.org','googleusercontent.com','books.google.com','nyu.edu','shamela.ws','qurangallery.com','turath.io','islamhouse.com','waqfeya.net','archive.org','alwaraq.net','islamweb.net','noor-book.com','qdl.qa','ctext.org','shuge.org','new.shuge.org','doabooks.org','oapen.org'];
+  const isAllowedUrl = (u: URL) => {
+    const h = u.hostname.toLowerCase();
+    return u.protocol === 'https:' && !u.username && !u.password && allowed.some(d => h === d || h.endsWith(`.${d}`));
+  };
   let url: URL;
   try { url = new URL(raw); } catch { return res.status(400).end(); }
-  const host = url.hostname.toLowerCase();
-  const allowed = ['gutenberg.org','openlibrary.org','hindawi.org','standardebooks.org','wikimedia.org','wikisource.org','googleusercontent.com','books.google.com','nyu.edu','shamela.ws','qurangallery.com','turath.io','islamhouse.com','waqfeya.net','archive.org','alwaraq.net','islamweb.net','noor-book.com','qdl.qa','ctext.org','shuge.org','doabooks.org','oapen.org'];
-  if (url.protocol !== 'https:' || !allowed.some(d => host === d || host.endsWith(`.${d}`))) return res.status(403).end();
+  if (!isAllowedUrl(url)) return res.status(403).end();
   try {
-    const upstream = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' } });
+    let current = url;
+    let upstream: Response | null = null;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      const r = await fetch(current, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(12000),
+        headers: { 'User-Agent': 'Mozilla/5.0 EARTH-ONE-Library/1.0', Accept: 'image/avif,image/webp,image/png,image/jpeg,*/*' }
+      });
+      if ([301, 302, 303, 307, 308].includes(r.status)) {
+        const loc = r.headers.get('location');
+        try { await r.body?.cancel(); } catch {}
+        if (!loc || hop === 3) return res.status(502).end();
+        const nextUrl = new URL(loc, current);
+        if (!isAllowedUrl(nextUrl)) return res.status(403).end();
+        current = nextUrl;
+        continue;
+      }
+      upstream = r;
+      break;
+    }
+    if (!upstream) return res.status(502).end();
     const type = upstream.headers.get('content-type') || '';
     if (!upstream.ok || !type.startsWith('image/')) return res.status(502).end();
     res.setHeader('Content-Type', type);
@@ -10811,7 +10835,10 @@ app.get('/api/library/search', async (req, res) => {
   }
   if (q.trim().length > 200) return res.status(400).json({ success: false, error: 'Search query must be 200 characters or fewer' });
   try {
-    const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
+    if (!isQueryCompliant(q.trim())) {
+      return res.json({ success: true, query: q.trim(), results: [], facets: buildLibraryFacets([]) });
+    }
+    const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
     let selectedSources: LibrarySource[] | undefined;
     const sourceParam = req.query.sources ?? req.query.source;
     if (typeof sourceParam === 'string' && sourceParam.trim()) {
@@ -10823,9 +10850,21 @@ app.get('/api/library/search', async (req, res) => {
     }
     const rawLimit = typeof req.query.limit === 'string' ? Number(req.query.limit) : 8;
     const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(10, Math.floor(rawLimit))) : 8;
-    const defaultSearchSources: LibrarySource[] = ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','gutenberg','standardebooks','hindawi','openlibrary','ctext','shuge','doab','gutendex', ...(process.env.QAF_AI_API_KEY?.trim() ? ['qaf' as LibrarySource] : [])];
-    const result = await searchLibrary(q.trim(), { sources: (selectedSources || defaultSearchSources).filter(s => s !== 'archive' && s !== 'wikisource' && s !== 'ar_wikisource') as LibrarySource[], limit, timeoutMs: 7000 });
-    const cleanResults = result.results.filter(r => r.source !== 'archive' && r.source !== 'wikisource' && r.source !== 'ar_wikisource' && !isJunkBook(r.title, r.author, r.source, r.description) && (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl));
+    const coverOnly = req.query.coverOnly === 'true' || req.query.coverOnly === '1';
+    const defaultSearchSources: LibrarySource[] = ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','gutenberg','standardebooks','planetebook','kanripo','hindawi','openlibrary','ctext','shuge','doab','gutendex', ...(process.env.QAF_AI_API_KEY?.trim() ? ['qaf' as LibrarySource] : [])];
+    const effectiveSources = (selectedSources
+      ? selectedSources.filter(src => src !== 'archive')
+      : defaultSearchSources.filter(src => src !== 'archive' && src !== 'wikisource' && src !== 'ar_wikisource')) as LibrarySource[];
+    const allowExplicitWiki = Boolean(selectedSources?.some(src => src === 'wikisource' || src === 'ar_wikisource'));
+    const result = await searchLibrary(q.trim(), { sources: effectiveSources, limit, coverOnly, timeoutMs: 7000 });
+    const cleanResults = result.results.filter(r =>
+      r.source !== 'archive' &&
+      (allowExplicitWiki || (r.source !== 'wikisource' && r.source !== 'ar_wikisource')) &&
+      isBookCompliant(r) &&
+      (!coverOnly || hasVerifiedRealCover(r.coverImage)) &&
+      !isJunkBook(r.title, r.author, r.source, r.description) &&
+      (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall','planetebook','kanripo'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl)
+    );
     try { absorbExternalRecords(cleanResults); } catch { /* 入库失败不挡搜索 */ }
     res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), facets: buildLibraryFacets(cleanResults) });
   } catch (err: any) {
@@ -10922,8 +10961,17 @@ app.get('/api/library/resource-status', (_req, res) => {
 app.get('/api/library/resource-search', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) return res.status(400).json({ success: false, error: 'Search query required' });
+  if (!isQueryCompliant(q)) return res.json({ success: true, query: q, results: [], counts: resourceCounts() });
   const results = searchResourceLibrary(q, 24).map(withCover).map(publicBookRecord);
   res.json({ success: true, query: q, results, counts: resourceCounts() });
+});
+
+app.get('/api/library/curated-gallery', (_req, res) => {
+  const collections = getCuratedLiteraryGallery().map((col) => ({
+    ...col,
+    items: col.items.map((item) => publicBookRecord(item)),
+  }));
+  res.json({ success: true, collections });
 });
 
 app.get('/api/library/home-curated', (_req, res) => {
@@ -11157,7 +11205,10 @@ app.post('/api/library/ingest', async (req, res) => {
   }
   const mergedBody = tokenRecord ? { ...req.body, source: tokenRecord.source, externalId: tokenRecord.externalId, identifier: tokenRecord.identifier || tokenRecord.externalId, pageTitle: tokenRecord.pageTitle, doi: tokenRecord.doi, language: tokenRecord.language, textUrl: tokenRecord.textUrl, epubUrl: tokenRecord.epubUrl, title: tokenRecord.title, author: tokenRecord.author, coverImage: tokenRecord.coverImage, description: tokenRecord.description } : req.body;
   const { textUrl, pageTitle, epubUrl, source: rawSource, title, author, coverImage, description, language, identifier, externalId } = mergedBody;
-  const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
+  if (!isBookCompliant({ title: typeof title === 'string' ? title : undefined, author: typeof author === 'string' ? author : undefined, description: typeof description === 'string' ? description : undefined, sourceUrl: typeof tokenRecord?.sourceUrl === 'string' ? tokenRecord.sourceUrl : undefined, externalId: typeof externalId === 'string' ? externalId : undefined, identifier: typeof identifier === 'string' ? identifier : undefined, pageTitle: typeof pageTitle === 'string' ? pageTitle : undefined })) {
+    return res.status(403).json({ success: false, error: '该书目未通过内容合规审查，无法导入。' });
+  }
+  const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
   if (typeof rawSource !== 'string' || !knownSources.includes(rawSource as LibrarySource)) {
     return res.status(400).json({ success: false, error: '这本书暂时导入不了，重新搜索再试。' });
   }
@@ -11302,6 +11353,9 @@ app.post('/api/library/ingest', async (req, res) => {
       return res.status(status).json({ success: false, error: providerRecord.reason || 'Could not verify the provider record' });
     }
     const record = providerRecord.data;
+    if (!isBookCompliant(record)) {
+      return res.status(403).json({ success: false, error: '该书目未通过内容合规审查，禁止入库。' });
+    }
     if (!record.canImport) {
       const fallbackEmbedUrl =
         false && record.identifier
@@ -11320,13 +11374,13 @@ app.post('/api/library/ingest', async (req, res) => {
     // Official open-access PDF import: sources whose full text is the
     // provider's own PDF (academic OA, Hindawi, Google Books public domain)
     // download into the local vault and land on the reader's shelf.
-    const pdfOnlySource = !record.textUrl && source !== 'wikisource' && source !== 'ar_wikisource' && source !== 'gutenberg';
+    const pdfOnlySource = !record.textUrl && !record.epubUrl && source !== 'wikisource' && source !== 'ar_wikisource' && source !== 'gutenberg' && source !== 'planetebook';
     if (record.pdfUrl && pdfOnlySource) {
       return await ingestOfficialPdf(res, sessionUser, source, record, { title, author, coverImage, description, language });
     }
 
     let fullText: { title: string; author: string; chapters: { title: string; content: string }[] };
-    const hasText = !!record.textUrl || source === 'turath' || source === 'ctext' || source === 'wikisource' || source === 'ar_wikisource';
+    const hasText = source !== 'planetebook' && source !== 'standardebooks' && (!!record.textUrl || source === 'turath' || source === 'ctext' || source === 'kanripo' || source === 'wikisource' || source === 'ar_wikisource');
     if (hasText) {
       const textResult = await connector.getFullText(locator);
       if (textResult.status !== 'ok' || !textResult.data) {
@@ -11347,7 +11401,7 @@ app.post('/api/library/ingest', async (req, res) => {
         });
       }
       fullText = textResult.data;
-    } else if ((source === 'gutenberg' || source === 'standardebooks' || source === 'gutendex') && record.epubUrl) {
+    } else if ((source === 'gutenberg' || source === 'standardebooks' || source === 'planetebook' || source === 'gutendex') && record.epubUrl) {
       fullText = { title: record.title, author: record.author, chapters: [] };
     } else {
       return res.status(403).json({ success: false, error: '这本书暂时读不到，换一本试试。' });
@@ -11392,6 +11446,7 @@ app.post('/api/library/ingest', async (req, res) => {
       formatType: record.epubUrl && fullText.chapters.length === 0 ? 'epub' : 'text',
       copyrightStatus: record.rights === RightsCategory.PUBLIC_DOMAIN ? 'public_domain' : record.rights === RightsCategory.OPEN_LICENSE ? 'licensed' : 'copyrighted'
     };
+    if (record.pdfUrl) (book as any).pdfUrl = record.pdfUrl;
     const saved = store.addBook(book);
     store.addToBookShelf(sessionUser.id, saved.id, 'reading');
     res.json({ success: true, book: attachUnifiedEpubMeta({ ...saved, externalReadUrl: saved.externalReadUrl && saved.externalReadUrl.startsWith('/') ? saved.externalReadUrl : undefined, rightsNote: '' }) });
@@ -11737,7 +11792,7 @@ app.get('/api/library/books', (req, res) => {
   let books = store.books.filter(b => {
     if (!isBookVisibleToViewer(b, viewer)) return false;
     const isUserOwned = (b as any).origin === 'user_upload' || Boolean((b as any).uploadedByUserId) || String(b.id || '').startsWith('local_') || (typeof (b as any).pdfUrl === 'string' && (b as any).pdfUrl.startsWith('/books/'));
-    return isUserOwned || !isJunkBook(b.title, b.author, (b as any).connectorId || b.source, b.description);
+    return isUserOwned || (isBookCompliant(b) && !isJunkBook(b.title, b.author, (b as any).connectorId || b.source, b.description));
   });
   if (category && category !== 'all') {
     books = books.filter(b => b.category === category);

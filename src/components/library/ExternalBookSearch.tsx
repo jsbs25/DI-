@@ -12,7 +12,12 @@ export interface ExternalRecord {
   sourceUrl: string;
   officialUrl: string;
   title: string;
+  subtitle?: string;
   author: string;
+  tradition?: string;
+  traditionLabel?: string;
+  era?: string;
+  editionNote?: string;
   language: string;
   year?: string;
   publisher?: string;
