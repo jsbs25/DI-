@@ -21,6 +21,8 @@ interface Props {
   collapsed: boolean;
   onToggleCollapsed: () => void;
   hidden?: boolean;
+  // 无全局顶栏的页（AI 中心/实时翻译）侧栏贴顶，不留顶栏高度的空条
+  flushTop?: boolean;
   // 2026-12-11 全开放定版：点 logo 按身份分流进私人空间
   onOpenPrivateSpace?: () => void;
   // 002 专属模块名（只改她看到的入口文字）
@@ -73,6 +75,7 @@ export const DesktopSidebar: React.FC<Props> = ({
   collapsed,
   onToggleCollapsed,
   hidden,
+  flushTop = false,
   wifeNames = false,
   hideCommunication = false,
   hideBrowser = false,
@@ -117,7 +120,7 @@ export const DesktopSidebar: React.FC<Props> = ({
 
   return (
     <aside
-      className={`i2-glass hidden lg:flex fixed left-0 top-[calc(var(--one-topbar-h)+var(--one-safe-top))] bottom-0 z-[54] flex-col text-[var(--i2-text)] transition-[width] duration-200 ${
+      className={`i2-glass hidden lg:flex fixed left-0 ${flushTop ? 'top-[var(--one-safe-top)]' : 'top-[calc(var(--one-topbar-h)+var(--one-safe-top))]'} bottom-0 z-[54] flex-col text-[var(--i2-text)] transition-[width] duration-200 ${
         collapsed ? 'w-[72px]' : 'w-[232px]'
       }`}
     >
