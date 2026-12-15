@@ -409,7 +409,9 @@ export async function translateTextUniversal(opts: {
           const parsed = JSON.parse(match[0]) as { translatedText?: unknown; detectedSourceLanguage?: unknown };
           if (typeof parsed.translatedText === 'string') {
             translated = parsed.translatedText.trim();
-            detected = normalizeLangCode(parsed.detectedSourceLanguage || source);
+            detected = normalizeLangCode(
+              typeof parsed.detectedSourceLanguage === 'string' ? parsed.detectedSourceLanguage : source,
+            );
           }
         } catch {
           translated = '';
