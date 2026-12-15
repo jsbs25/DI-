@@ -269,7 +269,7 @@ export async function runPrecisionPageTranslation(
         `Task: Read the attached book page image carefully in exact reading order (preserving RTL for Arabic or LTR/vertical for CJK/English), transcribe every visible paragraph verbatim, and produce a publication-grade faithful translation into ${targetLangDescription}.`,
         'Strict accuracy rules:',
         '1. Transcribe ALL readable headings, body paragraphs, verse, and footnotes in exact page order. Never output garbled numbers, page-header noise, or placeholder ellipses.',
-        '2. Translate every single sentence faithfully with zero omissions, zero fabrications, and consistent scholarly terminology.',
+        '2. Translate every single sentence with publishing-grade "信达雅" authenticity: zero omissions, zero fabrications, zero stiff machine-translation calques ("翻译腔"). Restructure syntax naturally into idiomatic target-language literary prose while preserving the author\'s voice, emotional subtext, dialogue cadence, and exact cultural/historical terminology.',
         '3. Output plain publication prose ONLY — never include markdown syntax (**, ##, ```, bullet dashes) or conversational commentary.',
         '4. Return STRICT valid JSON matching this exact schema:',
         '{"sourceLanguage":"zh|classical_zh|ar|en|other","segments":[{"index":0,"original":"exact transcribed paragraph","translation":"exact faithful translation"}],"glossary":[{"term":"key original term","translation":"exact translation","note":"concise scholarly note (<=28 chars)"}]}',
@@ -279,7 +279,7 @@ export async function runPrecisionPageTranslation(
         `Task: Translate every numbered paragraph below into ${targetLangDescription} with 100% 1-to-1 paragraph alignment.`,
         'Strict accuracy rules:',
         `1. You MUST return EXACTLY ${paragraphs.length} items in "segments", preserving the exact "index" (0 to ${paragraphs.length - 1}) so each translated paragraph maps 1-to-1 to its source paragraph.`,
-        '2. Never skip, merge, summarize, or invent sentences. Every clause, quotation, proper noun, date, and nuance must be rendered accurately.',
+        '2. Never skip, merge, summarize, or invent sentences. Every clause, quotation, proper noun, date, and emotional nuance must be rendered with publishing-grade "信达雅" authenticity — strictly forbid mechanical literal calques ("翻译腔"); craft natural, living, idiomatic target prose that reads as if originally authored by a master writer in the target language.',
         sourceHint === 'classical_zh' && targetLang === 'zh'
           ? '3. The source text is Classical Chinese (文言文). Translate every paragraph into crystal-clear, accurate Modern Chinese (现代汉语精译), preserving philosophical/historical nuance and poetic cadence.'
           : sourceHint === 'zh' && targetLang === 'zh'

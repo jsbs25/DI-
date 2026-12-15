@@ -46,12 +46,16 @@ import type {
 } from '../../../types/index.ts';
 import {
   prefetchExpressiveSpeech,
+  primeExpressiveAudio,
   speakExpressively,
   splitTextForExpressiveSpeech,
   stopExpressiveSpeech,
+  stripFigureTokensForSpeech,
 } from '../../../utils/expressiveSpeech.ts';
 import { containsArabic, normalizeArabicProse } from '../../../utils/arabicTextNormalize.ts';
 import { extractEpubUrlToChapters } from '../../../utils/epubTextExtractor.ts';
+import { hasEpubFigureTokens, parseEpubFigureToken, type EpubFigurePayload } from '../../../utils/epubFigureUtils.ts';
+import { EpubFigureLightbox } from './EpubFigureLightbox.tsx';
 import {
   APPLE_READER_THEMES,
   APPLE_READER_THEME_LIST,
@@ -379,10 +383,13 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const [ttsChunkIndex, setTtsChunkIndex] = useState<number>(0);
   const [ttsTotalChunks, setTtsTotalChunks] = useState<number>(0);
   const [ttsActiveSnippet, setTtsActiveSnippet] = useState<string>('');
+  const [ttsActiveSegIndex, setTtsActiveSegIndex] = useState<number | null>(null);
+  const [lightboxFigure, setLightboxFigure] = useState<EpubFigurePayload | null>(null);
   const [ttsSleepMinutes, setTtsSleepMinutes] = useState<number>(0);
   const [ttsSleepRemainingSec, setTtsSleepRemainingSec] = useState<number>(0);
   const ttsActiveRef = useRef<boolean>(false);
-  const ttsChunksRef = useRef<string[]>([]);
+  const ttsAutoContinueRef = useRef<boolean>(false);
+  const ttsChunksRef = useRef<Array<{ text: string; segIndex: number }>>([]);
   const ttsRateRef = useRef<number>(ttsRate);
   useEffect(() => {
     ttsRateRef.current = ttsRate;
@@ -577,8 +584,30 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           const startSeg = Math.max(0, (resolvedInitialSegmentIndex || 0) - 40);
           const ok = await fetchWindow(startSeg, 200);
           if (ok) {
-            // Background-prefetch the following window so page turns stay instant
             void fetchWindow(startSeg + 200, 200).catch(() => {});
+            if (epubSourceUrl && isEpubBook(book)) {
+              void (async () => {
+                try {
+                  const extracted = await extractEpubUrlToChapters(epubSourceUrl, {
+                    bookId: book.id,
+                    fallbackTitle: book.title,
+                  });
+                  if (!cancelled && extracted.chapters.length > 0 && (extracted.figureCount || 0) > 0) {
+                    const local = buildLocalSegments({ ...book, chapters: extracted.chapters });
+                    if (local.segments.some((seg) => hasEpubFigureTokens(seg.text))) {
+                      const m = new Map<number, BookSegmentItem>();
+                      local.segments.forEach((seg) => m.set(seg.index, seg));
+                      setSegmentsMap(m);
+                      setOutline(local.outline);
+                      setTotalSegments(local.segments.length);
+                      void saveOfflineBookCache(buildOfflineCachePayload(book, local.outline, local.segments)).then((saved) => {
+                        if (!cancelled && saved) setOfflineCached(true);
+                      });
+                    }
+                  }
+                } catch {}
+              })();
+            }
             return;
           }
         } catch {
@@ -726,13 +755,24 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     const avgCharWidth = bookRtl ? fontSize * 0.56 : /[\u4E00-\u9FFF]/.test(sampleText) ? fontSize * 0.99 : fontSize * 0.53;
     const charsPerLine = Math.max(16, Math.floor(columnLineWidth / avgCharWidth));
     const paraGap = 16; // Matches Tailwind space-y-4 (16px)
+    const usableHeight = articleHeight > 0 ? Math.max(260, articleHeight) : Math.max(260, stageSize.height - 168);
+    const maxFigureImgHeight = Math.max(160, Math.min(420, Math.round(usableHeight * 0.64)));
     const measure = (block: ReaderBlock): number => {
+      const fig = parseEpubFigureToken(block.text);
+      if (fig) {
+        const aspect =
+          fig.width && fig.height && fig.width > 0 && fig.height > 0
+            ? Math.min(1.6, Math.max(0.32, fig.height / fig.width))
+            : 0.62;
+        const imgH = Math.min(maxFigureImgHeight, Math.max(120, Math.round(columnLineWidth * aspect)));
+        const captionH = fig.caption
+          ? Math.max(1, Math.ceil(fig.caption.length / Math.max(16, Math.floor(columnLineWidth / 13)))) * 20 + 12
+          : 0;
+        return imgH + captionH + 22;
+      }
       const lines = Math.max(1, Math.ceil((block.text.length || 1) / charsPerLine));
       return lines * fontSize * effectiveLineHeight;
     };
-    // Page capacity = measured article box height (chrome padding already
-    // excluded); fall back to the old reserve only before first measure.
-    const usableHeight = articleHeight > 0 ? Math.max(260, articleHeight) : Math.max(260, stageSize.height - 168);
     // 双栏展开按 columnFill: auto 充满左栏底部再流向右栏，搭配溢出保护确保零裁切且底部不留空
     const pageHeight = (isSpread ? usableHeight * 2 : usableHeight) * pageCapacityFactor;
     const firstReserve = isSpread ? 72 : 48;
@@ -778,12 +818,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   // skips cached terms, deduplicates concurrent requests and never blocks turns.
   const prefetchedVisiblePageKeysRef = useRef<Set<string>>(new Set());
   const activePageText = useMemo(
-    () => (activePage?.blocks || []).map((block) => block.text).join(' '),
+    () => (activePage?.blocks || []).map((block) => stripFigureTokensForSpeech(block.text)).filter(Boolean).join(' '),
     [activePage],
   );
   useEffect(() => {
     if (isPdfBook(book) || layoutMode !== 'paged' || loadingContent || !activePageText.trim()) return;
-    const words = extractWordPrefetchCandidates(activePageText, 12);
+    const words = extractWordPrefetchCandidates(activePageText, 18);
     if (words.length === 0) return;
     const pageKey = `${book.id}:${currentChapterIndex}:${safePageIndex}:${locale}`;
     if (prefetchedVisiblePageKeysRef.current.has(pageKey)) return;
@@ -796,7 +836,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         lang: locale,
         signal: controller.signal,
       });
-    }, 220);
+    }, 120);
 
     return () => {
       window.clearTimeout(timer);
@@ -1173,12 +1213,38 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     };
   }, []);
 
+  const buildPageTtsChunks = useCallback(
+    (blocks: Array<{ segIndex: number; text: string }>): Array<{ text: string; segIndex: number }> => {
+      const result: Array<{ text: string; segIndex: number }> = [];
+      for (const blk of blocks) {
+        const clean = stripFigureTokensForSpeech(blk.text);
+        if (!clean) continue;
+        const maxLen = result.length === 0 ? 96 : 135;
+        const parts = splitTextForExpressiveSpeech(clean, maxLen);
+        for (const p of parts) {
+          if (p.trim()) result.push({ text: p.trim(), segIndex: blk.segIndex });
+        }
+      }
+      return result;
+    },
+    []
+  );
+
+  const getActiveTtsBlocks = useCallback((): Array<{ segIndex: number; text: string }> => {
+    if (layoutMode === 'paged' && activePage) {
+      return activePage.blocks.map((b) => ({ segIndex: b.segIndex, text: b.text }));
+    }
+    return currentChapterSegments.slice(0, 24).map((s) => ({ segIndex: s.index, text: s.text }));
+  }, [activePage, currentChapterSegments, layoutMode]);
+
   const stopReadAloud = useCallback((closeBar = false) => {
     ttsActiveRef.current = false;
+    ttsAutoContinueRef.current = false;
     stopExpressiveSpeech();
     setTtsLoading(false);
     setTtsPlaying(false);
     setTtsActiveSnippet('');
+    setTtsActiveSegIndex(null);
     if (closeBar) {
       setTtsBarOpen(false);
       setTtsSleepMinutes(0);
@@ -1186,12 +1252,44 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     }
   }, []);
 
+  const nextPagePrefetchRef = useRef<() => void>(() => {});
+  const autoAdvancePageRef = useRef<() => boolean>(() => false);
+
+  useEffect(() => {
+    nextPagePrefetchRef.current = () => {
+      if (layoutMode !== 'paged') return;
+      const upcomingPage = chapterPages[safePageIndex + 1];
+      if (!upcomingPage) return;
+      const upcomingChunks = buildPageTtsChunks(
+        upcomingPage.blocks.map((b) => ({ segIndex: b.segIndex, text: b.text }))
+      );
+      if (upcomingChunks[0]) {
+        void prefetchExpressiveSpeech({
+          text: upcomingChunks[0].text,
+          lang: book.language || locale,
+          module: 'library',
+          emotion: 'storyteller',
+        });
+      }
+    };
+    autoAdvancePageRef.current = () => {
+      if (layoutMode !== 'paged') return false;
+      const hasNextPage = safePageIndex < chapterPages.length - 1;
+      const hasNextChapter = currentChapterIndex < outline.length - 1;
+      if (!hasNextPage && !hasNextChapter) return false;
+      ttsAutoContinueRef.current = true;
+      turnNext(0.84);
+      return true;
+    };
+  }, [book.language, buildPageTtsChunks, chapterPages, currentChapterIndex, layoutMode, locale, outline.length, safePageIndex, turnNext]);
+
   const speakChunkAt = useCallback(
-    (chunks: string[], startIdx: number) => {
+    (chunks: Array<{ text: string; segIndex: number }>, startIdx: number) => {
       if (!chunks.length || startIdx < 0 || startIdx >= chunks.length) {
         stopReadAloud(false);
         return;
       }
+      primeExpressiveAudio();
       stopExpressiveSpeech();
       ttsChunksRef.current = chunks;
       setTtsTotalChunks(chunks.length);
@@ -1201,19 +1299,29 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       setTtsBarOpen(true);
 
       const runIdx = (idx: number) => {
-        if (!ttsActiveRef.current || idx >= chunks.length) {
+        if (!ttsActiveRef.current) return;
+        if (idx >= chunks.length) {
+          if (autoAdvancePageRef.current()) {
+            setTtsPlaying(false);
+            setTtsLoading(true);
+            return;
+          }
           ttsActiveRef.current = false;
+          ttsAutoContinueRef.current = false;
           setTtsLoading(false);
           setTtsPlaying(false);
           setTtsActiveSnippet('');
+          setTtsActiveSegIndex(null);
           return;
         }
+        const entry = chunks[idx];
         setTtsChunkIndex(idx);
-        setTtsActiveSnippet(chunks[idx]);
+        setTtsActiveSnippet(entry.text);
+        setTtsActiveSegIndex(entry.segIndex);
         setTtsLoading(true);
         setTtsPlaying(false);
         void speakExpressively({
-          text: chunks[idx],
+          text: entry.text,
           lang: book.language || locale,
           module: 'library',
           emotion: 'storyteller',
@@ -1222,16 +1330,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             if (!ttsActiveRef.current) return;
             setTtsLoading(false);
             setTtsPlaying(true);
-            // Start preparing the next sentence only after current playback begins.
-            // This avoids competing with the first audio request during cold start.
             const nextChunk = chunks[idx + 1];
             if (nextChunk) {
               void prefetchExpressiveSpeech({
-                text: nextChunk,
+                text: nextChunk.text,
                 lang: book.language || locale,
                 module: 'library',
                 emotion: 'storyteller',
               });
+            }
+            if (idx >= chunks.length - 2) {
+              nextPagePrefetchRef.current();
             }
           },
           onEnd: () => {
@@ -1242,8 +1351,10 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           },
           onError: () => {
             ttsActiveRef.current = false;
+            ttsAutoContinueRef.current = false;
             setTtsLoading(false);
             setTtsPlaying(false);
+            setTtsActiveSegIndex(null);
           },
         });
       };
@@ -1252,21 +1363,69 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     [book.language, locale, stopReadAloud]
   );
 
+  const prewarmKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (ttsPlaying || ttsLoading || loadingContent) return;
+    const blocks = getActiveTtsBlocks();
+    const chunks = buildPageTtsChunks(blocks);
+    const first = chunks[0]?.text;
+    if (!first) return;
+    const key = `${book.id}:${currentChapterIndex}:${safePageIndex}:${first.slice(0, 32)}`;
+    if (prewarmKeyRef.current === key) return;
+    const timer = window.setTimeout(() => {
+      prewarmKeyRef.current = key;
+      void prefetchExpressiveSpeech({
+        text: first,
+        lang: book.language || locale,
+        module: 'library',
+        emotion: 'storyteller',
+      });
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [book.id, book.language, buildPageTtsChunks, currentChapterIndex, getActiveTtsBlocks, loadingContent, locale, safePageIndex, ttsLoading, ttsPlaying]);
+
+  const lastAutoPageKeyRef = useRef<string>('');
+  useEffect(() => {
+    const pageKey = `${currentChapterIndex}:${safePageIndex}:${activePage?.blocks.length || 0}`;
+    if (!ttsAutoContinueRef.current || !ttsActiveRef.current || loadingContent) {
+      lastAutoPageKeyRef.current = pageKey;
+      return;
+    }
+    if (pageKey === lastAutoPageKeyRef.current) return;
+    const blocks = getActiveTtsBlocks();
+    const chunks = buildPageTtsChunks(blocks);
+    if (chunks.length === 0) {
+      if (autoAdvancePageRef.current()) {
+        lastAutoPageKeyRef.current = pageKey;
+        return;
+      }
+      stopReadAloud(false);
+      return;
+    }
+    lastAutoPageKeyRef.current = pageKey;
+    ttsAutoContinueRef.current = false;
+    const timer = window.setTimeout(() => {
+      if (ttsActiveRef.current) {
+        speakChunkAt(chunks, 0);
+      }
+    }, 240);
+    return () => window.clearTimeout(timer);
+  }, [activePage, buildPageTtsChunks, currentChapterIndex, getActiveTtsBlocks, loadingContent, safePageIndex, speakChunkAt, stopReadAloud]);
+
   const toggleReadAloud = useCallback(() => {
     if (ttsPlaying || ttsLoading) {
       stopReadAloud(false);
       return;
     }
-    const rawPageText =
-      layoutMode === 'paged' && activePage
-        ? activePage.blocks.map((b) => b.text).join('\n')
-        : currentChapterSegments.slice(0, 16).map((s) => s.text).join('\n');
-    // Short initial synthesis segments reduce the time before the first audible sentence.
-    const chunks = splitTextForExpressiveSpeech(rawPageText, 120);
+    primeExpressiveAudio();
+    const chunks = buildPageTtsChunks(getActiveTtsBlocks());
     if (chunks.length === 0) return;
-    const resumeIdx = ttsChunksRef.current.length === chunks.length && ttsChunkIndex < chunks.length ? ttsChunkIndex : 0;
+    const samePageChunks =
+      ttsChunksRef.current.length === chunks.length &&
+      ttsChunksRef.current[0]?.text === chunks[0]?.text;
+    const resumeIdx = samePageChunks && ttsChunkIndex < chunks.length ? ttsChunkIndex : 0;
     speakChunkAt(chunks, resumeIdx);
-  }, [activePage, currentChapterSegments, layoutMode, speakChunkAt, stopReadAloud, ttsChunkIndex, ttsLoading, ttsPlaying]);
+  }, [buildPageTtsChunks, getActiveTtsBlocks, speakChunkAt, stopReadAloud, ttsChunkIndex, ttsLoading, ttsPlaying]);
 
   const stepReadAloud = useCallback(
     (delta: number) => {
@@ -1704,6 +1863,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: READER_UI_SANS_FONT }}
     >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed top-0 inset-x-0 z-[140] transition-colors duration-200"
+        style={{
+          height: 'max(env(safe-area-inset-top, 0px), var(--one-safe-top, 0px))',
+          backgroundColor: tStyle.bg,
+        }}
+      />
       <ReaderChrome
         title={book.title}
         visible={controlsActive}
@@ -2502,10 +2669,46 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                 )}
                 <div className="space-y-4">
                   {(activePage?.blocks || []).map((blk, i) => {
+                    const fig = parseEpubFigureToken(blk.text);
+                    if (fig) {
+                      const figMaxH = Math.max(160, Math.min(420, Math.round((articleHeight > 0 ? articleHeight : stageSize.height - 168) * 0.64)));
+                      return (
+                        <figure
+                          key={`${blk.segIndex}_${i}`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onPointerUp={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLightboxFigure(fig);
+                          }}
+                          className="my-2 flex flex-col items-center break-inside-avoid cursor-zoom-in group"
+                        >
+                          <img
+                            src={fig.src}
+                            alt={fig.alt || fig.caption || ''}
+                            loading="eager"
+                            decoding="async"
+                            style={{ maxHeight: `${figMaxH}px`, borderColor: tStyle.border }}
+                            className={`max-w-full w-auto object-contain rounded-lg border transition-transform duration-200 group-hover:scale-[1.01] ${
+                              tStyle.isDark ? 'brightness-[0.90] contrast-[1.03]' : ''
+                            }`}
+                          />
+                          {fig.caption && (
+                            <figcaption
+                              className="mt-2 max-w-[92%] text-center text-[12.5px] leading-relaxed"
+                              style={{ color: tStyle.muted }}
+                            >
+                              {fig.caption}
+                            </figcaption>
+                          )}
+                        </figure>
+                      );
+                    }
                     const spokenMatch =
-                      ttsPlaying &&
-                      ttsActiveSnippet.length >= 6 &&
-                      blk.text.includes(ttsActiveSnippet.slice(0, Math.min(24, ttsActiveSnippet.length)));
+                      (ttsPlaying || ttsLoading) &&
+                      (ttsActiveSegIndex === blk.segIndex ||
+                        (ttsActiveSnippet.length >= 6 &&
+                          blk.text.includes(ttsActiveSnippet.slice(0, Math.min(24, ttsActiveSnippet.length)))));
                     return (
                       <p
                         key={`${blk.segIndex}_${i}`}
@@ -2521,10 +2724,18 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                             lineHeight: profile.lineHeight,
                             letterSpacing: profile.letterSpacing,
                             unicodeBidi: 'plaintext' as const,
+                            ...(spokenMatch
+                              ? {
+                                  backgroundColor: tStyle.isDark ? 'rgba(214, 174, 118, 0.14)' : 'rgba(180, 128, 66, 0.10)',
+                                  boxShadow: tStyle.isDark
+                                    ? '0 0 24px rgba(214, 174, 118, 0.12), inset 2px 0 0 rgba(226, 186, 130, 0.55)'
+                                    : '0 0 20px rgba(180, 128, 66, 0.09), inset 2px 0 0 rgba(155, 91, 46, 0.45)',
+                                }
+                              : {}),
                           };
                         })()}
-                        className={`text-pretty rounded-xl transition-colors duration-300 ${
-                          spokenMatch ? 'bg-[#9B5B2E]/10 px-2.5 py-1 -mx-2.5' : ''
+                        className={`text-pretty rounded-xl transition-all duration-500 ${
+                          spokenMatch ? 'px-3 py-1.5 -mx-3' : ''
                         }`}
                       >
                         {renderProseWithHighlights(blk.text)}
@@ -2559,28 +2770,72 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                   </h2>
                 )}
                 <div className="space-y-4">
-                  {currentChapterSegments.map((seg) => (
-                    <p
-                      key={seg.id}
-                      className="text-pretty"
-                      dir={createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
-                      lang={book.language || undefined}
-                      style={(() => {
-                        const profile = createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight });
-                        return {
-                          textAlign: profile.textAlign,
-                          textAlignLast: 'start' as const,
-                          textJustify: profile.textJustify,
-                          textIndent: profile.textIndent === 'none' ? 0 : profile.textIndent,
-                          lineHeight: profile.lineHeight,
-                          letterSpacing: profile.letterSpacing,
-                          unicodeBidi: 'plaintext' as const,
-                        };
-                      })()}
-                    >
-                      {renderProseWithHighlights(seg.text)}
-                    </p>
-                  ))}
+                  {currentChapterSegments.map((seg) => {
+                    const fig = parseEpubFigureToken(seg.text);
+                    if (fig) {
+                      return (
+                        <figure
+                          key={seg.id}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setLightboxFigure(fig);
+                          }}
+                          className="my-4 flex flex-col items-center cursor-zoom-in group"
+                        >
+                          <img
+                            src={fig.src}
+                            alt={fig.alt || fig.caption || ''}
+                            loading="lazy"
+                            decoding="async"
+                            style={{ borderColor: tStyle.border }}
+                            className={`max-w-full max-h-[68vh] w-auto object-contain rounded-lg border transition-transform duration-200 group-hover:scale-[1.01] ${
+                              tStyle.isDark ? 'brightness-[0.90] contrast-[1.03]' : ''
+                            }`}
+                          />
+                          {fig.caption && (
+                            <figcaption
+                              className="mt-2 max-w-[92%] text-center text-[12.5px] leading-relaxed"
+                              style={{ color: tStyle.muted }}
+                            >
+                              {fig.caption}
+                            </figcaption>
+                          )}
+                        </figure>
+                      );
+                    }
+                    const spokenMatch = (ttsPlaying || ttsLoading) && ttsActiveSegIndex === seg.index;
+                    return (
+                      <p
+                        key={seg.id}
+                        className={`text-pretty rounded-xl transition-all duration-500 ${spokenMatch ? 'px-3 py-1.5 -mx-3' : ''}`}
+                        dir={createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
+                        lang={book.language || undefined}
+                        style={(() => {
+                          const profile = createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight });
+                          return {
+                            textAlign: profile.textAlign,
+                            textAlignLast: 'start' as const,
+                            textJustify: profile.textJustify,
+                            textIndent: profile.textIndent === 'none' ? 0 : profile.textIndent,
+                            lineHeight: profile.lineHeight,
+                            letterSpacing: profile.letterSpacing,
+                            unicodeBidi: 'plaintext' as const,
+                            ...(spokenMatch
+                              ? {
+                                  backgroundColor: tStyle.isDark ? 'rgba(214, 174, 118, 0.14)' : 'rgba(180, 128, 66, 0.10)',
+                                  boxShadow: tStyle.isDark
+                                    ? '0 0 24px rgba(214, 174, 118, 0.12), inset 2px 0 0 rgba(226, 186, 130, 0.55)'
+                                    : '0 0 20px rgba(180, 128, 66, 0.09), inset 2px 0 0 rgba(155, 91, 46, 0.45)',
+                                }
+                              : {}),
+                          };
+                        })()}
+                      >
+                        {renderProseWithHighlights(seg.text)}
+                      </p>
+                    );
+                  })}
                 </div>
                 <div className="mt-12 pt-6 border-t flex items-center justify-between text-[13px]" style={{ borderColor: tStyle.border }}>
                   <button
@@ -2920,6 +3175,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {lightboxFigure && (
+        <EpubFigureLightbox
+          figure={lightboxFigure}
+          locale={locale}
+          onClose={() => setLightboxFigure(null)}
+        />
       )}
 
       {/* ONE AI Reading Assistant (Hidden by default; contextual) */}

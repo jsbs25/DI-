@@ -140,9 +140,9 @@ export function usePaperFlip() {
  */
 function bookLeafEase(t: number): number {
   const x = Math.min(1, Math.max(0, t));
-  const fastLift = 1 - Math.pow(1 - x, 2.35);
-  const springArc = x < 0.48 ? 2.15 * x * x : 1 - Math.pow(-2 * x + 2, 2.75) / 2;
-  return 0.36 * fastLift + 0.64 * springArc;
+  const fastLift = 1 - Math.pow(1 - x, 2.65);
+  const springArc = x < 0.44 ? 2.45 * x * x : 1 - Math.pow(-2 * x + 2, 3.1) / 2;
+  return 0.32 * fastLift + 0.68 * springArc;
 }
 
 /**
@@ -521,11 +521,13 @@ vec3 sampleBackface(vec2 Q, float aspect) {
   return mix(uPaperBack, avgFront, bleedWeight) + vec3(paperFiberGrain(buv));
 }
 
-// Subtle cut-paper edge highlight rim so the turning sheet shows real stock thickness
+// Crisp cut-paper edge bevel + micro-shadow rim so the turning sheet shows authentic cotton stock thickness
 vec3 applyPaperEdgeRim(vec3 col, float dEdge, float px, float arc) {
-  float rimBand = smoothstep(px * 2.2, 0.0, abs(dEdge)) * step(-px * 0.8, dEdge);
-  vec3 rimTint = uIsDark > 0.5 ? vec3(0.017, 0.015, 0.013) : vec3(0.068, 0.058, 0.044);
-  return col + rimTint * rimBand * (0.45 + 0.55 * arc);
+  float rimBand = smoothstep(px * 2.4, 0.0, abs(dEdge)) * step(-px * 0.8, dEdge);
+  float innerBevel = smoothstep(px * 4.2, px * 1.1, dEdge) * (1.0 - smoothstep(px * 1.1, 0.0, dEdge));
+  vec3 rimTint = uIsDark > 0.5 ? vec3(0.026, 0.023, 0.020) : vec3(0.095, 0.084, 0.066);
+  float bevelShade = uIsDark > 0.5 ? 0.04 : 0.055;
+  return col * (1.0 - innerBevel * bevelShade * arc) + rimTint * rimBand * (0.50 + 0.50 * arc);
 }
 
 // Premultiplied alpha over blend: top over bottom
@@ -582,21 +584,20 @@ void main() {
   float s = dot(q, n) - dFold;
   float spreadSettleAlpha = uSpread > 0.5 ? (1.0 - smoothstep(0.89, 1.0, p)) : 1.0;
 
-  // Multi-bounce cast drop shadow onto the revealed page underneath
+  // Dual-zone physical cast shadow: tight dark contact umbra near the roll tangent + wide soft ambient penumbra
   float dropShadow = 0.0;
   if (s > R) {
     float sd = s - R;
     if (uIsDark > 0.5) {
-      // Wider, softer dark-on-dark contact shadow; no warm brown tint in black mode.
-      dropShadow = (0.24 * exp(-sd / (R * 2.0)) + 0.12 * exp(-sd / (R * 6.2))) * (0.28 + 0.72 * arc);
+      dropShadow = (0.28 * exp(-sd / (R * 0.75)) + 0.17 * exp(-sd / (R * 2.6)) + 0.08 * exp(-sd / (R * 7.0))) * (0.32 + 0.68 * arc);
     } else {
-      dropShadow = (0.31 * exp(-sd / (R * 1.45)) + 0.14 * exp(-sd / (R * 4.8))) * (0.28 + 0.72 * arc);
+      dropShadow = (0.34 * exp(-sd / (R * 0.62)) + 0.19 * exp(-sd / (R * 2.1)) + 0.08 * exp(-sd / (R * 5.8))) * (0.32 + 0.68 * arc);
     }
   } else if (s > 0.0) {
-    dropShadow = (uIsDark > 0.5 ? 0.18 : 0.24) * arc;
+    dropShadow = (uIsDark > 0.5 ? 0.22 : 0.29) * arc;
   }
-  vec3 shadowTint = uIsDark > 0.5 ? vec3(0.0) : vec3(0.055, 0.038, 0.020);
-  vec4 revealShadow = vec4(shadowTint, clamp(dropShadow * spreadSettleAlpha, 0.0, uIsDark > 0.5 ? 0.34 : 0.46));
+  vec3 shadowTint = uIsDark > 0.5 ? vec3(0.0) : vec3(0.048, 0.034, 0.018);
+  vec4 revealShadow = vec4(shadowTint, clamp(dropShadow * spreadSettleAlpha, 0.0, uIsDark > 0.5 ? 0.42 : 0.54));
 
   // Subtle stacked fore-edge book-block depth lines on the newly revealed outer edge (single-page feel)
   if (s > R && q.x <= sheetW && q.x > sheetW - 0.011 && q.y >= 0.0 && q.y <= 1.0 && arc > 0.04) {
@@ -638,11 +639,13 @@ void main() {
     // Top layer: curved backface rolling over the crest
     if (cov2 > 0.001) {
       vec3 backCol = sampleBackface(Q2, aspect);
-      float crest = pow(clamp(sin(a2), 0.0, 1.0), 1.85);
-      float rimShade = smoothstep(PI, 1.82, a2);
-      vec3 crestSheen = uIsDark > 0.5 ? vec3(0.015, 0.014, 0.013) : vec3(0.095, 0.088, 0.076);
-      float diffuse = uIsDark > 0.5 ? mix(0.24, 0.29, rimShade) : mix(0.84, 1.01, rimShade);
-      vec3 lit2 = backCol * diffuse + crestSheen * crest * (0.42 + 0.58 * arc);
+      float crestBroad = pow(clamp(sin(a2), 0.0, 1.0), 1.75);
+      float crestSpec = pow(clamp(sin(a2 - 0.14), 0.0, 1.0), 5.5);
+      float rimShade = smoothstep(PI, 1.78, a2);
+      vec3 crestSheen = uIsDark > 0.5 ? vec3(0.022, 0.021, 0.019) : vec3(0.105, 0.098, 0.085);
+      vec3 specTint = uIsDark > 0.5 ? vec3(0.018, 0.017, 0.016) : vec3(0.072, 0.068, 0.060);
+      float diffuse = uIsDark > 0.5 ? mix(0.24, 0.31, rimShade) : mix(0.82, 1.02, rimShade);
+      vec3 lit2 = backCol * diffuse + (crestSheen * crestBroad + specTint * crestSpec) * (0.45 + 0.55 * arc);
       lit2 = applyPaperEdgeRim(lit2, d2, px, arc);
       outCol = overPremul(vec4(lit2, cov2 * spreadSettleAlpha), botLayer);
     } else {

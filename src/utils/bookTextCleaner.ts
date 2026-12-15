@@ -12,8 +12,14 @@ export function sanitizeImportedBookText(
   if (!raw) return '';
   const preserveBlankLines = options?.preserveBlankLines !== false;
 
+  const preservedFigures: string[] = [];
   let text = String(raw)
     .replace(/\r\n/g, '\n')
+    .replace(/\[\[ONE_FIG:[^\n]+?\]\]/g, (match) => {
+      const idx = preservedFigures.length;
+      preservedFigures.push(match);
+      return `\n\nONEFIGPLACEHOLDER${idx}END\n\n`;
+    })
     .replace(/\u0000/g, '')
     .replace(/\(cid:\d+\)/gi, ' ')
     .replace(/\bcid:\d+\b/gi, ' ')
@@ -116,10 +122,14 @@ export function sanitizeImportedBookText(
     }
   }
 
-  return cleanedLines
+  let output = cleanedLines
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+  if (preservedFigures.length > 0) {
+    output = output.replace(/ONEFIGPLACEHOLDER(\d+)END/g, (_m, idxStr) => preservedFigures[Number(idxStr)] || '');
+  }
+  return output;
 }
 
 export function sanitizeImportedChapterTitle(rawTitle: string, fallback: string): string {

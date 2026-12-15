@@ -7,6 +7,7 @@
 // are built locally from chapter content with the same shape.
 
 import type { Book, BookChapterOutline, BookSegmentItem } from '../../../types/index.ts';
+import { isEpubFigureBlock } from '../../../utils/epubFigureUtils.ts';
 
 export interface ReaderBlock {
   segIndex: number;
@@ -145,6 +146,18 @@ export function segmentsToBlocks(segments: BookSegmentItem[], maxBlockChars = 90
   for (const seg of segments) {
     const text = (seg.text || '').trim();
     if (!text) continue;
+    if (isEpubFigureBlock(text)) {
+      blocks.push({
+        segIndex: seg.index,
+        chapterIndex: seg.chapterIndex,
+        chapterId: seg.chapterId,
+        text,
+        segmentOffset: 0,
+        isChapterStart: seg.isChapterStart,
+        isContinuation: false,
+      });
+      continue;
+    }
     const chunks = splitIntoSentenceChunks(text, maxBlockChars);
     let segmentOffset = 0;
     chunks.forEach((chunk, i) => {
@@ -206,6 +219,12 @@ export function paginateBlocks(
   const place = (block: ReaderBlock) => {
     const h = Math.max(1, measure(block));
     if (h > capacity() && current.length === 0) {
+      if (isEpubFigureBlock(block.text)) {
+        current.push(block);
+        used = h;
+        flush();
+        return;
+      }
       // Single block taller than a page: hard-split by characters.
       const chunks = splitIntoSentenceChunks(block.text, Math.max(80, Math.floor(block.text.length / 2)));
       if (chunks.length <= 1 || chunks[0] === block.text) {

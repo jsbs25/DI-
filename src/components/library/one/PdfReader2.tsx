@@ -2080,6 +2080,14 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       className="fixed inset-0 z-[200] w-full flex flex-col overflow-hidden select-none transition-colors duration-200"
       style={{ backgroundColor: tStyle.bg, color: tStyle.ink, fontFamily: PDF_UI_SANS_FONT }}
     >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed top-0 inset-x-0 z-[140] transition-colors duration-200"
+        style={{
+          height: 'max(env(safe-area-inset-top, 0px), var(--one-safe-top, 0px))',
+          backgroundColor: tStyle.bg,
+        }}
+      />
       <ReaderChrome
         title={book.title}
         visible={controlsActive}

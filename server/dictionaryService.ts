@@ -1040,7 +1040,7 @@ async function lookupAuthoritativeDictionaryInner(
   const raced = await Promise.race([
     slimPromise.then((s) => ({ kind: 'slim' as const, slim: s })),
     aiPromise.then((a) => ({ kind: 'full' as const, aiRich: a })),
-    new Promise<{ kind: 'timeout' }>((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), 1500)),
+    new Promise<{ kind: 'timeout' }>((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), 850)),
   ]);
   if (raced.kind === 'slim' && raced.slim) {
     const slimEntry = buildEntryFromSlim(normalizedWord, detectedLang, raced.slim);

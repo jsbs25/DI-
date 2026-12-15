@@ -523,8 +523,12 @@ function parseGutenbergEntries(feed: string): ExternalLibraryRecord[] {
       const rawHref = attr(link[0], 'href');
       return { url: trustedGutenbergUrl(rawHref), type: (attr(link[0], 'type') || '').toLowerCase(), rel: (attr(link[0], 'rel') || '').toLowerCase() };
     }).filter(link => !!link.url);
-    const textUrl = links.find(link => /text\/plain/.test(link.type) || /\.txt(?:$|\?)/i.test(link.url!))?.url;
-    const epubUrl = links.find(link => /epub/.test(link.type) || /\.epub(?:$|[.?])/i.test(link.url!))?.url;
+    const textUrl =
+      links.find(link => /text\/plain/.test(link.type) || /\.txt(?:$|\?)/i.test(link.url!))?.url ||
+      (id ? `https://www.gutenberg.org/ebooks/${id}.txt.utf-8` : undefined);
+    const epubUrl =
+      links.find(link => /epub/.test(link.type) || /\.epub(?:$|[.?])/i.test(link.url!))?.url ||
+      (id ? `https://www.gutenberg.org/ebooks/${id}.epub3.images` : undefined);
     const officialUrl = `https://www.gutenberg.org/ebooks/${id}`;
     const title = xmlText(entry, 'title') || 'Untitled';
     const authorMatch = entry.match(/<author(?:\s[^>]*)?>([\s\S]*?)<\/author>/i);

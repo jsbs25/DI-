@@ -352,8 +352,10 @@ export default function App() {
     root.classList.toggle('one-reader-active', libraryReaderActive);
     if (readerOn && readerSurface) {
       root.style.setProperty('--one-reader-bg', readerSurface.bg);
+      root.style.setProperty('--one-reader-chrome-surface', readerSurface.bg);
     } else {
       root.style.removeProperty('--one-reader-bg');
+      root.style.removeProperty('--one-reader-chrome-surface');
     }
     const effectiveDark = readerOn && readerSurface ? readerSurface.isDark : theme === 'dark';
     const bgColor = readerOn && readerSurface
@@ -363,16 +365,26 @@ export default function App() {
         : isWifePinkTheme
           ? theme === 'dark' ? '#260a18' : '#fff1f5'
           : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
+    root.style.colorScheme = effectiveDark ? 'dark' : 'light';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
-    let metaTags = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
-    if (metaTags.length === 0) {
+    const rootMount = document.getElementById('root');
+    if (rootMount) {
+      if (readerOn && readerSurface) rootMount.style.backgroundColor = bgColor;
+      else rootMount.style.removeProperty('background-color');
+    }
+    const existingThemeMetas = Array.from(document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'));
+    if (existingThemeMetas.length === 0) {
       const themeMeta = document.createElement('meta');
       themeMeta.name = 'theme-color';
+      themeMeta.content = bgColor;
       document.head.appendChild(themeMeta);
-      metaTags = [themeMeta];
+    } else {
+      existingThemeMetas.forEach((m) => {
+        m.removeAttribute('media');
+        m.setAttribute('content', bgColor);
+      });
     }
-    metaTags.forEach((m) => m.setAttribute('content', bgColor));
     document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute('content', effectiveDark ? 'black-translucent' : 'default');
     // Do not clear reader styles in effect cleanup: the cleanup runs on every
     // theme/progress change and briefly exposes the underlying Library surface.

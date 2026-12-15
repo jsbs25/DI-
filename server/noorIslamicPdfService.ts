@@ -3439,12 +3439,22 @@ export function registerNoorIslamicLibraryRoutes(
   // 7. Instant Tap-Any-Word Authoritative Dictionary Lookup (剑桥/牛津双解 · 真人英美音标发音 · CEFR · 语境义 · 例句)
   // 2026-12-11 Item 7：对游客开放（无需登录）。词典命中不限；只有词典查不到、
   // 走 AI 兜底生成的那次才记 AI 查词次数（001/002 不限，其余每天 40 次）。
+  const aiWordLookupHotCache = new Map<string, Record<string, any>>();
+  const AI_WORD_HOT_CACHE_LIMIT = 1200;
+
   app.post('/api/library/ai/lookup-word', async (req: Request, res: Response) => {
     optionalLibrarySessionUser(req);
     const { word, contextSentence, bookTitle, lang } = req.body || {};
     const cleanWord = typeof word === 'string' ? word.trim().slice(0, 80) : '';
     if (!cleanWord) {
       return res.status(400).json({ success: false, error: '请选择要查询的单词。' });
+    }
+    const aiHotKey = `${lang === 'en' ? 'en' : 'zh'}:${cleanWord.toLowerCase()}:${String(contextSentence || '').trim().slice(0, 80)}`;
+    const hotHit = aiWordLookupHotCache.get(aiHotKey);
+    if (hotHit) {
+      aiWordLookupHotCache.delete(aiHotKey);
+      aiWordLookupHotCache.set(aiHotKey, hotHit);
+      return res.json({ success: true, entry: hotHit });
     }
 
     try {
@@ -3506,23 +3516,26 @@ export function registerNoorIslamicLibraryRoutes(
         const p: any = parsed;
         const toStrArr = (v: unknown, cap: number): string[] =>
           Array.isArray(v) ? v.map((x) => String(x || '').trim()).filter(Boolean).slice(0, cap) : [];
-        return res.json({
-          success: true,
-          entry: {
-            word: parsed.word || cleanWord,
-            lemma: parsed.lemma || parsed.word || cleanWord,
-            reading: parsed.reading || '',
-            partOfSpeech: parsed.partOfSpeech || '',
-            root: parsed.root || '',
-            meaning: parsed.meaning || '',
-            usage: parsed.usage || '',
-            contextMeaning: parsed.contextMeaning || '',
-            example: parsed.example || '',
-            synonyms: toStrArr(p.synonyms, 6),
-            antonyms: toStrArr(p.antonyms, 4),
-            wordForms: toStrArr(p.wordForms, 5),
-          },
-        });
+        const entryObj = {
+          word: parsed.word || cleanWord,
+          lemma: parsed.lemma || parsed.word || cleanWord,
+          reading: parsed.reading || '',
+          partOfSpeech: parsed.partOfSpeech || '',
+          root: parsed.root || '',
+          meaning: parsed.meaning || '',
+          usage: parsed.usage || '',
+          contextMeaning: parsed.contextMeaning || '',
+          example: parsed.example || '',
+          synonyms: toStrArr(p.synonyms, 6),
+          antonyms: toStrArr(p.antonyms, 4),
+          wordForms: toStrArr(p.wordForms, 5),
+        };
+        if (aiWordLookupHotCache.size >= AI_WORD_HOT_CACHE_LIMIT) {
+          const oldestKey = aiWordLookupHotCache.keys().next().value;
+          if (oldestKey) aiWordLookupHotCache.delete(oldestKey);
+        }
+        aiWordLookupHotCache.set(aiHotKey, entryObj);
+        return res.json({ success: true, entry: entryObj });
       }
 
       return res.json({

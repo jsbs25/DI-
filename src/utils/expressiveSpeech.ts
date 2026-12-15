@@ -51,7 +51,7 @@ let activeAudioEl: HTMLAudioElement | null = null;
 let activeAudioLipSync: WebAudioLipSyncAnalyzer | null = null;
 let activePcmPlayer: ExpressivePcmStreamPlayer | null = null;
 let sharedPcmContext: AudioContext | null = null;
-const PCM_PREFETCH_CACHE_LIMIT = 8;
+const PCM_PREFETCH_CACHE_LIMIT = 20;
 const pcmPrefetchCache = new Map<string, string[]>();
 const pcmPrefetchInFlight = new Map<string, Promise<string[] | null>>();
 let activeAbortController: AbortController | null = null;
@@ -710,6 +710,32 @@ function fallbackBrowserSpeak(opts: ExpressiveSpeakOptions, _resolvedLang: strin
   if (seq !== activePlaySeq) return;
   opts.onError?.();
   opts.onEnd?.();
+}
+
+export function primeExpressiveAudio(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    if (!sharedPcmContext || sharedPcmContext.state === 'closed') {
+      try {
+        sharedPcmContext = new Ctx({ sampleRate: 24000, latencyHint: 'interactive' });
+      } catch {
+        sharedPcmContext = new Ctx();
+      }
+    }
+    if (sharedPcmContext.state === 'suspended') {
+      void sharedPcmContext.resume().catch(() => {});
+    }
+  } catch {}
+}
+
+export function stripFigureTokensForSpeech(text: string): string {
+  return String(text || '')
+    .replace(/\[\[ONE_FIG:[\s\S]*?\]\]/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .trim();
 }
 
 export function stopExpressiveSpeech(): void {

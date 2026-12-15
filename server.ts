@@ -143,7 +143,7 @@ import { matchPureSocialBanter, parseInstantAgentAction } from './src/utils/oneA
 import { cacheJupiterSearch, getCachedJupiterSearch, getJupiterEarthContent, mergeAndRankJupiterResults, searchEarthAudio, searchEarthImages, searchEarthIndex, type JupiterResult } from './server/jupiterSearch.ts';
 import { buildReadingPrompt, resolveReadingEvidence } from './server/libraryReadingAi.ts';
 import { EpubArchiveError, fetchAllowedEpubResponse, isSyntacticallyValidEpubCfi, readBoundedEpubArchive } from './server/libraryEpubSecurity.ts';
-import { fetchAndExtract, fetchRawHtml, searchGitHubRepositories, searchGoogleCategory, searchGoogleImages, searchWeb, searchWebProviders, searchZLibraryDiscovery, type JupiterExternalSearchCategory, type SearchResult } from './server/webFetcher.ts';
+import { fetchAndExtract, fetchBookFullText, fetchRawHtml, searchGitHubRepositories, searchGoogleCategory, searchGoogleImages, searchWeb, searchWebProviders, searchZLibraryDiscovery, type JupiterExternalSearchCategory, type SearchResult } from './server/webFetcher.ts';
 import { classifyProxyFailure, createBrowserProxyHandler, renderProxyLoginRequiredPage } from './server/browserProxy.ts';
 import { searchYouTubeVideos } from './server/youtubeSearch.ts';
 import {
@@ -11504,20 +11504,29 @@ app.delete('/api/library/books/:id', (req, res) => {
 // -------------------------------------------------------------
 // 用户自传书隔离：ownerId 有值时仅本人与 Boss 可见；无 ownerId 为公开书目。
 // 所有书库内容接口（书目/详情/段落/进度/批注/阅读 AI/文件直链）共用此门禁。
+function resolveBookViewer(req: express.Request): { id: string } | null {
+  const session = getSessionUser(req);
+  if (session) return session;
+  const guestId = shelfUserId(req);
+  return guestId ? { id: guestId } : null;
+}
+
 function isBookVisibleToViewer(book: { ownerId?: string } | undefined | null, viewer: { id: string } | undefined | null): boolean {
   if (!book) return false;
   if (!book.ownerId) return true;
   if (!viewer) return false;
   if (book.ownerId === viewer.id) return true;
+  if (isGuestTempUserId(viewer.id) && book.ownerId === 'guest') return true;
   try {
     return isOneAiAdmin(viewer as any);
   } catch {
     return false;
   }
 }
+
 function requireVisibleBook(req: express.Request, res: express.Response, bookId: string): import('./src/types/index.ts').Book | null {
   const book = store.books.find(b => b.id === bookId);
-  if (!book || !isBookVisibleToViewer(book, getSessionUser(req))) {
+  if (!book || !isBookVisibleToViewer(book, resolveBookViewer(req))) {
     res.status(404).json({ success: false, error: 'Book not found' });
     return null;
   }
@@ -11692,7 +11701,7 @@ app.post('/api/library/shelf/:bookId/epub-reading-state', (req, res) => {
 
 app.get('/api/library/books', (req, res) => {
   const { category, search } = req.query;
-  const viewer = getSessionUser(req);
+  const viewer = resolveBookViewer(req);
   // 用户自传书仅本人与 Boss 可见：先按可见性过滤，再筛分类/关键词。
   let books = store.books.filter(b => {
     if (!isBookVisibleToViewer(b, viewer)) return false;
@@ -11776,7 +11785,7 @@ function buildBookSegments(book: any) {
 
     const expandedParagraphs: string[] = [];
     for (const para of rawParagraphs) {
-      if (para.length > 900) {
+      if (para.length > 900 && !para.startsWith('[[ONE_FIG:')) {
         expandedParagraphs.push(...splitParagraphForVirtualSegments(para, 820));
       } else {
         expandedParagraphs.push(para);
@@ -11891,11 +11900,64 @@ app.post('/api/library/books/:id/load-more-shamela', async (req, res) => {
   }
 });
 
-app.get('/api/library/books/:id/segments', (req, res) => {
+const emptyBookHealLocks = new Map<string, Promise<void>>();
+
+async function tryAutoHealEmptyBook(book: import('./src/types/index.ts').Book): Promise<void> {
+  if (Array.isArray(book.chapters) && book.chapters.some(c => String(c?.content || '').trim().length > 20)) return;
+  const candidateUrls = [
+    String((book as any).sourceUrl || ''),
+    String(book.externalReadUrl || ''),
+    String(book.epubUrl || ''),
+  ];
+  let gutenbergId: string | null = null;
+  for (const u of candidateUrls) {
+    const m = u.match(/gutenberg\.org\/ebooks\/(\d{1,8})/i);
+    if (m?.[1]) {
+      gutenbergId = m[1];
+      break;
+    }
+  }
+  if (!gutenbergId) return;
+  const existingLock = emptyBookHealLocks.get(book.id);
+  if (existingLock) {
+    await existingLock;
+    return;
+  }
+  const job = (async () => {
+    try {
+      const recovered = await fetchBookFullText(`https://www.gutenberg.org/ebooks/${gutenbergId}.txt.utf-8`);
+      if (recovered?.chapters && recovered.chapters.length > 0) {
+        const nextChapters = recovered.chapters
+          .map((ch, idx) => ({
+            id: `ch${idx + 1}`,
+            title: sanitizeImportedChapterTitle(ch.title, `Chapter ${idx + 1}`),
+            content: sanitizeImportedBookText(ch.content, { preserveBlankLines: true }),
+          }))
+          .filter(ch => ch.content.length > 0);
+        if (nextChapters.length > 0) {
+          book.chapters = nextChapters;
+          store.updateBook(book.id, { chapters: nextChapters });
+        }
+      }
+    } catch {
+      // keep silent; caller will gracefully fall back to EPUB or friendly empty notice
+    } finally {
+      emptyBookHealLocks.delete(book.id);
+    }
+  })();
+  emptyBookHealLocks.set(book.id, job);
+  await job;
+}
+
+app.get('/api/library/books/:id/segments', async (req, res) => {
   const book = requireVisibleBook(req, res, req.params.id);
   if (!book) return;
 
-  const userId = getSessionUser(req)?.id || 'guest';
+  if (!Array.isArray(book.chapters) || book.chapters.length === 0) {
+    await tryAutoHealEmptyBook(book);
+  }
+
+  const userId = shelfUserId(req) || getSessionUser(req)?.id || 'guest';
   const { outline, segments } = getCachedBookSegments(book);
   const totalSegments = segments.length;
 
@@ -11941,7 +12003,7 @@ app.get('/api/library/books/:id/reading-progress', (req, res) => {
   const userId = shelfUserId(req);
   const bookId = req.params.id;
   const book = store.books.find(b => b.id === bookId);
-  if (book && !isBookVisibleToViewer(book, getSessionUser(req))) {
+  if (book && !isBookVisibleToViewer(book, resolveBookViewer(req))) {
     return res.status(404).json({ success: false, error: 'Book not found' });
   }
   const item = userId ? store.getBookShelfItem(userId, bookId) || null : null;

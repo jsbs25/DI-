@@ -2649,7 +2649,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           isDownloading={cloudDownloadingIds.has(record.id)}
                           isInShelf={isRecordInShelf(record)}
                           locale={locale}
-                          onOpen={() => { void openExternalInReader(record).catch(() => setSearchQuery(record.title)); }}
+                          onOpen={() => {
+                            void openExternalInReader(record).catch((err: any) => {
+                              setExternalOpenNotice({
+                                title: record.title,
+                                message: err?.message || (locale === 'en' ? 'This book is temporarily unavailable. Please try again.' : '该图书暂时无法打开，请稍后再试。'),
+                                officialUrl: record.officialUrl || record.sourceUrl,
+                              });
+                            });
+                          }}
                           onCloudDownload={(e) => {
                             e.stopPropagation();
                             void handleCloudDownloadExternal(record);
@@ -2692,7 +2700,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                               isDownloading={cloudDownloadingIds.has(record.id)}
                               isInShelf={isRecordInShelf(record)}
                               locale={locale}
-                              onOpen={() => { void openExternalInReader(record).catch(() => setSearchQuery(record.title)); }}
+                              onOpen={() => {
+                                void openExternalInReader(record).catch((err: any) => {
+                                  setExternalOpenNotice({
+                                    title: record.title,
+                                    message: err?.message || (locale === 'en' ? 'This book is temporarily unavailable. Please try again.' : '该图书暂时无法打开，请稍后再试。'),
+                                    officialUrl: record.officialUrl || record.sourceUrl,
+                                  });
+                                });
+                              }}
                               onCloudDownload={(e) => {
                                 e.stopPropagation();
                                 void handleCloudDownloadExternal(record);

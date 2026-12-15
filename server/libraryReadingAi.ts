@@ -223,7 +223,7 @@ export function buildReadingPrompt(
 
   switch (action) {
     case 'translate':
-      taskDirective = `请将所选原文准确、自然、优美地翻译为${targetLang}。保留原作者的语气、修辞与文化意象，并在必要时用一两句话简明说明关键译法。`;
+      taskDirective = `请以出版级文学与学术译者的「信、达、雅」最高标准，将所选原文真实传神地翻译为${targetLang}：彻底杜绝生硬直译与「翻译腔」，忠实还原作者的语气张力、人物口吻、古典意象与深层语境，让译文读来宛如原生佳作。先直接给出完整精译正文；仅当涉及典故、双关或关键术语时，另起一行用极简一两句话点睛说明。`;
       break;
     case 'vocabulary':
       taskDirective = `请用${replyLanguage}为所选原文中的核心生词、专有名词或经典表达做精炼词汇解析：列出词条、读音/词根（若为阿拉伯语请标注词根 الجذر 与词性）、在本句中的确切含义，以及一个简短例句。`;
