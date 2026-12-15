@@ -379,7 +379,7 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) #root > div 
 /* Interpreter has an intentionally self-contained workspace root with inline
    theme tokens. Map those tokens at the outer boundary only; audio, transcript,
    session state, controls and all inner behaviour remain untouched. */
-html:has(.one-swiss-shell).one-interpreter-active:not(.pink-theme) #root > div > div > main > div > div[dir] {
+html:has(.one-swiss-shell).one-interpreter-active:not(.pink-theme):not(.one-reader-active) #root > div > div > main > div > div[dir] {
   background: var(--one-swiss-canvas) !important;
   background-color: var(--one-swiss-canvas) !important;
   color: var(--one-swiss-text) !important;
@@ -395,7 +395,7 @@ html:has(.one-swiss-shell).one-interpreter-active:not(.pink-theme) #root > div >
   --i2-text-tertiary: var(--one-swiss-text-muted) !important;
 }
 
-html.dark:has(.one-swiss-shell).one-interpreter-active:not(.pink-theme) #root > div > div > main > div > div[dir] {
+html.dark:has(.one-swiss-shell).one-interpreter-active:not(.pink-theme):not(.one-reader-active) #root > div > div > main > div > div[dir] {
   background: var(--one-swiss-canvas) !important;
   background-color: var(--one-swiss-canvas) !important;
   color: var(--one-swiss-text) !important;
