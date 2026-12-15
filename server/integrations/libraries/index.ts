@@ -2828,7 +2828,7 @@ export class AsfarConnector implements LibraryConnector {
         seen.add(id);
         const detailUrl = providerHttpUrl(row.source_detail_url);
         const pdfUrl = providerHttpUrl(row.pdf_url);
-        const snippet = typeof row.text_norm === 'string' ? row.text_norm.replace(/\\s+/g, ' ').trim().slice(0, 500) : '';
+        const snippet = typeof row.text_norm === 'string' ? row.text_norm.replace(/\s+/g, ' ').trim().slice(0, 500) : '';
         records.push(baseRecord(this.source, {
           id: `asfar:${id}`,
           externalId: id,
@@ -2853,15 +2853,8 @@ export class AsfarConnector implements LibraryConnector {
     }
   }
 
-  async getBook(locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
-    const id = String(locator.record?.externalId || locator.externalId || locator.id || '');
-    if (!/^([A-Za-z0-9._-]{1,120}):[1-9]\\d*$/.test(id)) {
-      return failed(new Error('Asfar requires a source item ID and page number from a search result.'));
-    }
-    const result = await this.search(id.split(':')[0], 25);
-    if (result.status !== 'ok') return propagateFailure(result, 'Asfar page lookup failed.');
-    const record = result.data?.find(item => item.externalId === id);
-    return record ? ok(record) : failed(new Error('Asfar page was not found in the indexed search results.'));
+  async getBook(_locator: BookLocator): Promise<ConnectorResponse<ExternalLibraryRecord>> {
+    return unsupported<ExternalLibraryRecord>('Asfar exposes page-level dataset search; full-volume detail is available from the original Archive.org item.');
   }
 
   getMetadata(locator: BookLocator) { return this.getBook(locator); }
