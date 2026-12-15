@@ -2299,7 +2299,15 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
               ? (locale === 'en' ? 'Switch to text view' : locale === 'ar' ? 'التبديل إلى عرض النص' : '切换文字阅读')
               : (locale === 'en' ? 'Switch to original PDF' : locale === 'ar' ? 'عرض PDF الأصلي' : '切换 PDF 原版'),
             icon: FileText,
-            onSelect: () => setDisplayMode((value) => value === 'original' ? 'reader' : 'original'),
+            onSelect: () => {
+              if (inkMode) {
+                setInkMode(false);
+                preInkDisplayModeRef.current = null;
+                setDisplayMode('reader');
+                return;
+              }
+              setDisplayMode((value) => value === 'original' ? 'reader' : 'original');
+            },
           },
           {
             id: 'page-layout',
