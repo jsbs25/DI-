@@ -37,7 +37,10 @@ import {
 } from './liveVadConfig.ts';
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
 import { buildLiveTranslationInstruction } from './liveTranslationInstruction.ts';
-import { hasLiveTranslationGuidanceChanged } from './liveSessionConfigPolicy.ts';
+import {
+  hasLiveTranslationGuidanceChanged,
+  resolveLiveGuidanceUpdateTiming,
+} from './liveSessionConfigPolicy.ts';
 import { calculateLiveAudioOutputDiagnostics } from './liveAudioDiagnostics.ts';
 import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
@@ -2575,7 +2578,8 @@ export function attachInterpreterWs(
               active.inputBuffer.trim() ||
               active.outputBuffer.trim(),
             );
-            if (turnIsActive) {
+            const timing = resolveLiveGuidanceUpdateTiming(turnIsActive);
+            if (timing === 'next_reconnect') {
               pendingUntilReconnect += 1;
             } else {
               reconfiguredNow += 1;
