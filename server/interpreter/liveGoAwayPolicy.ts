@@ -18,3 +18,11 @@ export function resolveLiveGoAwayTimeLeftMs(raw: unknown): number {
 /** Leave a small safety margin before the provider closes the old socket. */
 export const LIVE_GOAWAY_RECONNECT_MARGIN_MS = 1_500;
 export const LIVE_GOAWAY_IDLE_POLL_MS = 250;
+
+/** Keep the current utterance alive until the provider deadline is near. */
+export function shouldDeferLiveGoAwayReconnect(
+  hasActiveTurn: boolean,
+  timeLeftMs: number,
+): boolean {
+  return hasActiveTurn && timeLeftMs > LIVE_GOAWAY_RECONNECT_MARGIN_MS;
+}
