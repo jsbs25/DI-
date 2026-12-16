@@ -87,3 +87,11 @@ A change is eligible for production only after:
 
 
 Packetization measurements must distinguish transport arithmetic from provider-observed performance. For each profile, replay the exact same PCM recording and record provider/model version, source direction, first source/target text/audio timestamps, p50/p95, partial revision cadence, final transcript quality, and dropped frames. Never use a calculated batching delay as a substitute for measured translation latency.
+
+
+## Bounded incremental preview regression contract (added 2026-12-16)
+
+- A meaningful Arabic/Latin prefix requires at least two whitespace-delimited words; a CJK prefix requires at least two CJK characters. A one-word fragment must not trigger speculative translation.
+- The V2 live-refinement scheduler uses a 70 ms initial delay and 260 ms bounded cadence. Repeated ASR deltas must not reset an already pending timer, and the first preview must not wait for end-of-utterance or full silence.
+- The independent legacy speculative-preview scheduler uses a 120 ms debounce floor and a 700 ms minimum interval. Tests must assert the implementation contract: initial 120 ms; after 250 ms, 450 ms remain; after the interval elapsed, the 120 ms floor remains.
+- These are deterministic scheduling assertions only. They do not satisfy the end-to-end latency targets without provider-observed and browser-monotonic measurements on real audio and devices.
