@@ -45,6 +45,7 @@ import {
   resolveSessionRoute,
   LOCKED_INTERPRETER_VOICE,
   synthesizeInterpreterSpeech,
+  synthesizeInterpreterSpeechStream,
   polishFinalizedTurn,
   translateSpeculativePhraseStream,
   translateTextUniversal,
@@ -137,6 +138,7 @@ interface ChannelState {
   fallbackPreviewSentText: string;
   fallbackPreviewSentAt: number;
   fallbackPreviewSeq: number;
+  speculativeOutputBuffer: string;
   /** 累积待声纹识别的 PCM（16kHz 单声道，满 ~0.5 秒提一次特征） */
   voiceBuf: Buffer;
   /** 本通道最近一次声纹确认的说话人（声纹未确认前沿用通道标签） */
@@ -493,29 +495,35 @@ export function attachInterpreterWs(
      * 声纹确认后，当前通道的 speakerId/speakerLabel 改为声纹标签，
      * 后续字幕与落库段落都按声纹说话人走，不再把两个人的话并成一个。
      */
-    const feedVoiceprint = (ch: ChannelState, pcmBuf: Buffer) => {
-      if (!boundSessionId || pcmBuf.length < 2) return;
-      ch.voiceBuf = Buffer.concat([ch.voiceBuf, pcmBuf]);
-      if (ch.voiceBuf.length > 128 * 1024) ch.voiceBuf = ch.voiceBuf.subarray(ch.voiceBuf.length - 128 * 1024);
-      if (ch.voiceBuf.length < 16000) return; // ~0.5 秒 @16kHz
-      const window = ch.voiceBuf;
-      ch.voiceBuf = Buffer.alloc(0);
+    let sharedVoiceBuf = Buffer.alloc(0);
+    const feedSharedVoiceprint = (pcmBuf: Buffer, targets: ChannelState[]) => {
+      if (!boundSessionId || pcmBuf.length < 2 || targets.length === 0) return;
+      sharedVoiceBuf = Buffer.concat([sharedVoiceBuf, pcmBuf]);
+      if (sharedVoiceBuf.length > 128 * 1024) {
+        sharedVoiceBuf = sharedVoiceBuf.subarray(sharedVoiceBuf.length - 128 * 1024);
+      }
+      if (sharedVoiceBuf.length < 16000) return; // ~0.5 秒 @16kHz
+      const window = sharedVoiceBuf;
+      sharedVoiceBuf = Buffer.alloc(0);
       const features = extractVoiceFeatures(window);
       if (!features) return;
       const speaker = getVoiceRegistry(boundSessionId).identify(features);
-      if (speaker.changed || ch.voiceSpeakerId !== speaker.id) {
-        ch.voiceSpeakerId = speaker.id;
-        ch.speakerId = speaker.id;
-        ch.speakerLabel = speaker.label;
-        safeSend(ws, {
-          type: 'session.speaker_changed',
-          channel: ch.channel,
-          speakerId: speaker.id,
-          speakerLabel: speaker.label,
-          confidence: speaker.confidence,
-          method: speaker.method,
-          voiceprintWindows: speaker.windows,
-        });
+      for (const ch of targets) {
+        if (ch.closing || ch.textOnly) continue;
+        if (speaker.changed || ch.voiceSpeakerId !== speaker.id) {
+          ch.voiceSpeakerId = speaker.id;
+          ch.speakerId = speaker.id;
+          ch.speakerLabel = speaker.label;
+          safeSend(ws, {
+            type: 'session.speaker_changed',
+            channel: ch.channel,
+            speakerId: speaker.id,
+            speakerLabel: speaker.label,
+            confidence: speaker.confidence,
+            method: speaker.method,
+            voiceprintWindows: speaker.windows,
+          });
+        }
       }
     };
 
@@ -683,15 +691,18 @@ export function attachInterpreterWs(
           tone: sessionTone,
           glossary: sessionGlossary,
           shouldAbort: () =>
-            socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
+            socketClosed || ch.closing || ch.textOnly || ch.firstOutputTranscriptEmitted ||
+            Boolean(ch.outputBuffer.trim()) || channels.get(ch.channel) !== ch ||
             channelEpoch[ch.channel] !== epoch || seq !== ch.fallbackPreviewSeq ||
             latest !== ch.fallbackPreviewText.trim(),
           onPartial: (translatedSoFar, latencyMs) => {
             if (
-              socketClosed || ch.closing || ch.textOnly || channels.get(ch.channel) !== ch ||
+              socketClosed || ch.closing || ch.textOnly || ch.firstOutputTranscriptEmitted ||
+              Boolean(ch.outputBuffer.trim()) || channels.get(ch.channel) !== ch ||
               channelEpoch[ch.channel] !== epoch || seq !== ch.fallbackPreviewSeq ||
               latest !== ch.fallbackPreviewText.trim()
             ) return;
+            ch.speculativeOutputBuffer = translatedSoFar;
             recordFirstVisibleTranslation(ch, 'speculative');
             safeSend(ws, {
               type: 'session.speculative.delta',
@@ -720,6 +731,7 @@ export function attachInterpreterWs(
       ch.fallbackPreviewSourceLanguage = ch.sourceLanguage;
       ch.fallbackPreviewSentText = '';
       ch.fallbackPreviewSentAt = 0;
+      ch.speculativeOutputBuffer = '';
     };
 
     const isLiveRecentlyActive = () => {
@@ -767,8 +779,7 @@ export function attachInterpreterWs(
       ch.firstVisibleTranslatedTextEmitted = false;
       ch.suppressedTurn = false;
       ch.suppressedTurnAt = 0;
-      cancelLiveRefine(ch);
-      releaseActiveTurn(ch.channel);
+      invalidateFallbackPreview(ch);
       cancelLiveRefine(ch);
       releaseActiveTurn(ch.channel);
     };
@@ -782,10 +793,10 @@ export function attachInterpreterWs(
         ch.finalizeTimer = null;
       }
 
-      invalidateFallbackPreview(ch);
       const src = ch.inputBuffer.trim();
       // 目标中文时，译文只出中文：直播路 Gemini 偶尔混入别的语言，这里落库前清理。
-      const tgtRaw = ch.outputBuffer.trim();
+      const tgtRaw = (ch.outputBuffer.trim() || ch.speculativeOutputBuffer.trim());
+      invalidateFallbackPreview(ch);
       const tgt = ch.targetLanguage === 'zh' ? sanitizeChineseOutput(tgtRaw).text : tgtRaw;
 
       const [pairA, pairB] = getSessionLanguagePair();
@@ -899,6 +910,9 @@ export function attachInterpreterWs(
       ch.firstOutputAudioEmitted = false;
       ch.firstVisibleTranslatedTextEmitted = false;
       ch.suppressedTurn = false;
+      ch.suppressedTurnAt = 0;
+      cancelLiveRefine(ch);
+      releaseActiveTurn(ch.channel);
     };
 
     /**
@@ -916,17 +930,21 @@ export function attachInterpreterWs(
 
       // Incomplete discourse connector ("我们应该", "因为", "但是", "and", "because", "we should") -> wait patiently
       if (endsWithIncompleteConnector(primary) || endsWithIncompleteConnector(secondary)) {
-        return isAr ? 2000 : 1550;
+        return isAr ? 1850 : 1400;
       }
       // Strong sentence-final punctuation ("。", "？", "!", ".") -> crisp finalization
       if (hasStrongTerminal(primary) || hasStrongTerminal(secondary)) {
-        return isAr ? 480 : 340;
+        return isAr ? 400 : 280;
+      }
+      // Long continuous monologue (>160 chars) should segment at natural clause boundaries without stalling
+      if (primary.length >= 160) {
+        return hasClauseBoundary(primary) ? 360 : 520;
       }
       // Clause pause (",", "，", "；") -> balanced clause-boundary window
       if (hasClauseBoundary(primary)) {
-        return isAr ? 1200 : 900;
+        return isAr ? 950 : 720;
       }
-      return isAr ? 1400 : 1050;
+      return isAr ? 1150 : 880;
     };
 
     const scheduleAutoFinalize = (ch: ChannelState) => {
@@ -950,12 +968,12 @@ export function attachInterpreterWs(
       if (ch.closing || ch.suppressedTurn || isTurnLockedByOther(ch.channel)) return;
       const srcSnapshot = ch.inputBuffer.trim();
       const isCjk = /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(srcSnapshot);
-      const minChars = isCjk ? 4 : 11;
+      const minChars = isCjk ? 5 : 14;
       if (srcSnapshot.length < minChars) return;
       if (srcSnapshot === ch.liveRefineLastSource) return;
 
       const elapsed = Date.now() - ch.liveRefineLastAt;
-      const debounceMs = elapsed >= 850 ? 120 : 360;
+      const debounceMs = elapsed >= 900 ? 160 : 440;
       if (ch.liveRefineTimer) clearTimeout(ch.liveRefineTimer);
 
       const segIdAtSchedule = ch.activeSegmentId;
@@ -994,14 +1012,16 @@ export function attachInterpreterWs(
             ch.closing ||
             ch.suppressedTurn ||
             seq !== ch.liveRefineSeq ||
-            ch.activeSegmentId !== segIdAtSchedule,
+            ch.activeSegmentId !== segIdAtSchedule ||
+            ch.inputBuffer.trim() !== liveSrc,
           onPartial: (refinedSoFar) => {
             if (
               socketClosed ||
               ch.closing ||
               ch.suppressedTurn ||
               seq !== ch.liveRefineSeq ||
-              ch.activeSegmentId !== segIdAtSchedule
+              ch.activeSegmentId !== segIdAtSchedule ||
+              ch.inputBuffer.trim() !== liveSrc
             ) {
               return;
             }
@@ -1066,32 +1086,46 @@ export function attachInterpreterWs(
       safeSend(ws, { type: 'session.closed', channel: dir, sessionId: boundSessionId });
     };
 
-    const sendAudioToChannel = (ch: ChannelState, audioB64: string, byteLen: number, rate: number) => {
-      if (ch.closing) return;
-      if (ch.textOnly) {
-        // F2：纯文本模式无实时语音会话，音频直接丢弃，不进等待队列、不计用量。
-        return;
-      }
+    const sendAudioToChannel = (
+      ch: ChannelState,
+      payload: {
+        pcmBuf?: Buffer;
+        audioB64?: string;
+        byteLen: number;
+        rate: number;
+        precomputedAudible?: boolean;
+      },
+    ) => {
+      if (ch.closing || ch.textOnly) return;
       const audioReceivedAt = Date.now();
       ch.lastAudioAt = audioReceivedAt;
-      ch.audioBytesReceived += byteLen;
-      const pcmBuf = Buffer.from(audioB64, 'base64');
-      if (ch.activeTurnFirstAudioAt === 0 && hasAudiblePcmBuffer(pcmBuf, 48)) {
-        ch.activeTurnFirstAudioAt = audioReceivedAt;
-      }
-      // 声纹识别：只认 16kHz 音频（24kHz 上行不参与）
-      if (rate === 16000) {
-        try {
-          feedVoiceprint(ch, pcmBuf);
-        } catch {}
+      ch.audioBytesReceived += payload.byteLen;
+
+      let decodedPcm = payload.pcmBuf;
+      const ensurePcmBuf = (): Buffer => {
+        if (!decodedPcm && payload.audioB64) {
+          decodedPcm = Buffer.from(payload.audioB64, 'base64');
+        }
+        return decodedPcm || Buffer.alloc(0);
+      };
+
+      if (ch.activeTurnFirstAudioAt === 0) {
+        const audible =
+          payload.precomputedAudible !== undefined
+            ? payload.precomputedAudible
+            : hasAudiblePcmBuffer(ensurePcmBuf(), 48);
+        if (audible) {
+          ch.activeTurnFirstAudioAt = audioReceivedAt;
+        }
       }
       // A4：new 只喂新链路；shadow 喂一份副本给新链路、旧路照常；
       // legacy 不建 pipeline，此处恒不触发，旧行为零变化。
       if (ch.pipeline && ch.pipelineMode !== 'legacy') {
+        const pcmBuf = ensurePcmBuf();
         const samples = new Int16Array(
           pcmBuf.buffer.slice(pcmBuf.byteOffset, pcmBuf.byteOffset + (pcmBuf.length - (pcmBuf.length % 2))),
         );
-        ch.pipeline.pushPcm16(samples, rate);
+        ch.pipeline.pushPcm16(samples, payload.rate);
         if (ch.pipelineMode === 'new') return;
       }
       const now = Date.now();
@@ -1110,6 +1144,8 @@ export function attachInterpreterWs(
         releaseActiveTurn(ch.channel);
       }
 
+      const audioB64 = payload.audioB64 ?? ensurePcmBuf().toString('base64');
+      const rate = payload.rate;
       if (!ch.ready || !ch.liveSession) {
         // Buffer opening speech while live.connect handshakes (~45ms) so zero first syllables are ever lost!
         ch.pendingAudioQueue.push({ data: audioB64, rate });
@@ -1371,9 +1407,13 @@ export function attachInterpreterWs(
                     const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, Date.now(), ch.lastAudioAt);
                     safeSend(ws, { type: 'session.metrics', channel: dir, metric: 'first_source_transcript_ms', latencyMs: lat });
                   }
-                  // In dual-channel AUTO mode, only push input partial immediately if single-channel
-                  // OR once this channel has active translation output (prevents duplicate ghost bubbles!)
-                  if (channels.size === 1 || ch.outputBuffer.length > 0) {
+                  // Eliminate AUTO blind window: show confident source text & lock strong direction early
+                  const confidentSource =
+                    detIn.code !== 'auto' && detIn.confidence >= 0.72 && !sameAsTarget;
+                  if (confidentSource && detIn.confidence >= 0.80) {
+                    acquireActiveTurn(dir, 2600);
+                  }
+                  if (channels.size === 1 || confidentSource || ch.outputBuffer.length > 0) {
                     safeSend(ws, {
                       type: 'session.input_transcript.delta',
                       channel: dir,
@@ -1940,18 +1980,34 @@ export function attachInterpreterWs(
                         speakerLabel: ch.speakerLabel,
                         provider: tr.provider,
                       });
-                      const tts = await synthesizeInterpreterSpeech({
+                      const ttsStream = await synthesizeInterpreterSpeechStream({
                         text: tr.translatedText,
                         targetLanguage: ch.targetLanguage,
                         voiceName: ch.voiceName || LOCKED_INTERPRETER_VOICE,
+                        shouldAbort: () => socketClosed || ch.closing,
+                        onPcmChunk: (pcmBuf) => {
+                          if (socketClosed || ch.closing) return;
+                          if (preferBinaryAudio) {
+                            safeSendBinaryPcm(ws, dir, pcmBuf);
+                          } else {
+                            safeSend(ws, {
+                              type: 'session.output_audio.delta',
+                              channel: dir,
+                              segmentId: ch.activeSegmentId,
+                              audio: pcmBuf.toString('base64'),
+                              sampleRate: 24000,
+                              format: 'pcm16',
+                            });
+                          }
+                        },
                       });
-                      if (tts.ok && tts.base64Audio && !ch.closing) {
+                      if (ttsStream.streamedPcmBytes === 0 && ttsStream.ok && ttsStream.fallbackBase64Audio && !ch.closing) {
                         safeSend(ws, {
                           type: 'session.output_audio.wav',
                           channel: dir,
                           segmentId: ch.activeSegmentId,
-                          mimeType: tts.mimeType || 'audio/wav',
-                          audio: tts.base64Audio,
+                          mimeType: ttsStream.fallbackMimeType || 'audio/wav',
+                          audio: ttsStream.fallbackBase64Audio,
                         });
                       }
                       finalizeChannelSegment(ch, 'flush');
@@ -2118,6 +2174,7 @@ export function attachInterpreterWs(
         fallbackPreviewSentText: '',
         fallbackPreviewSentAt: 0,
         fallbackPreviewSeq: 0,
+        speculativeOutputBuffer: '',
         voiceBuf: Buffer.alloc(0),
         voiceSpeakerId: null,
         pipelineMode: resolveLivePipelineMode(pkt.preferPipeline),
@@ -2144,6 +2201,47 @@ export function attachInterpreterWs(
     ws.on('message', (raw: RawData, isBinary: boolean) => {
       isAlive = true;
 
+      const fanOutAudioFrame = (
+        target: 'AUTO' | 'A' | 'B',
+        pcmPayload: Buffer | undefined,
+        rawAudioB64: string | undefined,
+        byteLen: number,
+        rate: number,
+      ) => {
+        const list =
+          target === 'AUTO'
+            ? [...channels.values()].filter((c) => !c.closing && !c.textOnly)
+            : [channels.get(target)].filter((c): c is ChannelState => Boolean(c && !c.closing && !c.textOnly));
+        if (list.length === 0) return;
+
+        let sharedPcm = pcmPayload;
+        const getPcm = (): Buffer => {
+          if (!sharedPcm && rawAudioB64) sharedPcm = Buffer.from(rawAudioB64, 'base64');
+          return sharedPcm || Buffer.alloc(0);
+        };
+
+        if (rate === 16000 && boundSessionId) {
+          try {
+            feedSharedVoiceprint(getPcm(), list);
+          } catch {}
+        }
+
+        const needAudible = list.some((c) => c.activeTurnFirstAudioAt === 0);
+        const precomputedAudible = needAudible ? hasAudiblePcmBuffer(getPcm(), 48) : undefined;
+        const needsB64 = list.some((c) => !(c.pipeline && c.pipelineMode === 'new'));
+        const sharedB64 = rawAudioB64 ?? (needsB64 ? getPcm().toString('base64') : undefined);
+
+        for (const ch of list) {
+          sendAudioToChannel(ch, {
+            pcmBuf: sharedPcm,
+            audioB64: sharedB64,
+            byteLen,
+            rate,
+            precomputedAudible,
+          });
+        }
+      };
+
       // Binary PCM16 16kHz uplink supports both:
       // - V2 sequenced frames: [channel][flags][seq:u32][rms:u16][PCM16]
       // - Legacy frames:       [channel][PCM16]
@@ -2156,35 +2254,16 @@ export function attachInterpreterWs(
         if (v2Frame) {
           const pcmPayload = v2Frame.pcm;
           if (pcmPayload.length < 2 || pcmPayload.length % 2 !== 0) return;
-          const audioB64 = pcmPayload.toString('base64');
-          const byteLen = pcmPayload.length;
-          if (v2Frame.header.channel === 'AUTO') {
-            for (const ch of channels.values()) {
-              sendAudioToChannel(ch, audioB64, byteLen, 16000);
-            }
-          } else {
-            const ch = channels.get(v2Frame.header.channel);
-            if (ch) sendAudioToChannel(ch, audioB64, byteLen, 16000);
-          }
+          fanOutAudioFrame(v2Frame.header.channel, pcmPayload, undefined, pcmPayload.length, 16000);
           return;
         }
 
         const chByte = buf[0];
         const pcmPayload = buf.subarray(1);
         if (pcmPayload.length % 2 !== 0) return;
-        const audioB64 = pcmPayload.toString('base64');
-        const byteLen = pcmPayload.length;
-
-        if (chByte === BIN_UP_AUTO) {
-          for (const ch of channels.values()) {
-            sendAudioToChannel(ch, audioB64, byteLen, 16000);
-          }
-        } else if (chByte === BIN_UP_A) {
-          const ch = channels.get('A');
-          if (ch) sendAudioToChannel(ch, audioB64, byteLen, 16000);
-        } else if (chByte === BIN_UP_B) {
-          const ch = channels.get('B');
-          if (ch) sendAudioToChannel(ch, audioB64, byteLen, 16000);
+        const targetDir = chByte === BIN_UP_AUTO ? 'AUTO' : chByte === BIN_UP_A ? 'A' : chByte === BIN_UP_B ? 'B' : null;
+        if (targetDir) {
+          fanOutAudioFrame(targetDir, pcmPayload, undefined, pcmPayload.length, 16000);
         }
         return;
       }
@@ -2239,15 +2318,8 @@ export function attachInterpreterWs(
       if (pkt.type === 'audio' && typeof pkt.audio === 'string' && pkt.audio.length <= 512 * 1024) {
         const rate = pkt.sampleRate === 24000 ? 24000 : 16000;
         const byteLen = Math.floor((pkt.audio.length * 3) / 4);
-        if (pkt.channel === 'AUTO') {
-          for (const ch of channels.values()) {
-            sendAudioToChannel(ch, pkt.audio, byteLen, rate);
-          }
-        } else {
-          const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
-          const ch = channels.get(dir);
-          if (ch) sendAudioToChannel(ch, pkt.audio, byteLen, rate);
-        }
+        const targetDir: 'AUTO' | 'A' | 'B' = pkt.channel === 'AUTO' ? 'AUTO' : pkt.channel === 'B' ? 'B' : 'A';
+        fanOutAudioFrame(targetDir, undefined, pkt.audio, byteLen, rate);
         return;
       }
 
@@ -2345,18 +2417,34 @@ export function attachInterpreterWs(
                 language: targetLang,
               });
             } else if (pkt.speakAudio) {
-              const tts = await synthesizeInterpreterSpeech({
+              const ttsStream = await synthesizeInterpreterSpeechStream({
                 text: tr.translatedText,
                 targetLanguage: targetLang,
                 voiceName: ch?.voiceName || LOCKED_INTERPRETER_VOICE,
+                shouldAbort: () => socketClosed,
+                onPcmChunk: (pcmBuf) => {
+                  if (socketClosed) return;
+                  if (preferBinaryAudio) {
+                    safeSendBinaryPcm(ws, dir, pcmBuf);
+                  } else {
+                    safeSend(ws, {
+                      type: 'session.output_audio.delta',
+                      channel: dir,
+                      segmentId: saved.id,
+                      audio: pcmBuf.toString('base64'),
+                      sampleRate: 24000,
+                      format: 'pcm16',
+                    });
+                  }
+                },
               });
-              if (tts.ok && tts.base64Audio) {
+              if (ttsStream.streamedPcmBytes === 0 && ttsStream.ok && ttsStream.fallbackBase64Audio && !socketClosed) {
                 safeSend(ws, {
                   type: 'session.output_audio.wav',
                   channel: dir,
                   segmentId: saved.id,
-                  mimeType: tts.mimeType || 'audio/wav',
-                  audio: tts.base64Audio,
+                  mimeType: ttsStream.fallbackMimeType || 'audio/wav',
+                  audio: ttsStream.fallbackBase64Audio,
                 });
               }
             }

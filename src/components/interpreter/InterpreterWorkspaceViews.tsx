@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -48,13 +48,226 @@ function formatMs(ms?: number): string {
  * 1. LIVE BILINGUAL TRANSCRIPT WORKSPACE (DeepL × Linear Professional Tool)
  * ========================================================================== */
 
+const LiveAudioMeterBar: React.FC<{
+  silenceStandby: boolean;
+  audioLevel?: number;
+  subscribeAudioLevel?: (cb: (lvl: number) => void) => () => void;
+}> = React.memo(({ silenceStandby, audioLevel = 0, subscribeAudioLevel }) => {
+  const barRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const apply = (lvl: number) => {
+      if (barRef.current) {
+        const pct = Math.min(100, Math.round((silenceStandby ? 0.04 : lvl) * 100));
+        barRef.current.style.width = `${pct}%`;
+      }
+    };
+    if (subscribeAudioLevel) {
+      return subscribeAudioLevel(apply);
+    }
+    apply(audioLevel);
+    return undefined;
+  }, [subscribeAudioLevel, silenceStandby, audioLevel]);
+
+  return (
+    <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-[var(--i2-fill-secondary)] sm:block">
+      <div
+        ref={barRef}
+        className="h-full rounded-full bg-[#2563EB] transition-[width] duration-75"
+        style={{ width: `${Math.min(100, Math.round((silenceStandby ? 0.04 : audioLevel) * 100))}%` }}
+      />
+    </div>
+  );
+});
+
+const LiveElapsedClock: React.FC<{
+  elapsedSec?: number;
+  subscribeElapsedSec?: (cb: (sec: number) => void) => () => void;
+}> = React.memo(({ elapsedSec = 0, subscribeElapsedSec }) => {
+  const [sec, setSec] = useState<number>(elapsedSec);
+  useEffect(() => {
+    if (subscribeElapsedSec) {
+      return subscribeElapsedSec(setSec);
+    }
+    setSec(elapsedSec);
+    return undefined;
+  }, [subscribeElapsedSec, elapsedSec]);
+
+  return (
+    <span className="font-mono text-xs tabular-nums text-[var(--i2-text-tertiary)]">
+      {formatClock(sec)}
+    </span>
+  );
+});
+
+interface LiveFinalizedCardRowProps {
+  card: LiveStreamCardItem;
+  srcRtl: boolean;
+  tgtRtl: boolean;
+  timeLabel: string;
+  isEditingSpeaker: boolean;
+  speakerDraft: string;
+  onStartEditSpeaker: (id: string, currentLabel: string) => void;
+  onChangeSpeakerDraft: (v: string) => void;
+  onCommitSpeaker: (id: string, nextName: string) => void;
+  onCancelEditSpeaker: () => void;
+  activeAudioUrl: string | null;
+  onSeekAudio: (startMs?: number) => void;
+  onReplaySegment: (seg: InterpreterSegment) => void;
+  replaying: boolean;
+  onCopyText: (id: string, src: string, tgt: string) => void;
+  copied: boolean;
+  onExpandAttention: (card: LiveStreamCardItem) => void;
+  onSavePhrase?: (seg: InterpreterSegment) => void;
+}
+
+const LiveFinalizedCardRow: React.FC<LiveFinalizedCardRowProps> = React.memo(({
+  card,
+  srcRtl,
+  tgtRtl,
+  timeLabel,
+  isEditingSpeaker,
+  speakerDraft,
+  onStartEditSpeaker,
+  onChangeSpeakerDraft,
+  onCommitSpeaker,
+  onCancelEditSpeaker,
+  activeAudioUrl,
+  onSeekAudio,
+  onReplaySegment,
+  replaying,
+  onCopyText,
+  copied,
+  onExpandAttention,
+  onSavePhrase,
+}) => (
+  <article
+    className="group py-5 first:pt-1 transition-colors"
+    style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 92px' }}
+  >
+    <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+      <div className="flex items-center gap-2 min-w-0">
+        {isEditingSpeaker ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (speakerDraft.trim()) onCommitSpeaker(card.id, speakerDraft.trim());
+              onCancelEditSpeaker();
+            }}
+            className="flex items-center gap-1"
+          >
+            <input
+              type="text"
+              autoFocus
+              value={speakerDraft}
+              onChange={(e) => onChangeSpeakerDraft(e.target.value)}
+              onBlur={onCancelEditSpeaker}
+              className="h-6 w-28 rounded border border-[#2563EB] bg-[var(--i2-bg)] px-1.5 text-xs text-[var(--i2-text)] focus:outline-none"
+            />
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onStartEditSpeaker(card.id, card.speakerLabel)}
+            title="点击修改发言人名称"
+            className="font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+          >
+            {card.speakerLabel}
+          </button>
+        )}
+        {timeLabel && (
+          <>
+            <span className="text-[var(--i2-border)]" aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={() => onSeekAudio(card.segment.startMs)}
+              disabled={!activeAudioUrl}
+              className={`font-mono text-[11px] tabular-nums text-[var(--i2-text-tertiary)] ${
+                activeAudioUrl ? 'hover:text-[#2563EB] cursor-pointer' : 'cursor-default'
+              }`}
+            >
+              {timeLabel}
+            </button>
+          </>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+        <button
+          type="button"
+          onClick={() => onReplaySegment(card.segment)}
+          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
+          title="朗读译文"
+        >
+          {replaying ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
+          ) : (
+            <Volume2 className="h-3.5 w-3.5" />
+          )}
+          <span className="hidden sm:inline">朗读</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onCopyText(card.id, card.sourceText, card.translatedText)}
+          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
+          title="复制双语"
+        >
+          {copied ? (
+            <Check className="h-3.5 w-3.5 text-emerald-500" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
+          <span className="hidden sm:inline">{copied ? '已复制' : '复制'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => onExpandAttention(card)}
+          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
+          title="全屏大字展示"
+        >
+          <Maximize2 className="h-3.5 w-3.5" />
+        </button>
+        {onSavePhrase && (
+          <button
+            type="button"
+            onClick={() => onSavePhrase(card.segment)}
+            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
+            title="存入语言中心词库"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">存词</span>
+          </button>
+        )}
+      </div>
+    </div>
+
+    <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-8">
+      <p
+        dir={srcRtl ? 'rtl' : 'ltr'}
+        className="text-[13.5px] leading-[1.72] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
+        style={srcRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+      >
+        {card.sourceText || '—'}
+      </p>
+      <p
+        dir={tgtRtl ? 'rtl' : 'ltr'}
+        className="text-[16px] sm:text-[17px] font-medium leading-[1.68] tracking-[-0.005em] text-[var(--i2-text)] whitespace-pre-wrap break-words"
+        style={tgtRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
+      >
+        {card.translatedText || card.sourceText}
+      </p>
+    </div>
+  </article>
+));
+
 interface LiveTranslatorCanvasProps {
   lifecycle: 'idle' | 'connecting' | 'recording' | 'paused';
   silenceStandby: boolean;
   recState: 'idle' | 'recording' | 'paused' | 'finalizing' | 'saved' | 'error';
   recordEnabled: boolean;
-  elapsedSec: number;
-  audioLevel: number;
+  elapsedSec?: number;
+  audioLevel?: number;
+  subscribeElapsedSec?: (cb: (sec: number) => void) => () => void;
+  subscribeAudioLevel?: (cb: (lvl: number) => void) => () => void;
   degradedNotice: string | null;
   savedBanner: string | null;
   onDismissSavedBanner: () => void;
@@ -91,8 +304,10 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   silenceStandby,
   recState,
   recordEnabled,
-  elapsedSec,
-  audioLevel,
+  elapsedSec = 0,
+  audioLevel = 0,
+  subscribeElapsedSec,
+  subscribeAudioLevel,
   degradedNotice,
   savedBanner,
   onDismissSavedBanner,
@@ -122,13 +337,23 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   const [speakerDraft, setSpeakerDraft] = useState('');
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
+  const rafScrollRef = useRef<number | null>(null);
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    if (distance < 180) {
-      el.scrollTop = el.scrollHeight;
+    if (distance < 180 && rafScrollRef.current === null) {
+      rafScrollRef.current = requestAnimationFrame(() => {
+        rafScrollRef.current = null;
+        if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      });
     }
+    return () => {
+      if (rafScrollRef.current !== null) {
+        cancelAnimationFrame(rafScrollRef.current);
+        rafScrollRef.current = null;
+      }
+    };
   }, [finalizedCards.length, livePartial?.sourceText, livePartial?.translatedText]);
 
   const isLive = lifecycle === 'recording';
@@ -143,13 +368,22 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
     return null;
   }, [isConnecting, isLive, isPaused, silenceStandby]);
 
-  const seekAudio = (startMs?: number) => {
+  const seekAudio = useCallback((startMs?: number) => {
     if (!activeAudioUrl || !audioPlayerRef.current || typeof startMs !== 'number') return;
     try {
       audioPlayerRef.current.currentTime = Math.max(0, startMs / 1000);
       void audioPlayerRef.current.play().catch(() => {});
     } catch {}
-  };
+  }, [activeAudioUrl, audioPlayerRef]);
+
+  const handleStartEditSpeaker = useCallback((id: string, label: string) => {
+    setEditingSpeakerId(id);
+    setSpeakerDraft(label);
+  }, []);
+
+  const handleCancelEditSpeaker = useCallback(() => {
+    setEditingSpeakerId(null);
+  }, []);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--i2-bg)]">
@@ -173,18 +407,14 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
                 )}
               </div>
               <div className="flex items-center gap-3">
-                {/* Quiet hairline voice level indicator (zero telemetry numbers) */}
                 {isLive && (
-                  <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-[var(--i2-fill-secondary)] sm:block">
-                    <div
-                      className="h-full rounded-full bg-[#2563EB] transition-[width] duration-100"
-                      style={{ width: `${Math.min(100, Math.round((silenceStandby ? 0.04 : audioLevel) * 100))}%` }}
-                    />
-                  </div>
+                  <LiveAudioMeterBar
+                    silenceStandby={silenceStandby}
+                    audioLevel={audioLevel}
+                    subscribeAudioLevel={subscribeAudioLevel}
+                  />
                 )}
-                <span className="font-mono text-xs tabular-nums text-[var(--i2-text-tertiary)]">
-                  {formatClock(elapsedSec)}
-                </span>
+                <LiveElapsedClock elapsedSec={elapsedSec} subscribeElapsedSec={subscribeElapsedSec} />
               </div>
             </div>
           )}
@@ -245,138 +475,29 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
             </div>
           ) : (
             <div className="divide-y divide-[var(--i2-border)]">
-              {finalizedCards.map((card) => {
-                const srcRtl = Boolean(langByCode.get(card.sourceLanguage)?.rtl);
-                const tgtRtl = Boolean(langByCode.get(card.targetLanguage)?.rtl);
-                const isEditingSpeaker = editingSpeakerId === card.id;
-                const timeLabel = formatMs(card.segment.startMs);
-
-                return (
-                  <article
-                    key={card.id}
-                    className="group py-5 first:pt-1 transition-colors"
-                  >
-                    {/* Quiet Metadata & Hover Actions */}
-                    <div className="mb-2 flex items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 min-w-0">
-                        {isEditingSpeaker ? (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              if (speakerDraft.trim()) onRenameSpeaker(card.id, speakerDraft.trim());
-                              setEditingSpeakerId(null);
-                            }}
-                            className="flex items-center gap-1"
-                          >
-                            <input
-                              type="text"
-                              autoFocus
-                              value={speakerDraft}
-                              onChange={(e) => setSpeakerDraft(e.target.value)}
-                              onBlur={() => setEditingSpeakerId(null)}
-                              className="h-6 w-28 rounded border border-[#2563EB] bg-[var(--i2-bg)] px-1.5 text-xs text-[var(--i2-text)] focus:outline-none"
-                            />
-                          </form>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingSpeakerId(card.id);
-                              setSpeakerDraft(card.speakerLabel);
-                            }}
-                            title="点击修改发言人名称"
-                            className="font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-                          >
-                            {card.speakerLabel}
-                          </button>
-                        )}
-                        {timeLabel && (
-                          <>
-                            <span className="text-[var(--i2-border)]" aria-hidden="true">·</span>
-                            <button
-                              type="button"
-                              onClick={() => seekAudio(card.segment.startMs)}
-                              disabled={!activeAudioUrl}
-                              className={`font-mono text-[11px] tabular-nums text-[var(--i2-text-tertiary)] ${
-                                activeAudioUrl ? 'hover:text-[#2563EB] cursor-pointer' : 'cursor-default'
-                              }`}
-                            >
-                              {timeLabel}
-                            </button>
-                          </>
-                        )}
-                      </div>
-
-                      {/* Restrained hover actions */}
-                      <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-                        <button
-                          type="button"
-                          onClick={() => onReplaySegment(card.segment)}
-                          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
-                          title="朗读译文"
-                        >
-                          {replayingSegId === card.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
-                          ) : (
-                            <Volume2 className="h-3.5 w-3.5" />
-                          )}
-                          <span className="hidden sm:inline">朗读</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onCopyText(card.id, card.sourceText, card.translatedText)}
-                          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
-                          title="复制双语"
-                        >
-                          {copiedId === card.id ? (
-                            <Check className="h-3.5 w-3.5 text-emerald-500" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" />
-                          )}
-                          <span className="hidden sm:inline">{copiedId === card.id ? '已复制' : '复制'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onExpandAttention(card)}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
-                          title="全屏大字展示"
-                        >
-                          <Maximize2 className="h-3.5 w-3.5" />
-                        </button>
-                        {onSavePhrase && (
-                          <button
-                            type="button"
-                            onClick={() => onSavePhrase(card.segment)}
-                            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
-                            title="存入语言中心词库"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            <span className="hidden sm:inline">存词</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Clean DeepL-style Bilingual Pair */}
-                    <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-8">
-                      <p
-                        dir={srcRtl ? 'rtl' : 'ltr'}
-                        className="text-[13.5px] leading-[1.72] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
-                        style={srcRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
-                      >
-                        {card.sourceText || '—'}
-                      </p>
-                      <p
-                        dir={tgtRtl ? 'rtl' : 'ltr'}
-                        className="text-[16px] sm:text-[17px] font-medium leading-[1.68] tracking-[-0.005em] text-[var(--i2-text)] whitespace-pre-wrap break-words"
-                        style={tgtRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
-                      >
-                        {card.translatedText || card.sourceText}
-                      </p>
-                    </div>
-                  </article>
-                );
-              })}
+              {finalizedCards.map((card) => (
+                <LiveFinalizedCardRow
+                  key={card.id}
+                  card={card}
+                  srcRtl={Boolean(langByCode.get(card.sourceLanguage)?.rtl)}
+                  tgtRtl={Boolean(langByCode.get(card.targetLanguage)?.rtl)}
+                  timeLabel={formatMs(card.segment.startMs)}
+                  isEditingSpeaker={editingSpeakerId === card.id}
+                  speakerDraft={editingSpeakerId === card.id ? speakerDraft : ''}
+                  onStartEditSpeaker={handleStartEditSpeaker}
+                  onChangeSpeakerDraft={setSpeakerDraft}
+                  onCommitSpeaker={onRenameSpeaker}
+                  onCancelEditSpeaker={handleCancelEditSpeaker}
+                  activeAudioUrl={activeAudioUrl}
+                  onSeekAudio={seekAudio}
+                  onReplaySegment={onReplaySegment}
+                  replaying={replayingSegId === card.id}
+                  onCopyText={onCopyText}
+                  copied={copiedId === card.id}
+                  onExpandAttention={onExpandAttention}
+                  onSavePhrase={onSavePhrase}
+                />
+              ))}
 
               {/* Active Streaming Turn — clean bordered surface, no thick left accent bar */}
               {livePartial && (livePartial.sourceText || livePartial.translatedText) && (

@@ -697,6 +697,132 @@ export async function synthesizeInterpreterSpeech(opts: {
   return { ok: false, error: 'Server speech synthesis unavailable; browser SpeechSynthesis may be used.' };
 }
 
+const TTS_BCP47_MAP: Record<string, string> = {
+  zh: 'zh-CN',
+  en: 'en-US',
+  ar: 'ar-XA',
+  ja: 'ja-JP',
+  ko: 'ko-KR',
+  fr: 'fr-FR',
+  de: 'de-DE',
+  es: 'es-ES',
+  pt: 'pt-BR',
+  ru: 'ru-RU',
+  it: 'it-IT',
+  hi: 'hi-IN',
+  id: 'id-ID',
+  vi: 'vi-VN',
+  th: 'th-TH',
+  tr: 'tr-TR',
+  nl: 'nl-NL',
+  pl: 'pl-PL',
+};
+
+function resolveTtsLanguageBcp47(lang: string): string | undefined {
+  const norm = normalizeLangCode(lang).split(/[-_]/)[0];
+  return TTS_BCP47_MAP[norm];
+}
+
+/**
+ * Streaming TTS via Gemini 3.8 Flash Lite (interactions.create with stream: true):
+ * emits headerless raw 24kHz mono 16-bit LE PCM chunks incrementally as step.delta audio arrives,
+ * eliminating unary synthesis stalls while preserving LOCKED_INTERPRETER_VOICE timbre.
+ */
+export async function synthesizeInterpreterSpeechStream(opts: {
+  text: string;
+  targetLanguage: string;
+  voiceName?: string;
+  shouldAbort?: () => boolean;
+  onPcmChunk: (pcmBuf: Buffer) => void;
+}): Promise<{
+  ok: boolean;
+  streamedPcmBytes: number;
+  fallbackMimeType?: string;
+  fallbackBase64Audio?: string;
+  provider?: string;
+  error?: string;
+}> {
+  const cleanText = String(opts.text || '').trim().slice(0, 1200);
+  if (!cleanText) return { ok: false, streamedPcmBytes: 0, error: 'Empty text' };
+
+  const ttsAi = getInterpreterTtsAiClient();
+  const voice =
+    opts.voiceName && /^[A-Za-z]{2,24}$/.test(opts.voiceName)
+      ? opts.voiceName
+      : LOCKED_INTERPRETER_VOICE;
+  const bcp47 = resolveTtsLanguageBcp47(opts.targetLanguage);
+
+  if (ttsAi) {
+    try {
+      const speechConfigEntry: Record<string, string> = { voice };
+      if (bcp47) speechConfigEntry.language = bcp47;
+
+      const stream = await (ttsAi as any).interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text: cleanText,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style: 'Warm, steady, fluid simultaneous interpreter delivery with natural continuous phrasing',
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [speechConfigEntry],
+        },
+        stream: true,
+        store: false,
+      });
+
+      let streamedBytes = 0;
+      for await (const event of stream as AsyncIterable<any>) {
+        if (opts.shouldAbort?.()) {
+          return { ok: streamedBytes > 0, streamedPcmBytes: streamedBytes, provider: 'Gemini 3.8 Flash Lite TTS (Stream)' };
+        }
+        if (event?.event_type === 'step.delta' && event?.delta?.type === 'audio' && event?.delta?.data) {
+          const pcm = Buffer.from(String(event.delta.data), 'base64');
+          if (pcm.length >= 2) {
+            streamedBytes += pcm.length;
+            opts.onPcmChunk(pcm);
+          }
+        }
+      }
+
+      if (streamedBytes > 0) {
+        return {
+          ok: true,
+          streamedPcmBytes: streamedBytes,
+          provider: 'Gemini 3.8 Flash Lite TTS (Stream)',
+        };
+      }
+    } catch {
+      // Fall through cleanly to locked unary WAV
+    }
+  }
+
+  if (opts.shouldAbort?.()) {
+    return { ok: false, streamedPcmBytes: 0, error: 'Aborted' };
+  }
+  const unary = await synthesizeInterpreterSpeech({
+    text: cleanText,
+    targetLanguage: opts.targetLanguage,
+    voiceName: voice,
+  });
+  return {
+    ok: unary.ok,
+    streamedPcmBytes: 0,
+    fallbackMimeType: unary.mimeType,
+    fallbackBase64Audio: unary.base64Audio,
+    provider: unary.provider,
+    error: unary.error,
+  };
+}
+
 /**
  * Post-Recording AI Transcript Optimization (Part 7):
  * Strictly preserves immutable raw transcript; returns a separate refined transcript +
@@ -1047,7 +1173,9 @@ export async function translateSpeculativePhraseStream(opts: {
   const sourceName = sourceSpec ? `${sourceSpec.nameEn} (${sourceSpec.nameNative})` : sourceLang;
   const dialectNote = route.dialectHint && route.dialectHint !== 'ar-MSA'
     ? ` Source includes spoken Arabic dialect (${route.dialectHint}); translate the natural spoken meaning idiomatically.`
-    : '';
+    : sourceLang === 'zh' || sourceLang === 'yue'
+      ? ' Handle colloquial Mandarin/regional Chinese phrasing, ellipses, and homophone slips smoothly.'
+      : '';
   const zhOnly = targetLang === 'zh' ? ' Output ONLY natural Simplified Chinese (简体中文, never Traditional Chinese).' : '';
   const styleNote = buildStyleAndGlossaryHint(opts.tone, opts.glossary);
   const styleBlock = styleNote ? ` ${styleNote}` : '';
@@ -1170,7 +1298,9 @@ export async function polishFinalizedTurn(opts: {
   const polishStyleLine = styleNote ? ` ${styleNote}` : '';
   const dialectNote = det.dialectHint && det.dialectHint !== 'ar-MSA'
     ? `Detected Arabic dialect: ${det.dialectHint}. Understand colloquial vocabulary accurately.`
-    : '';
+    : effectiveSrcLang === 'zh' || effectiveSrcLang === 'yue'
+      ? 'Understand regional/colloquial Chinese expressions, omitted subjects, and spoken homophones accurately.'
+      : '';
 
   const systemInstruction = [
     `You are a senior bilingual speech editor and simultaneous interpreter polishing a just-completed live utterance from ${srcName} into ${tgtName}.`,

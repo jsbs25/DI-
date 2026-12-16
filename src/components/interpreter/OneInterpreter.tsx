@@ -77,6 +77,7 @@ import {
 import { ChunkedRecordingUploader, InterpreterAudioEngine, supportsSystemAudioCapture } from '../../services/interpreter/audioEngine';
 import type { InterpreterAudioSource, SyncAiIntent, SyncAiMessage } from '../../services/interpreter/types';
 import type { LiveStreamCardItem } from './LecSyncLiveStreamView';
+import type { LivePartialState } from '../../services/interpreter/types';
 import { InterpreterSettingsDrawer } from './InterpreterSettingsDrawer';
 import {
   ArchiveWorkspaceView,
@@ -612,7 +613,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [currentFolder, setCurrentFolder] = useState<string>('未分类');
   const [selectedArchiveFolder, setSelectedArchiveFolder] = useState<string>('all');
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
-  const [acousticTelemetry, setAcousticTelemetry] = useState<AcousticTelemetry | null>(null);
+  const acousticTelemetryRef = useRef<AcousticTelemetry | null>(null);
   const [syncAiMessages, setSyncAiMessages] = useState<SyncAiMessage[]>([]);
   const [syncAiLoading, setSyncAiLoading] = useState<boolean>(false);
   const [myLanguage, setMyLanguage] = useState<string>('zh');
@@ -632,13 +633,79 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [textOnlyMode, setTextOnlyMode] = useState(false);
   // F6：游客付费路熔断降级原因（常驻明示，不静默降级）。
   const [degradedNotice, setDegradedNotice] = useState<string | null>(null);
-  const [audioLevel, setAudioLevel] = useState<number>(0);
+  const audioLevelRef = useRef<number>(0);
+  const audioLevelListenersRef = useRef<Set<(lvl: number) => void>>(new Set());
+  const subscribeAudioLevel = useCallback((cb: (lvl: number) => void) => {
+    audioLevelListenersRef.current.add(cb);
+    cb(audioLevelRef.current);
+    return () => {
+      audioLevelListenersRef.current.delete(cb);
+    };
+  }, []);
+  const publishAudioLevel = useCallback((lvl: number) => {
+    audioLevelRef.current = lvl;
+    audioLevelListenersRef.current.forEach((cb) => cb(lvl));
+  }, []);
+
   const [captureStatus, setCaptureStatus] = useState<{
     state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
     detail?: string;
     sampleRate?: number;
   } | null>(null);
-  const [elapsedSec, setElapsedSec] = useState<number>(0);
+
+  const elapsedSecRef = useRef<number>(0);
+  const elapsedSecListenersRef = useRef<Set<(sec: number) => void>>(new Set());
+  const subscribeElapsedSec = useCallback((cb: (sec: number) => void) => {
+    elapsedSecListenersRef.current.add(cb);
+    cb(elapsedSecRef.current);
+    return () => {
+      elapsedSecListenersRef.current.delete(cb);
+    };
+  }, []);
+  const setElapsedSec = useCallback((next: number | ((prev: number) => number)) => {
+    const val = typeof next === 'function' ? next(elapsedSecRef.current) : next;
+    elapsedSecRef.current = val;
+    elapsedSecListenersRef.current.forEach((cb) => cb(val));
+  }, []);
+
+  const pendingPartialsRef = useRef<Map<string, LivePartialState>>(new Map());
+  const pendingPartialTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+
+  const scheduleScrollToBottom = useCallback((smooth = false) => {
+    if (!isNearBottomRef.current || scrollRafRef.current !== null) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      streamEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'end' });
+    });
+  }, []);
+
+  const flushPendingPartials = useCallback(() => {
+    if (pendingPartialTimerRef.current) {
+      clearTimeout(pendingPartialTimerRef.current);
+      pendingPartialTimerRef.current = null;
+    }
+    if (pendingPartialsRef.current.size === 0) return;
+    const batch = Array.from(pendingPartialsRef.current.values());
+    pendingPartialsRef.current.clear();
+    setTranscriptStore((prev) => {
+      let next = prev;
+      for (const p of batch) {
+        next = applyPartialUpdate(next, p);
+      }
+      return next;
+    });
+  }, []);
+
+  const enqueueCoalescedPartial = useCallback((partial: LivePartialState) => {
+    const key = partial.segmentId || partial.channel;
+    pendingPartialsRef.current.set(key, partial);
+    if (pendingPartialTimerRef.current) return;
+    pendingPartialTimerRef.current = setTimeout(() => {
+      flushPendingPartials();
+      scheduleScrollToBottom(false);
+    }, 55);
+  }, [flushPendingPartials, scheduleScrollToBottom]);
 
   // Unified segment-identity transcript store (prevents livePartials vs segments duplication/desync)
   const [transcriptStore, setTranscriptStore] = useState<TranscriptStoreState>(() => createInitialTranscriptStore());
@@ -955,6 +1022,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   useEffect(() => {
     return () => {
+      if (pendingPartialTimerRef.current) clearTimeout(pendingPartialTimerRef.current);
+      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
       engineRef.current?.stop();
       lkSidecarRef.current?.disconnect();
       if (replayAudioRef.current) {
@@ -1171,6 +1240,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           onOutputModeChange: (m) => setAudioOutputMode(m),
           onAudioStateChange: (s) => setAudioGateState(s),
           onSegmentCancelled: (segmentId) => {
+            pendingPartialsRef.current.delete(segmentId);
             setTranscriptStore((prev) => cancelPartialSegment(prev, segmentId));
           },
           onPartial: (partial) => {
@@ -1183,9 +1253,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               speakerLabel: partial.speakerLabel,
               targetLanguage: partial.targetLanguage,
             });
-            setTranscriptStore((prev) => applyPartialUpdate(prev, partial));
+            enqueueCoalescedPartial(partial);
           },
           onSegmentFinalized: (seg, meta) => {
+            flushPendingPartials();
             feedLiveIntelligence({
               segmentId: seg.id,
               sourceText: seg.sourceText || '',
@@ -1196,12 +1267,12 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               targetLanguage: seg.targetLanguage,
             });
             setTranscriptStore((prev) => applyFinalizedSegment(prev, seg, meta));
-            if (isNearBottomRef.current) {
-              setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
-            }
+            scheduleScrollToBottom(true);
           },
-          onAudioLevel: (lvl) => setAudioLevel(lvl),
-        onAcousticTelemetry: (t) => setAcousticTelemetry(t),
+          onAudioLevel: (lvl) => publishAudioLevel(lvl),
+          onAcousticTelemetry: (t) => {
+            acousticTelemetryRef.current = t;
+          },
           onCaptureStatus: (status) => {
             setCaptureStatus(status);
             if (status.state === 'capturing' && navigator.mediaDevices?.enumerateDevices) {
@@ -1329,8 +1400,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     // 1. First pause the audio engine while keeping micStream tracks alive
     //    so MediaRecorder can cleanly flush and finalize its last audio chunk!
     engineRef.current?.setPaused(true);
+    flushPendingPartials();
     setSilenceStandby(false);
-    setAudioLevel(0);
+    publishAudioLevel(0);
 
     // 2. Finalize chunked recording BEFORE tearing down MediaStream tracks
     if (recorderRef.current) {
@@ -1370,7 +1442,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
     if (activeSession) {
       const endedId = activeSession.id;
-      const endedDur = elapsedSec;
+      const endedDur = elapsedSecRef.current;
       setActiveSession((prev) => (prev && prev.id === endedId ? { ...prev, status: 'ended', durationSec: endedDur } : prev));
       await fetch(`/api/interpreter/sessions/${encodeURIComponent(endedId)}`, {
         method: 'PATCH',
@@ -1493,8 +1565,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           sourceLanguage: sourceLang,
           targetLanguage: targetLang,
           text,
-          startMs: elapsedSec * 1000,
-          endMs: elapsedSec * 1000 + 2000,
+          startMs: elapsedSecRef.current * 1000,
+          endMs: elapsedSecRef.current * 1000 + 2000,
         }),
       });
       const data = await res.json();
@@ -1505,7 +1577,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       if (data.segment) {
         setTranscriptStore((prev) => applyFinalizedSegment(prev, data.segment));
         setFirstTokenMs(Date.now() - quickStart);
-        setTimeout(() => streamEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
+        scheduleScrollToBottom(true);
         if (audioControls.autoPlay && !audioControls.muted) {
           void handleReplaySegment(data.segment);
         }
@@ -2491,8 +2563,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               silenceStandby={silenceStandby}
               recState={recState}
               recordEnabled={recordEnabled}
-              elapsedSec={elapsedSec}
-              audioLevel={audioLevel}
+              subscribeElapsedSec={subscribeElapsedSec}
+              subscribeAudioLevel={subscribeAudioLevel}
               degradedNotice={degradedNotice}
               savedBanner={savedBanner}
               onDismissSavedBanner={() => setSavedBanner(null)}

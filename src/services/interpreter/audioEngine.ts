@@ -416,7 +416,10 @@ export class InterpreterAudioEngine {
   private playbackCtx: AudioContext | null = null;
   private gainNode: GainNode | null = null;
   private nextStartTime = 0;
+  private playbackCushionSec = 0.042;
+  private playbackMidStreamUnderruns = 0;
   private activePlaybackSources = new Set<AudioBufferSourceNode>();
+  private zeroPcmFrameCache: Uint8Array | null = null;
   private activeEncodedAudio: { el: HTMLAudioElement; url: string } | null = null;
   private encodedAudioQueue: Array<{ b64: string; mimeType: string; segmentId?: string; channel?: 'A' | 'B' }> = [];
   private isDrainingEncodedQueue = false;
@@ -756,15 +759,21 @@ export class InterpreterAudioEngine {
     for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768;
 
     const now = this.playbackCtx.currentTime;
-    // Steady 65ms jitter cushion eliminates mobile/Wi-Fi micro-stutters and clicks;
-    // NEVER reset nextStartTime back onto 'now' when queue grows — smoothly pace rate instead!
+    // Adaptive jitter cushion: starts crisp (42ms) and auto-widens up to 84ms if mid-stream network jitter caused an underrun
     const isFreshBurst = this.nextStartTime < now + 0.005;
     if (isFreshBurst) {
-      const fadeInSamples = Math.min(Math.round(sampleRate * 0.006), Math.floor(float32.length / 4));
+      if (this.isPlayingTranslated) {
+        this.playbackMidStreamUnderruns = Math.min(6, this.playbackMidStreamUnderruns + 1);
+        this.playbackCushionSec = Math.min(0.084, 0.042 + this.playbackMidStreamUnderruns * 0.012);
+      } else if (this.playbackMidStreamUnderruns > 0) {
+        this.playbackMidStreamUnderruns = Math.max(0, this.playbackMidStreamUnderruns - 1);
+        this.playbackCushionSec = Math.max(0.042, 0.042 + this.playbackMidStreamUnderruns * 0.012);
+      }
+      const fadeInSamples = Math.min(Math.round(sampleRate * 0.005), Math.floor(float32.length / 4));
       for (let i = 0; i < fadeInSamples; i++) {
         float32[i] *= i / Math.max(1, fadeInSamples);
       }
-      this.nextStartTime = now + 0.065;
+      this.nextStartTime = now + this.playbackCushionSec;
     }
 
     const queuedSec = Math.max(0, this.nextStartTime - now);
@@ -1838,7 +1847,10 @@ export class InterpreterAudioEngine {
         this.lastAudioLevelReportAt = now;
         this.callbacks.onAudioLevel(0);
       }
-      this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
+      if (!this.zeroPcmFrameCache || this.zeroPcmFrameCache.byteLength !== pcmBytes.byteLength) {
+        this.zeroPcmFrameCache = new Uint8Array(pcmBytes.byteLength);
+      }
+      this.sendSinglePcmFrameOverWs(this.zeroPcmFrameCache, 0, channelByte, now);
       return;
     }
     const adapted = this.quietSpeechController.stepFromPostGainRms(rawRms, now);
@@ -1906,7 +1918,10 @@ export class InterpreterAudioEngine {
       // Send clean digital zero-PCM keepalive every 450ms (zero room hiss -> zero hallucinations, warm upstream)
       if (now - this.lastStandbyKeepaliveFrameAt >= 450) {
         this.lastStandbyKeepaliveFrameAt = now;
-        this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
+        if (!this.zeroPcmFrameCache || this.zeroPcmFrameCache.byteLength !== pcmBytes.byteLength) {
+          this.zeroPcmFrameCache = new Uint8Array(pcmBytes.byteLength);
+        }
+        this.sendSinglePcmFrameOverWs(this.zeroPcmFrameCache, 0, channelByte, now);
       }
       return;
     }
