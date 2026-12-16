@@ -2496,7 +2496,7 @@ export function attachInterpreterWs(
           return;
         }
 
-        if (ch && (languageChanged || pkt.speakerLabel || pkt.speakerId)) {
+        if (ch && languageChanged) {
           const update: IncomingWsPacket = {
             ...(ch.lastInitPkt || pkt),
             ...pkt,
@@ -2508,8 +2508,11 @@ export function attachInterpreterWs(
             tone: sessionTone,
             glossary: sessionGlossary,
           };
-          void openChannel(update, languageChanged ? 350 : 80);
+          void openChannel(update, 350);
         } else if (ch) {
+          // Speaker labels are metadata only and must not interrupt the audio stream.
+          if (pkt.speakerLabel) ch.speakerLabel = String(pkt.speakerLabel).slice(0, 60);
+          if (pkt.speakerId) ch.speakerId = String(pkt.speakerId).slice(0, 64);
           safeSend(ws, {
             type: 'session.updated',
             channel: dir,
