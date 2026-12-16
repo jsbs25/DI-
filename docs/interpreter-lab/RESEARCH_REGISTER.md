@@ -79,3 +79,16 @@ Last reviewed: 2026-12-13. Re-check vendor documentation and repository activity
 - sherpa-onnx: https://github.com/k2-fsa/sherpa-onnx and https://k2-fsa.github.io/sherpa/onnx/ — useful deployment/runtime framework for streaming ASR, VAD and endpointing across Node/WASM/mobile. Model coverage is model-specific; the framework alone is not proof of a robust Arabic/Levantine model. No new dependency is added.
 
 **Adoption decision:** retain Gemini Live as current production route; continue transport-only experiments without changing the default. Qwen3-ASR is the strongest low-cost research candidate to test on the user's Apple Silicon laptop first, but actual real-time factor, memory, Arabic/Levantine error rate, and streaming revision quality must be measured before any deployment decision.
+
+
+## Fresh review — 2026-12-16
+
+### OpenAI Realtime Translation guide and model page
+- Official guide: https://developers.openai.com/api/docs/guides/realtime-translation — reviewed 2026-12-16. It describes a dedicated continuously streaming translation session, transcript deltas and translated audio while source audio is arriving; WebRTC is recommended for browser media and WebSocket for server-provided raw audio. It explicitly says to keep appending audio including silence and to drain `session.close` through `session.closed` so final output is not lost.
+- Official reference: https://developers.openai.com/api/reference/cli/resources/realtime — WebSocket audio is 24 kHz mono PCM16; translation engine frames are 200 ms, with shorter appends buffered and longer appends split. This is an endpoint-specific contract and must not be copied to Gemini's 16 kHz route.
+- Official model/pricing: https://developers.openai.com/api/docs/models/gpt-realtime-translate and https://developers.openai.com/api/docs/pricing — current listed rate is $0.034/min; Free tier unsupported. Comparator only; no paid usage approved.
+
+### Qwen3-ASR official repository/model inventory
+- https://github.com/QwenLM/Qwen3-ASR — reviewed 2026-12-16. Qwen3-ASR-0.6B and 1.7B list Arabic, Chinese, English and additional languages; repository reports offline and streaming inference. Arabic is listed as a language, but the documented dialect list does not establish Jordanian/Levantine quality. Project license is Apache-2.0 (https://github.com/QwenLM/Qwen3-ASR/blob/main/LICENSE). Model deployment memory/throughput must be measured on actual hardware; no production VPS sizing claim is made.
+
+**Decision:** keep the existing production provider unchanged. The bounded preview scheduler in PR #518 is zero-provider-cost and does not add a vendor, model, API key, hardware, or runtime cost. OpenAI remains a paid comparator, not enabled.
