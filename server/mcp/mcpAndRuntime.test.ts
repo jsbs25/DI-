@@ -85,6 +85,47 @@ test('MCP never labels schema validation alone as successful execution', async (
   assert.equal(noExecutor.error?.data?.executionStarted, false);
 });
 
+test('MCP HTTP route ignores client-supplied confirmed=true for high-risk browser actions', async () => {
+  const handlers = new Map<string, (req: any, res: any) => unknown>();
+  const fakeApp = {
+    get: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`GET ${path}`, handler),
+    post: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`POST ${path}`, handler),
+  };
+  registerMcpAndUnifiedRuntimeRoutes(fakeApp as any, {
+    getSessionUser: () => ({ id: 'mcp_route_user' }),
+    isBoss: () => false,
+  });
+  const handler = handlers.get('POST /api/mcp/rpc');
+  assert.ok(handler);
+  const response: { statusCode: number; body?: any } = { statusCode: 200 };
+  const res = {
+    status(code: number) { response.statusCode = code; return this; },
+    json(body: unknown) { response.body = body; return this; },
+  };
+
+  await handler!(
+    {
+      body: {
+        jsonrpc: '2.0',
+        id: 'route_untrusted_confirm',
+        method: 'tools/call',
+        params: {
+          name: 'browser_session',
+          arguments: { actions: [{ type: 'click', selector: '#pay' }] },
+          confirmed: true,
+        },
+      },
+      query: {},
+      headers: {},
+    },
+    res,
+  );
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body?.error?.code, -32004);
+  assert.equal(response.body?.error?.data?.confirmRequired, true);
+});
+
 test('MCP HTTP route dispatches server tools through ONE ToolExecutor', async () => {
   const handlers = new Map<string, (req: any, res: any) => unknown>();
   const fakeApp = {
