@@ -576,8 +576,8 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
     const current = dynamicSuggestionsRef.current.map((s) => s.targetText);
     const starter = langPreset.initialSuggestions.map((s) => s.targetText);
     const shown = Array.from(shownSuggestionTextsRef.current);
-    // 取最近展示的 12 条（2026-12-03：旧写法取最旧 12 条，近期句反而漏掉导致重复）
-    return Array.from(new Set([...shown, ...current, ...starter])).slice(-12);
+    // 取最近展示的 20 条，覆盖至少连续 20 轮的去重窗口；会话内 Set 仍只保存当前用户当前组件状态。
+    return Array.from(new Set([...shown, ...current, ...starter])).slice(-20);
   }, [langPreset.initialSuggestions]);
 
   useEffect(() => {
