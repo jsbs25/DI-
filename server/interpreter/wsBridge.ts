@@ -1838,6 +1838,8 @@ export function attachInterpreterWs(
           channel: dir,
           sourceLanguage: effectiveSource,
           targetLanguage: ch.targetLanguage,
+          tone: sessionTone,
+          glossary: sessionGlossary,
           voiceName: ch.voiceName || LOCKED_INTERPRETER_VOICE,
           sessionOriginMs,
           emit: (payload) => safeSend(ws, payload),
