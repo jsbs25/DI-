@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { hasLiveTranslationGuidanceChanged } from '../liveSessionConfigPolicy.ts';
+import {
+  hasLiveTranslationGuidanceChanged,
+  resolveLiveGuidanceUpdateTiming,
+} from '../liveSessionConfigPolicy.ts';
 
 const base = {
   tone: 'natural' as const,
@@ -37,4 +40,9 @@ test('glossary additions, removals, and changed target forms require a new setup
     tone: 'natural',
     glossary: [],
   }), true);
+});
+
+test('guidance changes reconnect immediately only when a channel is idle', () => {
+  assert.equal(resolveLiveGuidanceUpdateTiming(false), 'immediate');
+  assert.equal(resolveLiveGuidanceUpdateTiming(true), 'next_reconnect');
 });
