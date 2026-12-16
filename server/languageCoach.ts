@@ -2576,7 +2576,7 @@ export function suggestionCacheKey(parts: Array<string | undefined>): string {
 }
 
 /** 从缓存结果里剔除学员已见过的建议句；不足 2 条返回 null（调用方应重新生成）。 */
-export function filterFreshSuggestions(
+export export function filterFreshSuggestions(
   suggestions: WorldNextReplySuggestion[],
   previousSuggestions?: string[]
 ): WorldNextReplySuggestion[] | null {
