@@ -1390,7 +1390,10 @@ export function attachInterpreterWs(
         tone: sessionTone,
         glossary: sessionGlossary,
       });
-      if (systemInstruction) liveConfig.systemInstruction = systemInstruction;
+      if (systemInstruction) {
+        // Match the official @google/genai ContentUnion shape for Live Translate setup.
+        liveConfig.systemInstruction = { parts: [{ text: systemInstruction }] };
+      }
 
       if (useEnhancedConfig) {
         // Keep onset detection sensitive, but use LOW end sensitivity so ordinary hesitations
