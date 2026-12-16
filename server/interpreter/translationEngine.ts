@@ -27,6 +27,7 @@ import {
   retranslateChineseOnly,
   sanitizeChineseOutput,
 } from './transcriptClean.ts';
+import { normalizeChineseScript } from './chineseScript.ts';
 import { detectSpokenLanguage, resolveBidirectionalRoute } from './languageDetector.ts';
 
 export type InterpreterTone = 'natural' | 'formal' | 'casual';
@@ -244,7 +245,8 @@ async function translateViaFreeGoogleRace(
   target: string,
 ): Promise<{ translatedText: string; detectedSourceLanguage: string; provider: string } | null> {
   const q = encodeURIComponent(text);
-  const sl = source === 'auto' ? 'auto' : source;
+  const sl = source === 'auto' ? 'auto' : source === 'zh' ? 'zh-CN' : source;
+  const tl = target === 'zh' ? 'zh-CN' : target;
   const lanes: Array<{ client: string; label: string }> = [
     { client: 'gtx', label: 'Google 免费竞速 (gtx)' },
     { client: 'dict-chrome-ex', label: 'Google 免费竞速 (dict-chrome-ex)' },
@@ -252,7 +254,7 @@ async function translateViaFreeGoogleRace(
   const attempts = lanes.map(async ({ client, label }) => {
     try {
       const res = await fetch(
-        `https://translate.googleapis.com/translate_a/single?client=${client}&sl=${sl}&tl=${target}&dt=t&q=${q}`,
+        `https://translate.googleapis.com/translate_a/single?client=${client}&sl=${sl}&tl=${tl}&dt=t&q=${q}`,
         { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(2500) },
       );
       if (!res.ok) return null;
@@ -1046,10 +1048,10 @@ export async function translateSpeculativePhraseStream(opts: {
   const dialectNote = route.dialectHint && route.dialectHint !== 'ar-MSA'
     ? ` Source includes spoken Arabic dialect (${route.dialectHint}); translate the natural spoken meaning idiomatically.`
     : '';
-  const zhOnly = targetLang === 'zh' ? ' Output ONLY natural Simplified Chinese.' : '';
+  const zhOnly = targetLang === 'zh' ? ' Output ONLY natural Simplified Chinese (简体中文, never Traditional Chinese).' : '';
   const styleNote = buildStyleAndGlossaryHint(opts.tone, opts.glossary);
   const styleBlock = styleNote ? ` ${styleNote}` : '';
-  const ctxBlock = opts.contextHint ? `Recent conversation context:\n${opts.contextHint.slice(0, 600)}\n\n` : '';
+  const ctxBlock = opts.contextHint ? `Recent conversation context (keep names, pronouns, and terminology consistent):\n${opts.contextHint.slice(0, 950)}\n\n` : '';
 
   const fidelityRules = ' Preserve only the meaning actually spoken. Never add greetings, names, subjects, explanations, cultural phrases, or details that are not present in the source. Preserve negation, numbers, dates, names, and uncertainty. If the speaker is mid-sentence, translate only the available fragment without inventing how it ends.';
   const prompt = `${ctxBlock}Simultaneous live interpreter. Translate this live ${sourceName} speech naturally and idiomatically into ${targetName} (correct obvious recognition slips only when context makes the correction clear).${dialectNote}${styleBlock}${fidelityRules}${zhOnly} Output ONLY the translation, no quotes or notes:\n${clean}`;
@@ -1183,7 +1185,7 @@ export async function polishFinalizedTurn(opts: {
   ].filter(Boolean).join(' ');
 
   const userPrompt = [
-    opts.recentContext ? `Recent conversation context:\n${opts.recentContext.slice(0, 1200)}` : '',
+    opts.recentContext ? `Recent conversation context (preserve terminology, pronouns, and entity consistency):\n${opts.recentContext.slice(0, 1600)}` : '',
     `Raw ASR source (${effectiveSrcLang}): ${rawSrc}`,
     rawTgt ? `Draft live translation (${targetLang}): ${rawTgt}` : '',
   ].filter(Boolean).join('\n');
@@ -1211,13 +1213,13 @@ export async function polishFinalizedTurn(opts: {
         },
       });
       const parsed = JSON.parse((resp.text || '').trim());
-      const nextSrc = String(parsed?.polishedSourceText || rawSrc).trim();
-      let nextTgt = String(parsed?.polishedTranslatedText || rawTgt).trim();
+      const finalLang = normalizeLangCode(parsed?.detectedSourceLanguage || effectiveSrcLang);
+      const nextSrc = normalizeChineseScript(String(parsed?.polishedSourceText || rawSrc).trim(), finalLang);
+      let nextTgt = normalizeChineseScript(String(parsed?.polishedTranslatedText || rawTgt).trim(), targetLang);
       if (targetLang === 'zh' && nextTgt) {
         const sanitized = sanitizeChineseOutput(nextTgt).text;
         if (sanitized) nextTgt = sanitized;
       }
-      const finalLang = normalizeLangCode(parsed?.detectedSourceLanguage || effectiveSrcLang);
       if (nextSrc && nextTgt) {
         const changed = nextSrc !== rawSrc || nextTgt !== rawTgt || finalLang !== opts.sourceLanguage;
         return {

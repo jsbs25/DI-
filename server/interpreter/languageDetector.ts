@@ -9,6 +9,8 @@
  *    always routes to the correct target language and never leaks opposite-channel echoes.
  */
 
+import { normalizeChineseScript } from './chineseScript.ts';
+
 export type ArabicDialectHint = 'ar-MSA' | 'ar-JO' | 'ar-EG' | 'ar-SA';
 
 export interface SpokenLanguageDetection {
@@ -102,7 +104,10 @@ export function detectSpokenLanguage(
   if (hangul >= 2 && hangul >= totalLetters * 0.35) {
     return { code: 'ko', confidence: Math.min(0.99, hangul / totalLetters) };
   }
-  if (han >= 2 && han >= Math.max(ar, latin, cyrillic) * 0.6) {
+  if (
+    (han >= 2 && han >= Math.max(ar, latin, cyrillic) * 0.6) ||
+    (han === 1 && totalLetters === 1 && !candidates.has('ja'))
+  ) {
     return { code: 'zh', confidence: Math.min(0.99, han / totalLetters) };
   }
   if (ar >= 2 && ar >= Math.max(han, latin, cyrillic) * 0.5) {
@@ -379,6 +384,10 @@ export function sanitizeAsrScriptArtifacts(rawText: string, sourceLang?: string)
     .replace(/\s{2,}/g, ' ')
     .trim();
 
+  if (base !== 'ja' && !(base !== 'zh' && base !== 'yue' && KANA_RE.test(text))) {
+    text = normalizeChineseScript(text, sourceLang);
+  }
+
   return text;
 }
 
@@ -429,7 +438,7 @@ export function isOutOfPairHallucination(
   if (!pair.has('vi') && latin >= 2) {
     const hasStrictVi = VIETNAMESE_STRICT_DIACRITICS_RE.test(text);
     const circumflexCount = countMatches(text, VIETNAMESE_CIRCUMFLEX_RE);
-    const wordCount = text.split(/s+/).filter(Boolean).length;
+    const wordCount = text.split(/\s+/).filter(Boolean).length;
     if (hasStrictVi || (circumflexCount >= 2 && wordCount <= 5 && !pair.has('fr') && !pair.has('pt') && !pair.has('es') && !pair.has('it'))) {
       return true;
     }

@@ -10,6 +10,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { runUnifiedAiTurn } from '../ai/unifiedAiCore.ts';
+import { normalizeChineseScript } from '../interpreter/chineseScript.ts';
 
 export type TranslationTargetLang = 'zh' | 'en' | 'ar';
 
@@ -387,6 +388,18 @@ export async function runPrecisionPageTranslation(
         translation: tr,
       }));
     }
+  }
+
+  if (targetLang === 'zh') {
+    segments = segments.map((s) => ({
+      ...s,
+      translation: s.translation ? normalizeChineseScript(s.translation) : '',
+    }));
+    glossary = glossary.map((g) => ({
+      ...g,
+      translation: g.translation ? normalizeChineseScript(g.translation) : '',
+      note: g.note ? normalizeChineseScript(g.note) : undefined,
+    }));
   }
 
   const fullTranslation = segments

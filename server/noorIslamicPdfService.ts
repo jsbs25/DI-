@@ -46,6 +46,8 @@ import { recordReadingEvent } from './learningLoop/db.ts';
 import { detectWordStudyLang } from './learningLoop/index.ts';
 import { ocrPageViaTesseract, tesseractGatePasses, tesseractOcrEnabled } from './ai/tesseractOcr.ts';
 import { ownerScopedBookId } from '../src/utils/libraryBookIdentity.ts';
+import { runLibraryFactCheck } from './libraryFactCheck.ts';
+import { normalizeChineseScript } from './interpreter/chineseScript.ts';
 
 type DataStore = typeof appStore;
 
@@ -3516,16 +3518,20 @@ export function registerNoorIslamicLibraryRoutes(
         const p: any = parsed;
         const toStrArr = (v: unknown, cap: number): string[] =>
           Array.isArray(v) ? v.map((x) => String(x || '').trim()).filter(Boolean).slice(0, cap) : [];
+        const zhNorm = (v: unknown) => {
+          const s = String(v || '').trim();
+          return replyZh && s ? normalizeChineseScript(s) : s;
+        };
         const entryObj = {
           word: parsed.word || cleanWord,
           lemma: parsed.lemma || parsed.word || cleanWord,
           reading: parsed.reading || '',
-          partOfSpeech: parsed.partOfSpeech || '',
-          root: parsed.root || '',
-          meaning: parsed.meaning || '',
-          usage: parsed.usage || '',
-          contextMeaning: parsed.contextMeaning || '',
-          example: parsed.example || '',
+          partOfSpeech: zhNorm(parsed.partOfSpeech),
+          root: zhNorm(parsed.root),
+          meaning: zhNorm(parsed.meaning),
+          usage: zhNorm(parsed.usage),
+          contextMeaning: zhNorm(parsed.contextMeaning),
+          example: zhNorm(parsed.example),
           synonyms: toStrArr(p.synonyms, 6),
           antonyms: toStrArr(p.antonyms, 4),
           wordForms: toStrArr(p.wordForms, 5),
@@ -4224,6 +4230,65 @@ export function registerNoorIslamicLibraryRoutes(
       });
     } catch (err: any) {
       return res.status(503).json({ success: false, error: '段落精确翻译暂时不可用。' });
+    }
+  });
+
+  // 9c. Dual-Layer AI Fact-Check (Book-Internal Evidence + Live Google Search Grounding)
+  const factCheckCache = new Map<string, { result: Awaited<ReturnType<typeof runLibraryFactCheck>>; at: number }>();
+  app.post('/api/library/ai/fact-check', async (req: Request, res: Response) => {
+    if (!requireLibraryAiGuest(req, res)) return;
+    const {
+      passage,
+      selectedText,
+      context,
+      contextText,
+      bookTitle,
+      author,
+      chapterTitle,
+      pageNumber,
+      question,
+      lang = 'zh',
+    } = req.body || {};
+
+    const cleanPassage = String(passage || selectedText || '').trim().slice(0, 2600);
+    if (!cleanPassage) {
+      return res.status(400).json({ success: false, error: '请先选中需要查证的原文内容。' });
+    }
+    const cleanContext = String(context || contextText || '').trim().slice(0, 2200);
+    const resolvedLang: 'zh' | 'en' | 'ar' = lang === 'en' ? 'en' : lang === 'ar' ? 'ar' : 'zh';
+    const cleanQuestion = typeof question === 'string' ? question.trim().slice(0, 400) : '';
+    const cacheKey = crypto
+      .createHash('sha1')
+      .update(`${resolvedLang}|${String(bookTitle || '').slice(0, 80)}|${cleanPassage.slice(0, 500)}|${cleanQuestion}`)
+      .digest('hex');
+
+    const cached = factCheckCache.get(cacheKey);
+    if (cached && Date.now() - cached.at < 30 * 60 * 1000) {
+      return res.json({ success: true, cached: true, result: cached.result });
+    }
+
+    try {
+      const result = await runLibraryFactCheck({
+        passage: cleanPassage,
+        context: cleanContext || undefined,
+        bookTitle: typeof bookTitle === 'string' ? bookTitle : undefined,
+        author: typeof author === 'string' ? author : undefined,
+        chapterTitle: typeof chapterTitle === 'string' ? chapterTitle : undefined,
+        pageNumber: typeof pageNumber === 'number' ? pageNumber : Number(pageNumber) || undefined,
+        question: cleanQuestion || undefined,
+        lang: resolvedLang,
+        subjectKey: libraryAiSubjectKey(req),
+      });
+      if (result.summary) {
+        if (factCheckCache.size >= 160) {
+          const oldestKey = factCheckCache.keys().next().value;
+          if (oldestKey) factCheckCache.delete(oldestKey);
+        }
+        factCheckCache.set(cacheKey, { result, at: Date.now() });
+      }
+      return res.json({ success: true, cached: false, result });
+    } catch {
+      return res.status(503).json({ success: false, error: 'AI 查证服务暂时繁忙，请稍后重试。' });
     }
   });
 

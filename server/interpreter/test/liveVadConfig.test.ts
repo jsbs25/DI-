@@ -16,7 +16,7 @@ import {
 
 test('live translation keeps sensitive onset detection and a balanced default pause window', () => {
   assert.equal(LIVE_ACTIVITY_DETECTION.disabled, false);
-  assert.equal(LIVE_ACTIVITY_DETECTION.prefixPaddingMs, 120);
+  assert.equal(LIVE_ACTIVITY_DETECTION.prefixPaddingMs, 300);
   assert.ok(
     LIVE_ACTIVITY_DETECTION.silenceDurationMs >= 500 &&
       LIVE_ACTIVITY_DETECTION.silenceDurationMs <= 800,
@@ -29,7 +29,7 @@ test('ASR hints include both languages that may be spoken into the bidirectional
   assert.deepEqual(resolveLiveInputLanguageHints('zh', 'ar'), ['zh-Hans', 'ar']);
   assert.deepEqual(resolveLiveInputLanguageHints('en-US', 'ar'), ['en-US', 'ar']);
   assert.deepEqual(resolveLiveInputLanguageHints('zh-CN', 'en'), ['zh-Hans', 'en']);
-  assert.deepEqual(resolveLiveInputLanguageHints('zh-TW', 'en'), ['zh-Hant', 'en']);
+  assert.deepEqual(resolveLiveInputLanguageHints('zh-TW', 'en'), ['zh-Hans', 'en']);
   assert.deepEqual(resolveLiveInputLanguageHints('auto', 'ar'), []);
   assert.deepEqual(resolveLiveInputLanguageHints('ar', 'auto'), []);
   assert.deepEqual(resolveLiveInputLanguageHints('und', 'en'), []);
@@ -38,25 +38,25 @@ test('ASR hints include both languages that may be spoken into the bidirectional
 });
 
 test('both translation directions share the most pause-tolerant VAD window for their language pair', () => {
-  assert.equal(resolveLiveActivityDetection('ar', 'zh').silenceDurationMs, 800);
-  assert.equal(resolveLiveActivityDetection('zh', 'ar').silenceDurationMs, 800);
-  assert.equal(resolveLiveActivityDetection('ar-JO', 'zh-CN').silenceDurationMs, 800);
-  assert.equal(resolveLiveActivityDetection('zh', 'zh').silenceDurationMs, 600);
-  assert.equal(resolveLiveActivityDetection('en', 'zh').silenceDurationMs, 700);
-  assert.equal(resolveLiveActivityDetection('en', 'en').silenceDurationMs, 700);
-  assert.equal(resolveLiveActivityDetection('auto', 'ar').silenceDurationMs, 800);
-  assert.equal(resolveLiveActivityDetection('auto', 'auto').silenceDurationMs, 750);
-  assert.equal(resolveLiveActivityDetection('ar', 'zh').prefixPaddingMs, 120);
+  assert.equal(resolveLiveActivityDetection('ar', 'zh').silenceDurationMs, 760);
+  assert.equal(resolveLiveActivityDetection('zh', 'ar').silenceDurationMs, 760);
+  assert.equal(resolveLiveActivityDetection('ar-JO', 'zh-CN').silenceDurationMs, 760);
+  assert.equal(resolveLiveActivityDetection('zh', 'zh').silenceDurationMs, 540);
+  assert.equal(resolveLiveActivityDetection('en', 'zh').silenceDurationMs, 640);
+  assert.equal(resolveLiveActivityDetection('en', 'en').silenceDurationMs, 640);
+  assert.equal(resolveLiveActivityDetection('auto', 'ar').silenceDurationMs, 760);
+  assert.equal(resolveLiveActivityDetection('auto', 'auto').silenceDurationMs, 700);
+  assert.equal(resolveLiveActivityDetection('ar', 'zh').prefixPaddingMs, 300);
   assert.equal(resolveLiveActivityDetection('ar', 'zh').endSpeechSensitivity, 'low');
   assert.equal(resolveLiveActivityDetection('zh', 'ar').endSpeechSensitivity, 'low');
 });
 
 test('fallback ASR debounce joins natural pauses but flushes completed sentences sooner', () => {
-  assert.equal(resolveFallbackTranslationFlushDelay('ar', 'ثم نذهب إلى الجامعة'), 1050);
-  assert.equal(resolveFallbackTranslationFlushDelay('en', 'and then we go to school'), 800);
-  assert.equal(resolveFallbackTranslationFlushDelay('zh', '然后我们去学校'), 700);
-  assert.equal(resolveFallbackTranslationFlushDelay('ar', 'وصلنا إلى الجامعة؟'), 500);
-  assert.equal(resolveFallbackTranslationFlushDelay('en', 'We are ready.'), 500);
+  assert.equal(resolveFallbackTranslationFlushDelay('ar', 'ثم نذهب إلى الجامعة'), 980);
+  assert.equal(resolveFallbackTranslationFlushDelay('en', 'and then we go to school'), 740);
+  assert.equal(resolveFallbackTranslationFlushDelay('zh', '然后我们去学校'), 660);
+  assert.equal(resolveFallbackTranslationFlushDelay('ar', 'وصلنا إلى الجامعة؟'), 440);
+  assert.equal(resolveFallbackTranslationFlushDelay('en', 'We are ready.'), 340);
 });
 
 test('V2 sequenced audio frames decode their 8-byte header and preserve the PCM payload', () => {

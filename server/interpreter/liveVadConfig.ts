@@ -8,8 +8,8 @@
  */
 export const LIVE_ACTIVITY_DETECTION = Object.freeze({
   disabled: false,
-  prefixPaddingMs: 120,
-  silenceDurationMs: 750,
+  prefixPaddingMs: 300,
+  silenceDurationMs: 640,
 });
 
 const LANGUAGE_HINT_RE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
@@ -34,10 +34,9 @@ export function resolveLiveInputLanguageHints(
     const parts = value.split('-');
     const language = parts[0].toLowerCase();
     const region = parts.slice(1).map((part) => part.length === 2 ? part.toUpperCase() : part).join('-');
-    // ONE's Chinese option means Simplified Mandarin; Gemini 4 documents zh-Hans.
+    // Globally force Simplified Chinese (zh-Hans) across all Chinese variants.
     if (language === 'zh') {
-      const territory = parts[1]?.toUpperCase();
-      return ['TW', 'HK', 'MO'].includes(territory || '') ? 'zh-Hant' : 'zh-Hans';
+      return 'zh-Hans';
     }
     return region ? `${language}-${region}` : language;
   };
@@ -57,10 +56,10 @@ export function resolveLiveInputLanguageHints(
 export function resolveLiveActivityDetection(sourceLanguage: string, targetLanguage: string) {
   const silenceForLanguage = (raw: string): number => {
     const language = String(raw || '').trim().toLowerCase().split('-')[0];
-    if (language === 'ar') return 800;
-    if (language === 'zh' || language === 'yue') return 600;
-    if (language === 'en') return 700;
-    return 750;
+    if (language === 'ar') return 760;
+    if (language === 'zh' || language === 'yue') return 540;
+    if (language === 'en') return 640;
+    return 700;
   };
   const silenceDurationMs = Math.max(
     silenceForLanguage(sourceLanguage),
@@ -80,11 +79,13 @@ export function resolveLiveActivityDetection(sourceLanguage: string, targetLangu
  * the transcribe-only fallback. Join natural pauses, but flush promptly at sentence endings.
  */
 export function resolveFallbackTranslationFlushDelay(sourceLanguage: string, text: string): number {
-  if (/[.!?。！？؟۔]\s*$/u.test(String(text || '').trim())) return 500;
   const language = String(sourceLanguage || '').trim().toLowerCase().split('-')[0];
-  if (language === 'ar') return 1050;
-  if (language === 'zh' || language === 'yue') return 700;
-  if (language === 'en') return 800;
-  return 900;
+  if (/[.!?。！？؟۔]\s*$/u.test(String(text || '').trim())) {
+    return language === 'ar' ? 440 : 340;
+  }
+  if (language === 'ar') return 980;
+  if (language === 'zh' || language === 'yue') return 660;
+  if (language === 'en') return 740;
+  return 840;
 }
 

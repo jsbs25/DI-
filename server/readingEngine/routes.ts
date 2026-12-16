@@ -127,6 +127,7 @@ export function registerReadingEngineRoutes(app: Express, deps: ReadingEngineRou
       text: str(b.text, 4000),
       level: str(b.level, 20) || undefined,
       targetLang: str(b.targetLang, 10) || undefined,
+      style: str(b.style, 20) || undefined,
       compare: b.compare === true,
       docId: str(b.docId, 100) || undefined,
       lang: str(b.lang, 10) || undefined,

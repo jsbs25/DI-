@@ -142,6 +142,7 @@ import {
 import { solvePrecisionQuery } from './src/utils/precisionSolver.ts';
 import { matchPureSocialBanter, parseInstantAgentAction } from './src/utils/oneAgentController.ts';
 import { cacheJupiterSearch, getCachedJupiterSearch, getJupiterEarthContent, mergeAndRankJupiterResults, searchEarthAudio, searchEarthImages, searchEarthIndex, type JupiterResult } from './server/jupiterSearch.ts';
+import { normalizeChineseScript } from './server/interpreter/chineseScript.ts';
 import { buildReadingPrompt, resolveReadingEvidence } from './server/libraryReadingAi.ts';
 import { EpubArchiveError, fetchAllowedEpubResponse, isSyntacticallyValidEpubCfi, readBoundedEpubArchive } from './server/libraryEpubSecurity.ts';
 import { fetchAndExtract, fetchBookFullText, fetchRawHtml, searchGitHubRepositories, searchGoogleCategory, searchGoogleImages, searchWeb, searchWebProviders, searchZLibraryDiscovery, type JupiterExternalSearchCategory, type SearchResult } from './server/webFetcher.ts';
@@ -12343,6 +12344,7 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   const allowedActions = new Set([
     'explain',
     'translate',
+    'fact_check',
     'vocabulary',
     'grammar',
     'arabic_grammar',
@@ -12354,10 +12356,19 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   const requestedAction = typeof req.body.action === 'string' && allowedActions.has(req.body.action)
     ? req.body.action
     : 'explain';
-  const { prompt, systemInstruction } = buildReadingPrompt(evidence, req.body.replyLanguage, {
+  const requestedReplyLang = typeof req.body.replyLanguage === 'string' ? req.body.replyLanguage : 'zh';
+  const requestedTargetLang = typeof req.body.targetLanguage === 'string' ? req.body.targetLanguage : undefined;
+  const shouldSimplifyZh =
+    requestedReplyLang.toLowerCase().startsWith('zh') ||
+    (requestedAction === 'translate' && (requestedTargetLang || requestedReplyLang).toLowerCase().startsWith('zh'));
+  const { prompt, systemInstruction } = buildReadingPrompt(evidence, requestedReplyLang, {
     action: requestedAction as any,
     question: typeof req.body.question === 'string' ? req.body.question : undefined,
-    targetLanguage: typeof req.body.targetLanguage === 'string' ? req.body.targetLanguage : undefined,
+    targetLanguage: requestedTargetLang,
+    translationStyle:
+      req.body.translationStyle === 'literal' || req.body.translationStyle === 'academic'
+        ? req.body.translationStyle
+        : 'idiomatic',
     pageNumber: typeof req.body.pageNumber === 'number' ? req.body.pageNumber : undefined,
     readerLocation: sanitizeBookReadingPosition(req.body.readerLocation) || undefined,
     readerFormat: ['epub', 'pdf', 'text'].includes(req.body.readerFormat) ? req.body.readerFormat : undefined,
@@ -12427,17 +12438,20 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
         },
         (delta: string) => {
           const safeChunk = guard.push(delta);
-          if (safeChunk) sendEvent('delta', { text: safeChunk });
+          if (safeChunk) {
+            sendEvent('delta', { text: shouldSimplifyZh ? normalizeChineseScript(safeChunk) : safeChunk });
+          }
         },
       );
       const tail = guard.flush();
-      if (tail) sendEvent('delta', { text: tail });
+      if (tail) sendEvent('delta', { text: shouldSimplifyZh ? normalizeChineseScript(tail) : tail });
 
       let replyContent = raced.success ? raced.content.trim() : '';
       if (!replyContent) {
         sendEvent('error', { error: '伴读精讲这会儿没出来，请再点一次试试。' });
       } else {
         replyContent = filterConfidentialityLeak(replyContent).text;
+        if (shouldSimplifyZh) replyContent = normalizeChineseScript(replyContent);
         if (cacheKey && replyContent) libraryAiResponseCache.set(cacheKey, replyContent);
         sendEvent('done', {
           text: replyContent,
@@ -12490,6 +12504,7 @@ app.post('/api/library/books/:id/ai-reading', async (req, res) => {
   }
 
   replyContent = filterConfidentialityLeak(replyContent).text;
+  if (shouldSimplifyZh) replyContent = normalizeChineseScript(replyContent);
   if (cacheKey && replyContent) libraryAiResponseCache.set(cacheKey, replyContent);
 
   res.json({

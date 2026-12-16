@@ -1,267 +1,198 @@
-import React, { useMemo, useState } from 'react';
-import { Check, Globe, Search, Star, X } from 'lucide-react';
-import type { Language } from '../../types/index.ts';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Search, Star, X } from 'lucide-react';
 import type { InterpreterLanguageSpec, ProviderAvailability } from '../../services/interpreter/types';
+import type { Language } from '../../types/index.ts';
 
 interface LanguageSelectorModalProps {
   open: boolean;
-  lang?: Language;
-  pinkTheme?: boolean;
   title: string;
+  lang: Language;
+  pinkTheme?: boolean;
   languages: InterpreterLanguageSpec[];
   selectedCode: string;
-  allowAuto?: boolean;
   availability?: ProviderAvailability;
   onSelect: (code: string) => void;
   onClose: () => void;
 }
 
-const RECENTS_KEY = 'one_interpreter_recent_langs_v1';
-const FAVS_KEY = 'one_interpreter_fav_langs_v1';
+const RECENT_KEY = 'one_interpreter_recent_langs_v1';
+const FAV_KEY = 'one_interpreter_fav_langs_v1';
 
-function readStoredList(key: string, fallback: string[]): string[] {
+const POPULAR_CODES = ['zh', 'en', 'ar', 'ja', 'ko', 'fr', 'de', 'es', 'ru', 'pt', 'it', 'th'];
+
+function readStringList(key: string): string[] {
   try {
     const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    const arr = JSON.parse(raw);
-    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string').slice(0, 12) : fallback;
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
   } catch {
-    return fallback;
+    return [];
   }
+}
+
+function saveStringList(key: string, list: string[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(list.slice(0, 16)));
+  } catch {}
 }
 
 export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({
   open,
-  lang = 'zh',
-  pinkTheme = false,
   title,
+  lang,
   languages,
   selectedCode,
-  allowAuto = false,
   onSelect,
   onClose,
 }) => {
+  const [query, setQuery] = useState('');
+  const [recents, setRecents] = useState<string[]>(() => readStringList(RECENT_KEY));
+  const [favorites, setFavorites] = useState<string[]>(() => readStringList(FAV_KEY));
+  const inputRef = useRef<HTMLInputElement>(null);
+
   const isZh = lang === 'zh';
   const isAr = lang === 'ar';
 
-  const [query, setQuery] = useState('');
-  const [filterMode, setFilterMode] = useState<'all' | 'live' | 'favorites'>('all');
-  const [recents, setRecents] = useState<string[]>(() => readStoredList(RECENTS_KEY, ['zh', 'en', 'ar', 'ja', 'fr', 'es']));
-  const [favorites, setFavorites] = useState<string[]>(() => readStoredList(FAVS_KEY, ['zh', 'en', 'ar']));
+  useEffect(() => {
+    if (!open) return;
+    setQuery('');
+    const timer = setTimeout(() => inputRef.current?.focus(), 40);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open, onClose]);
 
-  const accent = pinkTheme ? 'var(--i2-pink-strong)' : 'var(--i2-seal, var(--i2-brand))';
-  const accentSoft = pinkTheme ? 'var(--i2-pink-soft)' : 'var(--i2-brand-soft)';
+  const byCode = useMemo(() => {
+    const m = new Map<string, InterpreterLanguageSpec>();
+    for (const l of languages) m.set(l.code, l);
+    return m;
+  }, [languages]);
 
-  const toggleFavorite = (code: string, e: React.MouseEvent | React.KeyboardEvent) => {
+  const toggleFavorite = (code: string, e: React.MouseEvent) => {
     e.stopPropagation();
     setFavorites((prev) => {
-      const next = prev.includes(code) ? prev.filter((c) => c !== code) : [code, ...prev].slice(0, 16);
-      try {
-        localStorage.setItem(FAVS_KEY, JSON.stringify(next));
-      } catch {}
+      const next = prev.includes(code) ? prev.filter((c) => c !== code) : [code, ...prev];
+      saveStringList(FAV_KEY, next);
       return next;
     });
   };
 
-  const handleChoose = (code: string) => {
-    if (code !== 'auto') {
-      setRecents((prev) => {
-        const next = [code, ...prev.filter((c) => c !== code)].slice(0, 8);
-        try {
-          localStorage.setItem(RECENTS_KEY, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
-    }
+  const handlePick = (code: string) => {
+    const nextRecents = [code, ...recents.filter((c) => c !== code)].slice(0, 8);
+    setRecents(nextRecents);
+    saveStringList(RECENT_KEY, nextRecents);
     onSelect(code);
     onClose();
   };
 
-  const liveCount = useMemo(
-    () => languages.filter((item) => item.geminiLiveTranslateOutput || item.openaiRealtimeOutput).length,
-    [languages],
-  );
-
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return languages.filter((item) => {
-      if (filterMode === 'live' && !item.geminiLiveTranslateOutput && !item.openaiRealtimeOutput) return false;
-      if (filterMode === 'favorites' && !favorites.includes(item.code)) return false;
-      if (!q) return true;
-      return (
-        item.code.toLowerCase().includes(q) ||
-        item.nameEn.toLowerCase().includes(q) ||
-        item.nameNative.toLowerCase().includes(q) ||
-        item.nameZh.toLowerCase().includes(q) ||
-        (item.regionHint || '').toLowerCase().includes(q)
-      );
-    });
-  }, [languages, query, filterMode, favorites]);
+    if (!q) return languages;
+    return languages.filter(
+      (l) =>
+        l.code.toLowerCase().includes(q) ||
+        l.nameEn.toLowerCase().includes(q) ||
+        l.nameZh.toLowerCase().includes(q) ||
+        l.nameNative.toLowerCase().includes(q),
+    );
+  }, [languages, query]);
 
-  const recentSpecs = useMemo(
-    () => recents.map((c) => languages.find((l) => l.code === c)).filter(Boolean) as InterpreterLanguageSpec[],
-    [recents, languages],
-  );
+  const quickList = useMemo(() => {
+    const seen = new Set<string>();
+    const out: InterpreterLanguageSpec[] = [];
+    for (const code of [...favorites, ...recents, ...POPULAR_CODES]) {
+      if (seen.has(code)) continue;
+      const spec = byCode.get(code);
+      if (spec) {
+        seen.add(code);
+        out.push(spec);
+      }
+      if (out.length >= 10) break;
+    }
+    return out;
+  }, [favorites, recents, byCode]);
 
   if (!open) return null;
 
-  const getPrimaryName = (item: InterpreterLanguageSpec) => {
-    if (isZh) return item.nameZh || item.nameNative;
-    if (isAr) return item.nameNative;
-    return item.nameEn;
-  };
-
-  const getSecondaryName = (item: InterpreterLanguageSpec) => {
-    if (isZh) return `${item.nameNative} · ${item.nameEn}`;
-    if (isAr) return `${item.nameEn} · ${item.nameZh}`;
-    return `${item.nameNative} · ${item.nameZh}`;
-  };
-
-  const getCapabilityNote = (item: InterpreterLanguageSpec) => {
-    if (item.geminiLiveTranslateOutput || item.openaiRealtimeOutput) {
-      return isZh ? '极速同声语音' : isAr ? 'ترجمة صوتية فورية' : 'Instant live speech';
-    }
-    return isZh ? '标准语音翻译' : isAr ? 'ترجمة صوتية قياسية' : 'Standard voice translation';
+  const displayName = (l: InterpreterLanguageSpec) => {
+    if (l.code === 'zh') return isZh ? '中文（简体）' : 'Chinese (Simplified)';
+    return isZh ? l.nameZh : l.nameEn;
   };
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[8vh] backdrop-blur-[2px]"
       onClick={onClose}
+      dir={isAr ? 'rtl' : 'ltr'}
       role="dialog"
       aria-modal="true"
-      aria-label={title}
     >
       <div
-        className="i2-glass-strong flex max-h-[82vh] w-full max-w-lg flex-col overflow-hidden text-[var(--i2-text)] shadow-2xl"
-        style={{ borderRadius: '26px' }}
+        className="flex max-h-[78vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-[var(--i2-separator)] px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <Globe className="h-4 w-4" style={{ color: accent }} />
-            <h2 className="qh-serif text-base font-medium tracking-wide">{title}</h2>
-            <span className="i2-text-caption1 tabular-nums text-[var(--i2-text-secondary)]">
-              {isZh ? `共 ${languages.length} 种` : isAr ? `${languages.length} لغة` : `${languages.length} total`}
-            </span>
-          </div>
+        {/* Command Palette Search Header */}
+        <div className="flex items-center gap-2.5 border-b border-[var(--i2-border)] px-4 py-3">
+          <Search className="h-4 w-4 shrink-0 text-[var(--i2-text-tertiary)]" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={
+              isZh
+                ? `${title} — 搜索语言名称或代码…`
+                : isAr
+                  ? `${title} — ابحث عن لغة…`
+                  : `${title} — Search language or code…`
+            }
+            className="min-w-0 flex-1 bg-transparent text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="rounded-md p-1 text-[var(--i2-text-tertiary)] hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
-            className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-            aria-label={isZh ? '关闭语言选择' : isAr ? 'إغلاق' : 'Close language selector'}
+            className="rounded-md border border-[var(--i2-border)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)] cursor-pointer"
           >
-            <X className="h-4 w-4" />
+            ESC
           </button>
         </div>
 
-        {/* Search & Filter */}
-        <div className="border-b border-[var(--i2-separator)] px-5 py-3.5">
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={
-                isZh
-                  ? '搜索中文名、母语名称、英文或语言代码（如 zh、en、ar）…'
-                  : isAr
-                    ? 'ابحث بالاسم أو رمز اللغة (مثل ar، en، zh)…'
-                    : 'Search language name, native script, or code (zh, en, ar)…'
-              }
-              autoFocus
-              className="w-full rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/80 py-2.5 pl-10 pr-3.5 text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)] focus:border-[var(--i2-brand)]"
-            />
-          </div>
-
-          <div className="mt-3 flex items-center gap-5 text-xs">
-            <button
-              type="button"
-              onClick={() => setFilterMode('all')}
-              className={`border-b-2 pb-1 font-medium transition cursor-pointer ${
-                filterMode === 'all'
-                  ? 'text-[var(--i2-text)]'
-                  : 'border-transparent text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-              }`}
-              style={{ borderColor: filterMode === 'all' ? accent : 'transparent' }}
-            >
-              {isZh ? `全部语种 (${languages.length})` : isAr ? `الكل (${languages.length})` : `All (${languages.length})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterMode('live')}
-              className={`border-b-2 pb-1 font-medium transition cursor-pointer ${
-                filterMode === 'live'
-                  ? 'text-[var(--i2-text)]'
-                  : 'border-transparent text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-              }`}
-              style={{ borderColor: filterMode === 'live' ? accent : 'transparent' }}
-            >
-              {isZh ? `极速语音 (${liveCount})` : isAr ? `صوت فوري (${liveCount})` : `Live Voice (${liveCount})`}
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterMode('favorites')}
-              className={`border-b-2 pb-1 font-medium transition cursor-pointer ${
-                filterMode === 'favorites'
-                  ? 'text-[var(--i2-text)]'
-                  : 'border-transparent text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
-              }`}
-              style={{ borderColor: filterMode === 'favorites' ? accent : 'transparent' }}
-            >
-              {isZh ? `常用收藏 (${favorites.length})` : isAr ? `المفضلة (${favorites.length})` : `Favorites (${favorites.length})`}
-            </button>
-          </div>
-        </div>
-
-        {/* List */}
-        <div className="flex-1 overflow-y-auto px-3 py-2.5">
-          {allowAuto && !query.trim() && filterMode === 'all' && (
-            <button
-              type="button"
-              onClick={() => handleChoose('auto')}
-              className="mb-2 flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-left transition hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
-              style={selectedCode === 'auto' ? { background: accentSoft } : undefined}
-            >
-              <div>
-                <div className="text-sm font-medium">
-                  {isZh ? '自动识别语种' : isAr ? 'تعرّف تلقائي على اللغة' : 'Auto-detect language'}
-                </div>
-                <div className="text-xs text-[var(--i2-text-secondary)]">
-                  {isZh
-                    ? '智能识别发言语种并即时翻译'
-                    : isAr
-                      ? 'يكتشف لغة المتحدث تلقائياً'
-                      : 'Automatically detects spoken language'}
-                </div>
-              </div>
-              {selectedCode === 'auto' && <Check className="h-4 w-4" style={{ color: accent }} />}
-            </button>
-          )}
-
-          {!query.trim() && filterMode === 'all' && recentSpecs.length > 0 && (
-            <div className="mb-3 px-2 pt-1">
-              <div className="qh-meta mb-2">
-                {isZh ? '最近使用' : isAr ? 'المستخدمة مؤخراً' : 'Recent'}
+        <div className="flex-1 overflow-y-auto px-4 py-3">
+          {/* Quick access row */}
+          {!query.trim() && quickList.length > 0 && (
+            <div className="mb-4">
+              <div className="mb-2 text-[11px] font-medium text-[var(--i2-text-tertiary)]">
+                {isZh ? '常用语言' : isAr ? 'شائعة' : 'Quick Access'}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {recentSpecs.map((item) => {
-                  const active = selectedCode === item.code;
+                {quickList.map((l) => {
+                  const active = l.code === selectedCode;
                   return (
                     <button
-                      key={`rec_${item.code}`}
+                      key={l.code}
                       type="button"
-                      onClick={() => handleChoose(item.code)}
-                      className="rounded-xl border px-3 py-1.5 text-xs font-medium transition cursor-pointer"
-                      style={
+                      onClick={() => handlePick(l.code)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition cursor-pointer ${
                         active
-                          ? { borderColor: accent, background: accent, color: '#FFFFFF' }
-                          : { borderColor: 'var(--i2-border)', background: 'var(--i2-bg)', color: 'var(--i2-text)' }
-                      }
+                          ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                          : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text)] hover:border-[var(--i2-text-tertiary)]'
+                      }`}
                     >
-                      {isZh ? item.nameZh : item.nameNative}
+                      <span>{displayName(l)}</span>
                     </button>
                   );
                 })}
@@ -269,70 +200,62 @@ export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({
             </div>
           )}
 
-          <div className="divide-y divide-[var(--i2-separator)]/70">
-            {filtered.map((item) => {
-              const isSelected = selectedCode === item.code;
-              const isFav = favorites.includes(item.code);
-              return (
-                <button
-                  key={item.code}
-                  type="button"
-                  onClick={() => handleChoose(item.code)}
-                  className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left transition hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
-                  style={isSelected ? { background: accentSoft } : undefined}
-                >
-                  <div className="min-w-0 pr-3">
-                    <div className="flex flex-wrap items-baseline gap-2">
-                      <span className="text-sm font-medium text-[var(--i2-text)]">{getPrimaryName(item)}</span>
-                      <span className="text-xs text-[var(--i2-text-secondary)]" dir={item.rtl ? 'rtl' : 'ltr'}>
-                        {getSecondaryName(item)}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--i2-text-tertiary)]">
-                      <span className="font-mono uppercase">{item.code}</span>
-                      <span>·</span>
-                      <span>{getCapabilityNote(item)}</span>
-                      {item.rtl && (
-                        <>
-                          <span>·</span>
-                          <span>{isZh ? '从右向左排版' : isAr ? 'من اليمين لليسار' : 'RTL'}</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span
+          {/* Full Language Directory */}
+          <div>
+            <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[var(--i2-text-tertiary)]">
+              <span>{isZh ? `全部语言 (${filtered.length})` : `All Languages (${filtered.length})`}</span>
+            </div>
+            {filtered.length === 0 ? (
+              <div className="py-10 text-center text-xs text-[var(--i2-text-tertiary)]">
+                {isZh ? '未找到匹配的语言' : 'No matching languages'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                {filtered.map((l) => {
+                  const active = l.code === selectedCode;
+                  const fav = favorites.includes(l.code);
+                  return (
+                    <div
+                      key={l.code}
                       role="button"
                       tabIndex={0}
-                      onClick={(e) => toggleFavorite(item.code, e)}
+                      onClick={() => handlePick(l.code)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') toggleFavorite(item.code, e);
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handlePick(l.code);
+                        }
                       }}
-                      className="rounded-lg p-1.5 text-[var(--i2-text-tertiary)] transition hover:text-amber-500"
-                      aria-label={
-                        isFav
-                          ? isZh
-                            ? '取消收藏'
-                            : 'Remove favorite'
-                          : isZh
-                            ? '加入常用'
-                            : 'Add favorite'
-                      }
+                      className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition cursor-pointer ${
+                        active
+                          ? 'bg-[#2563EB]/10 text-[#2563EB]'
+                          : 'text-[var(--i2-text)] hover:bg-[var(--i2-surface)]'
+                      }`}
                     >
-                      <Star className={`h-3.5 w-3.5 ${isFav ? 'fill-amber-400 text-amber-400' : ''}`} />
-                    </span>
-                    {isSelected && <Check className="h-4 w-4" style={{ color: accent }} />}
-                  </div>
-                </button>
-              );
-            })}
-            {filtered.length === 0 && (
-              <div className="py-10 text-center text-sm text-[var(--i2-text-secondary)]">
-                {isZh
-                  ? `未找到与“${query}”匹配的语种`
-                  : isAr
-                    ? `لم يتم العثور على لغة مطابقة لـ «${query}»`
-                    : `No languages matched “${query}”.`}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 truncate text-[13px] font-medium">
+                          <span className="truncate">{displayName(l)}</span>
+                          {active && <Check className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" />}
+                        </div>
+                        <div className="truncate text-[11px] text-[var(--i2-text-tertiary)]">
+                          {l.nameNative} · <span className="font-mono uppercase">{l.code}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => toggleFavorite(l.code, e)}
+                        className={`shrink-0 rounded p-1 transition cursor-pointer ${
+                          fav
+                            ? 'text-amber-500'
+                            : 'text-[var(--i2-text-tertiary)] opacity-0 group-hover:opacity-100 hover:text-[var(--i2-text)]'
+                        }`}
+                        aria-label={isZh ? '收藏语言' : 'Favorite'}
+                      >
+                        <Star className={`h-3.5 w-3.5 ${fav ? 'fill-current' : ''}`} />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -341,3 +264,5 @@ export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({
     </div>
   );
 };
+
+export default LanguageSelectorModal;

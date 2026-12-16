@@ -5,6 +5,37 @@ import crypto from 'node:crypto';
 import { runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 import { oneAiRouter } from './oneAi/router.ts';
 import { CONFIDENTIALITY_LOCK_PROMPT, scrubStructuredStrings } from './ai/confidentialityLock.ts';
+import { normalizeChineseScript } from './interpreter/chineseScript.ts';
+
+function simplifyZhOptional(v?: string): string | undefined {
+  if (!v) return v;
+  const trimmed = v.trim();
+  return trimmed ? normalizeChineseScript(trimmed) : undefined;
+}
+
+export function simplifyDictionaryEntry(entry: AuthoritativeDictionaryEntry): AuthoritativeDictionaryEntry {
+  return {
+    ...entry,
+    root: simplifyZhOptional(entry.root),
+    etymology: simplifyZhOptional(entry.etymology),
+    usageNote: simplifyZhOptional(entry.usageNote),
+    contextMeaning: simplifyZhOptional(entry.contextMeaning),
+    senses: (entry.senses || []).map((s) => ({
+      ...s,
+      partOfSpeech: s.partOfSpeech ? normalizeChineseScript(s.partOfSpeech) : s.partOfSpeech,
+      guideword: simplifyZhOptional(s.guideword),
+      definitionZh: simplifyZhOptional(s.definitionZh),
+      examples: (s.examples || []).map((ex) => ({
+        en: ex.en ? normalizeChineseScript(ex.en) : ex.en,
+        zh: simplifyZhOptional(ex.zh),
+      })),
+    })),
+    collocations: (entry.collocations || []).map((c) => ({
+      phrase: c.phrase,
+      zh: simplifyZhOptional(c.zh),
+    })),
+  };
+}
 
 export interface DictionaryExample {
   en: string;
@@ -126,8 +157,9 @@ function getCached(key: string): AuthoritativeDictionaryEntry | null {
 
 function setCached(key: string, data: AuthoritativeDictionaryEntry) {
   ensureDictCacheLoaded();
+  const normalized = simplifyDictionaryEntry(data);
   if (dictCache.has(key)) dictCache.delete(key);
-  dictCache.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+  dictCache.set(key, { data: normalized, expiresAt: Date.now() + CACHE_TTL_MS });
   while (dictCache.size > MAX_CACHE_ITEMS) {
     const firstKey = dictCache.keys().next().value;
     if (!firstKey) break;
@@ -381,30 +413,30 @@ async function fetchAiCambridgeEnrichment(
   "etymology": "简明词根词源（中文，25字内）",
   "contextMeaning": "若提供上下文，说明该词在语境中的确切含义，否则留空"
 }
-要求：senses 返回 2-4 条最核心义项，每条附 1-2 个自然双语例句；collocations 返回 3-5 个高频搭配；synonyms/antonyms 只给确有把握的，没有合适的反义词就给空数组，不要硬凑。`
+要求：senses 返回 2-4 条最核心义项，每条附 1-2 个自然双语例句；collocations 返回 3-5 个高频搭配；synonyms/antonyms 只给确有把握的，没有合适的反义词就给空数组，不要硬凑。所有中文内容必须严格使用简体中文（禁止繁体字）。`
       : `你是权威多语双解词典引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。请对输入词条返回严格 JSON（不要加 markdown 代码块）：
 {
-  "lemma": "词典原形",
+  "lemma": "词典原形（阿语附完整标音）",
   "reading": "完整发音（阿语须带完整标音 Tashkeel + 拉丁转写；汉语给拼音；其他给 IPA）",
-  "root": "词根（如阿语三母词根 ك-ت-ب）或留空",
+  "root": "词根与词型（如阿语三母词根 ك-ت-ب · 词型 فَعَلَ）或留空",
   "wordForms": ["常见词形变化/复数/变位，最多4个"],
   "senses": [
     {
       "partOfSpeech": "词性",
       "guideword": "核心义项标签",
       "definitionEn": "concise English gloss",
-      "definitionZh": "精准中文释义",
-      "examples": [{"en": "原语自然例句", "zh": "中文翻译"}]
+      "definitionZh": "精准简体中文释义",
+      "examples": [{"en": "原语自然例句", "zh": "简体中文翻译"}]
     }
   ],
-  "collocations": [{"phrase": "常见搭配", "zh": "中文释义"}],
+  "collocations": [{"phrase": "常见搭配", "zh": "简体中文释义"}],
   "synonyms": ["近义词"],
   "antonyms": ["反义词"],
-  "usageNote": "用法与语法要点（中文）",
-  "etymology": "词源简注（中文）",
-  "contextMeaning": "若提供上下文，说明在此语境下的确切含义"
+  "usageNote": "用法、格位与语法要点（简体中文）",
+  "etymology": "词源简注（简体中文）",
+  "contextMeaning": "若提供上下文，说明在此语境下的确切含义（简体中文）"
 }
-要求：senses 最多 3 条核心义项，每条 1 个例句；collocations 最多 4 个；synonyms 最多 6 个、antonyms 最多 4 个，没有合适的反义词就给空数组，不要硬凑。`
+要求：senses 最多 3 条核心义项，每条 1 个例句；collocations 最多 4 个；synonyms 最多 6 个、antonyms 最多 4 个，没有合适的反义词就给空数组，不要硬凑。所有中文内容必须严格使用简体中文（禁止繁体字）。`
   ) + '\n' + CONFIDENTIALITY_LOCK_PROMPT;
 
   const prompt = [
@@ -461,7 +493,7 @@ interface SlimDictionaryResult {
   wordForms?: string[];
 }
 
-const SLIM_SYSTEM_INSTRUCTION = `你是权威多语双解词典引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。只返回严格 JSON（不要 markdown 代码块）：{"lemma":"词典原形","reading":"完整发音（阿语带完整标音Tashkeel+拉丁转写；英语给IPA音标；汉语给拼音）","root":"词根/词源（如阿语三母词根 ك-ت-ب 或英语词根，无则留空）","partOfSpeech":"词性","meaningZh":"精准核心中文释义（1-2个最常用义项，分号隔开）","meaningEn":"concise English gloss","contextMeaning":"结合原句语境的确切含义（中文一句，无语境留空）","usage":"1条高频搭配或语法用法提示（简短中文）","example":"1句简短自然例句及中文翻译","synonyms":["近义词，最多4个"],"antonyms":["反义词，最多3个，无则空数组"],"wordForms":["常见词形变化/复数/变位，最多3个"]}` + '\n' + CONFIDENTIALITY_LOCK_PROMPT;
+const SLIM_SYSTEM_INSTRUCTION = `你是权威多语双解词典引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。所有中文必须严格使用简体中文，只返回严格 JSON（不要 markdown 代码块）：{"lemma":"词典原形","reading":"完整发音（阿语带完整标音Tashkeel+拉丁转写；英语给IPA音标；汉语给拼音）","root":"词根/词源（如阿语三母词根 ك-ت-ب 或英语词根，无则留空）","partOfSpeech":"词性","meaningZh":"精准核心简体中文释义（1-2个最常用义项，分号隔开）","meaningEn":"concise English gloss","contextMeaning":"结合原句语境的确切含义（简体中文一句，无语境留空）","usage":"1条高频搭配或语法用法提示（简短简体中文）","example":"1句简短自然例句及简体中文翻译","synonyms":["近义词，最多4个"],"antonyms":["反义词，最多3个，无则空数组"],"wordForms":["常见词形变化/复数/变位，最多3个"]}` + '\n' + CONFIDENTIALITY_LOCK_PROMPT;
 
 function parseSlimDictionaryJson(raw: string): SlimDictionaryResult | null {
   const cleaned = (raw || '').replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
@@ -1141,15 +1173,17 @@ export function lookupAuthoritativeDictionary(
   const key = `${rawWord.trim().toLowerCase()}|${contextHash(contextSentence)}`;
   const existing = lookupInFlight.get(key);
   if (existing) return existing;
-  const pending = lookupAuthoritativeDictionaryInner(rawWord, contextSentence).finally(() => {
-    lookupInFlight.delete(key);
-  });
+  const pending = lookupAuthoritativeDictionaryInner(rawWord, contextSentence)
+    .then((entry) => simplifyDictionaryEntry(entry))
+    .finally(() => {
+      lookupInFlight.delete(key);
+    });
   lookupInFlight.set(key, pending);
   return pending;
 }
 
 const BATCH_SYSTEM_INSTRUCTION =
-  `你是多语权威词典批量引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。请对输入词列表返回严格 JSON 数组（不要 markdown 代码块），每项结构：{"word":"原词(与输入完全一致)","lemma":"原形","reading":"发音（阿语完整标音Tashkeel+拉丁转写；英语IPA；汉语拼音）","root":"词根(如 ك-ت-ب)或留空","partOfSpeech":"词性","meaningZh":"精准中文释义","meaningEn":"concise English gloss","usage":"1条高频搭配(简短中文)","synonyms":["近义词最多3个"]}` +
+  `你是多语权威词典批量引擎（精通阿拉伯语古典与现代标准语、英语、汉语）。所有中文必须严格使用简体中文。请对输入词列表返回严格 JSON 数组（不要 markdown 代码块），每项结构：{"word":"原词(与输入完全一致)","lemma":"原形","reading":"发音（阿语完整标音Tashkeel+拉丁转写；英语IPA；汉语拼音）","root":"词根(如 ك-ت-ب)或留空","partOfSpeech":"词性","meaningZh":"精准简体中文释义","meaningEn":"concise English gloss","usage":"1条高频搭配(简短简体中文)","synonyms":["近义词最多3个"]}` +
   '\n' +
   CONFIDENTIALITY_LOCK_PROMPT;
 

@@ -6,6 +6,7 @@ import {
   GraduationCap,
   Languages,
   Loader2,
+  ShieldCheck,
   Volume2,
   X,
 } from 'lucide-react';
@@ -473,32 +474,32 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         ) : null}
       </div>
 
-      {/* Direct Action Footer: Instant Deep-Dive, Translate Sentence, Grammar/Root, Save Word */}
+      {/* Direct Action Footer: Fact-Check, Translate Sentence, Deep Explain, Save Word */}
       <div className="px-3.5 py-2.5 border-t border-current/10 bg-black/[0.025] dark:bg-white/[0.03] flex items-center flex-wrap gap-1.5 shrink-0">
         <button
           type="button"
-          onClick={() => onDeepDive('explain', word, contextSentence)}
-          className="i2-pressable inline-flex items-center gap-1.5 px-3 py-2 min-h-[36px] rounded-lg text-[12px] font-medium bg-[var(--i2-text)] text-[var(--i2-on-brand)] dark:bg-[var(--i2-brand)] hover:opacity-90 cursor-pointer"
+          onClick={() => onDeepDive('fact_check', word, contextSentence)}
+          className="i2-pressable inline-flex items-center gap-1.5 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[12px] font-medium bg-[#2563EB] text-white hover:bg-[#1D4ED8] cursor-pointer"
         >
-          <BookOpen className="w-3.5 h-3.5" />
-          {locale === 'en' ? 'Deep Explain' : locale === 'ar' ? 'شرح مفصّل' : '深度精讲'}
+          <ShieldCheck className="w-3.5 h-3.5" />
+          {locale === 'en' ? 'Fact-Check' : locale === 'ar' ? 'تحقق' : 'AI 查证'}
         </button>
 
         <button
           type="button"
           onClick={() => onDeepDive('translate', contextSentence || word, contextSentence)}
-          className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[36px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
         >
           <Languages className="w-3.5 h-3.5" />
-          {locale === 'en' ? 'Translate Sentence' : locale === 'ar' ? 'ترجمة الجملة' : '翻译全句'}
+          {locale === 'en' ? 'Translate' : locale === 'ar' ? 'ترجمة' : '译全句'}
         </button>
 
         <button
           type="button"
-          onClick={() => onDeepDive(wordIsArabic ? 'arabic_grammar' : 'grammar', word, contextSentence)}
-          className="inline-flex items-center gap-1 px-2.5 py-2 min-h-[36px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10"
+          onClick={() => onDeepDive(wordIsArabic ? 'arabic_grammar' : 'explain', word, contextSentence)}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
         >
-          <GraduationCap className="w-3.5 h-3.5" />
+          {wordIsArabic ? <GraduationCap className="w-3.5 h-3.5" /> : <BookOpen className="w-3.5 h-3.5" />}
           {wordIsArabic
             ? locale === 'en'
               ? 'Root & I‘rāb'
@@ -506,17 +507,17 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
                 ? 'الجذر والإعراب'
                 : '词根语法'
             : locale === 'en'
-              ? 'Grammar'
+              ? 'Deep Explain'
               : locale === 'ar'
-                ? 'النحو'
-                : '语法精讲'}
+                ? 'شرح'
+                : '精讲'}
         </button>
 
         <button
           type="button"
           disabled={savingVocab || vocabSaved}
           onClick={() => void handleSaveVocab()}
-          className="ms-auto inline-flex items-center gap-1 px-2.5 py-2 min-h-[36px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-65"
+          className="ms-auto inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[12px] font-medium border border-current/15 hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-65 cursor-pointer"
         >
           {savingVocab ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -532,7 +533,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
                 ? 'محفوظ'
                 : '已收藏'
             : locale === 'en'
-              ? 'Save Word'
+              ? 'Save'
               : locale === 'ar'
                 ? 'حفظ'
                 : '生词本'}

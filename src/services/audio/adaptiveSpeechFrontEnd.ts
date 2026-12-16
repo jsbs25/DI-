@@ -35,9 +35,9 @@ export interface AdaptiveGainState {
   speechHoldUntil: number;
 }
 
-export const QUIET_SPEECH_TARGET_RMS = 0.14; // ~ -17 dBFS (optimal ASR/VAD clarity zone)
-export const MAX_ADAPTIVE_GAIN = 7.94; // +18 dB clean upward lift for whispers
-export const IDLE_STANDBY_GAIN = 1.45; // +3.2 dB gentle standby so opening syllable is never lost
+export const QUIET_SPEECH_TARGET_RMS = 0.16; // ~ -16 dBFS (crisp ASR/VAD lock-on for distant & soft voices)
+export const MAX_ADAPTIVE_GAIN = 7.8; // +17.8 dB clean upward lift for whispers/distant speakers without pumping room hiss
+export const IDLE_STANDBY_GAIN = 1.45; // +3.2 dB gentle standby so opening syllable/consonant is never lost
 export const MIN_ADAPTIVE_GAIN = 0.85; // gentle attenuation for very close loud speakers
 
 export function rmsToDbFs(rms: number): number {
@@ -53,7 +53,7 @@ export function gainToDb(gain: number): number {
 /**
  * Pure deterministic adaptive gain & noise-floor tracker (unit-testable, zero DOM dependencies).
  * Given raw pre-gain RMS (or estimated pre-gain RMS), computes the smooth next gain multiplier
- * and calibrated telemetry for the Swiss Acoustic Ruler.
+ * and calibrated telemetry.
  */
 export class AdaptiveQuietSpeechController {
   private noiseFloorRms = 0.0022; // ~ -53 dBFS initial quiet room estimate
@@ -70,6 +70,10 @@ export class AdaptiveQuietSpeechController {
     return this.currentGain;
   }
 
+  public getNoiseFloorRms(): number {
+    return this.noiseFloorRms;
+  }
+
   /**
    * Process one audio frame (~20-40ms).
    * @param postGainRms RMS measured after the GainNode (as emitted by AudioWorklet)
@@ -82,18 +86,19 @@ export class AdaptiveQuietSpeechController {
     const safePostRms = Number.isFinite(postGainRms) && postGainRms > 0 ? postGainRms : 0;
     const rawRms = safePostRms / Math.max(0.5, this.currentGain);
 
-    // Speech onset threshold: just +3.8dB (~1.55x) above ambient noise floor, with ultra-low floor (0.0028 ~= -51dBFS)
-    const onsetThreshold = Math.max(0.0028, this.noiseFloorRms * 1.55);
+    // Speech onset threshold: +4.7dB (~1.72x) above tracked ambient noise floor so steady fan/AC hiss
+    // never false-triggers upward gain pumping, while soft/distant speech wakes instantly.
+    const onsetThreshold = Math.max(0.0026, this.noiseFloorRms * 1.72);
     const isInstantSpeech = rawRms >= onsetThreshold;
 
     if (isInstantSpeech) {
-      this.speechHoldUntil = nowMs + 420; // hold gain across brief inter-syllable dips
+      this.speechHoldUntil = nowMs + 480; // hold gain across brief inter-syllable dips
     }
     const speechActive = isInstantSpeech || nowMs < this.speechHoldUntil;
 
     // Update ambient noise floor ONLY when truly quiet (or gently pull down if room gets quieter)
     if (!speechActive) {
-      const alpha = rawRms < this.noiseFloorRms ? 0.08 : 0.015;
+      const alpha = rawRms < this.noiseFloorRms ? 0.08 : 0.02;
       this.noiseFloorRms = Math.max(
         0.0009,
         Math.min(0.035, this.noiseFloorRms * (1 - alpha) + rawRms * alpha),
@@ -104,19 +109,19 @@ export class AdaptiveQuietSpeechController {
 
     // Compute desired gain: lift quiet speech cleanly to QUIET_SPEECH_TARGET_RMS, glide back during silence
     let desiredGain = IDLE_STANDBY_GAIN;
-    if (speechActive && rawRms > 0.0008) {
+    if (speechActive && rawRms > 0.0007) {
       const rawDesired = QUIET_SPEECH_TARGET_RMS / rawRms;
       desiredGain = Math.max(MIN_ADAPTIVE_GAIN, Math.min(MAX_ADAPTIVE_GAIN, rawDesired));
     }
 
-    // Asymmetric envelope: fast attack on quiet speech onset, faster drop on loud peaks, slow release on silence
-    let coeff = 0.06;
+    // Asymmetric envelope: fast attack on quiet speech onset, faster drop on loud peaks, smooth release on silence
+    let coeff = 0.08;
     if (desiredGain < this.currentGain) {
       // Fast protective ducking if user suddenly speaks loudly
-      coeff = rawRms * this.currentGain > 0.35 ? 0.55 : 0.14;
+      coeff = rawRms * this.currentGain > 0.35 ? 0.55 : 0.16;
     } else if (speechActive) {
-      // Quick responsive lift for whispers & soft openings
-      coeff = 0.28;
+      // Snappy responsive lift for whispers & distant speakers
+      coeff = 0.34;
     }
     this.currentGain = this.currentGain + (desiredGain - this.currentGain) * coeff;
 
@@ -147,18 +152,18 @@ export function buildAdaptiveQuietSpeechDspChain(
   ctx: AudioContext,
   source: MediaStreamAudioSourceNode,
 ): AdaptiveDspChain {
-  // 1. 80Hz High-pass filter: cuts HVAC hum & desk vibration while preserving warm voice fundamentals
+  // 1. 85Hz High-pass filter: cuts HVAC hum & desk vibration while preserving warm voice fundamentals
   const hp = ctx.createBiquadFilter();
   hp.type = 'highpass';
-  hp.frequency.value = 80;
+  hp.frequency.value = 85;
   hp.Q.value = 0.707;
 
-  // 2. 2.8kHz Vocal Intelligibility Presence: makes soft consonants crisp for ASR
+  // 2. 2.85kHz Vocal Intelligibility Presence: +3.0dB consonant & fricative clarity for ZH/EN/AR ASR
   const clarity = ctx.createBiquadFilter();
   clarity.type = 'peaking';
-  clarity.frequency.value = 2800;
+  clarity.frequency.value = 2850;
   clarity.Q.value = 0.85;
-  clarity.gain.value = 3.5;
+  clarity.gain.value = 3.0;
 
   // 3. Real-time Adaptive Auto-Gain Node (driven by AdaptiveQuietSpeechController)
   const adaptiveGain = ctx.createGain();

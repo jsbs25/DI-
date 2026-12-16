@@ -28,6 +28,7 @@ import {
   type ReadingPositionInput,
 } from './context.ts';
 import type { ReadingMemory } from './memory.ts';
+import { normalizeChineseScript } from '../interpreter/chineseScript.ts';
 
 export interface ReadingEngineDeps {
   db: DatabaseSync;
@@ -204,6 +205,7 @@ export function createReadingEngineCore(deps: ReadingEngineDeps) {
       text: string;
       level?: string;
       targetLang?: string;
+      style?: string;
       compare?: boolean;
       docId?: string;
       lang?: string;
@@ -227,18 +229,29 @@ export function createReadingEngineCore(deps: ReadingEngineDeps) {
         : text.length <= 200
           ? 'sentence'
           : 'paragraph';
-    const target = langName(input.targetLang || input.lang || 'zh');
+    const targetCode = String(input.targetLang || input.lang || 'zh');
+    const target = langName(targetCode);
+    const isZhTarget = targetCode.toLowerCase().startsWith('zh');
+    const styleHint =
+      input.style === 'literal'
+        ? '风格：逐句直译对照，保留原文结构与核心词义。'
+        : input.style === 'academic'
+          ? '风格：学术严谨，术语准确统一，重要专名可括号附原文。'
+          : '风格：信达雅出版级精译，自然传神、杜绝翻译腔。';
     const res = await runModel({
       prompt: [
-        `把下面文字翻译成${target}（${level === 'word' ? '词级：给出最贴合语境的译义，并列主要义项' : level === 'sentence' ? '句级：整句自然翻译' : '段级：整段自然翻译，保持语气'}）。`,
+        `把下面文字翻译成${isZhTarget ? '简体中文' : target}（${level === 'word' ? '词级：给出最贴合语境的译义，并列主要义项' : level === 'sentence' ? '句级：整句自然翻译' : '段级：整段自然翻译，保持语气'}）。`,
+        styleHint,
         input.compare ? '另给一个不同风格的备选译文（alternative），并简述差别。' : '',
         '若原文含习语/成语/典故，在 idioms 里逐个解释其字面与实际含义。',
         '只返回严格 JSON，不要解释文字：',
         '{"translation":"译文","alternative":"备选译文或null","idioms":[{"phrase":"习语原文","explanation":"解释"}]}',
         '',
         `原文："""${text}"""`,
-      ].join('\n'),
-      systemInstruction: `${BASE_SYSTEM} Return strict JSON only. Answer fields in ${target}.`,
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      systemInstruction: `${BASE_SYSTEM} Return strict JSON only. Answer fields in ${target}.${isZhTarget ? ' Strictly output Simplified Chinese (简体中文) only.' : ''}`,
       mode: 'library',
       speed: 'fast',
       responseMimeType: 'application/json',
@@ -252,12 +265,13 @@ export function createReadingEngineCore(deps: ReadingEngineDeps) {
     if (!parsed || !String(parsed.translation || '').trim()) {
       return libFail(502, 'MODEL_BAD_OUTPUT', 'ONE AI 返回的翻译格式不对，这次不采信，请重试。');
     }
+    const normOut = (s: string) => (isZhTarget ? normalizeChineseScript(s) : s);
     const idioms = Array.isArray(parsed.idioms)
       ? parsed.idioms
           .filter((x): x is Record<string, unknown> => Boolean(x) && typeof x === 'object')
           .map((x) => ({
             phrase: String(x.phrase || '').slice(0, 200),
-            explanation: String(x.explanation || '').slice(0, 600),
+            explanation: normOut(String(x.explanation || '').slice(0, 600)),
           }))
           .filter((x) => x.phrase && text.includes(x.phrase.slice(0, 20)))
           .slice(0, 10)
@@ -266,11 +280,11 @@ export function createReadingEngineCore(deps: ReadingEngineDeps) {
       ok: true,
       value: {
         original: text,
-        translation: String(parsed.translation).trim().slice(0, 8000),
-        alternative: parsed.alternative ? String(parsed.alternative).trim().slice(0, 8000) : null,
+        translation: normOut(String(parsed.translation).trim().slice(0, 8000)),
+        alternative: parsed.alternative ? normOut(String(parsed.alternative).trim().slice(0, 8000)) : null,
         idioms,
         level,
-        targetLang: String(input.targetLang || input.lang || 'zh'),
+        targetLang: targetCode,
         notice: '译文由 ONE AI 生成，原文已保留；习语条目已校验确在原文中出现。',
       },
     };
