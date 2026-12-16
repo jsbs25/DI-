@@ -34,3 +34,27 @@ test('missing transcription does not invent a text/audio consistency ratio', () 
   assert.equal(result.transcriptCharacterCount, 0);
   assert.equal(result.audioMsPerTranscriptCharacter, null);
 });
+
+test('diagnostics flag an unusually long audio stream without cutting or rewriting it', () => {
+  const result = calculateLiveAudioOutputDiagnostics({
+    audioByteLength: 273_600,
+    audioChunkCount: 24,
+    transcriptCharacterCount: 14,
+    transcriptWordCount: 3,
+    targetLanguage: 'es',
+  });
+  assert.equal(result.audioDurationMs, 5_700);
+  assert.equal(result.potentialAudioOverrun, true);
+});
+
+test('normal slow speech is not flagged for an ordinary short translated sentence', () => {
+  const result = calculateLiveAudioOutputDiagnostics({
+    audioByteLength: 96_000,
+    audioChunkCount: 8,
+    transcriptCharacterCount: 24,
+    transcriptWordCount: 5,
+    targetLanguage: 'ar',
+  });
+  assert.equal(result.audioDurationMs, 2_000);
+  assert.equal(result.potentialAudioOverrun, false);
+});
