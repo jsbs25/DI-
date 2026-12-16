@@ -1277,7 +1277,7 @@ export function attachInterpreterWs(
     const connectDirectLiveTranslate = async (
       liveAi: NonNullable<ReturnType<typeof getInterpreterLiveAiClient>>,
       ch: ChannelState,
-      session: { id: string },
+      session: NonNullable<ReturnType<typeof interpreterDb.getSessionById>>,
       route: ReturnType<typeof resolveSessionRoute>,
       connectStart: number,
       useEnhancedConfig: boolean,
@@ -1307,6 +1307,8 @@ export function attachInterpreterWs(
       // separate text-only model after audio playback has begun.
       const systemInstruction = buildLiveTranslationInstruction({
         sourceLanguage: sourceLang,
+        targetLanguage: targetLang,
+        languagePair: [session.myLanguage, session.otherLanguage],
         tone: sessionTone,
         glossary: sessionGlossary,
       });
