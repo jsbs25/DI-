@@ -36,6 +36,18 @@ import {
   resolveLiveInputLanguageHints,
 } from './liveVadConfig.ts';
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
+import { buildLiveTranslationInstruction } from './liveTranslationInstruction.ts';
+import {
+  hasLiveTranslationGuidanceChanged,
+  resolveLiveGuidanceUpdateTiming,
+} from './liveSessionConfigPolicy.ts';
+import { calculateLiveAudioOutputDiagnostics } from './liveAudioDiagnostics.ts';
+import {
+  LIVE_GOAWAY_IDLE_POLL_MS,
+  LIVE_GOAWAY_RECONNECT_MARGIN_MS,
+  resolveLiveGoAwayTimeLeftMs,
+  shouldDeferLiveGoAwayReconnect,
+} from './liveGoAwayPolicy.ts';
 import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import { detectSpokenLanguage, isOppositeChannelEcho, isOutOfPairHallucination, isRecentEmittedTranslationEcho, isSameBaseLanguage, resolveBidirectionalRoute, resolveStrictPairSourceLanguage, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
@@ -50,7 +62,6 @@ import {
   translateSpeculativePhraseStream,
   translateTextUniversal,
   sanitizeGlossaryEntries,
-  buildStyleAndGlossaryHint,
   type InterpreterTone,
   type InterpreterGlossaryEntry,
 } from './translationEngine.ts';
@@ -59,6 +70,12 @@ import { normalizeChineseScript } from './chineseScript.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
 import { parseV2AudioFrame } from './v2/types.ts';
 import { hasMeaningfulLiveRefineText, resolveLiveContextRefineDelay } from './v2/liveRefineCadence.ts';
+import { resolveFinalTranslationText } from './liveOutputPolicy.ts';
+import {
+  isFreshPendingAudioFrame,
+  LIVE_PENDING_AUDIO_MAX_AGE_MS,
+  LIVE_PENDING_AUDIO_MAX_FRAMES,
+} from './liveTransportPolicy.ts';
 import { endsWithIncompleteConnector, hasClauseBoundary, hasStrongTerminal } from './v2/semanticSegmenter.ts';
 import {
   resolveLivePipelineMode,
@@ -81,6 +98,12 @@ const BIN_UP_B = 0x03;
 const BIN_DOWN_A_PCM24K = 0x10;
 const BIN_DOWN_B_PCM24K = 0x11;
 
+interface PendingLiveAudioFrame {
+  data: string;
+  rate: number;
+  queuedAtMs: number;
+}
+
 interface ChannelState {
   channel: 'A' | 'B';
   epoch: number;
@@ -97,7 +120,7 @@ interface ChannelState {
   ready: boolean;
   /** F2：无语音 Key 时的纯文本模式——本通道无实时语音会话，音频直接丢弃不排队。 */
   textOnly: boolean;
-  pendingAudioQueue: Array<{ data: string; rate: number }>;
+  pendingAudioQueue: PendingLiveAudioFrame[];
   connectedAt: number;
   lastAudioAt: number;
   /** First audible input frame in the current utterance; zero means no speech onset recorded yet. */
@@ -155,6 +178,14 @@ interface ChannelState {
   lastInitPkt: IncomingWsPacket | null;
   /** pendingAudioQueue 溢出丢弃计数（不再静默丢，健康/日志可见） */
   pendingDropped: number;
+  lastPendingDropNoticeAt: number;
+  /** Content-free PCM/text-duration diagnostics for the current Gemini translation turn. */
+  outputAudioBytes: number;
+  outputAudioChunks: number;
+  outputTranscriptCharacters: number;
+  /** Graceful reconnect scheduled after the provider sends GoAway. */
+  goAwayReconnectTimer: ReturnType<typeof setTimeout> | null;
+  goAwayIdleSinceAt: number;
 }
 
 interface IncomingWsPacket {
@@ -757,6 +788,71 @@ export function attachInterpreterWs(
       return [langA, langB];
     };
 
+    const resetDirectOutputDiagnostics = (ch: ChannelState) => {
+      ch.outputAudioBytes = 0;
+      ch.outputAudioChunks = 0;
+      ch.outputTranscriptCharacters = 0;
+    };
+
+    const recordDirectOutputDiagnostics = (
+      ch: ChannelState,
+      reason: 'turn_complete' | 'pause_flush' | 'close' | 'flush',
+    ) => {
+      if (ch.mode !== 'gemini_live_translate') {
+        resetDirectOutputDiagnostics(ch);
+        return;
+      }
+      const diagnostics = calculateLiveAudioOutputDiagnostics({
+        audioByteLength: ch.outputAudioBytes,
+        audioChunkCount: ch.outputAudioChunks,
+        transcriptCharacterCount: ch.outputTranscriptCharacters,
+        transcriptWordCount: ch.outputBuffer.trim().split(/\s+/u).filter(Boolean).length,
+        targetLanguage: ch.targetLanguage,
+        sampleRate: 24_000,
+      });
+      if (ch.outputAudioBytes > 0 || diagnostics.audioChunkCount > 0 || diagnostics.transcriptCharacterCount > 0) {
+        try {
+          interpreterDb.recordProviderEvent({
+            sessionId: boundSessionId || '',
+            userId: user.id,
+            provider: ch.providerLabel,
+            eventType: 'metric',
+            metricName: 'translated_audio_output_diagnostics',
+            detail: {
+              channel: ch.channel,
+              reason,
+              sampleRate: 24_000,
+              audioDurationMs: diagnostics.audioDurationMs,
+              audioChunkCount: diagnostics.audioChunkCount,
+              audioByteLength: ch.outputAudioBytes,
+              transcriptCharacterCount: diagnostics.transcriptCharacterCount,
+              audioMsPerTranscriptCharacter: diagnostics.audioMsPerTranscriptCharacter,
+              estimatedSpeechDurationMs: diagnostics.estimatedSpeechDurationMs,
+              potentialAudioOverrun: diagnostics.potentialAudioOverrun,
+              targetLanguage: ch.targetLanguage,
+            },
+          });
+          if (diagnostics.potentialAudioOverrun) {
+            console.warn(
+              `[interpreter] potential translated-audio overrun on channel ${ch.channel}: ${diagnostics.audioDurationMs}ms for ${diagnostics.transcriptCharacterCount} transcript characters`,
+            );
+          }
+        } catch {}
+        safeSend(ws, {
+          type: 'session.metrics',
+          channel: ch.channel,
+          metric: 'translated_audio_output_diagnostics',
+          durationMs: diagnostics.audioDurationMs,
+          audioChunkCount: diagnostics.audioChunkCount,
+          transcriptCharacterCount: diagnostics.transcriptCharacterCount,
+          audioMsPerTranscriptCharacter: diagnostics.audioMsPerTranscriptCharacter,
+          estimatedSpeechDurationMs: diagnostics.estimatedSpeechDurationMs,
+          potentialAudioOverrun: diagnostics.potentialAudioOverrun,
+        });
+      }
+      resetDirectOutputDiagnostics(ch);
+    };
+
     const cancelAndResetChannelTurn = (ch: ChannelState, reason: string) => {
       if (ch.finalizeTimer) {
         clearTimeout(ch.finalizeTimer);
@@ -773,6 +869,7 @@ export function attachInterpreterWs(
       ch.activeSegmentId = `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
       ch.inputBuffer = '';
       ch.outputBuffer = '';
+      resetDirectOutputDiagnostics(ch);
       ch.activeTurnFirstAudioAt = 0;
       ch.firstInputTranscriptEmitted = false;
       ch.firstOutputTranscriptEmitted = false;
@@ -795,21 +892,45 @@ export function attachInterpreterWs(
       }
 
       const src = ch.inputBuffer.trim();
+      recordDirectOutputDiagnostics(ch, reason);
       // 目标中文时，译文只出中文：直播路 Gemini 偶尔混入别的语言，这里落库前清理。
-      const tgtRaw = (ch.outputBuffer.trim() || ch.speculativeOutputBuffer.trim());
+      // Speculative preview is never authoritative and must never be committed as a final translation.
+      const tgtRaw = resolveFinalTranslationText(ch.outputBuffer, ch.speculativeOutputBuffer);
       invalidateFallbackPreview(ch);
       const tgt = ch.targetLanguage === 'zh' ? sanitizeChineseOutput(tgtRaw).text : tgtRaw;
 
       const [pairA, pairB] = getSessionLanguagePair();
       const isAutoDual = channels.size > 1;
-      if (ch.suppressedTurn || (!tgt && (isAutoDual || !src))) {
-        cancelAndResetChannelTurn(ch, 'suppressed_or_empty');
+      if (ch.suppressedTurn || !tgt || (!src && isAutoDual)) {
+        if (!ch.suppressedTurn && src && !tgt) {
+          safeSend(ws, {
+            type: 'session.error',
+            channel: ch.channel,
+            code: 'translation_not_finalized',
+            message: '没有收到可确认的最终译文，本句不会被保存为正式翻译。',
+            segmentId: ch.activeSegmentId,
+          });
+        }
+        cancelAndResetChannelTurn(ch, !tgt ? 'missing_authoritative_translation' : 'suppressed_or_empty');
         return;
       }
 
       // Sanitize cross-script ASR glitches (e.g. stray Japanese kana inside Chinese speech) before evaluation
       const cleanSrc = sanitizeAsrScriptArtifacts(src, ch.sourceLanguage);
       const cleanTgt = sanitizeAsrScriptArtifacts(tgt, ch.targetLanguage);
+      if (!cleanTgt) {
+        if (src) {
+          safeSend(ws, {
+            type: 'session.error',
+            channel: ch.channel,
+            code: 'translation_not_finalized',
+            message: '译文经过语言校验后为空，本句不会被保存为正式翻译。',
+            segmentId: ch.activeSegmentId,
+          });
+        }
+        cancelAndResetChannelTurn(ch, 'empty_sanitized_translation');
+        return;
+      }
 
       // Suppress out-of-pair third-language ASR hallucinations (e.g. Vietnamese "Nhiều hôm" in ZH<->EN session)
       if (isOutOfPairHallucination(cleanSrc, pairA, pairB)) {
@@ -904,6 +1025,7 @@ export function attachInterpreterWs(
       ch.activeSegmentId = `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
       ch.inputBuffer = '';
       ch.outputBuffer = '';
+      resetDirectOutputDiagnostics(ch);
       ch.turnStartMs = endMs;
       ch.activeTurnFirstAudioAt = 0;
       ch.firstInputTranscriptEmitted = false;
@@ -966,6 +1088,9 @@ export function attachInterpreterWs(
      * idiomatically even before the speaker finishes talking (never spawns a duplicate segment).
      */
     const scheduleLiveContextRefine = (ch: ChannelState, emittedSrcLang: string) => {
+      // The direct speech-to-speech provider owns both its audio and transcript. A separate
+      // text-only rewrite would make visible captions diverge from the voice already playing.
+      if (ch.mode === 'gemini_live_translate') return;
       if (ch.closing || ch.suppressedTurn || isTurnLockedByOther(ch.channel)) return;
       const srcSnapshot = ch.inputBuffer.trim();
       // PR #518（适配新引擎）：两词/两字有意义前缀即启动预览，不等整句；
@@ -1013,7 +1138,7 @@ export function attachInterpreterWs(
             seq !== ch.liveRefineSeq ||
             ch.activeSegmentId !== segIdAtSchedule ||
             ch.inputBuffer.trim() !== liveSrc,
-          onPartial: (refinedSoFar) => {
+          onPartial: (refinedSoFar, latencyMs) => {
             if (
               socketClosed ||
               ch.closing ||
@@ -1029,20 +1154,21 @@ export function attachInterpreterWs(
                 ? sanitizeChineseOutput(refinedSoFar).text.trim()
                 : String(refinedSoFar || '').trim();
             if (!cleaned) return;
-            ch.outputBuffer = cleaned;
-            ch.lastOutputAt = Date.now();
-            recordEmittedOutput(cleaned);
+            // Context refinement is a provisional text hint only. Gemini's native
+            // output transcript remains the authoritative caption paired with its audio.
+            ch.speculativeOutputBuffer = cleaned;
+            recordFirstVisibleTranslation(ch, 'speculative');
             safeSend(ws, {
-              type: 'session.output_transcript.delta',
+              type: 'session.speculative.delta',
               channel: ch.channel,
               segmentId: segIdAtSchedule,
-              delta: cleaned,
-              fullText: cleaned,
-              sourceText: ch.inputBuffer,
+              sourceText: liveSrc,
+              translatedText: cleaned,
               sourceLanguage: emittedSrcLang,
               targetLanguage: ch.targetLanguage,
               speakerId: ch.speakerId,
               speakerLabel: ch.speakerLabel,
+              latencyMs,
             });
           },
         }).catch(() => {});
@@ -1053,6 +1179,10 @@ export function attachInterpreterWs(
       const ch = channels.get(dir);
       if (!ch) return;
       ch.closing = true;
+      if (ch.goAwayReconnectTimer) {
+        clearTimeout(ch.goAwayReconnectTimer);
+        ch.goAwayReconnectTimer = null;
+      }
       channelEpoch[dir] += 1;
       if (ch.finalizeTimer) {
         clearTimeout(ch.finalizeTimer);
@@ -1083,6 +1213,42 @@ export function attachInterpreterWs(
         channels.delete(dir);
       }
       safeSend(ws, { type: 'session.closed', channel: dir, sessionId: boundSessionId });
+    };
+
+    const notePendingAudioDrop = (ch: ChannelState, count = 1) => {
+      if (count <= 0) return;
+      ch.pendingDropped += count;
+      const now = Date.now();
+      if (now - ch.lastPendingDropNoticeAt >= 5000) {
+        ch.lastPendingDropNoticeAt = now;
+        console.warn(
+          `[interpreter] discarded ${ch.pendingDropped} stale/overflow audio frames on channel ${ch.channel}`,
+        );
+      }
+    };
+
+    const enqueuePendingAudioFrame = (ch: ChannelState, data: string, rate: number, queuedAtMs = Date.now()) => {
+      ch.pendingAudioQueue.push({ data, rate, queuedAtMs });
+      if (ch.pendingAudioQueue.length > LIVE_PENDING_AUDIO_MAX_FRAMES) {
+        ch.pendingAudioQueue.shift();
+        notePendingAudioDrop(ch);
+      }
+    };
+
+    const takeFreshPendingAudioFrames = (ch: ChannelState): PendingLiveAudioFrame[] => {
+      const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
+      const now = Date.now();
+      const fresh: PendingLiveAudioFrame[] = [];
+      let dropped = 0;
+      for (const item of queued) {
+        if (isFreshPendingAudioFrame(item.queuedAtMs, now, LIVE_PENDING_AUDIO_MAX_AGE_MS)) {
+          fresh.push(item);
+        } else {
+          dropped += 1;
+        }
+      }
+      notePendingAudioDrop(ch, dropped);
+      return fresh;
     };
 
     const sendAudioToChannel = (
@@ -1147,11 +1313,7 @@ export function attachInterpreterWs(
       const rate = payload.rate;
       if (!ch.ready || !ch.liveSession) {
         // Buffer opening speech while live.connect handshakes (~45ms) so zero first syllables are ever lost!
-        ch.pendingAudioQueue.push({ data: audioB64, rate });
-        if (ch.pendingAudioQueue.length > 50) {
-          ch.pendingAudioQueue.shift();
-          ch.pendingDropped += 1;
-        }
+        enqueuePendingAudioFrame(ch, audioB64, rate, now);
         return;
       }
 
@@ -1169,7 +1331,7 @@ export function attachInterpreterWs(
         const staleSess = ch.liveSession;
         ch.liveSession = null;
         ch.activeTurnFirstAudioAt = 0;
-        ch.pendingAudioQueue.push({ data: audioB64, rate });
+        enqueuePendingAudioFrame(ch, audioB64, rate, now);
         try {
           staleSess?.close();
         } catch {}
@@ -1187,7 +1349,7 @@ export function attachInterpreterWs(
         ch.sendErrorCount = 0;
       } catch {
         ch.sendErrorCount += 1;
-        ch.pendingAudioQueue.push({ data: audioB64, rate });
+        enqueuePendingAudioFrame(ch, audioB64, rate, now);
         if (ch.pendingAudioQueue.length > 50) ch.pendingAudioQueue.shift();
         if (ch.sendErrorCount >= 2 && !ch.reconnecting && ch.lastInitPkt) {
           ch.reconnecting = true;
@@ -1202,10 +1364,12 @@ export function attachInterpreterWs(
       }
     };
 
+    let scheduleLiveGoAwayRecovery: (ch: ChannelState, rawTimeLeft: unknown) => void = () => {};
+
     const connectDirectLiveTranslate = async (
       liveAi: NonNullable<ReturnType<typeof getInterpreterLiveAiClient>>,
       ch: ChannelState,
-      session: { id: string },
+      session: NonNullable<ReturnType<typeof interpreterDb.getSessionById>>,
       route: ReturnType<typeof resolveSessionRoute>,
       connectStart: number,
       useEnhancedConfig: boolean,
@@ -1229,6 +1393,22 @@ export function attachInterpreterWs(
           echoTargetLanguage: false,
         },
       };
+
+      // Apply terminology and register guidance to the same model that generates
+      // both translated captions and speech; never repair spoken output with a
+      // separate text-only model after audio playback has begun.
+      const systemInstruction = buildLiveTranslationInstruction({
+        sourceLanguage: sourceLang,
+        targetLanguage: targetLang,
+        languagePair: [session.myLanguage, session.otherLanguage],
+        tone: sessionTone,
+        glossary: sessionGlossary,
+        recentContext: formatRecentContext(),
+      });
+      if (systemInstruction) {
+        // Match the official @google/genai ContentUnion shape for Live Translate setup.
+        liveConfig.systemInstruction = { parts: [{ text: systemInstruction }] };
+      }
 
       if (useEnhancedConfig) {
         // Keep onset detection sensitive, but use LOW end sensitivity so ordinary hesitations
@@ -1291,6 +1471,7 @@ export function attachInterpreterWs(
           onmessage: (message: LiveServerMessage) => {
             if (ch.closing || channelEpoch[dir] !== ch.epoch) return;
             ch.lastServerMessageAt = Date.now();
+            if (message.goAway) scheduleLiveGoAwayRecovery(ch, message.goAway.timeLeft);
             const sc: any = message.serverContent;
             if (!sc) return;
 
@@ -1470,6 +1651,7 @@ export function attachInterpreterWs(
                   ch.lastOutputAt = Date.now();
                   invalidateFallbackPreview(ch);
                   ch.outputBuffer = next;
+                  ch.outputTranscriptCharacters = Array.from(next).length;
                   recordEmittedOutput(next);
                   const emittedSrcLang =
                     detSrc.code !== 'auto' && !isSameBaseLanguage(detSrc.code, ch.targetLanguage)
@@ -1538,6 +1720,8 @@ export function attachInterpreterWs(
                   continue;
                 }
 
+                ch.outputAudioBytes += pcmBuf.byteLength;
+                ch.outputAudioChunks += 1;
                 if (!ch.firstOutputAudioEmitted) {
                   ch.firstOutputAudioEmitted = true;
                   const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, now, ch.lastAudioAt);
@@ -1656,6 +1840,8 @@ export function attachInterpreterWs(
           channel: dir,
           sourceLanguage: effectiveSource,
           targetLanguage: ch.targetLanguage,
+          tone: sessionTone,
+          glossary: sessionGlossary,
           voiceName: ch.voiceName || LOCKED_INTERPRETER_VOICE,
           sessionOriginMs,
           emit: (payload) => safeSend(ws, payload),
@@ -1743,7 +1929,7 @@ export function attachInterpreterWs(
           ch.rateUsdPerMin = 0;
           // 握手期间缓冲的开场音频喂给新链路，不丢首字。
           if (ch.pendingAudioQueue.length > 0) {
-            const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
+            const queued = takeFreshPendingAudioFrames(ch);
             for (const q of queued) {
               const buf = Buffer.from(q.data, 'base64');
               const samples = new Int16Array(
@@ -1871,7 +2057,7 @@ export function attachInterpreterWs(
 
           // Flush opening speech buffered during handshake OR send 20ms warm-up primer to wake VAD immediately
           if (ch.pendingAudioQueue.length > 0) {
-            const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
+            const queued = takeFreshPendingAudioFrames(ch);
             for (const q of queued) {
               try {
                 liveSess.sendRealtimeInput({
@@ -1916,6 +2102,8 @@ export function attachInterpreterWs(
               },
               onmessage: (message: LiveServerMessage) => {
                 if (ch.closing || channelEpoch[dir] !== myEpoch) return;
+                ch.lastServerMessageAt = Date.now();
+                if (message.goAway) scheduleLiveGoAwayRecovery(ch, message.goAway.timeLeft);
                 const sc: any = message.serverContent;
                 if (!sc) return;
 
@@ -1963,6 +2151,10 @@ export function attachInterpreterWs(
                         text: phrase,
                         sourceLanguage: ch.sourceLanguage,
                         targetLanguage: ch.targetLanguage,
+                        contextHint: formatRecentContext(),
+                        tone: sessionTone,
+                        glossary: sessionGlossary,
+                        skipAiClean: true,
                       });
                       if (!tr.ok || !tr.translatedText || ch.closing) return;
                       ch.sourceLanguage = tr.detectedSourceLanguage || ch.sourceLanguage;
@@ -2040,7 +2232,7 @@ export function attachInterpreterWs(
           ch.liveSession = liveSess;
           ch.ready = true;
           if (ch.pendingAudioQueue.length > 0) {
-            const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
+            const queued = takeFreshPendingAudioFrames(ch);
             for (const q of queued) {
               try {
                 liveSess.sendRealtimeInput({
@@ -2069,7 +2261,7 @@ export function attachInterpreterWs(
       }
     };
 
-    const openChannel = async (pkt: IncomingWsPacket) => {
+    const openChannel = async (pkt: IncomingWsPacket, drainMs = 80) => {
       if (socketClosed) return;
       const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
       const sessionId = String(pkt.sessionId || boundSessionId || '').trim();
@@ -2101,7 +2293,7 @@ export function attachInterpreterWs(
 
       boundSessionId = session.id;
       if (channels.has(dir)) {
-        await closeChannel(dir, 80);
+        await closeChannel(dir, drainMs);
       }
 
       if (socketClosed) return;
@@ -2180,6 +2372,12 @@ export function attachInterpreterWs(
         pipeline: null,
         lastInitPkt: pkt,
         pendingDropped: 0,
+        lastPendingDropNoticeAt: 0,
+        outputAudioBytes: 0,
+        outputAudioChunks: 0,
+        outputTranscriptCharacters: 0,
+        goAwayReconnectTimer: null,
+        goAwayIdleSinceAt: 0,
       };
       channels.set(dir, ch);
 
@@ -2196,6 +2394,79 @@ export function attachInterpreterWs(
       await connectLegacyChannel(ch, session, route, pkt);
     };
 
+    /**
+     * Gemini Live sends GoAway before its WebSocket lifetime ends. Wait for the
+     * current utterance to finish naturally, then reconnect with the latest
+     * setup packet (including the newest glossary/tone) before the deadline.
+     */
+    scheduleLiveGoAwayRecovery = (ch: ChannelState, rawTimeLeft: unknown) => {
+      if (socketClosed || ch.closing || ch.reconnecting || !ch.lastInitPkt) return;
+      if (ch.goAwayReconnectTimer) clearTimeout(ch.goAwayReconnectTimer);
+
+      const timeLeftMs = resolveLiveGoAwayTimeLeftMs(rawTimeLeft);
+      const deadlineAt = Date.now() + timeLeftMs;
+      ch.goAwayIdleSinceAt = 0;
+
+      const pollUntilSafeBoundary = () => {
+        ch.goAwayReconnectTimer = null;
+        if (socketClosed || ch.closing || channels.get(ch.channel) !== ch || ch.reconnecting) return;
+
+        const now = Date.now();
+        const hasActiveTurn = Boolean(
+          ch.activeTurnFirstAudioAt > 0 ||
+          ch.inputBuffer.trim() ||
+          ch.outputBuffer.trim(),
+        );
+        const timeToSafetyMargin = deadlineAt - now - LIVE_GOAWAY_RECONNECT_MARGIN_MS;
+
+        if (shouldDeferLiveGoAwayReconnect(hasActiveTurn, deadlineAt - now)) {
+          ch.goAwayIdleSinceAt = 0;
+          ch.goAwayReconnectTimer = setTimeout(
+            pollUntilSafeBoundary,
+            Math.min(LIVE_GOAWAY_IDLE_POLL_MS, Math.max(50, timeToSafetyMargin)),
+          );
+          return;
+        }
+
+        if (!hasActiveTurn) {
+          if (ch.goAwayIdleSinceAt === 0) ch.goAwayIdleSinceAt = now;
+          if (
+            now - ch.goAwayIdleSinceAt < LIVE_GOAWAY_IDLE_POLL_MS &&
+            timeToSafetyMargin > 0
+          ) {
+            ch.goAwayReconnectTimer = setTimeout(pollUntilSafeBoundary, LIVE_GOAWAY_IDLE_POLL_MS);
+            return;
+          }
+        }
+
+        const init = ch.lastInitPkt;
+        if (!init) return;
+        ch.reconnecting = true;
+        safeSend(ws, {
+          type: 'session.metrics',
+          channel: ch.channel,
+          metric: 'live_goaway_reconnect',
+          timeLeftMs: Math.max(0, deadlineAt - now),
+        });
+        void openChannel(
+          {
+            ...init,
+            type: 'session.init',
+            sessionId: boundSessionId || init.sessionId,
+            channel: ch.channel,
+          },
+          0,
+        );
+      };
+
+      ch.goAwayReconnectTimer = setTimeout(pollUntilSafeBoundary, 50);
+      safeSend(ws, {
+        type: 'session.metrics',
+        channel: ch.channel,
+        metric: 'live_goaway_received',
+        timeLeftMs,
+      });
+    };
 
     ws.on('message', (raw: RawData, isBinary: boolean) => {
       isAlive = true;
@@ -2343,22 +2614,109 @@ export function attachInterpreterWs(
       }
 
       if (pkt.type === 'session.update') {
+        const previousGuidance = {
+          tone: sessionTone,
+          glossary: sessionGlossary,
+        };
         if (pkt.tone === 'formal' || pkt.tone === 'casual' || pkt.tone === 'natural') {
           sessionTone = pkt.tone;
         }
         if (Array.isArray(pkt.glossary)) {
           sessionGlossary = sanitizeGlossaryEntries(pkt.glossary);
         }
+        const guidanceChanged = hasLiveTranslationGuidanceChanged(previousGuidance, {
+          tone: sessionTone,
+          glossary: sessionGlossary,
+        });
         const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
         const ch = channels.get(dir);
         const nextTarget = pkt.targetLanguage ? normalizeLangCode(pkt.targetLanguage) : ch?.targetLanguage;
         const nextSource = pkt.sourceLanguage ? normalizeLangCode(pkt.sourceLanguage) : ch?.sourceLanguage;
-        if (ch && ((nextTarget && nextTarget !== ch.targetLanguage) || (nextSource && nextSource !== ch.sourceLanguage))) {
-          void openChannel({ ...pkt, sessionId: boundSessionId || pkt.sessionId, channel: dir });
+        const languageChanged = Boolean(
+          ch &&
+          ((nextTarget && nextTarget !== ch.targetLanguage) ||
+            (nextSource && nextSource !== ch.sourceLanguage)),
+        );
+
+        if (guidanceChanged) {
+          // Gemini 4 Live Translate accepts systemInstruction only during initial setup.
+          // Re-open every active direction with the same session-level glossary/tone;
+          // closeChannel drains/finalizes the current segment before replacing the stream.
+          const activeChannels = [...channels.values()].filter((active) => !active.closing);
+          let reconfiguredNow = 0;
+          let pendingUntilReconnect = 0;
+          for (const active of activeChannels) {
+            const base = active.lastInitPkt || pkt;
+            const reinit: IncomingWsPacket = {
+              ...base,
+              type: 'session.init',
+              sessionId: boundSessionId || base.sessionId || pkt.sessionId,
+              channel: active.channel,
+              sourceLanguage:
+                active.channel === dir && nextSource ? nextSource : active.sourceLanguage,
+              targetLanguage:
+                active.channel === dir && nextTarget ? nextTarget : active.targetLanguage,
+              speakerId:
+                active.channel === dir && pkt.speakerId
+                  ? String(pkt.speakerId).slice(0, 64)
+                  : active.speakerId,
+              speakerLabel:
+                active.channel === dir && pkt.speakerLabel
+                  ? String(pkt.speakerLabel).slice(0, 60)
+                  : active.speakerLabel,
+              tone: sessionTone,
+              glossary: sessionGlossary,
+            };
+            // Preserve an active utterance: reconnecting in the middle of speech would
+            // drop audio during the close/setup handshake. Store the new setup for the
+            // next reconnect and only reopen idle channels immediately.
+            active.lastInitPkt = reinit;
+            const turnIsActive = Boolean(
+              active.activeTurnFirstAudioAt > 0 ||
+              active.inputBuffer.trim() ||
+              active.outputBuffer.trim(),
+            );
+            const timing = resolveLiveGuidanceUpdateTiming(turnIsActive);
+            if (timing === 'next_reconnect') {
+              pendingUntilReconnect += 1;
+            } else {
+              reconfiguredNow += 1;
+              void openChannel(reinit, 350);
+            }
+          }
+          safeSend(ws, {
+            type: 'session.updated',
+            channel: dir,
+            targetLanguage: nextTarget || ch?.targetLanguage,
+            guidanceReconfigured: reconfiguredNow > 0,
+            guidancePendingUntilReconnect: pendingUntilReconnect > 0,
+          });
+          return;
+        }
+
+        if (ch && languageChanged) {
+          const update: IncomingWsPacket = {
+            ...(ch.lastInitPkt || pkt),
+            ...pkt,
+            type: 'session.init',
+            sessionId: boundSessionId || pkt.sessionId,
+            channel: dir,
+            targetLanguage: nextTarget || ch.targetLanguage,
+            sourceLanguage: nextSource || ch.sourceLanguage,
+            tone: sessionTone,
+            glossary: sessionGlossary,
+          };
+          void openChannel(update, 350);
         } else if (ch) {
+          // Speaker labels are metadata only and must not interrupt the audio stream.
           if (pkt.speakerLabel) ch.speakerLabel = String(pkt.speakerLabel).slice(0, 60);
           if (pkt.speakerId) ch.speakerId = String(pkt.speakerId).slice(0, 64);
-          safeSend(ws, { type: 'session.updated', channel: dir, targetLanguage: ch.targetLanguage });
+          safeSend(ws, {
+            type: 'session.updated',
+            channel: dir,
+            targetLanguage: ch.targetLanguage,
+            guidanceReconfigured: false,
+          });
         }
         return;
       }
@@ -2381,6 +2739,8 @@ export function attachInterpreterWs(
             sourceLanguage: sourceLang,
             targetLanguage: targetLang,
             contextHint: formatRecentContext(),
+            tone: sessionTone,
+            glossary: sessionGlossary,
           });
           if (!tr.ok) {
             safeSend(ws, { type: 'session.error', channel: dir, message: tr.error || 'Translation failed' });
