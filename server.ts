@@ -6152,9 +6152,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   });
   try {
 
-  // 速度修复（2026-11-29）：服务端计时（进 done 载荷 + 日志）
+  // AI Hub TTFT diagnostics: timings only; never record prompts, replies, identity, or credentials.
   const chatStartedAt = Date.now();
   let chatFirstDeltaAt = 0;
+  let chatResearchMs = 0;
+  let chatContextReadyAt = 0;
   let chatPath = 'unknown';
 
   const resolvedPrivacy: PrivacyMode | undefined =
@@ -6251,10 +6253,12 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   // 正则预取与搜剧直查降级为兜底不再预跑；开关关时与改动前完全一致。
   const agentTextEnabled = isTextToolsEnabled();
 
+  const researchStartedAt = Date.now();
   const { context: researchContext, sources: researchSources } =
     cleanAttachments.length === 0 && !agentTextEnabled
       ? await buildTextResearchContext(userPrompt, mode === 'research', emitProgress)
       : { context: '', sources: [] as Array<{ title: string; url: string }> };
+  chatResearchMs = Date.now() - researchStartedAt;
 
   // 搜剧意图：服务端先真搜一遍，把结果卡片随回复下发，并让模型基于真实结果回答
   const movieInstantAction =
@@ -6306,6 +6310,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
     memberNumber: (authUser as any)?.memberNumber || (authUser as any)?.earthId,
     taskStateSummary,
   });
+  chatContextReadyAt = Date.now();
 
   const shouldStream = stream === true;
   const preserveCodeBlocks = channel === 'hub' || mode === 'code';
@@ -6757,6 +6762,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         ...(agentResult.dualAnswer ? { dualAnswer: agentResult.dualAnswer } : {}),
         serverTiming: {
           path: 'agent',
+          requestClass: mode === 'research' || mode === 'reasoning' || mode === 'deep' || mode === 'code' ? 'complex' : 'ordinary',
+          researchMs: chatResearchMs,
+          contextReadyMs: chatContextReadyAt ? chatContextReadyAt - chatStartedAt : null,
           firstDeltaMs: chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null,
           totalMs: Date.now() - chatStartedAt,
         },
@@ -6863,6 +6871,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
               savedMemories,
               serverTiming: {
                 path: chatPath,
+                requestClass: mode === 'research' || mode === 'reasoning' || mode === 'deep' || mode === 'code' ? 'complex' : 'ordinary',
+                researchMs: chatResearchMs,
+                contextReadyMs: chatContextReadyAt ? chatContextReadyAt - chatStartedAt : null,
                 firstDeltaMs: chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null,
                 totalMs: Date.now() - chatStartedAt,
               },
