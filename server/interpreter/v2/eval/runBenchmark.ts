@@ -35,6 +35,7 @@ import {
   tokenizeMultilingual,
 } from './metrics.ts';
 import { ACCEPTANCE_SCENARIOS, type AcceptanceScenario } from './scenarios.ts';
+import { hasMeaningfulLiveRefineText, resolveLiveContextRefineDelay } from '../liveRefineCadence.ts';
 
 /**
  * Deterministic multilingual translator modeling realistic behavior:
@@ -570,6 +571,14 @@ function avg(nums: number[]): number {
 }
 
 async function main() {
+  // Deterministic cadence regression checks: accept useful partials, reject one-word
+  // fragments, and prevent frequent ASR updates from indefinitely postponing previews.
+  if (hasMeaningfulLiveRefineText('مرحبا')) throw new Error('single Arabic word must not trigger speculative translation');
+  if (!hasMeaningfulLiveRefineText('مرحبا كيف')) throw new Error('two-word Arabic prefix should trigger speculative translation');
+  if (!hasMeaningfulLiveRefineText('我现在')) throw new Error('two-character Chinese prefix should trigger speculative translation');
+  if (resolveLiveContextRefineDelay(0, 1000) !== 70) throw new Error('first preview delay must remain prompt');
+  if (resolveLiveContextRefineDelay(1000, 1100) !== 160) throw new Error('subsequent preview cadence must be bounded');
+  if (resolveLiveContextRefineDelay(1000, 1400) !== 0) throw new Error('elapsed cadence must not add extra delay');
   const startCpu = process.cpuUsage();
   const legacyResults: ScenarioRunMetrics[] = [];
   const v2Results: ScenarioRunMetrics[] = [];
