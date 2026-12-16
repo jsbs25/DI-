@@ -1591,6 +1591,11 @@ export class InterpreterAudioEngine {
           });
         } else if (msg.type === 'session.metrics' && typeof msg.latencyMs === 'number') {
           this.callbacks.onLatencyMetric(msg.metric, msg.latencyMs);
+        } else if (msg.type === 'session.updated' && msg.guidancePendingUntilReconnect) {
+          this.callbacks.onStatusChange(
+            'live',
+            '新语气/术语设置已保存；为避免打断当前语句，将在下一次连接时生效。',
+          );
         } else if (msg.type === 'session.interrupted') {
           // Continuous natural flow: let the in-flight translated phrase finish smoothly instead of cutting mid-word
         } else if (msg.type === 'session.pipeline') {
