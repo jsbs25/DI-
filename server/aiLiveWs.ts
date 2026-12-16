@@ -17,7 +17,6 @@ import type http from 'node:http';
 // @ts-ignore
 import type { WebSocket, WebSocketServer } from 'ws';
 import { aiGateway } from './aiGateway.ts';
-import { normalizeChineseScript } from './interpreter/chineseScript.ts';
 import { normalizeConversationHistory } from './aiConversation.ts';
 import { aiMemoryStore } from './ai/memoryStore.ts';
 import { IDENTITY_LOCK_PROMPT } from './ai/identityLock.ts';
@@ -1198,7 +1197,7 @@ export function attachAiLiveWs(
                 }
                 safeSend(clientWs, {
                   type: 'input_transcript',
-                  text: normalizeChineseScript(sc.inputTranscription.text),
+                  text: sc.inputTranscription.text,
                 });
               }
 
@@ -1250,13 +1249,12 @@ export function attachAiLiveWs(
                       : cleanedChunk;
                   currentAssistantSpeech += cleanChunk || '';
                   if (cleanChunk) {
-                    const normalizedChunk = normalizeChineseScript(cleanChunk);
                     safeSend(clientWs, {
                       type: 'output_transcript',
-                      text: normalizedChunk,
+                      text: cleanChunk,
                     });
                     // 开源声音：转写文字按句送 Piper 流式合成（谷歌原生音频不再下发）
-                    feedPiperText(normalizedChunk);
+                    feedPiperText(cleanChunk);
                   }
                 }
               }

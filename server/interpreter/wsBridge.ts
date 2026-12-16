@@ -54,7 +54,6 @@ import {
   type InterpreterGlossaryEntry,
 } from './translationEngine.ts';
 import { sanitizeChineseOutput } from './transcriptClean.ts';
-import { normalizeChineseScript } from './chineseScript.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
 import { parseV2AudioFrame } from './v2/types.ts';
 import { endsWithIncompleteConnector, hasClauseBoundary, hasStrongTerminal } from './v2/semanticSegmenter.ts';
@@ -114,14 +113,6 @@ interface ChannelState {
   outputBuffer: string;
   /** Set true when current turn is detected as opposite-channel same-language echo or out-of-pair hallucination */
   suppressedTurn: boolean;
-  /** Timestamp when suppressedTurn was set (auto-resets after 1.8s so missing turnComplete never freezes a channel) */
-  suppressedTurnAt: number;
-  /** Last timestamp upstream Gemini Live sent any message or opened */
-  lastServerMessageAt: number;
-  /** Consecutive sendRealtimeInput failure count (triggers seamless hot-reconnect) */
-  sendErrorCount: number;
-  /** True while seamless hot-reconnect is in flight */
-  reconnecting: boolean;
   /** DeepL-style context-aware live subtitle refiner state (strictly bound to activeSegmentId) */
   liveRefineTimer: ReturnType<typeof setTimeout> | null;
   liveRefineSeq: number;
@@ -158,7 +149,6 @@ interface IncomingWsPacket {
   type:
     | 'session.init'
     | 'session.update'
-    | 'session.activity.wake'
     | 'audio'
     | 'interim.preview'
     | 'text.translate'
@@ -766,7 +756,6 @@ export function attachInterpreterWs(
       ch.firstOutputAudioEmitted = false;
       ch.firstVisibleTranslatedTextEmitted = false;
       ch.suppressedTurn = false;
-      ch.suppressedTurnAt = 0;
       cancelLiveRefine(ch);
       releaseActiveTurn(ch.channel);
       cancelLiveRefine(ch);
@@ -1094,22 +1083,6 @@ export function attachInterpreterWs(
         ch.pipeline.pushPcm16(samples, rate);
         if (ch.pipelineMode === 'new') return;
       }
-      const now = Date.now();
-      // Auto-release stale suppressedTurn if upstream never emitted turnComplete (> 1.8s)
-      if (ch.suppressedTurn && ch.suppressedTurnAt > 0 && now - ch.suppressedTurnAt >= 1800) {
-        ch.suppressedTurn = false;
-        ch.suppressedTurnAt = 0;
-        ch.inputBuffer = '';
-        ch.outputBuffer = '';
-        ch.firstInputTranscriptEmitted = false;
-        ch.firstOutputTranscriptEmitted = false;
-        ch.firstOutputAudioEmitted = false;
-        ch.firstVisibleTranslatedTextEmitted = false;
-        ch.activeTurnFirstAudioAt = 0;
-        ch.activeSegmentId = `seg_${now.toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-        releaseActiveTurn(ch.channel);
-      }
-
       if (!ch.ready || !ch.liveSession) {
         // Buffer opening speech while live.connect handshakes (~45ms) so zero first syllables are ever lost!
         ch.pendingAudioQueue.push({ data: audioB64, rate });
@@ -1119,29 +1092,6 @@ export function attachInterpreterWs(
         }
         return;
       }
-
-      // Zombie upstream session watchdog: if audible speech has been flowing for > 8s
-      // with ZERO upstream messages since speech onset, seamlessly rebuild the upstream channel.
-      if (
-        !ch.reconnecting &&
-        ch.activeTurnFirstAudioAt > 0 &&
-        now - ch.activeTurnFirstAudioAt >= 8500 &&
-        ch.lastServerMessageAt < ch.activeTurnFirstAudioAt &&
-        ch.lastInitPkt
-      ) {
-        ch.reconnecting = true;
-        ch.ready = false;
-        const staleSess = ch.liveSession;
-        ch.liveSession = null;
-        ch.activeTurnFirstAudioAt = 0;
-        ch.pendingAudioQueue.push({ data: audioB64, rate });
-        try {
-          staleSess?.close();
-        } catch {}
-        void openChannel({ ...ch.lastInitPkt, sessionId: boundSessionId || ch.lastInitPkt.sessionId, channel: ch.channel });
-        return;
-      }
-
       try {
         ch.liveSession.sendRealtimeInput({
           audio: {
@@ -1149,22 +1099,7 @@ export function attachInterpreterWs(
             mimeType: `audio/pcm;rate=${rate}`,
           },
         });
-        ch.sendErrorCount = 0;
-      } catch {
-        ch.sendErrorCount += 1;
-        ch.pendingAudioQueue.push({ data: audioB64, rate });
-        if (ch.pendingAudioQueue.length > 50) ch.pendingAudioQueue.shift();
-        if (ch.sendErrorCount >= 2 && !ch.reconnecting && ch.lastInitPkt) {
-          ch.reconnecting = true;
-          ch.ready = false;
-          const brokenSess = ch.liveSession;
-          ch.liveSession = null;
-          try {
-            brokenSess?.close();
-          } catch {}
-          void openChannel({ ...ch.lastInitPkt, sessionId: boundSessionId || ch.lastInitPkt.sessionId, channel: ch.channel });
-        }
-      }
+      } catch {}
     };
 
     const connectDirectLiveTranslate = async (
@@ -1183,14 +1118,13 @@ export function attachInterpreterWs(
       // channels. Either selected language may therefore be spoken into this same stream.
       // Use the BCP-47 language pair, not a single forced source-language guess.
       const langHints = resolveLiveInputLanguageHints(sourceLang, targetLang);
-      const effectiveTargetCode = targetLang === 'zh' ? 'zh-Hans' : targetLang;
 
       const liveConfig: any = {
         responseModalities: [Modality.AUDIO],
         inputAudioTranscription: useEnhancedConfig && langHints.length > 0 ? { languageCodes: langHints } : {},
         outputAudioTranscription: {},
         translationConfig: {
-          targetLanguageCode: effectiveTargetCode,
+          targetLanguageCode: targetLang,
           echoTargetLanguage: false,
         },
       };
@@ -1225,9 +1159,6 @@ export function attachInterpreterWs(
         callbacks: {
           onopen: () => {
             if (ch.closing || channelEpoch[dir] !== ch.epoch) return;
-            ch.lastServerMessageAt = Date.now();
-            ch.reconnecting = false;
-            ch.sendErrorCount = 0;
             const connectMs = Date.now() - connectStart;
             interpreterDb.recordProviderEvent({
               sessionId: session.id,
@@ -1255,26 +1186,13 @@ export function attachInterpreterWs(
           },
           onmessage: (message: LiveServerMessage) => {
             if (ch.closing || channelEpoch[dir] !== ch.epoch) return;
-            ch.lastServerMessageAt = Date.now();
             const sc: any = message.serverContent;
             if (!sc) return;
-
-            // Release stale suppressedTurn if upstream never sent turnComplete (> 1.8s)
-            if (ch.suppressedTurn && ch.suppressedTurnAt > 0 && Date.now() - ch.suppressedTurnAt >= 1800) {
-              ch.suppressedTurn = false;
-              ch.suppressedTurnAt = 0;
-              ch.inputBuffer = '';
-              ch.outputBuffer = '';
-              ch.activeSegmentId = `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-            }
 
             const [pairA, pairB] = getSessionLanguagePair();
 
             if (sc.interimInputTranscription?.text && !ch.suppressedTurn) {
-              const interimChunk = normalizeChineseScript(
-                cleanLiveTranscriptDelta(String(sc.interimInputTranscription.text)).trim(),
-                ch.sourceLanguage,
-              );
+              const interimChunk = cleanLiveTranscriptDelta(String(sc.interimInputTranscription.text)).trim();
               if (interimChunk) {
                 const previewSourceText = sanitizeAsrScriptArtifacts(
                   [ch.inputBuffer, interimChunk].filter(Boolean).join(' '),
@@ -1361,7 +1279,6 @@ export function attachInterpreterWs(
                     });
                   }
                   ch.suppressedTurn = true;
-                  ch.suppressedTurnAt = Date.now();
                 } else if (!ch.suppressedTurn) {
                   if (!ch.firstInputTranscriptEmitted) {
                     ch.firstInputTranscriptEmitted = true;
@@ -1378,7 +1295,7 @@ export function attachInterpreterWs(
                       type: 'session.input_transcript.delta',
                       channel: dir,
                       segmentId: ch.activeSegmentId,
-                      delta: normalizeChineseScript(rawDelta, detIn.code !== 'auto' ? detIn.code : ch.sourceLanguage),
+                      delta: rawDelta,
                       fullText: ch.inputBuffer,
                       sourceLanguage: detIn.code !== 'auto' ? detIn.code : ch.sourceLanguage,
                       speakerId: ch.speakerId,
@@ -1398,10 +1315,10 @@ export function attachInterpreterWs(
             }
 
             if (sc.outputTranscription?.text && !ch.suppressedTurn) {
-              // 目标中文时字幕只出规范简体中文：流式增量里混入的别的语言/繁体字当场归一化。
+              // 目标中文时字幕只出中文：流式增量里混入的别的语言当场去掉。
               const rawDelta = ch.targetLanguage === 'zh'
                 ? sanitizeChineseOutput(String(sc.outputTranscription.text)).text
-                : normalizeChineseScript(String(sc.outputTranscription.text), ch.targetLanguage);
+                : String(sc.outputTranscription.text);
               const { next, changed } = appendTranscriptDelta(ch.outputBuffer, rawDelta);
               if (changed) {
                 const detSrc = resolveStrictPairSourceLanguage(ch.inputBuffer, pairA, pairB, ch.sourceLanguage);
@@ -1417,7 +1334,6 @@ export function attachInterpreterWs(
                   isOppositeChannelEcho(ch.inputBuffer, next, ch.targetLanguage)
                 ) {
                   ch.suppressedTurn = true;
-                  ch.suppressedTurnAt = Date.now();
                   if (ch.firstInputTranscriptEmitted || ch.firstOutputTranscriptEmitted) {
                     safeSend(ws, {
                       type: 'session.segment.cancelled',
@@ -1924,6 +1840,7 @@ export function attachInterpreterWs(
                         text: phrase,
                         sourceLanguage: ch.sourceLanguage,
                         targetLanguage: ch.targetLanguage,
+                        subjectKey: `interpreter:${user.id}`,
                       });
                       if (!tr.ok || !tr.translatedText || ch.closing) return;
                       ch.sourceLanguage = tr.detectedSourceLanguage || ch.sourceLanguage;
@@ -2101,10 +2018,6 @@ export function attachInterpreterWs(
         inputBuffer: '',
         outputBuffer: '',
         suppressedTurn: false,
-        suppressedTurnAt: 0,
-        lastServerMessageAt: Date.now(),
-        sendErrorCount: 0,
-        reconnecting: false,
         liveRefineTimer: null,
         liveRefineSeq: 0,
         liveRefineLastSource: '',
@@ -2201,40 +2114,6 @@ export function attachInterpreterWs(
         return;
       }
 
-      // Smart Silence Standby wake-up: clear any stale suppression/lock and ensure upstream channels are warm & live
-      if (pkt.type === 'session.activity.wake') {
-        const nowWake = Date.now();
-        for (const ch of channels.values()) {
-          if (ch.suppressedTurn) {
-            ch.suppressedTurn = false;
-            ch.suppressedTurnAt = 0;
-            ch.inputBuffer = '';
-            ch.outputBuffer = '';
-            ch.activeSegmentId = `seg_${nowWake.toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
-            releaseActiveTurn(ch.channel);
-          }
-          // Proactively hot-refresh upstream channel if it dropped or aged past 9 min while idle
-          const idleExpired =
-            nowWake - ch.connectedAt > 9 * 60 * 1000 &&
-            !ch.inputBuffer.trim() &&
-            !ch.outputBuffer.trim();
-          if (
-            !ch.textOnly &&
-            !ch.reconnecting &&
-            ch.lastInitPkt &&
-            (!ch.ready || !ch.liveSession || idleExpired)
-          ) {
-            ch.reconnecting = true;
-            void openChannel({
-              ...ch.lastInitPkt,
-              sessionId: boundSessionId || ch.lastInitPkt.sessionId,
-              channel: ch.channel,
-            });
-          }
-        }
-        return;
-      }
-
       // Legacy JSON audio uplink (backwards compatible)
       if (pkt.type === 'audio' && typeof pkt.audio === 'string' && pkt.audio.length <= 512 * 1024) {
         const rate = pkt.sampleRate === 24000 ? 24000 : 16000;
@@ -2310,6 +2189,7 @@ export function attachInterpreterWs(
             sourceLanguage: sourceLang,
             targetLanguage: targetLang,
             contextHint: formatRecentContext(),
+            subjectKey: `interpreter:${user.id}`,
           });
           if (!tr.ok) {
             safeSend(ws, { type: 'session.error', channel: dir, message: tr.error || 'Translation failed' });

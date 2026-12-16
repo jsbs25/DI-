@@ -18,7 +18,6 @@
  * 重口音、方言词、罕见人名、专业术语仍可能纠不准，报告里如实写清。
  */
 import { oneAiRouter } from '../oneAi/router.ts';
-import { normalizeChineseScript, toSimplifiedChinese } from './chineseScript.ts';
 
 export interface CleanResult {
   /** 纠正后的原文（供翻译用；原始 ASR 文本不动，另存） */
@@ -33,11 +32,17 @@ const ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\
 const LATIN_RE = /[A-Za-z]+/g;
 const CJK_RE = /[\u4E00-\u9FFF]/;
 
-/** 去掉译文里混入的其他语言文字，并强制转换为规范简体中文。 */
+/** 中文译文里只允许：汉字、数字、中文/常用标点、%、°、℃、·、—、…、空格 */
+const ZH_ALLOWED = /[^\u4E00-\u9FFFa-zA-Z0-9\u3000-\u303F\uFF00-\uFFEF%°℃·—…\s]/g;
+
+/** 去掉译文里混入的其他语言文字。 */
 export function sanitizeChineseOutput(text: string): { text: string; removedForeign: boolean } {
   const before = String(text || '');
-  let out = before.replace(ARABIC_RE, '').replace(LATIN_RE, () => '');
-  out = toSimplifiedChinese(out);
+  let out = before.replace(ARABIC_RE, '').replace(LATIN_RE, (m) => {
+    // 极少数拉丁缩写放行：WiFi、App、iPhone 等在中文口语里常直接用；
+    // 但用户定版“只翻译中文”，这里一律去掉，不留例外。
+    return '';
+  });
   out = out.replace(/[ \t]{2,}/g, ' ').replace(/\s+([，。！？、；：])/g, '$1').trim();
   return { text: out, removedForeign: out !== before.trim() };
 }
@@ -116,11 +121,6 @@ export function cleanTranscriptRules(
   if (out !== beforeRepeat) corrections.push('去掉口误重复字');
 
   if (norm.startsWith('zh') || norm === 'auto' || /[\u4E00-\u9FFF]/.test(out)) {
-    const simplified = normalizeChineseScript(out, norm);
-    if (simplified !== out) {
-      out = simplified;
-      corrections.push('繁体转简体');
-    }
     for (const r of ZH_RULES) {
       if (!r.note) continue;
       if (r.re.test(out)) {
@@ -187,8 +187,7 @@ export async function correctTranscriptWithAi(
     const raw = routed.content.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
     const match = raw.match(/\{[\s\S]*\}/);
     const parsed = JSON.parse(match ? match[0] : raw);
-    const rawCorrected = String(parsed?.corrected || '').trim();
-    const corrected = normalizeChineseScript(rawCorrected, lang);
+    const corrected = String(parsed?.corrected || '').trim();
     if (!corrected || corrected === text) return { text, changed: false, note: '无需纠正' };
     // 安全阀：纠正后长度不能差太多（防止模型改写扩写）
     if (corrected.length > text.length * 2 + 10 || corrected.length < text.length * 0.4) {
