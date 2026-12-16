@@ -123,6 +123,8 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
   const [catalogResults, setCatalogResults] = useState<ExternalRecord[]>([]);
   const [searchingCatalog, setSearchingCatalog] = useState(false);
   const [coverOnly, setCoverOnly] = useState(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(0);
 
   // Category browse sub-view when idle
   const [activeBrowseCat, setActiveBrowseCat] = useState<BrowseCategoryCard | null>(null);
@@ -223,6 +225,39 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
     };
   }, [trimmedQuery, matchedShelfBooks, recordSearchTerm, coverOnly]);
 
+  const searchSuggestions = useMemo(
+    () => [
+      ...matchedShelfBooks.slice(0, 6).map((book) => ({
+        kind: 'shelf' as const,
+        id: book.id,
+        title: book.title,
+        detail: book.author || (isEn ? 'In your library' : isAr ? 'في مكتبتك' : '个人书架'),
+        book,
+      })),
+      ...catalogResults.slice(0, 6).map((record) => ({
+        kind: 'catalog' as const,
+        id: record.id,
+        title: record.title,
+        detail: record.author || (isEn ? 'Catalog' : isAr ? 'الفهرس' : '书库目录'),
+        record,
+      })),
+    ],
+    [matchedShelfBooks, catalogResults, isEn, isAr],
+  );
+
+  useEffect(() => {
+    setActiveSuggestionIndex(0);
+  }, [trimmedQuery]);
+
+  const chooseSuggestion = useCallback((index: number) => {
+    const suggestion = searchSuggestions[index];
+    if (!suggestion) return;
+    setSuggestionsOpen(false);
+    recordSearchTerm(suggestion.title);
+    if (suggestion.kind === 'shelf') onOpenShelfBook(suggestion.book);
+    else void onOpenExternalRecord(suggestion.record);
+  }, [searchSuggestions, recordSearchTerm, onOpenShelfBook, onOpenExternalRecord]);
+
   // Browse category loader
   useEffect(() => {
     if (!activeBrowseCat) {
@@ -283,7 +318,30 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
             ref={inputRef}
             type="search"
             value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
+            onChange={(e) => {
+              onQueryChange(e.target.value);
+              setSuggestionsOpen(true);
+            }}
+            onFocus={() => {
+              if (trimmedQuery) setSuggestionsOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                setSuggestionsOpen(false);
+                return;
+              }
+              if (!suggestionsOpen || searchSuggestions.length === 0) return;
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setActiveSuggestionIndex((current) => (current + 1) % searchSuggestions.length);
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setActiveSuggestionIndex((current) => (current - 1 + searchSuggestions.length) % searchSuggestions.length);
+              } else if (e.key === 'Enter' && searchSuggestions[activeSuggestionIndex]) {
+                e.preventDefault();
+                chooseSuggestion(activeSuggestionIndex);
+              }
+            }}
             placeholder={
               isEn
                 ? 'Search books, authors, or classics…'
@@ -310,6 +368,41 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
             >
               <X className="w-3.5 h-3.5" />
             </button>
+          )}
+          {suggestionsOpen && trimmedQuery && searchSuggestions.length > 0 && (
+            <div
+              role="listbox"
+              aria-label={isEn ? 'Search suggestions' : isAr ? 'اقتراحات البحث' : '搜索建议'}
+              className="absolute top-[calc(100%+8px)] left-0 right-0 z-40 overflow-hidden rounded-xl border border-black/[0.10] dark:border-white/[0.12] bg-white dark:bg-[#24221F] shadow-[0_12px_36px_rgba(0,0,0,0.14)]"
+            >
+              {searchSuggestions.map((suggestion, index) => (
+                <button
+                  key={`${suggestion.kind}-${suggestion.id}`}
+                  type="button"
+                  role="option"
+                  aria-selected={activeSuggestionIndex === index}
+                  onMouseEnter={() => setActiveSuggestionIndex(index)}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => chooseSuggestion(index)}
+                  className={`w-full flex items-center gap-3 px-4 py-3 text-left transition-colors ${
+                    activeSuggestionIndex === index
+                      ? 'bg-black/[0.06] dark:bg-white/[0.08]'
+                      : 'hover:bg-black/[0.035] dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <span className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center bg-black/[0.045] dark:bg-white/[0.07] text-[#777168] dark:text-[#B0A99F]">
+                    {suggestion.kind === 'shelf' ? <Clock className="w-3.5 h-3.5" /> : <Search className="w-3.5 h-3.5" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13.5px] font-medium text-[#24221F] dark:text-[#F1EEE8]">{suggestion.title}</span>
+                    <span className="block truncate text-[11.5px] text-[#827C73] dark:text-[#A59E94]">{suggestion.detail}</span>
+                  </span>
+                  <span className="shrink-0 text-[10.5px] text-[#8B857C] dark:text-[#A59E94]">
+                    {suggestion.kind === 'shelf' ? (isEn ? 'MY SHELF' : isAr ? 'مكتبتي' : '我的书架') : (isEn ? 'CATALOG' : isAr ? 'الفهرس' : '书库')}
+                  </span>
+                </button>
+              ))}
+            </div>
           )}
         </form>
       </div>

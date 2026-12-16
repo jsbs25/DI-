@@ -228,6 +228,18 @@ export async function fetchWordLookupEntry<TEntry extends { partial?: boolean }>
   timeoutMs = 9000,
 ): Promise<WordLookupResult<TEntry>> {
   const dedupKey = `${wordLookupCacheKey(payload.word, payload.contextSentence || '', payload.lang || 'zh')}::${payload.bookTitle || ''}`;
+  // 完整缓存优先于 in-flight：已获得完整结果时立即返回，不等待旧的富集请求。
+  // partial 只作为即时首屏数据，仍必须继续请求以便服务端返回升级结果。
+  const exactCacheKey = wordLookupCacheKey(
+    payload.word,
+    payload.contextSentence || '',
+    payload.lang || 'zh',
+  );
+  const cachedEntry = getCachedWordLookup<TEntry>(exactCacheKey);
+  if (cachedEntry && !cachedEntry.partial) {
+    return { entry: cachedEntry, error: '' };
+  }
+
   const existing = inFlightRequests.get(dedupKey);
   if (existing) {
     return existing as Promise<WordLookupResult<TEntry>>;
