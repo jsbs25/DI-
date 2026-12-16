@@ -45,6 +45,45 @@ test('MCP JSON-RPC lists ONE ToolRegistry tools and enforces confirmation gates 
   assert.match(ssrf.error || '', /SSRF/i);
 });
 
+test('MCP tools/call invokes its supplied executor and returns the real tool result', async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const called = await handleMcpJsonRpc(
+    {
+      jsonrpc: '2.0',
+      id: 'exec_1',
+      method: 'tools/call',
+      params: { name: 'tool_catalog', arguments: {} },
+    },
+    {
+      userId: 'u_test',
+      executeTool: async (name, args) => {
+        calls.push({ name, args });
+        return { ok: true, executed: true, tool: name, marker: 'real-executor-result' };
+      },
+    },
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, 'tool_catalog');
+  assert.deepEqual(calls[0].args, {});
+  assert.equal((called.result as any)?.isError, false);
+  assert.equal((called.result as any)?.structuredContent?.executed, true);
+  assert.equal((called.result as any)?.structuredContent?.marker, 'real-executor-result');
+});
+
+test('MCP never labels schema validation alone as successful execution', async () => {
+  const noExecutor = await handleMcpJsonRpc(
+    {
+      jsonrpc: '2.0',
+      id: 'no_exec',
+      method: 'tools/call',
+      params: { name: 'tool_catalog', arguments: {} },
+    },
+    { userId: 'u_test' },
+  );
+  assert.equal(noExecutor.error?.code, -32005);
+  assert.equal(noExecutor.error?.data?.executionStarted, false);
+});
+
 test('Unified Task State Machine enforces idempotency, checkpoint pause/resume, and user isolation', () => {
   const tmpFile = path.join(os.tmpdir(), `one_unified_task_${Date.now()}.db`);
   process.env.EARTH_ONE_AI_DB_FILE = tmpFile;
