@@ -989,6 +989,9 @@ export function attachInterpreterWs(
      * idiomatically even before the speaker finishes talking (never spawns a duplicate segment).
      */
     const scheduleLiveContextRefine = (ch: ChannelState, emittedSrcLang: string) => {
+      // The direct speech-to-speech provider owns both its audio and transcript. A separate
+      // text-only rewrite would make visible captions diverge from the voice already playing.
+      if (ch.mode === 'gemini_live_translate') return;
       if (ch.closing || ch.suppressedTurn || isTurnLockedByOther(ch.channel)) return;
       const srcSnapshot = ch.inputBuffer.trim();
       // PR #518（适配新引擎）：两词/两字有意义前缀即启动预览，不等整句；
