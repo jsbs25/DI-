@@ -793,7 +793,7 @@ export function attachInterpreterWs(
       const diagnostics = calculateLiveAudioOutputDiagnostics({
         audioByteLength: ch.outputAudioBytes,
         audioChunkCount: ch.outputAudioChunks,
-        transcript: ch.outputBuffer,
+        transcriptCharacterCount: ch.outputTranscriptCharacters,
         sampleRate: 24_000,
       });
       if (ch.outputAudioBytes > 0 || diagnostics.audioChunkCount > 0 || diagnostics.transcriptCharacterCount > 0) {
