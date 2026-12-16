@@ -2,7 +2,7 @@
  * Bounded cadence for speculative translation previews.
  *
  * Browser SpeechRecognition may emit many interim updates per second. The preview
- * translator works on cumulative text, so one trailing sample per second keeps the
+ * translator works on cumulative text, so one trailing sample per 700ms keeps the
  * UI responsive without opening a model request for every phoneme-level update.
  */
 export const SPECULATIVE_PREVIEW_DEBOUNCE_MS = 120;

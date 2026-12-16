@@ -2470,7 +2470,7 @@ app.get('/api/auth/status', (_req, res) => {
   });
 });
 
-app.get('/api/system/health', (_req, res) => {
+app.get(['/api/health', '/api/system/health'], (_req, res) => {
   const st = getAuthRuntimeStatus();
   const mail = mailStatus();
   const health = getSystemHealthSnapshot({
