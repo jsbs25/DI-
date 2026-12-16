@@ -1,0 +1,47 @@
+name: Language Center checks
+
+on:
+  pull_request:
+    paths:
+      - 'server/languageCoach.ts'
+      - 'server.ts'
+      - 'src/components/learning/RealtimeArabicVoiceTutor.tsx'
+      - 'scripts/test-language-suggestions.ts'
+      - 'scripts/test-language-intel-core.ts'
+      - '.github/workflows/language-center-checks.yml'
+  push:
+    branches:
+      - 'feat/language-coach-context-suggestions'
+    paths:
+      - 'server/languageCoach.ts'
+      - 'server.ts'
+      - 'src/components/learning/RealtimeArabicVoiceTutor.tsx'
+      - 'scripts/test-language-suggestions.ts'
+      - 'scripts/test-language-intel-core.ts'
+      - '.github/workflows/language-center-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  language-center:
+    name: Language Center TypeScript, production build, and regression
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund --ignore-scripts --package-lock=false
+      - name: TypeScript type check
+        run: npm run lint
+      - name: Production build
+        run: npm run build
+      - name: Test Language Center live suggestions
+        run: node --import tsx scripts/test-language-suggestions.ts
+      - name: Test Language Center regression and account isolation
+        run: node --import tsx scripts/test-language-intel-core.ts
