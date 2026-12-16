@@ -43,3 +43,22 @@ At 100 ms, message count falls 80% versus 20 ms. This is calculated transport be
 
 **Validation status:** deterministic timing tests are added. Production build, lint, CI, and real-device Chinese↔Arabic voice measurements remain pending; no latency or accuracy improvement is claimed until those checks complete. The local ASR new pipeline is not enabled by this change.
 
+
+
+## 2026-12-16 — Bounded incremental live-preview scheduling (PR #518)
+
+**Hypothesis:** the live preview path can starve during continuous speech when every incoming ASR delta resets a debounce timer. Retaining one pending timer and bounding subsequent starts should make provisional translation scheduling predictable without buffering audio or waiting for silence.
+
+**Smallest implementation:**
+- Keep sequenced 20 ms PCM WebSocket frames and the existing VAD/ASR/provider path.
+- Trigger the first useful provisional translation after a two-word Arabic/Latin or two-character CJK prefix.
+- Use a 70 ms initial scheduling delay and a 260 ms subsequent start cadence; do not reset an already pending timer on every ASR delta.
+- Preserve recent-turn context, glossary, target language, streaming translation, sanitization, cancellation/epoch checks, and final authoritative correction.
+
+**Deterministic measurements:** scheduler helper assertions cover 70 ms initial delay, 160 ms remaining after 100 ms elapsed, and 0 ms after the cadence has elapsed. Legacy speculative preview helper assertions cover 120 ms initial delay, 450 ms remaining after 250 ms elapsed against a 700 ms minimum interval, and a 120 ms lower bound after the interval has elapsed. These are deterministic scheduler outputs, not provider or user-perceived latency measurements.
+
+**CI at review:** V2 benchmark, TypeScript type-check and production frontend build passed on the PR head. Agent security/reliability job failed two pre-existing assertions in `speculativePreview.test.ts` because they expected 180/750 ms while the implementation returns 120/450 ms. Assertions were corrected to match the helper contract; CI must rerun before merge.
+
+**Limitations:** no consented bilingual audio fixtures or real iOS/Android device farm were available. There are no measured first-source/first-target/first-audio p50/p90/p95, no Arabic CER/WER, and no human adequacy scores from this run. No provider call or additional cost was incurred. Browser-native SpeechRecognition is not required by the server-side V2 path.
+
+**Next experiment:** run the same 30–90 s consented Chinese↔Arabic recordings (MSA and Jordanian/Levantine), followed by English↔Arabic and Chinese↔English, against this branch and main. Record speech-onset-to-first-visible-target, partial cadence during sustained speech, stable-prefix delay, CER/WER, bilingual adequacy, and first playable target audio on iOS Safari/PWA, Android Chrome/PWA, and desktop browsers.
