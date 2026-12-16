@@ -320,7 +320,19 @@ function cap(value = 10): number {
   return Math.max(1, Math.min(25, Number.isFinite(value) ? Math.floor(value) : 10));
 }
 
+/** 2026-12-14 定版撤掉的不正规/论文类书源：代码层硬关，env 开关也不能重新打开。
+ * 搜索/导入/全文/下载所有连接器路径都过不了这道闸；已有书目不删。 */
+export const BANNED_LIBRARY_SOURCES: ReadonlySet<LibrarySource> = new Set([
+  'gutenberg', 'gutendex', 'openlibrary', 'archive', 'wikisource', 'ar_wikisource',
+  'standardebooks', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pubmed', 'pmc',
+  'semanticscholar', 'core', 'doaj', 'unpaywall',
+]);
+export function isBannedLibrarySource(source: string): boolean {
+  return BANNED_LIBRARY_SOURCES.has(source as LibrarySource);
+}
+
 export function isLibraryConnectorEnabled(source: LibrarySource): boolean {
+  if (isBannedLibrarySource(source)) return false;
   const configured = process.env[SOURCE_CONFIG[source].env];
   if (source === 'googlebooks' && !process.env.GOOGLE_BOOKS_API_KEY?.trim()) return false;
   if (source === 'europeana' && !process.env.EUROPEANA_API_KEY?.trim()) return false;
@@ -329,6 +341,7 @@ export function isLibraryConnectorEnabled(source: LibrarySource): boolean {
 }
 
 function disabledSourceReason(source: LibrarySource): string {
+  if (isBannedLibrarySource(source)) return 'Source removed by library policy (2026-12-14 legitimate-sources rule).';
   if (source === 'googlebooks' && !process.env.GOOGLE_BOOKS_API_KEY?.trim()) {
     return 'Requires a server-side GOOGLE_BOOKS_API_KEY; the connector stays disabled until configured.';
   }
@@ -3903,6 +3916,7 @@ export function createLibraryConnectors(): Record<LibrarySource, LibraryConnecto
 export const libraryConnectors: LibraryConnector[] = Object.values(createLibraryConnectors());
 
 export function getLibraryConnector(id: LibrarySource): LibraryConnector | undefined {
+  if (isBannedLibrarySource(id)) return undefined;
   return libraryConnectors.find(connector => connector.source === id);
 }
 
@@ -4032,13 +4046,18 @@ export async function searchLibrary(query: string, options: LibrarySearchOptions
   if (!isQueryCompliant(query)) {
     return { results: [], sources: [] };
   }
-  const selectedIds = options.sources || ['openlibrary', 'archive', 'gutenberg', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'shamela', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'planetebook', 'kanripo', 'ctext', 'shuge', 'doab', 'gutendex'];
+  const selectedIds = options.sources || ARABIC_LIBRARY_SOURCES;
   const limit = cap(options.limit || 10);
   const selected = selectedIds.map(id => getLibraryConnector(id)).filter((connector): connector is LibraryConnector => !!connector);
   const enabled = selected.filter(connector => isLibraryConnectorEnabled(connector.source));
-  const disabledStatuses: SourceSearchStatus[] = selected
-    .filter(connector => !isLibraryConnectorEnabled(connector.source))
-    .map(connector => ({ source: connector.source, name: SOURCE_NAMES[connector.source], status: 'disabled', count: 0, reason: disabledSourceReason(connector.source) }));
+  const disabledStatuses: SourceSearchStatus[] = [
+    ...selected
+      .filter(connector => !isLibraryConnectorEnabled(connector.source))
+      .map(connector => ({ source: connector.source, name: SOURCE_NAMES[connector.source], status: 'disabled' as const, count: 0, reason: disabledSourceReason(connector.source) })),
+    ...selectedIds
+      .filter(id => isBannedLibrarySource(id))
+      .map(id => ({ source: id, name: SOURCE_NAMES[id], status: 'disabled' as const, count: 0, reason: disabledSourceReason(id) })),
+  ];
 
   const timeoutMs = Math.max(500, Math.min(15_000, Math.floor(options.timeoutMs ?? 2_800)));
   const settled = await Promise.all(enabled.map(async connector => {
