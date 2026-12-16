@@ -58,6 +58,7 @@ import { sanitizeChineseOutput } from './transcriptClean.ts';
 import { normalizeChineseScript } from './chineseScript.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
 import { parseV2AudioFrame } from './v2/types.ts';
+import { hasMeaningfulLiveRefineText, resolveLiveContextRefineDelay } from './v2/liveRefineCadence.ts';
 import { endsWithIncompleteConnector, hasClauseBoundary, hasStrongTerminal } from './v2/semanticSegmenter.ts';
 import {
   resolveLivePipelineMode,
@@ -967,14 +968,12 @@ export function attachInterpreterWs(
     const scheduleLiveContextRefine = (ch: ChannelState, emittedSrcLang: string) => {
       if (ch.closing || ch.suppressedTurn || isTurnLockedByOther(ch.channel)) return;
       const srcSnapshot = ch.inputBuffer.trim();
-      const isCjk = /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(srcSnapshot);
-      const minChars = isCjk ? 5 : 14;
-      if (srcSnapshot.length < minChars) return;
+      // PR #518（适配新引擎）：两词/两字有意义前缀即启动预览，不等整句；
+      // 已有定时器不因每个 ASR delta 重置，预览不会被连续说话无限推迟。
+      if (!hasMeaningfulLiveRefineText(srcSnapshot)) return;
       if (srcSnapshot === ch.liveRefineLastSource) return;
-
-      const elapsed = Date.now() - ch.liveRefineLastAt;
-      const debounceMs = elapsed >= 900 ? 160 : 440;
-      if (ch.liveRefineTimer) clearTimeout(ch.liveRefineTimer);
+      if (ch.liveRefineTimer) return;
+      const debounceMs = resolveLiveContextRefineDelay(ch.liveRefineLastAt);
 
       const segIdAtSchedule = ch.activeSegmentId;
       const myEpoch = ch.epoch;
@@ -991,7 +990,7 @@ export function attachInterpreterWs(
           return;
         }
         const liveSrc = ch.inputBuffer.trim();
-        if (liveSrc.length < minChars || liveSrc === ch.liveRefineLastSource) return;
+        if (!hasMeaningfulLiveRefineText(liveSrc) || liveSrc === ch.liveRefineLastSource) return;
 
         ch.liveRefineLastSource = liveSrc;
         ch.liveRefineLastAt = Date.now();
