@@ -64,3 +64,12 @@ The work is ordered by user-visible quality and risk. A candidate does not enter
 - Google Gemini 4 Live Translate currently recommends 100 ms audio chunks; OpenAI Realtime Translation currently documents 200 ms engine frames for WebSocket transport at 24 kHz PCM16. These are provider-specific transport contracts, not interchangeable defaults.
 - Deterministic 16 kHz PCM16 profile: 20/40/60/100 ms = 50/25/16.7/10 packets/s, 640/1,280/1,920/3,200 payload bytes, and 0/20/40/80 ms maximum added batching delay. These are calculated transport values, not live provider latency.
 - Decision remains unchanged: preserve 20 ms production behavior until same-recording provider A/B runs and real-device results show improved end-to-end latency without accuracy or stability regression.
+
+
+## 2026-12-16 experiment — bounded incremental preview scheduling
+- PR #518 adds a bounded live-refinement cadence to the existing provider path. The 20 ms sequenced PCM uplink, VAD, ASR, translator, session glossary, and final authoritative correction remain unchanged.
+- Meaningful provisional text can trigger at a two-word Arabic/Latin or two-character CJK prefix; an existing timer is retained rather than reset for every ASR delta. This avoids continuous speech starving the first scheduled preview.
+- Deterministic cadence policy: initial preview delay 70 ms; subsequent preview starts are bounded to a 260 ms interval. This is a scheduling contract, not a measured end-to-end latency result.
+- The separate legacy speculative-preview helper remains independently rate-limited at 120 ms debounce and 700 ms minimum interval; regression expectations were corrected to its actual contract (120 ms initial, 450 ms remaining after 250 ms, then 120 ms floor).
+- V2 benchmark/typecheck/frontend build passed on PR head before the test correction. Agent reliability workflow failed two stale assertions in `speculativePreview.test.ts` (expected 180/750 but helper returns 120/450); corrected those assertions. Rerun required before merge.
+- No real-device audio, provider latency, ASR quality, or bilingual human quality measurements were available. No improvement in p50/p95 or translation accuracy is claimed.
