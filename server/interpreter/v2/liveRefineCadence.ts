@@ -12,9 +12,9 @@ export const LIVE_CONTEXT_REFINE_INITIAL_DELAY_MS = 70;
 export function hasMeaningfulLiveRefineText(text: string): boolean {
   const clean = String(text || '').trim();
   if (!clean) return false;
-  const cjkCount = (clean.match(/[\\u4E00-\\u9FFF\\u3040-\\u30FF\\uAC00-\\uD7AF]/g) || []).length;
+  const cjkCount = (clean.match(/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/g) || []).length;
   if (cjkCount > 0) return cjkCount >= 2;
-  return clean.split(/\\s+/u).filter(Boolean).length >= 2;
+  return clean.split(/\s+/u).filter(Boolean).length >= 2;
 }
 
 /** First preview is prompt; later preview starts are bounded by a 260ms cadence. */
