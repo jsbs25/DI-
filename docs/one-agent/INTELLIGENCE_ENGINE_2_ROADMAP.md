@@ -36,9 +36,9 @@ Before this change, the HTTP route did not pass an `executeTool` callback. The M
 
 `agentBrowser/actionLoop.ts` now delegates planning and tool selection to the existing AgentExecutor, restricts the task to the user's scoped `browser_session`, reuses the persisted confirmation token/state machine for high-risk actions, executes real Playwright/VPS browser actions, sanitizes accessibility output, and performs a fresh post-action readback plus screenshot. It refuses form filling when credential fields are present or inspection is unavailable. The in-memory UI run presentation remains bounded and is not yet independently resumable after a server restart; the underlying AgentExecutor task/checkpoint store remains durable. The new tests cover the action/approval/readback path, but the final CI run is still required before this is called release-ready.
 
-### F3 — Memory is split across two stores
+### F3 — Memory is split across two stores (read path partially integrated in this branch)
 
-The ordinary chat-context path primarily recalls from `aiMemoryStore`. The newer persistent facts/events store has its own APIs and tests. Before connecting it, define one canonical identity resolver, ingestion policy, merge/deduplication rules, provenance/confidence semantics, deletion propagation, and cross-user isolation tests. Avoid writing the same fact independently into both stores without an idempotent synchronization contract.
+The ordinary chat-context path still uses `aiMemoryStore` as its primary source. This branch adds a bounded, supplemental read path from the persistent facts store for authenticated users in the primary chat and voice context; voice uses lexical-only recall to protect latency, while hub chat may use the local vector embedding with a strict timeout. Guest/anonymous identities are excluded, old-memory duplicates are filtered, and the extra records are marked as user data rather than instructions. The write/update/delete paths are not yet synchronized between stores: legacy `recall_or_save_memory` still writes to `aiMemoryStore`, while persistent-fact CRUD uses its own endpoints. A canonical idempotent sync contract and deletion propagation remain open; do not run bulk migration until that contract is designed and tested.
 
 ### F4 — The evaluation suite is fragmented
 
