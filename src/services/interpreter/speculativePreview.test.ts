@@ -10,7 +10,7 @@ test('first speculative translation preview can start immediately after a short 
 test('interim updates obey the 700ms minimum interval and 120ms debounce', () => {
   assert.equal(resolveSpeculativePreviewDelay(10_000, 10_250), 450);
   assert.equal(resolveSpeculativePreviewDelay(10_000, 10_900), 120);
-  assert.equal(resolveSpeculativePreviewDelay(10_000, 11_200), 180);
+  assert.equal(resolveSpeculativePreviewDelay(10_000, 11_200), 120);
 });
 
 test('speculative transcript updates replace the same live preview row', () => {
