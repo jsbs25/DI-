@@ -37,6 +37,7 @@ import {
 } from './liveVadConfig.ts';
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
 import { buildLiveTranslationInstruction } from './liveTranslationInstruction.ts';
+import { hasLiveTranslationGuidanceChanged } from './liveSessionConfigPolicy.ts';
 import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import { detectSpokenLanguage, isOppositeChannelEcho, isOutOfPairHallucination, isRecentEmittedTranslationEcho, isSameBaseLanguage, resolveBidirectionalRoute, resolveStrictPairSourceLanguage, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
@@ -2047,6 +2048,10 @@ export function attachInterpreterWs(
                         text: phrase,
                         sourceLanguage: ch.sourceLanguage,
                         targetLanguage: ch.targetLanguage,
+                        contextHint: formatRecentContext(),
+                        tone: sessionTone,
+                        glossary: sessionGlossary,
+                        skipAiClean: true,
                       });
                       if (!tr.ok || !tr.translatedText || ch.closing) return;
                       ch.sourceLanguage = tr.detectedSourceLanguage || ch.sourceLanguage;
@@ -2153,7 +2158,7 @@ export function attachInterpreterWs(
       }
     };
 
-    const openChannel = async (pkt: IncomingWsPacket) => {
+    const openChannel = async (pkt: IncomingWsPacket, drainMs = 80) => {
       if (socketClosed) return;
       const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
       const sessionId = String(pkt.sessionId || boundSessionId || '').trim();
@@ -2185,7 +2190,7 @@ export function attachInterpreterWs(
 
       boundSessionId = session.id;
       if (channels.has(dir)) {
-        await closeChannel(dir, 80);
+        await closeChannel(dir, drainMs);
       }
 
       if (socketClosed) return;
@@ -2428,22 +2433,89 @@ export function attachInterpreterWs(
       }
 
       if (pkt.type === 'session.update') {
+        const previousGuidance = {
+          tone: sessionTone,
+          glossary: sessionGlossary,
+        };
         if (pkt.tone === 'formal' || pkt.tone === 'casual' || pkt.tone === 'natural') {
           sessionTone = pkt.tone;
         }
         if (Array.isArray(pkt.glossary)) {
           sessionGlossary = sanitizeGlossaryEntries(pkt.glossary);
         }
+        const guidanceChanged = hasLiveTranslationGuidanceChanged(previousGuidance, {
+          tone: sessionTone,
+          glossary: sessionGlossary,
+        });
         const dir: 'A' | 'B' = pkt.channel === 'B' ? 'B' : 'A';
         const ch = channels.get(dir);
         const nextTarget = pkt.targetLanguage ? normalizeLangCode(pkt.targetLanguage) : ch?.targetLanguage;
         const nextSource = pkt.sourceLanguage ? normalizeLangCode(pkt.sourceLanguage) : ch?.sourceLanguage;
-        if (ch && ((nextTarget && nextTarget !== ch.targetLanguage) || (nextSource && nextSource !== ch.sourceLanguage))) {
-          void openChannel({ ...pkt, sessionId: boundSessionId || pkt.sessionId, channel: dir });
+        const languageChanged = Boolean(
+          ch &&
+          ((nextTarget && nextTarget !== ch.targetLanguage) ||
+            (nextSource && nextSource !== ch.sourceLanguage)),
+        );
+
+        if (guidanceChanged) {
+          // Gemini 4 Live Translate accepts systemInstruction only during initial setup.
+          // Re-open every active direction with the same session-level glossary/tone;
+          // closeChannel drains/finalizes the current segment before replacing the stream.
+          const activeChannels = [...channels.values()].filter((active) => !active.closing);
+          for (const active of activeChannels) {
+            const base = active.lastInitPkt || pkt;
+            const reinit: IncomingWsPacket = {
+              ...base,
+              type: 'session.init',
+              sessionId: boundSessionId || base.sessionId || pkt.sessionId,
+              channel: active.channel,
+              sourceLanguage:
+                active.channel === dir && nextSource ? nextSource : active.sourceLanguage,
+              targetLanguage:
+                active.channel === dir && nextTarget ? nextTarget : active.targetLanguage,
+              speakerId:
+                active.channel === dir && pkt.speakerId
+                  ? String(pkt.speakerId).slice(0, 64)
+                  : active.speakerId,
+              speakerLabel:
+                active.channel === dir && pkt.speakerLabel
+                  ? String(pkt.speakerLabel).slice(0, 60)
+                  : active.speakerLabel,
+              tone: sessionTone,
+              glossary: sessionGlossary,
+            };
+            active.lastInitPkt = reinit;
+            void openChannel(reinit, 350);
+          }
+          safeSend(ws, {
+            type: 'session.updated',
+            channel: dir,
+            targetLanguage: nextTarget || ch?.targetLanguage,
+            guidanceReconfigured: activeChannels.length > 0,
+          });
+          return;
+        }
+
+        if (ch && (languageChanged || pkt.speakerLabel || pkt.speakerId)) {
+          const update: IncomingWsPacket = {
+            ...(ch.lastInitPkt || pkt),
+            ...pkt,
+            type: 'session.init',
+            sessionId: boundSessionId || pkt.sessionId,
+            channel: dir,
+            targetLanguage: nextTarget || ch.targetLanguage,
+            sourceLanguage: nextSource || ch.sourceLanguage,
+            tone: sessionTone,
+            glossary: sessionGlossary,
+          };
+          void openChannel(update, languageChanged ? 350 : 80);
         } else if (ch) {
-          if (pkt.speakerLabel) ch.speakerLabel = String(pkt.speakerLabel).slice(0, 60);
-          if (pkt.speakerId) ch.speakerId = String(pkt.speakerId).slice(0, 64);
-          safeSend(ws, { type: 'session.updated', channel: dir, targetLanguage: ch.targetLanguage });
+          safeSend(ws, {
+            type: 'session.updated',
+            channel: dir,
+            targetLanguage: ch.targetLanguage,
+            guidanceReconfigured: false,
+          });
         }
         return;
       }
@@ -2466,6 +2538,8 @@ export function attachInterpreterWs(
             sourceLanguage: sourceLang,
             targetLanguage: targetLang,
             contextHint: formatRecentContext(),
+            tone: sessionTone,
+            glossary: sessionGlossary,
           });
           if (!tr.ok) {
             safeSend(ws, { type: 'session.error', channel: dir, message: tr.error || 'Translation failed' });
