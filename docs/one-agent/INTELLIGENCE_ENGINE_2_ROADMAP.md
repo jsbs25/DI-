@@ -108,6 +108,7 @@ This inventory is a starting point, not a claim that all scripts have been execu
 npm ci
 npm run lint
 npm run build
+npm run test:ai-engine
 node --import tsx --test server/mcp/mcpAndRuntime.test.ts
 node --import tsx --test server/ai/resultVerifier.test.ts server/agentBrowser/computerUse.test.ts server/agentMemory/persistentMemory.test.ts
 npx tsx scripts/verify-tool-registry.ts
