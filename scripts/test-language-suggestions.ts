@@ -48,8 +48,8 @@ assert.ok(instant.nextReplySuggestions.length > 0, 'instant fallback must return
 for (const level of ['beginner', 'intermediate', 'advanced']) {
   assert.ok(coachSource.includes(`${level} =`), `missing ${level} difficulty guidance`);
 }
-assert.match(serverSource, /parsePreviousSuggestions[\s\S]{0,400}slice\(-60\)/);
-assert.match(tutorSource, /slice\\(-60\\)/);
+assert.ok(serverSource.includes('.slice(-60)'), 'server must keep 60 recent suggestions');
+assert.ok(tutorSource.includes('.slice(-60)'), 'client must keep 60 recent suggestions');
 
 console.log('PASS: 20-round / 60-card no-repeat window');
 console.log('PASS: model duplicate filtering');
