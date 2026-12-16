@@ -338,7 +338,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
   language,
   pageCount,
   format,
-  sourceName: _sourceName,
+  sourceName,
   isOpening = false,
   isDownloading = false,
   isInShelf = false,
@@ -458,7 +458,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
           {title}
         </h3>
         <div className="text-[11.5px] text-[#7A756D] dark:text-[#9A948B] truncate tabular-nums">
-          {[displayAuthor, pagesText, format === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
+          {[displayAuthor, pagesText, format === 'PDF' ? 'PDF' : '', sourceName?.trim() || ''].filter(Boolean).join(' · ')}
         </div>
       </div>
     </div>

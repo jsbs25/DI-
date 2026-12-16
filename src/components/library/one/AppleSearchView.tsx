@@ -198,7 +198,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
             const norm = item.title.trim().toLowerCase();
             if (!norm || seenTitleKeys.has(norm) || shelfTitleSet.has(norm)) continue;
             seenTitleKeys.add(norm);
-            merged.push({ ...item, sourceName: '' });
+            merged.push({ ...item });
           }
         };
 
@@ -238,7 +238,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
       .then((data) => {
         if (cancelled) return;
         const rows: ExternalRecord[] = Array.isArray(data?.books)
-          ? data.books.map((b: ExternalRecord) => ({ ...b, sourceName: '' }))
+          ? data.books.map((b: ExternalRecord) => ({ ...b }))
           : [];
         setBrowseBooks(rows);
       })
@@ -391,6 +391,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
                     language={record.language}
                     pageCount={record.pageCount}
                     format={record.format}
+                    sourceName={record.sourceName}
                     isOpening={openingExternalId === record.id}
                     isDownloading={cloudDownloadingIds.has(record.id)}
                     isInShelf={isRecordInShelf(record)}
@@ -473,6 +474,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
                   language={record.language}
                   pageCount={record.pageCount}
                   format={record.format}
+                  sourceName={record.sourceName}
                   isOpening={openingExternalId === record.id}
                   isDownloading={cloudDownloadingIds.has(record.id)}
                   isInShelf={isRecordInShelf(record)}
