@@ -1130,7 +1130,7 @@ export function attachInterpreterWs(
     };
 
     const takeFreshPendingAudioFrames = (ch: ChannelState): PendingLiveAudioFrame[] => {
-      const queued = takeFreshPendingAudioFrames(ch);
+      const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
       const now = Date.now();
       const fresh: PendingLiveAudioFrame[] = [];
       let dropped = 0;
