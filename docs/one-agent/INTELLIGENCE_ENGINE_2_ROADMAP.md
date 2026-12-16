@@ -32,9 +32,9 @@
 
 Before this change, the HTTP route did not pass an `executeTool` callback. The MCP handler could return `ok: true, validated: true` without running a tool. The route now supplies the existing server tool executor; a missing executor is an explicit JSON-RPC error; client-only actions are excluded from the server MCP catalogue and cannot be called as if server-executable.
 
-### F2 — Computer Use does not yet prove a generic Act loop
+### F2 — Computer Use action loop (implemented in this branch; requires full CI)
 
-The current `agentBrowser/actionLoop.ts` captures a rendered snapshot, sanitizes page text, isolates sensitive form fields, and records observations. Its final stage currently records a verification summary; it does not generically dispatch the candidate click/type/submit action within that loop. Keep the existing browser-session/VPS tools intact while designing an explicit action adapter that reuses their established authorization, confirmation, and evidence contracts.
+`agentBrowser/actionLoop.ts` now delegates planning and tool selection to the existing AgentExecutor, restricts the task to the user's scoped `browser_session`, reuses the persisted confirmation token/state machine for high-risk actions, executes real Playwright/VPS browser actions, sanitizes accessibility output, and performs a fresh post-action readback plus screenshot. It refuses form filling when credential fields are present or inspection is unavailable. The in-memory UI run presentation remains bounded and is not yet independently resumable after a server restart; the underlying AgentExecutor task/checkpoint store remains durable. The new tests cover the action/approval/readback path, but the final CI run is still required before this is called release-ready.
 
 ### F3 — Memory is split across two stores
 
@@ -57,9 +57,9 @@ Explicit strict privacy choices must never silently downgrade. High-risk and ext
 - Require TypeScript, production build, focused security tests, and the AI regression gate before a PR can be considered merge-ready.
 
 ### Phase 2 — Close the three confirmed functional gaps
-1. MCP real execution and explicit no-op prevention (implemented in this branch; tests added).
-2. Computer Use: perceive → plan → act via the established browser executor → re-perceive → verify. Require receipts and confirmation before submit/send/payment/delete or other external side effects.
-3. Memory integration: make the current chat context and persistent facts coherent without blocking live voice; retain provenance, confidence, expiry, correction, deletion, and strict user scoping.
+1. MCP real execution, explicit no-op prevention, and rejection of client-self-attested confirmation (implemented in this branch; tests added).
+2. Computer Use real action/confirmation/readback loop using the existing AgentExecutor and browser tools (implemented in this branch; tests added; final CI pending).
+3. Memory integration remains open: make the current chat context and persistent facts coherent without blocking live voice; retain provenance, confidence, expiry, correction, deletion, and strict user scoping.
 
 ### Phase 3 — Unified runtime contracts
 - One task envelope, user ownership, trace ID, cancellation signal, checkpoint, confirmation token, and evidence format across chat/voice/browser/background/MCP.
