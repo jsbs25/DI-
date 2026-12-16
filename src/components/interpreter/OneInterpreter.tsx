@@ -617,7 +617,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [syncAiMessages, setSyncAiMessages] = useState<SyncAiMessage[]>([]);
   const [syncAiLoading, setSyncAiLoading] = useState<boolean>(false);
   const [myLanguage, setMyLanguage] = useState<string>('zh');
-  const [otherLanguage, setOtherLanguage] = useState<string>('en');
+  const [otherLanguage, setOtherLanguage] = useState<string>('ar'); // 默认中文↔阿拉伯语（2026-12-16 用户定版），全部语言仍可选
   const [bidirectional] = useState<boolean>(true);
   const [activeSpeakerDir, setActiveSpeakerDir] = useState<'AUTO' | 'A' | 'B'>('AUTO');
   const [preferProvider, setPreferProvider] = useState<'auto' | 'openai' | 'gemini' | 'fallback'>('auto');
