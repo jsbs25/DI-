@@ -2446,7 +2446,7 @@ export function attachInterpreterWs(
           type: 'session.metrics',
           channel: ch.channel,
           metric: 'live_goaway_reconnect',
-          latencyMs: Math.max(0, deadlineAt - now),
+          timeLeftMs: Math.max(0, deadlineAt - now),
         });
         void openChannel(
           {
@@ -2464,7 +2464,7 @@ export function attachInterpreterWs(
         type: 'session.metrics',
         channel: ch.channel,
         metric: 'live_goaway_received',
-        latencyMs: timeLeftMs,
+        timeLeftMs,
       });
     };
 
