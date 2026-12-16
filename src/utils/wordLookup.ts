@@ -233,6 +233,18 @@ export async function fetchWordLookupEntry<TEntry extends { partial?: boolean }>
     return existing as Promise<WordLookupResult<TEntry>>;
   }
 
+  // 完整缓存优先：精确语境命中时 0ms 返回，不再发起重复网络请求。
+  // partial 只作为即时首屏数据，仍必须继续请求以便服务端返回升级结果。
+  const exactCacheKey = wordLookupCacheKey(
+    payload.word,
+    payload.contextSentence || '',
+    payload.lang || 'zh',
+  );
+  const cachedEntry = getCachedWordLookup<TEntry>(exactCacheKey);
+  if (cachedEntry && !cachedEntry.partial) {
+    return { entry: cachedEntry, error: '' };
+  }
+
   const promise = (async (): Promise<WordLookupResult<TEntry>> => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
