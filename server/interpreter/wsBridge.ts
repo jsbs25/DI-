@@ -36,6 +36,7 @@ import {
   resolveLiveInputLanguageHints,
 } from './liveVadConfig.ts';
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
+import { buildLiveTranslationInstruction } from './liveTranslationInstruction.ts';
 import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import { detectSpokenLanguage, isOppositeChannelEcho, isOutOfPairHallucination, isRecentEmittedTranslationEcho, isSameBaseLanguage, resolveBidirectionalRoute, resolveStrictPairSourceLanguage, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
@@ -1301,6 +1302,16 @@ export function attachInterpreterWs(
           echoTargetLanguage: false,
         },
       };
+
+      // Apply terminology and register guidance to the same model that generates
+      // both translated captions and speech; never repair spoken output with a
+      // separate text-only model after audio playback has begun.
+      const systemInstruction = buildLiveTranslationInstruction({
+        sourceLanguage: sourceLang,
+        tone: sessionTone,
+        glossary: sessionGlossary,
+      });
+      if (systemInstruction) liveConfig.systemInstruction = systemInstruction;
 
       if (useEnhancedConfig) {
         // Keep onset detection sensitive, but use LOW end sensitivity so ordinary hesitations
