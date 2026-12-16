@@ -46,7 +46,7 @@ There are focused scripts/tests for tool filtering, orchestration, runtime, sema
 
 ### F5 — Privacy and confirmation need cross-path invariants
 
-Explicit strict privacy choices must never silently downgrade. High-risk and external side effects must use one confirmation contract across text, voice, MCP, browser, and background workers. A dispatched client action is not verified completion; results need a real receipt or state read-back.
+Any explicitly selected privacy mode (`strict_zdr`, `no_training`, or `standard`) must never be silently rewritten by automatic fallback; only inferred privacy modes may use the documented fallback policy. High-risk and external side effects must use one confirmation contract across text, voice, MCP, browser, and background workers. A dispatched client action is not verified completion; results need a real receipt or state read-back.
 
 ## Delivery order
 
@@ -82,6 +82,7 @@ Explicit strict privacy choices must never silently downgrade. High-risk and ext
 
 ## Baseline test inventory (existing sources)
 
+- `server/oneAi/router.privacy.test.ts`
 - `server/mcp/mcpAndRuntime.test.ts`
 - `server/ai/resultVerifier.test.ts`
 - `server/agentBrowser/computerUse.test.ts`
