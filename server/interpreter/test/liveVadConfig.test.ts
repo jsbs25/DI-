@@ -16,7 +16,7 @@ import {
 
 test('live translation keeps sensitive onset detection and a balanced default pause window', () => {
   assert.equal(LIVE_ACTIVITY_DETECTION.disabled, false);
-  assert.equal(LIVE_ACTIVITY_DETECTION.prefixPaddingMs, 280);
+  assert.equal(LIVE_ACTIVITY_DETECTION.prefixPaddingMs, 120);
   assert.ok(
     LIVE_ACTIVITY_DETECTION.silenceDurationMs >= 500 &&
       LIVE_ACTIVITY_DETECTION.silenceDurationMs <= 800,
@@ -29,7 +29,7 @@ test('ASR hints include both languages that may be spoken into the bidirectional
   assert.deepEqual(resolveLiveInputLanguageHints('zh', 'ar'), ['zh-Hans', 'ar']);
   assert.deepEqual(resolveLiveInputLanguageHints('en-US', 'ar'), ['en-US', 'ar']);
   assert.deepEqual(resolveLiveInputLanguageHints('zh-CN', 'en'), ['zh-Hans', 'en']);
-  assert.deepEqual(resolveLiveInputLanguageHints('zh-TW', 'en'), ['zh-Hans', 'en']);
+  assert.deepEqual(resolveLiveInputLanguageHints('zh-TW', 'en'), ['zh-Hant', 'en']);
   assert.deepEqual(resolveLiveInputLanguageHints('auto', 'ar'), []);
   assert.deepEqual(resolveLiveInputLanguageHints('ar', 'auto'), []);
   assert.deepEqual(resolveLiveInputLanguageHints('und', 'en'), []);
@@ -46,7 +46,7 @@ test('both translation directions share the most pause-tolerant VAD window for t
   assert.equal(resolveLiveActivityDetection('en', 'en').silenceDurationMs, 700);
   assert.equal(resolveLiveActivityDetection('auto', 'ar').silenceDurationMs, 800);
   assert.equal(resolveLiveActivityDetection('auto', 'auto').silenceDurationMs, 750);
-  assert.equal(resolveLiveActivityDetection('ar', 'zh').prefixPaddingMs, 280);
+  assert.equal(resolveLiveActivityDetection('ar', 'zh').prefixPaddingMs, 120);
   assert.equal(resolveLiveActivityDetection('ar', 'zh').endSpeechSensitivity, 'low');
   assert.equal(resolveLiveActivityDetection('zh', 'ar').endSpeechSensitivity, 'low');
 });

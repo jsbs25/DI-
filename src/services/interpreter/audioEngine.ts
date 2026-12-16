@@ -39,7 +39,6 @@ import {
   markClientSpeechStart,
 } from './liveTranslationLatency.ts';
 import { buildInterpreterMicrophoneConstraints, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
-import { normalizeChineseText } from '../../utils/simplifiedChinese.ts';
 
 export interface InterpreterCaptureStatus {
   state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
@@ -393,8 +392,6 @@ export interface InterpreterEngineCallbacks {
   onLearningCard?: (card: any) => void;
   /** A4/C7：上行背压丢帧计数（不再静默丢） */
   onUplinkDropped?: (totalDropped: number) => void;
-  /** 智能静默保活状态变更：true = 静默待机防幻听，false = 正常拾音中 */
-  onStandbyStateChange?: (standby: boolean) => void;
 }
 
 export class InterpreterAudioEngine {
@@ -432,14 +429,6 @@ export class InterpreterAudioEngine {
   /** Browser-monotonic speech-onset → first translated-text receive measurements. */
   private clientLiveLatency = createClientLiveLatencyTracker();
   private deviceChangeHandler: (() => void) | null = null;
-  private visibilityChangeHandler: (() => void) | null = null;
-
-  // Smart Silence Keepalive state: prevents silence hallucinations & freezes while keeping 0ms wake + 280ms pre-roll
-  private lastSpeechEnergyAt = 0;
-  private captureStartedAt = 0;
-  private silenceStandbyActive = false;
-  private lastStandbyKeepaliveFrameAt = 0;
-  private silencePreRollFrames: Array<{ pcm: Uint8Array; rms: number }> = [];
 
   // Client-side 400ms pre-roll ring buffer (20 frames * 20ms) while WS connects/reconnects
   private preRollQueue: Uint8Array<ArrayBuffer>[] = [];
@@ -662,26 +651,12 @@ export class InterpreterAudioEngine {
   }
 
   private bindDeviceChangeWatcher() {
-    if (!this.deviceChangeHandler && typeof navigator !== 'undefined' && navigator.mediaDevices?.addEventListener) {
-      this.deviceChangeHandler = () => {
-        void this.refreshAudioOutputMode();
-      };
-      navigator.mediaDevices.addEventListener('devicechange', this.deviceChangeHandler);
+    if (this.deviceChangeHandler || typeof navigator === 'undefined' || !navigator.mediaDevices?.addEventListener) return;
+    this.deviceChangeHandler = () => {
       void this.refreshAudioOutputMode();
-    }
-    if (!this.visibilityChangeHandler && typeof document !== 'undefined') {
-      this.visibilityChangeHandler = () => {
-        if (document.visibilityState === 'visible' && !this.intentionalStop && !this.capturePaused) {
-          if (this.captureCtx && this.captureCtx.state === 'suspended') {
-            void this.captureCtx.resume().catch(() => {});
-          }
-          if (this.playbackCtx && this.playbackCtx.state === 'suspended') {
-            void this.playbackCtx.resume().catch(() => {});
-          }
-        }
-      };
-      document.addEventListener('visibilitychange', this.visibilityChangeHandler);
-    }
+    };
+    navigator.mediaDevices.addEventListener('devicechange', this.deviceChangeHandler);
+    void this.refreshAudioOutputMode();
   }
 
   private unbindDeviceChangeWatcher() {
@@ -689,10 +664,6 @@ export class InterpreterAudioEngine {
       navigator.mediaDevices.removeEventListener('devicechange', this.deviceChangeHandler);
     }
     this.deviceChangeHandler = null;
-    if (this.visibilityChangeHandler && typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', this.visibilityChangeHandler);
-    }
-    this.visibilityChangeHandler = null;
   }
 
   private ensureCaptureContext(): AudioContext {
@@ -704,17 +675,6 @@ export class InterpreterAudioEngine {
       } catch {
         this.captureCtx = new Ctx({ latencyHint: 'interactive' });
       }
-      const ctxRef = this.captureCtx;
-      ctxRef.addEventListener('statechange', () => {
-        if (
-          this.captureCtx === ctxRef &&
-          ctxRef.state === 'suspended' &&
-          !this.intentionalStop &&
-          !this.capturePaused
-        ) {
-          void ctxRef.resume().catch(() => {});
-        }
-      });
     }
     return this.captureCtx;
   }
@@ -727,12 +687,6 @@ export class InterpreterAudioEngine {
       } catch {
         this.playbackCtx = new Ctx({ sampleRate: 24000 });
       }
-      const pCtx = this.playbackCtx;
-      pCtx.addEventListener('statechange', () => {
-        if (this.playbackCtx === pCtx && pCtx.state === 'suspended' && !this.intentionalStop) {
-          void pCtx.resume().catch(() => {});
-        }
-      });
       this.gainNode = this.playbackCtx.createGain();
       this.gainNode.gain.value =
         this.audioControls.muted || !this.audioControls.autoPlay ? 0 : this.audioControls.translatedVolume;
@@ -1445,11 +1399,7 @@ export class InterpreterAudioEngine {
         } else if (msg.type === 'session.segment.update' && msg.segmentId) {
           this.lastAuthoritativeDeltaAt = Date.now();
           const chDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
-          const srcLang = msg.sourceLanguage || this.channelTargets[chDir].sourceLanguage;
-          const tgtLang = msg.targetLanguage || this.channelTargets[chDir].targetLanguage;
-          const normSrc = normalizeChineseText(msg.sourceText || '', srcLang);
-          const normTgt = normalizeChineseText(msg.translatedText || '', tgtLang);
-          this.reportClientFirstVisibleTranslation(chDir, msg.segmentId, normTgt);
+          this.reportClientFirstVisibleTranslation(chDir, msg.segmentId, msg.translatedText);
           this.callbacks.onPartial({
             segmentId: String(msg.segmentId),
             sequenceNumber: typeof msg.sequenceNumber === 'number' ? msg.sequenceNumber : undefined,
@@ -1457,10 +1407,10 @@ export class InterpreterAudioEngine {
             channel: chDir,
             speakerId: msg.speakerId || this.channelTargets[chDir].speakerId,
             speakerLabel: msg.speakerLabel || this.channelTargets[chDir].speakerLabel,
-            sourceLanguage: srcLang,
-            sourceText: normSrc,
-            translatedText: normTgt,
-            targetLanguage: tgtLang,
+            sourceLanguage: msg.sourceLanguage || this.channelTargets[chDir].sourceLanguage,
+            sourceText: msg.sourceText || '',
+            translatedText: msg.translatedText || '',
+            targetLanguage: msg.targetLanguage || this.channelTargets[chDir].targetLanguage,
             state: msg.state,
             isFinalized: Boolean(msg.isFinalized),
             isRevision: Boolean(msg.isRevision),
@@ -1472,22 +1422,18 @@ export class InterpreterAudioEngine {
         } else if (msg.type === 'session.speculative.delta') {
           const targetSegId = String(msg.segmentId || '');
           const speculativeChannel: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
-          const specSrcLang = msg.sourceLanguage || this.channelTargets[speculativeChannel].sourceLanguage;
-          const specTgtLang = msg.targetLanguage || this.channelTargets[speculativeChannel].targetLanguage;
-          const normSpecSrc = normalizeChineseText(msg.sourceText || '', specSrcLang);
-          const normSpecTgt = normalizeChineseText(msg.translatedText || '', specTgtLang);
-          this.reportClientFirstVisibleTranslation(speculativeChannel, targetSegId, normSpecTgt);
+          this.reportClientFirstVisibleTranslation(speculativeChannel, targetSegId, msg.translatedText);
           // Only accept speculative deltas tied to a real backend segmentId (never ghost 'spec_live')
           if (targetSegId && targetSegId !== 'spec_live' && targetSegId !== 'speculative_live') {
             this.callbacks.onPartial({
               segmentId: targetSegId,
-              channel: speculativeChannel,
+              channel: msg.channel === 'B' ? 'B' : 'A',
               speakerId: msg.speakerId || 'spk_a',
               speakerLabel: msg.speakerLabel || 'Speaker',
-              sourceLanguage: specSrcLang,
-              sourceText: normSpecSrc,
-              translatedText: normSpecTgt,
-              targetLanguage: specTgtLang,
+              sourceLanguage: msg.sourceLanguage || this.channelTargets[msg.channel === 'B' ? 'B' : 'A'].sourceLanguage,
+              sourceText: msg.sourceText || '',
+              translatedText: msg.translatedText || '',
+              targetLanguage: msg.targetLanguage || this.channelTargets[msg.channel === 'B' ? 'B' : 'A'].targetLanguage,
             });
             if (typeof msg.latencyMs === 'number') {
               this.callbacks.onLatencyMetric('speculative_ms', msg.latencyMs);
@@ -1495,39 +1441,35 @@ export class InterpreterAudioEngine {
           }
         } else if (msg.type === 'session.input_transcript.delta') {
           const chDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
-          const inLang =
-            msg.sourceLanguage && msg.sourceLanguage !== 'auto'
-              ? msg.sourceLanguage
-              : this.channelTargets[chDir].sourceLanguage;
           this.callbacks.onPartial({
             segmentId: msg.segmentId,
             channel: chDir,
             speakerId: msg.speakerId || this.channelTargets[chDir].speakerId,
             speakerLabel: msg.speakerLabel || this.channelTargets[chDir].speakerLabel,
-            sourceLanguage: inLang,
-            sourceText: normalizeChineseText(msg.fullText || msg.delta || '', inLang),
+            sourceLanguage:
+              msg.sourceLanguage && msg.sourceLanguage !== 'auto'
+                ? msg.sourceLanguage
+                : this.channelTargets[chDir].sourceLanguage,
+            sourceText: msg.fullText || msg.delta || '',
             translatedText: '',
             targetLanguage: this.channelTargets[chDir].targetLanguage,
           });
         } else if (msg.type === 'session.output_transcript.delta') {
           this.lastAuthoritativeDeltaAt = Date.now();
           const chDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
-          const outSrcLang =
-            msg.sourceLanguage && msg.sourceLanguage !== 'auto'
-              ? msg.sourceLanguage
-              : this.channelTargets[chDir].sourceLanguage;
-          const outTgtLang = msg.targetLanguage || this.channelTargets[chDir].targetLanguage;
-          const normOutTgt = normalizeChineseText(msg.fullText || msg.delta || '', outTgtLang);
-          this.reportClientFirstVisibleTranslation(chDir, msg.segmentId, normOutTgt);
+          this.reportClientFirstVisibleTranslation(chDir, msg.segmentId, msg.fullText || msg.delta);
           this.callbacks.onPartial({
             segmentId: msg.segmentId,
             channel: chDir,
             speakerId: msg.speakerId || this.channelTargets[chDir].speakerId,
             speakerLabel: msg.speakerLabel || this.channelTargets[chDir].speakerLabel,
-            sourceLanguage: outSrcLang,
-            sourceText: normalizeChineseText(msg.sourceText || '', outSrcLang),
-            translatedText: normOutTgt,
-            targetLanguage: outTgtLang,
+            sourceLanguage:
+              msg.sourceLanguage && msg.sourceLanguage !== 'auto'
+                ? msg.sourceLanguage
+                : this.channelTargets[chDir].sourceLanguage,
+            sourceText: msg.sourceText || '',
+            translatedText: msg.fullText || msg.delta || '',
+            targetLanguage: msg.targetLanguage || this.channelTargets[chDir].targetLanguage,
           });
         } else if (msg.type === 'session.output_audio.delta' && msg.audio) {
           this.playPcm16Base64(msg.audio, msg.sampleRate || 24000, msg.channel === 'B' ? 'B' : 'A');
@@ -1543,12 +1485,7 @@ export class InterpreterAudioEngine {
           this.callbacks.onSegmentCancelled?.(String(msg.segmentId));
         } else if (msg.type === 'session.segment.finalized' && msg.segment) {
           const finalizedDir: 'A' | 'B' = msg.channel === 'B' ? 'B' : 'A';
-          const normalizedSegment: InterpreterSegment = {
-            ...msg.segment,
-            sourceText: normalizeChineseText(msg.segment.sourceText || '', msg.segment.sourceLanguage),
-            translatedText: normalizeChineseText(msg.segment.translatedText || '', msg.segment.targetLanguage),
-          };
-          this.reportClientFirstVisibleTranslation(finalizedDir, normalizedSegment.id, normalizedSegment.translatedText);
+          this.reportClientFirstVisibleTranslation(finalizedDir, msg.segment.id, msg.segment.translatedText);
           this.clearClientSpeechStartForTurn(finalizedDir);
           const speculativeDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
           if (finalizedDir === speculativeDir) {
@@ -1559,7 +1496,7 @@ export class InterpreterAudioEngine {
             if (this.speculativeTimer) clearTimeout(this.speculativeTimer);
             this.speculativeTimer = null;
           }
-          this.callbacks.onSegmentFinalized(normalizedSegment, {
+          this.callbacks.onSegmentFinalized(msg.segment, {
             sequenceNumber: typeof msg.sequenceNumber === 'number' ? msg.sequenceNumber : undefined,
             version: typeof msg.version === 'number' ? msg.version : undefined,
             isRevision: Boolean(msg.isRevision),
@@ -1841,76 +1778,14 @@ export class InterpreterAudioEngine {
       this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
       return;
     }
+    // Never locally gate or attenuate source speech. Send every actual PCM frame,
+    // including low-energy consonants and speech while translated audio is playing.
     const adapted = this.quietSpeechController.stepFromPostGainRms(rawRms, now);
     if (this.adaptiveGainNode && this.captureCtx) {
       try {
         this.adaptiveGainNode.gain.setTargetAtTime(adapted.nextGain, this.captureCtx.currentTime, 0.035);
       } catch {}
     }
-
-    // Smart Silence Keepalive (3-state acoustic gate):
-    // Prevents prolonged room fan/AC hiss from inducing ASR hallucinations or wedging upstream channels,
-    // while preserving a rolling 280ms pre-roll buffer so opening syllables wake with 0ms loss.
-    if (this.captureStartedAt === 0) {
-      this.captureStartedAt = now;
-      this.lastSpeechEnergyAt = now;
-    }
-    const noiseFloorEst = Math.max(0.0022, this.quietSpeechController.getNoiseFloorRms());
-    const hasVocalEnergy =
-      adapted.telemetry.speechActive ||
-      gate.isSpeechActive ||
-      rawRms >= Math.max(0.0045, noiseFloorEst * 1.8);
-
-    if (hasVocalEnergy) {
-      this.lastSpeechEnergyAt = now;
-      if (this.silenceStandbyActive) {
-        this.silenceStandbyActive = false;
-        this.callbacks.onStandbyStateChange?.(false);
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-          try {
-            this.ws.send(JSON.stringify({ type: 'session.activity.wake' }));
-          } catch {}
-        }
-        // Flush rolling 280ms pre-roll frames first so the opening consonant is intact
-        while (this.silencePreRollFrames.length > 0) {
-          const pre = this.silencePreRollFrames.shift()!;
-          this.sendSinglePcmFrameOverWs(pre.pcm, pre.rms, channelByte, now);
-        }
-      }
-      if (now - this.lastAudioLevelReportAt >= 55) {
-        this.lastAudioLevelReportAt = now;
-        this.callbacks.onAudioLevel(Math.min(1, adapted.telemetry.rms * 3.8));
-        this.callbacks.onAcousticTelemetry?.(adapted.telemetry);
-      }
-      this.sendSinglePcmFrameOverWs(pcmBytes, rawRms, channelByte, now);
-      return;
-    }
-
-    // No vocal energy in this frame: check whether we should transition into smart silence standby (>4.2s)
-    const silentForMs = now - this.lastSpeechEnergyAt;
-    if (silentForMs >= 4200) {
-      if (!this.silenceStandbyActive) {
-        this.silenceStandbyActive = true;
-        this.callbacks.onStandbyStateChange?.(true);
-      }
-      // Keep a rolling 280ms (14 * 20ms) pre-roll ring buffer of real audio for instant 0ms wake
-      this.silencePreRollFrames.push({ pcm: new Uint8Array(pcmBytes), rms: rawRms });
-      if (this.silencePreRollFrames.length > 14) {
-        this.silencePreRollFrames.shift();
-      }
-      if (now - this.lastAudioLevelReportAt >= 80) {
-        this.lastAudioLevelReportAt = now;
-        this.callbacks.onAudioLevel(0);
-        this.callbacks.onAcousticTelemetry?.(adapted.telemetry);
-      }
-      // Send clean digital zero-PCM keepalive every 450ms (zero room hiss -> zero hallucinations, warm upstream)
-      if (now - this.lastStandbyKeepaliveFrameAt >= 450) {
-        this.lastStandbyKeepaliveFrameAt = now;
-        this.sendSinglePcmFrameOverWs(new Uint8Array(pcmBytes.byteLength), 0, channelByte, now);
-      }
-      return;
-    }
-
     if (now - this.lastAudioLevelReportAt >= 55) {
       this.lastAudioLevelReportAt = now;
       this.callbacks.onAudioLevel(Math.min(1, adapted.telemetry.rms * 3.8));
@@ -2249,13 +2124,6 @@ export class InterpreterAudioEngine {
       waiter.reject(new Error('麦克风采集已停止。'));
     }
     this.preRollQueue = [];
-    this.silencePreRollFrames = [];
-    this.lastSpeechEnergyAt = 0;
-    this.captureStartedAt = 0;
-    if (this.silenceStandbyActive) {
-      this.silenceStandbyActive = false;
-      this.callbacks.onStandbyStateChange?.(false);
-    }
     this.textOnlyChannels.clear();
 
     if (this.reconnectTimer) {
@@ -2352,9 +2220,8 @@ export class ChunkedRecordingUploader {
   private mimeType = 'audio/webm';
   private chunkIndex = 0;
   private queue: PendingChunk[] = [];
-  private flushPromise: Promise<void> | null = null;
+  private flushing = false;
   private paused = false;
-  private stopping = false;
   private onUpdate: (info: { state: 'recording' | 'paused' | 'finalizing' | 'saved' | 'error'; recording?: InterpreterRecording; pendingChunks: number; error?: string }) => void;
 
   constructor(
@@ -2372,38 +2239,23 @@ export class ChunkedRecordingUploader {
       'audio/mp4',
       'audio/ogg;codecs=opus',
     ];
-    this.mimeType = candidates.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) || '';
+    this.mimeType = candidates.find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) || 'audio/webm';
 
-    const recorder = this.mimeType
-      ? new MediaRecorder(stream, { mimeType: this.mimeType })
-      : new MediaRecorder(stream);
-    if (!this.mimeType) {
-      this.mimeType = recorder.mimeType || 'audio/webm';
-    }
+    const recorder = new MediaRecorder(stream, { mimeType: this.mimeType });
     this.recorder = recorder;
     this.chunkIndex = 0;
     this.paused = false;
-    this.stopping = false;
 
     recorder.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0) {
         this.queue.push({
           chunkIndex: this.chunkIndex++,
           blob: ev.data,
+          // 2026-12-12 顶尖版：录音分块 4 秒 → 2 秒，录音归档片段更细、回放定位更快。
           durationMs: 2000,
           attempts: 0,
         });
         void this.flushQueue();
-      }
-    };
-
-    recorder.onerror = () => {
-      if (!this.stopping) {
-        this.onUpdate({
-          state: 'error',
-          pendingChunks: this.queue.length,
-          error: '录音编码器异常，已保留已上传片段。',
-        });
       }
     };
 
@@ -2413,11 +2265,7 @@ export class ChunkedRecordingUploader {
 
   public pause() {
     if (this.recorder && this.recorder.state === 'recording') {
-      try {
-        this.recorder.pause();
-      } catch {
-        // Safari/iOS older builds may not support MediaRecorder.pause(); degrade gracefully
-      }
+      this.recorder.pause();
       this.paused = true;
       this.onUpdate({ state: 'paused', pendingChunks: this.queue.length });
     }
@@ -2425,92 +2273,67 @@ export class ChunkedRecordingUploader {
 
   public resume() {
     if (this.recorder && this.recorder.state === 'paused') {
-      try {
-        this.recorder.resume();
-      } catch {}
-    }
-    if (this.paused) {
+      this.recorder.resume();
       this.paused = false;
       this.onUpdate({ state: 'recording', pendingChunks: this.queue.length });
     }
   }
 
-  private flushQueue(): Promise<void> {
-    if (this.flushPromise) return this.flushPromise;
-    this.flushPromise = this.runFlushLoop().finally(() => {
-      this.flushPromise = null;
-      // If more chunks arrived right as the loop exited, drain them immediately
-      if (this.queue.length > 0) {
-        void this.flushQueue();
-      }
-    });
-    return this.flushPromise;
-  }
+  private async flushQueue() {
+    if (this.flushing) return;
+    this.flushing = true;
+    try {
+      while (this.queue.length > 0) {
+        const item = this.queue[0];
+        const arrBuf = await item.blob.arrayBuffer();
+        const sha = await sha256Hex(arrBuf);
+        const audioBase64 = arrayBufferToBase64(arrBuf);
 
-  private async runFlushLoop(): Promise<void> {
-    while (this.queue.length > 0) {
-      const item = this.queue[0];
-      const arrBuf = await item.blob.arrayBuffer();
-      const sha = await sha256Hex(arrBuf);
-      const audioBase64 = arrayBufferToBase64(arrBuf);
-
-      try {
-        const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(this.sessionId)}/recording/chunk`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
-          body: JSON.stringify({
-            recordingId: this.recordingId,
-            chunkIndex: item.chunkIndex,
-            mimeType: this.mimeType,
-            durationMs: item.durationMs,
-            audioBase64,
-            sha256: sha,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
-        if (data?.recording?.id) {
-          this.recordingId = data.recording.id;
-        }
-        this.queue.shift();
-        if (!this.stopping) {
+        try {
+          const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(this.sessionId)}/recording/chunk`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'include',
+            body: JSON.stringify({
+              recordingId: this.recordingId,
+              chunkIndex: item.chunkIndex,
+              mimeType: this.mimeType,
+              durationMs: item.durationMs,
+              audioBase64,
+              sha256: sha,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`);
+          if (data?.recording?.id) {
+            this.recordingId = data.recording.id;
+          }
+          this.queue.shift();
           this.onUpdate({
             state: this.paused ? 'paused' : 'recording',
             recording: data.recording,
             pendingChunks: this.queue.length,
           });
-        }
-      } catch (err: any) {
-        item.attempts++;
-        if (item.attempts >= 8) {
-          this.queue.shift();
-          this.onUpdate({
-            state: 'error',
-            pendingChunks: this.queue.length,
-            error: `录音分片 #${item.chunkIndex} 上传失败：${String(err?.message || err)}`,
-          });
-        } else {
-          const backoffMs = Math.min(4000, 600 * Math.pow(1.6, item.attempts - 1));
-          await new Promise((r) => setTimeout(r, backoffMs));
+        } catch (err: any) {
+          item.attempts++;
+          if (item.attempts >= 5) {
+            this.queue.shift();
+            this.onUpdate({
+              state: 'error',
+              pendingChunks: this.queue.length,
+              error: `Chunk #${item.chunkIndex} upload failed after retries: ${String(err?.message || err)}`,
+            });
+          } else {
+            await new Promise((r) => setTimeout(r, 1200 * item.attempts));
+          }
         }
       }
-    }
-  }
-
-  private async drainAllPending(): Promise<void> {
-    // Wait for any active flush + any newly queued tail chunks until queue is truly empty
-    for (let guard = 0; guard < 12; guard++) {
-      if (this.flushPromise) {
-        await this.flushPromise;
-      }
-      if (this.queue.length === 0) break;
-      await this.flushQueue();
+    } finally {
+      this.flushing = false;
     }
   }
 
   public async stopAndFinalize(): Promise<InterpreterRecording | null> {
-    this.stopping = true;
     this.onUpdate({ state: 'finalizing', pendingChunks: this.queue.length });
 
     if (this.recorder && this.recorder.state !== 'inactive') {
@@ -2524,13 +2347,8 @@ export class ChunkedRecordingUploader {
           resolve();
         };
         rec.onstop = finish;
-        setTimeout(finish, 3000);
+        setTimeout(finish, 2000);
         try {
-          if (rec.state === 'recording') {
-            try {
-              rec.requestData();
-            } catch {}
-          }
           rec.stop();
         } catch {
           finish();
@@ -2538,14 +2356,11 @@ export class ChunkedRecordingUploader {
       });
     }
 
-    // Allow the final ondataavailable event microtask to enqueue, then strictly drain all uploads
-    await new Promise((r) => setTimeout(r, 150));
-    await this.drainAllPending();
+    // Drain any final chunk emitted on stop
+    await new Promise((r) => setTimeout(r, 250));
+    await this.flushQueue();
 
-    if (!this.recordingId) {
-      this.onUpdate({ state: 'idle' as any, pendingChunks: 0 });
-      return null;
-    }
+    if (!this.recordingId) return null;
     try {
       const res = await fetch(`/api/interpreter/sessions/${encodeURIComponent(this.sessionId)}/recording/finalize`, {
         method: 'POST',
@@ -2553,16 +2368,11 @@ export class ChunkedRecordingUploader {
         credentials: 'include',
         body: JSON.stringify({ recordingId: this.recordingId }),
       });
-      const data = await res.json().catch(() => ({}));
+      const data = await res.json();
       if (res.ok && data?.recording) {
         this.onUpdate({ state: 'saved', recording: data.recording, pendingChunks: 0 });
         return data.recording as InterpreterRecording;
       }
-      this.onUpdate({
-        state: 'error',
-        pendingChunks: 0,
-        error: data?.error || `录音收尾失败 (HTTP ${res.status})`,
-      });
     } catch (err: any) {
       this.onUpdate({ state: 'error', pendingChunks: this.queue.length, error: String(err?.message || err) });
     }
