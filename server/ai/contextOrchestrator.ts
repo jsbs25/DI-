@@ -439,6 +439,8 @@ export async function prepareDialogueContextWithPersistentMemory(
       userId,
       query: base.intent.normalizedInput || params.prompt,
       limit: 6,
+      // Voice turns use local lexical recall only to keep the live speaking path responsive.
+      skipVector: params.channel === 'voice',
     });
     const found = await Promise.race([query, timeout]).finally(() => {
       if (timer) clearTimeout(timer);
