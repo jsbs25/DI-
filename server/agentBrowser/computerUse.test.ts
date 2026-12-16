@@ -302,7 +302,7 @@ test('Computer Use refuses form filling when the live accessibility snapshot con
           ok: false,
           resultSummary: 'Sensitive field block',
         }],
-        verification: { verified: false, checks: [], gaps: ['sensitive input blocked'] },
+        verification: { verified: false, checks: [], gaps: ['sensitive input blocked'], modelCheck: null },
       });
     },
   });
