@@ -737,7 +737,7 @@ function addBooks(incoming: ResourceBook[]): number {
   let added = 0;
   for (const book of incoming) {
     if (!book.title || book.title.trim().length < 2) continue;
-    if (book.source === "wikisource" || book.source === "ar_wikisource" || book.source === "archive") continue;
+    if (["wikisource","ar_wikisource","archive","gutenberg","gutendex","openlibrary","standardebooks","openalex","crossref","arxiv","europepmc","pubmed","pmc","semanticscholar","core","doaj","unpaywall"].includes(book.source)) continue;
     if (!isBookCompliant(book) || isJunkBook(book.title, book.author, book.source, book.description)) continue;
     const existing = byId.get(book.id);
     if (existing) {
@@ -1181,11 +1181,8 @@ export async function crawlResourceBatch(): Promise<{ added: number; counts: Rec
     ["islamhouse-zh", () => crawlIslamHouse("zh")],
     ["waqfeya", crawlWaqfeya],
     ["aco", crawlAco],
-    ["gutendex-zh", () => crawlGutendex("zh")],
-    ["gutendex-en", () => crawlGutendex("en")],
-    ["standardebooks", () => crawlViaSearch("standardebooks", ["literature", "history", "philosophy", "poetry", "fiction"], "en")],
+    // 2026-12-14 定版：Gutendex/Gutenberg、Standard Ebooks、Open Library 封面补全已撤，不再爬。
     ["hindawi", () => crawlViaSearch("hindawi", ["الأدب", "التاريخ", "الفلسفة", "الرواية"], "ar")],
-    ["openlibrary-covers", () => enrichRealCoversViaOpenLibrary(4)],
   ];
   try {
     const settled = await Promise.allSettled(jobs.map(([, fn]) => fn()));

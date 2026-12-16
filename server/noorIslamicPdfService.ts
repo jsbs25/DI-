@@ -433,26 +433,16 @@ export interface IslamicPdfBookItem {
 }
 
 const ALLOWED_PDF_HOST_SUFFIXES = [
+  // 2026-12-14 定版：archive/arxiv/gutenberg/openlibrary/standardebooks/wikisource/zlib 已撤
   'islamhouse.com',
-  'archive.org',
-  'arxiv.org',
   'waqfeya.net',
   'waqfeya.com',
   'shamela.ws',
   'dorar.net',
   'noor-book.com',
-  'gutenberg.org',
-  'wikimedia.org',
-  'openlibrary.org',
-  'standardebooks.org',
   'oapen.org',
   'doabooks.org',
-  'wikisource.org',
   'nlc.cn',
-  'z-lib.sk',
-  'z-library.sk',
-  'singlelogin.re',
-  '1lib.sk',
 ];
 
 export function isAllowedPdfRemoteUrl(rawUrl: string): boolean {
@@ -693,6 +683,7 @@ async function fetchIslamHousePage(
  * Resolves exact real .pdf filenames from /metadata/{id}/files.
  */
 async function searchArchiveGlobalPdfBooks(query: string, limit = 8): Promise<IslamicPdfBookItem[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：不正规/论文类源已撤
   const q = query.trim();
   if (!q) return [];
   try {
@@ -1008,6 +999,7 @@ async function searchDorarBooks(query: string, limit = 6): Promise<IslamicPdfBoo
 
 /** Open Library (openlibrary.org) search */
 async function searchOpenLibraryBooks(query: string, limit = 6): Promise<IslamicPdfBookItem[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：不正规/论文类源已撤
   const q = query.trim();
   if (!q) return [];
   try {
@@ -1043,6 +1035,7 @@ async function searchOpenLibraryBooks(query: string, limit = 6): Promise<Islamic
 
 /** Standard Ebooks (standardebooks.org) HTML search */
 async function searchStandardEbooks(query: string, limit = 6): Promise<IslamicPdfBookItem[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：不正规/论文类源已撤
   const q = query.trim();
   if (!q) return [];
   try {
@@ -1078,6 +1071,7 @@ async function searchStandardEbooks(query: string, limit = 6): Promise<IslamicPd
 
 /** Wikisource (wikisource.org/en/ar/zh) via MediaWiki API */
 async function searchWikisourceBooks(query: string, langPref: 'ar'|'zh'|'en'|'all', limit = 6): Promise<IslamicPdfBookItem[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：不正规/论文类源已撤
   const q = query.trim();
   if (!q) return [];
   const langs: Array<'ar'|'en'|'zh'> = langPref === 'all' ? ['ar','en','zh'] : [langPref === 'zh' ? 'zh' : langPref === 'ar' ? 'ar' : 'en'];
@@ -1182,6 +1176,7 @@ async function searchNlcBooks(query: string, limit = 4): Promise<IslamicPdfBookI
 
 /** Z-Library - external search link only (no direct content proxying) */
 async function searchZlibBooks(query: string, limit = 4): Promise<IslamicPdfBookItem[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：不正规/论文类源已撤
   const q = query.trim(); if (!q) return [];
   const url = `https://z-lib.sk/s/${encodeURIComponent(q)}`;
   return [{
@@ -1197,6 +1192,7 @@ async function searchZlibBooks(query: string, limit = 4): Promise<IslamicPdfBook
 
 /** arXiv Open Science Archive (direct streamable PDF preprints & research monographs) */
 async function searchArxivWorks(query: string, limit = 5): Promise<IslamicPdfBookItem[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：不正规/论文类源已撤
   const q = query.trim();
   if (!q) return [];
   try {
@@ -1265,6 +1261,7 @@ async function searchArxivWorks(query: string, limit = 5): Promise<IslamicPdfBoo
 
 /** Crossref Global Scholarly Registry (monographs, reference books & peer-reviewed papers via DOI) */
 async function searchCrossrefWorks(query: string, limit = 5): Promise<IslamicPdfBookItem[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：不正规/论文类源已撤
   const q = query.trim();
   if (!q) return [];
   try {
@@ -1338,6 +1335,7 @@ async function searchCrossrefWorks(query: string, limit = 5): Promise<IslamicPdf
  * Federated Project Gutenberg global full-text classics search (via Gutendex open JSON API).
  */
 async function searchGutenbergBooks(query: string, limit = 5): Promise<IslamicPdfBookItem[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：不正规/论文类源已撤
   const q = query.trim();
   if (!q) return [];
   try {
@@ -2005,6 +2003,7 @@ export function registerNoorIslamicLibraryRoutes(
   // Non-blocking startup self-healer: upgrade any previously saved 1-page Archive.org cover PDF (e.g. 00_98991.pdf)
   // to the real multi-hundred-page Volume 1 PDF stream so users never hit a 1-page stub.
   void (async () => {
+    if (true as boolean) return; // 2026-12-14 定版：不再向 Internet Archive 抓取自愈
     let changed = false;
     for (const book of store.books) {
       if (book.formatType !== 'pdf') continue;
@@ -2170,6 +2169,7 @@ export function registerNoorIslamicLibraryRoutes(
 
   // 2b. Direct Same-Origin Archive.org PDF Range Streamer (/api/library/ia-pdf-stream)
   app.all('/api/library/ia-pdf-stream', async (req: Request, res: Response) => {
+    if (true as boolean) return res.status(404).json({ success: false, error: '这本书暂时读不到。' }); // 2026-12-14 定版：Internet Archive 已撤
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       return res.status(405).json({ success: false, error: 'Method not allowed' });
     }
@@ -2318,7 +2318,7 @@ export function registerNoorIslamicLibraryRoutes(
       const iaMatch =
         effectivePdfUrl.match(/archive\.org\/download\/([^/?#]+)\/([^/?#]+\.pdf)/i) ||
         String(sourcePageUrl || '').match(/archive\.org\/details\/([^/?#]+)/i);
-      if (iaMatch) {
+      if (iaMatch && (true as boolean) === false) { // 2026-12-14 定版：Internet Archive 已撤，不再升级抓取
         const iaId = decodeURIComponent(iaMatch[1]);
         const currentFile = iaMatch[2] ? decodeURIComponent(iaMatch[2]) : '';
         if (!currentFile || /^0{2,}[_\-.\s]/i.test(currentFile) || /cover|ghilaf/i.test(currentFile)) {

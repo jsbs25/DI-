@@ -10854,10 +10854,8 @@ app.get('/api/library/search', async (req, res) => {
     // 2026-12-16 阿拉伯数字图书馆：默认只查阿拉伯文书源，中文/英文源不混入
     // （基础设施保留，显式 ?sources= 仍可查）。八源 + 已接阿语源并行。
     const defaultSearchSources: LibrarySource[] = ['shamela','noorbook','waqfeya','aco','hindawi','openiti','asfar','ishamela','qurangallery','turath','islamhouse'];
-    const effectiveSources = (selectedSources
-      ? selectedSources.filter(src => src !== 'archive')
-      : defaultSearchSources.filter(src => src !== 'archive' && src !== 'wikisource' && src !== 'ar_wikisource')) as LibrarySource[];
-    const allowExplicitWiki = Boolean(selectedSources?.some(src => src === 'wikisource' || src === 'ar_wikisource'));
+    const effectiveSources = (selectedSources || defaultSearchSources) as LibrarySource[]; // 被撤源在连接器层硬关，显式 ?sources= 也打不开
+    const allowExplicitWiki = false;
     const result = await searchLibrary(q.trim(), { sources: effectiveSources, limit, coverOnly, timeoutMs: 7000 });
     const cleanResults = result.results.filter(r =>
       r.source !== 'archive' &&
@@ -10865,7 +10863,7 @@ app.get('/api/library/search', async (req, res) => {
       isBookCompliant(r) &&
       (!coverOnly || hasVerifiedRealCover(r.coverImage)) &&
       !isJunkBook(r.title, r.author, r.source, r.description) &&
-      (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','gutendex','unpaywall','planetebook','kanripo'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl)
+      (r.canImport || ['qurangallery','shamela','turath','islamhouse','waqfeya','aco','ctext','shuge','doab','planetebook','kanripo'].includes(r.source) || r.pdfUrl || r.textUrl || r.epubUrl)
     );
     // 2026-12-16：搜索/打开/阅读不自动入库、不自动上书架；只有用户主动加入书架才保存。
     res.json({ success: true, query: q.trim(), results: cleanResults.map(publicBookRecord), facets: buildLibraryFacets(cleanResults), sources: result.sources });
@@ -10890,12 +10888,13 @@ async function refreshRotatingPool(): Promise<void> {
         .slice(0, 60);
     };
     const [zh1, zh2, ar1, ar2, en1, en2] = await Promise.all([
-      searchLibrary('文学', { sources: ['wikisource', 'openlibrary'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('历史', { sources: ['wikisource'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('الأدب', { sources: ['hindawi', 'ar_wikisource'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      // 2026-12-14 定版：轮换池不再查维基文库/Open Library/Gutenberg/Standard Ebooks
+      searchLibrary('文学', { sources: ['ctext', 'shuge'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('历史', { sources: ['ctext', 'kanripo'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('الأدب', { sources: ['hindawi', 'turath'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
       searchLibrary('التاريخ', { sources: ['hindawi', 'turath'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('classic literature', { sources: ['gutenberg', 'standardebooks'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
-      searchLibrary('philosophy', { sources: ['gutenberg', 'standardebooks', 'openlibrary'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('classic literature', { sources: ['doab', 'loc'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
+      searchLibrary('philosophy', { sources: ['doab', 'loc'], limit: 10, timeoutMs: 8000 }).catch(() => ({ results: [] as ExternalLibraryRecord[] })),
     ]);
     const next = {
       at: Date.now(),
@@ -11022,7 +11021,7 @@ app.get('/api/library/resource-read', async (req, res) => {
     return res.json({ success: true, title: book.title, text: '', pdfUrl: `/api/library/pdf-proxy?token=${encodeURIComponent(id)}` });
   }
   if (book.pdfUrl?.startsWith('/')) return res.json({ success: true, title: book.title, text: '', pdfUrl: book.pdfUrl });
-  if (['wikisource','ar_wikisource','gutenberg','standardebooks','hindawi','turath','islamhouse','ctext'].includes(book.source)) {
+  if (['hindawi','turath','islamhouse','ctext'].includes(book.source)) {
     try {
       const connector = getLibraryConnector(book.source);
       const full = connector ? await connector.getFullText({ id: book.externalId, pageTitle: book.pageTitle || book.externalId, language: book.language }) : null;
@@ -11036,7 +11035,7 @@ app.get('/api/library/resource-read', async (req, res) => {
 app.get('/api/library/pdf-proxy', async (req, res) => {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
   const book: any = liveBookTokens.get(token) || getResourceBookByToken(token);
-  if (!book?.pdfUrl || book.source === 'archive') return res.status(404).json({ success: false, error: '这本书暂时读不到。' });
+  if (!book?.pdfUrl || ['archive','gutenberg','gutendex','openlibrary','wikisource','ar_wikisource','standardebooks'].includes(book.source)) return res.status(404).json({ success: false, error: '这本书暂时读不到。' });
   try {
     const upstream = await fetch(book.pdfUrl, { signal: AbortSignal.timeout(60000), headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' } });
     if (!upstream.ok) return res.status(502).json({ success: false, error: '这本书暂时读不到。' });

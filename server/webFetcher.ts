@@ -653,7 +653,7 @@ export async function searchGoogleImages(
 export type JupiterExternalSearchCategory = Exclude<NonNullable<SearchResult['category']>, 'images'>;
 
 const AUDIO_RESULT_PATH = /\.(?:aac|flac|m4a|mp3|oga|ogg|opus|wav)$/i;
-const BOOK_HOSTS = ['books.google.com', 'openlibrary.org', 'gutenberg.org', 'archive.org'];
+const BOOK_HOSTS = ['books.google.com']; // 2026-12-14 定版：openlibrary/gutenberg/archive 已撤
 
 export function parseGoogleCategoryResults(
   payload: unknown,
@@ -727,7 +727,7 @@ export async function searchGoogleCategory(
         : 'search';
   const providerQuery = category === 'pdf' ? `${q} filetype:pdf`
     : category === 'audio' ? `${q} (filetype:mp3 OR filetype:m4a OR filetype:ogg OR filetype:wav)`
-      : category === 'books' ? `${q} (site:books.google.com OR site:openlibrary.org OR site:gutenberg.org OR site:archive.org)`
+      : category === 'books' ? `${q} (site:books.google.com)`
         : q;
 
   const controller = new AbortController();
@@ -1092,6 +1092,7 @@ const GUTENDEX_USER_AGENT =
  * JSON API). Returns metadata + the plain-text URL used to fetch full content.
  */
 export async function searchBooks(query: string, limit = 12): Promise<BookSearchResult[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：Gutenberg 已撤
   const q = query.trim();
   if (!q) return [];
 
@@ -1145,6 +1146,7 @@ export async function searchBooks(query: string, limit = 12): Promise<BookSearch
  * Returns metadata + the page title used to fetch full wikitext content.
  */
 export async function searchWikisource(query: string, limit = 10): Promise<BookSearchResult[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：维基文库已撤
   const q = query.trim();
   if (!q) return [];
   const hasCjk = /[\u4e00-\u9fff\u3400-\u4dbf]/.test(q);
@@ -1198,6 +1200,7 @@ export async function fetchWikisourceFullText(
   langHint?: string,
   maxSubChapters = 20
 ): Promise<{ title: string; author: string; chapters: { title: string; content: string }[] }> {
+  if (true as boolean) throw new Error('Source removed by library policy (2026-12-14).');
   const isEn =
     langHint?.toLowerCase().startsWith('en') ||
     (!/[\u4e00-\u9fff]/.test(pageTitle) && /[a-zA-Z]{2,}/.test(pageTitle));
@@ -1370,6 +1373,7 @@ export async function fetchWikisourceFullText(
  * classical Islamic & Arabic public-domain texts (Quran, Hadith, Tafsir, etc.).
  */
 export async function searchArabicWikisource(query: string, limit = 8): Promise<BookSearchResult[]> {
+  if (true as boolean) return []; // 2026-12-14 定版：阿语维基文库已撤
   const q = query.trim();
   if (!q) return [];
 
@@ -1412,6 +1416,7 @@ export async function searchArabicWikisource(query: string, limit = 8): Promise<
 export async function fetchArabicWikisourceFullText(
   pageTitle: string
 ): Promise<{ title: string; author: string; chapters: { title: string; content: string }[] }> {
+  if (true as boolean) throw new Error('Source removed by library policy (2026-12-14).');
   const url = `https://ar.wikisource.org/w/api.php?action=parse&page=${encodeURIComponent(
     pageTitle
   )}&prop=text&format=json&formatversion=2`;
@@ -1569,6 +1574,7 @@ export async function searchInternetArchive(query: string, limit = 8): Promise<B
 export async function fetchInternetArchiveFullText(
   identifier: string
 ): Promise<{ title: string; author: string; chapters: { title: string; content: string }[] }> {
+  if (true as boolean) throw new Error('Source removed by library policy (2026-12-14).');
   // Resolve the actual OCR text filename
   let textFilename: string | undefined;
   try {

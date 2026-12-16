@@ -12,9 +12,8 @@ export class EpubArchiveError extends Error {
 }
 
 const ALLOWED_EPUB_HOSTS = [
-  'gutenberg.org', 'archive.org', 'openlibrary.org',
-  'wikisource.org', 'wikimedia.org', 'wikibooks.org',
-  'standardebooks.org', 'feedbooks.com',
+  // 2026-12-14 定版：gutenberg/archive/openlibrary/wikisource/standardebooks 已撤
+  'wikibooks.org', 'feedbooks.com',
   'planetebook.com', 'planetebook.wpengine.com',
 ];
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -41,13 +40,7 @@ const REUSABLE_RIGHTS = new Set(['PUBLIC_DOMAIN', 'OPEN_LICENSE']);
 
 // connector → 该来源可授权的 EPUB 主机（与 ALLOWED_EPUB_HOSTS 的子集对应，逐来源收紧）。
 const CONNECTOR_EPUB_HOSTS: Record<string, string[]> = {
-  gutenberg: ['gutenberg.org'],
-  archive: ['archive.org'],
-  openlibrary: ['openlibrary.org', 'archive.org'],
-  wikisource: ['wikisource.org', 'wikimedia.org'],
-  ar_wikisource: ['wikisource.org', 'wikimedia.org'],
   wikibooks: ['wikibooks.org', 'wikimedia.org'],
-  standardebooks: ['standardebooks.org'],
   feedbooks: ['feedbooks.com'],
   planetebook: ['planetebook.com', 'planetebook.wpengine.com'],
 };

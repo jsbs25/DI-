@@ -302,22 +302,13 @@ export async function crawlOpenBooks(
   const q = query.trim();
   if (!q || !isQueryCompliant(q)) return { results: [], sources: [] };
 
-  const [googleBooks, ol, iaTexts, gutenberg, ws, arws] = await Promise.all([
+  // 2026-12-14 定版：Open Library / Internet Archive / Gutenberg / 维基文库已撤，只剩 Google Books。
+  const [googleBooks] = await Promise.all([
     withTimeout(searchGoogleBooksCrawler(q, Math.min(8, limit)), 4000),
-    withTimeout(searchOpenLibrary(q, Math.min(10, limit))),
-    withTimeout(searchInternetArchiveTexts(q, Math.min(10, limit))),
-    withTimeout(searchBooks(q, limit)),
-    withTimeout(searchWikisource(q, Math.min(8, limit))),
-    withTimeout(searchArabicWikisource(q, Math.min(6, limit))),
   ]);
 
   const sources = [
-    { source: 'wikisource', count: ws?.length || 0, ok: ws !== null },
-    { source: 'gutenberg', count: gutenberg?.length || 0, ok: gutenberg !== null },
-    { source: 'archive', count: iaTexts?.length || 0, ok: iaTexts !== null },
-    { source: 'openlibrary', count: ol?.length || 0, ok: ol !== null },
     { source: 'googlebooks', count: googleBooks?.length || 0, ok: googleBooks !== null },
-    { source: 'arabic_wikisource', count: arws?.length || 0, ok: arws !== null },
   ];
 
   const qLower = q.toLowerCase();
@@ -353,12 +344,7 @@ export async function crawlOpenBooks(
   // Sort within each source bucket first, then round-robin interleave across buckets
   // so formal full-text & published book sources always appear cleanly without random junk files or video clips.
   const buckets: CrawledBook[][] = [
-    filterFormal((ws || []).map(toCrawled)).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
-    filterFormal((gutenberg || []).map(toCrawled)).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
-    filterFormal(iaTexts || []).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
-    filterFormal(ol || []).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
     filterFormal(googleBooks || []).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
-    filterFormal((arws || []).map(toCrawled)).sort((a, b) => (score(b) + scoreFormalBookQuality(b)) - (score(a) + scoreFormalBookQuality(a))),
   ];
 
   const interleaved: CrawledBook[] = [];
