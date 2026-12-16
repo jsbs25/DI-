@@ -20,3 +20,10 @@ export function hasLiveTranslationGuidanceChanged(
     entry.target !== next.glossary[index]?.target,
   );
 }
+
+export type LiveGuidanceUpdateTiming = 'immediate' | 'next_reconnect';
+
+/** Never interrupt an in-flight spoken turn just to refresh setup-only instructions. */
+export function resolveLiveGuidanceUpdateTiming(hasActiveTurn: boolean): LiveGuidanceUpdateTiming {
+  return hasActiveTurn ? 'next_reconnect' : 'immediate';
+}
