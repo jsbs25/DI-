@@ -40,6 +40,12 @@ import {
 } from './liveTranslationLatency.ts';
 import { buildInterpreterMicrophoneConstraints, shouldMuteMicrophoneDuringPlayback } from './audioCapturePolicy.ts';
 import { normalizeChineseText } from '../../utils/simplifiedChinese.ts';
+import {
+  CLIENT_UPLINK_MAX_BUFFERED_AMOUNT_BYTES,
+  CLIENT_UPLINK_MAX_QUEUE_FRAMES,
+  isFreshUplinkFrame,
+  type QueuedUplinkFrame,
+} from './audioQueuePolicy.ts';
 
 export interface InterpreterCaptureStatus {
   state: 'requesting' | 'capturing' | 'muted' | 'ended' | 'error';
@@ -488,9 +494,8 @@ export class InterpreterAudioEngine {
   // F2：已降级为纯文本模式的通道（服务端无语音 Key）——这些通道不再上行音频。
   private textOnlyChannels = new Set<'A' | 'B'>();
 
-  // A4/C7：上行有界缓冲（50 帧 = 1 秒）。bufferedAmount 超限时先入队，
-  // 恢复后按序补发；队列满才丢最旧并计数上报，不再静默丢帧。
-  private uplinkQueue: Uint8Array<ArrayBuffer>[] = [];
+  // Real-time back-pressure queue: keep only fresh frames and never replay stale speech.
+  private uplinkQueue: QueuedUplinkFrame[] = [];
   private uplinkDroppedTotal = 0;
   private lastUplinkDropNotifyAt = 0;
 
@@ -1055,6 +1060,9 @@ export class InterpreterAudioEngine {
     this.clientLiveLatency = createClientLiveLatencyTracker();
     this.isBidirectional = opts.bidirectional;
     this.preRollQueue = [];
+    this.uplinkQueue = [];
+    this.uplinkDroppedTotal = 0;
+    this.lastUplinkDropNotifyAt = 0;
     this.textOnlyChannels.clear();
     this.noiseFloorRms = 0.006;
     this.noiseGate.reset();
@@ -1775,26 +1783,45 @@ export class InterpreterAudioEngine {
     }
 
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      while (this.uplinkQueue.length > 0 && this.ws.bufferedAmount < 128 * 1024) {
-        const queued = this.uplinkQueue.shift()!;
-        try {
-          this.ws.send(queued);
-        } catch {}
-      }
-      if (this.ws.bufferedAmount < 128 * 1024 && this.uplinkQueue.length === 0) {
-        try {
-          this.ws.send(frame);
-        } catch {}
-      } else {
-        this.uplinkQueue.push(frame);
-        if (this.uplinkQueue.length > 50) {
-          this.uplinkQueue.shift();
-          this.uplinkDroppedTotal += 1;
-          if (now - this.lastUplinkDropNotifyAt > 1000) {
-            this.lastUplinkDropNotifyAt = now;
-            this.callbacks.onUplinkDropped?.(this.uplinkDroppedTotal);
-          }
+      const ws = this.ws;
+      const noteDropped = (count: number) => {
+        if (count <= 0) return;
+        this.uplinkDroppedTotal += count;
+        if (now - this.lastUplinkDropNotifyAt > 1000) {
+          this.lastUplinkDropNotifyAt = now;
+          this.callbacks.onUplinkDropped?.(this.uplinkDroppedTotal);
         }
+      };
+
+      // Drain only recent speech. Sending an old backlog is worse than dropping
+      // it: it makes the interpreter translate audio several seconds late.
+      while (this.uplinkQueue.length > 0 && ws.bufferedAmount < CLIENT_UPLINK_MAX_BUFFERED_AMOUNT_BYTES) {
+        const queued = this.uplinkQueue.shift()!;
+        if (!isFreshUplinkFrame(queued.queuedAtMs, now)) {
+          noteDropped(1);
+          continue;
+        }
+        try {
+          ws.send(queued.frame);
+        } catch {
+          this.uplinkQueue.unshift(queued);
+          break;
+        }
+      }
+
+      if (ws.bufferedAmount < CLIENT_UPLINK_MAX_BUFFERED_AMOUNT_BYTES && this.uplinkQueue.length === 0) {
+        try {
+          ws.send(frame);
+        } catch {
+          this.uplinkQueue.push({ frame, queuedAtMs: now });
+        }
+      } else {
+        this.uplinkQueue.push({ frame, queuedAtMs: now });
+      }
+
+      if (this.uplinkQueue.length > CLIENT_UPLINK_MAX_QUEUE_FRAMES) {
+        this.uplinkQueue.shift();
+        noteDropped(1);
       }
     } else {
       this.preRollQueue.push(frame);
@@ -2095,6 +2122,7 @@ export class InterpreterAudioEngine {
       this.micStream = null;
     }
     this.preRollQueue = [];
+    this.uplinkQueue = [];
   }
 
   /**
@@ -2264,6 +2292,7 @@ export class InterpreterAudioEngine {
       waiter.reject(new Error('麦克风采集已停止。'));
     }
     this.preRollQueue = [];
+    this.uplinkQueue = [];
     this.silencePreRollFrames = [];
     this.lastSpeechEnergyAt = 0;
     this.captureStartedAt = 0;
