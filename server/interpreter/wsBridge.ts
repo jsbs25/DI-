@@ -59,6 +59,12 @@ import { normalizeChineseScript } from './chineseScript.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
 import { parseV2AudioFrame } from './v2/types.ts';
 import { hasMeaningfulLiveRefineText, resolveLiveContextRefineDelay } from './v2/liveRefineCadence.ts';
+import { resolveFinalTranslationText } from './liveOutputPolicy.ts';
+import {
+  isFreshPendingAudioFrame,
+  LIVE_PENDING_AUDIO_MAX_AGE_MS,
+  LIVE_PENDING_AUDIO_MAX_FRAMES,
+} from './liveTransportPolicy.ts';
 import { endsWithIncompleteConnector, hasClauseBoundary, hasStrongTerminal } from './v2/semanticSegmenter.ts';
 import {
   resolveLivePipelineMode,
@@ -81,6 +87,12 @@ const BIN_UP_B = 0x03;
 const BIN_DOWN_A_PCM24K = 0x10;
 const BIN_DOWN_B_PCM24K = 0x11;
 
+interface PendingLiveAudioFrame {
+  data: string;
+  rate: number;
+  queuedAtMs: number;
+}
+
 interface ChannelState {
   channel: 'A' | 'B';
   epoch: number;
@@ -97,7 +109,7 @@ interface ChannelState {
   ready: boolean;
   /** F2：无语音 Key 时的纯文本模式——本通道无实时语音会话，音频直接丢弃不排队。 */
   textOnly: boolean;
-  pendingAudioQueue: Array<{ data: string; rate: number }>;
+  pendingAudioQueue: PendingLiveAudioFrame[];
   connectedAt: number;
   lastAudioAt: number;
   /** First audible input frame in the current utterance; zero means no speech onset recorded yet. */
@@ -155,6 +167,7 @@ interface ChannelState {
   lastInitPkt: IncomingWsPacket | null;
   /** pendingAudioQueue 溢出丢弃计数（不再静默丢，健康/日志可见） */
   pendingDropped: number;
+  lastPendingDropNoticeAt: number;
 }
 
 interface IncomingWsPacket {
@@ -796,14 +809,24 @@ export function attachInterpreterWs(
 
       const src = ch.inputBuffer.trim();
       // 目标中文时，译文只出中文：直播路 Gemini 偶尔混入别的语言，这里落库前清理。
-      const tgtRaw = (ch.outputBuffer.trim() || ch.speculativeOutputBuffer.trim());
+      // Speculative preview is never authoritative and must never be committed as a final translation.
+      const tgtRaw = resolveFinalTranslationText(ch.outputBuffer, ch.speculativeOutputBuffer);
       invalidateFallbackPreview(ch);
       const tgt = ch.targetLanguage === 'zh' ? sanitizeChineseOutput(tgtRaw).text : tgtRaw;
 
       const [pairA, pairB] = getSessionLanguagePair();
       const isAutoDual = channels.size > 1;
-      if (ch.suppressedTurn || (!tgt && (isAutoDual || !src))) {
-        cancelAndResetChannelTurn(ch, 'suppressed_or_empty');
+      if (ch.suppressedTurn || !tgt || (!src && isAutoDual)) {
+        if (!ch.suppressedTurn && src && !tgt) {
+          safeSend(ws, {
+            type: 'session.error',
+            channel: ch.channel,
+            code: 'translation_not_finalized',
+            message: '已保留本句识别状态，但没有收到可确认的最终译文；临时预览不会被冒充为正式翻译。',
+            segmentId: ch.activeSegmentId,
+          });
+        }
+        cancelAndResetChannelTurn(ch, !tgt ? 'missing_authoritative_translation' : 'suppressed_or_empty');
         return;
       }
 
@@ -1029,20 +1052,21 @@ export function attachInterpreterWs(
                 ? sanitizeChineseOutput(refinedSoFar).text.trim()
                 : String(refinedSoFar || '').trim();
             if (!cleaned) return;
-            ch.outputBuffer = cleaned;
-            ch.lastOutputAt = Date.now();
-            recordEmittedOutput(cleaned);
+            // Context refinement is a provisional text hint only. Gemini's native
+            // output transcript remains the authoritative caption paired with its audio.
+            ch.speculativeOutputBuffer = cleaned;
+            recordFirstVisibleTranslation(ch, 'speculative');
             safeSend(ws, {
-              type: 'session.output_transcript.delta',
+              type: 'session.speculative.delta',
               channel: ch.channel,
               segmentId: segIdAtSchedule,
-              delta: cleaned,
-              fullText: cleaned,
-              sourceText: ch.inputBuffer,
+              sourceText: liveSrc,
+              translatedText: cleaned,
               sourceLanguage: emittedSrcLang,
               targetLanguage: ch.targetLanguage,
               speakerId: ch.speakerId,
               speakerLabel: ch.speakerLabel,
+              latencyMs,
             });
           },
         }).catch(() => {});
@@ -1083,6 +1107,42 @@ export function attachInterpreterWs(
         channels.delete(dir);
       }
       safeSend(ws, { type: 'session.closed', channel: dir, sessionId: boundSessionId });
+    };
+
+    const notePendingAudioDrop = (ch: ChannelState, count = 1) => {
+      if (count <= 0) return;
+      ch.pendingDropped += count;
+      const now = Date.now();
+      if (now - ch.lastPendingDropNoticeAt >= 5000) {
+        ch.lastPendingDropNoticeAt = now;
+        console.warn(
+          `[interpreter] discarded ${ch.pendingDropped} stale/overflow audio frames on channel ${ch.channel}`,
+        );
+      }
+    };
+
+    const enqueuePendingAudioFrame = (ch: ChannelState, data: string, rate: number, queuedAtMs = Date.now()) => {
+      ch.pendingAudioQueue.push({ data, rate, queuedAtMs });
+      if (ch.pendingAudioQueue.length > LIVE_PENDING_AUDIO_MAX_FRAMES) {
+        ch.pendingAudioQueue.shift();
+        notePendingAudioDrop(ch);
+      }
+    };
+
+    const takeFreshPendingAudioFrames = (ch: ChannelState): PendingLiveAudioFrame[] => {
+      const queued = takeFreshPendingAudioFrames(ch);
+      const now = Date.now();
+      const fresh: PendingLiveAudioFrame[] = [];
+      let dropped = 0;
+      for (const item of queued) {
+        if (isFreshPendingAudioFrame(item.queuedAtMs, now, LIVE_PENDING_AUDIO_MAX_AGE_MS)) {
+          fresh.push(item);
+        } else {
+          dropped += 1;
+        }
+      }
+      notePendingAudioDrop(ch, dropped);
+      return fresh;
     };
 
     const sendAudioToChannel = (
@@ -1147,11 +1207,7 @@ export function attachInterpreterWs(
       const rate = payload.rate;
       if (!ch.ready || !ch.liveSession) {
         // Buffer opening speech while live.connect handshakes (~45ms) so zero first syllables are ever lost!
-        ch.pendingAudioQueue.push({ data: audioB64, rate });
-        if (ch.pendingAudioQueue.length > 50) {
-          ch.pendingAudioQueue.shift();
-          ch.pendingDropped += 1;
-        }
+        enqueuePendingAudioFrame(ch, audioB64, rate, now);
         return;
       }
 
@@ -1169,7 +1225,7 @@ export function attachInterpreterWs(
         const staleSess = ch.liveSession;
         ch.liveSession = null;
         ch.activeTurnFirstAudioAt = 0;
-        ch.pendingAudioQueue.push({ data: audioB64, rate });
+        enqueuePendingAudioFrame(ch, audioB64, rate, now);
         try {
           staleSess?.close();
         } catch {}
@@ -1187,7 +1243,7 @@ export function attachInterpreterWs(
         ch.sendErrorCount = 0;
       } catch {
         ch.sendErrorCount += 1;
-        ch.pendingAudioQueue.push({ data: audioB64, rate });
+        enqueuePendingAudioFrame(ch, audioB64, rate, now);
         if (ch.pendingAudioQueue.length > 50) ch.pendingAudioQueue.shift();
         if (ch.sendErrorCount >= 2 && !ch.reconnecting && ch.lastInitPkt) {
           ch.reconnecting = true;
@@ -1743,7 +1799,7 @@ export function attachInterpreterWs(
           ch.rateUsdPerMin = 0;
           // 握手期间缓冲的开场音频喂给新链路，不丢首字。
           if (ch.pendingAudioQueue.length > 0) {
-            const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
+            const queued = takeFreshPendingAudioFrames(ch);
             for (const q of queued) {
               const buf = Buffer.from(q.data, 'base64');
               const samples = new Int16Array(
@@ -1871,7 +1927,7 @@ export function attachInterpreterWs(
 
           // Flush opening speech buffered during handshake OR send 20ms warm-up primer to wake VAD immediately
           if (ch.pendingAudioQueue.length > 0) {
-            const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
+            const queued = takeFreshPendingAudioFrames(ch);
             for (const q of queued) {
               try {
                 liveSess.sendRealtimeInput({
@@ -2040,7 +2096,7 @@ export function attachInterpreterWs(
           ch.liveSession = liveSess;
           ch.ready = true;
           if (ch.pendingAudioQueue.length > 0) {
-            const queued = ch.pendingAudioQueue.splice(0, ch.pendingAudioQueue.length);
+            const queued = takeFreshPendingAudioFrames(ch);
             for (const q of queued) {
               try {
                 liveSess.sendRealtimeInput({
@@ -2180,6 +2236,7 @@ export function attachInterpreterWs(
         pipeline: null,
         lastInitPkt: pkt,
         pendingDropped: 0,
+        lastPendingDropNoticeAt: 0,
       };
       channels.set(dir, ch);
 
