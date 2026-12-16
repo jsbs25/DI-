@@ -973,7 +973,7 @@ export function attachInterpreterWs(
           return;
         }
         const liveSrc = ch.inputBuffer.trim();
-        if (liveSrc.length < minChars || liveSrc === ch.liveRefineLastSource) return;
+        if (!hasMeaningfulLiveRefineText(liveSrc) || liveSrc === ch.liveRefineLastSource) return;
 
         ch.liveRefineLastSource = liveSrc;
         ch.liveRefineLastAt = Date.now();
