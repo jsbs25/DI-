@@ -1,5 +1,5 @@
 /**
- * F6 游客熔断 + C9 保留期 + C10 批量删除自测。
+ * F6 游客熔断（2026-12-16 起默认不限次）+ C9 保留期 + C10 批量删除自测。
  * 运行：npx tsx server/interpreter/test/guestBreaker.test.ts
  * 纯本地：db 部分在临时目录建库，不碰真实 server_data、不联网、不调模型。
  */
