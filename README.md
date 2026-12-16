@@ -65,3 +65,5 @@ NODE_ENV=production npm start
 ## 开源许可与致谢
 
 第三方开源依赖与许可声明见 [`THIRD_PARTY_LICENSES.md`](./THIRD_PARTY_LICENSES.md)。
+
+<!-- ci check -->
