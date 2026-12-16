@@ -46,6 +46,7 @@ import {
   LIVE_GOAWAY_IDLE_POLL_MS,
   LIVE_GOAWAY_RECONNECT_MARGIN_MS,
   resolveLiveGoAwayTimeLeftMs,
+  shouldDeferLiveGoAwayReconnect,
 } from './liveGoAwayPolicy.ts';
 import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
@@ -2418,7 +2419,7 @@ export function attachInterpreterWs(
         );
         const timeToSafetyMargin = deadlineAt - now - LIVE_GOAWAY_RECONNECT_MARGIN_MS;
 
-        if (hasActiveTurn && timeToSafetyMargin > 0) {
+        if (shouldDeferLiveGoAwayReconnect(hasActiveTurn, deadlineAt - now)) {
           ch.goAwayIdleSinceAt = 0;
           ch.goAwayReconnectTimer = setTimeout(
             pollUntilSafeBoundary,
