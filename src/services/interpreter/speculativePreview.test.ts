@@ -4,13 +4,13 @@ import { resolveSpeculativePreviewDelay } from './speculativePreview.ts';
 import { applyPartialUpdate, createInitialTranscriptStore } from './transcriptStore.ts';
 
 test('first speculative translation preview can start immediately after a short debounce', () => {
-  assert.equal(resolveSpeculativePreviewDelay(0, 10_000), 180);
+  assert.equal(resolveSpeculativePreviewDelay(0, 10_000), 120);
 });
 
-test('interim updates are sampled no more than once per second', () => {
-  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_250), 750);
-  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_900), 180);
-  assert.equal(resolveSpeculativePreviewDelay(10_000, 11_200), 180);
+test('interim updates obey the 700ms minimum interval and 120ms debounce', () => {
+  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_250), 450);
+  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_900), 120);
+  assert.equal(resolveSpeculativePreviewDelay(10_000, 11_200), 120);
 });
 
 test('speculative transcript updates replace the same live preview row', () => {
