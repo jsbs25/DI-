@@ -1363,6 +1363,8 @@ export function attachInterpreterWs(
       }
     };
 
+    let scheduleLiveGoAwayRecovery: (ch: ChannelState, rawTimeLeft: unknown) => void = () => {};
+
     const connectDirectLiveTranslate = async (
       liveAi: NonNullable<ReturnType<typeof getInterpreterLiveAiClient>>,
       ch: ChannelState,
@@ -2393,7 +2395,7 @@ export function attachInterpreterWs(
      * current utterance to finish naturally, then reconnect with the latest
      * setup packet (including the newest glossary/tone) before the deadline.
      */
-    const scheduleLiveGoAwayRecovery = (ch: ChannelState, rawTimeLeft: unknown) => {
+    scheduleLiveGoAwayRecovery = (ch: ChannelState, rawTimeLeft: unknown) => {
       if (socketClosed || ch.closing || ch.reconnecting || !ch.lastInitPkt) return;
       if (ch.goAwayReconnectTimer) clearTimeout(ch.goAwayReconnectTimer);
 
