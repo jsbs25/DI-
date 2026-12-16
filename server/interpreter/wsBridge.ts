@@ -2542,6 +2542,8 @@ export function attachInterpreterWs(
           // Re-open every active direction with the same session-level glossary/tone;
           // closeChannel drains/finalizes the current segment before replacing the stream.
           const activeChannels = [...channels.values()].filter((active) => !active.closing);
+          let reconfiguredNow = 0;
+          let pendingUntilReconnect = 0;
           for (const active of activeChannels) {
             const base = active.lastInitPkt || pkt;
             const reinit: IncomingWsPacket = {
@@ -2564,14 +2566,28 @@ export function attachInterpreterWs(
               tone: sessionTone,
               glossary: sessionGlossary,
             };
+            // Preserve an active utterance: reconnecting in the middle of speech would
+            // drop audio during the close/setup handshake. Store the new setup for the
+            // next reconnect and only reopen idle channels immediately.
             active.lastInitPkt = reinit;
-            void openChannel(reinit, 350);
+            const turnIsActive = Boolean(
+              active.activeTurnFirstAudioAt > 0 ||
+              active.inputBuffer.trim() ||
+              active.outputBuffer.trim(),
+            );
+            if (turnIsActive) {
+              pendingUntilReconnect += 1;
+            } else {
+              reconfiguredNow += 1;
+              void openChannel(reinit, 350);
+            }
           }
           safeSend(ws, {
             type: 'session.updated',
             channel: dir,
             targetLanguage: nextTarget || ch?.targetLanguage,
-            guidanceReconfigured: activeChannels.length > 0,
+            guidanceReconfigured: reconfiguredNow > 0,
+            guidancePendingUntilReconnect: pendingUntilReconnect > 0,
           });
           return;
         }
