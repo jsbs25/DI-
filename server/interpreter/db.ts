@@ -383,7 +383,16 @@ class InterpreterDatabase {
   /** F6：重启恢复当日游客聚合 + Boss 上限覆盖（聚合表无 IP/会话明细）。 */
   private loadGuestBreakerState(): void {
     try {
-      const capRaw = this.getAdminSetting('guest_breaker_cap_usd');
+      // 2026-12-16 用户定版游客不限次：一次性清除旧的 Boss 上限覆盖，
+      // 之后 Boss 再设上限照常生效（标记保证只清一次）。
+      let capRaw = this.getAdminSetting('guest_breaker_cap_usd');
+      if (this.getAdminSetting('guest_breaker_unlimited_20261216') !== '1') {
+        this.setAdminSetting('guest_breaker_unlimited_20261216', '1');
+        this.setAdminSetting('guest_breaker_cap_usd', '');
+        capRaw = null;
+      } else if (capRaw === '') {
+        capRaw = null;
+      }
       const today = new Date().toISOString().slice(0, 10);
       const row = this.db
         .prepare(`SELECT * FROM interpreter_guest_daily_cost WHERE date = ?`)

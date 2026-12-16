@@ -76,8 +76,9 @@ export interface InterpreterCapabilitiesResponse {
     tripped: boolean;
     reason: string | null;
     message: string | null;
-    capUsd: number;
-    remainingUsd: number;
+    /** null = 不限次。 */
+    capUsd: number | null;
+    remainingUsd: number | null;
     sessionMinutesLimit: number;
     ipDailyMinutesLimit: number;
   };
