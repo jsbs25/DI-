@@ -13518,9 +13518,8 @@ const parseWorldLiveHistory = (raw: unknown): Array<{ role: 'user' | 'assistant'
 const parsePreviousSuggestions = (raw: unknown): string[] =>
   Array.isArray(raw)
     ? raw
-        // 取最近 12 条（2026-12-03 修复：旧写法 slice(0,6) 只留最旧 6 条，
-        // 近期展示过的建议句不在去重名单里，导致同一句隔轮重复上屏）
-        .slice(-12)
+        // 取最近 20 条，和前端窗口一致；即时与 AI 异步通道共享同一去重集合。
+        .slice(-20)
         .map((s: any) => String(s || '').trim().slice(0, 200))
         .filter(Boolean)
     : [];
