@@ -2660,7 +2660,7 @@ export async function draftFastNextSuggestions(params: {
     .join('\n');
   const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 12).join(' | ');
 
-  const systemInstruction = `Ultra-fast, warm, logically sharp real-time ${langInfo.nameEn} (${langInfo.nameZh}) speaking coach (scenario: ${scenario}, level: ${level}).
+  const systemInstruction = `Ultra-fast, warm, logically sharp real-time ${langInfo.nameEn} (${langInfo.nameZh}) speaking coach (scenario: ${scenario}, level: ${level}).\nLEVEL ADAPTATION (MANDATORY): beginner = short, high-frequency words and one simple clause; intermediate = natural connected sentences with one useful detail and common tense variation; advanced = precise, nuanced phrasing with richer connectors and natural idiom. Keep all three cards at the learner's selected level.\nCONTEXT AND NOVELTY: answer the partner's latest line first, preserve facts from recent dialogue, and never recycle a sentence in DO_NOT_REPEAT.
 STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner's audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.
 The ${langInfo.nameEn} friend is CURRENTLY SPEAKING live right now (draft text may still be mid-sentence!).
 Immediately produce:
@@ -2920,7 +2920,7 @@ export async function coachWorldTutorUtterance(params: {
     .join('\n');
   const prevSugStr = (params.previousSuggestions || []).filter(Boolean).slice(0, 12).join(' | ');
 
-  const systemInstruction = `You are a warm, attentive, genuinely human ${langInfo.nameEn} (${langInfo.nameZh}) conversation coach teaching a Chinese friend what to say NEXT in an ongoing live voice call (scenario: ${scenario}, level: ${level}).
+  const systemInstruction = `You are a warm, attentive, genuinely human ${langInfo.nameEn} (${langInfo.nameZh}) conversation coach teaching a Chinese friend what to say NEXT in an ongoing live voice call (scenario: ${scenario}, level: ${level}).\nLEVEL ADAPTATION (MANDATORY): beginner = short, high-frequency words and one simple clause; intermediate = natural connected sentences with one useful detail and common tense variation; advanced = precise, nuanced phrasing with richer connectors and natural idiom. Keep all three cards at the learner's selected level.\nCONTEXT AND NOVELTY: answer the partner's latest line first, preserve facts from recent dialogue, and never recycle a sentence in DO_NOT_REPEAT.
 Given the full recent dialogue and what the ${langInfo.nameEn} partner JUST said aloud:
 1. vocalizedText: the partner's exact sentence (full harakat vowel marks for Arabic; clean native script for other languages).
 2. romanization: clear phonetic/romanized guide for the partner's sentence.
