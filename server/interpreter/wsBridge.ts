@@ -51,7 +51,6 @@ import {
   translateSpeculativePhraseStream,
   translateTextUniversal,
   sanitizeGlossaryEntries,
-  buildStyleAndGlossaryHint,
   type InterpreterTone,
   type InterpreterGlossaryEntry,
 } from './translationEngine.ts';
