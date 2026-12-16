@@ -794,6 +794,8 @@ export function attachInterpreterWs(
         audioByteLength: ch.outputAudioBytes,
         audioChunkCount: ch.outputAudioChunks,
         transcriptCharacterCount: ch.outputTranscriptCharacters,
+        transcriptWordCount: ch.outputBuffer.trim().split(/\s+/u).filter(Boolean).length,
+        targetLanguage: ch.targetLanguage,
         sampleRate: 24_000,
       });
       if (ch.outputAudioBytes > 0 || diagnostics.audioChunkCount > 0 || diagnostics.transcriptCharacterCount > 0) {
@@ -814,8 +816,16 @@ export function attachInterpreterWs(
               audioByteLength: ch.outputAudioBytes,
               transcriptCharacterCount: diagnostics.transcriptCharacterCount,
               audioMsPerTranscriptCharacter: diagnostics.audioMsPerTranscriptCharacter,
+              estimatedSpeechDurationMs: diagnostics.estimatedSpeechDurationMs,
+              potentialAudioOverrun: diagnostics.potentialAudioOverrun,
+              targetLanguage: ch.targetLanguage,
             },
           });
+          if (diagnostics.potentialAudioOverrun) {
+            console.warn(
+              `[interpreter] potential translated-audio overrun on channel ${ch.channel}: ${diagnostics.audioDurationMs}ms for ${diagnostics.transcriptCharacterCount} transcript characters`,
+            );
+          }
         } catch {}
         safeSend(ws, {
           type: 'session.metrics',
@@ -825,6 +835,8 @@ export function attachInterpreterWs(
           audioChunkCount: diagnostics.audioChunkCount,
           transcriptCharacterCount: diagnostics.transcriptCharacterCount,
           audioMsPerTranscriptCharacter: diagnostics.audioMsPerTranscriptCharacter,
+          estimatedSpeechDurationMs: diagnostics.estimatedSpeechDurationMs,
+          potentialAudioOverrun: diagnostics.potentialAudioOverrun,
         });
       }
       resetDirectOutputDiagnostics(ch);
