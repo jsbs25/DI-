@@ -11,6 +11,7 @@ import {
   resumeUnifiedTask,
 } from '../agentRuntime/unifiedTaskStore.ts';
 import { closeRuntimeDb } from '../agentRuntime/runtimeDb.ts';
+import { registerMcpAndUnifiedRuntimeRoutes } from './routes.ts';
 
 test('MCP JSON-RPC lists ONE ToolRegistry tools and enforces confirmation gates on high-risk tools', async () => {
   const initRes = await handleMcpJsonRpc(
@@ -82,6 +83,45 @@ test('MCP never labels schema validation alone as successful execution', async (
   );
   assert.equal(noExecutor.error?.code, -32005);
   assert.equal(noExecutor.error?.data?.executionStarted, false);
+});
+
+test('MCP HTTP route dispatches server tools through ONE ToolExecutor', async () => {
+  const handlers = new Map<string, (req: any, res: any) => unknown>();
+  const fakeApp = {
+    get: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`GET ${path}`, handler),
+    post: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`POST ${path}`, handler),
+  };
+  registerMcpAndUnifiedRuntimeRoutes(fakeApp as any, {
+    getSessionUser: () => ({ id: 'mcp_route_user' }),
+    isBoss: () => false,
+  });
+  const handler = handlers.get('POST /api/mcp/rpc');
+  assert.ok(handler, 'MCP RPC route should be registered');
+
+  const response: { statusCode: number; body?: any } = { statusCode: 200 };
+  const res = {
+    status(code: number) { response.statusCode = code; return this; },
+    json(body: unknown) { response.body = body; return this; },
+  };
+  await handler!(
+    {
+      body: {
+        jsonrpc: '2.0',
+        id: 'route_exec_1',
+        method: 'tools/call',
+        params: { name: 'tool_catalog', arguments: {} },
+      },
+      query: {},
+      headers: {},
+    },
+    res,
+  );
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body?.error, undefined);
+  const executed = response.body?.result?.structuredContent;
+  assert.equal(executed?.ok, true);
+  assert.ok(Array.isArray(executed?.tools), 'tool_catalog must return the real registered tool catalogue');
+  assert.ok(executed.tools.length > 0);
 });
 
 test('Unified Task State Machine enforces idempotency, checkpoint pause/resume, and user isolation', () => {
