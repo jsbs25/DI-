@@ -1036,7 +1036,7 @@ export function attachInterpreterWs(
             seq !== ch.liveRefineSeq ||
             ch.activeSegmentId !== segIdAtSchedule ||
             ch.inputBuffer.trim() !== liveSrc,
-          onPartial: (refinedSoFar) => {
+          onPartial: (refinedSoFar, latencyMs) => {
             if (
               socketClosed ||
               ch.closing ||
