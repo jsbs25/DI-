@@ -38,16 +38,10 @@ import {
   RefreshCw,
   Search,
   Send,
-  Feather,
-  Settings,
-  Sun,
-  Moon,
+  SlidersHorizontal,
   Square,
-  Trash2,
-  UserCheck,
   Users,
   Volume2,
-  VolumeX,
   X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
@@ -65,7 +59,6 @@ import type {
   InterpreterSegment,
   InterpreterSession,
   LiveKitCaptionEvent,
-  LivePartialState,
   PdfLayoutType,
   PipelineVersion,
 } from '../../services/interpreter/types';
@@ -83,22 +76,20 @@ import {
 } from '../../services/interpreter/transcriptStore';
 import { ChunkedRecordingUploader, InterpreterAudioEngine, supportsSystemAudioCapture } from '../../services/interpreter/audioEngine';
 import type { InterpreterAudioSource, SyncAiIntent, SyncAiMessage } from '../../services/interpreter/types';
-import { LecSyncOrbStage } from './LecSyncOrbStage';
-import { LecSyncLiveStreamView, type LiveStreamCardItem } from './LecSyncLiveStreamView';
+import type { LiveStreamCardItem } from './LecSyncLiveStreamView';
+import { InterpreterSettingsDrawer } from './InterpreterSettingsDrawer';
 import {
-  LecSyncAiTab,
-  LecSyncBottomNav,
-  LecSyncFoldersTab,
-  LecSyncSettingsTab,
-  type LecSyncNavTab,
-} from './LecSyncSecondaryViews';
+  ArchiveWorkspaceView,
+  CompanionNotesView,
+  LiveTranslatorCanvas,
+} from './InterpreterWorkspaceViews';
 import { LiveKitInterpreterSidecar, type LiveKitParticipantTrackState } from '../../services/interpreter/livekitBridge';
-import { ElasticSlider, SegmentedControl, WaveBars, oneToast } from '../ui/interactions.tsx';
+import { oneToast } from '../ui/interactions.tsx';
 import { LanguageSelectorModal } from './LanguageSelectorModal';
 import { CompanionViewer } from './CompanionViewer.tsx';
 import { QrCodeSvg } from './QrCodeSvg.tsx';
-import { INTERPRETER_SCENE_PRESETS, type InterpreterScenePreset } from '../../services/interpreter/scenePresets.ts';
-import LiveIntelligence, { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
+import { type InterpreterScenePreset } from '../../services/interpreter/scenePresets.ts';
+import { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
 
 export interface OneInterpreterProps {
   lang?: Language;
@@ -592,8 +583,10 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   // Active mode & languages
   const [mode, setMode] = useState<InterpreterMode>('classroom');
-  // LecSync workspace state
-  const [lecTab, setLecTab] = useState<LecSyncNavTab>('record');
+  // DeepL x Linear clean workspace state (lands directly on live bilingual workspace)
+  const [workspaceTab, setWorkspaceTab] = useState<'live' | 'archive' | 'notes'>('live');
+  const [settingsDrawerOpen, setSettingsDrawerOpen] = useState<boolean>(false);
+  const [silenceStandby, setSilenceStandby] = useState<boolean>(false);
   const [audioSource, setAudioSource] = useState<InterpreterAudioSource>('mic');
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [folders, setFolders] = useState<string[]>(['未分类', '上课', '会议']);
@@ -916,7 +909,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   }, [capabilities?.guestBreaker?.tripped, capabilities?.guestBreaker?.message]);
 
   useEffect(() => {
-    if (!showAudioMixer || !navigator.mediaDevices?.enumerateDevices) return;
+    if (!settingsDrawerOpen || !navigator.mediaDevices?.enumerateDevices) return;
     const refreshDevices = () => {
       void navigator.mediaDevices.enumerateDevices().then((list) => {
         setInputDevices(list.filter((device) => device.kind === 'audioinput'));
@@ -926,7 +919,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     refreshDevices();
     navigator.mediaDevices.addEventListener?.('devicechange', refreshDevices);
     return () => navigator.mediaDevices.removeEventListener?.('devicechange', refreshDevices);
-  }, [showAudioMixer]);
+  }, [settingsDrawerOpen]);
 
   useEffect(() => {
     try {
@@ -1006,6 +999,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const displayLangName = useCallback(
     (code: string) => {
+      if (isZh && (code === 'zh' || code === 'zh-CN' || code === 'zh-Hans')) {
+        return '中文（简体）';
+      }
       const spec = langByCode.get(code);
       if (!spec) return code.toUpperCase();
       if (isZh) return spec.nameZh || spec.nameNative;
@@ -1124,12 +1120,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const handleStartInterpreter = async () => {
     if (startingRef.current) return;
-    if (recordEnabled && !consentConfirmed) {
-      setShowConsentPrompt(true);
-      return;
-    }
 
     startingRef.current = true;
+    setSilenceStandby(false);
     try {
       // F6：游客付费路已熔断——不开麦克风，直接降级免费文字翻译并明示。
       const gb = capabilities?.guestBreaker;
@@ -1151,6 +1144,9 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         {
           onStatusChange: (status) => {
             setEngineStatus(status);
+          },
+          onStandbyStateChange: (standby) => {
+            setSilenceStandby(standby);
           },
           onRouteResolved: () => {},
           onOutputModeChange: (m) => setAudioOutputMode(m),
@@ -1311,6 +1307,30 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   };
 
   const handleStopInterpreter = async () => {
+    // 1. First pause the audio engine while keeping micStream tracks alive
+    //    so MediaRecorder can cleanly flush and finalize its last audio chunk!
+    engineRef.current?.setPaused(true);
+    setSilenceStandby(false);
+    setAudioLevel(0);
+
+    // 2. Finalize chunked recording BEFORE tearing down MediaStream tracks
+    if (recorderRef.current) {
+      const uploader = recorderRef.current;
+      recorderRef.current = null;
+      const rec = await uploader.stopAndFinalize();
+      if (rec) {
+        setRecordings((prev) => [rec, ...prev.filter((r) => r.id !== rec.id)]);
+        const urlRes = await fetch(`/api/interpreter/recordings/${encodeURIComponent(rec.id)}/signed-url`, {
+          method: 'POST',
+          credentials: 'include',
+        });
+        const urlData = await urlRes.json().catch(() => null);
+        if (urlData?.streamUrl) setActiveAudioUrl(urlData.streamUrl);
+        showToast(t.toastRecSaved);
+      }
+    }
+
+    // 3. Now safely stop the engine and release microphone tracks
     engineRef.current?.stop();
     engineRef.current = null;
     setTranscriptStore((prev) => {
@@ -1328,21 +1348,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     // F6：降级明示不因停止而消失（额度恢复前仍显示原因）
     setTextOnlyMode(degradedNotice ? true : false);
     setEngineStatus(degradedNotice ? 'text-only' : 'idle');
-
-    if (recorderRef.current) {
-      const rec = await recorderRef.current.stopAndFinalize();
-      recorderRef.current = null;
-      if (rec) {
-        setRecordings((prev) => [rec, ...prev.filter((r) => r.id !== rec.id)]);
-        const urlRes = await fetch(`/api/interpreter/recordings/${encodeURIComponent(rec.id)}/signed-url`, {
-          method: 'POST',
-          credentials: 'include',
-        });
-        const urlData = await urlRes.json().catch(() => null);
-        if (urlData?.streamUrl) setActiveAudioUrl(urlData.streamUrl);
-        showToast(t.toastRecSaved);
-      }
-    }
 
     if (activeSession) {
       const endedId = activeSession.id;
@@ -1584,13 +1589,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         return;
       }
       if (data.document) setDocuments((prev) => [data.document, ...prev]);
-      if (data.document?.id) {
-        // Stable same-origin URL: the download route re-checks the current account
-        // or guest:<ip> owner, so the visible link does not expire after 15 minutes.
-        setLatestPdfUrl(`/api/interpreter/documents/${encodeURIComponent(data.document.id)}/download`);
-      } else if (data.downloadUrl) {
-        setLatestPdfUrl(data.downloadUrl);
-      }
+      if (data.downloadUrl) setLatestPdfUrl(data.downloadUrl);
       showToast(t.toastPdfDone(data.document?.pageCount || 1));
     } catch {
       showToast(t.toastNetwork);
@@ -1982,7 +1981,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const handleTapOrb = async () => {
     if (isLive && !isPaused) {
-      setLecTab('translate');
+      setWorkspaceTab('live');
       return;
     }
     if (isLive && isPaused) {
@@ -1990,7 +1989,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       return;
     }
     setSavedBanner(null);
-    setLecTab('translate');
+    setWorkspaceTab('live');
     await handleStartInterpreter();
   };
 
@@ -1999,7 +1998,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     engineRef.current?.setPaused(true);
     recorderRef.current?.pause();
     setIsPaused(true);
-    setLecTab('record');
   };
 
   const handleResumeInterpreter = () => {
@@ -2010,7 +2008,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     engineRef.current?.setPaused(false);
     recorderRef.current?.resume();
     setIsPaused(false);
-    setLecTab('translate');
+    setWorkspaceTab('live');
   };
 
   const handleEndAndSaveSession = async () => {
@@ -2018,8 +2016,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     const sessionToRefineId = activeSession?.id || null;
     setIsPaused(false);
     await handleStopInterpreter();
-    setLecTab('record');
-    setSavedBanner('上一场录音已保存，音频与纪要稍后生成');
+    setSavedBanner(recordEnabled ? '本场翻译与录音已安全保存' : '本场翻译记录已保存');
     if (hadSegments && sessionToRefineId) {
       void handleOptimizeTranscript({ silent: true }).then(() => {
         void fetchArchive();
@@ -2160,8 +2157,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
     }
   };
 
-  const showBottomNavOnMobile = !(lecTab === 'translate' && (isLive || isPaused));
-
   return (
     <div
       className="relative flex h-[var(--one-vvh,100dvh)] w-full flex-col overflow-hidden font-sans"
@@ -2174,32 +2169,32 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         paddingRight: 'var(--one-safe-right, 0px)',
         ...(theme === 'dark'
           ? {
-              backgroundColor: '#0B0B0C',
-              color: '#F4F4F0',
-              '--i2-bg': '#0B0B0C',
-              '--i2-surface': '#131316',
-              '--i2-surface-raised': '#1A1A1E',
-              '--i2-surface-sunken': '#0E0E10',
-              '--i2-fill-secondary': '#1C1C20',
-              '--i2-border': '#222226',
-              '--i2-separator': '#222226',
-              '--i2-text': '#F4F4F0',
-              '--i2-text-secondary': '#8A8A8E',
-              '--i2-text-tertiary': '#636368',
+              backgroundColor: '#0D0E11',
+              color: '#F3F4F6',
+              '--i2-bg': '#0D0E11',
+              '--i2-surface': '#141519',
+              '--i2-surface-raised': '#1A1C22',
+              '--i2-surface-sunken': '#0A0B0E',
+              '--i2-fill-secondary': '#1E2028',
+              '--i2-border': '#23262F',
+              '--i2-separator': '#23262F',
+              '--i2-text': '#F3F4F6',
+              '--i2-text-secondary': '#9CA3AF',
+              '--i2-text-tertiary': '#6B7280',
             }
           : {
               backgroundColor: '#FFFFFF',
-              color: '#111111',
+              color: '#111827',
               '--i2-bg': '#FFFFFF',
-              '--i2-surface': '#F7F7F5',
+              '--i2-surface': '#F8F9FA',
               '--i2-surface-raised': '#FFFFFF',
-              '--i2-surface-sunken': '#F2F2EE',
-              '--i2-fill-secondary': '#EBEBE6',
-              '--i2-border': '#E4E4E0',
-              '--i2-separator': '#E4E4E0',
-              '--i2-text': '#111111',
-              '--i2-text-secondary': '#6B6B68',
-              '--i2-text-tertiary': '#8C8C88',
+              '--i2-surface-sunken': '#F3F4F6',
+              '--i2-fill-secondary': '#ECEEF2',
+              '--i2-border': '#E5E7EB',
+              '--i2-separator': '#E5E7EB',
+              '--i2-text': '#111827',
+              '--i2-text-secondary': '#4B5563',
+              '--i2-text-tertiary': '#9CA3AF',
             }),
       } as React.CSSProperties}
       dir={isAr ? 'rtl' : 'ltr'}
@@ -2231,14 +2226,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           };
           return (
             <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
-              <div className="flex min-h-0 flex-1 rotate-180 flex-col justify-between rounded-3xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
+              <div className="flex min-h-0 flex-1 rotate-180 flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[var(--i2-text)]">{displayLangName(otherLanguage)}</span>
                   <button
                     type="button"
                     onClick={() => triggerHalfMic('B')}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white cursor-pointer"
-                    style={{ background: isLive && activeSpeakerDir === 'B' ? '#FF4F00' : '#111111' }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-medium text-white cursor-pointer"
+                    style={{ background: isLive && activeSpeakerDir === 'B' ? '#DC2626' : '#2563EB' }}
                   >
                     <span>{isLive && activeSpeakerDir === 'B' ? '停止' : '对方说话'}</span>
                   </button>
@@ -2249,17 +2244,17 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   </p>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center justify-between px-2 text-xs text-slate-400">
+              <div className="flex shrink-0 items-center justify-between px-2 text-xs text-[var(--i2-text-tertiary)]">
                 <span>{displayLangName(otherLanguage)} ⇅ {displayLangName(myLanguage)}</span>
                 <button
                   type="button"
                   onClick={() => setSplitView(false)}
-                  className="rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--i2-text)] cursor-pointer"
+                  className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] cursor-pointer"
                 >
                   退出面对面分屏
                 </button>
               </div>
-              <div className="flex min-h-0 flex-1 flex-col justify-between rounded-3xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
+              <div className="flex min-h-0 flex-1 flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
                 <div className="my-auto overflow-y-auto py-3">
                   <p dir={meIsRtl ? 'rtl' : 'ltr'} className="text-2xl sm:text-3xl font-semibold leading-snug text-[var(--i2-text)] break-words">
                     {mePanelText || '点击下方按钮开始说话…'}
@@ -2270,8 +2265,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   <button
                     type="button"
                     onClick={() => triggerHalfMic('A')}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-xs font-medium text-white cursor-pointer"
-                    style={{ background: isLive && activeSpeakerDir === 'A' ? '#FF4F00' : '#111111' }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-medium text-white cursor-pointer"
+                    style={{ background: isLive && activeSpeakerDir === 'A' ? '#DC2626' : '#2563EB' }}
                   >
                     <span>{isLive && activeSpeakerDir === 'A' ? '停止' : '我方说话'}</span>
                   </button>
@@ -2282,53 +2277,190 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         })()
       ) : (
         <>
-          {lecTab === 'record' && (
-            <LecSyncOrbStage
-              theme={theme}
-              mode={mode}
-              onSelectMode={(nextMode) => setMode(nextMode)}
-              audioSource={audioSource}
-              onSelectAudioSource={handleSelectAudioSource}
-              myLanguage={myLanguage}
-              otherLanguage={otherLanguage}
-              myLanguageLabel={myLangSpec?.nameEn || displayLangName(myLanguage)}
-              otherLanguageLabel={otherLangSpec?.nameEn || displayLangName(otherLanguage)}
-              onOpenMyLang={() => setLangModalTarget('my')}
-              onOpenOtherLang={() => setLangModalTarget('other')}
-              onSwapLanguages={handleSwapLanguages}
-              lifecycle={lecLifecycle}
-              elapsedSec={elapsedSec}
-              savedBanner={savedBanner}
-              onDismissSavedBanner={() => setSavedBanner(null)}
-              onTapOrb={() => void handleTapOrb()}
-              onResumeLive={handleResumeInterpreter}
-              onEndAndSave={() => void handleEndAndSaveSession()}
-              onOpenSettings={() => setLecTab('settings')}
-              onNavigateHome={onNavigateHome}
-              degradedNotice={degradedNotice}
-              acousticTelemetry={acousticTelemetry}
-            />
-          )}
+          {/* Single 52px Professional Top Hairline Header (DeepL x Linear) */}
+          <header className="shrink-0 border-b border-[var(--i2-border)] bg-[var(--i2-bg)]">
+            <div className="flex h-[52px] items-center justify-between gap-2 px-3 sm:px-5">
+              {/* Left: Back + Clean Language Pair Bar */}
+              <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+                {onNavigateHome && (
+                  <button
+                    type="button"
+                    onClick={onNavigateHome}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--i2-text-secondary)] transition hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
+                    aria-label={isZh ? '返回首页' : 'Home'}
+                  >
+                    {isAr ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
+                  </button>
+                )}
 
-          {lecTab === 'translate' && (
-            <LecSyncLiveStreamView
-              theme={theme}
-              mode={mode}
+                <div className="flex min-w-0 items-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setLangModalTarget('my')}
+                    className="max-w-[96px] sm:max-w-[130px] truncate rounded-md px-2 py-1 font-medium text-[var(--i2-text)] transition hover:bg-[var(--i2-bg)] cursor-pointer"
+                  >
+                    {displayLangName(myLanguage)}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSwapLanguages}
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--i2-text-tertiary)] transition hover:bg-[var(--i2-bg)] hover:text-[var(--i2-text)] cursor-pointer"
+                    title={t.swapLang}
+                    aria-label={t.swapLang}
+                  >
+                    <ArrowLeftRight className="h-3 w-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLangModalTarget('other')}
+                    className="max-w-[96px] sm:max-w-[130px] truncate rounded-md px-2 py-1 font-medium text-[var(--i2-text)] transition hover:bg-[var(--i2-bg)] cursor-pointer"
+                  >
+                    {displayLangName(otherLanguage)}
+                  </button>
+                </div>
+              </div>
+
+              {/* Center: Clean 3-Tab Segmented Switcher (Desktop) */}
+              <nav
+                aria-label="翻译工作区视图"
+                className="hidden md:flex items-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-0.5 text-xs"
+              >
+                {(
+                  [
+                    { id: 'live', label: '实时同传' },
+                    { id: 'archive', label: '历史与手记' },
+                    { id: 'notes', label: '伴听整理' },
+                  ] as const
+                ).map((item) => {
+                  const active = workspaceTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setWorkspaceTab(item.id);
+                        if (item.id === 'archive') void fetchArchive();
+                      }}
+                      className={`rounded-md px-3 py-1 font-medium transition cursor-pointer ${
+                        active
+                          ? 'bg-[var(--i2-bg)] text-[var(--i2-text)] shadow-xs'
+                          : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </nav>
+
+              {/* Right: Settings Drawer Trigger + Single Primary Action */}
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSettingsDrawerOpen(true)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] transition hover:border-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)] cursor-pointer"
+                  title="高级设置"
+                  aria-label="高级设置"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                </button>
+
+                {lecLifecycle === 'idle' && (
+                  <button
+                    type="button"
+                    onClick={() => void handleTapOrb()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white transition hover:bg-[#1D4ED8] cursor-pointer"
+                  >
+                    <Mic className="h-3.5 w-3.5" />
+                    <span>开始同传</span>
+                  </button>
+                )}
+
+                {lecLifecycle === 'connecting' && (
+                  <button
+                    type="button"
+                    disabled
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB]/80 px-3 text-xs font-medium text-white"
+                  >
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>连接中…</span>
+                  </button>
+                )}
+
+                {(lecLifecycle === 'recording' || lecLifecycle === 'paused') && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={lecLifecycle === 'paused' ? handleResumeInterpreter : handlePauseInterpreter}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs font-medium text-[var(--i2-text)] transition hover:border-[var(--i2-text-tertiary)] cursor-pointer"
+                    >
+                      {lecLifecycle === 'paused' ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                      <span className="hidden sm:inline">{lecLifecycle === 'paused' ? '继续' : '暂停'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleEndAndSaveSession()}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#DC2626] px-2.5 sm:px-3 text-xs font-medium text-white transition hover:bg-[#B91C1C] cursor-pointer"
+                    >
+                      <Square className="h-3 w-3 fill-current" />
+                      <span>结束</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Compact Mobile 3-Tab Switcher */}
+            <div className="flex md:hidden border-t border-[var(--i2-border)] px-3 py-1.5">
+              <div className="grid w-full grid-cols-3 gap-1 rounded-lg bg-[var(--i2-surface)] p-0.5 text-xs">
+                {(
+                  [
+                    { id: 'live', label: '实时同传' },
+                    { id: 'archive', label: '历史与手记' },
+                    { id: 'notes', label: '伴听整理' },
+                  ] as const
+                ).map((item) => {
+                  const active = workspaceTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setWorkspaceTab(item.id);
+                        if (item.id === 'archive') void fetchArchive();
+                      }}
+                      className={`rounded-md py-1 font-medium transition cursor-pointer ${
+                        active
+                          ? 'bg-[var(--i2-bg)] text-[var(--i2-text)] shadow-xs'
+                          : 'text-[var(--i2-text-secondary)]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </header>
+
+          {/* Main Workspace Canvas */}
+          {workspaceTab === 'live' && (
+            <LiveTranslatorCanvas
               lifecycle={lecLifecycle}
+              silenceStandby={silenceStandby}
+              recState={recState}
+              recordEnabled={recordEnabled}
               elapsedSec={elapsedSec}
               audioLevel={audioLevel}
-              folderName={currentFolder}
-              folders={folders}
-              onChangeFolder={(f) => void handleChangeCurrentFolder(f)}
-              onCreateFolder={handleCreateFolder}
+              degradedNotice={degradedNotice}
+              savedBanner={savedBanner}
+              onDismissSavedBanner={() => setSavedBanner(null)}
               finalizedCards={finalizedLiveCards}
               livePartial={activeLivePartial}
               langByCode={langByCode}
-              onBackToOrb={() => setLecTab('record')}
-              onPause={handlePauseInterpreter}
-              onResume={handleResumeInterpreter}
-              onEndAndSave={() => void handleEndAndSaveSession()}
-              onStartNew={() => void handleTapOrb()}
+              myLanguageLabel={displayLangName(myLanguage)}
+              otherLanguageLabel={displayLangName(otherLanguage)}
+              onStartLive={() => void handleTapOrb()}
               onReplaySegment={(seg) => void handleReplaySegment(seg)}
               replayingSegId={replayingSegId}
               onCopyText={(id, src, tgt) => void handleCopyBubble(id, src, tgt)}
@@ -2343,40 +2475,27 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                 })
               }
               onRenameSpeaker={(segId, nextName) => void handleInlineRenameSpeaker(segId, nextName)}
+              onSavePhrase={(seg) =>
+                void handleSaveToLanguageCenter(
+                  seg.sourceText,
+                  seg.translatedText,
+                  seg.sourceLanguage || otherLanguage,
+                  activeSession?.title,
+                )
+              }
+              activeAudioUrl={activeAudioUrl}
+              audioPlayerRef={audioPlayerRef}
               showQuickText={showQuickInput || textOnlyMode}
               quickText={quickText}
               onChangeQuickText={setQuickText}
               onSubmitQuickText={(e) => void handleSendQuickText(e)}
               sendingQuickText={sendingQuickText}
-              onOpenQrShare={() => void handleOpenQrShare()}
-              creatingQrShare={creatingQrShare}
-              aiMessages={syncAiMessages}
-              aiLoading={syncAiLoading}
-              onAskSyncAi={(opts) => void handleAskSyncAi(opts)}
-              onOpenFullSyncAi={() => setLecTab('ai')}
-              acousticTelemetry={acousticTelemetry}
+              streamEndRef={streamEndRef}
             />
           )}
 
-          {lecTab === 'ai' && (
-            <LecSyncAiTab
-              theme={theme}
-              mode={mode}
-              sessionTitle={activeSession?.title || ''}
-              segmentCount={finalizedLiveCards.length}
-              aiMessages={syncAiMessages}
-              aiLoading={syncAiLoading}
-              refinementBundle={refinementBundle}
-              refining={refining}
-              onAskSyncAi={(opts) => void handleAskSyncAi(opts)}
-              onTriggerRefine={() => void handleOptimizeTranscript({ silent: true })}
-              onClearMessages={() => setSyncAiMessages([])}
-            />
-          )}
-
-          {lecTab === 'folders' && (
-            <LecSyncFoldersTab
-              theme={theme}
+          {workspaceTab === 'archive' && (
+            <ArchiveWorkspaceView
               folders={folders}
               selectedFolder={selectedArchiveFolder}
               onSelectFolder={setSelectedArchiveFolder}
@@ -2390,7 +2509,6 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               activeSessionId={activeSession?.id || null}
               activeAudioUrl={activeAudioUrl}
               documents={documents}
-              latestPdfUrl={latestPdfUrl}
               pdfLayout={pdfLayout}
               onChangePdfLayout={setPdfLayout}
               generatingPdf={generatingPdf}
@@ -2400,52 +2518,67 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               onMoveSessionFolder={(sid, fn) => void handleMoveArchiveFolder(sid, fn)}
               onDeleteSession={(sid) => void handleDeleteSession(sid)}
               onGeneratePdf={() => void handleGeneratePdf()}
-              onJumpToTranslate={() => setLecTab('translate')}
-              onJumpToAi={() => setLecTab('ai')}
+              onJumpToLive={() => setWorkspaceTab('live')}
             />
           )}
 
-          {lecTab === 'settings' && (
-            <LecSyncSettingsTab
-              theme={theme}
-              onToggleTheme={onToggleTheme}
-              audioControls={audioControls}
-              onUpdateAudioControls={(patch) => setAudioControls((prev) => ({ ...prev, ...patch }))}
-              audioOutputMode={audioOutputMode}
-              inputDevices={inputDevices}
-              recordEnabled={recordEnabled}
-              onToggleRecordEnabled={setRecordEnabled}
-              showQuickInput={showQuickInput}
-              onToggleQuickInput={setShowQuickInput}
-              translationTone={translationTone}
-              onChangeTone={setTranslationTone}
-              customGlossary={customGlossary}
-              onAddGlossary={(source, target) =>
-                setCustomGlossary((prev) => [...prev, { source, target }])
+          {workspaceTab === 'notes' && (
+            <CompanionNotesView
+              mode={mode}
+              sessionTitle={activeSession?.title || ''}
+              segmentCount={finalizedLiveCards.length}
+              aiMessages={syncAiMessages}
+              aiLoading={syncAiLoading}
+              refinementBundle={refinementBundle}
+              refining={refining}
+              onAskSyncAi={(opts) => void handleAskSyncAi(opts)}
+              onTriggerRefine={() => void handleOptimizeTranscript({ silent: true })}
+              onClearMessages={() => setSyncAiMessages([])}
+              onAddVocabToLangCenter={(term, translation) =>
+                void handleSaveToLanguageCenter(term, translation, otherLanguage, activeSession?.title)
               }
-              onRemoveGlossary={(idx) =>
-                setCustomGlossary((prev) => prev.filter((_, i) => i !== idx))
-              }
-              preferProvider={preferProvider}
-              onChangePreferProvider={setPreferProvider}
-              onOpenQrShare={() => void handleOpenQrShare()}
-              creatingQrShare={creatingQrShare}
-              onOpenSplitView={() => setSplitView(true)}
-              firstTokenMs={firstTokenMs}
             />
           )}
 
-          <div className={showBottomNavOnMobile ? 'block' : 'hidden lg:block'}>
-            <LecSyncBottomNav
-              theme={theme}
-              activeTab={lecTab}
-              onSelectTab={(nextTab) => {
-                setLecTab(nextTab);
-                if (nextTab === 'folders') void fetchArchive();
-              }}
-              hasActiveRecording={isLive}
-            />
-          </div>
+          <InterpreterSettingsDrawer
+            open={settingsDrawerOpen}
+            onClose={() => setSettingsDrawerOpen(false)}
+            theme={theme}
+            onToggleTheme={onToggleTheme}
+            mode={mode}
+            onSelectMode={setMode}
+            audioSource={audioSource}
+            onSelectAudioSource={handleSelectAudioSource}
+            activeSpeakerDir={activeSpeakerDir}
+            onSwitchDirection={handleSwitchDirection}
+            myLanguageLabel={displayLangName(myLanguage)}
+            otherLanguageLabel={displayLangName(otherLanguage)}
+            audioControls={audioControls}
+            onUpdateAudioControls={(patch) => setAudioControls((prev) => ({ ...prev, ...patch }))}
+            inputDevices={inputDevices}
+            recordEnabled={recordEnabled}
+            onToggleRecordEnabled={setRecordEnabled}
+            showQuickInput={showQuickInput}
+            onToggleQuickInput={setShowQuickInput}
+            translationTone={translationTone}
+            onChangeTone={setTranslationTone}
+            customGlossary={customGlossary}
+            onAddGlossary={(source, target) =>
+              setCustomGlossary((prev) => [...prev, { source, target }])
+            }
+            onRemoveGlossary={(idx) =>
+              setCustomGlossary((prev) => prev.filter((_, i) => i !== idx))
+            }
+            onOpenQrShare={() => {
+              setSettingsDrawerOpen(false);
+              void handleOpenQrShare();
+            }}
+            creatingQrShare={creatingQrShare}
+            onOpenSplitView={() => {
+              setSettingsDrawerOpen(false);
+              setSplitView(true);
+            }}
+          />
         </>
       )}
 

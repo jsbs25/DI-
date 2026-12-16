@@ -27,6 +27,7 @@ import {
   retranslateChineseOnly,
   sanitizeChineseOutput,
 } from './transcriptClean.ts';
+import { normalizeChineseScript, toSimplifiedChinese } from './chineseScript.ts';
 import { detectSpokenLanguage, resolveBidirectionalRoute } from './languageDetector.ts';
 
 export type InterpreterTone = 'natural' | 'formal' | 'casual';
@@ -244,7 +245,8 @@ async function translateViaFreeGoogleRace(
   target: string,
 ): Promise<{ translatedText: string; detectedSourceLanguage: string; provider: string } | null> {
   const q = encodeURIComponent(text);
-  const sl = source === 'auto' ? 'auto' : source;
+  const sl = source === 'auto' ? 'auto' : source === 'zh' ? 'zh-CN' : source;
+  const tl = target === 'zh' ? 'zh-CN' : target;
   const lanes: Array<{ client: string; label: string }> = [
     { client: 'gtx', label: 'Google 免费竞速 (gtx)' },
     { client: 'dict-chrome-ex', label: 'Google 免费竞速 (dict-chrome-ex)' },
@@ -252,7 +254,7 @@ async function translateViaFreeGoogleRace(
   const attempts = lanes.map(async ({ client, label }) => {
     try {
       const res = await fetch(
-        `https://translate.googleapis.com/translate_a/single?client=${client}&sl=${sl}&tl=${target}&dt=t&q=${q}`,
+        `https://translate.googleapis.com/translate_a/single?client=${client}&sl=${sl}&tl=${tl}&dt=t&q=${q}`,
         { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(2500) },
       );
       if (!res.ok) return null;
@@ -828,15 +830,15 @@ export async function optimizeSessionTranscript(opts: {
           return {
             ok: true,
             provider: modelName,
-            executiveSummary: String(parsed.executiveSummary || ''),
+            executiveSummary: toSimplifiedChinese(String(parsed.executiveSummary || '')),
             keyVocabulary: Array.isArray(parsed.keyVocabulary) ? parsed.keyVocabulary : [],
             glossary: Array.isArray(parsed.glossary) ? parsed.glossary : [],
-            learningNotes: String(parsed.learningNotes || ''),
+            learningNotes: toSimplifiedChinese(String(parsed.learningNotes || '')),
             refinedSegments: parsed.refinedSegments.map((s: any) => ({
               rawSegmentId: String(s.rawSegmentId || ''),
-              refinedSourceText: String(s.refinedSourceText || ''),
-              refinedTranslatedText: String(s.refinedTranslatedText || ''),
-              terminologyNotes: String(s.terminologyNotes || ''),
+              refinedSourceText: normalizeChineseScript(String(s.refinedSourceText || '')),
+              refinedTranslatedText: normalizeChineseScript(String(s.refinedTranslatedText || '')),
+              terminologyNotes: toSimplifiedChinese(String(s.terminologyNotes || '')),
               uncertainFlags: Array.isArray(s.uncertainFlags) ? s.uncertainFlags.map(String) : [],
             })),
           };

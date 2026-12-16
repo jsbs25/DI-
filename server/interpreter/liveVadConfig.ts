@@ -8,8 +8,8 @@
  */
 export const LIVE_ACTIVITY_DETECTION = Object.freeze({
   disabled: false,
-  prefixPaddingMs: 120,
-  silenceDurationMs: 750,
+  prefixPaddingMs: 280,
+  silenceDurationMs: 700,
 });
 
 const LANGUAGE_HINT_RE = /^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i;
@@ -34,10 +34,9 @@ export function resolveLiveInputLanguageHints(
     const parts = value.split('-');
     const language = parts[0].toLowerCase();
     const region = parts.slice(1).map((part) => part.length === 2 ? part.toUpperCase() : part).join('-');
-    // ONE's Chinese option means Simplified Mandarin; Gemini 4 documents zh-Hans.
+    // Globally force Simplified Chinese (zh-Hans) across all Chinese variants.
     if (language === 'zh') {
-      const territory = parts[1]?.toUpperCase();
-      return ['TW', 'HK', 'MO'].includes(territory || '') ? 'zh-Hant' : 'zh-Hans';
+      return 'zh-Hans';
     }
     return region ? `${language}-${region}` : language;
   };
