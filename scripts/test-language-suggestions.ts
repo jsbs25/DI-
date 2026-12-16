@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { draftInstantNextSuggestions, filterFreshSuggestions } from '../server/languageCoach.ts';
 
-const root = new URL('..', import.meta.url);
 const serverSource = fs.readFileSync(fileURLToPath(new URL('../server.ts', import.meta.url)), 'utf8');
 const coachSource = fs.readFileSync(fileURLToPath(new URL('../server/languageCoach.ts', import.meta.url)), 'utf8');
 const tutorSource = fs.readFileSync(fileURLToPath(new URL('../src/components/learning/RealtimeArabicVoiceTutor.tsx', import.meta.url)), 'utf8');
@@ -49,7 +48,7 @@ assert.ok(instant.nextReplySuggestions.length > 0, 'instant fallback must return
 for (const level of ['beginner', 'intermediate', 'advanced']) {
   assert.ok(coachSource.includes(`${level} =`), `missing ${level} difficulty guidance`);
 }
-assert.match(serverSource, /parsePreviousSuggestions[\\s\\S]{0,400}slice\\(-60\\)/);
+assert.match(serverSource, /parsePreviousSuggestions[\s\S]{0,400}slice\(-60\)/);
 assert.match(tutorSource, /slice\\(-60\\)/);
 
 console.log('PASS: 20-round / 60-card no-repeat window');
