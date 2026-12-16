@@ -796,7 +796,7 @@ export function attachInterpreterWs(
         transcript: ch.outputBuffer,
         sampleRate: 24_000,
       });
-      if (diagnostics.audioByteLength > 0 || diagnostics.audioChunkCount > 0 || diagnostics.transcriptCharacterCount > 0) {
+      if (ch.outputAudioBytes > 0 || diagnostics.audioChunkCount > 0 || diagnostics.transcriptCharacterCount > 0) {
         try {
           interpreterDb.recordProviderEvent({
             sessionId: boundSessionId || '',
