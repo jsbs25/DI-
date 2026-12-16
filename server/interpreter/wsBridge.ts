@@ -822,7 +822,7 @@ export function attachInterpreterWs(
             type: 'session.error',
             channel: ch.channel,
             code: 'translation_not_finalized',
-            message: '已保留本句识别状态，但没有收到可确认的最终译文；临时预览不会被冒充为正式翻译。',
+            message: '没有收到可确认的最终译文，本句不会被保存为正式翻译。',
             segmentId: ch.activeSegmentId,
           });
         }
@@ -833,6 +833,19 @@ export function attachInterpreterWs(
       // Sanitize cross-script ASR glitches (e.g. stray Japanese kana inside Chinese speech) before evaluation
       const cleanSrc = sanitizeAsrScriptArtifacts(src, ch.sourceLanguage);
       const cleanTgt = sanitizeAsrScriptArtifacts(tgt, ch.targetLanguage);
+      if (!cleanTgt) {
+        if (src) {
+          safeSend(ws, {
+            type: 'session.error',
+            channel: ch.channel,
+            code: 'translation_not_finalized',
+            message: '译文经过语言校验后为空，本句不会被保存为正式翻译。',
+            segmentId: ch.activeSegmentId,
+          });
+        }
+        cancelAndResetChannelTurn(ch, 'empty_sanitized_translation');
+        return;
+      }
 
       // Suppress out-of-pair third-language ASR hallucinations (e.g. Vietnamese "Nhiều hôm" in ZH<->EN session)
       if (isOutOfPairHallucination(cleanSrc, pairA, pairB)) {
