@@ -154,6 +154,10 @@ export interface ComputerUseLoopDependencies {
 const SENSITIVE_FIELD_RE =
   /password|passcode|secret|token|otp|one.?time.?code|verification.?code|cvv|cvc|credit.?card|card.?number|security.?code|\bpin\b|密码|口令|验证码|安全码|信用卡|银行卡/i;
 
+function isRunStopped(run: ComputerUseRun): boolean {
+  return run.status === 'stopped';
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
@@ -343,7 +347,7 @@ export class ComputerUseLoopManager {
   public stopRun(runId: string, userId: string): ComputerUseRun | null {
     const run = this.runs.get(runId);
     if (!run || run.userId !== userId) return null;
-    if (run.status === 'completed' || run.status === 'failed' || run.status === 'stopped') return run;
+    if (run.status === 'completed' || run.status === 'failed' || isRunStopped(run)) return run;
 
     run.status = 'stopped';
     run.pendingConfirm = null;
@@ -532,7 +536,7 @@ export class ComputerUseLoopManager {
       args: Record<string, unknown>,
       context: VoiceToolContext,
     ): Promise<Record<string, unknown>> => {
-      const safeArgs = { ...args, sessionId: run.runId };
+      const safeArgs: Record<string, unknown> = { ...args, sessionId: run.runId };
       const actions = Array.isArray(safeArgs.actions) ? safeArgs.actions : [];
 
       if (browserActionTargetsSensitiveField(actions)) {
@@ -619,7 +623,7 @@ export class ComputerUseLoopManager {
     let lastResult: AgentRunResult | null = null;
 
     for (let gate = 0; gate <= maxConfirmations; gate += 1) {
-      if (input.signal?.aborted || run.status === 'stopped') return null;
+      if (input.signal?.aborted || isRunStopped(run)) return null;
       lastResult = await this.callAgentTask(input);
       if (lastResult.stoppedReason !== 'confirm_required' || !lastResult.confirmRequest) {
         return lastResult;
@@ -646,7 +650,7 @@ export class ComputerUseLoopManager {
       const action = actionFromPendingConfirmation(pending, run.currentUrl);
       const approved = await this.waitForScreenConfirm(run, action);
 
-      if (!approved || run.status === 'stopped' || input.signal?.aborted) {
+      if (!approved || isRunStopped(run) || input.signal?.aborted) {
         const latest = this.getPending(run.runId);
         if (latest?.status === 'pending' && latest.confirmToken === pending.confirmToken) {
           const expired = Date.now() > new Date(latest.expiresAt).getTime();
@@ -769,7 +773,7 @@ export class ComputerUseLoopManager {
     try {
       run.status = 'perceiving';
       this.emit(run);
-      if (controller.signal.aborted || run.status === 'stopped') return;
+      if (controller.signal.aborted || isRunStopped(run)) return;
 
       const renderPage = this.deps.renderPage || headlessRenderSnapshot;
       const snapshotPage = this.deps.snapshotPage || snapshotUrl;
@@ -792,7 +796,7 @@ export class ComputerUseLoopManager {
         perceiveSource = '页面结构快照';
       }
 
-      if (controller.signal.aborted || run.status === 'stopped') return;
+      if (controller.signal.aborted || isRunStopped(run)) return;
 
       const perceived = observePageSnapshot(snapshot, run.lastPerception);
       run.lastPerception = perceived;
@@ -823,14 +827,14 @@ export class ComputerUseLoopManager {
         this.emit(run);
         return;
       }
-      if (controller.signal.aborted || run.status === 'stopped') return;
+      if (controller.signal.aborted || isRunStopped(run)) return;
 
       run.status = 'deciding';
       this.emit(run);
       const input = this.createAgentInput(run, perceived, controller, agentMaxSteps, explicitAction);
       const result = await this.runWithScreenConfirm(run, input);
 
-      if (controller.signal.aborted || run.status === 'stopped' || !result) {
+      if (controller.signal.aborted || isRunStopped(run) || !result) {
         run.status = 'stopped';
         run.pendingConfirm = null;
         run.finalSummary = run.finalSummary || '任务已停止，没有继续执行网页动作。';
@@ -852,7 +856,7 @@ export class ComputerUseLoopManager {
       run.status = 'verifying';
       this.emit(run);
       const readback = await this.verifyBrowserState(run);
-      if (controller.signal.aborted || run.status === 'stopped') return;
+      if (controller.signal.aborted || isRunStopped(run)) return;
 
       const independentlyVerified =
         result.success === true &&
@@ -884,7 +888,7 @@ export class ComputerUseLoopManager {
           readback.evidence;
       this.emit(run);
     } catch (err) {
-      if (run.status === 'stopped' || controller.signal.aborted) return;
+      if (isRunStopped(run) || controller.signal.aborted) return;
       run.status = 'failed';
       run.error = err instanceof Error ? err.message : String(err);
       run.finalSummary = '执行中断：' + run.error;
