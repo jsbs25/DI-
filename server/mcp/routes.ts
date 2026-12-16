@@ -3,6 +3,7 @@
  */
 import type { Express, Request, Response } from 'express';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
+import { executeVoiceServerTool } from '../ai/toolExecutor.ts';
 import { handleMcpJsonRpc, listMcpTools } from './index.ts';
 import {
   completeOrCancelUnifiedTask,
@@ -15,8 +16,13 @@ import {
 } from '../agentRuntime/unifiedTaskStore.ts';
 
 export interface McpRuntimeRoutesDeps {
-  getSessionUser: (req: Request) => { id: string; username?: string } | null | undefined;
-  isBoss?: (user: { id: string; username?: string } | null) => boolean;
+  getSessionUser: (req: Request) => {
+    id: string;
+    username?: string;
+    memberNumber?: string;
+    earthId?: string;
+  } | null | undefined;
+  isBoss?: (user: { id: string; username?: string; memberNumber?: string; earthId?: string } | null) => boolean;
   verifyMutationOrigin?: (req: Request, res: Response) => boolean;
 }
 
@@ -54,11 +60,35 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
     if (!user) return res.status(401).json({ error: 'unauthorized' });
 
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const confirmed = body?.params?.confirmed === true;
+    // MCP clients cannot self-authorize high-risk actions by sending { confirmed: true }.
+    // Until a server-issued, user-approved confirmation token is presented through a
+    // dedicated endpoint, confirmation-required tools remain blocked on this HTTP surface.
+    const confirmed = false;
+    const isBoss = Boolean(deps.isBoss?.(user));
     const rpcRes = await handleMcpJsonRpc(body, {
       userId: user.id,
-      isBoss: Boolean(deps.isBoss?.(user)),
+      isBoss,
       confirmed,
+      executeTool: async (name, args) => {
+        const result = await executeVoiceServerTool(name, args, {
+          uid: user.id,
+          authUserId: user.id,
+          memberNumber: user.memberNumber || user.earthId || undefined,
+          lang: body?.params?.lang === 'en' ? 'en' : 'zh',
+          urlProfileKey: 'mcp',
+          sessionId: `mcp_${String(body?.id ?? 'request').slice(0, 72)}`,
+          confirmed,
+          isBoss,
+        });
+        if (result === null) {
+          return {
+            ok: false,
+            error: 'This tool has no server-side executor and cannot be run through the MCP server.',
+            code: 'mcp_executor_unavailable',
+          };
+        }
+        return result;
+      },
     });
     res.json(rpcRes);
   });

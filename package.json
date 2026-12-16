@@ -17,7 +17,8 @@
     "prebuild": "node -e \"const fs=require('fs');const walk=(d)=>{for(const f of fs.readdirSync(d,{withFileTypes:true})){const p=d+'/'+f.name;if(f.isDirectory())walk(p);else if(f.name.endsWith('.b64.txt'))fs.writeFileSync(p.slice(0,-8),Buffer.from(fs.readFileSync(p,'utf8').trim(),'base64'))}};walk('public');fs.mkdirSync('public/companions',{recursive:true});for(const f of fs.readdirSync('src/assets/companions')){if(f.endsWith('.b64.txt'))fs.writeFileSync('public/companions/'+f.slice(0,-8)+'.png',Buffer.from(fs.readFileSync('src/assets/companions/'+f,'utf8').trim(),'base64'))}\"",
     "prebuild:android": "npm run prebuild",
     "test:one-reading-engine": "tsx scripts/test-one-reading-engine.ts",
-    "test:interpreter-qr-ai": "tsx scripts/test-interpreter-qr-ai-routing.ts"
+    "test:interpreter-qr-ai": "tsx scripts/test-interpreter-qr-ai-routing.ts",
+    "test:ai-engine": "node --import tsx --test server/oneAi/router.privacy.test.ts server/ai/resultVerifier.test.ts server/agentBrowser/computerUse.test.ts server/agentMemory/persistentMemory.test.ts server/mcp/mcpAndRuntime.test.ts && tsx scripts/test_oai_tool_filter.ts && tsx scripts/test_oai_orchestrator.ts && tsx scripts/test_oai_runtime.ts && tsx scripts/test_semantic_memory.ts && tsx scripts/test-persona-state.ts && tsx scripts/test-guest-memory-isolation.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

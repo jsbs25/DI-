@@ -104,6 +104,35 @@ interface ScoredCandidate {
   score: number;
 }
 
+/**
+ * Automatic privacy fallback is allowed only when the privacy level was inferred.
+ * A user-specified privacy level (including no_training) is an invariant and may
+ * never be silently relaxed to the standard pool.
+ */
+export function canRelaxPrivacyFallback(input: {
+  candidateCount: number;
+  forceEndpoint: boolean;
+  explicitPrivacyMode?: PrivacyMode;
+  hasPrivateMemoryContext?: boolean;
+  prompt: string;
+  privacyMode: PrivacyMode;
+  hasImages: boolean;
+}): boolean {
+  const promptLooksSensitive =
+    /(?:密码|密钥|token|身份证|银行卡|私人|私密|日记|源码|源代码|合同|confidential|private|secret)/i.test(
+      input.prompt || '',
+    );
+
+  return (
+    input.candidateCount === 0 &&
+    !input.forceEndpoint &&
+    input.explicitPrivacyMode === undefined &&
+    !input.hasPrivateMemoryContext &&
+    !promptLooksSensitive &&
+    (input.privacyMode === 'no_training' || input.hasImages)
+  );
+}
+
 const DEFAULT_COOLDOWN_MS_BY_ERR: Record<ErrorCategory, number> = {
   auth_invalid: 30 * 60 * 1000,
   quota_exhausted: 20 * 60 * 1000,
@@ -303,22 +332,19 @@ export class OneAiRouterEngine {
       preferProviderId: params.preferProviderId,
     });
 
-    // Out-of-the-box shared free pool fallback when no private API keys / ZDR endpoints are configured yet.
-    // STRICT SECURITY INVARIANT: Never downgrade explicit strict_zdr or private memory turns to may_train pools!
-    // 2026-12-03 带图轮次补漏：classifier 把带图轮次一律升 strict_zdr，ZDR 候选只剩谷歌端点，
-    // 谷歌免费额度耗尽/冷却时带图轮次零候选全线失败（用户实测发图识别不了、探针复现）。
-    // 带图本身不是敏感内容：无显式 strict_zdr、无私人记忆上下文、提示词不含敏感词时，
-    // 允许带图轮次在 ZDR 候选耗尽后放宽到 standard 池（Kilo 免费视觉端点），与 no_training 放宽同口径。
-    const promptLooksSensitive = /(?:密码|密钥|token|身份证|银行卡|私人|私密|日记|源码|源代码|合同|confidential|private|secret)/i.test(
-      params.prompt || ''
-    );
+    // Out-of-the-box shared free pool fallback applies only to inferred privacy modes.
+    // Any explicit user choice (no_training or strict_zdr) is a hard invariant.
+    // Images may still use the standard pool when privacy was inferred and the prompt is non-sensitive.
     if (
-      candidates.length === 0 &&
-      !params.forceEndpointIdForAdminTest &&
-      params.explicitPrivacyMode !== 'strict_zdr' &&
-      !params.hasPrivateMemoryContext &&
-      !promptLooksSensitive &&
-      (classification.privacyMode === 'no_training' || classification.hasImages)
+      canRelaxPrivacyFallback({
+        candidateCount: candidates.length,
+        forceEndpoint: Boolean(params.forceEndpointIdForAdminTest),
+        explicitPrivacyMode: params.explicitPrivacyMode,
+        hasPrivateMemoryContext: params.hasPrivateMemoryContext,
+        prompt: params.prompt,
+        privacyMode: classification.privacyMode,
+        hasImages: classification.hasImages,
+      })
     ) {
       const relaxed = this.selectCandidates({
         taskType: classification.taskType,

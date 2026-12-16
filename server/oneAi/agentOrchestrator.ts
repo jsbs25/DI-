@@ -12,7 +12,7 @@ import { isConversationalFramingNotCommand } from '../ai/intentAnalyzer.ts';
 import { filterValidClientActions } from '../ai/toolRegistry.ts';
 import {
   persistTurnAndExtractMemories,
-  prepareDialogueContext,
+  prepareDialogueContextWithPersistentMemory,
   resolveCompanionPersona,
   stripAiControlTags,
 } from '../ai/contextOrchestrator.ts';
@@ -1689,7 +1689,7 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
     // 9. General AI Reasoning / Writing / Q&A / Multimodal via ONE AI Router
     // ------------------------------------------------------------------
     const memoryOwnerId = authUser?.id || 'guest';
-    const ctx = prepareDialogueContext({
+    const ctx = await prepareDialogueContextWithPersistentMemory({
       userId: memoryOwnerId,
       userDisplayName: authUser?.displayName || authUser?.username,
       sessionId,

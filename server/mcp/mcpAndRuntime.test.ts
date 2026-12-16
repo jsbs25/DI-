@@ -11,6 +11,7 @@ import {
   resumeUnifiedTask,
 } from '../agentRuntime/unifiedTaskStore.ts';
 import { closeRuntimeDb } from '../agentRuntime/runtimeDb.ts';
+import { registerMcpAndUnifiedRuntimeRoutes } from './routes.ts';
 
 test('MCP JSON-RPC lists ONE ToolRegistry tools and enforces confirmation gates on high-risk tools', async () => {
   const initRes = await handleMcpJsonRpc(
@@ -43,6 +44,125 @@ test('MCP JSON-RPC lists ONE ToolRegistry tools and enforces confirmation gates 
   });
   assert.equal(ssrf.ok, false);
   assert.match(ssrf.error || '', /SSRF/i);
+});
+
+test('MCP tools/call invokes its supplied executor and returns the real tool result', async () => {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const called = await handleMcpJsonRpc(
+    {
+      jsonrpc: '2.0',
+      id: 'exec_1',
+      method: 'tools/call',
+      params: { name: 'tool_catalog', arguments: {} },
+    },
+    {
+      userId: 'u_test',
+      executeTool: async (name, args) => {
+        calls.push({ name, args });
+        return { ok: true, executed: true, tool: name, marker: 'real-executor-result' };
+      },
+    },
+  );
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].name, 'tool_catalog');
+  assert.deepEqual(calls[0].args, {});
+  assert.equal((called.result as any)?.isError, false);
+  assert.equal((called.result as any)?.structuredContent?.executed, true);
+  assert.equal((called.result as any)?.structuredContent?.marker, 'real-executor-result');
+});
+
+test('MCP never labels schema validation alone as successful execution', async () => {
+  const noExecutor = await handleMcpJsonRpc(
+    {
+      jsonrpc: '2.0',
+      id: 'no_exec',
+      method: 'tools/call',
+      params: { name: 'tool_catalog', arguments: {} },
+    },
+    { userId: 'u_test' },
+  );
+  assert.equal(noExecutor.error?.code, -32005);
+  assert.equal(noExecutor.error?.data?.executionStarted, false);
+});
+
+test('MCP HTTP route ignores client-supplied confirmed=true for high-risk browser actions', async () => {
+  const handlers = new Map<string, (req: any, res: any) => unknown>();
+  const fakeApp = {
+    get: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`GET ${path}`, handler),
+    post: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`POST ${path}`, handler),
+  };
+  registerMcpAndUnifiedRuntimeRoutes(fakeApp as any, {
+    getSessionUser: () => ({ id: 'mcp_route_user' }),
+    isBoss: () => false,
+  });
+  const handler = handlers.get('POST /api/mcp/rpc');
+  assert.ok(handler);
+  const response: { statusCode: number; body?: any } = { statusCode: 200 };
+  const res = {
+    status(code: number) { response.statusCode = code; return this; },
+    json(body: unknown) { response.body = body; return this; },
+  };
+
+  await handler!(
+    {
+      body: {
+        jsonrpc: '2.0',
+        id: 'route_untrusted_confirm',
+        method: 'tools/call',
+        params: {
+          name: 'browser_session',
+          arguments: { actions: [{ type: 'click', selector: '#pay' }] },
+          confirmed: true,
+        },
+      },
+      query: {},
+      headers: {},
+    },
+    res,
+  );
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body?.error?.code, -32004);
+  assert.equal(response.body?.error?.data?.confirmRequired, true);
+});
+
+test('MCP HTTP route dispatches server tools through ONE ToolExecutor', async () => {
+  const handlers = new Map<string, (req: any, res: any) => unknown>();
+  const fakeApp = {
+    get: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`GET ${path}`, handler),
+    post: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`POST ${path}`, handler),
+  };
+  registerMcpAndUnifiedRuntimeRoutes(fakeApp as any, {
+    getSessionUser: () => ({ id: 'mcp_route_user' }),
+    isBoss: () => false,
+  });
+  const handler = handlers.get('POST /api/mcp/rpc');
+  assert.ok(handler, 'MCP RPC route should be registered');
+
+  const response: { statusCode: number; body?: any } = { statusCode: 200 };
+  const res = {
+    status(code: number) { response.statusCode = code; return this; },
+    json(body: unknown) { response.body = body; return this; },
+  };
+  await handler!(
+    {
+      body: {
+        jsonrpc: '2.0',
+        id: 'route_exec_1',
+        method: 'tools/call',
+        params: { name: 'tool_catalog', arguments: {} },
+      },
+      query: {},
+      headers: {},
+    },
+    res,
+  );
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.body?.error, undefined);
+  const executed = response.body?.result?.structuredContent;
+  assert.equal(executed?.ok, true);
+  assert.ok(Array.isArray(executed?.tools), 'tool_catalog must return the real registered tool catalogue');
+  assert.ok(executed.tools.length > 0);
 });
 
 test('Unified Task State Machine enforces idempotency, checkpoint pause/resume, and user isolation', () => {

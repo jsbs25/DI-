@@ -26,7 +26,7 @@ import { FACT_GATE_PROMPT, detectUnbackedFactAssertion } from './ai/factGate.ts'
 import {
   generateContextAwareFallbackReply,
   persistTurnAndExtractMemories,
-  prepareDialogueContext,
+  prepareDialogueContextWithPersistentMemory,
   stripAiControlTags,
 } from './ai/contextOrchestrator.ts';
 import { extractMemoryCandidates } from './ai/intentAnalyzer.ts';
@@ -374,7 +374,7 @@ export function attachAiLiveWs(
           ? '[系统提示（不要念出来）：你刚才的话好像还没说完，用户在听着。如果你还有想说的，就自然地接着说完；如果已经说完了，就保持安静，不要硬找话。只输出你要说的话本身，一两句就好。]'
           : '[系统提示（不要念出来）：用户有一会儿没说话了。请自然地主动聊一句，或者轻轻问一句他在干什么、想什么；一两句就好，别长篇大论。只输出你要说的话本身。]';
         try {
-          const ctx = prepareDialogueContext({
+          const ctx = await prepareDialogueContextWithPersistentMemory({
             userId: resolveMemoryUserId(),
             userDisplayName: authUser?.name,
             sessionId: currentSessionId,
@@ -711,7 +711,7 @@ export function attachAiLiveWs(
         ? formatPageContextForModel(params.pageContext)
         : undefined;
 
-      const ctx = prepareDialogueContext({
+      const ctx = await prepareDialogueContextWithPersistentMemory({
         userId,
         userDisplayName: authUser?.name,
         sessionId: params.sessionId || currentSessionId,
