@@ -259,6 +259,7 @@ export class ComputerUseLoopManager {
   private confirmResolvers = new Map<string, (approved: boolean) => void>();
   private abortControllers = new Map<string, AbortController>();
   private lastBrowserResults = new Map<string, Record<string, unknown>>();
+  private browserInitialized = new Set<string>();
 
   constructor(private readonly deps: ComputerUseLoopDependencies = {}) {
     this.emitter.setMaxListeners(100);
@@ -538,6 +539,21 @@ export class ComputerUseLoopManager {
     ): Promise<Record<string, unknown>> => {
       const safeArgs: Record<string, unknown> = { ...args, sessionId: run.runId };
       const actions = Array.isArray(safeArgs.actions) ? safeArgs.actions : [];
+      const hasExplicitNavigation = actions.some(
+        (action) => isRecord(action) && String(action.type || '').toLowerCase() === 'goto',
+      );
+      const previousBrowserResult = this.lastBrowserResults.get(run.runId);
+      const previousBackend = String(previousBrowserResult?.backend || '');
+      // The first persistent browser call must navigate to the URL that was perceived.
+      // Local Playwright keeps this session alive; remote VPS calls receive the current URL
+      // on each request because their execution context may be stateless between calls.
+      if (
+        !hasExplicitNavigation &&
+        (!this.browserInitialized.has(run.runId) || previousBackend === 'remote-vps') &&
+        typeof safeArgs.url !== 'string'
+      ) {
+        safeArgs.url = run.currentUrl || run.startUrl;
+      }
 
       if (browserActionTargetsSensitiveField(actions)) {
         return {
@@ -587,9 +603,14 @@ export class ComputerUseLoopManager {
       }
       const safeResult = sanitizeComputerUseBrowserResult(rawResult);
       this.lastBrowserResults.set(run.runId, safeResult);
-      if (typeof safeResult.finalUrl === 'string' && safeResult.finalUrl) {
-        run.currentUrl = safeResult.finalUrl;
-      }
+      if (safeResult.ok === true) this.browserInitialized.add(run.runId);
+      const resultRows = Array.isArray(safeResult.results)
+        ? safeResult.results.filter(isRecord)
+        : [];
+      const reportedUrl =
+        (typeof safeResult.finalUrl === 'string' && safeResult.finalUrl) ||
+        [...resultRows].reverse().find((row) => typeof row.finalUrl === 'string')?.finalUrl;
+      if (typeof reportedUrl === 'string' && reportedUrl) run.currentUrl = reportedUrl;
       this.emit(run);
       return safeResult;
     };
@@ -897,6 +918,7 @@ export class ComputerUseLoopManager {
       this.abortControllers.delete(run.runId);
       this.confirmResolvers.delete(run.runId);
       this.lastBrowserResults.delete(run.runId);
+      this.browserInitialized.delete(run.runId);
     }
   }
 }
