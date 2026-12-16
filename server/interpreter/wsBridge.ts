@@ -1402,6 +1402,7 @@ export function attachInterpreterWs(
         languagePair: [session.myLanguage, session.otherLanguage],
         tone: sessionTone,
         glossary: sessionGlossary,
+        recentContext: formatRecentContext(),
       });
       if (systemInstruction) {
         // Match the official @google/genai ContentUnion shape for Live Translate setup.
