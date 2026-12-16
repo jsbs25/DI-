@@ -215,6 +215,7 @@ test('Computer Use performs real browser actions only after the native confirmat
       );
       assert.equal(toolResult.ok, true);
       assert.equal(browserCalls[browserCalls.length - 1].sessionId, runId, 'agent cannot change the user-scoped browser session');
+  assert.equal(browserCalls[0].url, 'https://example.com/', 'the first persistent browser call must open the perceived URL');
       return createAgentResult(runId, {
         steps: [{
           step: 1,
