@@ -13,13 +13,18 @@ export interface LiveAudioOutputDiagnostics {
 export function calculateLiveAudioOutputDiagnostics(opts: {
   audioByteLength: number;
   audioChunkCount: number;
-  transcript: string;
+  transcript?: string;
+  transcriptCharacterCount?: number;
   sampleRate?: number;
 }): LiveAudioOutputDiagnostics {
   const sampleRate = Number(opts.sampleRate ?? 24_000);
   const byteLength = Math.max(0, Math.floor(Number(opts.audioByteLength) || 0));
   const audioChunkCount = Math.max(0, Math.floor(Number(opts.audioChunkCount) || 0));
-  const transcriptCharacterCount = Array.from(String(opts.transcript || '').trim()).length;
+  const suppliedCharacterCount = Number(opts.transcriptCharacterCount);
+  const transcriptCharacterCount =
+    Number.isFinite(suppliedCharacterCount) && suppliedCharacterCount >= 0
+      ? Math.floor(suppliedCharacterCount)
+      : Array.from(String(opts.transcript || '').trim()).length;
   const audioDurationMs =
     Number.isFinite(sampleRate) && sampleRate > 0
       ? Math.round((byteLength * 1000) / (sampleRate * 2))
