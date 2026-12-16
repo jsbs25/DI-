@@ -17,6 +17,12 @@ process.env.EARTH_ONE_AI_MEMORY_DB_FILE = path.join(tmp, 'ai_memory.db');
 process.env.EARTH_ONE_AI_DB_FILE = path.join(tmp, 'one_ai.db');
 process.env.ONE_AI_SEMANTIC_MEMORY = '1';
 process.env.ONE_AI_TEACHER_DISTILL = '1';
+// This test asserts the no-embedding-provider fallback; isolate it from the
+// production-default mem0 feature flag and any CI-provided endpoint settings.
+process.env.ONE_AI_MEM0 = '0';
+delete process.env.ONE_AI_EMBEDDING_URL;
+delete process.env.ONE_AI_EMBEDDING_MODEL;
+delete process.env.ONE_AI_EMBEDDING_KEY;
 
 const { AIMemoryDatabase } = await import('../server/ai/memoryStore.ts');
 const { OneAiDatabase } = await import('../server/oneAi/db.ts');
@@ -52,7 +58,7 @@ check('semantic recall wife synonym', sem.some((m) => m.summary.includes('马晓
 const sem2 = mem.recallMemories(uid, '我爱喝什么', { limit: 6, semantic: true, bumpRecallStats: false });
 check('semantic recall coffee synonym', sem2.some((m) => m.summary.includes('咖啡')), JSON.stringify(sem2.map((m) => m.summary)));
 check('semanticLexicalScore synonym > 0', semanticLexicalScore('我老婆是谁', '用户的妻子是马晓梅') > 0.05);
-check('embedding provider null without config', getEmbeddingProvider() === null);
+check('embedding provider null without explicit endpoint and mem0 disabled', getEmbeddingProvider() === null);
 
 // 5) 回滚：semantic 未传走旧路径，结果确定性一致（两次调用相同顺序）
 const old1 = mem.recallMemories(uid, '咖啡', { limit: 6, bumpRecallStats: false }).map((m) => m.id).join(',');
