@@ -136,10 +136,10 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   const isConnecting = lifecycle === 'connecting';
 
   const statusMeta = useMemo(() => {
-    if (isConnecting) return { dot: 'bg-amber-500 animate-pulse', text: '正在连接实时通道…' };
-    if (isPaused) return { dot: 'bg-amber-500', text: '已暂停拾音' };
-    if (isLive && silenceStandby) return { dot: 'bg-emerald-500/70', text: '静默保活 · 开口即译' };
-    if (isLive) return { dot: 'bg-emerald-500 animate-pulse', text: '实时聆听与翻译中' };
+    if (isConnecting) return { state: 'connecting' as const, dot: 'bg-amber-500', text: '正在连接实时通道…' };
+    if (isPaused) return { state: 'paused' as const, dot: 'bg-amber-500', text: '已暂停拾音' };
+    if (isLive && silenceStandby) return { state: 'standby' as const, dot: 'bg-emerald-500/75', text: '静默保活 · 开口即译' };
+    if (isLive) return { state: 'live' as const, dot: 'bg-emerald-500', text: '实时聆听与翻译中' };
     return null;
   }, [isConnecting, isLive, isPaused, silenceStandby]);
 
@@ -153,18 +153,22 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--i2-bg)]">
-      {/* Subtle 2px Live Status & Audio Activity Hairline Strip (only when active or notice present) */}
+      {/* Subtle Hairline Live Status & Audio Activity Strip (only when active or notice present) */}
       {(statusMeta || degradedNotice || savedBanner) && (
-        <div className="shrink-0 border-b border-[var(--i2-border)] bg-[var(--i2-surface)]/70">
+        <div className="shrink-0 border-b border-[var(--i2-border)] bg-[var(--i2-surface)]/65">
           {statusMeta && (
             <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-2 text-xs sm:px-6">
               <div className="flex items-center gap-2 text-[var(--i2-text-secondary)]">
-                <span className={`h-2 w-2 rounded-full ${statusMeta.dot}`} />
+                {statusMeta.state === 'connecting' ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-500" />
+                ) : (
+                  <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dot}`} />
+                )}
                 <span className="font-medium text-[var(--i2-text)]">{statusMeta.text}</span>
                 {recordEnabled && (recState === 'recording' || recState === 'finalizing') && (
-                  <span className="ml-1 inline-flex items-center gap-1 text-[11px] text-red-500">
+                  <span className="ml-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-red-500">
                     <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
-                    {recState === 'finalizing' ? '正在保存录音' : '录音中'}
+                    {recState === 'finalizing' ? '正在保存录音' : '同步录音中'}
                   </span>
                 )}
               </div>
@@ -287,16 +291,19 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
                           </button>
                         )}
                         {timeLabel && (
-                          <button
-                            type="button"
-                            onClick={() => seekAudio(card.segment.startMs)}
-                            disabled={!activeAudioUrl}
-                            className={`font-mono text-[11px] tabular-nums text-[var(--i2-text-tertiary)] ${
-                              activeAudioUrl ? 'hover:text-[#2563EB] cursor-pointer' : 'cursor-default'
-                            }`}
-                          >
-                            {timeLabel}
-                          </button>
+                          <>
+                            <span className="text-[var(--i2-border)]" aria-hidden="true">·</span>
+                            <button
+                              type="button"
+                              onClick={() => seekAudio(card.segment.startMs)}
+                              disabled={!activeAudioUrl}
+                              className={`font-mono text-[11px] tabular-nums text-[var(--i2-text-tertiary)] ${
+                                activeAudioUrl ? 'hover:text-[#2563EB] cursor-pointer' : 'cursor-default'
+                              }`}
+                            >
+                              {timeLabel}
+                            </button>
+                          </>
                         )}
                       </div>
 
@@ -354,14 +361,14 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
                     <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-8">
                       <p
                         dir={srcRtl ? 'rtl' : 'ltr'}
-                        className="text-[14px] leading-[1.7] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
+                        className="text-[13.5px] leading-[1.72] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
                         style={srcRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
                       >
                         {card.sourceText || '—'}
                       </p>
                       <p
                         dir={tgtRtl ? 'rtl' : 'ltr'}
-                        className="text-[17px] font-medium leading-[1.65] text-[var(--i2-text)] whitespace-pre-wrap break-words"
+                        className="text-[16px] sm:text-[17px] font-medium leading-[1.68] tracking-[-0.005em] text-[var(--i2-text)] whitespace-pre-wrap break-words"
                         style={tgtRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
                       >
                         {card.translatedText || card.sourceText}
@@ -371,23 +378,23 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
                 );
               })}
 
-              {/* Active Streaming Turn */}
+              {/* Active Streaming Turn — clean bordered surface, no thick left accent bar */}
               {livePartial && (livePartial.sourceText || livePartial.translatedText) && (
-                <article className="border-l-2 border-[#2563EB] py-5 pl-4">
-                  <div className="mb-2 flex items-center gap-2 text-[11px] font-medium text-[#2563EB]">
-                    <span className="h-1.5 w-1.5 rounded-full bg-[#2563EB] animate-pulse" />
+                <article className="my-3 rounded-xl border border-[#2563EB]/25 bg-[#2563EB]/[0.03] px-4 py-4">
+                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[#2563EB]">
+                    <Loader2 className="h-3 w-3 animate-spin" />
                     <span>实时识别与翻译中</span>
                   </div>
                   <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-8">
                     <p
                       dir={Boolean(langByCode.get(livePartial.sourceLanguage)?.rtl) ? 'rtl' : 'ltr'}
-                      className="text-[14px] leading-[1.7] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
+                      className="text-[13.5px] leading-[1.72] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
                     >
                       {livePartial.sourceText || '…'}
                     </p>
                     <p
                       dir={Boolean(langByCode.get(livePartial.targetLanguage)?.rtl) ? 'rtl' : 'ltr'}
-                      className="text-[17px] font-medium leading-[1.65] text-[var(--i2-text)] whitespace-pre-wrap break-words"
+                      className="text-[16px] sm:text-[17px] font-medium leading-[1.68] tracking-[-0.005em] text-[var(--i2-text)] whitespace-pre-wrap break-words"
                     >
                       {livePartial.translatedText || '正在生成译文…'}
                     </p>

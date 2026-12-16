@@ -227,8 +227,8 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
           </div>
         </header>
 
-        {/* Mobile Compact Module Switcher */}
-        <div className="flex lg:hidden items-center gap-2 border-b border-[var(--color-one-border)] px-4 py-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {/* Mobile Editorial Underline Module Switcher */}
+        <div className="flex lg:hidden items-center gap-1 border-b border-[var(--color-one-border)] px-4 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {allNav.map((item) => {
             const Icon = item.icon;
             const active = mainTab === item.id;
@@ -237,13 +237,13 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 key={item.id}
                 type="button"
                 onClick={() => setMainTab(item.id)}
-                className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition cursor-pointer whitespace-nowrap ${
+                className={`inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-xs transition cursor-pointer whitespace-nowrap -mb-px ${
                   active
-                    ? 'bg-[#2563EB]/10 text-[#2563EB]'
-                    : 'text-[color:var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[color:var(--color-one-text)]'
+                    ? 'border-[#2563EB] font-medium text-[color:var(--color-one-text)]'
+                    : 'border-transparent font-normal text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#2563EB]' : ''}`} />
                 <span>{item.label}</span>
               </button>
             );
@@ -254,10 +254,10 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
         <div className="flex min-h-[calc(100vh-8rem)] flex-1">
           <aside
             aria-label={titleText}
-            className="hidden lg:flex w-[220px] shrink-0 flex-col gap-5 border-r border-[var(--color-one-border)] px-3 py-5"
+            className="hidden lg:flex w-[216px] shrink-0 flex-col gap-6 border-r border-[var(--color-one-border)] px-3 py-5"
           >
             <div>
-              <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[color:var(--color-one-text-dim)]">
+              <div className="px-2.5 pb-1.5 text-[11px] font-medium tracking-wide text-[color:var(--color-one-text-dim)]">
                 {isZh ? '核心训练' : 'Practice'}
               </div>
               <nav className="space-y-0.5">
@@ -271,11 +271,11 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                       onClick={() => setMainTab(item.id)}
                       className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition cursor-pointer ${
                         active
-                          ? 'bg-[#2563EB]/10 font-medium text-[#2563EB]'
-                          : 'font-normal text-[color:var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[color:var(--color-one-text)]'
+                          ? 'bg-[var(--color-one-surface)] font-medium text-[color:var(--color-one-text)] ring-1 ring-inset ring-[var(--color-one-border)]'
+                          : 'font-normal text-[color:var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)]/70 hover:text-[color:var(--color-one-text)]'
                       }`}
                     >
-                      <Icon className="h-4 w-4 shrink-0" />
+                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#2563EB]' : ''}`} />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -284,7 +284,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
             </div>
 
             <div>
-              <div className="px-2.5 pb-1.5 text-[11px] font-medium text-[color:var(--color-one-text-dim)]">
+              <div className="px-2.5 pb-1.5 text-[11px] font-medium tracking-wide text-[color:var(--color-one-text-dim)]">
                 {isZh ? '工具与积累' : 'Resources'}
               </div>
               <nav className="space-y-0.5">
@@ -298,11 +298,11 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                       onClick={() => setMainTab(item.id)}
                       className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] transition cursor-pointer ${
                         active
-                          ? 'bg-[#2563EB]/10 font-medium text-[#2563EB]'
-                          : 'font-normal text-[color:var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[color:var(--color-one-text)]'
+                          ? 'bg-[var(--color-one-surface)] font-medium text-[color:var(--color-one-text)] ring-1 ring-inset ring-[var(--color-one-border)]'
+                          : 'font-normal text-[color:var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)]/70 hover:text-[color:var(--color-one-text)]'
                       }`}
                     >
-                      <Icon className="h-4 w-4 shrink-0" />
+                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#2563EB]' : ''}`} />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );

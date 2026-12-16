@@ -431,8 +431,8 @@ async function generateAdjustmentNoteWithAi(summaryZh: string): Promise<string |
   const timer = setTimeout(() => controller.abort(), 15_000);
   try {
     const stream = await ai.models.generateContentStream({
-      model: 'gemini-3.1-flash-lite',
-      contents: `根据下面的学习表现，用 2-3 句中文给出路线调整建议（具体、可执行）。只输出建议正文，不要出现任何 AI 或模型的名字（你是 ONE AI）。\n${summaryZh}`,
+      model: 'gemini-3.5-flash-lite',
+      contents: `根据下面的学习表现，用 2-3 句规范简体中文给出路线调整建议（具体、可执行）。只输出建议正文，不要出现任何 AI 或模型的名字（你是 ONE AI）。\n${summaryZh}`,
       config: { abortSignal: controller.signal },
     });
     let text = '';

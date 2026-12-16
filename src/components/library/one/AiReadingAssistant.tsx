@@ -914,20 +914,23 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
         {/* Structured Dual-Layer AI Fact-Check Card */}
         {factCheckResult && !busy && (
           <div className="space-y-3">
-            <div className="rounded-xl border border-current/12 bg-white/95 dark:bg-[var(--i2-fill-secondary)] p-4 space-y-3">
+            <div className="rounded-xl border border-current/12 bg-white/95 dark:bg-[var(--i2-fill-secondary)] p-4 space-y-3.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span
-                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11.5px] font-medium ${VERDICT_TONE[factCheckResult.verdict].badge}`}
+                  className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11.5px] font-medium ${VERDICT_TONE[factCheckResult.verdict].badge}`}
                 >
-                  <span className={`h-1.5 w-1.5 rounded-full ${VERDICT_TONE[factCheckResult.verdict].dot}`} />
                   {factCheckResult.verdictLabel}
                 </span>
-                <span className="inline-flex items-center gap-1 text-[11px] opacity-65">
+                <span className="inline-flex items-center gap-1.5 text-[11px] tabular-nums opacity-65">
                   <Globe className="w-3 h-3" />
                   {factCheckResult.webGrounded
                     ? locale === 'en'
-                      ? 'Book + Live Web'
-                      : '书内 + 联网查证'
+                      ? factCheckResult.webSources.length > 0
+                        ? `Book + ${factCheckResult.webSources.length} Web Sources`
+                        : 'Book + Live Web'
+                      : factCheckResult.webSources.length > 0
+                        ? `书内 + ${factCheckResult.webSources.length} 条联网来源`
+                        : '书内 + 联网查证'
                     : locale === 'en'
                       ? 'Book-Only Basis'
                       : '书内溯源'}
@@ -938,7 +941,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
 
               {factCheckResult.bookBasis && (
                 <div className="border-t border-current/10 pt-2.5 text-[12.5px] leading-relaxed">
-                  <div className="text-[11px] font-semibold opacity-65 mb-1">
+                  <div className="text-[11px] font-medium opacity-60 mb-1">
                     {locale === 'en' ? 'Book Context Basis' : '书内原文依据'}
                   </div>
                   <p className="opacity-90">{factCheckResult.bookBasis}</p>
@@ -947,13 +950,18 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
 
               {factCheckResult.claims.length > 0 && (
                 <div className="border-t border-current/10 pt-2.5 space-y-2">
-                  <div className="text-[11px] font-semibold opacity-65">
+                  <div className="text-[11px] font-medium opacity-60">
                     {locale === 'en' ? 'Point-by-Point Check' : '逐点核验'}
                   </div>
                   {factCheckResult.claims.map((c, idx) => (
                     <div key={idx} className="rounded-lg border border-current/10 p-2.5 text-[12.5px] space-y-1">
                       <div className="flex items-start justify-between gap-2">
-                        <span className="font-medium leading-snug">{c.claim}</span>
+                        <span className="font-medium leading-snug">
+                          <span className="me-1.5 font-mono text-[11px] tabular-nums opacity-50">
+                            {String(idx + 1).padStart(2, '0')}
+                          </span>
+                          {c.claim}
+                        </span>
                         <span
                           className={`shrink-0 rounded border px-1.5 py-0.5 text-[10.5px] font-medium ${VERDICT_TONE[c.verdict].badge}`}
                         >
@@ -976,7 +984,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
 
               {factCheckResult.factVsOpinion && (
                 <div className="border-t border-current/10 pt-2.5 text-[12px] opacity-80 leading-relaxed">
-                  <span className="font-semibold opacity-95 me-1">
+                  <span className="font-medium opacity-95 me-1">
                     {locale === 'en' ? 'Fact vs. Opinion:' : '事实与观点边界：'}
                   </span>
                   {factCheckResult.factVsOpinion}
@@ -985,8 +993,9 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
 
               {factCheckResult.webSources.length > 0 && (
                 <div className="border-t border-current/10 pt-2.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold opacity-65">
-                    {locale === 'en' ? 'Verified External Sources' : '外部权威来源'}
+                  <div className="flex items-center justify-between text-[11px] font-medium opacity-60">
+                    <span>{locale === 'en' ? 'Verified External Sources' : '外部权威来源'}</span>
+                    <span className="font-mono tabular-nums">{factCheckResult.webSources.length}</span>
                   </div>
                   <div className="space-y-1">
                     {factCheckResult.webSources.map((src) => (

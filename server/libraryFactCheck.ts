@@ -198,12 +198,61 @@ export function parseStructuredFactCheckPayload(
   }
 }
 
+const FACT_CHECK_CACHE_TTL_MS = 30 * 60 * 1000;
+const FACT_CHECK_CACHE_MAX_ENTRIES = 200;
+const GROUNDED_CHECK_TIMEOUT_MS = 14_000;
+
+interface FactCheckCacheEntry {
+  result: LibraryFactCheckResult;
+  expiresAt: number;
+}
+
+const factCheckCache = new Map<string, FactCheckCacheEntry>();
+
+function buildFactCheckCacheKey(req: LibraryFactCheckRequest, lang: 'zh' | 'en' | 'ar', passage: string): string {
+  const norm = (s: string | undefined) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return [
+    lang,
+    norm(req.bookTitle).slice(0, 100),
+    norm(req.author).slice(0, 80),
+    norm(req.chapterTitle).slice(0, 80),
+    req.pageNumber ? String(req.pageNumber) : '',
+    norm(req.question).slice(0, 240),
+    norm(passage).slice(0, 600),
+  ].join('|');
+}
+
+function readFactCheckCache(key: string): LibraryFactCheckResult | null {
+  const hit = factCheckCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    factCheckCache.delete(key);
+    return null;
+  }
+  factCheckCache.delete(key);
+  factCheckCache.set(key, hit);
+  return hit.result;
+}
+
+function writeFactCheckCache(key: string, result: LibraryFactCheckResult): void {
+  if (result.verdict === 'insufficient' && !result.bookBasis && result.claims.length === 0) return;
+  if (factCheckCache.size >= FACT_CHECK_CACHE_MAX_ENTRIES) {
+    const oldestKey = factCheckCache.keys().next().value;
+    if (oldestKey) factCheckCache.delete(oldestKey);
+  }
+  factCheckCache.set(key, {
+    result,
+    expiresAt: Date.now() + FACT_CHECK_CACHE_TTL_MS,
+  });
+}
+
 async function runGeminiSearchGroundedCheck(
   prompt: string,
   systemInstruction: string,
 ): Promise<{ text: string; sources: FactCheckWebSource[] } | null> {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     const ai = new GoogleGenAI({
       apiKey,
@@ -213,19 +262,29 @@ async function runGeminiSearchGroundedCheck(
         },
       },
     });
-    const interaction: any = await ai.interactions.create({
+    const interactionPromise = ai.interactions.create({
       model: 'gemini-4-hydrogen',
       system_instruction: systemInstruction,
       input: prompt,
       tools: [{ type: 'google_search' }],
+      generation_config: {
+        thinking_level: 'low',
+      },
       store: false,
     });
+    const timeoutPromise = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), GROUNDED_CHECK_TIMEOUT_MS);
+    });
+    const interaction: any = await Promise.race([interactionPromise, timeoutPromise]);
+    if (!interaction) return null;
     const text = String(interaction?.output_text || '').trim();
     const sources = extractGroundedWebSources(interaction || {});
     if (!text) return null;
     return { text, sources };
   } catch {
     return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -235,6 +294,12 @@ export async function runLibraryFactCheck(
   const lang: 'zh' | 'en' | 'ar' = req.lang === 'en' ? 'en' : req.lang === 'ar' ? 'ar' : 'zh';
   const passage = String(req.passage || '').trim().slice(0, 2600);
   const context = String(req.context || '').trim().slice(0, 2200);
+  const cacheKey = req._testGroundedRunner ? '' : buildFactCheckCacheKey(req, lang, passage);
+  if (cacheKey) {
+    const cached = readFactCheckCache(cacheKey);
+    if (cached) return cached;
+  }
+
   const replyLanguage =
     lang === 'en' ? 'English' : lang === 'ar' ? 'Arabic' : 'Simplified Chinese (简体中文)';
 
@@ -303,7 +368,7 @@ export async function runLibraryFactCheck(
           ? 'البحث المباشر غير متاح حالياً؛ يقتصر التحقق على النص المرفق والتحليل المرجعي العام.'
           : '当前未连接实时联网检索，本次查证基于所选书内原文与参考知识核对，关键史实建议进一步对照原始文献。';
 
-    return {
+    const result: LibraryFactCheckResult = {
       verdict: structured.verdict,
       verdictLabel: verdictLabelFor(structured.verdict, lang),
       summary: structured.summary,
@@ -314,6 +379,10 @@ export async function runLibraryFactCheck(
       webGrounded,
       notice,
     };
+    if (cacheKey) {
+      writeFactCheckCache(cacheKey, result);
+    }
+    return result;
   }
 
   const fallbackText = normalizeTextForLocale(rawText, lang);

@@ -13,6 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getGeminiClient } from '../geminiClient.ts';
 import { oneAiRouter } from '../oneAi/router.ts';
 import { filterConfidentialityLeak } from '../ai/confidentialityLock.ts';
+import { normalizeChineseScript } from '../interpreter/chineseScript.ts';
 
 export const ARABIC_STANDARD_RULES =
   'STANDARD SCRIPT RULES (CRITICAL): Write the target language in its standard, textbook-correct form exactly as a native writer would — for Arabic use Modern Standard Arabic (فصحى) with correct spelling and grammar. NEVER glue separate words together; every word must be separated by a space. Use ONE consistent romanization system everywhere: all lowercase, long vowels with macrons (ā ī ū), ʿ for ع and ʾ for ء, hyphens only for attached prefixes (al-, bi-, li-, sa-), words separated by single spaces. PRONUNCIATION HONESTY: you only receive transcribed text, never the learner\'s audio — never claim a pronunciation error; at most suggest listening to the model audio and repeating.';
@@ -59,7 +60,10 @@ export function safeJsonParse<T>(raw: string): T | null {
 
 function scrubJsonStrings<T>(val: T): T {
   if (typeof val === 'string') {
-    return filterConfidentialityLeak(val).text as unknown as T;
+    const cleaned = filterConfidentialityLeak(val).text;
+    const hasCjk = /[\u4e00-\u9fff]/.test(cleaned);
+    const hasKana = /[\u3040-\u30ff]/.test(cleaned);
+    return (hasCjk && !hasKana ? normalizeChineseScript(cleaned) : cleaned) as unknown as T;
   }
   if (Array.isArray(val)) {
     return val.map((item) => scrubJsonStrings(item)) as unknown as T;
@@ -110,7 +114,7 @@ interface CacheEntry {
   value: unknown;
   expiresAt: number;
 }
-const MAX_CACHE_ENTRIES = 280;
+const MAX_CACHE_ENTRIES = 500;
 const responseCache = new Map<string, CacheEntry>();
 const inFlightMap = new Map<string, Promise<unknown>>();
 
@@ -155,16 +159,16 @@ export interface LanguageAiJsonOptions {
 
 export async function callLanguageAiJson<T>(opts: LanguageAiJsonOptions): Promise<T | null> {
   const timeoutMs = Math.max(7000, opts.timeoutMs ?? 14000);
-  const systemInstruction = `${opts.systemInstruction}\n${ONE_AI_IDENTITY_RULE}\n${ARABIC_STANDARD_RULES}\n${MSA_DIALECT_RULE}`;
+  const systemInstruction = `${opts.systemInstruction}\n${ONE_AI_IDENTITY_RULE}\n${ARABIC_STANDARD_RULES}\n${MSA_DIALECT_RULE}\nCHINESE SCRIPT RULE: Whenever writing Chinese explanations, feedback, or notes, strictly use Simplified Chinese (简体中文) only; never use Traditional Chinese.`;
   const jsonShapeHint = JSON.stringify(schemaToJsonHint(opts.responseSchema));
   const cacheKey = buildCacheKey(systemInstruction, opts.prompt, jsonShapeHint, opts.maxTokens);
 
   const isExplainLike =
     opts.cacheTtlMs !== undefined
       ? opts.cacheTtlMs > 0
-      : /explain|suggestion|建议|讲解|解析|语法/i.test(opts.systemInstruction + opts.prompt) &&
+      : /explain|suggestion|建议|讲解|解析|语法|例句|词义/i.test(opts.systemInstruction + opts.prompt) &&
         !/generate.*quiz|出题|随机|new exercise/i.test(opts.systemInstruction + opts.prompt);
-  const effectiveTtlMs = opts.cacheTtlMs ?? (isExplainLike ? 3 * 60_000 : 0);
+  const effectiveTtlMs = opts.cacheTtlMs ?? (isExplainLike ? 10 * 60_000 : 0);
 
   if (effectiveTtlMs > 0) {
     const cached = getCached<T>(cacheKey);
@@ -289,7 +293,7 @@ export async function callLanguageAiJson<T>(opts: LanguageAiJsonOptions): Promis
       };
 
       if (ai) {
-        launch(callGeminiModel('gemini-3.1-flash-lite', geminiController.signal, true));
+        launch(callGeminiModel('gemini-3.5-flash-lite', geminiController.signal, true));
       }
       launch(callFastRouter(Boolean(ai)));
 

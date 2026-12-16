@@ -934,13 +934,14 @@ async function generateStructuredJson<T>(opts: {
   if (ai) {
     const sanitizeModel = (m: string | null | undefined): string | null => {
       if (!m || m === 'one-ai-router' || m === 'gemini-3-flash-preview' || m === 'gemini-3.8-flash') return null;
+      if (m === 'gemini-3.1-flash-lite') return 'gemini-3.5-flash-lite';
       return m;
     };
-    // Always try fast high-quota gemini-3.1-flash-lite BEFORE low-free-tier-quota gemini-4-hydrogen
+    // Always try fast high-quota gemini-3.5-flash-lite BEFORE gemini-4-hydrogen
     const geminiCandidates = Array.from(
       new Set(
         [
-          'gemini-3.1-flash-lite',
+          'gemini-3.5-flash-lite',
           sanitizeModel(langCfg.primaryModel),
           sanitizeModel(langCfg.fallbackModel),
           'gemini-4-hydrogen',

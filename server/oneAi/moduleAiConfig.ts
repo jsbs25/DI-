@@ -102,8 +102,8 @@ export const ALLOWED_EMOTION_STYLES = new Set<ExpressiveEmotionStyle>([
 const DEFAULT_CONFIG: BossAiModulesConfig = {
   library: {
     provider: 'auto',
-    primaryModel: 'gemini-3.1-flash-lite',
-    deepModel: 'gemini-3.1-flash-lite',
+    primaryModel: 'gemini-3.5-flash-lite',
+    deepModel: 'gemini-3.5-flash-lite',
     fallbackModel: 'gemini-4-hydrogen',
     readingVoice: 'Charon',
     readingEmotion: 'storyteller',
@@ -111,7 +111,7 @@ const DEFAULT_CONFIG: BossAiModulesConfig = {
   },
   language: {
     provider: 'auto',
-    primaryModel: 'gemini-3.1-flash-lite',
+    primaryModel: 'gemini-3.5-flash-lite',
     fallbackModel: 'gemini-4-hydrogen',
     expressiveVoiceEnabled: true,
     // 语言中心陪练默认低沉男声 Charon（用户 2026-11-27 定版，与前端默认一致）
@@ -121,7 +121,7 @@ const DEFAULT_CONFIG: BossAiModulesConfig = {
   floating: {
     liveVoiceModel: 'gemini-3.8-live',
     textProvider: 'auto',
-    textModel: 'gemini-3.1-flash-lite',
+    textModel: 'gemini-3.5-flash-lite',
     fallbackModel: 'gemini-4-hydrogen',
     voiceName: 'Charon',
     emotionMirroring: 'high',
@@ -180,6 +180,7 @@ function sanitizeProvider(val: unknown, fallback: 'auto' | 'gemini' | 'one-ai-ro
 function sanitizeModel(val: unknown, fallback: string): string {
   const s = String(val || '').trim();
   if (!s || s.length > 80 || s === 'gemini-3-flash-preview') return fallback;
+  if (s === 'gemini-3.1-flash-lite') return 'gemini-3.5-flash-lite';
   return s;
 }
 
@@ -500,7 +501,7 @@ export function getBossAiModulesSnapshot(): BossAiModuleSnapshot {
     availableOptions: {
       textModels: [
         { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (旗舰深度)', provider: 'Gemini', desc: '旗舰推理、典籍精讲与深度阅读理解' },
-        { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (极速响应)', provider: 'Gemini', desc: '超低延迟查词、翻译与口语陪练' },
+        { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite (极速响应)', provider: 'Gemini', desc: '超低延迟查词、翻译与口语陪练' },
         { id: 'one-ai-router', label: 'ONE AI 多模型路由池', provider: 'ONE AI Router', desc: '自动调度 DeepSeek / Qwen / Groq 等已配置通道' },
       ],
       liveModels: [

@@ -532,10 +532,10 @@ function startClausePipelinedGeneration(params: {
     })();
 
     try {
-      const modelCandidates = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'].filter(
+      const modelCandidates = ['gemini-3.5-flash-lite', 'gemini-4-hydrogen'].filter(
         (m) => !isGeminiModelInCooldown(m)
       );
-      const chosenModel = modelCandidates[0] || 'gemini-3.1-flash-lite';
+      const chosenModel = modelCandidates[0] || 'gemini-3.5-flash-lite';
 
       const llmStream = await ai.models.generateContentStream({
         model: chosenModel,
@@ -584,7 +584,7 @@ function startClausePipelinedGeneration(params: {
       }
     } catch (err: any) {
       if (!abortController.signal.aborted && err?.name !== 'AbortError') {
-        recordGeminiModelFailure('gemini-3.1-flash-lite', err);
+        recordGeminiModelFailure('gemini-3.5-flash-lite', err);
         pipeline.error = err instanceof Error ? err.message : 'Streaming tutor generation failed';
         pipeline.textDone = true;
         pipeline.onError?.(pipeline.error);
@@ -764,7 +764,7 @@ export function createPredictiveTutorController(
 
       recordBossModuleAiEvent('language', {
         provider: 'Gemini Predictive WS',
-        model: 'gemini-3.1-flash-lite + gemini-3.8-flash-lite-tts',
+        model: 'gemini-3.5-flash-lite + gemini-3.8-flash-lite-tts',
         voice: voiceName,
         latencyMs: Date.now() - commitStartedAt,
         status: 'ok',

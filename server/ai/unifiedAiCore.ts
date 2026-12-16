@@ -37,7 +37,7 @@ export interface UnifiedAiResponse {
 }
 
 export const UNIFIED_PRIMARY_MODEL = 'gemini-4-hydrogen';
-export const UNIFIED_LITE_MODEL = 'gemini-3.1-flash-lite';
+export const UNIFIED_LITE_MODEL = 'gemini-3.5-flash-lite';
 const UNIFIED_FALLBACK_MODELS = [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL] as const;
 
 // In-memory per-model cooldowns so 429 RESOURCE_EXHAUSTED (daily or per-minute) or 404 NOT_FOUND models
@@ -178,7 +178,7 @@ function buildGeminiContents(req: UnifiedAiRequest): Array<{ role: 'user' | 'mod
 }
 
 const UNIVERSAL_HUMAN_WARMTH_DIRECTIVE =
-  '表达底色（必须融入每一次自然回复）：请始终像一位真实、鲜活、有血有肉、充满真情实感的知心朋友或良师那样说话——语气温润真诚、有呼吸感与自然的情绪共鸣，像面对面轻声交谈一样直率贴心；严禁使用“作为AI”“当然可以，我很乐意为您服务”“综上所述”等任何机器客套话或冷冰冰的公文腔，绝不堆砌机械格式，用真正打动人心的自然人话快速回应。';
+  '表达与准确度底色（必须融入每一次自然回复）：先直接给清晰结论，再按需补充关键依据或可执行步骤；语气温润真诚、像一位专业且贴心的真人顾问面对面交谈，严禁“作为AI”“当然可以，我很乐意为您服务”“综上所述”等任何机器客套话或冗余铺垫；严格忠于事实，不确定时坦诚说明，绝不编造出处、数据或结论；中文回复统一使用规范简体中文。';
 
 function shouldApplyHumanWarmthDirective(req: UnifiedAiRequest): boolean {
   if (req.responseMimeType === 'application/json') return false;
@@ -1221,9 +1221,9 @@ export async function runLibraryAiStreamRace(
       run: async (signal, emit) => {
         try {
           const contents = buildGeminiContents(req);
-          const config = buildModelConfig('gemini-3.1-flash-lite', req, maxOutputTokens, signal);
+          const config = buildModelConfig('gemini-3.5-flash-lite', req, maxOutputTokens, signal);
           const stream = await gemini.models.generateContentStream({
-            model: 'gemini-3.1-flash-lite',
+            model: 'gemini-3.5-flash-lite',
             contents,
             config,
           });

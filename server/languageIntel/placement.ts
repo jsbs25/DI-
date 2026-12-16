@@ -270,7 +270,7 @@ async function generateWithGemini(lang: string): Promise<PlacementQuestion[] | n
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
   try {
-    for (const model of ['gemini-3.1-flash-lite', 'gemini-4-hydrogen']) {
+    for (const model of ['gemini-3.5-flash-lite', 'gemini-4-hydrogen']) {
       try {
         const stream = await ai.models.generateContentStream({
           model,

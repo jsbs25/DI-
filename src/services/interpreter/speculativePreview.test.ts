@@ -1,14 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveSpeculativePreviewDelay } from './speculativePreview.ts';
+import {
+  SPECULATIVE_PREVIEW_DEBOUNCE_MS,
+  SPECULATIVE_PREVIEW_MIN_INTERVAL_MS,
+  resolveSpeculativePreviewDelay,
+} from './speculativePreview.ts';
 import { applyPartialUpdate, createInitialTranscriptStore } from './transcriptStore.ts';
 
 test('first speculative translation preview can start immediately after a short debounce', () => {
+  assert.equal(resolveSpeculativePreviewDelay(0, 10_000), SPECULATIVE_PREVIEW_DEBOUNCE_MS);
   assert.equal(resolveSpeculativePreviewDelay(0, 10_000), 120);
 });
 
-test('interim updates obey the 700ms minimum interval and 120ms debounce', () => {
+test('interim updates respect the bounded speculative minimum interval', () => {
+  assert.equal(SPECULATIVE_PREVIEW_MIN_INTERVAL_MS, 700);
   assert.equal(resolveSpeculativePreviewDelay(10_000, 10_250), 450);
+  assert.equal(resolveSpeculativePreviewDelay(10_000, 10_650), 120);
   assert.equal(resolveSpeculativePreviewDelay(10_000, 10_900), 120);
   assert.equal(resolveSpeculativePreviewDelay(10_000, 11_200), 120);
 });
