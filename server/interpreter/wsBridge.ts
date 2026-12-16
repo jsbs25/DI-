@@ -57,6 +57,7 @@ import { sanitizeChineseOutput } from './transcriptClean.ts';
 import { normalizeChineseScript } from './chineseScript.ts';
 import { extractVoiceFeatures, VoiceprintRegistry } from './voiceprint.ts';
 import { parseV2AudioFrame } from './v2/types.ts';
+import { hasMeaningfulLiveRefineText, resolveLiveContextRefineDelay } from './v2/liveRefineCadence.ts';
 import { endsWithIncompleteConnector, hasClauseBoundary, hasStrongTerminal } from './v2/semanticSegmenter.ts';
 import {
   resolveLivePipelineMode,
@@ -949,14 +950,13 @@ export function attachInterpreterWs(
     const scheduleLiveContextRefine = (ch: ChannelState, emittedSrcLang: string) => {
       if (ch.closing || ch.suppressedTurn || isTurnLockedByOther(ch.channel)) return;
       const srcSnapshot = ch.inputBuffer.trim();
-      const isCjk = /[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(srcSnapshot);
-      const minChars = isCjk ? 4 : 11;
-      if (srcSnapshot.length < minChars) return;
+      // Start on the first meaningful two-word / two-character prefix; never wait for sentence-final punctuation.
+      if (!hasMeaningfulLiveRefineText(srcSnapshot)) return;
       if (srcSnapshot === ch.liveRefineLastSource) return;
-
-      const elapsed = Date.now() - ch.liveRefineLastAt;
-      const debounceMs = elapsed >= 850 ? 120 : 360;
-      if (ch.liveRefineTimer) clearTimeout(ch.liveRefineTimer);
+      // Keep an existing timer instead of resetting it on every ASR delta. This bounded
+      // trailing throttle ensures continuous speech still gets a preview at least every 260ms.
+      if (ch.liveRefineTimer) return;
+      const debounceMs = resolveLiveContextRefineDelay(ch.liveRefineLastAt, Date.now());
 
       const segIdAtSchedule = ch.activeSegmentId;
       const myEpoch = ch.epoch;
