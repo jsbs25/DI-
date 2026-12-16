@@ -31,3 +31,26 @@ test('no unnecessary system instruction is sent for a neutral session without gl
     undefined,
   );
 });
+
+test('AUTO source infers Arabic as a possible speaker language in bidirectional sessions', () => {
+  const instruction = buildLiveTranslationInstruction({
+    sourceLanguage: 'auto',
+    targetLanguage: 'zh',
+    languagePair: ['zh-CN', 'ar-JO'],
+    tone: 'natural',
+    glossary: [],
+  });
+  assert.ok(instruction);
+  assert.match(instruction, /Jordanian and Levantine colloquial Arabic/);
+});
+
+test('Arabic target alone does not misclassify the spoken source as Arabic', () => {
+  const instruction = buildLiveTranslationInstruction({
+    sourceLanguage: 'auto',
+    targetLanguage: 'ar',
+    languagePair: ['zh', 'ar'],
+    tone: 'natural',
+    glossary: [],
+  });
+  assert.equal(instruction, undefined);
+});
