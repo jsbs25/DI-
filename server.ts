@@ -144,7 +144,8 @@ import { matchPureSocialBanter, parseInstantAgentAction } from './src/utils/oneA
 import { cacheJupiterSearch, getCachedJupiterSearch, getJupiterEarthContent, mergeAndRankJupiterResults, searchEarthAudio, searchEarthImages, searchEarthIndex, type JupiterResult } from './server/jupiterSearch.ts';
 import { normalizeChineseScript } from './server/interpreter/chineseScript.ts';
 import { buildReadingPrompt, resolveReadingEvidence } from './server/libraryReadingAi.ts';
-import { EpubArchiveError, fetchAllowedEpubResponse, isSyntacticallyValidEpubCfi, readBoundedEpubArchive } from './server/libraryEpubSecurity.ts';
+import { EpubArchiveError, fetchAllowedEpubResponse, isSyntacticallyValidEpubCfi, MAX_EPUB_PROXY_BYTES, readBoundedEpubArchive } from './server/libraryEpubSecurity.ts';
+import { sendBufferWithRange, streamLocalFileWithRange, streamRemoteWithCacheAndRange } from './server/library/rangeStreaming.ts';
 import { fetchAndExtract, fetchBookFullText, fetchRawHtml, searchGitHubRepositories, searchGoogleCategory, searchGoogleImages, searchWeb, searchWebProviders, searchZLibraryDiscovery, type JupiterExternalSearchCategory, type SearchResult } from './server/webFetcher.ts';
 import { classifyProxyFailure, createBrowserProxyHandler, renderProxyLoginRequiredPage } from './server/browserProxy.ts';
 import { searchYouTubeVideos } from './server/youtubeSearch.ts';
@@ -11047,14 +11048,31 @@ app.get('/api/library/resource-read', async (req, res) => {
 app.get('/api/library/pdf-proxy', async (req, res) => {
   const token = typeof req.query.token === 'string' ? req.query.token : '';
   const book: any = liveBookTokens.get(token) || getResourceBookByToken(token);
-  if (!book?.pdfUrl || ['archive','gutenberg','gutendex','openlibrary','wikisource','ar_wikisource','standardebooks'].includes(book.source)) return res.status(404).json({ success: false, error: '这本书暂时读不到。' });
+  if (!book?.pdfUrl || ['archive','gutenberg','gutendex','openlibrary','wikisource','ar_wikisource','standardebooks'].includes(book.source)) {
+    return res.status(404).json({ success: false, error: '这本书暂时读不到。' });
+  }
   try {
-    const upstream = await fetch(book.pdfUrl, { signal: AbortSignal.timeout(60000), headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' } });
-    if (!upstream.ok) return res.status(502).json({ success: false, error: '这本书暂时读不到。' });
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'inline');
-    res.send(Buffer.from(await upstream.arrayBuffer()));
-  } catch { return res.status(502).json({ success: false, error: '这本书暂时读不到。' }); }
+    await streamRemoteWithCacheAndRange(req, res, {
+      cacheKey: `di-pdf-proxy:${book.pdfUrl}`,
+      cacheSubdir: 'pdf',
+      maxBytes: 120 * 1024 * 1024,
+      magicPrefix: Buffer.from([0x25, 0x50, 0x44, 0x46]),
+      contentType: 'application/pdf',
+      disposition: 'inline',
+      fetchUpstream: async (rangeHeader) => {
+        const { response } = await safePublicFetch(book.pdfUrl, {
+          timeoutMs: 60000,
+          headers: {
+            'User-Agent': 'EARTH-ONE-Library/1.0',
+            ...(rangeHeader ? { Range: rangeHeader } : {}),
+          },
+        });
+        return response;
+      },
+    });
+  } catch {
+    if (!res.headersSent) return res.status(502).json({ success: false, error: '这本书暂时读不到。' });
+  }
 });
 app.post('/api/library/resource-crawl', async (req, res) => {
   const sessionUser = requireSessionUser(req, res);
@@ -11477,10 +11495,11 @@ app.get('/api/library/local-pdfs/:filename', (req, res) => {
   const filePath = path.resolve(vaultDir, filename);
   if (!filePath.startsWith(vaultDir + path.sep) || !fs.existsSync(filePath)) return res.status(404).end();
   const wantDownload = req.query.download === '1' || req.query.download === 'true';
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Disposition', `${wantDownload ? 'attachment' : 'inline'}; filename="${filename}"`);
-  return res.sendFile(filePath);
+  return streamLocalFileWithRange(req, res, filePath, {
+    contentType: 'application/pdf',
+    disposition: `${wantDownload ? 'attachment' : 'inline'}; filename="${filename}"`,
+    cacheControl: 'public, max-age=86400, immutable',
+  });
 });
 
 app.get('/api/library/epub-proxy', async (req, res) => {
@@ -11515,11 +11534,10 @@ app.get('/api/library/epub-proxy', async (req, res) => {
       if (!localPath.startsWith(vaultDir + path.sep) || !fs.existsSync(localPath)) {
         return res.status(404).json({ success: false, error: 'Local EPUB not found' });
       }
-      const buf = fs.readFileSync(localPath);
-      res.setHeader('Content-Type', 'application/epub+zip');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Length', String(buf.byteLength));
-      return res.send(buf);
+      return streamLocalFileWithRange(req, res, localPath, {
+        contentType: 'application/epub+zip',
+        cacheControl: 'public, max-age=86400, immutable',
+      });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || 'Failed to read local EPUB' });
     }
@@ -11532,16 +11550,21 @@ app.get('/api/library/epub-proxy', async (req, res) => {
     return res.status(403).json({ success: false, error: 'Only credential-free HTTPS EPUB sources are allowed' });
   }
   try {
-    const upstream = await fetchAllowedEpubResponse(parsedUrl);
-    if (!upstream.ok || !upstream.body) {
-      return res.status(502).json({ success: false, error: `Upstream ${upstream.status}` });
-    }
-    const archive = await readBoundedEpubArchive(upstream.body, upstream.headers.get('content-length'));
-    res.setHeader('Content-Type', 'application/epub+zip');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=300');
-    res.setHeader('Content-Length', String(archive.byteLength));
-    res.send(archive);
+    await streamRemoteWithCacheAndRange(req, res, {
+      cacheKey: `di-epub-proxy:${bookId}:${parsedUrl.href}`,
+      cacheSubdir: 'epub',
+      maxBytes: MAX_EPUB_PROXY_BYTES,
+      magicPrefix: Buffer.from([0x50, 0x4b, 0x03, 0x04]),
+      contentType: 'application/epub+zip',
+      fetchUpstream: (rangeHeader) =>
+        fetchAllowedEpubResponse(
+          parsedUrl,
+          fetch,
+          5,
+          undefined,
+          rangeHeader ? { Range: rangeHeader } : undefined
+        ),
+    });
   } catch (err: any) {
     if (err instanceof EpubArchiveError) {
       const status = err.code === 'EPUB_TOO_LARGE' ? 413 :
@@ -12196,17 +12219,13 @@ app.get('/api/library/books/:id/epub', async (req, res) => {
 
   const wantDownload = req.query.download === '1' || req.query.download === 'true';
   const safeBaseName = String(book.title || 'book').replace(/[\\/:*?"<>|\r\n]+/g, '_').slice(0, 80) || 'book';
-  const sendEpubBuffer = (buf: Buffer) => {
-    res.setHeader('Content-Type', 'application/epub+zip');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'private, max-age=600');
-    res.setHeader(
-      'Content-Disposition',
-      `${wantDownload ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(safeBaseName + '.epub')}`
-    );
-    res.setHeader('Content-Length', String(buf.byteLength));
-    return res.send(buf);
-  };
+  const epubDisposition = `${wantDownload ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(safeBaseName + '.epub')}`;
+  const sendEpubBuffer = (buf: Buffer) =>
+    sendBufferWithRange(req, res, buf, {
+      contentType: 'application/epub+zip',
+      disposition: epubDisposition,
+      cacheControl: 'private, max-age=600',
+    });
 
   try {
     // 1. 优先命中本地上传原生 EPUB 文件
@@ -12216,7 +12235,11 @@ app.get('/api/library/books/:id/epub', async (req, res) => {
       const vaultDir = path.resolve(process.cwd(), 'data', 'epubs');
       const localPath = path.resolve(vaultDir, localEpubMatch[1]);
       if (localPath.startsWith(vaultDir + path.sep) && fs.existsSync(localPath)) {
-        return sendEpubBuffer(fs.readFileSync(localPath));
+        return streamLocalFileWithRange(req, res, localPath, {
+          contentType: 'application/epub+zip',
+          disposition: epubDisposition,
+          cacheControl: 'public, max-age=86400, immutable',
+        });
       }
     }
 

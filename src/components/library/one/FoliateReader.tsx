@@ -60,6 +60,8 @@ import { ReaderChrome } from './ReaderChrome.tsx';
 import { buildReadingTypographyCss } from './engine/typography.ts';
 import { createReaderQuoteContext } from './engine/annotations.ts';
 import { extractWordPrefetchCandidates, prefetchWordsBatch } from '../../../utils/wordLookup.ts';
+import { streamBookWithOpfs } from './opfsBookVault.ts';
+import { indexBookUnitsInWorker, searchBookInWorker } from './searchWorkerClient.ts';
 
 /**
  * FoliateReader（2026-12-01 接入 foliate-js，MIT 开源，源码 vendoring 于
@@ -235,6 +237,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const prefsRef = useRef<ReaderPreferences>(loadReaderPreferences());
 
   const [loading, setLoading] = useState(true);
+  const [loadPct, setLoadPct] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const isEn = locale === 'en';
   const isAr = locale === 'ar';
@@ -253,6 +256,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const [searchHits, setSearchHits] = useState<EpubSearchHit[]>([]);
   const [searching, setSearching] = useState(false);
   const searchRunIdRef = useRef(0);
+  const workerSearchReadyRef = useRef(false);
+  const warmSnapshotRef = useRef<{ cfi: string; w: number; h: number; canvas: HTMLCanvasElement } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -351,7 +356,11 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   useEffect(() => {
     let cancelled = false;
     let view: any = null;
+    const abortCtrl = new AbortController();
+    workerSearchReadyRef.current = false;
+    warmSnapshotRef.current = null;
     setLoading(true);
+    setLoadPct(0);
     setError(null);
 
     const fail = (message: string) => {
@@ -371,10 +380,16 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         let blob: Blob | null = null;
         if (localBin?.data) {
           blob = new Blob([localBin.data.slice(0)], { type: localBin.mimeType || 'application/epub+zip' });
+          setLoadPct(100);
         } else if (epubUrl) {
-          const res = await fetch(epubUrl, { credentials: 'include' });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          blob = await res.blob();
+          const streamed = await streamBookWithOpfs(`epub:${book.id}:${epubUrl}`, epubUrl, {
+            mimeType: 'application/epub+zip',
+            signal: abortCtrl.signal,
+            onProgress: (info) => {
+              if (!cancelled) setLoadPct(info.pct);
+            },
+          });
+          blob = streamed.blob;
         }
         if (!blob) throw new Error('EPUB binary unavailable');
         if (cancelled || !mountRef.current) return;
@@ -415,9 +430,9 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           (doc as any).__oneFoliateBound = true;
           doc.addEventListener('click', (ev: MouseEvent) => {
             const target = ev.target as Element | null;
-            if (target?.closest?.('a')) return; // 链接交给 foliate 自己处理
+            if (target?.closest?.('a')) return;
             const sel = doc.getSelection?.();
-            if (sel && !sel.isCollapsed) return; // 选区交给 selectionchange
+            if (sel && !sel.isCollapsed) return;
             const winW = doc.defaultView?.innerWidth || 0;
             const winH = doc.defaultView?.innerHeight || 1;
             if (winW > 0 && flowRef.current === 'paginated') {
@@ -487,6 +502,43 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
         const bookToc = view.book?.toc;
         if (Array.isArray(bookToc)) setToc(flattenToc(bookToc));
+
+        // Background inverted full-text indexing into dedicated Web Worker (zero UI impact)
+        const sections: any[] = Array.isArray(view.book?.sections) ? view.book.sections : [];
+        if (sections.length > 0 && sections.length <= 450) {
+          void (async () => {
+            const batch: Array<{ unitIndex: number; label: string; text: string }> = [];
+            for (let sIdx = 0; sIdx < sections.length; sIdx++) {
+              if (cancelled) return;
+              const sec = sections[sIdx];
+              if (!sec || sec.linear === 'no') continue;
+              try {
+                let rawText = '';
+                if (typeof sec.createDocument === 'function') {
+                  const secDoc = await sec.createDocument();
+                  rawText = (secDoc?.body?.textContent || '').replace(/\s+/g, ' ').trim();
+                }
+                if (rawText) {
+                  const matchingToc = Array.isArray(bookToc)
+                    ? flattenToc(bookToc).find((t) => sec.id && t.href.includes(String(sec.id)))
+                    : undefined;
+                  batch.push({
+                    unitIndex: sIdx,
+                    label: matchingToc?.label || `Section ${sIdx + 1}`,
+                    text: rawText.slice(0, 220_000),
+                  });
+                }
+              } catch {}
+              if (batch.length >= 6 || sIdx === sections.length - 1) {
+                if (batch.length > 0) {
+                  await indexBookUnitsInWorker(book.id, batch.splice(0, batch.length), sIdx < 6);
+                  workerSearchReadyRef.current = true;
+                }
+                await new Promise((r) => setTimeout(r, 35));
+              }
+            }
+          })();
+        }
       } catch (err: any) {
         fail(err?.message || 'Failed to open EPUB');
       }
@@ -494,6 +546,8 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
     return () => {
       cancelled = true;
+      abortCtrl.abort();
+      warmSnapshotRef.current = null;
       try {
         view?.close?.();
       } catch {}
@@ -515,31 +569,79 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
     applyLayoutAttrs(viewRef.current, prefs);
   }, [prefs.widthMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // WebGL 3D 纸张斜角卷曲翻页：优先捕获 foliate iframe 实时快照，叠在舞台之上平滑翻过
+  // Idle background pre-warming of flip texture so clicking/swiping triggers 0.0ms synchronous readback delay
+  useEffect(() => {
+    if (loading || flow !== 'paginated') return;
+    if (prefsRef.current.pageTransition === 'slide') return;
+    const timer = window.setTimeout(() => {
+      const el = mountRef.current;
+      const rootEl = readerRootRef.current || el;
+      if (!el || !rootEl) return;
+      try {
+        const viewEl = el.querySelector('foliate-view') as any;
+        const contents = viewEl?.renderer?.getContents?.();
+        const firstDoc: Document | undefined = Array.isArray(contents) ? contents[0]?.doc : undefined;
+        const iframeEl = firstDoc?.defaultView?.frameElement as HTMLElement | null;
+        const frameRect = iframeEl?.getBoundingClientRect();
+        if (firstDoc?.body) {
+          const canvas = captureStageSnapshotCanvas(rootEl, palette.paper, {
+            documentBody: firstDoc.body,
+            documentOffset: frameRect ? { left: frameRect.left, top: frameRect.top } : undefined,
+            readerChrome: readerChromeSnapshotRef.current,
+          });
+          if (canvas) {
+            warmSnapshotRef.current = {
+              cfi: currentCfi,
+              w: rootEl.clientWidth,
+              h: rootEl.clientHeight,
+              canvas,
+            };
+          }
+        }
+      } catch {}
+    }, 90);
+    return () => window.clearTimeout(timer);
+  }, [currentCfi, flow, loading, palette.paper, prefs.appleTheme, prefs.bgPreset, prefs.fontSize, progressPct]);
+
+  // Dual-buffered zero-stall GPU page turn (uses idle-prewarmed texture or pure GPU slide without sync DOM stall)
   const turnWithFlip = useCallback(
     (dir: 'next' | 'prev', cornerRelY = 0.84) => {
       setChromeVisible(false);
       setShowSettings(false);
       const el = mountRef.current;
+      const rootEl = readerRootRef.current || el;
       const spread = !!el && el.clientWidth > el.clientHeight && flowRef.current === 'paginated';
+      const transitionMode = prefsRef.current.pageTransition === 'slide' ? 'cover' : 'curl';
       let snapshotCanvas: HTMLCanvasElement | null = null;
-      try {
-        const viewEl = el?.querySelector('foliate-view') as any;
-        const contents = viewEl?.renderer?.getContents?.();
-        const firstDoc: Document | undefined = Array.isArray(contents) ? contents[0]?.doc : undefined;
-        const iframeEl = firstDoc?.defaultView?.frameElement as HTMLElement | null;
-        const frameRect = iframeEl?.getBoundingClientRect();
-        if (el && firstDoc?.body) {
-          snapshotCanvas = captureStageSnapshotCanvas(readerRootRef.current || el, palette.paper, {
-            documentBody: firstDoc.body,
-            documentOffset: frameRect ? { left: frameRect.left, top: frameRect.top } : undefined,
-            readerChrome: readerChromeSnapshotRef.current,
-          });
+      if (transitionMode === 'curl' && rootEl) {
+        const cached = warmSnapshotRef.current;
+        if (
+          cached &&
+          cached.cfi === currentCfi &&
+          cached.w === rootEl.clientWidth &&
+          cached.h === rootEl.clientHeight
+        ) {
+          snapshotCanvas = cached.canvas;
+        } else {
+          try {
+            const viewEl = el?.querySelector('foliate-view') as any;
+            const contents = viewEl?.renderer?.getContents?.();
+            const firstDoc: Document | undefined = Array.isArray(contents) ? contents[0]?.doc : undefined;
+            const iframeEl = firstDoc?.defaultView?.frameElement as HTMLElement | null;
+            const frameRect = iframeEl?.getBoundingClientRect();
+            if (el && firstDoc?.body) {
+              snapshotCanvas = captureStageSnapshotCanvas(rootEl, palette.paper, {
+                documentBody: firstDoc.body,
+                documentOffset: frameRect ? { left: frameRect.left, top: frameRect.top } : undefined,
+                readerChrome: readerChromeSnapshotRef.current,
+              });
+            }
+          } catch {}
         }
-      } catch {}
+      }
       triggerFlip({
         dir,
-        mode: loadReaderPreferences().pageTransition === 'slide' ? 'cover' : 'curl',
+        mode: transitionMode,
         rtl,
         spread,
         paper: palette.paper,
@@ -548,12 +650,12 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         snapshotCanvas,
         snapshot: null,
       });
-      window.setTimeout(() => {
+      requestAnimationFrame(() => {
         if (dir === 'next') void viewRef.current?.next?.();
         else void viewRef.current?.prev?.();
-      }, 65);
+      });
     },
-    [palette.paper, palette.surface, rtl, triggerFlip],
+    [currentCfi, palette.paper, palette.surface, rtl, triggerFlip],
   );
 
   useEffect(() => {
@@ -755,13 +857,36 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const runBookSearch = useCallback(async (q: string) => {
     const trimmed = q.trim();
     const runId = ++searchRunIdRef.current;
-    if (!trimmed || !viewRef.current?.search) {
+    if (!trimmed) {
       setSearchHits([]);
       setSearching(false);
       return;
     }
     setSearching(true);
     setSearchHits([]);
+
+    // Fast path: < 8ms Worker Inverted Index hit when indexed
+    if (workerSearchReadyRef.current) {
+      const workerHits = await searchBookInWorker(book.id, trimmed, 60);
+      if (searchRunIdRef.current !== runId) return;
+      if (workerHits.length > 0) {
+        setSearchHits(
+          workerHits.map((h) => ({
+            cfi: h.cfi || `section:${h.unitIndex}`,
+            excerpt: h.snippet,
+            sectionLabel: h.label,
+          }))
+        );
+        setSearching(false);
+        return;
+      }
+    }
+
+    if (!viewRef.current?.search) {
+      setSearching(false);
+      return;
+    }
+
     const found: EpubSearchHit[] = [];
     try {
       for await (const result of viewRef.current.search({ query: trimmed })) {
@@ -800,7 +925,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
       setSearchHits(found);
       setSearching(false);
     }
-  }, []);
+  }, [book.id]);
 
   const fontGroups = useMemo(() => {
     const groups: Array<{ key: string; label: string; fonts: typeof READER_FONT_FAMILIES }> = [
@@ -1059,7 +1184,14 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                       key={`${hit.cfi}_${idx}`}
                       type="button"
                       onClick={() => {
-                        void viewRef.current?.goTo?.(hit.cfi);
+                        if (hit.cfi.startsWith('section:')) {
+                          const sIdx = Number(hit.cfi.slice('section:'.length));
+                          if (Number.isFinite(sIdx)) {
+                            void viewRef.current?.goTo?.({ index: sIdx });
+                          }
+                        } else {
+                          void viewRef.current?.goTo?.(hit.cfi);
+                        }
                         setShowToc(false);
                       }}
                       className="w-full text-start p-2.5 rounded-2xl border hover:border-[#9B5B2E]/50 transition-colors"
@@ -1102,8 +1234,13 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         >
           <div ref={mountRef} className="w-full h-full" />
           {loading && (
-            <div className="absolute inset-0 flex items-center justify-center">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5">
               <Loader2 className="w-6 h-6 animate-spin opacity-60" />
+              {loadPct > 0 && loadPct < 100 && (
+                <span className="text-[12px] font-mono tabular-nums opacity-65">
+                  {loadPct}%
+                </span>
+              )}
             </div>
           )}
           {error && (

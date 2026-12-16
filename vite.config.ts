@@ -207,7 +207,7 @@ export default defineConfig(() => {
         'react-dom/client',
         'lucide-react',
         'motion/react',
-        'pdfjs-dist/legacy/build/pdf.mjs',
+        'pdfjs-dist/build/pdf.mjs',
         'epubjs',
         'livekit-client',
         'cmdk',

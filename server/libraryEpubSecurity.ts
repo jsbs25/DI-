@@ -72,7 +72,8 @@ export async function fetchAllowedEpubResponse(
   source: URL,
   fetcher: typeof fetch = fetch,
   maxRedirects = 5,
-  allowedHosts: string[] = ALLOWED_EPUB_HOSTS
+  allowedHosts: string[] = ALLOWED_EPUB_HOSTS,
+  extraHeaders?: Record<string, string>
 ): Promise<Response> {
   if (!Number.isSafeInteger(maxRedirects) || maxRedirects < 0 || maxRedirects > 10) {
     throw new RangeError('EPUB redirect limit must be an integer between 0 and 10');
@@ -84,7 +85,7 @@ export async function fetchAllowedEpubResponse(
     visited.add(current.href);
     const response = await fetcher(current, {
       redirect: 'manual',
-      headers: { 'User-Agent': 'EARTH-ONE-Library/1.0' }
+      headers: { 'User-Agent': 'EARTH-ONE-Library/1.0', ...(extraHeaders || {}) }
     });
     if (!REDIRECT_STATUSES.has(response.status)) return response;
     const location = response.headers.get('location');

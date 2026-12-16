@@ -1,4 +1,4 @@
-import { Util, getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { Util, getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/build/pdf.mjs';
 import {
   containsArabic,
   detectArabicVisualReversal,
@@ -990,7 +990,7 @@ export async function convertPdfUrlToEbook(
   }
 ): Promise<WholePdfConversionResult> {
   if (!GlobalWorkerOptions.workerSrc) {
-    GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
+    GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
   }
   const task = getDocument({
     url: resolveProxyPdfUrl(rawUrl, bookTitle),

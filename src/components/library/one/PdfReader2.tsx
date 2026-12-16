@@ -33,7 +33,7 @@ import {
   Redo2,
   Hand,
 } from 'lucide-react';
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/build/pdf.mjs';
 import type { Book, BookAnnotation, BookInkStroke } from '../../../types/index.ts';
 
 const PDF_UI_SANS_FONT =
@@ -42,6 +42,7 @@ import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import { containsArabic, normalizeArabicProse } from '../../../utils/arabicTextNormalize.ts';
 import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
 import { loadLocalBookBinary } from './libraryStorage.ts';
+import { getVaultBookBlob, probeHttpRangeSupport, streamBookWithOpfs } from './opfsBookVault.ts';
 import {
   canUseOffscreenPdfRender,
   closePdfDocInWorker,
@@ -50,6 +51,7 @@ import {
   probeAndOutlinePdfInWorker,
   renderPdfPageInWorker,
   renderPdfPageJpegInWorker,
+  renderPdfTileInWorker,
   searchPdfDocInWorker,
 } from './pdfWorkerClient.ts';
 import {
@@ -73,7 +75,7 @@ import { PdfInkLayer, type PdfInkTool } from './PdfInkLayer.tsx';
 import { replaceRestoredInkHistoryEntry, type InkHistoryEntry } from '../../../utils/libraryInkHistory.ts';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
-  GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
+  GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 }
 
 type PdfThemeMode = 'day' | 'paper' | 'night';
@@ -581,7 +583,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
         try {
           setRendered(false);
 
-          // Primary Path: Off-main-thread Web Worker + OffscreenCanvas -> ImageBitmap (Chromium/Firefox)
+          // Primary Path: Off-main-thread Web Worker + OffscreenCanvas -> ImageBitmap / 512px Tile Pyramid (Chromium/Firefox)
           if (workerDocId) {
             const estW = Math.round(595 * scale);
             const estH = Math.round(842 * scale);
@@ -594,6 +596,98 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
               setRendered(true);
               onPageRendered?.(pageNumber);
               scheduleWorkerTextLayer(workerDocId);
+              return;
+            }
+
+            // Use Multi-Resolution Tile Pyramid when zoomed high or high pixel area (> 950K px²)
+            const useTiledPyramid = scale >= 1.35 || estW * estH > 950_000;
+            if (useTiledPyramid && canvas) {
+              const previewScale = Math.min(scale, 0.78);
+              const previewRes = await renderPdfPageInWorker({
+                docId: workerDocId,
+                pageNumber,
+                scale: previewScale,
+                dpr: 1,
+              });
+              if (cancelled) {
+                try { previewRes.bitmap.close(); } catch {}
+                return;
+              }
+              const targetCssW = Math.max(1, Math.round((previewRes.w / previewScale) * scale));
+              const targetCssH = Math.max(1, Math.round((previewRes.h / previewScale) * scale));
+              const tileDpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+              const pixelW = Math.max(1, Math.floor(targetCssW * tileDpr));
+              const pixelH = Math.max(1, Math.floor(targetCssH * tileDpr));
+              setDimensions({ w: targetCssW, h: targetCssH });
+
+              canvas.width = pixelW;
+              canvas.height = pixelH;
+              canvas.style.width = `${targetCssW}px`;
+              canvas.style.height = `${targetCssH}px`;
+              const ctx = canvas.getContext('2d', { alpha: false });
+              if (ctx) {
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(previewRes.bitmap, 0, 0, pixelW, pixelH);
+              }
+              try { previewRes.bitmap.close(); } catch {}
+              setRendered(true);
+              onPageRendered?.(pageNumber);
+              scheduleWorkerTextLayer(workerDocId);
+
+              const TILE_SIZE = 512;
+              const cols = Math.ceil(targetCssW / TILE_SIZE);
+              const rows = Math.ceil(targetCssH / TILE_SIZE);
+              const rect = canvas.getBoundingClientRect();
+              const viewW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+              const viewH = typeof window !== 'undefined' ? window.innerHeight : 900;
+
+              // Prioritize visible tiles first, then stream remaining perimeter tiles smoothly
+              const tiles: Array<{ tx: number; ty: number; visible: boolean }> = [];
+              for (let ty = 0; ty < rows; ty++) {
+                for (let tx = 0; tx < cols; tx++) {
+                  const tileScreenX = rect.left + tx * TILE_SIZE;
+                  const tileScreenY = rect.top + ty * TILE_SIZE;
+                  const visible =
+                    rect.width === 0 ||
+                    (tileScreenX + TILE_SIZE >= -120 &&
+                      tileScreenX <= viewW + 120 &&
+                      tileScreenY + TILE_SIZE >= -120 &&
+                      tileScreenY <= viewH + 120);
+                  tiles.push({ tx, ty, visible });
+                }
+              }
+              tiles.sort((a, b) => Number(b.visible) - Number(a.visible));
+
+              for (const t of tiles) {
+                if (cancelled) return;
+                const clipX = t.tx * TILE_SIZE;
+                const clipY = t.ty * TILE_SIZE;
+                const tileRes = await renderPdfTileInWorker({
+                  docId: workerDocId,
+                  pageNumber,
+                  scale,
+                  dpr: tileDpr,
+                  clipX,
+                  clipY,
+                  clipW: TILE_SIZE,
+                  clipH: TILE_SIZE,
+                });
+                if (cancelled) {
+                  try { tileRes.bitmap.close(); } catch {}
+                  return;
+                }
+                const liveCanvas = canvasRef.current;
+                const liveCtx = liveCanvas?.getContext('2d', { alpha: false });
+                if (liveCanvas && liveCtx) {
+                  liveCtx.drawImage(
+                    tileRes.bitmap,
+                    Math.round(tileRes.clipX * tileRes.dpr),
+                    Math.round(tileRes.clipY * tileRes.dpr)
+                  );
+                }
+                try { tileRes.bitmap.close(); } catch {}
+              }
               return;
             }
 
@@ -993,6 +1087,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     let activeMainDoc: PDFDocumentProxy | null = null;
     let activeWorkerDocId: string | null = null;
     let bgTimer: number | null = null;
+    const abortCtrl = new AbortController();
 
     setLoading(true);
     setError(null);
@@ -1018,7 +1113,49 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         const localBin = await loadLocalBookBinary(book.id);
         if (cancelled) return;
 
-        if (!localBin?.data && !pdfUrl) {
+        let resolvedBuffer: ArrayBuffer | undefined = localBin?.data;
+        const absoluteUrl =
+          !resolvedBuffer && pdfUrl
+            ? pdfUrl.startsWith('http')
+              ? pdfUrl
+              : `${window.location.origin}${pdfUrl.startsWith('/') ? '' : '/'}${pdfUrl}`
+            : undefined;
+
+        const opfsKey = absoluteUrl ? `pdf:${book.id}:${absoluteUrl}` : `pdf:${book.id}`;
+
+        // 0. Check OPFS zero-latency persistent disk vault before touching the network
+        if (!resolvedBuffer && absoluteUrl) {
+          try {
+            const cachedOpfs = await getVaultBookBlob(opfsKey);
+            if (cachedOpfs && cachedOpfs.size > 64) {
+              resolvedBuffer = await cachedOpfs.arrayBuffer();
+            }
+          } catch {}
+        }
+
+        // If still missing from OPFS, probe HTTP 206 Range streaming capability;
+        // if supported, stream via PDF.js partial byte ranges (<200ms Page 1) and warm OPFS lazily in background.
+        let useStreamingRangeUrl = false;
+        if (!resolvedBuffer && absoluteUrl) {
+          const probe = await probeHttpRangeSupport(absoluteUrl, abortCtrl.signal);
+          if (cancelled) return;
+          if (probe.supportsRanges) {
+            useStreamingRangeUrl = true;
+            window.setTimeout(() => {
+              if (!cancelled) {
+                void streamBookWithOpfs(opfsKey, absoluteUrl, { mimeType: 'application/pdf' }).catch(() => {});
+              }
+            }, 1500);
+          } else {
+            const streamed = await streamBookWithOpfs(opfsKey, absoluteUrl, {
+              mimeType: 'application/pdf',
+              signal: abortCtrl.signal,
+            });
+            resolvedBuffer = await streamed.blob.arrayBuffer();
+          }
+        }
+
+        if (!resolvedBuffer && !useStreamingRangeUrl) {
           const curLocale = localeRef.current;
           throw new Error(
             curLocale === 'en'
@@ -1033,17 +1170,10 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         if (canUseOffscreenPdfRender()) {
           try {
             const docId = `doc_${book.id}_${Date.now().toString(36)}`;
-            const absoluteUrl =
-              !localBin?.data && pdfUrl
-                ? pdfUrl.startsWith('http')
-                  ? pdfUrl
-                  : `${window.location.origin}${pdfUrl.startsWith('/') ? '' : '/'}${pdfUrl}`
-                : undefined;
-
             const opened = await openPdfDocInWorker({
               docId,
-              arrayBuffer: localBin?.data,
-              url: absoluteUrl,
+              arrayBuffer: resolvedBuffer,
+              url: !resolvedBuffer && useStreamingRangeUrl ? absoluteUrl : undefined,
               initialPage: initialPageRef.current,
             });
             if (cancelled) {
@@ -1079,16 +1209,9 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
         // 2. Main-thread PDF.js (Apple iOS/iPadOS/macOS Safari & fallback — pdf.worker.min.mjs still parses off-thread!)
         const commonOpts = buildAbsolutePdfAssetOpts();
-        const absoluteUrl =
-          !localBin?.data && pdfUrl
-            ? pdfUrl.startsWith('http')
-              ? pdfUrl
-              : `${window.location.origin}${pdfUrl.startsWith('/') ? '' : '/'}${pdfUrl}`
-            : undefined;
-
-        const task = localBin?.data
+        const task = resolvedBuffer
           ? getDocument({
-              data: new Uint8Array(localBin.data.slice(0)),
+              data: new Uint8Array(resolvedBuffer.slice(0)),
               ...commonOpts,
             })
           : getDocument({
@@ -1184,6 +1307,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
     return () => {
       cancelled = true;
+      abortCtrl.abort();
       if (bgTimer !== null) window.clearTimeout(bgTimer);
       try {
         ocrAbortRef.current?.abort();
@@ -1200,6 +1324,48 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       } catch {}
     };
   }, [book.id, pdfUrl]);
+
+  // Idle adjacent-page bitmap pre-warming in Worker (eliminates flip latency on next/prev page turns)
+  useEffect(() => {
+    if (!workerDocId || loading || numPages <= 1 || displayMode !== 'original') return;
+    if (zoom >= 1.35) return; // Zoomed views use tiled viewport rendering
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const targets = [currentPage + 1, currentPage - 1].filter(
+        (p) => p >= 1 && p <= numPages
+      );
+      const estW = Math.round(basePageSize.w * zoom);
+      const estH = Math.round(basePageSize.h * zoom);
+      const dpr = computeSafeDpr(estW, estH, false);
+      for (const targetPage of targets) {
+        if (cancelled) return;
+        const key = `${targetPage}@${zoom.toFixed(2)}@${dpr.toFixed(2)}`;
+        if (bitmapCacheRef.current.has(key)) continue;
+        try {
+          const res = await renderPdfPageInWorker({
+            docId: workerDocId,
+            pageNumber: targetPage,
+            scale: zoom,
+            dpr,
+          });
+          if (cancelled) {
+            try { res.bitmap.close(); } catch {}
+            return;
+          }
+          putBitmapCache(bitmapCacheRef.current, key, {
+            bitmap: res.bitmap,
+            w: res.w,
+            h: res.h,
+            dpr: res.dpr,
+          });
+        } catch {}
+      }
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [basePageSize.h, basePageSize.w, currentPage, displayMode, loading, numPages, workerDocId, zoom]);
 
   // Debounced, deduplicated progress reporting
   useEffect(() => {
@@ -1966,8 +2132,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       const hits: PdfSearchHit[] = [];
       const maxScan = Math.min(numPages, 180);
       for (let p = 1; p <= maxScan && hits.length < 40; p += 1) {
-        let txt = pageTextCacheRef.current.get(p);
-        if (txt === undefined) {
+        let txt: string = pageTextCacheRef.current.get(p) ?? '';
+        if (!pageTextCacheRef.current.has(p)) {
           try {
             const pg = await pdfDoc.getPage(p);
             const tc = await pg.getTextContent();

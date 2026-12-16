@@ -1,5 +1,6 @@
 import type { Book, BookAnnotation, BookChapterOutline, BookSegmentItem, BookReadingLocation } from '../../../types/index.ts';
 import type { CustomCollection, OfflineBookCacheRecord, ShelfMetaFallback } from './libraryTypes.ts';
+import { getVaultBookBlob, putVaultBookBlob, removeVaultBookBlob } from './opfsBookVault.ts';
 
 const DB_NAME = 'one-library-2.0-offline';
 const DB_VERSION = 3;
@@ -300,6 +301,7 @@ export function canDeleteUserBook(book: Pick<Book, 'id' | 'ownerId'> | null | un
 export async function removeLocalImportedBook(bookId: string, ownerId?: string): Promise<boolean> {
   if (!bookId) return false;
   memoryBinaries.delete(bookId);
+  void removeVaultBookBlob(`bin:${bookId}`);
   if (!canUseIndexedDb()) return true;
   try {
     const db = await openLibraryDb();
@@ -335,6 +337,7 @@ export async function removeLocalImportedBook(bookId: string, ownerId?: string):
 export async function saveLocalBookBinary(bookId: string, data: ArrayBuffer, mimeType: string): Promise<boolean> {
   if (!bookId) return false;
   putMemoryBookBinary(bookId, data, mimeType);
+  void putVaultBookBlob(`bin:${bookId}`, data, mimeType);
   if (!canUseIndexedDb()) return false;
   try {
     const db = await openLibraryDb();
@@ -354,6 +357,18 @@ export async function loadLocalBookBinary(bookId: string): Promise<{ data: Array
   if (!bookId) return null;
   const memHit = getMemoryBookBinary(bookId);
   if (memHit) return memHit;
+  // Check OPFS zero-copy vault before opening IndexedDB blob store
+  try {
+    const opfsBlob = await getVaultBookBlob(`bin:${bookId}`);
+    if (opfsBlob && opfsBlob.size > 0) {
+      const data = await opfsBlob.arrayBuffer();
+      const mimeType = opfsBlob.type || 'application/octet-stream';
+      putMemoryBookBinary(bookId, data, mimeType);
+      return { data, mimeType };
+    }
+  } catch {
+    // Fall through to IndexedDB
+  }
   if (!canUseIndexedDb()) return null;
   try {
     const db = await openLibraryDb();
@@ -363,7 +378,10 @@ export async function loadLocalBookBinary(bookId: string): Promise<{ data: Array
       req.onsuccess = () => resolve(req.result ? { data: req.result.data, mimeType: req.result.mimeType } : null);
       req.onerror = () => reject(req.error);
     });
-    if (rec?.data) putMemoryBookBinary(bookId, rec.data, rec.mimeType);
+    if (rec?.data) {
+      putMemoryBookBinary(bookId, rec.data, rec.mimeType);
+      void putVaultBookBlob(`bin:${bookId}`, rec.data, rec.mimeType);
+    }
     return rec;
   } catch {
     return null;

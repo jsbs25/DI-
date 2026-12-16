@@ -1,5 +1,5 @@
 import { unzipSync, strFromU8 } from 'fflate';
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist/build/pdf.mjs';
 import { extractEpubArrayBufferToChapters } from '../../../utils/epubTextExtractor.ts';
 import {
   computeFileHash,
@@ -11,7 +11,7 @@ import { canUsePdfWebWorker, inspectPdfInWorker } from './pdfWorkerClient.ts';
 import { normalizeLibraryAuthor } from './authorMetadata.ts';
 
 if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
-  GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
+  GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
 }
 
 export interface ParsedImportBook {
@@ -354,7 +354,7 @@ export async function parseImportFile(
       if (typeof info.Subject === 'string' && info.Subject.trim().length > 1) pdfDescription = info.Subject.trim();
 
       const coverImageBase64 = coverResult;
-      const pagesWithText = sampleTexts.filter((s) => s.length >= 40).length;
+      const pagesWithText = sampleTexts.filter((s: string) => s.length >= 40).length;
       const sampleText = sampleTexts.join(' ');
       const isScannedPdf = pagesWithText === 0;
 
