@@ -42,6 +42,11 @@ import {
   resolveLiveGuidanceUpdateTiming,
 } from './liveSessionConfigPolicy.ts';
 import { calculateLiveAudioOutputDiagnostics } from './liveAudioDiagnostics.ts';
+import {
+  LIVE_GOAWAY_IDLE_POLL_MS,
+  LIVE_GOAWAY_RECONNECT_MARGIN_MS,
+  resolveLiveGoAwayTimeLeftMs,
+} from './liveGoAwayPolicy.ts';
 import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import { detectSpokenLanguage, isOppositeChannelEcho, isOutOfPairHallucination, isRecentEmittedTranslationEcho, isSameBaseLanguage, resolveBidirectionalRoute, resolveStrictPairSourceLanguage, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
@@ -177,6 +182,9 @@ interface ChannelState {
   outputAudioBytes: number;
   outputAudioChunks: number;
   outputTranscriptCharacters: number;
+  /** Graceful reconnect scheduled after the provider sends GoAway. */
+  goAwayReconnectTimer: ReturnType<typeof setTimeout> | null;
+  goAwayIdleSinceAt: number;
 }
 
 interface IncomingWsPacket {
@@ -1171,6 +1179,10 @@ export function attachInterpreterWs(
       const ch = channels.get(dir);
       if (!ch) return;
       ch.closing = true;
+      if (ch.goAwayReconnectTimer) {
+        clearTimeout(ch.goAwayReconnectTimer);
+        ch.goAwayReconnectTimer = null;
+      }
       channelEpoch[dir] += 1;
       if (ch.finalizeTimer) {
         clearTimeout(ch.finalizeTimer);
@@ -1456,6 +1468,7 @@ export function attachInterpreterWs(
           onmessage: (message: LiveServerMessage) => {
             if (ch.closing || channelEpoch[dir] !== ch.epoch) return;
             ch.lastServerMessageAt = Date.now();
+            if (message.goAway) scheduleLiveGoAwayRecovery(ch, message.goAway.timeLeft);
             const sc: any = message.serverContent;
             if (!sc) return;
 
@@ -2084,6 +2097,8 @@ export function attachInterpreterWs(
               },
               onmessage: (message: LiveServerMessage) => {
                 if (ch.closing || channelEpoch[dir] !== myEpoch) return;
+                ch.lastServerMessageAt = Date.now();
+                if (message.goAway) scheduleLiveGoAwayRecovery(ch, message.goAway.timeLeft);
                 const sc: any = message.serverContent;
                 if (!sc) return;
 
@@ -2356,6 +2371,8 @@ export function attachInterpreterWs(
         outputAudioBytes: 0,
         outputAudioChunks: 0,
         outputTranscriptCharacters: 0,
+        goAwayReconnectTimer: null,
+        goAwayIdleSinceAt: 0,
       };
       channels.set(dir, ch);
 
@@ -2372,6 +2389,79 @@ export function attachInterpreterWs(
       await connectLegacyChannel(ch, session, route, pkt);
     };
 
+    /**
+     * Gemini Live sends GoAway before its WebSocket lifetime ends. Wait for the
+     * current utterance to finish naturally, then reconnect with the latest
+     * setup packet (including the newest glossary/tone) before the deadline.
+     */
+    const scheduleLiveGoAwayRecovery = (ch: ChannelState, rawTimeLeft: unknown) => {
+      if (socketClosed || ch.closing || ch.reconnecting || !ch.lastInitPkt) return;
+      if (ch.goAwayReconnectTimer) clearTimeout(ch.goAwayReconnectTimer);
+
+      const timeLeftMs = resolveLiveGoAwayTimeLeftMs(rawTimeLeft);
+      const deadlineAt = Date.now() + timeLeftMs;
+      ch.goAwayIdleSinceAt = 0;
+
+      const pollUntilSafeBoundary = () => {
+        ch.goAwayReconnectTimer = null;
+        if (socketClosed || ch.closing || channels.get(ch.channel) !== ch || ch.reconnecting) return;
+
+        const now = Date.now();
+        const hasActiveTurn = Boolean(
+          ch.activeTurnFirstAudioAt > 0 ||
+          ch.inputBuffer.trim() ||
+          ch.outputBuffer.trim(),
+        );
+        const timeToSafetyMargin = deadlineAt - now - LIVE_GOAWAY_RECONNECT_MARGIN_MS;
+
+        if (hasActiveTurn && timeToSafetyMargin > 0) {
+          ch.goAwayIdleSinceAt = 0;
+          ch.goAwayReconnectTimer = setTimeout(
+            pollUntilSafeBoundary,
+            Math.min(LIVE_GOAWAY_IDLE_POLL_MS, Math.max(50, timeToSafetyMargin)),
+          );
+          return;
+        }
+
+        if (!hasActiveTurn) {
+          if (ch.goAwayIdleSinceAt === 0) ch.goAwayIdleSinceAt = now;
+          if (
+            now - ch.goAwayIdleSinceAt < LIVE_GOAWAY_IDLE_POLL_MS &&
+            timeToSafetyMargin > 0
+          ) {
+            ch.goAwayReconnectTimer = setTimeout(pollUntilSafeBoundary, LIVE_GOAWAY_IDLE_POLL_MS);
+            return;
+          }
+        }
+
+        const init = ch.lastInitPkt;
+        if (!init) return;
+        ch.reconnecting = true;
+        safeSend(ws, {
+          type: 'session.metrics',
+          channel: ch.channel,
+          metric: 'live_goaway_reconnect',
+          latencyMs: Math.max(0, deadlineAt - now),
+        });
+        void openChannel(
+          {
+            ...init,
+            type: 'session.init',
+            sessionId: boundSessionId || init.sessionId,
+            channel: ch.channel,
+          },
+          0,
+        );
+      };
+
+      ch.goAwayReconnectTimer = setTimeout(pollUntilSafeBoundary, 50);
+      safeSend(ws, {
+        type: 'session.metrics',
+        channel: ch.channel,
+        metric: 'live_goaway_received',
+        latencyMs: timeLeftMs,
+      });
+    };
 
     ws.on('message', (raw: RawData, isBinary: boolean) => {
       isAlive = true;
