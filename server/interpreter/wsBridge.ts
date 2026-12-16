@@ -38,6 +38,7 @@ import {
 import { resolveFallbackPreviewDelay } from './fallbackLivePreview.ts';
 import { buildLiveTranslationInstruction } from './liveTranslationInstruction.ts';
 import { hasLiveTranslationGuidanceChanged } from './liveSessionConfigPolicy.ts';
+import { calculateLiveAudioOutputDiagnostics } from './liveAudioDiagnostics.ts';
 import { claimFirstVisibleTranslationLatencyMs, resolveTurnElapsedMs } from './liveLatency.ts';
 import { getLanguageSpec, normalizeLangCode } from './languages.ts';
 import { detectSpokenLanguage, isOppositeChannelEcho, isOutOfPairHallucination, isRecentEmittedTranslationEcho, isSameBaseLanguage, resolveBidirectionalRoute, resolveStrictPairSourceLanguage, sanitizeAsrScriptArtifacts } from './languageDetector.ts';
@@ -169,6 +170,10 @@ interface ChannelState {
   /** pendingAudioQueue 溢出丢弃计数（不再静默丢，健康/日志可见） */
   pendingDropped: number;
   lastPendingDropNoticeAt: number;
+  /** Content-free PCM/text-duration diagnostics for the current Gemini translation turn. */
+  outputAudioBytes: number;
+  outputAudioChunks: number;
+  outputTranscriptCharacters: number;
 }
 
 interface IncomingWsPacket {
@@ -771,6 +776,60 @@ export function attachInterpreterWs(
       return [langA, langB];
     };
 
+    const resetDirectOutputDiagnostics = (ch: ChannelState) => {
+      ch.outputAudioBytes = 0;
+      ch.outputAudioChunks = 0;
+      ch.outputTranscriptCharacters = 0;
+    };
+
+    const recordDirectOutputDiagnostics = (
+      ch: ChannelState,
+      reason: 'turn_complete' | 'pause_flush' | 'close' | 'flush',
+    ) => {
+      if (ch.mode !== 'gemini_live_translate') {
+        resetDirectOutputDiagnostics(ch);
+        return;
+      }
+      const diagnostics = calculateLiveAudioOutputDiagnostics({
+        audioByteLength: ch.outputAudioBytes,
+        audioChunkCount: ch.outputAudioChunks,
+        transcript: ch.outputBuffer,
+        sampleRate: 24_000,
+      });
+      if (diagnostics.audioByteLength > 0 || diagnostics.audioChunkCount > 0 || diagnostics.transcriptCharacterCount > 0) {
+        try {
+          interpreterDb.recordProviderEvent({
+            sessionId: boundSessionId || '',
+            userId: user.id,
+            provider: ch.providerLabel,
+            eventType: 'metric',
+            metricName: 'translated_audio_output_diagnostics',
+            latencyMs: diagnostics.audioDurationMs,
+            detail: {
+              channel: ch.channel,
+              reason,
+              sampleRate: 24_000,
+              audioDurationMs: diagnostics.audioDurationMs,
+              audioChunkCount: diagnostics.audioChunkCount,
+              audioByteLength: ch.outputAudioBytes,
+              transcriptCharacterCount: diagnostics.transcriptCharacterCount,
+              audioMsPerTranscriptCharacter: diagnostics.audioMsPerTranscriptCharacter,
+            },
+          });
+        } catch {}
+        safeSend(ws, {
+          type: 'session.metrics',
+          channel: ch.channel,
+          metric: 'translated_audio_output_diagnostics',
+          latencyMs: diagnostics.audioDurationMs,
+          audioChunkCount: diagnostics.audioChunkCount,
+          transcriptCharacterCount: diagnostics.transcriptCharacterCount,
+          audioMsPerTranscriptCharacter: diagnostics.audioMsPerTranscriptCharacter,
+        });
+      }
+      resetDirectOutputDiagnostics(ch);
+    };
+
     const cancelAndResetChannelTurn = (ch: ChannelState, reason: string) => {
       if (ch.finalizeTimer) {
         clearTimeout(ch.finalizeTimer);
@@ -787,6 +846,7 @@ export function attachInterpreterWs(
       ch.activeSegmentId = `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
       ch.inputBuffer = '';
       ch.outputBuffer = '';
+      resetDirectOutputDiagnostics(ch);
       ch.activeTurnFirstAudioAt = 0;
       ch.firstInputTranscriptEmitted = false;
       ch.firstOutputTranscriptEmitted = false;
@@ -809,6 +869,7 @@ export function attachInterpreterWs(
       }
 
       const src = ch.inputBuffer.trim();
+      recordDirectOutputDiagnostics(ch, reason);
       // 目标中文时，译文只出中文：直播路 Gemini 偶尔混入别的语言，这里落库前清理。
       // Speculative preview is never authoritative and must never be committed as a final translation.
       const tgtRaw = resolveFinalTranslationText(ch.outputBuffer, ch.speculativeOutputBuffer);
@@ -941,6 +1002,7 @@ export function attachInterpreterWs(
       ch.activeSegmentId = `seg_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
       ch.inputBuffer = '';
       ch.outputBuffer = '';
+      resetDirectOutputDiagnostics(ch);
       ch.turnStartMs = endMs;
       ch.activeTurnFirstAudioAt = 0;
       ch.firstInputTranscriptEmitted = false;
@@ -1555,6 +1617,7 @@ export function attachInterpreterWs(
                   ch.lastOutputAt = Date.now();
                   invalidateFallbackPreview(ch);
                   ch.outputBuffer = next;
+                  ch.outputTranscriptCharacters = Array.from(next).length;
                   recordEmittedOutput(next);
                   const emittedSrcLang =
                     detSrc.code !== 'auto' && !isSameBaseLanguage(detSrc.code, ch.targetLanguage)
@@ -1623,6 +1686,8 @@ export function attachInterpreterWs(
                   continue;
                 }
 
+                ch.outputAudioBytes += pcmBuf.byteLength;
+                ch.outputAudioChunks += 1;
                 if (!ch.firstOutputAudioEmitted) {
                   ch.firstOutputAudioEmitted = true;
                   const lat = resolveTurnElapsedMs(ch.activeTurnFirstAudioAt, now, ch.lastAudioAt);
@@ -2270,6 +2335,9 @@ export function attachInterpreterWs(
         lastInitPkt: pkt,
         pendingDropped: 0,
         lastPendingDropNoticeAt: 0,
+        outputAudioBytes: 0,
+        outputAudioChunks: 0,
+        outputTranscriptCharacters: 0,
       };
       channels.set(dir, ch);
 
