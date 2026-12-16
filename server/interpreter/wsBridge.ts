@@ -817,7 +817,6 @@ export function attachInterpreterWs(
             provider: ch.providerLabel,
             eventType: 'metric',
             metricName: 'translated_audio_output_diagnostics',
-            latencyMs: diagnostics.audioDurationMs,
             detail: {
               channel: ch.channel,
               reason,
@@ -842,7 +841,7 @@ export function attachInterpreterWs(
           type: 'session.metrics',
           channel: ch.channel,
           metric: 'translated_audio_output_diagnostics',
-          latencyMs: diagnostics.audioDurationMs,
+          durationMs: diagnostics.audioDurationMs,
           audioChunkCount: diagnostics.audioChunkCount,
           transcriptCharacterCount: diagnostics.transcriptCharacterCount,
           audioMsPerTranscriptCharacter: diagnostics.audioMsPerTranscriptCharacter,
