@@ -60,7 +60,10 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
     if (!user) return res.status(401).json({ error: 'unauthorized' });
 
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const confirmed = body?.params?.confirmed === true;
+    // MCP clients cannot self-authorize high-risk actions by sending { confirmed: true }.
+    // Until a server-issued, user-approved confirmation token is presented through a
+    // dedicated endpoint, confirmation-required tools remain blocked on this HTTP surface.
+    const confirmed = false;
     const isBoss = Boolean(deps.isBoss?.(user));
     const rpcRes = await handleMcpJsonRpc(body, {
       userId: user.id,
