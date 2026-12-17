@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import './ai-center-experience.css';
 import { Language, type User } from '../../types/index.ts';
 import { ProfileAvatarButton } from '../layout/ProfileAvatarButton.tsx';
 import {
@@ -4384,7 +4386,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 ref={chatScrollRef}
                 onScroll={handleChatScroll}
                 style={{ fontFamily: AI_EDITORIAL_FONT }}
-                className={`min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#FFFFFF] px-4 sm:px-8 ${
+                className={`one-ai-chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain bg-[#FFFFFF] px-4 sm:px-8 ${
                   messages.length === 0 ? 'flex flex-col justify-end' : ''
                 }`}
               >
@@ -4555,7 +4557,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               {/* Minimalist Centered / Docked Single-Input Composer */}
               <div
                 style={{ fontFamily: AI_EDITORIAL_FONT }}
-                className={`relative mx-auto w-full max-w-[740px] shrink-0 bg-[#FFFFFF] px-4 sm:px-8 ${
+                className={`one-ai-composer-wrap relative mx-auto w-full max-w-[740px] shrink-0 bg-[#FFFFFF] px-4 sm:px-8 ${
                   messages.length === 0 ? 'pt-0 pb-[22vh] sm:pb-[26vh]' : sysKbOpen ? 'pt-2 pb-2' : 'pt-2 pb-5'
                 }`}
               >
@@ -4746,12 +4748,18 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 )}
 
                 {/* Minimalist Single-Box Composer (All Modes & Tools Folded into + Menu) */}
-                <div className="relative rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition-all focus-within:border-[#111111]/35 focus-within:shadow-[0_4px_20px_rgba(15,23,42,0.07)]">
+                <div className="one-ai-composer-frame relative rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition-all focus-within:border-[#111111]/35 focus-within:shadow-[0_4px_20px_rgba(15,23,42,0.07)]">
                   {/* Unified + Tools & Modes Popover */}
+                  <AnimatePresence>
                   {showPlusMenu && (
-                    <div
+                    <motion.div
                       ref={plusMenuRef}
-                      className="absolute bottom-[calc(100%+10px)] left-0 z-40 w-[300px] sm:w-[332px] rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-2 shadow-[0_14px_40px_rgba(15,23,42,0.12)]"
+                      initial={{ opacity: 0, y: 9, scale: 0.985 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 5, scale: 0.99 }}
+                      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                      style={{ transformOrigin: 'bottom left' }}
+                      className="one-ai-tool-popover absolute bottom-[calc(100%+10px)] left-0 z-40 w-[300px] sm:w-[332px] rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-2 shadow-[0_14px_40px_rgba(15,23,42,0.12)]"
                     >
                       {/* Section 1: Attachments */}
                       <div className="pb-1.5">
@@ -4915,8 +4923,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           </button>
                         </div>
                       </div>
-                    </div>
+                    </motion.div>
                   )}
+                </AnimatePresence>
 
                   {/* Active Non-Default Mode Indicator (Only shown when explicitly selected) */}
                   {(contemplatingMode || (capabilityMode !== 'general' && capabilityMode !== modes[0]?.id)) && (
@@ -5183,8 +5192,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         onBack={onBack}
       />
 
-      {showStudioDrawer && (
-        <AiCenterStudioDrawer
+      <AiCenterStudioDrawer
+          open={showStudioDrawer}
           isZh={isZh}
           initialTab={studioTab}
           isAdmin={isAdmin}
@@ -5205,20 +5214,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           }}
           onOpenAgentWorkspace={() => setShowAgentWorkspace(true)}
           onOpenAdminConsole={() => setShowAdminConsole(true)}
-        />
-      )}
+      />
 
-      {showAdminConsole && (
-        <OneAiAdminConsole isZh={isZh} onClose={() => setShowAdminConsole(false)} />
-      )}
+      <OneAiAdminConsole
+        isZh={isZh}
+        open={showAdminConsole}
+        onClose={() => setShowAdminConsole(false)}
+      />
 
-      {showAgentWorkspace && agentRuntimeEnabled && (
-        <AgentWorkspacePanel
-          isZh={isZh}
-          isBoss={Boolean(isBoss || isAdmin)}
-          onClose={() => setShowAgentWorkspace(false)}
-        />
-      )}
+      <AgentWorkspacePanel
+        open={showAgentWorkspace && agentRuntimeEnabled}
+        isZh={isZh}
+        isBoss={Boolean(isBoss || isAdmin)}
+        onClose={() => setShowAgentWorkspace(false)}
+      />
       <ComputerUseViewportDrawer
         open={showComputerUseDrawer}
         onClose={() => setShowComputerUseDrawer(false)}
