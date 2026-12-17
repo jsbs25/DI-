@@ -69,6 +69,7 @@ import {
   createInitialTranscriptStore,
   finalizeStalePartials,
   groupConversationBubbles,
+  type ConversationBubble,
   hydrateFromHistorySegments,
   toInterpreterSegment,
   updateSegmentSpeaker,
@@ -722,18 +723,73 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         .filter((s): s is NonNullable<typeof s> => Boolean(s && (s.sourceText.trim() || s.translatedText.trim()))),
     [transcriptStore],
   );
-  const segments = useMemo(
-    () => reconciledSegments.filter((s) => s.isFinalized).map((s) => toInterpreterSegment(s, activeSession?.id || '')),
-    [reconciledSegments, activeSession?.id],
-  );
+  type ReconciledSegmentRecord = (typeof reconciledSegments)[number];
+  const finalizedSegmentCacheRef = useRef(new Map<string, {
+    source: ReconciledSegmentRecord;
+    sessionId: string;
+    segment: InterpreterSegment;
+  }>());
+  const segments = useMemo(() => {
+    const sessionId = activeSession?.id || '';
+    const nextCache = new Map<string, {
+      source: ReconciledSegmentRecord;
+      sessionId: string;
+      segment: InterpreterSegment;
+    }>();
+    const result: InterpreterSegment[] = [];
+    for (const source of reconciledSegments) {
+      if (!source.isFinalized) continue;
+      const cached = finalizedSegmentCacheRef.current.get(source.segmentId);
+      const segment = cached?.source === source && cached.sessionId === sessionId
+        ? cached.segment
+        : toInterpreterSegment(source, sessionId);
+      result.push(segment);
+      nextCache.set(source.segmentId, { source, sessionId, segment });
+    }
+    finalizedSegmentCacheRef.current = nextCache;
+    return result;
+  }, [reconciledSegments, activeSession?.id]);
   const activeProvisionalCount = useMemo(
     () => reconciledSegments.filter((s) => !s.isFinalized).length,
     [reconciledSegments],
   );
-  const conversationBubbles = useMemo(
-    () => groupConversationBubbles(reconciledSegments, myLanguage, otherLanguage),
-    [reconciledSegments, myLanguage, otherLanguage],
-  );
+  const previousConversationBubblesRef = useRef<ConversationBubble[]>([]);
+  const conversationBubbles = useMemo(() => {
+    const grouped = groupConversationBubbles(reconciledSegments, myLanguage, otherLanguage);
+    const previousById = new Map(
+      previousConversationBubblesRef.current.map((bubble) => [bubble.bubbleId, bubble] as const),
+    );
+    const stable = grouped.map((bubble) => {
+      const previous = previousById.get(bubble.bubbleId);
+      if (!previous) return bubble;
+      const sameSegments =
+        previous.segments.length === bubble.segments.length &&
+        previous.segments.every((segment, index) => segment === bubble.segments[index]);
+      const unchanged = sameSegments &&
+        previous.side === bubble.side &&
+        previous.channel === bubble.channel &&
+        previous.speakerId === bubble.speakerId &&
+        previous.speakerLabel === bubble.speakerLabel &&
+        previous.speakerUncertain === bubble.speakerUncertain &&
+        previous.sourceLanguage === bubble.sourceLanguage &&
+        previous.targetLanguage === bubble.targetLanguage &&
+        previous.sourceText === bubble.sourceText &&
+        previous.translatedText === bubble.translatedText &&
+        previous.stableSourceText === bubble.stableSourceText &&
+        previous.draftSourceText === bubble.draftSourceText &&
+        previous.stableTranslatedText === bubble.stableTranslatedText &&
+        previous.draftTranslatedText === bubble.draftTranslatedText &&
+        previous.isLive === bubble.isLive &&
+        previous.liveState === bubble.liveState &&
+        previous.isRefined === bubble.isRefined &&
+        previous.startMs === bubble.startMs &&
+        previous.endMs === bubble.endMs &&
+        previous.lastSegmentId === bubble.lastSegmentId;
+      return unchanged ? previous : bubble;
+    });
+    previousConversationBubblesRef.current = stable;
+    return stable;
+  }, [reconciledSegments, myLanguage, otherLanguage]);
   const [showQuickInput, setShowQuickInput] = useState<boolean>(false);
   const [copiedBubbleId, setCopiedBubbleId] = useState<string | null>(null);
   const [refinedSegments, setRefinedSegments] = useState<InterpreterRefinedSegment[]>([]);
@@ -2058,20 +2114,47 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         : 'recording'
       : 'idle';
 
-  const finalizedLiveCards: LiveStreamCardItem[] = useMemo(
-    () =>
-      segments.map((seg) => ({
-        id: seg.id,
-        speakerId: seg.speakerId || (seg.direction === 'A' ? 'spk_a' : 'spk_b'),
-        speakerLabel: seg.speakerLabel || (seg.direction === 'A' ? '发言人 1' : '发言人 2'),
-        sourceLanguage: seg.sourceLanguage || myLanguage,
-        targetLanguage: seg.targetLanguage || otherLanguage,
-        sourceText: seg.sourceText || '',
-        translatedText: seg.translatedText || '',
-        segment: seg,
-      })),
-    [segments, myLanguage, otherLanguage],
-  );
+  const finalizedCardsCacheRef = useRef(new Map<string, {
+    segment: InterpreterSegment;
+    myLanguage: string;
+    otherLanguage: string;
+    card: LiveStreamCardItem;
+  }>());
+  const finalizedLiveCardsRef = useRef<LiveStreamCardItem[]>([]);
+  const finalizedLiveCards: LiveStreamCardItem[] = useMemo(() => {
+    const nextCache = new Map<string, {
+      segment: InterpreterSegment;
+      myLanguage: string;
+      otherLanguage: string;
+      card: LiveStreamCardItem;
+    }>();
+    const nextCards = segments.map((seg) => {
+      const cached = finalizedCardsCacheRef.current.get(seg.id);
+      const card = cached?.segment === seg &&
+        cached.myLanguage === myLanguage &&
+        cached.otherLanguage === otherLanguage
+        ? cached.card
+        : {
+            id: seg.id,
+            speakerId: seg.speakerId || (seg.direction === 'A' ? 'spk_a' : 'spk_b'),
+            speakerLabel: seg.speakerLabel || (seg.direction === 'A' ? '发言人 1' : '发言人 2'),
+            sourceLanguage: seg.sourceLanguage || myLanguage,
+            targetLanguage: seg.targetLanguage || otherLanguage,
+            sourceText: seg.sourceText || '',
+            translatedText: seg.translatedText || '',
+            segment: seg,
+          };
+      nextCache.set(seg.id, { segment: seg, myLanguage, otherLanguage, card });
+      return card;
+    });
+    const previousCards = finalizedLiveCardsRef.current;
+    const unchanged = previousCards.length === nextCards.length &&
+      nextCards.every((card, index) => card === previousCards[index]);
+    finalizedCardsCacheRef.current = nextCache;
+    if (unchanged) return previousCards;
+    finalizedLiveCardsRef.current = nextCards;
+    return nextCards;
+  }, [segments, myLanguage, otherLanguage]);
 
   useEffect(() => {
     const latest = finalizedLiveCards[finalizedLiveCards.length - 1];
@@ -2198,6 +2281,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const handleInlineRenameSpeaker = async (segId: string, nextName: string) => {
     if (!activeSession || !nextName.trim()) return;
+    const targetSegment = reconciledSegments.find((segment) => segment.segmentId === segId);
+    if (!targetSegment) return;
     try {
       const res = await fetch(
         `/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/segments/${encodeURIComponent(segId)}/speaker`,
@@ -2205,12 +2290,24 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ speakerLabel: nextName.trim() }),
+          body: JSON.stringify({
+            // Keep the diarized identity stable; changing only its display label must
+            // never turn this participant into the server's default "spk_custom".
+            speakerId: targetSegment.speakerId || 'spk_custom',
+            speakerLabel: nextName.trim(),
+          }),
         },
       );
       const data = await res.json();
       if (res.ok && data.segment) {
-        setTranscriptStore((prev) => updateSegmentSpeaker(prev, segId, data.segment));
+        setTranscriptStore((prev) =>
+          updateSegmentSpeaker(
+            prev,
+            segId,
+            data.segment.speakerLabel || nextName.trim(),
+            Boolean(data.segment.speakerUncertain),
+          ),
+        );
         showToast('发言人名称已更新');
       }
     } catch {}
@@ -2330,6 +2427,65 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               '--i2-text-secondary': '#4B5563',
               '--i2-text-tertiary': '#9CA3AF',
             }),
+        ...(theme === 'dark'
+          ? ({
+              backgroundColor: '#060607',
+              '--ae-bg': '#060607',
+              '--ae-panel': '#101013',
+              '--ae-surface': '#17171B',
+              '--ae-chip': 'rgba(255,255,255,0.08)',
+              '--ae-chip-active': 'rgba(255,255,255,0.14)',
+              '--ae-border': 'rgba(255,255,255,0.10)',
+              '--ae-accent': '#C9A86A',
+              '--ae-accent-hover': '#DCC18A',
+              '--ae-accent-soft': 'rgba(201,168,106,0.13)',
+              '--ae-text': '#F5F2EA',
+              '--ae-muted': 'rgba(245,242,234,0.62)',
+              '--ae-faint': 'rgba(245,242,234,0.40)',
+              '--ae-gold-text': '#E8D9B8',
+              '--i2-bg': '#060607',
+              '--i2-surface': '#101013',
+              '--i2-surface-raised': '#17171B',
+              '--i2-surface-sunken': '#0A0A0C',
+              '--i2-fill-secondary': '#1C1C21',
+              '--i2-border': 'rgba(255,255,255,0.10)',
+              '--i2-separator': 'rgba(255,255,255,0.10)',
+              '--i2-text': '#F5F2EA',
+              '--i2-text-secondary': 'rgba(245,242,234,0.62)',
+              '--i2-text-tertiary': 'rgba(245,242,234,0.40)',
+              '--i2-brand': '#C9A86A',
+              '--i2-brand-soft': 'rgba(201,168,106,0.13)',
+              '--i2-brand-hover': '#DCC18A',
+            } as React.CSSProperties)
+          : ({
+              backgroundColor: '#F4F1EA',
+              '--ae-bg': '#F4F1EA',
+              '--ae-panel': '#FBF9F4',
+              '--ae-surface': '#FFFFFF',
+              '--ae-chip': 'rgba(25,23,19,0.06)',
+              '--ae-chip-active': 'rgba(25,23,19,0.12)',
+              '--ae-border': 'rgba(25,23,19,0.12)',
+              '--ae-accent': '#8A6D3B',
+              '--ae-accent-hover': '#765B31',
+              '--ae-accent-soft': 'rgba(138,109,59,0.10)',
+              '--ae-text': '#191713',
+              '--ae-muted': 'rgba(25,23,19,0.58)',
+              '--ae-faint': 'rgba(25,23,19,0.38)',
+              '--ae-gold-text': '#8A6D3B',
+              '--i2-bg': '#F4F1EA',
+              '--i2-surface': '#FBF9F4',
+              '--i2-surface-raised': '#FFFFFF',
+              '--i2-surface-sunken': '#ECE7DC',
+              '--i2-fill-secondary': '#E7E1D3',
+              '--i2-border': 'rgba(25,23,19,0.12)',
+              '--i2-separator': 'rgba(25,23,19,0.12)',
+              '--i2-text': '#191713',
+              '--i2-text-secondary': 'rgba(25,23,19,0.62)',
+              '--i2-text-tertiary': 'rgba(25,23,19,0.42)',
+              '--i2-brand': '#8A6D3B',
+              '--i2-brand-soft': 'rgba(138,109,59,0.10)',
+              '--i2-brand-hover': '#765B31',
+            } as React.CSSProperties)),
       } as React.CSSProperties}
       dir={isAr ? 'rtl' : 'ltr'}
     >
@@ -2367,7 +2523,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     type="button"
                     onClick={() => triggerHalfMic('B')}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-medium text-white cursor-pointer"
-                    style={{ background: isLive && activeSpeakerDir === 'B' ? '#DC2626' : '#2563EB' }}
+                    style={{ background: isLive && activeSpeakerDir === 'B' ? '#DC2626' : 'var(--ae-accent)' }}
                   >
                     <span>{isLive && activeSpeakerDir === 'B' ? '停止' : '对方说话'}</span>
                   </button>
@@ -2400,7 +2556,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     type="button"
                     onClick={() => triggerHalfMic('A')}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg px-4 text-xs font-medium text-white cursor-pointer"
-                    style={{ background: isLive && activeSpeakerDir === 'A' ? '#DC2626' : '#2563EB' }}
+                    style={{ background: isLive && activeSpeakerDir === 'A' ? '#DC2626' : 'var(--ae-accent)' }}
                   >
                     <span>{isLive && activeSpeakerDir === 'A' ? '停止' : '我方说话'}</span>
                   </button>
@@ -2476,7 +2632,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                     title="工作区与设置"
                     className={`flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition cursor-pointer ${
                       workspaceMenuOpen || workspaceTab !== 'live'
-                        ? 'border-[#2563EB]/40 bg-[#2563EB]/5 text-[#2563EB]'
+                        ? 'border-[var(--ae-accent)]/40 bg-[var(--ae-accent)]/5 text-[var(--ae-accent)]'
                         : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:border-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]'
                     }`}
                   >
@@ -2511,7 +2667,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                             }}
                             className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs transition cursor-pointer ${
                               active
-                                ? 'bg-[#2563EB]/8 font-medium text-[#2563EB]'
+                                ? 'bg-[var(--ae-accent)]/8 font-medium text-[var(--ae-accent)]'
                                 : 'text-[var(--i2-text)] hover:bg-[var(--i2-surface)]'
                             }`}
                           >
@@ -2559,7 +2715,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   <button
                     type="button"
                     onClick={() => void handleTapOrb()}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white transition hover:bg-[#1D4ED8] cursor-pointer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)] px-3 text-xs font-medium text-white transition hover:bg-[var(--ae-accent-hover)] cursor-pointer"
                   >
                     <Mic className="h-3.5 w-3.5" />
                     <span>开始同传</span>
@@ -2570,7 +2726,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   <button
                     type="button"
                     disabled
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB]/80 px-3 text-xs font-medium text-white"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)]/80 px-3 text-xs font-medium text-white"
                   >
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     <span>连接中…</span>
@@ -2645,6 +2801,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               savedBanner={savedBanner}
               onDismissSavedBanner={() => setSavedBanner(null)}
               finalizedCards={finalizedLiveCards}
+              conversationBubbles={conversationBubbles}
               livePartial={activeLivePartial}
               langByCode={langByCode}
               myLanguageLabel={displayLangName(myLanguage)}

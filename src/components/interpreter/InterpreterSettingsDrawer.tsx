@@ -65,7 +65,7 @@ const ToggleSwitch: React.FC<{ checked: boolean; onChange: (next: boolean) => vo
     aria-label={label}
     onClick={() => onChange(!checked)}
     className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-      checked ? 'bg-[#2563EB]' : 'bg-[var(--i2-fill-secondary)] border border-[var(--i2-border)]'
+      checked ? 'bg-[var(--ae-accent)]' : 'bg-[var(--i2-fill-secondary)] border border-[var(--i2-border)]'
     }`}
   >
     <span
@@ -194,7 +194,7 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                 <select
                   value={audioControls.inputDeviceId || ''}
                   onChange={(e) => onUpdateAudioControls({ inputDeviceId: e.target.value })}
-                  className="h-9 w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs text-[var(--i2-text)] focus:border-[#2563EB] focus:outline-none"
+                  className="h-9 w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs text-[var(--i2-text)] focus:border-[var(--ae-accent)] focus:outline-none"
                 >
                   <option value="">系统默认麦克风</option>
                   {inputDevices.map((d, idx) => (
@@ -222,7 +222,7 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                     onClick={() => onSwitchDirection(item.id)}
                     className={`truncate rounded-lg border px-2 py-1.5 text-xs font-medium transition cursor-pointer ${
                       activeSpeakerDir === item.id
-                        ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                        ? 'border-[var(--ae-accent)] bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
                         : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                     }`}
                   >
@@ -267,7 +267,7 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                 {audioControls.muted || !audioControls.autoPlay ? (
                   <VolumeX className="h-3.5 w-3.5 text-[var(--i2-text-tertiary)]" />
                 ) : (
-                  <Volume2 className="h-3.5 w-3.5 text-[#2563EB]" />
+                  <Volume2 className="h-3.5 w-3.5 text-[var(--ae-accent)]" />
                 )}
                 <span className="text-[13px] font-medium text-[var(--i2-text)]">自动朗读译文</span>
               </div>
@@ -290,7 +290,7 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                 step={0.05}
                 value={audioControls.translatedVolume}
                 onChange={(e) => onUpdateAudioControls({ translatedVolume: Number(e.target.value) })}
-                className="w-full accent-[#2563EB]"
+                className="w-full accent-[var(--ae-accent)]"
               />
             </div>
 
@@ -307,7 +307,7 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                     onClick={() => onUpdateAudioControls({ playbackRate: rate })}
                     className={`rounded-lg border py-1 font-mono text-xs transition cursor-pointer ${
                       Math.abs((audioControls.playbackRate || 1) - rate) < 0.02
-                        ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                        ? 'border-[var(--ae-accent)] bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
                         : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)]'
                     }`}
                   >
@@ -340,7 +340,7 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                   onClick={() => onSelectMode(item.id)}
                   className={`rounded-lg border py-1.5 text-xs font-medium transition cursor-pointer ${
                     mode === item.id
-                      ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                      ? 'border-[var(--ae-accent)] bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
                       : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                   }`}
                 >
@@ -365,7 +365,7 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                     onClick={() => onChangeTone(item.id)}
                     className={`rounded-lg border py-1.5 text-xs font-medium transition cursor-pointer ${
                       translationTone === item.id
-                        ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                        ? 'border-[var(--ae-accent)] bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
                         : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                     }`}
                   >
@@ -383,19 +383,19 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                   value={glossarySrc}
                   onChange={(e) => setGlossarySrc(e.target.value)}
                   placeholder="原词"
-                  className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[#2563EB] focus:outline-none"
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[var(--ae-accent)] focus:outline-none"
                 />
                 <input
                   type="text"
                   value={glossaryTgt}
                   onChange={(e) => setGlossaryTgt(e.target.value)}
                   placeholder="固定译法"
-                  className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[#2563EB] focus:outline-none"
+                  className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 text-xs text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[var(--ae-accent)] focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={!glossarySrc.trim() || !glossaryTgt.trim()}
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#2563EB] text-white disabled:opacity-40 cursor-pointer"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--ae-accent)] text-white disabled:opacity-40 cursor-pointer"
                   aria-label="添加术语"
                 >
                   <Plus className="h-3.5 w-3.5" />

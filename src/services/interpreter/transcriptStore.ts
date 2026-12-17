@@ -647,6 +647,8 @@ function computeBubbleSplit(
   return { full, stable: '', draft: full };
 }
 
+export const CONVERSATION_BUBBLE_MERGE_WINDOW_MS = 4_000;
+
 export function groupConversationBubbles(
   segments: ReconciledTranscriptSegment[],
   myLanguage: string,
@@ -675,25 +677,31 @@ export function groupConversationBubbles(
     }
 
     const prev = bubbles[bubbles.length - 1];
-    const gapMs =
-      prev && seg.startMs > 0 && prev.endMs > 0 ? Math.max(0, seg.startMs - prev.endMs) : 0;
+    const hasReliableTurnTimes = Boolean(prev && seg.startMs > 0 && prev.endMs > 0);
+    const gapMs = hasReliableTurnTimes ? Math.max(0, seg.startMs - prev!.endMs) : Infinity;
 
-    // Merge into the same continuous chat bubble when:
-    //  - Same speaker side (right/left) AND same speakerId
-    //  - AND either currently live/streaming OR within a 28-second continuous turn window
+    // Merge only the same participant and direction when the next finalized segment
+    // starts within four seconds. Generic IDs are equivalent only inside one channel.
     const isGenericSpeaker = (id?: string) =>
       !id || /^(spk_[ab]|speaker_[ab01]|me|other|user|guest|unknown)$/i.test(id);
-    const sameSpeaker =
-      !seg.isFinalized ||
-      prev?.speakerId === seg.speakerId ||
-      isGenericSpeaker(prev?.speakerId) ||
-      isGenericSpeaker(seg.speakerId);
+    const sameSpeaker = Boolean(prev) && (
+      prev!.speakerId === seg.speakerId ||
+      (prev!.channel === seg.channel &&
+        isGenericSpeaker(prev!.speakerId) &&
+        isGenericSpeaker(seg.speakerId))
+    );
+    const sameSegmentUpdate = Boolean(
+      prev?.segments.some((existing) => existing.segmentId === seg.segmentId),
+    );
 
     const shouldMerge =
       Boolean(prev) &&
-      prev.side === side &&
-      sameSpeaker &&
-      (!seg.isFinalized || gapMs <= 28_000);
+      prev!.side === side &&
+      prev!.channel === seg.channel &&
+      (sameSegmentUpdate ||
+        (sameSpeaker &&
+          hasReliableTurnTimes &&
+          gapMs <= CONVERSATION_BUBBLE_MERGE_WINDOW_MS));
 
     if (shouldMerge && prev) {
       prev.segments.push(seg);
@@ -705,20 +713,23 @@ export function groupConversationBubbles(
       prev.translatedText = trSplit.full;
       prev.stableTranslatedText = trSplit.stable;
       prev.draftTranslatedText = trSplit.draft;
-      prev.isLive = prev.isLive || !seg.isFinalized;
-      prev.liveState = !seg.isFinalized ? seg.state : prev.isLive ? prev.liveState : 'finalized';
+      const activeSegment = [...prev.segments].reverse().find((item) => !item.isFinalized);
+      prev.isLive = Boolean(activeSegment);
+      prev.liveState = activeSegment?.state || 'finalized';
       prev.isRefined = prev.isRefined || seg.isRevision;
       if (seg.endMs > prev.endMs) prev.endMs = seg.endMs;
       if (seg.sourceLanguage && seg.sourceLanguage !== 'auto') prev.sourceLanguage = seg.sourceLanguage;
       if (seg.targetLanguage && seg.targetLanguage !== 'auto') prev.targetLanguage = seg.targetLanguage;
       prev.lastSegmentId = seg.segmentId;
+      prev.speakerLabel = seg.speakerLabel || prev.speakerLabel;
+      prev.speakerUncertain = seg.speakerUncertain;
     } else {
       const srcSplit = computeBubbleSplit([seg], 'sourceText');
       const trSplit = computeBubbleSplit([seg], 'translatedText');
       bubbles.push({
         bubbleId: `turn_${seg.segmentId}`,
         side,
-        channel: side === 'left' ? 'B' : 'A',
+        channel: seg.channel,
         speakerId: seg.speakerId,
         speakerLabel: seg.speakerLabel,
         speakerUncertain: seg.speakerUncertain,
