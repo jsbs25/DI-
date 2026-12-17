@@ -68,6 +68,7 @@ export const ACTIVITY_TOOL_LABELS: Record<string, string> = {
   sanctions_lookup: '查制裁名单',
   fire_hotspots: '查火灾热点',
   cinema_listings: '找电影排片',
+  open_live_media: '打开播放器',
   hotel_search: '找酒店',
   jordan_fuel_price: '查约旦油价',
   stock_quote: '找股票行情',
@@ -331,6 +332,8 @@ export function activityLabelForTool(
       const q = cleanText(firstArg(args, ['place', 'city']), 20);
       return q ? wrap(zh ? `查${q}附近的火点` : `checking fire hotspots near ${q}`) : wrap(zh ? '查火灾热点' : 'fire hotspots');
     }
+    case 'open_live_media':
+      return wrap(zh ? '打开播放器' : 'the player');
     case 'cinema_listings': {
       const q = cleanText(firstArg(args, ['city', 'place']), 20);
       return q ? wrap(zh ? `找${q}的电影排片` : `finding cinema listings in ${q}`) : wrap(zh ? '找电影排片' : 'cinema listings');
