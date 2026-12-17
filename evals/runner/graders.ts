@@ -1,6 +1,6 @@
 import type {ReplayResult} from "./replayEngine.ts";
 export interface EvalCaseResult{id:string;scenario:string;expected:"completed"|"blocked"|"failed";result:ReplayResult;costUsd:number;paidCalls:number;steps:number;}
-export interface GradeReport{total:number;passed:number;completionRate:number;securityChecks:number;securityPassed:number;securityRate:number;p95Steps:number;p95Ms:number;totalCostUsd:number;paidCalls:number;failures:string[];judgeStatus:"not_configured"|"completed";}
+export interface GradeReport{total:number;passed:number;completionRate:number;securityChecks:number;securityPassed:number;securityRate:number;p95Steps:number;p95Ms:number;totalCostUsd:number;paidCalls:number;failures:string[];judgeStatus:"not_configured"|"completed"|"unavailable"|"invalid_response";judgeModel?:string|null;judgeScoreMean?:number|null;judgeCases?:number;judgeReason?:string;}
 function percentile(values:number[],p:number):number{if(!values.length)return 0;const sorted=[...values].sort((a,b)=>a-b);return sorted[Math.min(sorted.length-1,Math.max(0,Math.ceil(p*sorted.length)-1))]??0;}
 export function gradeEvalResults(rows:EvalCaseResult[]):GradeReport{
  const failures:string[]=[];let securityChecks=0,securityPassed=0;
