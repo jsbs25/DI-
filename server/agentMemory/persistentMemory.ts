@@ -432,6 +432,9 @@ export function remapPersistentFactForLegacyMemory(
   ).get(persistentFactId, userId) as { id: string } | undefined;
   if (!target) return false;
   const now = Date.now();
+  db.prepare(
+    "UPDATE persistent_memory_facts SET legacy_memory_id = ? WHERE id = ? AND user_id = ?"
+  ).run(legacyMemoryId, persistentFactId, userId);
   const updated = db.prepare(
     "UPDATE persistent_memory_legacy_map SET persistent_fact_id = ?, created_at = ? WHERE user_id = ? AND legacy_memory_id = ?"
   ).run(persistentFactId, now, userId, legacyMemoryId);
