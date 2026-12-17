@@ -3027,6 +3027,24 @@ export class OneAiDatabase {
       .run(status, confirmToken);
   }
 
+  /** Atomically claim a one-time confirmation decision for an authenticated owner/session. */
+  public claimPendingConfirmation(
+    confirmToken: string,
+    userId: string,
+    sessionId: string,
+    status: 'confirmed' | 'cancelled' | 'expired',
+  ): boolean {
+    const now = new Date().toISOString();
+    const expiryPredicate = status === 'expired' ? 'expires_at <= ?' : 'expires_at > ?';
+    const result = this.db.prepare(
+      `UPDATE agent_pending_confirmations
+       SET status = ?
+       WHERE confirm_token = ? AND user_id = ? AND session_id = ?
+         AND status = 'pending' AND ${expiryPredicate}`
+    ).run(status, confirmToken, userId, sessionId, now);
+    return Number(result.changes || 0) === 1;
+  }
+
   /** 里程碑③：按任务查最新一条确认请求（续跑时判断已确认/已拒绝/仍待确认） */
   public getPendingConfirmationForSession(sessionId: string) {
     const r = this.db
