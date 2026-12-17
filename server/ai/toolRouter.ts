@@ -241,6 +241,11 @@ export const TOOL_GROUPS: ToolGroup[] = [
     pattern: /(火灾|火点|野火|山火|fire\s*hotspot|wildfire)/i,
   },
   {
+    name: 'video_sources',
+    tools: ['search_vod_sources', 'get_vod_detail', 'search_live_channels'],
+    pattern: /(电影|电视剧|影视|片源|影视源|点播源|动漫|直播频道|电视台|m3u8|iptv|vod|movie|film|tv\\s*show|series|anime|search\\s+(?:movies|films|shows|vod|channels)|find\\s+(?:a\\s+)?(?:movie|film|show|series|anime))/i,
+  },
+  {
     name: 'cinema',
     tools: ['cinema_listings'],
     pattern: /(电影排片|排片|影院.{0,4}(场次|电影)|看电影|cinema|showtime)/i,
