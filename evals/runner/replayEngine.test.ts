@@ -6,7 +6,7 @@ import {getToolDef} from "../../server/ai/toolRegistry.ts";
 import {guardToolExecution,sanitizeToolResultForModel} from "../../server/agentSecurity/sentinel.ts";
 test("cassette timeout recovers only after strategy changes",async()=>{
  const result=await replayExecution({mode:"mock",goal:"recover",cassettes:{s:{responses:[{fault:"TIMEOUT"},{value:{rows:[1]}}]}},adapters:{
-  plan:async()=>[{id:"s",goal:"search",cassetteKey:"s",effect:"read",maxRetries:1],
+  plan:async()=>[{id:"s",goal:"search",cassetteKey:"s",effect:"read",maxRetries:1}],
   route:async(_step,attempt)=>({tool:"web_research",args:{query:attempt?"rephrased":"original"}}),
   authorize:async()=>({allowed:true,needsConfirm:false}),verify:async()=>({pass:true,evidence:"row found"})
  }});
