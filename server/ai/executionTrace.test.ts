@@ -15,7 +15,7 @@ test("versioned execution trace incrementally persists redacted route, tool and 
  trace.setModel("endpoint_demo","provider_demo");
  trace.recordRouteDecision({endpointId:"endpoint_demo",canonicalId:"model_demo",providerId:"provider_demo",attempt:1,status:"succeeded",latencyMs:120,ttftMs:44,totalTokens:50,estimatedCostUsd:0,paidCall:false});
  const event=trace.startToolEvent({step:1,toolName:"web_research",category:"research",args:{query:"public source",apiKey:"sk-123456789012345678901234",email:"alice@example.com"}});
- trace.finishToolEvent(event,{ok:true,durationMs:10,verified:true,verificationEvidence:"two sources matched",resultSummary:"Found two public sources",resultPreview:{ok:true,content:"public evidence",cookie:"session=secret",contact:"alice@example.com"}});
+ trace.finishToolEvent(event,{ok:true,durationMs:10,verified:true,verificationEvidence:"two sources matched",resultSummary:"Found two public sources",resultPreview:{ok:true,content:"public evidence",cookie:"session=secret",contact:"alice@example.com",fullName:"Alice Example",screenshotBase64:"c2NyZWVuc2hvdCBjb250ZW50",domSnapshot:"<html>private page</html>"}});
  trace.setMemorySnapshot({hasPrivateMemoryContext:true,source:"conversation-context"});
  trace.setUsage({totalTokens:50,paidCalls:0,estimatedCostUsd:0});
  trace.setFinalReply("This is a private final answer.");
