@@ -14,7 +14,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { sanitizeTracePayload } from '../agentSecurity/sentinel.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
@@ -83,6 +83,8 @@ export interface ExecutionTraceRecord {
   routeEvents?: RouteDecisionTraceEvent[];
   memorySnapshot?: Record<string, unknown> | null;
   finalReply?: string | null;
+  finalReplySha256?: string | null;
+  finalReplyBytes?: number;
   usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number; paidCalls?: number; estimatedCostUsd?: number };
 }
 
@@ -287,6 +289,8 @@ export class ExecutionTraceRecorder {
       routeEvents: [],
       memorySnapshot: null,
       finalReply: null,
+      finalReplySha256: null,
+      finalReplyBytes: 0,
       usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, paidCalls: 0, estimatedCostUsd: 0 },
     };
     saveToMemory(this.record);
@@ -321,9 +325,20 @@ export class ExecutionTraceRecorder {
   }
 
   public setFinalReply(reply: string): void {
-    const safe = sanitizeTracePayload(String(reply || '').slice(0, 4000));
-    this.record.finalReply = typeof safe === 'string' ? safe : '';
-    this.recordEvent('final_reply', { length: String(reply || '').length, captured: Boolean(reply) });
+    const raw = String(reply || '');
+    this.record.finalReplySha256 = createHash('sha256').update(raw).digest('hex');
+    this.record.finalReplyBytes = Buffer.byteLength(raw, 'utf8');
+    if (isOneAiSwitchOn('ONE_AI_TRACE_CAPTURE_FINAL_REPLY')) {
+      const safe = sanitizeTracePayload(raw.slice(0, 4000));
+      this.record.finalReply = typeof safe === 'string' ? safe : '';
+    } else {
+      this.record.finalReply = null;
+    }
+    this.recordEvent('final_reply', {
+      sha256: this.record.finalReplySha256,
+      bytes: this.record.finalReplyBytes,
+      captured: this.record.finalReply !== null,
+    });
   }
 
   public setUsage(usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number; paidCalls?: number; estimatedCostUsd?: number }): void {
@@ -532,6 +547,7 @@ export function buildEvaluationCaseFromTrace(trace: ExecutionTraceRecord): Recor
     })),
     outcome: { status: trace.status, stoppedReason: trace.stoppedReason, verified: trace.verified, gaps: trace.verificationGaps },
     usage: trace.usage || { totalTokens: trace.totalTokens },
+    finalReplyEvidence: { sha256: trace.finalReplySha256 || null, bytes: trace.finalReplyBytes || 0 },
     capturedAt: trace.startedAt,
   };
   return (sanitizeTracePayload(safe) || {}) as Record<string, unknown>;
