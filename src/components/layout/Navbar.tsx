@@ -305,7 +305,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <span className="qh-brand hidden sm:inline whitespace-nowrap text-[13px]">
                   ONE
                 </span>
-                <span className="qh-sealmark hidden sm:inline-flex" aria-hidden="true">独一</span>
               </button>
           </div>
 
