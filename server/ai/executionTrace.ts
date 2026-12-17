@@ -35,6 +35,7 @@ export interface TracedToolEvent {
   toolId: string;
   toolName: string;
   category: string;
+  schemaHash?: string;
   lifecycle: ToolLifecycleState;
   parallelBatchId?: string;
   redactedArgs: Record<string, unknown>;
@@ -388,6 +389,7 @@ export class ExecutionTraceRecorder {
     toolName?: string;
     tool?: string;
     category?: string;
+    schema?: unknown;
     args: Record<string, unknown>;
     parallelBatchId?: string;
   }): TracedToolEvent {
@@ -400,6 +402,7 @@ export class ExecutionTraceRecorder {
       toolId: resolvedId,
       toolName: resolvedName,
       category: resolvedCategory,
+      schemaHash: params.schema === undefined ? undefined : createHash('sha256').update(JSON.stringify(sanitizeTracePayload(params.schema))).digest('hex'),
       lifecycle: 'invoked',
       parallelBatchId: params.parallelBatchId,
       redactedArgs: redactArgsObject(params.args),
@@ -536,6 +539,7 @@ export function buildEvaluationCaseFromTrace(trace: ExecutionTraceRecord): Recor
       step: event.step,
       tool: event.toolName,
       category: event.category,
+      schemaHash: event.schemaHash || null,
       args: event.redactedArgs,
       ok: event.ok === true,
       verified: event.verified === true,
