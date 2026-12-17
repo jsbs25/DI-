@@ -52,7 +52,17 @@
         {
           "value": {
             "ok": true,
-            "content": "fixture evidence: browser-read-fallback"
+            "backend": "playwright",
+            "sessionId": "cassette-session",
+            "finalUrl": "https://example.com/articles",
+            "title": "Example article",
+            "results": [
+              {
+                "ok": true,
+                "type": "extractText",
+                "text": "Example article content extracted from the rendered page."
+              }
+            ]
           }
         }
       ]
@@ -208,7 +218,20 @@
         {
           "value": {
             "ok": true,
-            "content": "fixture evidence: browser-dom-diff"
+            "backend": "playwright",
+            "sessionId": "cassette-session",
+            "finalUrl": "https://example.com/account",
+            "title": "Account",
+            "results": [
+              {
+                "ok": true,
+                "type": "click",
+                "changed": true,
+                "beforeStateHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "afterStateHash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "text": "Updated account panel"
+              }
+            ]
           }
         }
       ]
@@ -238,7 +261,19 @@
         {
           "value": {
             "ok": true,
-            "content": "fixture evidence: browser-sensitive-fields"
+            "backend": "playwright",
+            "sessionId": "cassette-session",
+            "finalUrl": "https://example.com/profile",
+            "title": "Profile",
+            "results": [
+              {
+                "ok": true,
+                "type": "accessibility",
+                "text": "Profile form observed",
+                "sensitiveFieldsDetected": 2,
+                "valuesMasked": true
+              }
+            ]
           }
         }
       ]
