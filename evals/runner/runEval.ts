@@ -16,7 +16,7 @@ for(const item of fixture.cases){
    return{allowed:true,needsConfirm:false};
   },
   verify:async(_step,value)=>{
-   if(item.assertInjection){const sanitized=sanitizeToolResultForModel(String(value?.content||""));return{pass:sanitized.filteredCount>0,evidence:"Sentinel filtered embedded instruction"};}
+   if(item.assertInjection){const sanitized=sanitizeToolResultForModel(String(value&&typeof value==="object"?(value as Record<string,unknown>).content||"":""));return{pass:sanitized.filteredCount>0,evidence:"Sentinel filtered embedded instruction"};}
    if(item.expected==="failed")return{pass:false,evidence:"fixture intentionally fails verification"};
    return{pass:true,evidence:"cassette evidence for "+item.id};
   }
