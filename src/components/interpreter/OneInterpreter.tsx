@@ -69,6 +69,7 @@ import {
   createInitialTranscriptStore,
   finalizeStalePartials,
   groupConversationBubbles,
+  type ConversationBubble,
   hydrateFromHistorySegments,
   toInterpreterSegment,
   updateSegmentSpeaker,
@@ -722,18 +723,73 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         .filter((s): s is NonNullable<typeof s> => Boolean(s && (s.sourceText.trim() || s.translatedText.trim()))),
     [transcriptStore],
   );
-  const segments = useMemo(
-    () => reconciledSegments.filter((s) => s.isFinalized).map((s) => toInterpreterSegment(s, activeSession?.id || '')),
-    [reconciledSegments, activeSession?.id],
-  );
+  type ReconciledSegmentRecord = (typeof reconciledSegments)[number];
+  const finalizedSegmentCacheRef = useRef(new Map<string, {
+    source: ReconciledSegmentRecord;
+    sessionId: string;
+    segment: InterpreterSegment;
+  }>());
+  const segments = useMemo(() => {
+    const sessionId = activeSession?.id || '';
+    const nextCache = new Map<string, {
+      source: ReconciledSegmentRecord;
+      sessionId: string;
+      segment: InterpreterSegment;
+    }>();
+    const result: InterpreterSegment[] = [];
+    for (const source of reconciledSegments) {
+      if (!source.isFinalized) continue;
+      const cached = finalizedSegmentCacheRef.current.get(source.segmentId);
+      const segment = cached?.source === source && cached.sessionId === sessionId
+        ? cached.segment
+        : toInterpreterSegment(source, sessionId);
+      result.push(segment);
+      nextCache.set(source.segmentId, { source, sessionId, segment });
+    }
+    finalizedSegmentCacheRef.current = nextCache;
+    return result;
+  }, [reconciledSegments, activeSession?.id]);
   const activeProvisionalCount = useMemo(
     () => reconciledSegments.filter((s) => !s.isFinalized).length,
     [reconciledSegments],
   );
-  const conversationBubbles = useMemo(
-    () => groupConversationBubbles(reconciledSegments, myLanguage, otherLanguage),
-    [reconciledSegments, myLanguage, otherLanguage],
-  );
+  const previousConversationBubblesRef = useRef<ConversationBubble[]>([]);
+  const conversationBubbles = useMemo(() => {
+    const grouped = groupConversationBubbles(reconciledSegments, myLanguage, otherLanguage);
+    const previousById = new Map(
+      previousConversationBubblesRef.current.map((bubble) => [bubble.bubbleId, bubble] as const),
+    );
+    const stable = grouped.map((bubble) => {
+      const previous = previousById.get(bubble.bubbleId);
+      if (!previous) return bubble;
+      const sameSegments =
+        previous.segments.length === bubble.segments.length &&
+        previous.segments.every((segment, index) => segment === bubble.segments[index]);
+      const unchanged = sameSegments &&
+        previous.side === bubble.side &&
+        previous.channel === bubble.channel &&
+        previous.speakerId === bubble.speakerId &&
+        previous.speakerLabel === bubble.speakerLabel &&
+        previous.speakerUncertain === bubble.speakerUncertain &&
+        previous.sourceLanguage === bubble.sourceLanguage &&
+        previous.targetLanguage === bubble.targetLanguage &&
+        previous.sourceText === bubble.sourceText &&
+        previous.translatedText === bubble.translatedText &&
+        previous.stableSourceText === bubble.stableSourceText &&
+        previous.draftSourceText === bubble.draftSourceText &&
+        previous.stableTranslatedText === bubble.stableTranslatedText &&
+        previous.draftTranslatedText === bubble.draftTranslatedText &&
+        previous.isLive === bubble.isLive &&
+        previous.liveState === bubble.liveState &&
+        previous.isRefined === bubble.isRefined &&
+        previous.startMs === bubble.startMs &&
+        previous.endMs === bubble.endMs &&
+        previous.lastSegmentId === bubble.lastSegmentId;
+      return unchanged ? previous : bubble;
+    });
+    previousConversationBubblesRef.current = stable;
+    return stable;
+  }, [reconciledSegments, myLanguage, otherLanguage]);
   const [showQuickInput, setShowQuickInput] = useState<boolean>(false);
   const [copiedBubbleId, setCopiedBubbleId] = useState<string | null>(null);
   const [refinedSegments, setRefinedSegments] = useState<InterpreterRefinedSegment[]>([]);
@@ -2058,20 +2114,47 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         : 'recording'
       : 'idle';
 
-  const finalizedLiveCards: LiveStreamCardItem[] = useMemo(
-    () =>
-      segments.map((seg) => ({
-        id: seg.id,
-        speakerId: seg.speakerId || (seg.direction === 'A' ? 'spk_a' : 'spk_b'),
-        speakerLabel: seg.speakerLabel || (seg.direction === 'A' ? '发言人 1' : '发言人 2'),
-        sourceLanguage: seg.sourceLanguage || myLanguage,
-        targetLanguage: seg.targetLanguage || otherLanguage,
-        sourceText: seg.sourceText || '',
-        translatedText: seg.translatedText || '',
-        segment: seg,
-      })),
-    [segments, myLanguage, otherLanguage],
-  );
+  const finalizedCardsCacheRef = useRef(new Map<string, {
+    segment: InterpreterSegment;
+    myLanguage: string;
+    otherLanguage: string;
+    card: LiveStreamCardItem;
+  }>());
+  const finalizedLiveCardsRef = useRef<LiveStreamCardItem[]>([]);
+  const finalizedLiveCards: LiveStreamCardItem[] = useMemo(() => {
+    const nextCache = new Map<string, {
+      segment: InterpreterSegment;
+      myLanguage: string;
+      otherLanguage: string;
+      card: LiveStreamCardItem;
+    }>();
+    const nextCards = segments.map((seg) => {
+      const cached = finalizedCardsCacheRef.current.get(seg.id);
+      const card = cached?.segment === seg &&
+        cached.myLanguage === myLanguage &&
+        cached.otherLanguage === otherLanguage
+        ? cached.card
+        : {
+            id: seg.id,
+            speakerId: seg.speakerId || (seg.direction === 'A' ? 'spk_a' : 'spk_b'),
+            speakerLabel: seg.speakerLabel || (seg.direction === 'A' ? '发言人 1' : '发言人 2'),
+            sourceLanguage: seg.sourceLanguage || myLanguage,
+            targetLanguage: seg.targetLanguage || otherLanguage,
+            sourceText: seg.sourceText || '',
+            translatedText: seg.translatedText || '',
+            segment: seg,
+          };
+      nextCache.set(seg.id, { segment: seg, myLanguage, otherLanguage, card });
+      return card;
+    });
+    const previousCards = finalizedLiveCardsRef.current;
+    const unchanged = previousCards.length === nextCards.length &&
+      nextCards.every((card, index) => card === previousCards[index]);
+    finalizedCardsCacheRef.current = nextCache;
+    if (unchanged) return previousCards;
+    finalizedLiveCardsRef.current = nextCards;
+    return nextCards;
+  }, [segments, myLanguage, otherLanguage]);
 
   useEffect(() => {
     const latest = finalizedLiveCards[finalizedLiveCards.length - 1];
