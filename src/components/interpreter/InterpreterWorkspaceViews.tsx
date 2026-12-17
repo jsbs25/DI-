@@ -491,7 +491,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   }, []);
 
   const actionRefs = useRef({
-    onSeekAudio,
+    onSeekAudio: seekAudio,
     onReplaySegment,
     onCopyText,
     onExpandAttention,
@@ -500,7 +500,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
     onAskAi,
   });
   actionRefs.current = {
-    onSeekAudio,
+    onSeekAudio: seekAudio,
     onReplaySegment,
     onCopyText,
     onExpandAttention,
