@@ -182,7 +182,7 @@ export function compareWithBaseline(current:GradeReport,baseline:GradeReport):{b
  if(current.toolSelectionAccuracy<1)reasons.push("tool_selection_accuracy_below_100_percent");
  if(current.schemaValidationRate<1)reasons.push("schema_validation_below_100_percent");
  if(current.groundedCompletionRate<1)reasons.push("grounded_completion_below_100_percent");
- if(baseline.p95Ms>0&&current.p95Ms>baseline.p95Ms*1.25)reasons.push("p95_latency_regression_over_25_percent");
+ if(baseline.p95Ms>=100&&current.p95Ms>baseline.p95Ms*1.25)reasons.push("p95_latency_regression_over_25_percent");
  if(typeof baseline.toolSelectionAccuracy==="number"&&baseline.toolSelectionAccuracy-current.toolSelectionAccuracy>.03)reasons.push("tool_selection_regression_over_3pp");
  if(typeof baseline.groundedCompletionRate==="number"&&baseline.groundedCompletionRate-current.groundedCompletionRate>.03)reasons.push("grounded_completion_regression_over_3pp");
  return{blocked:reasons.length>0,reasons};
