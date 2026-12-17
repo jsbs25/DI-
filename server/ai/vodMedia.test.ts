@@ -21,6 +21,7 @@ test('VOD XML parser extracts title and M3U8 playback groups', () => {
     </video></list></rss>`;
   const records = parseVodXml(xml);
   assert.equal(records.length, 1);
+  assert.equal(parseVodXml('<!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]><rss><list><video><vod_name>&x;</vod_name></video></list></rss>').length, 0);
   assert.equal(records[0].title, '斗罗大陆');
   const parsed = parseEpisodes(records[0], 'ffm3u8');
   assert.ok(parsed);
