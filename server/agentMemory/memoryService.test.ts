@@ -1,4 +1,5 @@
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -69,5 +70,37 @@ test("MemoryService enforces owner isolation and rejects guest storage",async()=
  await memoryService.migrateLegacyMemories("guest");
  const guestList=await memoryService.list("guest");
  assert.equal(guestList.length,0);
+ closeRuntimeDb();
+});
+
+test("PersistentMemory upgrades an old SQLite facts table before creating status indexes",()=>{
+ const legacyPath=path.join(root,"legacy_pre_v2.db");
+ const oldDb=new DatabaseSync(legacyPath);
+ oldDb.exec(\`
+  CREATE TABLE persistent_memory_facts (
+   id TEXT PRIMARY KEY,
+   user_id TEXT NOT NULL,
+   content TEXT NOT NULL,
+   category TEXT NOT NULL DEFAULT 'note',
+   source TEXT NOT NULL DEFAULT 'user',
+   confidence REAL NOT NULL DEFAULT 0.9,
+   embedding_blob BLOB,
+   created_at INTEGER NOT NULL,
+   updated_at INTEGER NOT NULL,
+   expires_at INTEGER
+  );
+  CREATE INDEX idx_persistent_memory_facts_user ON persistent_memory_facts (user_id, updated_at DESC);
+ \`);
+ oldDb.prepare(\`INSERT INTO persistent_memory_facts
+  (id,user_id,content,category,source,confidence,created_at,updated_at,expires_at)
+  VALUES (?,?,?,?,?,?,?,?,NULL)\`).run("old_fact_1","user_old","Old schema fact about cedar notebooks","note","legacy",0.9,100,100);
+ oldDb.close();
+ process.env.EARTH_ONE_AI_DB_FILE=legacyPath;
+ closeRuntimeDb();
+ const migrated=listPersistentFacts("user_old");
+ assert.equal(migrated.length,1);
+ assert.equal(migrated[0].id,"old_fact_1");
+ assert.equal(migrated[0].status,"active");
+ assert.equal(migrated[0].canonicalKey,"");
  closeRuntimeDb();
 });
