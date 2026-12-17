@@ -317,6 +317,7 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ open, 
       zIndex={110}
       panelClassName="h-[min(92dvh,900px)] w-[min(calc(100vw-24px),1024px)] rounded-2xl bg-white shadow-2xl"
     >
+      {open ? (
       <div className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-white text-[#111827]">
         {/* 顶部栏 */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] px-5 py-4">
@@ -814,7 +815,8 @@ const TasksTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ is
               ) : null}
             </div>
         </div>
-      </AiOverlay>
+      ) : null}
+    </AiOverlay>
     </div>
   );
 };
