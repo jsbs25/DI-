@@ -10,6 +10,8 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+  issues: write
+  pull-requests: write
 jobs:
   offline-eval:
     runs-on: ubuntu-latest
@@ -41,6 +43,38 @@ jobs:
             npx tsx evals/runner/runEval.ts --bootstrap-baseline
             echo 'Initial baseline generated from this deterministic run; review the artifact before merging.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Add evaluation result to workflow summary
+        if: always()
+        run: |
+          if [ -f evals/artifacts/diff.md ]; then
+            cat evals/artifacts/diff.md >> "$GITHUB_STEP_SUMMARY"
+          elif [ -f evals/artifacts/latest.json ]; then
+            echo '## ONE AI Eval Gate' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Initial cassette baseline generated; inspect the uploaded latest.json artifact before merge.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo '## ONE AI Eval Gate' >> "$GITHUB_STEP_SUMMARY"
+            echo 'No evaluation report was produced. Treat this run as incomplete.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Publish evaluation report on pull request
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- one-ai-eval-gate -->';
+            const report = fs.existsSync('evals/artifacts/diff.md')
+              ? fs.readFileSync('evals/artifacts/diff.md', 'utf8')
+              : 'Evaluation did not produce a comparison report. This PR must not be treated as passed.';
+            const body = marker + '\n' + report;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const { data: comments } = await github.rest.issues.listComments({ owner, repo, issue_number, per_page: 100 });
+            const existing = comments.find(comment => comment.user?.type === 'Bot' && comment.body?.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
       - name: Upload evaluation artifacts
         if: always()
         uses: actions/upload-artifact@v4
