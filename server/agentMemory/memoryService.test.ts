@@ -38,6 +38,15 @@ test("MemoryService migrates legacy facts idempotently and supersedes the old FT
  const canonical=await memoryService.list("user_alpha");
  assert.equal(canonical.length,1);
  assert.equal(canonical[0].content,"Prefers basalt blue notebooks for private study");
+
+ // A feature-flag rollback must restore only facts whose canonical successor
+ // remains active; the legacy index must not stay silently empty.
+ process.env.ONE_AI_MEMORY_SERVICE_V2="0";
+ const rollback=await memoryService.list("user_alpha");
+ assert.equal(rollback.length,1);
+ assert.equal(rollback[0].legacy,true);
+ assert.equal(aiMemoryStore.listMemories("user_alpha",{status:"active",limit:30}).some(item=>item.id===legacyId),true);
+ process.env.ONE_AI_MEMORY_SERVICE_V2="1";
 });
 
 test("MemoryService correction and tombstone deletion remove old facts from recall",async()=>{
