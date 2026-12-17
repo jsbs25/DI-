@@ -6,7 +6,7 @@
  * 保持旧链路行为）、计时与 ai_tool_audit 审计写入（只写，失败不影响执行）。
  * 客户端工具仍由 aiLiveWs 下发 tool_call 事件，本执行器不接管。
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { aiMemoryStore } from './memoryStore.ts';
@@ -110,6 +110,7 @@ import {
   completeOrCancelUnifiedTask,
   createOrReuseUnifiedTask,
   recordUnifiedTaskCheckpoint,
+  resumeUnifiedTask,
   type UnifiedTaskChannel,
 } from '../agentRuntime/unifiedTaskStore.ts';
 import {
