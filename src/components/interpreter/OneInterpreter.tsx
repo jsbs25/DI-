@@ -2281,6 +2281,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
   const handleInlineRenameSpeaker = async (segId: string, nextName: string) => {
     if (!activeSession || !nextName.trim()) return;
+    const targetSegment = reconciledSegments.find((segment) => segment.segmentId === segId);
+    if (!targetSegment) return;
     try {
       const res = await fetch(
         `/api/interpreter/sessions/${encodeURIComponent(activeSession.id)}/segments/${encodeURIComponent(segId)}/speaker`,
@@ -2288,12 +2290,24 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
-          body: JSON.stringify({ speakerLabel: nextName.trim() }),
+          body: JSON.stringify({
+            // Keep the diarized identity stable; changing only its display label must
+            // never turn this participant into the server's default "spk_custom".
+            speakerId: targetSegment.speakerId || 'spk_custom',
+            speakerLabel: nextName.trim(),
+          }),
         },
       );
       const data = await res.json();
       if (res.ok && data.segment) {
-        setTranscriptStore((prev) => updateSegmentSpeaker(prev, segId, data.segment));
+        setTranscriptStore((prev) =>
+          updateSegmentSpeaker(
+            prev,
+            segId,
+            data.segment.speakerLabel || nextName.trim(),
+            Boolean(data.segment.speakerUncertain),
+          ),
+        );
         showToast('发言人名称已更新');
       }
     } catch {}
