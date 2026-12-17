@@ -16,10 +16,11 @@ process.env.ONE_AI_VERIFIER="0";
 process.env.ONE_AI_ERROR_RECOVERY="0";
 process.env.ONE_AI_PLAYBOOKS="0";
 
-const [{runAgentTask},{getExecutionTrace},{validatePlan}]=await Promise.all([
+const [{runAgentTask},{getExecutionTrace},{validatePlan},{getUnifiedTaskForUser}]=await Promise.all([
  import("./agentExecutor.ts"),
  import("./executionTrace.ts"),
- import("./taskPlanner.ts")
+ import("./taskPlanner.ts"),
+ import("../agentRuntime/unifiedTaskStore.ts")
 ]);
 
 test("real AgentExecutor runs against injected deterministic decision and server handler",async()=>{
@@ -138,4 +139,11 @@ test("production AgentExecutor executes a validated multi-step TaskPlanner plan 
  assert.equal(trace!.usage?.paidCalls,0);
  assert.equal(trace!.usage?.estimatedCostUsd,0);
  assert.ok((trace!.events||[]).some(event=>event.type==="plan_created"));
+ assert.ok(result.unifiedTaskId);
+ const unified=getUnifiedTaskForUser("eval_user_002",result.unifiedTaskId!);
+ assert.ok(unified);
+ assert.equal(unified!.channel,"chat");
+ assert.equal(unified!.status,"completed");
+ assert.equal(unified!.stepsExecuted,2);
+ assert.equal(getUnifiedTaskForUser("different_user",result.unifiedTaskId!),null);
 });
