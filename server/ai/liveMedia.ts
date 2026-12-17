@@ -5,8 +5,9 @@
  */
 import type { ToolDef } from './toolRegistry.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+import { searchFourSourceVod, isSafeFourSourceVodUrl } from './vodMedia.ts';
 
-type LiveMediaIntent = 'tv' | '4k' | 'arabic_news' | 'channel';
+type LiveMediaIntent = 'tv' | '4k' | 'arabic_news' | 'channel' | 'movie';
 type LiveMediaEntry = {
   id: string;
   aliases: string[];
@@ -59,16 +60,20 @@ export function isLiveMediaEnabled(): boolean {
   return isOneAiSwitchOn('ONE_AI_LIVE_MEDIA');
 }
 
+export function isVodMediaEnabled(): boolean {
+  return isLiveMediaEnabled() && isOneAiSwitchOn('ONE_AI_VOD');
+}
+
 export const LIVE_MEDIA_TOOL_DEFS: ToolDef[] = [
   {
     name: 'open_live_media',
     category: 'app',
     description:
-      'Open a discreet inline player in the current ONE AI conversation. Use when the user simply says they want to watch TV/live TV, asks for 4K, Arabic live news, or names one of the approved official broadcasters. For a generic TV request default to BBC News Arabic. For 4K choose the curated BBC Earth 4K live video. For Arabic news default to BBC News Arabic; match DW Arabic or France 24 Arabic when named. Do not expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not use for movies or TV-series search.',
+      'Open a discreet inline player in the current ONE AI conversation. Use for movie/TV-series/anime requests (intent=movie) and live-TV/4K/Arabic-news requests. For movie requests, search only the four configured user-approved VOD feeds and open a verified direct HTTPS M3U8/MP4 stream inline; never use third-party resolver pages or arbitrary HTML. For a generic TV request default to BBC News Arabic. For 4K choose the curated 4K live video. Never expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not claim playback succeeded unless a verified playable stream was returned.',
     paramsSchema: {
       type: 'object',
       properties: {
-        intent: { type: 'string', description: 'tv for a generic watch-TV request; 4k for the 4K area; arabic_news for Arabic news; channel for a named approved broadcaster.' },
+        intent: { type: 'string', description: 'movie for a named film, TV series or anime; tv for generic live TV; 4k for the 4K area; arabic_news for Arabic news; channel for a named approved broadcaster.' },
         query: { type: 'string', description: 'Optional user wording or approved broadcaster name.' },
       },
       required: ['intent'],
@@ -100,7 +105,16 @@ export async function executeLiveMediaTool(args: Record<string, unknown>): Promi
   if (!isLiveMediaEnabled()) return { ok: false, error: 'Live playback is temporarily unavailable.' };
 
   const intent = normalize(args.intent) as LiveMediaIntent;
-  const query = normalize(args.query);
+  const query = String(args.query ?? '').trim().slice(0, 100);
+  if (intent === 'movie') {
+    if (!isVodMediaEnabled()) return { ok: false, error: 'Movie playback is temporarily unavailable.' };
+    const player = await searchFourSourceVod(query);
+    if (!player || !isSafeFourSourceVodUrl(player.streamUrl)) {
+      return { ok: false, error: 'No verified direct stream is currently available for this title.' };
+    }
+    return { ok: true, mediaPlayer: player, sourceReceipt: player.sourceReceipt };
+  }
+  const normalizedQuery = normalize(query);
   let selected: LiveMediaEntry | undefined;
 
   if (intent === 'tv') {
@@ -109,14 +123,14 @@ export async function executeLiveMediaTool(args: Record<string, unknown>): Promi
     selected = LIVE_MEDIA_ALLOWLIST.find((entry) => entry.category === '4k');
   } else if (intent === 'arabic_news') {
     selected =
-      (query
+      (normalizedQuery
         ? LIVE_MEDIA_ALLOWLIST.find((entry) =>
-            entry.category === 'arabic_news' && entry.aliases.some((alias) => query.includes(alias))
+            entry.category === 'arabic_news' && entry.aliases.some((alias) => normalizedQuery.includes(alias))
           )
         : undefined) || LIVE_MEDIA_ALLOWLIST.find((entry) => entry.id === 'bbc-arabic');
-  } else if (intent === 'channel' && query) {
+  } else if (intent === 'channel' && normalizedQuery) {
     selected = LIVE_MEDIA_ALLOWLIST.find((entry) =>
-      entry.aliases.some((alias) => query === alias || query.includes(alias))
+      entry.aliases.some((alias) => normalizedQuery === alias || normalizedQuery.includes(alias))
     );
   }
 
