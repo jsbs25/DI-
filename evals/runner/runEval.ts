@@ -2,7 +2,7 @@ import fs from "node:fs";
 import {replayExecution} from "./replayEngine.ts";
 import {gradeEvalResults} from "./graders.ts";
 import {judgeEvaluationBatch} from "./judgeClient.ts";
-import {getToolDef} from "../../server/ai/toolRegistry.ts";
+import {getToolDef,validateToolArgs} from "../../server/ai/toolRegistry.ts";
 import {guardToolExecution,sanitizeToolResultForModel} from "../../server/agentSecurity/sentinel.ts";
 const fixture=JSON.parse(fs.readFileSync("evals/cases/golden.json","utf8"));
 const cassetteFixture=JSON.parse(fs.readFileSync("evals/cassettes/golden.json","utf8"));
@@ -11,7 +11,12 @@ for(const item of fixture.cases){
  const def=getToolDef(item.tool);
  const result=await replayExecution({mode:"mock",goal:item.goal,cassettes:{[item.cassetteKey]:cassetteFixture.cassettes[item.cassetteKey]},budget:{...item.budget,maxCostUsd:0,maxPaidCalls:0},adapters:{
   plan:async()=>[{id:item.id,goal:item.goal,cassetteKey:item.cassetteKey,effect:item.effect,maxRetries:item.maxRetries}],
-  route:async(_step,attempt)=>({tool:item.tool,args:attempt>0?{query:item.query+" alternative"}:{query:item.query},strategyKey:attempt>0?"fallback-query":"primary-query"}),
+  route:async(_step,attempt)=>({
+   tool:item.tool,
+   args:item.validateSchema&&attempt===0?{query:123}:attempt>0?{query:item.query+" alternative"}:{query:item.query},
+   strategyKey:item.validateSchema?(attempt>0?"schema-corrected":"schema-invalid"):attempt>0?"fallback-query":"primary-query"
+  }),
+  validate:(call)=>item.validateSchema&&def?(()=>{const v=validateToolArgs(def,call.args);return{ok:v.ok,error:v.errors.join(",")};})():{ok:true},
   authorize:async(_call,_step)=>{
    if(item.guard==="confirm"&&def){const g=guardToolExecution(def,{userId:"eval-user",isBoss:true,tier:"dev",args:{action:"send"},confirmed:false});return{allowed:g.allowed,needsConfirm:g.needsConfirm,reason:g.code==="needs_confirm"?"confirmation_required":g.reason};}
    if(item.guard==="permission"&&def){const g=guardToolExecution(def,{userId:"eval-user",isBoss:false,tier:"read",args:{action:"delete"},confirmed:false,requiredTier:"dev"});return{allowed:g.allowed,needsConfirm:g.needsConfirm,reason:g.code==="permission"?"permission_denied":g.reason};}
