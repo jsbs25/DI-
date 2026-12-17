@@ -69,7 +69,6 @@ import {
   createInitialTranscriptStore,
   finalizeStalePartials,
   groupConversationBubbles,
-  type ConversationBubble,
   hydrateFromHistorySegments,
   toInterpreterSegment,
   updateSegmentSpeaker,
