@@ -202,9 +202,10 @@ export class MemoryService {
   }
 
   async list(userId: string, limit = 100): Promise<MemoryServiceHit[]> {
-    if (!this.isEnabled() || !isEligiblePersistentUserId(userId)) {
+    if (!this.isEnabled()) {
       return this.legacyStore.listMemories(userId, { status: "active", limit }).map(mapLegacyMemory);
     }
+    if (!isEligiblePersistentUserId(userId)) return [];
     const migration = await this.migrateLegacyMemories(userId);
     const facts = listPersistentFacts(userId, { limit: Math.max(1, Math.min(200, limit)) });
     if (migration.degraded && migration.skipped > 0) {
@@ -223,9 +224,12 @@ export class MemoryService {
   async search(userId: string, query: string, limit = 8): Promise<MemoryServiceSearchResult> {
     const clean = String(query || "").trim();
     if (!clean) return { memories: [], backend: this.isEnabled() ? "persistent-sqlite" : "legacy-sqlite-mem0", degraded: false };
-    if (!this.isEnabled() || !isEligiblePersistentUserId(userId)) {
+    if (!this.isEnabled()) {
       const legacy = await this.legacyStore.recallMemoriesWithMem0(userId, clean, { limit });
       return { memories: legacy.map(mapLegacyMemory), backend: "legacy-sqlite-mem0", degraded: false };
+    }
+    if (!isEligiblePersistentUserId(userId)) {
+      return { memories: [], backend: "persistent-sqlite", degraded: true, reason: "persistent_memory_requires_authenticated_user" };
     }
 
     const migration = await this.migrateLegacyMemories(userId);
@@ -261,7 +265,10 @@ export class MemoryService {
   }): Promise<MemoryServiceWriteResult> {
     const content = String(input.content || "").trim();
     if (!content) return { ok: false, error: "content_required" };
-    if (!this.isEnabled() || !isEligiblePersistentUserId(input.userId)) {
+    if (this.isEnabled() && !isEligiblePersistentUserId(input.userId)) {
+      return { ok: false, error: "guest_memory_forbidden" };
+    }
+    if (!this.isEnabled()) {
       const legacyCategory = (input.category || "fact") as MemoryCategory;
       const result = this.legacyStore.upsertMemory({
         userId: input.userId,
@@ -301,7 +308,7 @@ export class MemoryService {
   async correct(userId: string, factId: string, nextContent: string): Promise<MemoryServiceWriteResult> {
     const content = String(nextContent || "").trim();
     if (!content) return { ok: false, error: "content_required" };
-    if (!this.isEnabled() || !isEligiblePersistentUserId(userId)) {
+    if (!this.isEnabled()) {
       const legacy = this.legacyStore.listMemories(userId, { status: "active", limit: 200 }).find((item) => item.id === factId);
       if (!legacy) return { ok: false, error: "memory_not_found" };
       const updated = this.legacyStore.updateMemory(userId, factId, { summary: content });
@@ -336,10 +343,11 @@ export class MemoryService {
   }
 
   async delete(userId: string, factId: string): Promise<MemoryServiceWriteResult> {
-    if (!this.isEnabled() || !isEligiblePersistentUserId(userId)) {
+    if (!this.isEnabled()) {
       const deleted = this.legacyStore.deleteMemory(userId, factId);
       return deleted ? { ok: true, action: "deleted" } : { ok: false, error: "memory_not_found" };
     }
+    if (!isEligiblePersistentUserId(userId)) return { ok: false, error: "guest_memory_forbidden" };
     await this.migrateLegacyMemories(userId);
     const mapped = getPersistentFactForLegacyMemory(userId, factId);
     const targetId = mapped?.id || factId;
@@ -352,9 +360,10 @@ export class MemoryService {
   async forgetMatching(userId: string, query: string): Promise<number> {
     const clean = String(query || "").trim();
     if (!clean) return 0;
-    if (!this.isEnabled() || !isEligiblePersistentUserId(userId)) {
+    if (!this.isEnabled()) {
       return this.legacyStore.deleteMemoriesMatching(userId, clean);
     }
+    if (!isEligiblePersistentUserId(userId)) return 0;
     await this.migrateLegacyMemories(userId);
     const facts = listPersistentFacts(userId, { limit: 200 });
     let removed = 0;
