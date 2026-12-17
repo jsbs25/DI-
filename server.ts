@@ -6794,6 +6794,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         recalledMemories: ctx.recalledMemories.map((m) => ({ id: m.id, category: m.category, summary: m.summary })),
         researchSources: agentResult.researchSources,
         movieResults: agentResult.movieResults,
+        ...(agentResult.mediaPlayer ? { mediaPlayer: agentResult.mediaPlayer } : {}),
         workspaceAction: agentWorkspaceAction,
         savedMemories,
         agentSteps: agentResult.steps.map((s) => ({ step: s.step, tool: s.tool, ok: s.ok })),
