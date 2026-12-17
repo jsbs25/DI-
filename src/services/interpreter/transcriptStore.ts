@@ -713,8 +713,9 @@ export function groupConversationBubbles(
       prev.translatedText = trSplit.full;
       prev.stableTranslatedText = trSplit.stable;
       prev.draftTranslatedText = trSplit.draft;
-      prev.isLive = prev.isLive || !seg.isFinalized;
-      prev.liveState = !seg.isFinalized ? seg.state : prev.isLive ? prev.liveState : 'finalized';
+      const activeSegment = [...prev.segments].reverse().find((item) => !item.isFinalized);
+      prev.isLive = Boolean(activeSegment);
+      prev.liveState = activeSegment?.state || 'finalized';
       prev.isRefined = prev.isRefined || seg.isRevision;
       if (seg.endMs > prev.endMs) prev.endMs = seg.endMs;
       if (seg.sourceLanguage && seg.sourceLanguage !== 'auto') prev.sourceLanguage = seg.sourceLanguage;
