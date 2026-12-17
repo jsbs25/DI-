@@ -270,7 +270,31 @@ async function searchNativeSiteVideo(query: string): Promise<NativeSiteVideoPlay
       }
     }
   } catch {
-    // The site-native catalog can be temporarily unavailable; the configured fallback feeds are tried next.
+    // TMDB can be unavailable independently of the underlying native source search.
+  }
+
+  // A valid TMDB key does not guarantee a title hit or a healthy TMDB response.
+  // Reuse the site's direct title matcher as a second native attempt before the
+  // four configured catalog feeds are considered.
+  const directMediaTypes: Array<'tv' | 'movie'> = requestedEpisode || requestedSeason
+    ? ['tv']
+    : ['tv', 'movie'];
+  for (const mediaType of directMediaTypes) {
+    try {
+      const matches = await findPlayableSources({
+        title: titleQuery,
+        mediaType,
+        ...(requestedSeason ? { season: requestedSeason } : {}),
+        ...(requestedEpisode ? { episode: requestedEpisode } : {}),
+        region: 'overseas',
+      });
+      for (const match of matches) {
+        const player = toNativeSitePlayer(match, titleQuery, requestedEpisode);
+        if (player) return player;
+      }
+    } catch {
+      // Continue with the next native media type before falling back to CMS feeds.
+    }
   }
   return null;
 }
