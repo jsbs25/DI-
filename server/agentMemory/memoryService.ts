@@ -21,6 +21,7 @@ import {
   isEligiblePersistentUserId,
   listPersistentFacts,
   queryPersistentFacts,
+  remapPersistentFactForLegacyMemory,
   supersedePersistentFact,
   type PersistentFactCategory,
   type PersistentMemoryFact,
@@ -153,7 +154,12 @@ export class MemoryService {
           const canonical = getPersistentFactForLegacyMemory(userId, legacy.id);
           if (!canonical || canonical.status !== "active") continue;
           if (canonical.expiresAt !== null && canonical.expiresAt <= Date.now()) continue;
-          const active = this.legacyStore.updateMemory(userId, legacy.id, { status: "active" });
+          const active = this.legacyStore.updateMemory(userId, legacy.id, {
+            summary: canonical.content,
+            confidence: canonical.confidence,
+            importance: canonical.importance,
+            status: "active",
+          });
           if (active) restored += 1;
         } catch {
           // One stale/unavailable mapping must not restore unrelated legacy facts.
@@ -376,12 +382,15 @@ export class MemoryService {
       importance: current.importance,
       canonicalKey,
       keywords: content,
+      legacyMemoryId: current.legacyMemoryId || (mapped ? factId : null),
       replacesConflictingKey: true,
     });
     if (!created.ok || !created.fact) return { ok: false, error: created.error || "memory_correction_failed" };
     if (current.status === "active" && current.id !== created.fact.id) {
       supersedePersistentFact(userId, current.id, created.fact.id);
     }
+    const legacyId = current.legacyMemoryId || (mapped ? factId : null);
+    if (legacyId) remapPersistentFactForLegacyMemory(userId, legacyId, created.fact.id);
     return { ok: true, action: "superseded", memory: mapPersistentFact(created.fact) };
   }
 
