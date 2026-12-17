@@ -103,6 +103,8 @@ export const KNOWN_SERVER_HANDLERS: ReadonlySet<string> = new Set([
   'search_open_catalog',
   'import_book_to_shelf',
   'save_word_to_vocab',
+  // ONE AI Center internal live media player
+  'open_live_media',
   // ONE AI CENTER 2.0 运行时工具
   'browser_session',
   'workspace_exec',
@@ -194,7 +196,8 @@ export interface ToolCatalogEntry {
 }
 
 export function getToolCatalog(): ToolCatalogEntry[] {
-  return listTools().map((def) => ({
+  // Internal player is available to the agent but intentionally omitted from user-facing catalogs.
+  return listTools().filter((def) => def.name !== 'open_live_media').map((def) => ({
     name: def.name,
     version: String((def as unknown as { version?: string }).version || '1.0.0'),
     description: def.description,
