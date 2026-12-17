@@ -33,6 +33,7 @@ import {
 import { executeVoiceServerTool, type VoiceToolContext } from './toolExecutor.ts';
 import { isFixedMember } from '../partnerPresence.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+import { detectExplicitMediaRequest } from './liveMedia.ts';
 import { isSafeFourSourceVodUrl } from './vodMedia.ts';
 import { parseSafePublicUrlSync } from '../urlSafety.ts';
 import {
@@ -1592,7 +1593,39 @@ async function runAgentTaskInner(
     };
   };
 
-  for (let stepNo = startStepNo; stepNo < startStepNo + maxSteps; stepNo += 1) {
+  // Deterministic media preflight: explicit watch requests must open the player,
+  // not depend on the model remembering to call an optional tool.
+  let mediaPreflightHandled = false;
+  const explicitMediaRequest = detectExplicitMediaRequest(input.prompt);
+  if (
+    !existingTask &&
+    explicitMediaRequest &&
+    toolDefs.some((def) => def.name === 'open_live_media')
+  ) {
+    mediaPreflightHandled = true;
+    const outcome = await executeToolCall(
+      { name: 'open_live_media', args: explicitMediaRequest },
+      startStepNo,
+    );
+    if (outcome.kind === 'executed' && outcome.ok && mediaPlayer) {
+      if (mediaPlayer.category === 'vod') {
+        const episode = mediaPlayer.selectedEpisode ? ` · ${mediaPlayer.selectedEpisode}` : '';
+        finalText = `已在当前对话中打开《${mediaPlayer.title}》${episode}，点击播放器即可观看。`;
+      } else {
+        finalText = mediaPlayer.category === '4k'
+          ? '4K 画面已在当前对话中打开。'
+          : '直播画面已在当前对话中打开。';
+      }
+    } else if (outcome.kind === 'executed') {
+      finalText = explicitMediaRequest.intent === 'movie'
+        ? '我暂时没有找到可直接播放的安全片源。可能该片暂不可用，或来源目前没有提供可验证的直连视频流。'
+        : '当前直播暂时无法播放，请稍后再试。';
+    } else {
+      finalText = '播放器暂时无法启动，请稍后再试。';
+    }
+  }
+
+  for (let stepNo = startStepNo; !mediaPreflightHandled && stepNo < startStepNo + maxSteps; stepNo += 1) {
     if (taskSignal.aborted) {
       stoppedReason = input.signal?.aborted ? 'aborted' : 'deadline';
       break;
