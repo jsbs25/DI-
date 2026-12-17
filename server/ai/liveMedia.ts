@@ -64,6 +64,34 @@ export function isVodMediaEnabled(): boolean {
   return isLiveMediaEnabled() && isOneAiSwitchOn('ONE_AI_VOD');
 }
 
+export type ExplicitMediaRequest = {
+  intent: LiveMediaIntent;
+  query: string;
+};
+
+/** Deterministic preflight for clear user playback commands; never guesses from casual mentions. */
+export function detectExplicitMediaRequest(raw: string): ExplicitMediaRequest | null {
+  const prompt = String(raw || '').trim();
+  const match = prompt.match(/^(?:(?:我想|我要|想要|想|请|给我|帮我)\\s*)?(?:看|收看|播放)\\s*(.+)$/i);
+  if (!match) return null;
+
+  let target = String(match[1] || '').replace(/[。！!？?]+$/g, '').trim();
+  target = target.replace(/^(?:电影|电视剧|动画片?|动漫|番剧)\\s*/i, '').trim();
+  const normalized = normalize(target);
+  if (!target || /^(?:电影|电视剧|动画|动漫|番剧|影视|视频)$/i.test(target)) return null;
+
+  if (/^(?:电视|电视节目|直播|live tv|tv)$/i.test(target)) return { intent: 'tv', query: target };
+  if (/(?:4k|超高清|bbc earth|nature 4k)/i.test(target)) return { intent: '4k', query: target };
+  if (/(?:阿拉伯语新闻|阿语新闻|阿拉伯新闻|bbc arabic|bbc news arabic|dw arabic|france ?24 arabic|بي بي سي عربي|فرانس 24 عربي)/i.test(target)) {
+    return { intent: 'arabic_news', query: target };
+  }
+  if (/^(?:新闻|新闻直播)$/i.test(target)) return { intent: 'arabic_news', query: target };
+  if (/^(?:电视|直播)/i.test(target)) return { intent: 'tv', query: target };
+
+  if (normalized.length < 2) return null;
+  return { intent: 'movie', query: target.slice(0, 100) };
+}
+
 export const LIVE_MEDIA_TOOL_DEFS: ToolDef[] = [
   {
     name: 'open_live_media',
