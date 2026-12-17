@@ -579,6 +579,7 @@ async function runAgentTaskInner(
     mode: input.mode || 'agent',
     availableTools: toolDefs.map((d) => d.name),
   });
+  trace.setMemorySnapshot({ hasPrivateMemoryContext: Boolean(input.hasPrivateMemoryContext), source: 'conversation-context' });
   let parallelBatchCount = 0;
   const steps: ExecutedStepRecord[] = existingTask ? restoreStepRecords(existingTask) : [];
   const toolReceipts: ToolReceipt[] = [];
@@ -1553,6 +1554,7 @@ async function runAgentTaskInner(
         hasPrivateMemoryContext: input.hasPrivateMemoryContext,
         signal: taskSignal,
         onTextDelta: (piece: string) => roundGate.push(piece),
+        onRouteEvent: (event) => { if (isOneAiSwitchOn('ONE_AI_TRACE_ROUTE_DECISIONS')) trace.recordRouteDecision(event); },
       });
     } catch (err: any) {
       if (input.signal?.aborted) {
@@ -1920,6 +1922,7 @@ async function runAgentTaskInner(
             maxTokens: input.maxTokens,
             hasPrivateMemoryContext: input.hasPrivateMemoryContext,
             signal: taskSignal,
+            onRouteEvent: (event) => { if (isOneAiSwitchOn('ONE_AI_TRACE_ROUTE_DECISIONS')) trace.recordRouteDecision(event); },
           });
           totalTokens += reworkDecision.totalTokens;
           if (reworkDecision.success) {
@@ -2203,6 +2206,8 @@ async function runAgentTaskInner(
     trace.setBrowserState(getBrowserPoolMetrics() as unknown as Record<string, unknown>);
     trace.setContainerState(getCommandRunnerMetrics() as unknown as Record<string, unknown>);
   } catch {}
+  if (isOneAiSwitchOn('ONE_AI_TRACE_CAPTURE_FINAL_REPLY')) trace.setFinalReply(reply);
+  trace.setUsage({ totalTokens, paidCalls: trace.record.routeEvents?.filter((event) => event.paidCall).length || 0, estimatedCostUsd: (trace.record.routeEvents || []).reduce((sum, event) => sum + (event.estimatedCostUsd || 0), 0) });
   trace.finalize({
     status: finalStatus as ExecutionTraceRecorder['record']['status'],
     stoppedReason,
