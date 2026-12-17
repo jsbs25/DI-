@@ -43,15 +43,15 @@
         } catch (e) {}
         try {
           // 定版：默认明亮底，深色只作手动切换。v2 键一次性迁移：旧键（含旧版自动写入的 dark）不再决定默认，手动切过的 v2 值才尊重。
-          var saved = localStorage.getItem('earth-one-theme-v2');
+          var saved = localStorage.getItem('earth-one-theme-v4');
           var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
-          localStorage.setItem('earth-one-theme-v2', theme);
+          localStorage.setItem('earth-one-theme-v4', theme);
           localStorage.setItem('earth-one-theme', theme);
           var isDark = theme === 'dark';
           var root = document.documentElement;
           root.classList.toggle('dark', isDark);
           root.style.colorScheme = theme;
-          var bg = isDark ? '#0C0B0F' : '#F1F2F3';
+          var bg = isDark ? '#111113' : '#FFFFFF';
           root.style.backgroundColor = bg;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', bg);

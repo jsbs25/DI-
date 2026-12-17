@@ -312,7 +312,7 @@ export const OneHome: React.FC<Props> = ({
   const roomClasses = ['qh-room-lib', 'qh-room-lang', 'qh-room-mus', 'qh-room-com'];
 
   return (
-    <main
+    <div
       className="one-home-page relative min-h-[100dvh] w-full overflow-x-clip"
       style={{
         background: pinkTheme ? 'var(--i2-pink-bg)' : 'transparent',
@@ -357,7 +357,6 @@ export const OneHome: React.FC<Props> = ({
                     type="button"
                     onClick={feature.action}
                     className="one-home-feature-card"
-                    aria-label={feature.title}
                   >
                     <span className="one-home-feature-topline">
                       <span />
@@ -438,7 +437,7 @@ export const OneHome: React.FC<Props> = ({
 
         
       </div>
-
+      <h1 className="sr-only">ONE 独一</h1>
       <DailyStudyPlaque
         open={studyBoardOpen}
         onClose={() => setStudyBoardOpen(false)}
@@ -447,6 +446,6 @@ export const OneHome: React.FC<Props> = ({
         onOpenBook={onOpenBook}
         chatMode={false}
       />
-    </main>
+    </div>
   );
 };

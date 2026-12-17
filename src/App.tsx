@@ -204,10 +204,10 @@ export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
       // 定版：默认明亮底，深色只作手动切换。只认 v2 键（手动切换写入），旧键不再决定默认——一次性迁移回浅色。
-      const saved = localStorage.getItem('earth-one-theme-v3');
+      const saved = localStorage.getItem('earth-one-theme-v4');
       if (saved === 'light' || saved === 'dark') return saved;
-      return 'dark';
-    } catch { return 'dark'; }
+      return 'light';
+    } catch { return 'light'; }
   });
   useEffect(() => {
     const root = document.documentElement;
@@ -222,7 +222,7 @@ export default function App() {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => killTransitions.remove());
     });
-    try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v3', theme); } catch {}
+    try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v4', theme); } catch {}
   }, [theme]);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   // 背景选择（默认黄河水墨，六种可选）：刷新后恢复上次选择
@@ -819,6 +819,7 @@ export default function App() {
   }, [currentTab, currentUser]);
 
 
+  useEffect(() => { if (currentUser) void refreshConversations(); }, [currentUser?.id]);
   const refreshConversations = async () => { try { const res = await fetch('/api/conversations'); const data = await res.json(); if (data.success) setConversations(data.conversations || []); } catch {} };
   const refreshIntegrations = async () => { try { const res = await fetch('/api/integrations'); const data = await res.json(); if (data.success) setIntegrations(data.integrations || []); } catch {} };
 
@@ -857,7 +858,6 @@ export default function App() {
     fetch('/api/globe/nodes').then(r => r.json()).then(d => { if (d.success) setNodes(d.nodes); }).catch(() => {});
     fetch('/api/globe/countries').then(r => r.json()).then(d => { if (d.success) setCountries(d.countries); }).catch(() => {});
     fetch('/api/posts').then(r => r.json()).then(d => { if (d.success) setPosts(d.posts); }).catch(() => {});
-    fetch('/api/conversations').then(r => r.json()).then(d => { if (d.success) setConversations(d.conversations || []); }).catch(() => {});
     fetch('/api/integrations').then(r => r.json()).then(d => { if (d.success) setIntegrations(d.integrations || []); }).catch(() => {});
     fetch('/api/articles').then(r => r.json()).then(d => { if (d.success) setArticles(d.articles); }).catch(() => {});
     fetch('/api/communities').then(r => r.json()).then(d => { if (d.success) setCommunities(d.communities); }).catch(() => {});
@@ -1243,8 +1243,8 @@ export default function App() {
 
   // ONE 单入口导航：主页面集中展示所有功能；工作空间内部只保留返回主页入口。
   // 旧桌面侧栏与底部导航组件保留在代码库，但不再挂载，不影响现有功能模块。
-  const showDesktopSidebar = false;
-  const showMobileNav = false;
+  const showDesktopSidebar = true;
+  const showMobileNav = true;
 
   return (
     <PlayerProvider>
@@ -1274,7 +1274,7 @@ export default function App() {
         <Navbar
           currentTab={currentTab}
           immersive={immersive}
-          desktopSidebarVisible={false}
+          desktopSidebarVisible={showDesktopSidebar}
           minimalWorkspace={currentTab !== 'globe'}
           onSelectTab={navigateToTab}
           lang={lang}

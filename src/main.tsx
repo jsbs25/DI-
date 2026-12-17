@@ -17,7 +17,7 @@ import { getApiBase } from './apiBase.ts';
 import { initNativeRuntime, isNativeApp } from './utils/nativeRuntime.ts';
 
 if (!isNativeApp() && import.meta.env.VITE_PLATFORM !== 'android') {
-  const registerPwa = () => import(/* @vite-ignore */ 'virtual:pwa-register');
+  const registerPwa = () => import('virtual:pwa-register');
   void registerPwa()
     .then((mod: any) => {
       // Auto-reload once when a newly deployed Service Worker takes control so users always see fresh builds
