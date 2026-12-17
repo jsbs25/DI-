@@ -4737,15 +4737,18 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                 )}
 
                 {/* Slash Command Menu */}
-                {slashCommands.length > 0 && (
-                  <AiSlashCommandMenu
-                    items={slashCommands}
-                    selectedIndex={Math.min(slashSelectedIdx, slashCommands.length - 1)}
-                    isZh={isZh}
-                    onSelect={handleSelectSlashCommand}
-                    onHover={setSlashSelectedIdx}
-                  />
-                )}
+                <AnimatePresence initial={false}>
+                  {slashCommands.length > 0 && (
+                    <AiSlashCommandMenu
+                      key="one-ai-slash-commands"
+                      items={slashCommands}
+                      selectedIndex={Math.min(slashSelectedIdx, slashCommands.length - 1)}
+                      isZh={isZh}
+                      onSelect={handleSelectSlashCommand}
+                      onHover={setSlashSelectedIdx}
+                    />
+                  )}
+                </AnimatePresence>
 
                 {/* Minimalist Single-Box Composer (All Modes & Tools Folded into + Menu) */}
                 <div className="one-ai-composer-frame relative rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition-all focus-within:border-[#111111]/35 focus-within:shadow-[0_4px_20px_rgba(15,23,42,0.07)]">
