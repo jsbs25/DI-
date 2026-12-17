@@ -50,7 +50,8 @@ test('only HTTPS direct media URLs pass the playback boundary', () => {
 
 test('title matching prefers exact title over a sequel suffix', () => {
   assert.equal(titleScore('斗罗大陆', '斗罗大陆'), 100);
-  assert.ok(titleScore('斗罗大陆2', '斗罗大陆') > titleScore('无关动画', '斗罗大陆'));
+  assert.ok(titleScore('斗罗大陆', '斗罗大陆') > titleScore('斗罗大陆2', '斗罗大陆'));
+  assert.ok(titleScore('斗罗大陆2', '斗罗大陆') < 68, 'sequel should not be auto-selected for the original title');
 });
 
 
