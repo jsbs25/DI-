@@ -459,3 +459,23 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-int
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-private-space > div > div.mt-4 > button:focus-visible {
   outline-color: var(--one-swiss-accent) !important;
 }
+
+/* Communications uses the same accent for ordinary actions and selected
+   controls. Green / rose / amber indicators keep their semantic meaning. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page.i2-mod [class*="bg-sky-600"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page.i2-mod [class*="bg-sky-700"] {
+  background-color: var(--one-swiss-accent) !important;
+  border-color: var(--one-swiss-accent) !important;
+  color: #FFFFFF !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page.i2-mod [class*="text-sky-"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page.i2-mod [class*="text-cyan-"] {
+  color: var(--one-swiss-accent) !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page.i2-mod [class*="bg-cyan-400/"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page.i2-mod [class*="bg-sky-400/"] {
+  background-color: var(--one-swiss-accent-soft) !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page.i2-mod [class*="border-cyan-"] {
+  border-color: color-mix(in srgb, var(--one-swiss-accent) 40%, var(--one-swiss-line)) !important;
+}
