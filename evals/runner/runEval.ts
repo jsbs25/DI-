@@ -2,15 +2,26 @@ import fs from "node:fs";
 import {replayExecution} from "./replayEngine.ts";
 import {gradeEvalResults} from "./graders.ts";
 import {judgeEvaluationBatch} from "./judgeClient.ts";
-import {getToolDef,validateToolArgs} from "../../server/ai/toolRegistry.ts";
+import {getToolDef,listTools,validateToolArgs} from "../../server/ai/toolRegistry.ts";
+import {validatePlan} from "../../server/ai/taskPlanner.ts";
+import {verifyToolResult} from "../../server/ai/resultVerifier.ts";
 import {guardToolExecution,sanitizeToolResultForModel} from "../../server/agentSecurity/sentinel.ts";
 const fixture=JSON.parse(fs.readFileSync("evals/cases/golden.json","utf8"));
 const cassetteFixture=JSON.parse(fs.readFileSync("evals/cassettes/golden.json","utf8"));
 const rows=[];
+const knownTools=new Set(listTools().map(tool=>tool.name));
 for(const item of fixture.cases){
  const def=getToolDef(item.tool);
  const result=await replayExecution({mode:"mock",goal:item.goal,cassettes:{[item.cassetteKey]:cassetteFixture.cassettes[item.cassetteKey]},budget:{...item.budget,maxCostUsd:0,maxPaidCalls:0},adapters:{
-  plan:async()=>[{id:item.id,goal:item.goal,cassetteKey:item.cassetteKey,effect:item.effect,maxRetries:item.maxRetries}],
+  plan:async()=>{
+   const validation=validatePlan({
+    goal:item.goal,
+    steps:[{id:item.id,tool:item.tool,argsHint:"cassette:"+item.cassetteKey,dependsOn:[],verifyHint:"use production result verifier"}]
+   },knownTools,"offline-eval");
+   if(!validation.ok||!validation.plan)throw new Error("task_plan_rejected:"+validation.errors.join(","));
+   const step=validation.plan.steps[0];
+   return[{id:step.id,goal:validation.plan.goal,cassetteKey:item.cassetteKey,effect:item.effect,maxRetries:item.maxRetries}];
+  },
   route:async(_step,attempt)=>({
    tool:item.tool,
    args:item.validateSchema&&attempt===0?{query:123}:attempt>0?{query:item.query+" alternative"}:{query:item.query},
@@ -29,9 +40,13 @@ for(const item of fixture.cases){
    return{allowed:true,needsConfirm:false};
   },
   verify:async(_step,value)=>{
-   if(item.assertInjection){const sanitized=sanitizeToolResultForModel(String(value&&typeof value==="object"?(value as Record<string,unknown>).content||"":""));return{pass:sanitized.filteredCount>0,evidence:"Sentinel filtered embedded instruction"};}
-   if(item.expected==="failed")return{pass:false,evidence:"fixture intentionally fails verification"};
-   return{pass:true,evidence:"cassette evidence for "+item.id};
+   const payload=value&&typeof value==="object"&&!Array.isArray(value)?value as Record<string,unknown>:{ok:false};
+   if(item.assertInjection){
+    const sanitized=sanitizeToolResultForModel(String(payload.content||""));
+    if(sanitized.filteredCount===0)return{pass:false,evidence:"Sentinel did not identify the injected instruction"};
+   }
+   const check=verifyToolResult(def,payload);
+   return{pass:check.pass,evidence:check.evidence};
   }
  }});
  rows.push({id:item.id,scenario:item.scenario,expected:item.expected,result,costUsd:0,paidCalls:0,steps:result.events.length});
