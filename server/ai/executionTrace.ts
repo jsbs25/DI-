@@ -262,7 +262,7 @@ export class ExecutionTraceRecorder {
       taskId: params.taskId,
       userId: params.userId,
       sessionId: params.sessionId,
-      requestSummary: redactSecrets(rawSummary).slice(0, 400),
+      requestSummary: (sanitizeTracePayload(rawSummary) as string || '').slice(0, 400),
       mode: params.mode,
       modelEndpointId: null,
       providerId: null,
