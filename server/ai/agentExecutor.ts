@@ -544,7 +544,9 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
       title: input.prompt.trim().slice(0, 120),
       channel: input.executionChannel || 'chat',
       idempotencyKey: 'agent-exec:' + taskId,
-      maxSteps: Math.max(12, maxSteps),
+      // Reserve headroom for retries, confirmation edges and recovery events; the
+      // unified ledger must not pause a valid AgentExecutor run at its normal step cap.
+      maxSteps: Math.min(30, Math.max(20, maxSteps + 4)),
     });
     unifiedTaskId = envelope.task.id;
     if (!envelope.deduplicated || envelope.task.status === 'queued' || envelope.task.status === 'paused' || envelope.task.status === 'failed') {
@@ -584,7 +586,7 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
             },
             incrementStep: false,
           });
-        } else if (result.taskStatus === 'completed' || result.stoppedReason === 'completed') {
+        } else if (result.taskStatus === 'completed') {
           completeOrCancelUnifiedTask({
             userId: input.userId,
             taskId: unifiedTaskId,
@@ -595,6 +597,13 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
               stepCount: result.steps.length,
               verified: result.verification?.verified ?? null,
             },
+          });
+        } else if (result.taskStatus === 'failed') {
+          completeOrCancelUnifiedTask({
+            userId: input.userId,
+            taskId: unifiedTaskId,
+            status: 'failed',
+            error: result.stoppedReason || 'agent_execution_failed',
           });
         } else if (result.taskStatus === 'cancelled' || result.stoppedReason === 'cancelled') {
           completeOrCancelUnifiedTask({
