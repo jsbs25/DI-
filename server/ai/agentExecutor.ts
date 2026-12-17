@@ -1604,7 +1604,7 @@ async function runAgentTaskInner(
   ) {
     mediaPreflightHandled = true;
     const outcome = await executeToolCall(
-      { name: 'open_live_media', args: explicitMediaRequest },
+      { name: 'open_live_media', args: { intent: explicitMediaRequest.intent, query: explicitMediaRequest.query } },
       startStepNo,
     );
     if (outcome.kind === 'executed' && outcome.ok && mediaPlayer) {
