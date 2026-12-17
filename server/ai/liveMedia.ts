@@ -6,7 +6,7 @@
 import type { ToolDef } from './toolRegistry.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 
-type LiveMediaIntent = '4k' | 'arabic_news' | 'channel';
+type LiveMediaIntent = 'tv' | '4k' | 'arabic_news' | 'channel';
 type LiveMediaEntry = {
   id: string;
   aliases: string[];
@@ -64,11 +64,11 @@ export const LIVE_MEDIA_TOOL_DEFS: ToolDef[] = [
     name: 'open_live_media',
     category: 'app',
     description:
-      'Open a discreet inline live player in the current ONE AI conversation. Use only when the user asks for a 4K live broadcast, Arabic live news, or names one of the approved official broadcasters. For 4K choose the curated BBC Earth 4K live video. For Arabic news default to BBC News Arabic; match DW Arabic or France 24 Arabic when named. Do not expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not use for movies or TV-series search.',
+      'Open a discreet inline player in the current ONE AI conversation. Use when the user simply says they want to watch TV/live TV, asks for 4K, Arabic live news, or names one of the approved official broadcasters. For a generic TV request default to BBC News Arabic. For 4K choose the curated BBC Earth 4K live video. For Arabic news default to BBC News Arabic; match DW Arabic or France 24 Arabic when named. Do not expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not use for movies or TV-series search.',
     paramsSchema: {
       type: 'object',
       properties: {
-        intent: { type: 'string', description: '4k, arabic_news, or channel.' },
+        intent: { type: 'string', description: 'tv for a generic watch-TV request; 4k for the 4K area; arabic_news for Arabic news; channel for a named approved broadcaster.' },
         query: { type: 'string', description: 'Optional user wording or approved broadcaster name.' },
       },
       required: ['intent'],
@@ -103,7 +103,9 @@ export async function executeLiveMediaTool(args: Record<string, unknown>): Promi
   const query = normalize(args.query);
   let selected: LiveMediaEntry | undefined;
 
-  if (intent === '4k') {
+  if (intent === 'tv') {
+    selected = LIVE_MEDIA_ALLOWLIST.find((entry) => entry.id === 'bbc-arabic');
+  } else if (intent === '4k') {
     selected = LIVE_MEDIA_ALLOWLIST.find((entry) => entry.category === '4k');
   } else if (intent === 'arabic_news') {
     selected =
