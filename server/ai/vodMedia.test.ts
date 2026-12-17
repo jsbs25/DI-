@@ -27,6 +27,9 @@ test('VOD XML parser extracts title and M3U8 playback groups', () => {
   assert.equal(parsed.episodes.length, 2);
   assert.equal(parsed.episodes[0].episodeNumber, 1);
   assert.equal(parsed.episodes[1].episodeNumber, 2);
+
+  const encoded = parseEpisodes({ ...records[0], playUrl: '第1集$https:||cdn.example.test||encoded.m3u8$metadata' }, 'ffm3u8');
+  assert.equal(encoded?.episodes[0].streamUrl, 'https://cdn.example.test/encoded.m3u8');
 });
 
 test('VOD parser rejects unrelated playback groups and adult-labelled titles', () => {
