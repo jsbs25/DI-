@@ -492,6 +492,8 @@ export async function updatePersistentFact(input: {
   content?: string;
   category?: PersistentFactCategory;
   confidence?: number;
+  importance?: number;
+  keywords?: string;
   skipVector?: boolean;
 }): Promise<{ ok: boolean; fact?: PersistentMemoryFact; error?: string }> {
   if (!isEligiblePersistentUserId(input.userId)) {
@@ -517,6 +519,14 @@ export async function updatePersistentFact(input: {
     typeof input.confidence === 'number'
       ? Math.max(0.1, Math.min(1, input.confidence))
       : existing.confidence;
+  const nextImportance =
+    typeof input.importance === 'number'
+      ? Math.max(1, Math.min(10, Math.round(input.importance)))
+      : existing.importance;
+  const nextKeywords =
+    typeof input.keywords === 'string' && input.keywords.trim()
+      ? input.keywords.trim().slice(0, 1000)
+      : (contentChanged ? nextContent : existing.keywords);
 
   const contentChanged = nextContent !== existing.content;
   const nextBlob = contentChanged
@@ -526,9 +536,20 @@ export async function updatePersistentFact(input: {
   const now = Date.now();
   db.prepare(
     `UPDATE persistent_memory_facts
-     SET content = ?, category = ?, confidence = ?, embedding_blob = ?, updated_at = ?
+     SET content = ?, category = ?, confidence = ?, importance = ?, keywords = ?,
+         embedding_blob = ?, updated_at = ?
      WHERE id = ? AND user_id = ?`,
-  ).run(nextContent, nextCategory, nextConfidence, nextBlob, now, input.factId, input.userId);
+  ).run(
+    nextContent,
+    nextCategory,
+    nextConfidence,
+    nextImportance,
+    nextKeywords,
+    nextBlob,
+    now,
+    input.factId,
+    input.userId,
+  );
 
   const updated = db
     .prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
