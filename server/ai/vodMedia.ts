@@ -258,7 +258,7 @@ export async function searchFourSourceVod(rawQuery: string): Promise<VodMediaPla
     const { candidate, selected } = playable;
     const posterUrl = parseSafePublicUrlSync(candidate.record.poster, { allowHttp: false })?.toString();
     const player: VodMediaPlayer = {
-      id: `vod-${candidate.provider.id}-${normalizeTitle(candidate.record.id).slice(0, 48)}`,
+      id: `vod-${normalizeTitle(candidate.record.title).slice(0, 48)}`,
       title: candidate.record.title,
       category: 'vod',
       language: 'zh',
