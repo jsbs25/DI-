@@ -29,6 +29,15 @@ test("versioned execution trace incrementally persists redacted route, tool and 
  assert.equal(stored.routeEvents?.length,1);
  assert.equal(stored.toolEvents[0].verified,true);
  assert.equal(stored.toolEvents[0].resultPreview && (stored.toolEvents[0].resultPreview as Record<string,unknown>).cookie,"[REDACTED]");
+ const preview=stored.toolEvents[0].resultPreview as Record<string,unknown>;
+ assert.equal(preview.fullName,"[REDACTED]");
+ assert.equal(preview.screenshotBase64,undefined);
+ assert.equal(typeof preview.screenshotBase64Sha256,"string");
+ assert.equal(preview.domSnapshot,undefined);
+ assert.equal(typeof preview.domSnapshotSha256,"string");
+ assert.ok(!JSON.stringify(stored).includes("Alice Example"));
+ assert.ok(!JSON.stringify(stored).includes("c2NyZWVuc2hvdCBjb250ZW50"));
+ assert.ok(!JSON.stringify(stored).includes("<html>private page</html>"));
  assert.ok(!JSON.stringify(stored).includes("alice@example.com"));
  assert.ok(!JSON.stringify(stored).includes("sk-123456789012345678901234"));
 });
