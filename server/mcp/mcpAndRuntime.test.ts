@@ -7,6 +7,7 @@ import { callExternalMcpTool, handleMcpJsonRpc, listMcpTools } from './index.ts'
 import {
   createOrReuseUnifiedTask,
   getUnifiedTaskForUser,
+  listUnifiedTasksForUser,
   recordUnifiedTaskCheckpoint,
   resumeUnifiedTask,
 } from '../agentRuntime/unifiedTaskStore.ts';
@@ -126,7 +127,10 @@ test('MCP HTTP route ignores client-supplied confirmed=true for high-risk browse
   assert.equal(response.body?.error?.data?.confirmRequired, true);
 });
 
-test('MCP HTTP route dispatches server tools through ONE ToolExecutor', async () => {
+test('MCP HTTP route dispatches server tools through ONE ToolExecutor and records unified execution', async () => {
+  const tmpFile = path.join(os.tmpdir(), `one_mcp_route_${Date.now()}.db`);
+  process.env.EARTH_ONE_AI_DB_FILE = tmpFile;
+  closeRuntimeDb();
   const handlers = new Map<string, (req: any, res: any) => unknown>();
   const fakeApp = {
     get: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`GET ${path}`, handler),
@@ -153,7 +157,7 @@ test('MCP HTTP route dispatches server tools through ONE ToolExecutor', async ()
         params: { name: 'tool_catalog', arguments: {} },
       },
       query: {},
-      headers: {},
+      headers: { 'idempotency-key': 'mcp-http-route-once' },
     },
     res,
   );
@@ -163,6 +167,37 @@ test('MCP HTTP route dispatches server tools through ONE ToolExecutor', async ()
   assert.equal(executed?.ok, true);
   assert.ok(Array.isArray(executed?.tools), 'tool_catalog must return the real registered tool catalogue');
   assert.ok(executed.tools.length > 0);
+
+  const unified = listUnifiedTasksForUser('mcp_route_user');
+  assert.equal(unified.length, 1);
+  assert.equal(unified[0].channel, 'mcp');
+  assert.equal(unified[0].status, 'completed');
+  assert.deepEqual(unified[0].result, { tool: 'tool_catalog', executed: true });
+
+  const duplicateResponse: { statusCode: number; body?: any } = { statusCode: 200 };
+  const duplicateRes = {
+    status(code: number) { duplicateResponse.statusCode = code; return this; },
+    json(body: unknown) { duplicateResponse.body = body; return this; },
+  };
+  await handler!(
+    {
+      body: {
+        jsonrpc: '2.0',
+        id: 'route_exec_1_retry',
+        method: 'tools/call',
+        params: { name: 'tool_catalog', arguments: {} },
+      },
+      query: {},
+      headers: { 'idempotency-key': 'mcp-http-route-once' },
+    },
+    duplicateRes,
+  );
+  assert.equal(duplicateResponse.statusCode, 409);
+  assert.equal(duplicateResponse.body?.error?.code, -32007);
+  assert.equal(listUnifiedTasksForUser('mcp_route_user').length, 1);
+  closeRuntimeDb();
+  try { fs.unlinkSync(tmpFile); } catch {}
+  delete process.env.EARTH_ONE_AI_DB_FILE;
 });
 
 test('Unified Task State Machine enforces idempotency, checkpoint pause/resume, and user isolation', () => {
