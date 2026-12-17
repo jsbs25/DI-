@@ -87,6 +87,36 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-int
   --color-blue-800: #A62A0B;
   --color-blue-900: #812109;
   --color-blue-950: #4A1204;
+
+  /* Cool neutral utility classes inherit the same ceramic / graphite scale. */
+  --color-slate-50: #FFFFFF; --color-slate-100: #F5F5F2; --color-slate-200: #ECECE8;
+  --color-slate-300: #D8D8D2; --color-slate-400: #A7ABB1; --color-slate-500: #8A8F98;
+  --color-slate-600: #636770; --color-slate-700: #44484F; --color-slate-800: #272B30;
+  --color-slate-900: #141517; --color-slate-950: #0B0C0E;
+  --color-gray-50: var(--color-slate-50); --color-gray-100: var(--color-slate-100);
+  --color-gray-200: var(--color-slate-200); --color-gray-300: var(--color-slate-300);
+  --color-gray-400: var(--color-slate-400); --color-gray-500: var(--color-slate-500);
+  --color-gray-600: var(--color-slate-600); --color-gray-700: var(--color-slate-700);
+  --color-gray-800: var(--color-slate-800); --color-gray-900: var(--color-slate-900);
+  --color-gray-950: var(--color-slate-950);
+  --color-zinc-50: var(--color-slate-50); --color-zinc-100: var(--color-slate-100);
+  --color-zinc-200: var(--color-slate-200); --color-zinc-300: var(--color-slate-300);
+  --color-zinc-400: var(--color-slate-400); --color-zinc-500: var(--color-slate-500);
+  --color-zinc-600: var(--color-slate-600); --color-zinc-700: var(--color-slate-700);
+  --color-zinc-800: var(--color-slate-800); --color-zinc-900: var(--color-slate-900);
+  --color-zinc-950: var(--color-slate-950);
+  --color-neutral-50: var(--color-slate-50); --color-neutral-100: var(--color-slate-100);
+  --color-neutral-200: var(--color-slate-200); --color-neutral-300: var(--color-slate-300);
+  --color-neutral-400: var(--color-slate-400); --color-neutral-500: var(--color-slate-500);
+  --color-neutral-600: var(--color-slate-600); --color-neutral-700: var(--color-slate-700);
+  --color-neutral-800: var(--color-slate-800); --color-neutral-900: var(--color-slate-900);
+  --color-neutral-950: var(--color-slate-950);
+  --color-stone-50: var(--color-slate-50); --color-stone-100: var(--color-slate-100);
+  --color-stone-200: var(--color-slate-200); --color-stone-300: var(--color-slate-300);
+  --color-stone-400: var(--color-slate-400); --color-stone-500: var(--color-slate-500);
+  --color-stone-600: var(--color-slate-600); --color-stone-700: var(--color-slate-700);
+  --color-stone-800: var(--color-slate-800); --color-stone-900: var(--color-slate-900);
+  --color-stone-950: var(--color-slate-950);
 }
 
 html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) {
@@ -165,6 +195,36 @@ html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.on
   --color-blue-800: #FFA27F;
   --color-blue-900: #FFC8B2;
   --color-blue-950: #FFE4D8;
+
+  /* Dark-mode neutral utility classes use carbon-to-ceramic contrast. */
+  --color-slate-50: #0B0C0E; --color-slate-100: #121417; --color-slate-200: #181B1F;
+  --color-slate-300: #292D33; --color-slate-400: #656B75; --color-slate-500: #8A8F98;
+  --color-slate-600: #A0A5AD; --color-slate-700: #C1C5CB; --color-slate-800: #D9DCE0;
+  --color-slate-900: #F2F3F5; --color-slate-950: #FFFFFF;
+  --color-gray-50: var(--color-slate-50); --color-gray-100: var(--color-slate-100);
+  --color-gray-200: var(--color-slate-200); --color-gray-300: var(--color-slate-300);
+  --color-gray-400: var(--color-slate-400); --color-gray-500: var(--color-slate-500);
+  --color-gray-600: var(--color-slate-600); --color-gray-700: var(--color-slate-700);
+  --color-gray-800: var(--color-slate-800); --color-gray-900: var(--color-slate-900);
+  --color-gray-950: var(--color-slate-950);
+  --color-zinc-50: var(--color-slate-50); --color-zinc-100: var(--color-slate-100);
+  --color-zinc-200: var(--color-slate-200); --color-zinc-300: var(--color-slate-300);
+  --color-zinc-400: var(--color-slate-400); --color-zinc-500: var(--color-slate-500);
+  --color-zinc-600: var(--color-slate-600); --color-zinc-700: var(--color-slate-700);
+  --color-zinc-800: var(--color-slate-800); --color-zinc-900: var(--color-slate-900);
+  --color-zinc-950: var(--color-slate-950);
+  --color-neutral-50: var(--color-slate-50); --color-neutral-100: var(--color-slate-100);
+  --color-neutral-200: var(--color-slate-200); --color-neutral-300: var(--color-slate-300);
+  --color-neutral-400: var(--color-slate-400); --color-neutral-500: var(--color-slate-500);
+  --color-neutral-600: var(--color-slate-600); --color-neutral-700: var(--color-slate-700);
+  --color-neutral-800: var(--color-slate-800); --color-neutral-900: var(--color-slate-900);
+  --color-neutral-950: var(--color-slate-950);
+  --color-stone-50: var(--color-slate-50); --color-stone-100: var(--color-slate-100);
+  --color-stone-200: var(--color-slate-200); --color-stone-300: var(--color-slate-300);
+  --color-stone-400: var(--color-slate-400); --color-stone-500: var(--color-slate-500);
+  --color-stone-600: var(--color-slate-600); --color-stone-700: var(--color-slate-700);
+  --color-stone-800: var(--color-slate-800); --color-stone-900: var(--color-slate-900);
+  --color-stone-950: var(--color-slate-950);
 }
 
 /* Feature workspaces with i2-vars-original opt out of the base tokens.
