@@ -139,6 +139,33 @@ export class MemoryService {
   }
 
   /**
+   * Restore the legacy recall index when V2 is rolled back. Only facts whose
+   * mapped canonical successor is still active and unexpired are reactivated;
+   * corrected/deleted/expired facts stay suppressed, preventing stale recall.
+   */
+  private restoreMigratedLegacyMemories(userId: string): number {
+    if (this.isEnabled() || !isEligiblePersistentUserId(userId)) return 0;
+    let restored = 0;
+    try {
+      const legacyRows = this.legacyStore.listMemories(userId, { status: "superseded", limit: 200 });
+      for (const legacy of legacyRows) {
+        try {
+          const canonical = getPersistentFactForLegacyMemory(userId, legacy.id);
+          if (!canonical || canonical.status !== "active") continue;
+          if (canonical.expiresAt !== null && canonical.expiresAt <= Date.now()) continue;
+          const active = this.legacyStore.updateMemory(userId, legacy.id, { status: "active" });
+          if (active) restored += 1;
+        } catch {
+          // One stale/unavailable mapping must not restore unrelated legacy facts.
+        }
+      }
+    } catch {
+      // If the canonical ledger cannot be checked, fail closed and do not revive stale facts.
+    }
+    return restored;
+  }
+
+  /**
    * Idempotently imports a user's active legacy facts into the canonical fact ledger.
    * Session history and rolling summaries are deliberately not migrated.
    */
@@ -212,6 +239,7 @@ export class MemoryService {
 
   async list(userId: string, limit = 100): Promise<MemoryServiceHit[]> {
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
       return this.legacyStore.listMemories(userId, { status: "active", limit }).map(mapLegacyMemory);
     }
     if (!isEligiblePersistentUserId(userId)) return [];
@@ -234,6 +262,7 @@ export class MemoryService {
     const clean = String(query || "").trim();
     if (!clean) return { memories: [], backend: this.isEnabled() ? "persistent-sqlite" : "legacy-sqlite-mem0", degraded: false };
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
       const legacy = await this.legacyStore.recallMemoriesWithMem0(userId, clean, { limit });
       return { memories: legacy.map(mapLegacyMemory), backend: "legacy-sqlite-mem0", degraded: false };
     }
@@ -279,6 +308,7 @@ export class MemoryService {
       return { ok: false, error: "guest_memory_forbidden" };
     }
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(input.userId);
       const legacyCategory = (input.category || "fact") as MemoryCategory;
       const result = this.legacyStore.upsertMemory({
         userId: input.userId,
@@ -321,6 +351,7 @@ export class MemoryService {
     const content = String(nextContent || "").trim();
     if (!content) return { ok: false, error: "content_required" };
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
       const legacy = this.legacyStore.listMemories(userId, { status: "active", limit: 200 }).find((item) => item.id === factId);
       if (!legacy) return { ok: false, error: "memory_not_found" };
       const updated = this.legacyStore.updateMemory(userId, factId, { summary: content });
@@ -356,6 +387,7 @@ export class MemoryService {
 
   async delete(userId: string, factId: string): Promise<MemoryServiceWriteResult> {
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
       const deleted = this.legacyStore.deleteMemory(userId, factId);
       return deleted ? { ok: true, action: "deleted" } : { ok: false, error: "memory_not_found" };
     }
@@ -373,6 +405,7 @@ export class MemoryService {
     const clean = String(query || "").trim();
     if (!clean) return 0;
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
       return this.legacyStore.deleteMemoriesMatching(userId, clean);
     }
     if (!isEligiblePersistentUserId(userId)) return 0;
