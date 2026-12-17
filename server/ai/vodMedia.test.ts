@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { detectExplicitMediaRequest } from './liveMedia.ts';
 import {
   parseEpisodes,
   parseVodXml,
@@ -50,4 +51,14 @@ test('only HTTPS direct media URLs pass the playback boundary', () => {
 test('title matching prefers exact title over a sequel suffix', () => {
   assert.equal(titleScore('斗罗大陆', '斗罗大陆'), 100);
   assert.ok(titleScore('斗罗大陆2', '斗罗大陆') > titleScore('无关动画', '斗罗大陆'));
+});
+
+
+test('explicit watch commands map to media intents deterministically', () => {
+  assert.deepEqual(detectExplicitMediaRequest('我想看斗罗大陆'), { intent: 'movie', query: '斗罗大陆' });
+  assert.deepEqual(detectExplicitMediaRequest('我要看斗罗大陆第5集'), { intent: 'movie', query: '斗罗大陆第5集' });
+  assert.deepEqual(detectExplicitMediaRequest('我想看电视'), { intent: 'tv', query: '电视' });
+  assert.deepEqual(detectExplicitMediaRequest('播放4K专区'), { intent: '4k', query: '4K专区' });
+  assert.equal(detectExplicitMediaRequest('你觉得斗罗大陆怎么样'), null);
+  assert.equal(detectExplicitMediaRequest('我想看电影'), null);
 });
