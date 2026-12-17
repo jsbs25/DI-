@@ -1,0 +1,171 @@
+/*
+ * ONE — Industrial workspace cohesion
+ *
+ * Presentation-only completion layer for the homepage-matched site system.
+ * Keeps each workspace's existing DOM, layout, sizing, order and behaviour.
+ * The live interpreter, reader paper, and 002 pink edition are excluded.
+ */
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) {
+  --one-control-radius: 2px;
+  --one-control-transition: 140ms ease;
+}
+
+/* AI Center — replace the isolated white/rounded treatment with the same
+   carbon / ceramic / signal-orange material language as Home. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center {
+  --one-ai-ink: var(--one-swiss-text);
+  --one-ai-muted: var(--one-swiss-text-muted);
+  --one-ai-line: var(--one-swiss-line);
+  --one-ai-soft: var(--one-swiss-surface-soft);
+  --one-ai-accent: var(--one-swiss-accent);
+  background: var(--one-swiss-canvas) !important;
+  color: var(--one-swiss-text) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center-pane {
+  background: var(--one-swiss-canvas) !important;
+  color: var(--one-swiss-text) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center-pane > header {
+  background: var(--one-swiss-surface) !important;
+  border-bottom-color: var(--one-swiss-line) !important;
+  color: var(--one-swiss-text) !important;
+  box-shadow: none !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-composer-frame {
+  background: var(--one-swiss-surface) !important;
+  border: 1px solid var(--one-swiss-line-strong) !important;
+  border-radius: 3px !important;
+  box-shadow: none !important;
+  color: var(--one-swiss-text) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-composer-frame:focus-within {
+  border-color: var(--one-swiss-accent) !important;
+  box-shadow: 0 0 0 2px var(--one-swiss-accent-soft) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-composer-frame :is(textarea, input) {
+  background: transparent !important;
+  color: var(--one-swiss-text) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-user-bubble {
+  background: var(--one-swiss-surface-soft) !important;
+  border: 1px solid var(--one-swiss-line) !important;
+  border-radius: 3px !important;
+  box-shadow: none !important;
+  color: var(--one-swiss-text) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-tool-popover {
+  background: var(--one-swiss-surface) !important;
+  border-color: var(--one-swiss-line-strong) !important;
+  border-radius: 3px !important;
+  box-shadow: var(--one-swiss-shadow) !important;
+  color: var(--one-swiss-text) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center :is(button, input, textarea, select) {
+  border-radius: var(--one-control-radius);
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center :is(button, a, input, textarea, select):focus-visible {
+  outline-color: var(--one-swiss-accent) !important;
+}
+
+/* Language Center — keep the left rail, mobile tab strip, and practice canvas
+   exactly where they are; unify legacy blue accents and controls only. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-language {
+  color: var(--one-swiss-text);
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-language header,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-language aside {
+  border-color: var(--one-swiss-line) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-language :is(button, input, textarea, select) {
+  border-radius: var(--one-control-radius);
+  transition: background-color var(--one-control-transition), color var(--one-control-transition), border-color var(--one-control-transition);
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-language [class*="bg-[#2563EB]"] {
+  background-color: var(--one-swiss-accent) !important;
+  border-color: var(--one-swiss-accent) !important;
+  color: #FFFFFF !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-language [class*="hover:bg-[#1D4ED8]"]:hover {
+  background-color: color-mix(in srgb, var(--one-swiss-accent) 84%, #000000) !important;
+  border-color: var(--one-swiss-accent) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-language [class*="text-[#2563EB]"] {
+  color: var(--one-swiss-accent) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-language [class*="border-[#2563EB]"] {
+  border-color: var(--one-swiss-accent) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-language [class*="bg-[#2563EB]/"] {
+  background-color: var(--one-swiss-accent-soft) !important;
+}
+
+/* Dialogs and menus opened by the workspaces share a quiet ceramic surface.
+   These rules do not change their placement, dimensions, or focus behaviour. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) :is(
+  .one-aihub-wrap [role="dialog"],
+  .one-industrial-language [role="dialog"],
+  .one-aihub-wrap [data-radix-popper-content-wrapper] > *,
+  .one-industrial-language [data-radix-popper-content-wrapper] > *
+) {
+  border-color: var(--one-swiss-line-strong) !important;
+  border-radius: 3px !important;
+  box-shadow: var(--one-swiss-shadow) !important;
+}
+
+/* Shared page controls follow one material language across utility workspaces. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) :is(
+  .one-aihub-wrap,
+  .one-industrial-language,
+  .i2-page.i2-mod
+) :is(input, textarea, select) {
+  border-color: var(--one-swiss-line-strong);
+  color: var(--one-swiss-text);
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) :is(
+  .one-aihub-wrap,
+  .one-industrial-language,
+  .i2-page.i2-mod
+) :is(button, a):focus-visible {
+  outline: 2px solid var(--one-swiss-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) :is(
+    .one-aihub-wrap,
+    .one-industrial-language,
+    .i2-page.i2-mod
+  ) *,
+  html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) :is(
+    .one-aihub-wrap,
+    .one-industrial-language,
+    .i2-page.i2-mod
+  ) *::before,
+  html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) :is(
+    .one-aihub-wrap,
+    .one-industrial-language,
+    .i2-page.i2-mod
+  ) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
