@@ -33,6 +33,8 @@ import {
 import { executeVoiceServerTool, type VoiceToolContext } from './toolExecutor.ts';
 import { isFixedMember } from '../partnerPresence.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+import { isSafeFourSourceVodUrl } from './vodMedia.ts';
+import { parseSafePublicUrlSync } from '../urlSafety.ts';
 import {
   buildStepSummary,
   decideNextStep,
@@ -163,7 +165,18 @@ export interface AgentRunResult {
   clientToolCalls: AgentClientToolCall[];
   researchSources: Array<{ title: string; url: string }>;
   movieResults: Array<Record<string, unknown>>;
-  mediaPlayer?: { id: string; title: string; embedUrl: string; category: '4k' | 'arabic_news'; language: 'en' | 'ar'; quality?: '4K' };
+  mediaPlayer?: {
+    id: string;
+    title: string;
+    embedUrl?: string;
+    streamUrl?: string;
+    posterUrl?: string;
+    category: '4k' | 'arabic_news' | 'vod';
+    language: 'en' | 'ar' | 'zh';
+    quality?: '4K';
+    episodes?: Array<{ label: string; streamUrl: string; episodeNumber?: number }>;
+    selectedEpisode?: string;
+  };
   createdFile?: { name: string; downloadUrl: string };
   /** 生图工具产出的图片（前端在聊天里直接显示；旧客户端忽略） */
   generatedImages?: Array<{ url: string; fileName?: string }>;
@@ -773,31 +786,62 @@ async function runAgentTaskInner(
     }
     if (toolName === 'open_live_media' && ok && result.mediaPlayer && typeof result.mediaPlayer === 'object') {
       const candidate = result.mediaPlayer as Record<string, unknown>;
-      const embedUrl = typeof candidate.embedUrl === 'string' ? candidate.embedUrl : '';
-      const safeChannelIds = new Set([
-        'UCelk6aHijZq-GJBBB9YpReA',
-        'UC30ditU5JI16o5NbFsHde_Q',
-        'UCdTyuXgmJkG_O8_75eqej-w',
-      ]);
-      try {
-        const url = new URL(embedUrl);
-        const isAllowed4k = url.hostname === 'www.youtube-nocookie.com' &&
-          url.protocol === 'https:' && url.pathname === '/embed/yMMTtY_L-y0';
-        const isAllowedNews = url.hostname === 'www.youtube-nocookie.com' &&
-          url.protocol === 'https:' && url.pathname === '/embed/live_stream' &&
-          safeChannelIds.has(url.searchParams.get('channel') || '');
-        if (isAllowed4k || isAllowedNews) {
+      const category = candidate.category;
+      if (category === 'vod') {
+        const streamUrl = typeof candidate.streamUrl === 'string' ? candidate.streamUrl : '';
+        const episodes = Array.isArray(candidate.episodes)
+          ? candidate.episodes
+              .filter((episode): episode is Record<string, unknown> => Boolean(episode) && typeof episode === 'object')
+              .map((episode) => ({
+                label: String(episode.label || '播放'),
+                streamUrl: String(episode.streamUrl || ''),
+                ...(Number(episode.episodeNumber) > 0 ? { episodeNumber: Number(episode.episodeNumber) } : {}),
+              }))
+              .filter((episode) => isSafeFourSourceVodUrl(episode.streamUrl))
+              .slice(0, 80)
+          : [];
+        if (isSafeFourSourceVodUrl(streamUrl)) {
+          const posterUrl = typeof candidate.posterUrl === 'string'
+            ? parseSafePublicUrlSync(candidate.posterUrl, { allowHttp: false })?.toString()
+            : undefined;
           mediaPlayer = {
-            id: String(candidate.id || ''),
-            title: String(candidate.title || 'LIVE'),
-            embedUrl,
-            category: candidate.category === '4k' ? '4k' : 'arabic_news',
-            language: candidate.language === 'ar' ? 'ar' : 'en',
-            ...(candidate.quality === '4K' ? { quality: '4K' as const } : {}),
+            id: String(candidate.id || 'vod').slice(0, 64),
+            title: String(candidate.title || '影视播放').slice(0, 120),
+            streamUrl,
+            ...(posterUrl ? { posterUrl } : {}),
+            category: 'vod',
+            language: 'zh',
+            episodes,
+            selectedEpisode: String(candidate.selectedEpisode || episodes[0]?.label || '播放').slice(0, 80),
           };
         }
-      } catch {
-        // Malformed or arbitrary URLs never reach the browser.
+      } else {
+        const embedUrl = typeof candidate.embedUrl === 'string' ? candidate.embedUrl : '';
+        const safeChannelIds = new Set([
+          'UCelk6aHijZq-GJBBB9YpReA',
+          'UC30ditU5JI16o5NbFsHde_Q',
+          'UCdTyuXgmJkG_O8_75eqej-w',
+        ]);
+        try {
+          const url = new URL(embedUrl);
+          const isAllowed4k = url.hostname === 'www.youtube-nocookie.com' &&
+            url.protocol === 'https:' && url.pathname === '/embed/yMMTtY_L-y0';
+          const isAllowedNews = url.hostname === 'www.youtube-nocookie.com' &&
+            url.protocol === 'https:' && url.pathname === '/embed/live_stream' &&
+            safeChannelIds.has(url.searchParams.get('channel') || '');
+          if (isAllowed4k || isAllowedNews) {
+            mediaPlayer = {
+              id: String(candidate.id || ''),
+              title: String(candidate.title || 'LIVE'),
+              embedUrl,
+              category: candidate.category === '4k' ? '4k' : 'arabic_news',
+              language: candidate.language === 'ar' ? 'ar' : 'en',
+              ...(candidate.quality === '4K' ? { quality: '4K' as const } : {}),
+            };
+          }
+        } catch {
+          // Malformed or arbitrary URLs never reach the browser.
+        }
       }
     }
     if (toolName === 'create_file' && ok && typeof result.downloadUrl === 'string') {
