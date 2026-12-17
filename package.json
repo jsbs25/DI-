@@ -18,7 +18,7 @@
     "prebuild:android": "npm run prebuild",
     "test:one-reading-engine": "tsx scripts/test-one-reading-engine.ts",
     "test:interpreter-qr-ai": "tsx scripts/test-interpreter-qr-ai-routing.ts",
-    "test:ai-engine": "node --import tsx --test server/ai/geminiModelHealth.test.ts server/ai/toolReceipts.test.ts server/oneAi/router.privacy.test.ts server/ai/resultVerifier.test.ts server/agentBrowser/computerUse.test.ts server/agentMemory/persistentMemory.test.ts server/mcp/mcpAndRuntime.test.ts && tsx scripts/test_oai_tool_filter.ts && tsx scripts/test_oai_orchestrator.ts && tsx scripts/test_oai_runtime.ts && tsx scripts/test_semantic_memory.ts && tsx scripts/test-persona-state.ts && tsx scripts/test-guest-memory-isolation.ts"
+    "test:ai-engine": "node --import tsx --test --test-concurrency=1 server/ai/geminiModelHealth.test.ts server/ai/toolReceipts.test.ts server/oneAi/router.privacy.test.ts server/ai/resultVerifier.test.ts server/agentBrowser/computerUse.test.ts server/agentMemory/persistentMemory.test.ts server/mcp/mcpAndRuntime.test.ts && tsx scripts/test_oai_tool_filter.ts && tsx scripts/test_oai_orchestrator.ts && tsx scripts/test_oai_runtime.ts && tsx scripts/test_semantic_memory.ts && tsx scripts/test-persona-state.ts && tsx scripts/test-guest-memory-isolation.ts"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",
