@@ -23,7 +23,7 @@ import {
   GraduationCap,
   X,
 } from 'lucide-react';
-import type { AIRecalledMemorySummary, AIResearchSource } from '../../utils/aiStream.ts';
+import type { AIInlineMediaPlayer, AIRecalledMemorySummary, AIResearchSource } from '../../utils/aiStream.ts';
 import type { MovieCardItem } from '../../types/index.ts';
 import type { MuseSubtaskInfo } from '../../utils/museThreads.ts';
 import { TaskTimelineCollapsible, type TimelinePlanItem, type TimelineStep } from './TaskTimeline.tsx';
@@ -31,6 +31,7 @@ import { WorkingDots } from './WorkingDots.tsx';
 import { AiMessageRenderer } from './AiMessageRenderer.tsx';
 import { LiveEmbeddedBrowser } from './LiveEmbeddedBrowser.tsx';
 import { ArtifactCanvas, type ArtifactItem } from './ArtifactCanvas.tsx';
+import { InlineLiveMediaPlayer } from './InlineLiveMediaPlayer.tsx';
 import { Code2, ExternalLink } from 'lucide-react';
 
 export type AiRowCapabilityMode = 'general' | 'deep' | 'research' | 'code' | 'translate' | 'browser';
@@ -45,6 +46,7 @@ export interface AiMessageVersion {
   createdFile?: { name: string; downloadUrl: string; size?: number };
   savedCount?: number;
   movies?: MovieCardItem[];
+  mediaPlayer?: AIInlineMediaPlayer;
   images?: string[];
   timeline?: TimelineStep[];
   timelinePlan?: TimelinePlanItem[];
@@ -69,6 +71,7 @@ export interface AiChatMessage {
   createdFile?: { name: string; downloadUrl: string; size?: number };
   savedCount?: number;
   movies?: MovieCardItem[];
+  mediaPlayer?: AIInlineMediaPlayer;
   timeline?: TimelineStep[];
   timelinePlan?: TimelinePlanItem[];
   orchestratorSubtasks?: MuseSubtaskInfo[];
@@ -521,6 +524,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
   const activeImages = activeVersion ? activeVersion.images : msg.images;
   const activeCreatedFile = activeVersion ? activeVersion.createdFile : msg.createdFile;
   const activeMovies = activeVersion ? activeVersion.movies : msg.movies;
+  const activeMediaPlayer = activeVersion ? activeVersion.mediaPlayer : msg.mediaPlayer;
   const activeTimeline = activeVersion ? activeVersion.timeline : msg.timeline;
   const activeTimelinePlan = activeVersion ? activeVersion.timelinePlan : msg.timelinePlan;
   const activeOrchestrator = activeVersion ? activeVersion.orchestratorSubtasks : msg.orchestratorSubtasks;
@@ -536,6 +540,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
     (Array.isArray(activeImages) && activeImages.length > 0) ||
     Boolean(activeCreatedFile) ||
     (Array.isArray(activeMovies) && activeMovies.length > 0) ||
+    Boolean(activeMediaPlayer) ||
     (Array.isArray(activeSources) && activeSources.length > 0);
 
   // Actively waiting for first token (show live thinking duration bar)
@@ -855,6 +860,8 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
             ))}
           </div>
         )}
+
+        {activeMediaPlayer && <InlineLiveMediaPlayer media={activeMediaPlayer} isZh={isZh} />}
 
         {/* Compact Horizontal Grounding Source Strip (Perplexity / Gemini style) */}
         {Array.isArray(activeSources) && activeSources.length > 0 && (
