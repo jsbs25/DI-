@@ -721,6 +721,8 @@ export function groupConversationBubbles(
       if (seg.sourceLanguage && seg.sourceLanguage !== 'auto') prev.sourceLanguage = seg.sourceLanguage;
       if (seg.targetLanguage && seg.targetLanguage !== 'auto') prev.targetLanguage = seg.targetLanguage;
       prev.lastSegmentId = seg.segmentId;
+      prev.speakerLabel = seg.speakerLabel || prev.speakerLabel;
+      prev.speakerUncertain = seg.speakerUncertain;
     } else {
       const srcSplit = computeBubbleSplit([seg], 'sourceText');
       const trSplit = computeBubbleSplit([seg], 'translatedText');
