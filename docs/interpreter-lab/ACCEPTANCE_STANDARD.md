@@ -87,3 +87,9 @@ A change is eligible for production only after:
 
 
 Packetization measurements must distinguish transport arithmetic from provider-observed performance. For each profile, replay the exact same PCM recording and record provider/model version, source direction, first source/target text/audio timestamps, p50/p95, partial revision cadence, final transcript quality, and dropped frames. Never use a calculated batching delay as a substitute for measured translation latency.
+
+## Chat presentation acceptance
+- For the deterministic 100-segment/20-turn fixture, the chat grouping function must produce 20 bubbles, retain all 100 segments, and preserve 10 messages per participant side (80% structural compaction).
+- A partial transcript must render as active content immediately; the 4,000 ms grouping boundary is not a wait timer.
+- Grouping must not cross participant/channel boundaries or a pause greater than 4,000 ms.
+- This synthetic benchmark does not substitute for React paint timing, real-device scroll stability, audio latency, ASR accuracy, or bilingual human evaluation.
