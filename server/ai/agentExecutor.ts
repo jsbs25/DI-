@@ -36,6 +36,7 @@ import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 import { detectExplicitMediaRequest } from './liveMedia.ts';
 import { isSafeFourSourceVodUrl } from './vodMedia.ts';
 import { parseSafePublicUrlSync } from '../urlSafety.ts';
+import { normalizeOfficialVideoEmbedUrl } from '../../src/utils/officialVideoEmbed.ts';
 import {
   buildStepSummary,
   decideNextStep,
@@ -172,7 +173,7 @@ export interface AgentRunResult {
     embedUrl?: string;
     streamUrl?: string;
     posterUrl?: string;
-    category: '4k' | 'arabic_news' | 'vod';
+    category: '4k' | 'arabic_news' | 'vod' | 'site_video';
     language: 'en' | 'ar' | 'zh';
     quality?: '4K';
     episodes?: Array<{ label: string; streamUrl: string; episodeNumber?: number }>;
@@ -814,6 +815,24 @@ async function runAgentTaskInner(
             language: 'zh',
             episodes,
             selectedEpisode: String(candidate.selectedEpisode || episodes[0]?.label || '播放').slice(0, 80),
+          };
+        }
+      } else if (category === 'site_video') {
+        const embedUrl = normalizeOfficialVideoEmbedUrl(candidate.embedUrl);
+        if (embedUrl) {
+          const posterUrl = typeof candidate.posterUrl === 'string'
+            ? parseSafePublicUrlSync(candidate.posterUrl, { allowHttp: false })?.toString()
+            : undefined;
+          mediaPlayer = {
+            id: String(candidate.id || 'site-video').slice(0, 64),
+            title: String(candidate.title || '影视播放').slice(0, 120),
+            embedUrl,
+            ...(posterUrl ? { posterUrl } : {}),
+            category: 'site_video',
+            language: 'zh',
+            ...(typeof candidate.selectedEpisode === 'string'
+              ? { selectedEpisode: candidate.selectedEpisode.slice(0, 80) }
+              : {}),
           };
         }
       } else {
@@ -1608,7 +1627,7 @@ async function runAgentTaskInner(
       startStepNo,
     );
     if (outcome.kind === 'executed' && outcome.ok && mediaPlayer) {
-      if (mediaPlayer.category === 'vod') {
+      if (mediaPlayer.category === 'vod' || mediaPlayer.category === 'site_video') {
         const episode = mediaPlayer.selectedEpisode ? ` · ${mediaPlayer.selectedEpisode}` : '';
         finalText = `已在当前对话中打开《${mediaPlayer.title}》${episode}，点击播放器即可观看。`;
       } else {

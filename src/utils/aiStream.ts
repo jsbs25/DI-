@@ -1,3 +1,4 @@
+import { normalizeOfficialVideoEmbedUrl } from './officialVideoEmbed.ts';
 export interface AIRecalledMemorySummary {
   id: string;
   category: string;
@@ -32,7 +33,7 @@ export interface AIInlineMediaPlayer {
   embedUrl?: string;
   streamUrl?: string;
   posterUrl?: string;
-  category: '4k' | 'arabic_news' | 'vod';
+  category: '4k' | 'arabic_news' | 'vod' | 'site_video';
   language: 'en' | 'ar' | 'zh';
   quality?: '4K';
   episodes?: AIInlineMediaEpisode[];
@@ -99,6 +100,20 @@ function parseAIInlineMediaPlayer(value: unknown): AIInlineMediaPlayer | undefin
       ...(safePosterUrl(item.posterUrl) ? { posterUrl: safePosterUrl(item.posterUrl) } : {}),
       episodes,
       selectedEpisode: (typeof item.selectedEpisode === 'string' ? item.selectedEpisode : episodes[0]?.label || '播放').slice(0, 80),
+    };
+  }
+
+  if (item.category === 'site_video') {
+    const embedUrl = normalizeOfficialVideoEmbedUrl(item.embedUrl);
+    if (!embedUrl || item.language !== 'zh') return undefined;
+    return {
+      id: item.id.slice(0, 64),
+      title: item.title.slice(0, 120),
+      embedUrl,
+      category: 'site_video',
+      language: 'zh',
+      ...(safePosterUrl(item.posterUrl) ? { posterUrl: safePosterUrl(item.posterUrl) } : {}),
+      ...(typeof item.selectedEpisode === 'string' ? { selectedEpisode: item.selectedEpisode.slice(0, 80) } : {}),
     };
   }
 
