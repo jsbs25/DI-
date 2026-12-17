@@ -101,7 +101,7 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
   app.get('/api/agent-memory/list', async (req, res) => {
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
-    if (memoryService.isEnabled() && isEligiblePersistentUserId(userId)) {
+    if (isEligiblePersistentUserId(userId)) {
       const limit = Math.max(1, Math.min(200, Number(req.query.pageSize || 50)));
       const page = Math.max(1, Number(req.query.page || 1));
       let items = await memoryService.list(userId, 200);
@@ -136,18 +136,25 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
     const userId = resolveUserId(req);
     if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
     const body = (req.body || {}) as Record<string, unknown>;
-    if (memoryService.isEnabled() && isEligiblePersistentUserId(userId)) {
-      if (body.status === 'archived' || body.status === 'deleted') {
-        const deleted = await memoryService.delete(userId, req.params.id);
-        if (!deleted.ok) return res.status(404).json({ success: false, error: deleted.error });
-        return res.json({ success: true, status: 'deleted' });
+    if (isEligiblePersistentUserId(userId)) {
+      const patch: {
+        summary?: string;
+        category?: MemoryCategory;
+        importance?: number;
+        confidence?: number;
+        status?: 'active' | 'superseded' | 'archived' | 'deleted';
+      } = {};
+      if (typeof body.summary === 'string') patch.summary = body.summary;
+      if (typeof body.category === 'string' && CATEGORIES.includes(body.category as MemoryCategory)) patch.category = body.category as MemoryCategory;
+      if (typeof body.importance === 'number') patch.importance = body.importance;
+      if (typeof body.confidence === 'number') patch.confidence = body.confidence;
+      if (typeof body.status === 'string' && ['active', 'superseded', 'archived', 'deleted'].includes(body.status)) {
+        patch.status = body.status as 'active' | 'superseded' | 'archived' | 'deleted';
       }
-      if (typeof body.summary === 'string') {
-        const corrected = await memoryService.correct(userId, req.params.id, body.summary);
-        if (!corrected.ok) return res.status(404).json({ success: false, error: corrected.error });
-        return res.json({ success: true, memory: corrected.memory, status: 'superseded_old_fact' });
-      }
-      return res.status(400).json({ success: false, error: 'memory_service_v2_requires_content_correction_or_delete' });
+      if (Object.keys(patch).length === 0) return res.status(400).json({ success: false, error: 'no_supported_memory_changes' });
+      const updated = await memoryService.update(userId, req.params.id, patch);
+      if (!updated.ok) return res.status(404).json({ success: false, error: updated.error });
+      return res.json({ success: true, memory: updated.memory, status: updated.action === 'deleted' ? 'deleted' : 'updated' });
     }
     const patch: Record<string, unknown> = {};
     if (typeof body.summary === 'string') patch.summary = body.summary;
@@ -173,7 +180,7 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
     if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
-    if (memoryService.isEnabled() && isEligiblePersistentUserId(userId)) {
+    if (isEligiblePersistentUserId(userId)) {
       const out = await memoryService.delete(userId, req.params.id);
       if (!out.ok) return res.status(404).json({ success: false, error: out.error });
       return res.json({ success: true, softDeleted: true, status: 'deleted' });
