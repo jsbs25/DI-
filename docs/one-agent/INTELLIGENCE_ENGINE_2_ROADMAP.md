@@ -61,12 +61,12 @@ Any explicitly selected privacy mode (`strict_zdr`, `no_training`, or `standard`
 2. Computer Use real action/confirmation/readback loop using the existing AgentExecutor and browser tools (implemented in this branch; tests added; final CI pending).
 3. Memory integration remains open: make the current chat context and persistent facts coherent without blocking live voice; retain provenance, confidence, expiry, correction, deletion, and strict user scoping.
 
-### Phase 3 — Unified runtime contracts (implemented; acceptance tests in progress)
+### Phase 3 — Unified runtime contracts (implemented; exact-head acceptance checks pending)
 - AgentExecutor creates an owner-scoped unified task envelope and mirrors safe progress checkpoints; task result, trace ID, verification summary, and stop state are recorded. Existing legacy task IDs and the existing executor remain authoritative for actual execution.
-- Browser, detached/background, orchestrator parent/child, and MCP entries are tagged by channel and linked to the same user-scoped ledger. Ordinary AgentExecutor calls default to chat.
-- MCP calls use idempotency (HTTP `Idempotency-Key`, explicit request key, or JSON-RPC request ID); duplicate requests do not re-run a tool. Client-supplied `confirmed: true` is ignored. A confirmation-required MCP call remains `waiting_confirm`; the generic state-only resume endpoint rejects it because there is no dedicated server-issued MCP confirmation executor yet.
-- Checkpoints contain only bounded task metadata, phase, cursor, tool name/status and short notes—not prompt text, tool arguments, secrets, or private reply content.
-- Resume is still delegated to the existing AgentExecutor/worker state machines; the unified ledger does not itself replay tool side effects. Do not call MCP confirmation support complete until a real server-issued approval-and-resume path exists.
+- Chat, standalone authenticated voice-tool calls, visible browser, detached/background workers, orchestrator parent/child, and MCP entries are tagged by channel and linked to the same user-scoped ledger. AgentExecutor-owned tool calls reuse the parent task rather than creating nested voice tasks.
+- MCP calls use idempotency (HTTP `Idempotency-Key`, explicit request key, or JSON-RPC request ID); duplicate requests do not re-run a tool. Client-supplied `confirmed: true` is ignored. A confirmation-required MCP action receives a server-issued 15-minute one-time token in the owner-scoped confirmation store; the dedicated `POST /api/runtime/unified-tasks/:id/confirm` endpoint atomically claims the token, rechecks Sentinel permissions and executes the action once. Cancellation, expiry, replay, and cross-user access are blocked. The generic state-only resume endpoint still rejects waiting-confirm MCP jobs.
+- Checkpoints contain bounded task metadata, phase, cursor, tool name/status and short notes—not prompt text, tool arguments, secrets, or private reply content. Sensitive action arguments are held only in the short-lived existing pending-confirmation store until one-time approval or expiry.
+- Resume is delegated to the existing AgentExecutor/worker state machines; the unified ledger does not itself replay tool side effects. A restart cannot replay an MCP external action merely by resuming a status flag.
 
 ### Phase 4 — Specialist orchestration (existing seven roles retained; stricter completion gate implemented)
 - Keep all seven roles and their existing tool allowlists. The planner, dependency graph, per-role context and bounded parallel executor remain in place.
