@@ -31,6 +31,7 @@ import type {
   SyncAiMessage,
 } from '../../services/interpreter/types';
 import type { LiveStreamCardItem } from './LecSyncLiveStreamView';
+import type { ConversationBubble } from '../../services/interpreter/transcriptStore.ts';
 
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -72,7 +73,7 @@ const LiveAudioMeterBar: React.FC<{
     <div className="hidden h-1.5 w-20 overflow-hidden rounded-full bg-[var(--i2-fill-secondary)] sm:block">
       <div
         ref={barRef}
-        className="h-full rounded-full bg-[#2563EB] transition-[width] duration-75"
+        className="h-full rounded-full bg-[var(--ae-accent)] transition-[width] duration-75"
         style={{ width: `${Math.min(100, Math.round((silenceStandby ? 0.04 : audioLevel) * 100))}%` }}
       />
     </div>
@@ -99,33 +100,35 @@ const LiveElapsedClock: React.FC<{
   );
 });
 
-interface LiveFinalizedCardRowProps {
-  card: LiveStreamCardItem;
+interface LiveConversationBubbleRowProps {
+  bubble: ConversationBubble;
+  card: LiveStreamCardItem | null;
+  renameSegmentId: string;
   srcRtl: boolean;
   tgtRtl: boolean;
-  timeLabel: string;
   isEditingSpeaker: boolean;
   speakerDraft: string;
   onStartEditSpeaker: (id: string, currentLabel: string) => void;
-  onChangeSpeakerDraft: (v: string) => void;
+  onChangeSpeakerDraft: (value: string) => void;
   onCommitSpeaker: (id: string, nextName: string) => void;
   onCancelEditSpeaker: () => void;
   activeAudioUrl: string | null;
   onSeekAudio: (startMs?: number) => void;
-  onReplaySegment: (seg: InterpreterSegment) => void;
+  onReplaySegment: (segment: InterpreterSegment) => void;
   replaying: boolean;
-  onCopyText: (id: string, src: string, tgt: string) => void;
+  onCopyText: (id: string, source: string, translated: string) => void;
   copied: boolean;
   onExpandAttention: (card: LiveStreamCardItem) => void;
-  onSavePhrase?: (seg: InterpreterSegment) => void;
-  onAskAi?: (seg: InterpreterSegment) => void;
+  onSavePhrase?: (segment: InterpreterSegment) => void;
+  onAskAi?: (segment: InterpreterSegment) => void;
 }
 
-const LiveFinalizedCardRow: React.FC<LiveFinalizedCardRowProps> = React.memo(({
+const LiveConversationBubbleRow: React.FC<LiveConversationBubbleRowProps> = React.memo(({
+  bubble,
   card,
+  renameSegmentId,
   srcRtl,
   tgtRtl,
-  timeLabel,
   isEditingSpeaker,
   speakerDraft,
   onStartEditSpeaker,
@@ -141,136 +144,152 @@ const LiveFinalizedCardRow: React.FC<LiveFinalizedCardRowProps> = React.memo(({
   onExpandAttention,
   onSavePhrase,
   onAskAi,
-}) => (
-  <article
-    className="group py-5 first:pt-1 transition-colors"
-    style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 92px' }}
-  >
-    <div className="mb-2 flex items-center justify-between gap-2 text-xs">
-      <div className="flex items-center gap-2 min-w-0">
-        {isEditingSpeaker ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (speakerDraft.trim()) onCommitSpeaker(card.id, speakerDraft.trim());
-              onCancelEditSpeaker();
-            }}
-            className="flex items-center gap-1"
-          >
-            <input
-              type="text"
-              autoFocus
-              value={speakerDraft}
-              onChange={(e) => onChangeSpeakerDraft(e.target.value)}
-              onBlur={onCancelEditSpeaker}
-              className="h-6 w-28 rounded border border-[#2563EB] bg-[var(--i2-bg)] px-1.5 text-xs text-[var(--i2-text)] focus:outline-none"
-            />
-          </form>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onStartEditSpeaker(card.id, card.speakerLabel)}
-            title="点击修改发言人名称"
-            className="font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
-          >
-            {card.speakerLabel}
-          </button>
-        )}
-        {timeLabel && (
-          <>
-            <span className="text-[var(--i2-border)]" aria-hidden="true">·</span>
+}) => {
+  const isRight = bubble.side === 'right';
+  const hasTranslation = Boolean(bubble.translatedText.trim());
+
+  return (
+    <div className={`flex w-full ${isRight ? 'justify-end' : 'justify-start'}`}>
+      <article
+        className={`group my-2 max-w-[min(90%,760px)] rounded-[22px] border px-4 py-3.5 shadow-sm sm:px-5 ${ 
+          isRight
+            ? 'rounded-br-md border-[var(--ae-accent)]/30 bg-[var(--ae-accent-soft)]'
+            : 'rounded-bl-md border-[var(--ae-border)] bg-[var(--ae-panel)]'
+        }`}
+        style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 104px' }}
+      >
+        <header className="mb-2 flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            {isEditingSpeaker ? (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (speakerDraft.trim()) onCommitSpeaker(renameSegmentId, speakerDraft.trim());
+                  onCancelEditSpeaker();
+                }}
+                className="flex items-center gap-1.5"
+              >
+                <input
+                  autoFocus
+                  value={speakerDraft}
+                  onChange={(event) => onChangeSpeakerDraft(event.target.value)}
+                  onBlur={onCancelEditSpeaker}
+                  className="h-7 w-28 rounded-lg border border-[var(--ae-accent)] bg-[var(--ae-surface)] px-2 text-xs text-[var(--ae-text)] outline-none"
+                />
+              </form>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onStartEditSpeaker(bubble.bubbleId, bubble.speakerLabel)}
+                title="修改发言人名称"
+                className="truncate text-xs font-semibold text-[var(--ae-muted)] transition hover:text-[var(--ae-text)]"
+              >
+                {bubble.speakerLabel || (isRight ? '我' : '对方')}
+              </button>
+            )}
+            <span className="text-[10px] text-[var(--ae-faint)]">·</span>
             <button
               type="button"
-              onClick={() => onSeekAudio(card.segment.startMs)}
+              onClick={() => onSeekAudio(bubble.startMs)}
               disabled={!activeAudioUrl}
-              className={`font-mono text-[11px] tabular-nums text-[var(--i2-text-tertiary)] ${
-                activeAudioUrl ? 'hover:text-[#2563EB] cursor-pointer' : 'cursor-default'
-              }`}
+              className="font-mono text-[10px] tabular-nums text-[var(--ae-faint)] transition hover:text-[var(--ae-accent)] disabled:cursor-default"
             >
-              {timeLabel}
+              {formatMs(bubble.startMs)}
             </button>
-          </>
-        )}
-      </div>
+          </div>
+          {bubble.isLive ? (
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-[10px] font-medium text-[var(--ae-accent)]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--ae-accent)]" />
+              实时翻译中
+            </span>
+          ) : bubble.isRefined ? (
+            <span className="shrink-0 text-[10px] text-[var(--ae-muted)]">已精校</span>
+          ) : null}
+        </header>
 
-      <div className="flex items-center gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-        <button
-          type="button"
-          onClick={() => onReplaySegment(card.segment)}
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
-          title="朗读译文"
-        >
-          {replaying ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2563EB]" />
+        <div className="space-y-2">
+          {hasTranslation ? (
+            <p
+              dir={tgtRtl ? 'rtl' : 'ltr'}
+              className="whitespace-pre-wrap break-words text-[16px] font-medium leading-[1.75] text-[var(--ae-text)] sm:text-[17px]"
+            >
+              {bubble.translatedText}
+            </p>
           ) : (
-            <Volume2 className="h-3.5 w-3.5" />
+            <p
+              dir={srcRtl ? 'rtl' : 'ltr'}
+              className="whitespace-pre-wrap break-words text-[15px] leading-[1.75] text-[var(--ae-text)]"
+            >
+              {bubble.sourceText || '正在识别…'}
+            </p>
           )}
-          <span className="hidden sm:inline">朗读</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onCopyText(card.id, card.sourceText, card.translatedText)}
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
-          title="复制双语"
-        >
-          {copied ? (
-            <Check className="h-3.5 w-3.5 text-emerald-500" />
-          ) : (
-            <Copy className="h-3.5 w-3.5" />
+          {hasTranslation && bubble.sourceText && (
+            <p
+              dir={srcRtl ? 'rtl' : 'ltr'}
+              className="whitespace-pre-wrap break-words border-t border-[var(--ae-border)]/70 pt-2 text-[12px] leading-[1.75] text-[var(--ae-muted)] sm:text-[13px]"
+            >
+              {bubble.sourceText}
+            </p>
           )}
-          <span className="hidden sm:inline">{copied ? '已复制' : '复制'}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onExpandAttention(card)}
-          className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
-          title="全屏大字展示"
-        >
-          <Maximize2 className="h-3.5 w-3.5" />
-        </button>
-        {onSavePhrase && (
-          <button
-            type="button"
-            onClick={() => onSavePhrase(card.segment)}
-            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
-            title="存入语言中心词库"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">存词</span>
-          </button>
-        )}
-        {onAskAi && (
-          <button
-            type="button"
-            onClick={() => onAskAi(card.segment)}
-            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
-            title="送入 ONE AI 精讲这句话"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">问 AI</span>
-          </button>
-        )}
-      </div>
-    </div>
+        </div>
 
-    <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-8">
-      <p
-        dir={srcRtl ? 'rtl' : 'ltr'}
-        className="text-[13.5px] leading-[1.72] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
-        style={srcRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
-      >
-        {card.sourceText || '—'}
-      </p>
-      <p
-        dir={tgtRtl ? 'rtl' : 'ltr'}
-        className="text-[16px] sm:text-[17px] font-medium leading-[1.68] tracking-[-0.005em] text-[var(--i2-text)] whitespace-pre-wrap break-words"
-        style={tgtRtl ? { fontFamily: "'Noto Naskh Arabic', 'Amiri', serif" } : undefined}
-      >
-        {card.translatedText || card.sourceText}
-      </p>
+        {card && (
+          <footer className="mt-2.5 flex flex-wrap items-center gap-1 border-t border-[var(--ae-border)]/70 pt-2">
+            <button
+              type="button"
+              onClick={() => onReplaySegment(card.segment)}
+              className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-[var(--ae-muted)] transition hover:bg-[var(--ae-chip)] hover:text-[var(--ae-text)]"
+              title="朗读本轮译文"
+            >
+              {replaying ? <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--ae-accent)]" /> : <Volume2 className="h-3.5 w-3.5" />}
+              <span>朗读</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onCopyText(bubble.bubbleId, bubble.sourceText, bubble.translatedText)}
+              className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-[var(--ae-muted)] transition hover:bg-[var(--ae-chip)] hover:text-[var(--ae-text)]"
+              title="复制本轮双语"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+              <span>{copied ? '已复制' : '复制'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onExpandAttention(card)}
+              className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-[var(--ae-muted)] transition hover:bg-[var(--ae-chip)] hover:text-[var(--ae-text)]"
+              title="全屏大字展示"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+              <span>大字</span>
+            </button>
+            {onSavePhrase && (
+              <button
+                type="button"
+                onClick={() => onSavePhrase(card.segment)}
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-[var(--ae-muted)] transition hover:bg-[var(--ae-chip)] hover:text-[var(--ae-text)]"
+                title="将本轮内容存入语言中心"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>存入语言中心</span>
+              </button>
+            )}
+            {onAskAi && (
+              <button
+                type="button"
+                onClick={() => onAskAi(card.segment)}
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11px] text-[var(--ae-muted)] transition hover:bg-[var(--ae-chip)] hover:text-[var(--ae-text)]"
+                title="请 ONE AI 精讲本轮内容"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                <span>AI 精讲</span>
+              </button>
+            )}
+          </footer>
+        )}
+      </article>
     </div>
-  </article>
-));
+  );
+});
 
 interface LiveTranslatorCanvasProps {
   lifecycle: 'idle' | 'connecting' | 'recording' | 'paused';
@@ -285,6 +304,7 @@ interface LiveTranslatorCanvasProps {
   savedBanner: string | null;
   onDismissSavedBanner: () => void;
   finalizedCards: LiveStreamCardItem[];
+  conversationBubbles: ConversationBubble[];
   livePartial: {
     sourceText: string;
     translatedText: string;
@@ -326,6 +346,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   savedBanner,
   onDismissSavedBanner,
   finalizedCards,
+  conversationBubbles,
   livePartial,
   langByCode,
   myLanguageLabel,
@@ -353,6 +374,75 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const rafScrollRef = useRef<number | null>(null);
+  const cardsBySegmentId = useMemo(
+    () => new Map<string, LiveStreamCardItem>(finalizedCards.map((card) => [card.id, card] as const)),
+    [finalizedCards],
+  );
+  type BubbleRow = {
+    bubble: ConversationBubble;
+    card: LiveStreamCardItem | null;
+    renameSegmentId: string;
+  };
+  const bubbleRowCacheRef = useRef(new Map<string, {
+    bubble: ConversationBubble;
+    latestCard: LiveStreamCardItem | null;
+    row: BubbleRow;
+  }>());
+  const bubbleRows = useMemo(() => {
+    const nextCache = new Map<string, {
+      bubble: ConversationBubble;
+      latestCard: LiveStreamCardItem | null;
+      row: BubbleRow;
+    }>();
+    const rows = conversationBubbles.map((bubble) => {
+      const latestCard = [...bubble.segments]
+        .reverse()
+        .map((segment) => cardsBySegmentId.get(segment.segmentId))
+        .find((card): card is LiveStreamCardItem => Boolean(card)) || null;
+      const cached = bubbleRowCacheRef.current.get(bubble.bubbleId);
+      if (cached && cached.bubble === bubble && cached.latestCard === latestCard) {
+        nextCache.set(bubble.bubbleId, cached);
+        return cached.row;
+      }
+      let row: BubbleRow;
+      if (!latestCard) {
+        row = { bubble, card: null, renameSegmentId: bubble.lastSegmentId };
+      } else {
+        const mergedSegment = {
+          ...latestCard.segment,
+          id: bubble.bubbleId,
+          speakerId: bubble.speakerId,
+          speakerLabel: bubble.speakerLabel,
+          sourceLanguage: bubble.sourceLanguage,
+          targetLanguage: bubble.targetLanguage,
+          sourceText: bubble.sourceText,
+          translatedText: bubble.translatedText,
+          startMs: bubble.startMs,
+          endMs: bubble.endMs,
+        };
+        row = {
+          bubble,
+          card: {
+            ...latestCard,
+            id: bubble.bubbleId,
+            speakerId: bubble.speakerId,
+            speakerLabel: bubble.speakerLabel,
+            sourceLanguage: bubble.sourceLanguage,
+            targetLanguage: bubble.targetLanguage,
+            sourceText: bubble.sourceText,
+            translatedText: bubble.translatedText,
+            segment: mergedSegment,
+          },
+          renameSegmentId: latestCard.segment.id,
+        };
+      }
+      nextCache.set(bubble.bubbleId, { bubble, latestCard, row });
+      return row;
+    });
+    bubbleRowCacheRef.current = nextCache;
+    return rows;
+  }, [conversationBubbles, cardsBySegmentId]);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -369,7 +459,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
         rafScrollRef.current = null;
       }
     };
-  }, [finalizedCards.length, livePartial?.sourceText, livePartial?.translatedText]);
+  }, [conversationBubbles, livePartial?.sourceText, livePartial?.translatedText]);
 
   const isLive = lifecycle === 'recording';
   const isPaused = lifecycle === 'paused';
@@ -399,6 +489,32 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   const handleCancelEditSpeaker = useCallback(() => {
     setEditingSpeakerId(null);
   }, []);
+
+  const actionRefs = useRef({
+    onSeekAudio: seekAudio,
+    onReplaySegment,
+    onCopyText,
+    onExpandAttention,
+    onRenameSpeaker,
+    onSavePhrase,
+    onAskAi,
+  });
+  actionRefs.current = {
+    onSeekAudio: seekAudio,
+    onReplaySegment,
+    onCopyText,
+    onExpandAttention,
+    onRenameSpeaker,
+    onSavePhrase,
+    onAskAi,
+  };
+  const stableOnSeekAudio = useCallback((startMs?: number) => actionRefs.current.onSeekAudio(startMs), []);
+  const stableOnReplaySegment = useCallback((segment: InterpreterSegment) => actionRefs.current.onReplaySegment(segment), []);
+  const stableOnCopyText = useCallback((id: string, source: string, translated: string) => actionRefs.current.onCopyText(id, source, translated), []);
+  const stableOnExpandAttention = useCallback((card: LiveStreamCardItem) => actionRefs.current.onExpandAttention(card), []);
+  const stableOnRenameSpeaker = useCallback((id: string, name: string) => actionRefs.current.onRenameSpeaker(id, name), []);
+  const stableOnSavePhrase = useCallback((segment: InterpreterSegment) => actionRefs.current.onSavePhrase?.(segment), []);
+  const stableOnAskAi = useCallback((segment: InterpreterSegment) => actionRefs.current.onAskAi?.(segment), []);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--i2-bg)]">
@@ -466,7 +582,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
       {/* Main Bilingual Transcript Canvas */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-6 sm:px-6">
         <div className="mx-auto max-w-4xl">
-          {finalizedCards.length === 0 && !livePartial ? (
+          {conversationBubbles.length === 0 && !livePartial ? (
             <div className="flex min-h-[52vh] flex-col items-center justify-center text-center">
               <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)]">
                 <Mic className="h-5 w-5" />
@@ -481,7 +597,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
                 <button
                   type="button"
                   onClick={onStartLive}
-                  className="mt-5 inline-flex h-9 items-center gap-2 rounded-lg bg-[#2563EB] px-4 text-xs font-medium text-white shadow-xs transition hover:bg-[#1D4ED8] cursor-pointer"
+                  className="mt-5 inline-flex h-9 items-center gap-2 rounded-lg bg-[var(--ae-accent)] px-4 text-xs font-medium text-white shadow-xs transition hover:bg-[var(--ae-accent-hover)] cursor-pointer"
                 >
                   <Mic className="h-3.5 w-3.5" />
                   <span>开始实时同传</span>
@@ -489,53 +605,46 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
               )}
             </div>
           ) : (
-            <div className="divide-y divide-[var(--i2-border)]">
-              {finalizedCards.map((card) => (
-                <LiveFinalizedCardRow
-                  key={card.id}
+            <div className="space-y-1 py-1">
+              {bubbleRows.map(({ bubble, card, renameSegmentId }) => (
+                <LiveConversationBubbleRow
+                  key={bubble.bubbleId}
+                  bubble={bubble}
                   card={card}
-                  srcRtl={Boolean(langByCode.get(card.sourceLanguage)?.rtl)}
-                  tgtRtl={Boolean(langByCode.get(card.targetLanguage)?.rtl)}
-                  timeLabel={formatMs(card.segment.startMs)}
-                  isEditingSpeaker={editingSpeakerId === card.id}
-                  speakerDraft={editingSpeakerId === card.id ? speakerDraft : ''}
+                  renameSegmentId={renameSegmentId}
+                  srcRtl={Boolean(langByCode.get(bubble.sourceLanguage)?.rtl)}
+                  tgtRtl={Boolean(langByCode.get(bubble.targetLanguage)?.rtl)}
+                  isEditingSpeaker={editingSpeakerId === bubble.bubbleId}
+                  speakerDraft={editingSpeakerId === bubble.bubbleId ? speakerDraft : ''}
                   onStartEditSpeaker={handleStartEditSpeaker}
                   onChangeSpeakerDraft={setSpeakerDraft}
-                  onCommitSpeaker={onRenameSpeaker}
+                  onCommitSpeaker={stableOnRenameSpeaker}
                   onCancelEditSpeaker={handleCancelEditSpeaker}
                   activeAudioUrl={activeAudioUrl}
-                  onSeekAudio={seekAudio}
-                  onReplaySegment={onReplaySegment}
-                  replaying={replayingSegId === card.id}
-                  onCopyText={onCopyText}
-                  copied={copiedId === card.id}
-                  onExpandAttention={onExpandAttention}
-                  onSavePhrase={onSavePhrase}
-                  onAskAi={onAskAi}
+                  onSeekAudio={stableOnSeekAudio}
+                  onReplaySegment={stableOnReplaySegment}
+                  replaying={replayingSegId === bubble.bubbleId}
+                  onCopyText={stableOnCopyText}
+                  copied={copiedId === bubble.bubbleId}
+                  onExpandAttention={stableOnExpandAttention}
+                  onSavePhrase={onSavePhrase ? stableOnSavePhrase : undefined}
+                  onAskAi={onAskAi ? stableOnAskAi : undefined}
                 />
               ))}
-
-              {/* Active Streaming Turn — clean bordered surface, no thick left accent bar */}
-              {livePartial && (livePartial.sourceText || livePartial.translatedText) && (
-                <article className="my-3 rounded-xl border border-[#2563EB]/25 bg-[#2563EB]/[0.03] px-4 py-4">
-                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[#2563EB]">
+              {conversationBubbles.length === 0 && livePartial && (livePartial.sourceText || livePartial.translatedText) && (
+                <article className="mx-auto my-4 max-w-[90%] rounded-[22px] border border-[var(--ae-accent)]/30 bg-[var(--ae-accent-soft)] px-4 py-3.5">
+                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-medium text-[var(--ae-accent)]">
                     <Loader2 className="h-3 w-3 animate-spin" />
                     <span>实时识别与翻译中</span>
                   </div>
-                  <div className="grid grid-cols-1 gap-2 md:grid-cols-2 md:gap-8">
-                    <p
-                      dir={Boolean(langByCode.get(livePartial.sourceLanguage)?.rtl) ? 'rtl' : 'ltr'}
-                      className="text-[13.5px] leading-[1.72] text-[var(--i2-text-secondary)] whitespace-pre-wrap break-words"
-                    >
-                      {livePartial.sourceText || '…'}
+                  <p dir={Boolean(langByCode.get(livePartial.targetLanguage)?.rtl) ? 'rtl' : 'ltr'} className="text-base font-medium leading-relaxed text-[var(--ae-text)]">
+                    {livePartial.translatedText || livePartial.sourceText}
+                  </p>
+                  {livePartial.sourceText && livePartial.translatedText && (
+                    <p dir={Boolean(langByCode.get(livePartial.sourceLanguage)?.rtl) ? 'rtl' : 'ltr'} className="mt-2 border-t border-[var(--ae-border)] pt-2 text-xs leading-relaxed text-[var(--ae-muted)]">
+                      {livePartial.sourceText}
                     </p>
-                    <p
-                      dir={Boolean(langByCode.get(livePartial.targetLanguage)?.rtl) ? 'rtl' : 'ltr'}
-                      className="text-[16px] sm:text-[17px] font-medium leading-[1.68] tracking-[-0.005em] text-[var(--i2-text)] whitespace-pre-wrap break-words"
-                    >
-                      {livePartial.translatedText || '正在生成译文…'}
-                    </p>
-                  </div>
+                  )}
                 </article>
               )}
             </div>
@@ -553,12 +662,12 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
               value={quickText}
               onChange={(e) => onChangeQuickText(e.target.value)}
               placeholder="输入任意文字，即时双语翻译并朗读…"
-              className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[#2563EB] focus:outline-none"
+              className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[var(--ae-accent)] focus:outline-none"
             />
             <button
               type="submit"
               disabled={!quickText.trim() || sendingQuickText}
-              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white transition hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)] px-3.5 text-xs font-medium text-white transition hover:bg-[var(--ae-accent-hover)] disabled:opacity-45 cursor-pointer"
             >
               {sendingQuickText ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
               <span>翻译</span>
@@ -650,7 +759,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
               onClick={() => onSelectFolder('all')}
               className={`rounded-md px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
                 selectedFolder === 'all'
-                  ? 'bg-[#2563EB]/10 text-[#2563EB]'
+                  ? 'bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
                   : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)]'
               }`}
             >
@@ -663,7 +772,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                 onClick={() => onSelectFolder(f)}
                 className={`rounded-md px-2 py-1 text-[11px] font-medium transition cursor-pointer ${
                   selectedFolder === f
-                    ? 'bg-[#2563EB]/10 text-[#2563EB]'
+                    ? 'bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
                     : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)]'
                 }`}
               >
@@ -697,11 +806,11 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
                 placeholder="输入新文件夹名称…"
-                className="h-7 min-w-0 flex-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 text-xs text-[var(--i2-text)] focus:border-[#2563EB] focus:outline-none"
+                className="h-7 min-w-0 flex-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-bg)] px-2 text-xs text-[var(--i2-text)] focus:border-[var(--ae-accent)] focus:outline-none"
               />
               <button
                 type="submit"
-                className="h-7 rounded-md bg-[#2563EB] px-2.5 text-xs font-medium text-white cursor-pointer"
+                className="h-7 rounded-md bg-[var(--ae-accent)] px-2.5 text-xs font-medium text-white cursor-pointer"
               >
                 添加
               </button>
@@ -722,7 +831,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                   key={sess.id}
                   onClick={() => onOpenSession(sess.id)}
                   className={`group flex cursor-pointer items-start justify-between gap-2 px-3.5 py-3 transition ${
-                    isSelected ? 'bg-[#2563EB]/[0.07]' : 'hover:bg-[var(--i2-surface)]'
+                    isSelected ? 'bg-[var(--ae-accent)]/[0.07]' : 'hover:bg-[var(--i2-surface)]'
                   }`}
                 >
                   <div className="min-w-0 flex-1">
@@ -736,7 +845,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                       {sess.hasRecording && (
                         <>
                           <span>·</span>
-                          <span className="text-[#2563EB]">含录音</span>
+                          <span className="text-[var(--ae-accent)]">含录音</span>
                         </>
                       )}
                     </div>
@@ -825,7 +934,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                   type="button"
                   disabled={generatingPdf}
                   onClick={onGeneratePdf}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-50 cursor-pointer"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)] px-3 text-xs font-medium text-white hover:bg-[var(--ae-accent-hover)] disabled:opacity-50 cursor-pointer"
                 >
                   {generatingPdf ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
                   <span>{generatingPdf ? '生成中…' : '生成 PDF'}</span>
@@ -847,7 +956,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                     onClick={() => onChangePdfLayout(item.id)}
                     className={`rounded-lg border py-1.5 text-xs font-medium transition cursor-pointer ${
                       pdfLayout === item.id
-                        ? 'border-[#2563EB] bg-[#2563EB]/10 text-[#2563EB]'
+                        ? 'border-[var(--ae-accent)] bg-[var(--ae-accent)]/10 text-[var(--ae-accent)]'
                         : 'border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)]'
                     }`}
                   >
@@ -871,7 +980,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                           href={`/api/interpreter/documents/${encodeURIComponent(doc.id)}/download`}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[#2563EB] hover:underline"
+                          className="inline-flex items-center gap-1 text-[var(--ae-accent)] hover:underline"
                         >
                           <Download className="h-3.5 w-3.5" />
                           <span>下载</span>
@@ -946,7 +1055,7 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
               type="button"
               disabled={refining || segmentCount === 0}
               onClick={onTriggerRefine}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)] px-3 text-xs font-medium text-white hover:bg-[var(--ae-accent-hover)] disabled:opacity-45 cursor-pointer"
             >
               {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
               <span>{refining ? '正在生成精校…' : '生成精校笔记'}</span>
@@ -967,7 +1076,7 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
                 type="button"
                 disabled={aiLoading}
                 onClick={() => onAskSyncAi({ intent: btn.intent })}
-                className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] transition hover:border-[#2563EB] hover:text-[#2563EB] disabled:opacity-45 cursor-pointer"
+                className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-1.5 text-xs font-medium text-[var(--i2-text)] transition hover:border-[var(--ae-accent)] hover:text-[var(--ae-accent)] disabled:opacity-45 cursor-pointer"
               >
                 {btn.label}
               </button>
@@ -1019,7 +1128,7 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onAddVocabToLangCenter(v.term, v.translation)}
-                              className="shrink-0 rounded border border-[var(--i2-border)] px-1.5 py-0.5 text-[11px] text-[var(--i2-text-secondary)] hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
+                              className="shrink-0 rounded border border-[var(--i2-border)] px-1.5 py-0.5 text-[11px] text-[var(--i2-text-secondary)] hover:border-[var(--ae-accent)] hover:text-[var(--ae-accent)] cursor-pointer"
                             >
                               加入词库
                             </button>
@@ -1050,7 +1159,7 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
                   key={msg.id}
                   className={`rounded-xl px-4 py-3 text-sm leading-relaxed ${
                     msg.role === 'user'
-                      ? 'ml-auto max-w-[85%] bg-[#2563EB] text-white'
+                      ? 'ml-auto max-w-[85%] bg-[var(--ae-accent)] text-white'
                       : 'border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text)] whitespace-pre-wrap'
                   }`}
                 >
@@ -1076,12 +1185,12 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             placeholder="针对刚才听译的内容提问…"
-            className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[#2563EB] focus:outline-none"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-sm text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] focus:border-[var(--ae-accent)] focus:outline-none"
           />
           <button
             type="submit"
             disabled={!question.trim() || aiLoading}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--ae-accent)] px-3.5 text-xs font-medium text-white hover:bg-[var(--ae-accent-hover)] disabled:opacity-45 cursor-pointer"
           >
             <Send className="h-3.5 w-3.5" />
             <span>提问</span>
