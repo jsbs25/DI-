@@ -361,12 +361,12 @@ export class ExecutionTraceRecorder {
     if (goalOrPlan && typeof goalOrPlan === 'object') {
       const g = typeof goalOrPlan.goal === 'string' ? goalOrPlan.goal : '';
       const count = Array.isArray(goalOrPlan.steps) ? goalOrPlan.steps.length : stepCount ?? 0;
-      this.record.planGoal = g ? redactSecrets(g).slice(0, 300) : null;
+      this.record.planGoal = g ? String(sanitizeTracePayload(g)).slice(0, 300) : null;
       this.record.planStepCount = count;
       this.recordEvent('plan_created', { goal: this.record.planGoal, stepCount: count });
       return;
     }
-    this.record.planGoal = goalOrPlan ? redactSecrets(goalOrPlan).slice(0, 300) : null;
+    this.record.planGoal = goalOrPlan ? String(sanitizeTracePayload(goalOrPlan)).slice(0, 300) : null;
     this.record.planStepCount = stepCount ?? 0;
     this.recordEvent('plan_created', { goal: this.record.planGoal, stepCount: this.record.planStepCount });
   }
@@ -439,10 +439,10 @@ export class ExecutionTraceRecorder {
     ev.ok = outcome.ok;
     ev.verified = outcome.verified;
     ev.verificationEvidence = outcome.verificationEvidence
-      ? redactSecrets(outcome.verificationEvidence).slice(0, 300)
+      ? String(sanitizeTracePayload(outcome.verificationEvidence)).slice(0, 300)
       : undefined;
     const rawErr = outcome.errorMessage ?? outcome.error ?? null;
-    ev.errorCode = outcome.errorCode ?? (outcome.ok ? null : rawErr ? String(rawErr).slice(0, 64) : null);
+    ev.errorCode = outcome.errorCode ? String(sanitizeTracePayload(outcome.errorCode)).slice(0, 64) : outcome.ok ? null : rawErr ? String(sanitizeTracePayload(rawErr)).slice(0, 64) : null;
     const safeError = rawErr ? sanitizeTracePayload(rawErr) : null;
     ev.errorMessage = typeof safeError === 'string' ? safeError.slice(0, 300) : safeError ? JSON.stringify(safeError).slice(0, 300) : null;
     const safeSummary = outcome.resultSummary ? sanitizeTracePayload(outcome.resultSummary) : undefined;
@@ -482,7 +482,7 @@ export class ExecutionTraceRecorder {
     this.record.stoppedReason = params.stoppedReason;
     this.record.verified = params.verified ?? null;
     const rawGaps = params.verificationGaps ?? params.gaps ?? (params.error ? [params.error] : []);
-    this.record.verificationGaps = rawGaps.map((g) => redactSecrets(g).slice(0, 240));
+    this.record.verificationGaps = rawGaps.map((g) => String(sanitizeTracePayload(g)).slice(0, 240));
     if (typeof params.totalTokens === 'number') {
       this.record.totalTokens = params.totalTokens;
     }
