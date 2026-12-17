@@ -434,9 +434,17 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-int
 /* Normalize literal utility surfaces across every active workspace. This is
    deliberately limited to neutral white/ink/line utilities; coloured states,
    semantic badges, imagery, code previews and reader paper remain untouched. */
-html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="bg-white"],
-html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="bg-[#FFFFFF]"] {
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell :is(
+  [class~="bg-white"], [class~="dark:bg-white"],
+  [class~="bg-[#FFFFFF]"], [class~="dark:bg-[#FFFFFF]"]
+) {
   background-color: var(--one-swiss-surface) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell :is(
+  [class*="bg-white/"], [class*="bg-[#FFFFFF]/"]
+) {
+  background-color: color-mix(in srgb, var(--one-swiss-surface) 76%, transparent) !important;
 }
 
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="text-black"],
