@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import type { AIInlineMediaPlayer } from '../../utils/aiStream.ts';
+import { normalizeOfficialVideoEmbedUrl } from '../../utils/officialVideoEmbed.ts';
 
 interface InlineLiveMediaPlayerProps {
   media: AIInlineMediaPlayer;
@@ -19,6 +20,7 @@ const BLOCKED_VOD_HOSTS = new Set([
 
 function resolveAllowedEmbedUrl(media: AIInlineMediaPlayer): string | null {
   if (!media.embedUrl) return null;
+  if (media.category === 'site_video') return normalizeOfficialVideoEmbedUrl(media.embedUrl);
   try {
     const url = new URL(media.embedUrl);
     if (url.protocol !== 'https:' || url.hostname !== 'www.youtube-nocookie.com') return null;
@@ -152,9 +154,40 @@ const VodInlinePlayer: React.FC<{ media: AIInlineMediaPlayer; isZh: boolean }> =
   );
 };
 
+const SiteVideoInlinePlayer: React.FC<{ media: AIInlineMediaPlayer; isZh: boolean; embedUrl: string }> = ({ media, isZh, embedUrl }) => (
+  <section
+    className="mt-4 overflow-hidden rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]"
+    aria-label={isZh ? 'ONE 站内视频播放器' : 'ONE in-site video player'}
+  >
+    <div className="flex items-center justify-between gap-3 border-b border-[var(--i2-border)] px-3.5 py-2.5">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="inline-flex h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" aria-hidden="true" />
+        <span className="truncate text-[12px] font-medium text-[var(--i2-text)]">{media.title}</span>
+      </div>
+      <span className="shrink-0 rounded-md border border-[var(--i2-border)] px-1.5 py-0.5 font-mono text-[9px] tracking-[0.12em] text-[var(--i2-text-secondary)]">
+        {isZh ? (media.selectedEpisode || '站内播放') : 'PLAY'}
+      </span>
+    </div>
+    <div className="aspect-video w-full bg-black">
+      <iframe
+        src={embedUrl}
+        title={media.title}
+        loading="lazy"
+        referrerPolicy="strict-origin-when-cross-origin"
+        allow="autoplay; encrypted-media; picture-in-picture; fullscreen; clipboard-write"
+        allowFullScreen
+        className="h-full w-full border-0"
+      />
+    </div>
+  </section>
+);
+
 export const InlineLiveMediaPlayer: React.FC<InlineLiveMediaPlayerProps> = ({ media, isZh }) => {
   const embedUrl = useMemo(() => resolveAllowedEmbedUrl(media), [media.embedUrl, media.category]);
   if (media.category === 'vod') return <VodInlinePlayer media={media} isZh={isZh} />;
+  if (media.category === 'site_video') {
+    return embedUrl ? <SiteVideoInlinePlayer media={media} isZh={isZh} embedUrl={embedUrl} /> : null;
+  }
   if (!embedUrl) return null;
 
   const is4K = media.category === '4k' && media.quality === '4K';
