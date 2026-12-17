@@ -167,7 +167,11 @@ export function parseEpisodes(record: VodRecord, expectedFlag: string): { group:
   for (const rawEntry of groups[groupIndex].split('#')) {
     const entry = rawEntry.trim();
     if (!entry) continue;
-    const fields = entry.split('
+    const fields = entry.split('$');
+    const label = fields.length >= 2 ? cleanText(fields[0], 80) : '';
+    // Some CMS feeds encode URL separators as "||" and append a metadata field.
+    const rawUrl = (fields.length >= 2 ? fields[1] : fields[0]).trim().replace(/\|\|/g, '//');
+    const streamUrl = safeDirectMediaUrl(rawUrl);
     if (!streamUrl) continue;
     const episodeMatch = label.match(/(?:第\s*(\d+)\s*[集话]|\bEP?\s*(\d+)\b)/i);
     const episodeNumber = episodeMatch ? Number(episodeMatch[1] || episodeMatch[2]) : undefined;
