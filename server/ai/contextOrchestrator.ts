@@ -794,13 +794,31 @@ export function persistTurnAndExtractMemories(params: {
       aiMemoryStore.updateSessionState(ctx.userId, ctx.session.id, sessionPatch);
     }
 
-    // Never auto-save again on pure forget command
+    // Never auto-save again on pure forget command. V2 fact writes use the
+    // canonical MemoryService; session messages/state above intentionally stay legacy.
     if (ctx.intent.memoryAction?.type !== 'forget_explicit') {
       const candidates = extractMemoryCandidates(rawUserInput, ctx.session);
-      for (const c of candidates) {
-        const res = aiMemoryStore.upsertMemory(c);
-        if (res.memory && res.action !== 'rejected') {
-          saved.push({ action: res.action, summary: res.memory.summary });
+      if (isOneAiSwitchOn('ONE_AI_MEMORY_SERVICE_V2')) {
+        for (const candidate of candidates) {
+          void memoryService.remember({
+            userId: ctx.userId,
+            content: candidate.summary,
+            category: candidate.category,
+            canonicalKey: candidate.canonicalKey,
+            keywords: candidate.keywords,
+            confidence: candidate.confidence,
+            importance: candidate.importance,
+            source: 'conversation_extraction',
+            sessionId: ctx.session.id,
+            replacesConflictingKey: candidate.replacesConflictingKey,
+          }).catch(() => {});
+        }
+      } else {
+        for (const candidate of candidates) {
+          const res = aiMemoryStore.upsertMemory(candidate);
+          if (res.memory && res.action !== 'rejected') {
+            saved.push({ action: res.action, summary: res.memory.summary });
+          }
         }
       }
     }
@@ -863,17 +881,35 @@ async function distillMemoriesWithLLM(
 
   for (const item of arr.slice(0, 3)) {
     if (!item || typeof item.summary !== 'string' || !validCategories.has(item.category)) continue;
-    aiMemoryStore.upsertMemory({
-      userId,
-      category: item.category,
-      canonicalKey: typeof item.canonical_key === 'string' ? item.canonical_key : '',
-      summary: item.summary,
-      keywords: typeof item.keywords === 'string' ? item.keywords : item.summary,
-      confidence: 0.85,
-      importance: typeof item.importance === 'number' ? item.importance : 6,
-      sourceSessionId: sessionId,
-      sourceQuote: userMessage,
-      replacesConflictingKey: item.replaces_old === true,
-    });
+    const canonicalKey = typeof item.canonical_key === 'string' ? item.canonical_key : '';
+    const keywords = typeof item.keywords === 'string' ? item.keywords : item.summary;
+    const importance = typeof item.importance === 'number' ? item.importance : 6;
+    if (isOneAiSwitchOn('ONE_AI_MEMORY_SERVICE_V2')) {
+      await memoryService.remember({
+        userId,
+        category: item.category,
+        canonicalKey,
+        content: item.summary,
+        keywords,
+        confidence: 0.85,
+        importance,
+        source: 'llm_distillation',
+        sessionId,
+        replacesConflictingKey: item.replaces_old === true,
+      });
+    } else {
+      aiMemoryStore.upsertMemory({
+        userId,
+        category: item.category,
+        canonicalKey,
+        summary: item.summary,
+        keywords,
+        confidence: 0.85,
+        importance,
+        sourceSessionId: sessionId,
+        sourceQuote: userMessage,
+        replacesConflictingKey: item.replaces_old === true,
+      });
+    }
   }
 }
