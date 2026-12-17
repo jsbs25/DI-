@@ -16,6 +16,7 @@ import { VOICE_TOOL_SCHEMAS } from './voiceToolSchemas.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 import { LIBRARY_INTEL_TOOL_DEFS, LIBRARY_INTEL_TOOL_NAMES } from '../libraryIntel/tools.ts';
 import { LANGUAGE_INTEL_TOOL_DEFS, LANGUAGE_INTEL_TOOL_NAMES } from '../languageIntel/tools.ts';
+import { LIVE_MEDIA_TOOL_DEFS } from './liveMedia.ts';
 import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
 import { getToolMetrics, type ToolMetricsSnapshot } from './toolMetrics.ts';
@@ -1489,6 +1490,8 @@ export const TEXT_ONLY_TOOL_DEFS: ToolDef[] = [
   ...LIBRARY_INTEL_TOOL_DEFS,
   // ---- ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制是否出现在文字侧清单）----
   ...LANGUAGE_INTEL_TOOL_DEFS,
+  // Quiet media playback: internal-only tool, no user-facing tool menu.
+  ...LIVE_MEDIA_TOOL_DEFS,
   // ---- ONE AI CENTER 2.0 统一运行时工具（真浏览器池、隔离工作区代码与命令、后台任务队列、工具目录自省）----
   {
     name: 'browser_session',
