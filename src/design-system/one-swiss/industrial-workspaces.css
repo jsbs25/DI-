@@ -19,7 +19,7 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-int
   --one-ai-line: var(--one-swiss-line);
   --one-ai-soft: var(--one-swiss-surface-soft);
   --one-ai-accent: var(--one-swiss-accent);
-  background: var(--one-swiss-canvas) !important;
+  background: transparent !important;
   color: var(--one-swiss-text) !important;
 }
 
