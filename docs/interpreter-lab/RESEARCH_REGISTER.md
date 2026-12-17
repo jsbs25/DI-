@@ -79,3 +79,9 @@ Last reviewed: 2026-12-13. Re-check vendor documentation and repository activity
 - sherpa-onnx: https://github.com/k2-fsa/sherpa-onnx and https://k2-fsa.github.io/sherpa/onnx/ — useful deployment/runtime framework for streaming ASR, VAD and endpointing across Node/WASM/mobile. Model coverage is model-specific; the framework alone is not proof of a robust Arabic/Levantine model. No new dependency is added.
 
 **Adoption decision:** retain Gemini Live as current production route; continue transport-only experiments without changing the default. Qwen3-ASR is the strongest low-cost research candidate to test on the user's Apple Silicon laptop first, but actual real-time factor, memory, Arabic/Levantine error rate, and streaming revision quality must be measured before any deployment decision.
+
+## Live conversation chat presentation — 2026-12-17
+- Official OpenAI Realtime Translation documentation describes continuous audio input, transcript deltas and translated audio deltas; its WebSocket path consumes 24 kHz PCM16 in 200 ms engine frames and is priced at $0.034/min. It remains a paid comparator only; no calls or routing changes were made. https://developers.openai.com/api/docs/guides/realtime-translation https://developers.openai.com/api/reference/resources/realtime/translation-client-events https://developers.openai.com/api/docs/models/gpt-realtime-translate
+- Official Gemini 4 Live Translate docs specify 16 kHz mono PCM16 input, 24 kHz output and recommend 100 ms audio chunks; preserve the existing 20 ms capture until provider-observed A/B data is available. https://docs.cloud.google.com/gemini/platform/models/gemini/4-live-translate
+- The chat grouping window is strictly presentational. It must not delay partial transcript/translation display. A deterministic synthetic fixture checks compaction and turn-boundary preservation; it does not validate model quality or device rendering.
+- No new dependency, model, paid API or GPU was introduced.
