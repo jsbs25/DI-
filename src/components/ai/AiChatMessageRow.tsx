@@ -322,7 +322,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
     };
 
     return (
-      <div className="group flex flex-col items-end">
+      <div className="one-ai-message-user group flex flex-col items-end">
         {isEditing ? (
           <div className="w-full max-w-[92%] rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] p-3 shadow-[var(--i2-shadow-sm)]">
             <textarea
@@ -372,7 +372,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
           </div>
         ) : (
           <>
-            <div className="max-w-[82%] rounded-[22px] rounded-br-[6px] bg-[var(--i2-gray-900)] px-4 py-2.5 text-[15px] leading-[1.65] text-[var(--i2-gray-50)] shadow-[var(--i2-shadow-xs)]">
+            <div className="one-ai-user-bubble max-w-[82%] rounded-[22px] rounded-br-[6px] border border-[#E9E9E9] bg-[#F2F2F2] px-4 py-2.5 text-[15px] leading-[1.65] text-[#181818]">
               {Array.isArray(msg.images) && msg.images.length > 0 && (
                 <div className="mb-2 flex flex-wrap gap-2">
                   {msg.images.map((src, i) => (
@@ -402,7 +402,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
             </div>
 
             {/* Subtle hover actions for user message: Copy & Inline Edit */}
-            <div className="mt-1 flex items-center gap-2.5 pr-1 text-[11px] text-[var(--i2-text-tertiary)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+            <div className="one-ai-message-actions mt-1 flex items-center gap-2.5 pr-1 text-[11px] text-[var(--i2-text-tertiary)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
               <button
                 type="button"
                 onClick={() => onCopy(msg.id, msg.content)}
@@ -499,7 +499,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
   const canExpandThought = Boolean(thought);
 
   return (
-    <div className="group flex w-full flex-col items-start">
+    <div className="one-ai-message-assistant group flex w-full flex-col items-start">
       {/* 1. Collapsible Thinking Duration Bar (ChatGPT / Gemini 2.5 Pro style) */}
       {showThinkingBar && (
         <div className="mb-2.5 w-full overflow-hidden rounded-xl border border-[var(--i2-border)]/80 bg-[var(--i2-surface)]/85">
