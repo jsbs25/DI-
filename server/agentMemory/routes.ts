@@ -184,7 +184,7 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
     return res.json({ success: true, softDeleted: true, status: 'archived' });
   });
 
-  app.get('/api/agent-memory/export', (req, res) => {
+  app.get('/api/agent-memory/export', async (req, res) => {
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
     if (memoryService.isEnabled() && isEligiblePersistentUserId(userId)) {
