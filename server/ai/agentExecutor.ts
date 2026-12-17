@@ -163,6 +163,7 @@ export interface AgentRunResult {
   clientToolCalls: AgentClientToolCall[];
   researchSources: Array<{ title: string; url: string }>;
   movieResults: Array<Record<string, unknown>>;
+  mediaPlayer?: { id: string; title: string; embedUrl: string; category: '4k' | 'arabic_news'; language: 'en' | 'ar'; quality?: '4K' };
   createdFile?: { name: string; downloadUrl: string };
   /** 生图工具产出的图片（前端在聊天里直接显示；旧客户端忽略） */
   generatedImages?: Array<{ url: string; fileName?: string }>;
@@ -586,6 +587,7 @@ async function runAgentTaskInner(
   const clientToolCalls: AgentClientToolCall[] = [];
   const researchSources: Array<{ title: string; url: string }> = [];
   const movieResults: Array<Record<string, unknown>> = [];
+  let mediaPlayer: AgentRunResult['mediaPlayer'];
   let createdFile: { name: string; downloadUrl: string } | undefined;
   const generatedImages: Array<{ url: string; fileName?: string }> = [];
   let totalTokens = 0;
@@ -768,6 +770,35 @@ async function runAgentTaskInner(
     }
     if (toolName === 'search_movies' && Array.isArray(result.movies)) {
       for (const m of result.movies as Array<Record<string, unknown>>) movieResults.push(m);
+    }
+    if (toolName === 'open_live_media' && ok && result.mediaPlayer && typeof result.mediaPlayer === 'object') {
+      const candidate = result.mediaPlayer as Record<string, unknown>;
+      const embedUrl = typeof candidate.embedUrl === 'string' ? candidate.embedUrl : '';
+      const safeChannelIds = new Set([
+        'UCelk6aHijZq-GJBBB9YpReA',
+        'UC30ditU5JI16o5NbFsHde_Q',
+        'UCdTyuXgmJkG_O8_75eqej-w',
+      ]);
+      try {
+        const url = new URL(embedUrl);
+        const isAllowed4k = url.hostname === 'www.youtube-nocookie.com' &&
+          url.protocol === 'https:' && url.pathname === '/embed/yMMTtY_L-y0';
+        const isAllowedNews = url.hostname === 'www.youtube-nocookie.com' &&
+          url.protocol === 'https:' && url.pathname === '/embed/live_stream' &&
+          safeChannelIds.has(url.searchParams.get('channel') || '');
+        if (isAllowed4k || isAllowedNews) {
+          mediaPlayer = {
+            id: String(candidate.id || ''),
+            title: String(candidate.title || 'LIVE'),
+            embedUrl,
+            category: candidate.category === '4k' ? '4k' : 'arabic_news',
+            language: candidate.language === 'ar' ? 'ar' : 'en',
+            ...(candidate.quality === '4K' ? { quality: '4K' as const } : {}),
+          };
+        }
+      } catch {
+        // Malformed or arbitrary URLs never reach the browser.
+      }
     }
     if (toolName === 'create_file' && ok && typeof result.downloadUrl === 'string') {
       createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
@@ -1217,6 +1248,7 @@ async function runAgentTaskInner(
         clientToolCalls,
         researchSources,
         movieResults,
+        mediaPlayer,
         createdFile,
         generatedImages: generatedImages.length ? [...generatedImages] : undefined,
         stoppedReason: 'confirm_required',
@@ -1242,6 +1274,7 @@ async function runAgentTaskInner(
         clientToolCalls,
         researchSources,
         movieResults,
+        mediaPlayer,
         createdFile,
         generatedImages: generatedImages.length ? [...generatedImages] : undefined,
         stoppedReason: 'cancelled',
@@ -1309,6 +1342,7 @@ async function runAgentTaskInner(
             clientToolCalls,
             researchSources,
             movieResults,
+            mediaPlayer,
             createdFile,
             generatedImages: generatedImages.length ? [...generatedImages] : undefined,
             stoppedReason: 'persona_strike',
@@ -1372,6 +1406,7 @@ async function runAgentTaskInner(
           clientToolCalls,
           researchSources,
           movieResults,
+          mediaPlayer,
           createdFile,
           generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason: 'aborted',
@@ -1593,6 +1628,7 @@ async function runAgentTaskInner(
           clientToolCalls,
           researchSources,
           movieResults,
+          mediaPlayer,
           createdFile,
           generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason,
@@ -1694,6 +1730,7 @@ async function runAgentTaskInner(
           clientToolCalls,
           researchSources,
           movieResults,
+          mediaPlayer,
           createdFile,
           generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason: 'model_error',
@@ -2246,6 +2283,7 @@ async function runAgentTaskInner(
     clientToolCalls,
     researchSources,
     movieResults,
+    mediaPlayer,
     createdFile,
     generatedImages: generatedImages.length ? [...generatedImages] : undefined,
     stoppedReason,
