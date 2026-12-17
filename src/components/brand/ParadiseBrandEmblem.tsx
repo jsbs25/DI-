@@ -42,7 +42,7 @@ export const ParadiseBrandEmblem: React.FC<ParadiseBrandEmblemProps> = ({
       <img
         src="/earth-one-symbol.png?v=one3"
         alt="ONE 独一 · 燃灯同学"
-        className="h-full w-full object-cover"
+        width={size} height={size} decoding="async" className="h-full w-full object-cover"
         draggable={false}
       />
     </div>

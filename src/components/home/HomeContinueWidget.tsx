@@ -114,7 +114,7 @@ export const HomeContinueWidget: React.FC<Props> = ({
   const open = (id: string) => (onOpenBook ? onOpenBook(id) : onSelectTab('library'));
 
   return (
-    <div className={`one-home-reading-widget${pinkTheme ? ' one-home-reading-widget-pink' : ''}`} aria-label={isZh ? '继续阅读' : 'Continue reading'}>
+    <section className={`one-home-reading-widget${pinkTheme ? ' one-home-reading-widget-pink' : ''}`} aria-label={isZh ? '继续阅读' : 'Continue reading'}>
 
 
       {all === null ? (
@@ -144,11 +144,13 @@ export const HomeContinueWidget: React.FC<Props> = ({
               type="button"
               className="one-home-book-item"
               onClick={() => open(book.id)}
-              aria-label={isZh ? `继续阅读：${book.title}` : `Continue reading: ${book.title}`}
             >
+              {/* 无障碍名由可见内容组成（序号/书名/作者/进度），前缀只供读屏：
+                  避免 aria-label 与可见文字不一致（axe label-content-name-mismatch）。 */}
+              <span className="sr-only">{isZh ? '继续阅读：' : lang === 'ar' ? 'متابعة القراءة: ' : 'Continue reading: '}</span>
               <span className="one-home-book-cover-wrap">
                 {book.cover ? (
-                  <img src={book.cover} alt="" loading="lazy" className="one-home-book-cover" />
+                  <img src={book.cover} alt="" loading="lazy" decoding="async" width={67} height={89} className="one-home-book-cover" />
                 ) : (
                   <span className="one-home-book-cover-fallback" aria-hidden="true">
                     <span>ONE</span>
@@ -185,6 +187,6 @@ export const HomeContinueWidget: React.FC<Props> = ({
             : isZh ? '今日阅读目标已达成' : lang === 'ar' ? 'تحقق هدف القراءة اليوم' : 'Daily reading goal reached'}
         </span>
       </div>
-    </div>
+    </section>
   );
 };

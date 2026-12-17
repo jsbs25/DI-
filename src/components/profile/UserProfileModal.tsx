@@ -133,8 +133,8 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[rgba(5,7,11,0.78)] backdrop-blur-md flex items-center justify-center p-4">
-      <div className="i2-glass-strong i2-scale-in w-full max-w-lg bg-[rgba(12,16,23,0.82)] border border-white/10 rounded-[28px] overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.4)] backdrop-blur-xl relative space-y-4">
+    <div className="one-swiss-profile fixed inset-0 z-50 bg-[rgba(5,7,11,0.78)] backdrop-blur-md flex items-center justify-center p-4">
+      <div className="one-swiss-profile-panel i2-glass-strong i2-scale-in w-full max-w-lg bg-[rgba(12,16,23,0.82)] border border-white/10 rounded-[28px] overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.4)] backdrop-blur-xl relative space-y-4">
         {/* Banner */}
         <div className="h-32 bg-gradient-to-r from-white/[0.08] via-white/[0.03] to-transparent relative">
           {user.banner && (
