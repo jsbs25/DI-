@@ -2,6 +2,8 @@
  * ONE AUTONOMOUS RUNTIME · M3 HTTP Routes (MCP JSON-RPC 2.0 + Unified Task State Machine)
  */
 import type { Express, Request, Response } from 'express';
+import { randomBytes } from 'node:crypto';
+import { oneAiDb } from '../oneAi/db.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import { executeVoiceServerTool } from '../ai/toolExecutor.ts';
 import { handleMcpJsonRpc, listMcpTools } from './index.ts';
@@ -23,6 +25,15 @@ export interface McpRuntimeRoutesDeps {
     earthId?: string;
   } | null | undefined;
   isBoss?: (user: { id: string; username?: string; memberNumber?: string; earthId?: string } | null) => boolean;
+  /** Test seam; production uses executeVoiceServerTool with current Sentinel checks. */
+  executeTool?: (input: {
+    userId: string;
+    name: string;
+    args: Record<string, unknown>;
+    confirmed: boolean;
+    isBoss: boolean;
+    lang: 'zh' | 'en';
+  }) => Promise<Record<string, unknown> | null>;
   verifyMutationOrigin?: (req: Request, res: Response) => boolean;
 }
 
@@ -33,6 +44,29 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
       return false;
     }
     return true;
+  };
+
+  const executeMcpTool = async (
+    user: { id: string; username?: string; memberNumber?: string; earthId?: string },
+    name: string,
+    args: Record<string, unknown>,
+    confirmed: boolean,
+    requestId: unknown,
+    lang: 'zh' | 'en',
+  ): Promise<Record<string, unknown> | null> => {
+    const isBoss = Boolean(deps.isBoss?.(user));
+    if (deps.executeTool) return deps.executeTool({ userId: user.id, name, args, confirmed, isBoss, lang });
+    return executeVoiceServerTool(name, args, {
+      uid: user.id,
+      authUserId: user.id,
+      memberNumber: user.memberNumber || user.earthId || undefined,
+      lang,
+      urlProfileKey: 'mcp',
+      sessionId: `mcp_${String(requestId ?? 'request').slice(0, 72)}`,
+      confirmed,
+      isBoss,
+      unifiedTaskTracking: false,
+    });
   };
 
   app.get('/api/mcp/tools', (req: Request, res: Response) => {
@@ -61,8 +95,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
 
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     // MCP clients cannot self-authorize high-risk actions by sending { confirmed: true }.
-    // Until a server-issued, user-approved confirmation token is presented through a
-    // dedicated endpoint, confirmation-required tools remain blocked on this HTTP surface.
+    // Approval is performed only by the owner-scoped, one-time confirmation endpoint below.
     const confirmed = false;
     const isBoss = Boolean(deps.isBoss?.(user));
     const isToolCall =
@@ -72,7 +105,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
       body.method === 'tools/call' &&
       typeof body?.params?.name === 'string';
     let unifiedTaskId: string | undefined;
-    let toolExecution: { name: string; ok: boolean; code?: string } | undefined;
+    let toolExecution: { name: string; ok: boolean; code?: string; args?: Record<string, unknown> } | undefined;
 
     if (isToolCall) {
       const suppliedIdempotencyKey = typeof req.headers['idempotency-key'] === 'string'
@@ -127,19 +160,9 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
       isBoss,
       confirmed,
       executeTool: async (name, args) => {
-        const result = await executeVoiceServerTool(name, args, {
-          uid: user.id,
-          authUserId: user.id,
-          memberNumber: user.memberNumber || user.earthId || undefined,
-          lang: body?.params?.lang === 'en' ? 'en' : 'zh',
-          urlProfileKey: 'mcp',
-          sessionId: `mcp_${String(body?.id ?? 'request').slice(0, 72)}`,
-          confirmed,
-          isBoss,
-          unifiedTaskTracking: false,
-        });
+        const result = await executeMcpTool(user, name, args, confirmed, body?.id, body?.params?.lang === 'en' ? 'en' : 'zh');
         if (result === null) {
-          toolExecution = { name, ok: false, code: 'mcp_executor_unavailable' };
+          toolExecution = { name, ok: false, code: 'mcp_executor_unavailable', args };
           return {
             ok: false,
             error: 'This tool has no server-side executor and cannot be run through the MCP server.',
@@ -150,6 +173,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
           name,
           ok: result.ok === true,
           code: typeof result.code === 'string' ? result.code.slice(0, 80) : undefined,
+          args,
         };
         return result;
       },
@@ -164,21 +188,61 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
         const confirmationRequired = rpcError?.data?.confirmRequired === true;
         const failed = Boolean(rpcError) || structured.isError === true || toolExecution?.ok === false;
         if (confirmationRequired) {
-          recordUnifiedTaskCheckpoint({
-            userId: user.id,
-            taskId: unifiedTaskId,
-            phase: 'mcp:waiting_confirm',
-            notes: 'MCP 工具需要用户明确确认；未执行任何副作用。',
-            data: { tool: String(rpcError?.data?.tool || body.params.name).slice(0, 80) },
-            nextStatus: 'waiting_confirm',
-            pendingConfirm: {
-              action: String(rpcError?.data?.tool || body.params.name).slice(0, 80),
-              reason: String(rpcError.message || '需要用户确认').slice(0, 180),
-              riskLevel: 'high',
-              requestedAt: Date.now(),
-            },
-            incrementStep: false,
-          });
+          const confirmToken = randomBytes(24).toString('hex');
+          const confirmSummary = String(rpcError.message || '需要用户确认').slice(0, 180);
+          const confirmTool = String(rpcError?.data?.tool || body.params.name).slice(0, 80);
+          const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+          try {
+            oneAiDb.createPendingConfirmation({
+              confirmToken,
+              sessionId: 'mcp-unified:' + unifiedTaskId,
+              userId: user.id,
+              actionType: 'mcp_tool',
+              targetId: confirmTool,
+              summary: confirmSummary,
+              preview: {
+                args: toolExecution?.args || {},
+                lang: body?.params?.lang === 'en' ? 'en' : 'zh',
+              },
+              ttlMs: 15 * 60_000,
+            });
+            recordUnifiedTaskCheckpoint({
+              userId: user.id,
+              taskId: unifiedTaskId,
+              phase: 'mcp:waiting_confirm',
+              notes: 'MCP 工具需要用户明确确认；未执行任何副作用。',
+              data: { tool: confirmTool },
+              nextStatus: 'waiting_confirm',
+              pendingConfirm: {
+                action: confirmTool,
+                reason: confirmSummary,
+                riskLevel: 'high',
+                requestedAt: Date.now(),
+              },
+              incrementStep: false,
+            });
+            const responseBody = rpcRes as any;
+            responseBody.error.data = {
+              ...(responseBody.error.data || {}),
+              taskId: unifiedTaskId,
+              confirmToken,
+              expiresAt,
+              confirmationEndpoint: '/api/runtime/unified-tasks/' + unifiedTaskId + '/confirm',
+            };
+          } catch {
+            completeOrCancelUnifiedTask({
+              userId: user.id,
+              taskId: unifiedTaskId,
+              status: 'failed',
+              error: 'mcp_confirmation_persistence_failed',
+            });
+            const responseBody = rpcRes as any;
+            responseBody.error.data = {
+              ...(responseBody.error.data || {}),
+              taskId: unifiedTaskId,
+              confirmationAvailable: false,
+            };
+          }
         } else if (failed) {
           completeOrCancelUnifiedTask({
             userId: user.id,
@@ -277,6 +341,116 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
     res.json({ ok: true, task: out.task });
   });
 
+  app.post('/api/runtime/unified-tasks/:id/confirm', async (req: Request, res: Response) => {
+    if (!guardSwitch(res)) return;
+    if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
+    const user = deps.getSessionUser(req);
+    if (!user) return res.status(401).json({ error: 'unauthorized' });
+
+    const taskId = String(req.params.id || '');
+    const task = getUnifiedTaskForUser(user.id, taskId);
+    if (!task) return res.status(404).json({ error: 'task_not_found' });
+    if (task.channel !== 'mcp' || task.status !== 'waiting_confirm') {
+      return res.status(409).json({ error: 'task_not_waiting_for_mcp_confirmation', taskStatus: task.status });
+    }
+
+    const confirmToken = typeof req.body?.confirmToken === 'string' ? req.body.confirmToken.trim() : '';
+    if (!confirmToken) return res.status(400).json({ error: 'confirm_token_required' });
+    const pending = oneAiDb.getPendingConfirmation(confirmToken);
+    const expectedSession = 'mcp-unified:' + taskId;
+    if (
+      !pending ||
+      pending.actionType !== 'mcp_tool' ||
+      pending.sessionId !== expectedSession ||
+      pending.userId !== user.id ||
+      pending.targetId.length === 0
+    ) {
+      return res.status(404).json({ error: 'confirmation_not_found_or_not_owned' });
+    }
+
+    const decision = req.body?.decision === 'cancel' ? 'cancel' : 'confirm';
+    const args = pending.preview && typeof pending.preview === 'object' &&
+      pending.preview.args && typeof pending.preview.args === 'object' && !Array.isArray(pending.preview.args)
+      ? pending.preview.args as Record<string, unknown>
+      : null;
+    if (!args) return res.status(400).json({ error: 'confirmation_payload_invalid' });
+
+    if (decision === 'cancel') {
+      const claimed = oneAiDb.claimPendingConfirmation(confirmToken, user.id, expectedSession, 'cancelled');
+      if (!claimed) return res.status(409).json({ error: 'confirmation_already_processed_or_expired' });
+      completeOrCancelUnifiedTask({
+        userId: user.id,
+        taskId,
+        status: 'cancelled',
+        error: 'user_cancelled_mcp_action',
+      });
+      return res.json({ success: true, taskId, taskStatus: 'cancelled', executed: false });
+    }
+
+    if (Date.now() > new Date(pending.expiresAt).getTime()) {
+      const claimedExpired = oneAiDb.claimPendingConfirmation(confirmToken, user.id, expectedSession, 'expired');
+      if (claimedExpired) {
+        recordUnifiedTaskCheckpoint({
+          userId: user.id,
+          taskId,
+          phase: 'mcp:confirm_expired',
+          notes: '确认已过期，动作没有执行。',
+          nextStatus: 'paused',
+          incrementStep: false,
+        });
+      }
+      return res.status(410).json({ error: 'confirmation_expired', taskStatus: 'paused' });
+    }
+
+    const claimed = oneAiDb.claimPendingConfirmation(confirmToken, user.id, expectedSession, 'confirmed');
+    if (!claimed) return res.status(409).json({ error: 'confirmation_already_processed_or_expired' });
+
+    const lang = pending.preview?.lang === 'en' ? 'en' : 'zh';
+    const callBody = {
+      jsonrpc: '2.0',
+      id: 'confirmed-' + confirmToken.slice(0, 16),
+      method: 'tools/call',
+      params: { name: pending.targetId, arguments: args, lang },
+    };
+    const isBoss = Boolean(deps.isBoss?.(user));
+    let toolExecution: { ok: boolean; code?: string } | undefined;
+    const rpcRes = await handleMcpJsonRpc(callBody, {
+      userId: user.id,
+      isBoss,
+      confirmed: true,
+      executeTool: async (name, toolArgs) => {
+        const result = await executeMcpTool(user, name, toolArgs, true, callBody.id, lang);
+        toolExecution = {
+          ok: result?.ok === true,
+          code: typeof result?.code === 'string' ? result.code.slice(0, 80) : undefined,
+        };
+        return result || { ok: false, error: 'mcp_executor_unavailable' };
+      },
+    });
+
+    const structured = rpcRes.result && typeof rpcRes.result === 'object'
+      ? rpcRes.result as Record<string, unknown>
+      : {};
+    const failed = Boolean(rpcRes.error) || structured.isError === true || toolExecution?.ok === false;
+    if (failed) {
+      completeOrCancelUnifiedTask({
+        userId: user.id,
+        taskId,
+        status: 'failed',
+        error: String(rpcRes.error?.message || toolExecution?.code || 'confirmed_mcp_tool_failed').slice(0, 300),
+      });
+      return res.status(422).json({ success: false, taskId, taskStatus: 'failed', result: rpcRes });
+    }
+
+    completeOrCancelUnifiedTask({
+      userId: user.id,
+      taskId,
+      status: 'completed',
+      result: { tool: pending.targetId, executed: true, confirmed: true },
+    });
+    return res.json({ success: true, taskId, taskStatus: 'completed', result: rpcRes.result });
+  });
+
   app.post('/api/runtime/unified-tasks/:id/resume', (req: Request, res: Response) => {
     if (!guardSwitch(res)) return;
     if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
@@ -289,7 +463,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
     // MCP confirmation is intentionally not resumed by a generic state-only endpoint.
     // It remains waiting until an actual server-issued confirmation executor exists.
     if (current.channel === 'mcp' && current.status === 'waiting_confirm') {
-      return res.status(409).json({ error: 'mcp_confirmation_executor_unavailable', task: current });
+      return res.status(409).json({ error: 'mcp_confirmation_requires_approval_endpoint', task: current });
     }
     const out = resumeUnifiedTask({
       userId: user.id,
