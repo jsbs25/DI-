@@ -16,6 +16,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { sanitizeTracePayload } from '../agentSecurity/sentinel.ts';
+import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+
+export interface ExecutionTraceEvent { type: string; at: string; data: Record<string, unknown>; }
+export interface RouteDecisionTraceEvent { endpointId: string | null; canonicalId: string | null; providerId: string | null; attempt: number; status: 'started' | 'succeeded' | 'failed'; latencyMs: number; ttftMs?: number; totalTokens?: number; estimatedCostUsd?: number; paidCall?: boolean; errorCategory?: string | null; }
 
 export type ToolLifecycleState =
   | 'available'
@@ -71,6 +76,13 @@ export interface ExecutionTraceRecord {
   totalMs: number | null;
   startedAt: string;
   finishedAt: string | null;
+  /** Versioned additive fields; old persisted traces remain readable. */
+  schemaVersion?: number;
+  events?: ExecutionTraceEvent[];
+  routeEvents?: RouteDecisionTraceEvent[];
+  memorySnapshot?: Record<string, unknown> | null;
+  finalReply?: string | null;
+  usage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number; paidCalls?: number; estimatedCostUsd?: number };
 }
 
 const SECRET_KEY_PATTERN = /pass(word|wd)?|secret|token|api[_-]?key|credential|authorization|cookie|private[_-]?key/i;
@@ -92,6 +104,10 @@ export function redactSecrets(input: string): string {
 }
 
 export function redactArgsObject(args: Record<string, unknown>): Record<string, unknown> {
+  const sanitized = sanitizeTracePayload(args);
+  if (sanitized && typeof sanitized === 'object' && !Array.isArray(sanitized)) {
+    return sanitized as Record<string, unknown>;
+  }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(args || {})) {
     if (SECRET_KEY_PATTERN.test(k)) {
@@ -265,13 +281,60 @@ export class ExecutionTraceRecorder {
       totalMs: null,
       startedAt: new Date(this.startedAtMs).toISOString(),
       finishedAt: null,
+      schemaVersion: 2,
+      events: [],
+      routeEvents: [],
+      memorySnapshot: null,
+      finalReply: null,
+      usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0, paidCalls: 0, estimatedCostUsd: 0 },
     };
     saveToMemory(this.record);
+    this.persistIncrementally();
+  }
+
+  private persistIncrementally(): void {
+    if (!isOneAiSwitchOn('ONE_AI_TRACE_INCREMENTAL')) return;
+    saveToMemory(this.record);
+    persistTraceToDb(this.record);
+  }
+
+  public recordEvent(type: string, data: Record<string, unknown> = {}): void {
+    const event: ExecutionTraceEvent = {
+      type: String(type || 'event').slice(0, 64),
+      at: new Date().toISOString(),
+      data: (sanitizeTracePayload(data) || {}) as Record<string, unknown>,
+    };
+    this.record.events = [...(this.record.events || []), event].slice(-500);
+    this.persistIncrementally();
+  }
+
+  public recordRouteDecision(event: RouteDecisionTraceEvent): void {
+    const safe = sanitizeTracePayload(event) as RouteDecisionTraceEvent;
+    this.record.routeEvents = [...(this.record.routeEvents || []), safe].slice(-100);
+    this.recordEvent('route_decision', safe as unknown as Record<string, unknown>);
+  }
+
+  public setMemorySnapshot(snapshot: Record<string, unknown> | null): void {
+    this.record.memorySnapshot = snapshot ? (sanitizeTracePayload(snapshot) as Record<string, unknown>) : null;
+    this.recordEvent('memory_snapshot', { available: Boolean(snapshot), ...(snapshot || {}) });
+  }
+
+  public setFinalReply(reply: string): void {
+    const safe = sanitizeTracePayload(String(reply || '').slice(0, 4000));
+    this.record.finalReply = typeof safe === 'string' ? safe : '';
+    this.recordEvent('final_reply', { length: String(reply || '').length, captured: Boolean(reply) });
+  }
+
+  public setUsage(usage: { inputTokens?: number; outputTokens?: number; totalTokens?: number; paidCalls?: number; estimatedCostUsd?: number }): void {
+    this.record.usage = { ...(this.record.usage || {}), ...usage };
+    if (typeof usage.totalTokens === 'number') this.record.totalTokens = usage.totalTokens;
+    this.recordEvent('usage', this.record.usage as Record<string, unknown>);
   }
 
   public setModel(endpointId: string | null, providerId?: string | null): void {
     if (endpointId) this.record.modelEndpointId = endpointId;
     if (providerId) this.record.providerId = providerId;
+    this.recordEvent('model_selected', { endpointId, providerId: providerId || null });
   }
 
   public setPlan(
@@ -283,10 +346,12 @@ export class ExecutionTraceRecorder {
       const count = Array.isArray(goalOrPlan.steps) ? goalOrPlan.steps.length : stepCount ?? 0;
       this.record.planGoal = g ? redactSecrets(g).slice(0, 300) : null;
       this.record.planStepCount = count;
+      this.recordEvent('plan_created', { goal: this.record.planGoal, stepCount: count });
       return;
     }
     this.record.planGoal = goalOrPlan ? redactSecrets(goalOrPlan).slice(0, 300) : null;
     this.record.planStepCount = stepCount ?? 0;
+    this.recordEvent('plan_created', { goal: this.record.planGoal, stepCount: this.record.planStepCount });
   }
 
   public markTtft(): void {
@@ -326,6 +391,7 @@ export class ExecutionTraceRecorder {
       retries: 0,
     };
     this.record.toolEvents.push(ev);
+    this.recordEvent('tool_started', { step: ev.step, toolName: ev.toolName, toolId: ev.toolId, args: ev.redactedArgs });
     return ev;
   }
 
@@ -341,6 +407,7 @@ export class ExecutionTraceRecorder {
       errorMessage?: string | null;
       error?: string | null;
       resultSummary?: string;
+      resultPreview?: unknown;
       backend?: string;
     }
   ): void {
@@ -360,6 +427,7 @@ export class ExecutionTraceRecorder {
     ev.errorMessage = rawErr ? redactSecrets(rawErr).slice(0, 300) : null;
     ev.resultSummary = outcome.resultSummary ? redactSecrets(outcome.resultSummary).slice(0, 500) : undefined;
     ev.backend = outcome.backend;
+    if (outcome.resultPreview !== undefined) ev.resultPreview = sanitizeTracePayload(outcome.resultPreview);
     if (outcome.ok && outcome.verified) {
       ev.lifecycle = 'verified';
     } else if (outcome.ok) {
@@ -367,14 +435,17 @@ export class ExecutionTraceRecorder {
     } else {
       ev.lifecycle = 'failed';
     }
+    this.recordEvent('tool_finished', { step: ev.step, toolName: ev.toolName, ok: ev.ok, verified: ev.verified, durationMs: ev.durationMs, retries: ev.retries, errorCode: ev.errorCode });
   }
 
   public setBrowserState(state: Record<string, unknown> | null): void {
-    this.record.browserState = state;
+    this.record.browserState = state ? (sanitizeTracePayload(state) as Record<string, unknown>) : null;
+    this.recordEvent('browser_state', { available: Boolean(state) });
   }
 
   public setContainerState(state: Record<string, unknown> | null): void {
-    this.record.containerState = state;
+    this.record.containerState = state ? (sanitizeTracePayload(state) as Record<string, unknown>) : null;
+    this.recordEvent('container_state', { available: Boolean(state) });
   }
 
   public finalize(params: {
@@ -396,6 +467,8 @@ export class ExecutionTraceRecorder {
     }
     this.record.totalMs = Math.max(0, Date.now() - this.startedAtMs);
     this.record.finishedAt = new Date().toISOString();
+    this.record.usage = { ...(this.record.usage || {}), totalTokens: this.record.totalTokens };
+    this.recordEvent('trace_finalized', { status: this.record.status, stoppedReason: this.record.stoppedReason, verified: this.record.verified });
     saveToMemory(this.record);
     persistTraceToDb(this.record);
     return this.record;
