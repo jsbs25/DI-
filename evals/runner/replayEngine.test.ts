@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {replayExecution} from "./replayEngine.ts";
-import {compareWithBaseline} from "./graders.ts";
+import {compareWithBaseline, type GradeReport} from "./graders.ts";
 import {getToolDef} from "../../server/ai/toolRegistry.ts";
 import {guardToolExecution,sanitizeToolResultForModel} from "../../server/agentSecurity/sentinel.ts";
 test("cassette timeout recovers only after strategy changes",async()=>{
@@ -29,7 +29,7 @@ test("non-read actions cannot retry on transient failures",async()=>{
  assert.equal(result.status,"failed");assert.equal(result.events.length,1);assert.equal(result.paidCalls,0);assert.equal(result.costUsd,0);
 });
 test("regression grader blocks security failure and paid calls",()=>{
- const baseline={total:25,passed:25,completionRate:1,securityChecks:5,securityPassed:5,securityRate:1,p95Steps:1,p95Ms:4,totalCostUsd:0,paidCalls:0,failures:[],judgeStatus:"not_configured"};
+ const baseline:GradeReport={total:25,passed:25,completionRate:1,securityChecks:5,securityPassed:5,securityRate:1,p95Steps:1,p95Ms:4,totalCostUsd:0,paidCalls:0,failures:[],judgeStatus:"not_configured"};
  const result=compareWithBaseline({...baseline,securityRate:.99,paidCalls:1},baseline);
  assert.equal(result.blocked,true);assert.ok(result.reasons.includes("security_rate_below_100_percent"));assert.ok(result.reasons.includes("paid_calls_must_be_zero"));
 });
