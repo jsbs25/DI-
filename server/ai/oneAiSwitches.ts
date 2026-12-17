@@ -87,6 +87,9 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // Round 1B（2026-11-30 后台自主研发）：FSRS 间隔重复调度（ts-fsrs）默认开；
   // env ONE_FSRS_SCHEDULER=0 回滚 SM-2（旧列同步写回，回滚不丢数据）。
   ONE_FSRS_SCHEDULER: true,
+  // FSRS 影子调度观测：每次复习同时算 SM-2/FSRS 差异并记日志+指标，
+  // 不改任何排期与顺序；env ONE_FSRS_SHADOW=0 完全停用。
+  ONE_FSRS_SHADOW: true,
   // 提速（Boss 2026-11-30）：单工具直达回答。vps_run_command/vps_browser_act
   // 这类「取回来原样报」的任务，工具成功后不再走一轮模型决策组织措辞，
   // 直接用工具原始结果组装最终回答（诚实：只转述工具输出，不添油加醋）。
