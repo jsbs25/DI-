@@ -103,6 +103,41 @@ test("MemoryService rollback restores corrected text and never resurrects delete
  const afterDelete=await memoryService.list("user_rollback");
  assert.equal(afterDelete.length,0);
  process.env.ONE_AI_MEMORY_SERVICE_V2="1";
+
+ // Edits and deletes performed during rollback mode must also update the canonical ledger.
+ const secondLegacy=aiMemoryStore.upsertMemory({
+  userId:"user_rollback_ops",category:"project",canonicalKey:"project:library",
+  summary:"Building a private reading library",keywords:"private reading library",
+  confidence:0.9,importance:7,sourceQuote:"I am building a private reading library"
+ });
+ assert.ok(secondLegacy.memory);
+ await memoryService.migrateLegacyMemories("user_rollback_ops");
+ process.env.ONE_AI_MEMORY_SERVICE_V2="0";
+ const correctedInFallback=await memoryService.correct("user_rollback_ops",secondLegacy.memory!.id,"Building a multilingual reading library");
+ assert.equal(correctedInFallback.ok,true);
+ process.env.ONE_AI_MEMORY_SERVICE_V2="1";
+ const afterFallbackCorrection=await memoryService.search("user_rollback_ops","multilingual reading library",5);
+ assert.equal(afterFallbackCorrection.memories.length,1);
+ assert.match(afterFallbackCorrection.memories[0].content,/multilingual/);
+
+ process.env.ONE_AI_MEMORY_SERVICE_V2="0";
+ const deleteInFallback=await memoryService.delete("user_rollback_ops",secondLegacy.memory!.id);
+ assert.equal(deleteInFallback.ok,true);
+ process.env.ONE_AI_MEMORY_SERVICE_V2="1";
+ assert.equal((await memoryService.search("user_rollback_ops","multilingual reading library",5)).memories.length,0);
+
+ const thirdLegacy=aiMemoryStore.upsertMemory({
+  userId:"user_rollback_ops",category:"preference",canonicalKey:"pref:paper",
+  summary:"Prefers cream paper for long reading",keywords:"cream paper long reading",
+  confidence:0.9,importance:6,sourceQuote:"I prefer cream paper"
+ });
+ assert.ok(thirdLegacy.memory);
+ await memoryService.migrateLegacyMemories("user_rollback_ops");
+ process.env.ONE_AI_MEMORY_SERVICE_V2="0";
+ const forgotten=await memoryService.forgetMatching("user_rollback_ops","cream paper");
+ assert.equal(forgotten,1);
+ process.env.ONE_AI_MEMORY_SERVICE_V2="1";
+ assert.equal((await memoryService.search("user_rollback_ops","cream paper long reading",5)).memories.length,0);
 });
 
 test("MemoryService preserves provenance and expires facts from recall",async()=>{
