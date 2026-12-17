@@ -75,6 +75,8 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   ONE_LANGUAGE_INTEL: true,
   // Official, broadcaster-owned inline live video in ONE AI Center; env=0 disables it.
   ONE_AI_LIVE_MEDIA: true,
+  // Inline VOD adapter for the four user-approved sources; set ONE_AI_VOD=0 to disable.
+  ONE_AI_VOD: true,
   // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程入口默认开；
   // env ONE_LANGUAGE_BASICS=0 关回滚（关时 /api/learning/basics/* 返回 404）。
   ONE_LANGUAGE_BASICS: true,
