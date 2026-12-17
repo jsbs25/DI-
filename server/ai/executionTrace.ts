@@ -48,6 +48,7 @@ export interface TracedToolEvent {
   errorCode?: string | null;
   errorMessage?: string | null;
   resultSummary?: string;
+  resultPreview?: unknown;
   backend?: string;
 }
 
