@@ -90,7 +90,7 @@ async function main(): Promise<void> {
   await router.endSession('session-1');
   assert.equal(router.getStats().eventsAccepted, 3);
   await router.close();
-  console.log('asrRouter.test: 8 assertions passed');
+  console.log('asrRouter.test: 6 assertions passed');
 }
 
 main().catch((error: unknown) => {
