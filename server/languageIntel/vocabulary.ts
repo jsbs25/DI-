@@ -24,6 +24,7 @@ import {
   type FsrsCardState,
   type FsrsPreview,
 } from './fsrs.ts';
+import { recordFsrsShadowDiff } from './fsrsShadow.ts';
 import { callLanguageAiJson, invalidInput, type AiFail } from './aiJson.ts';
 import { GUEST_TEMP_VOCAB_CAP, isGuestTempUserId } from '../guestTemp.ts';
 
@@ -511,6 +512,33 @@ export async function reviewCard(
   }
 
   const updated = db.prepare('SELECT * FROM lang_vocab_card WHERE id = ? AND user_id = ?').get(card.id, userId) as any;
+  // FSRS 影子调度：用复习前状态同时算 SM-2/FSRS 差异记日志+指标，
+  // 结果不写回任何排期列，用户看到的顺序零变化；异常内部吞掉。
+  recordFsrsShadowDiff({
+    kind: 'vocab',
+    authoritative: fsrsState ? 'fsrs' : 'sm2',
+    sm2: {
+      repetitions: card.repetitions,
+      intervalDays: card.intervalDays,
+      easeFactor: card.easeFactor,
+      dueAt: card.dueAt || nowDate.toISOString(),
+    },
+    fsrs:
+      card.fsrs ??
+      fsrsFromSm2(
+        {
+          repetitions: card.repetitions,
+          intervalDays: card.intervalDays,
+          easeFactor: card.easeFactor,
+          dueAt: card.dueAt || nowDate.toISOString(),
+          lastReviewedAt: card.lastReviewedAt,
+          wrongCount: card.wrongCount,
+        },
+        nowDate,
+      ),
+    quality: q,
+    now: nowDate,
+  });
   // 游客临时生词不进正式学习档案（2026-12-13）
   if (!isGuestTempUserId(userId)) await safeProfileWrite(() =>
     logStudyEvent({
