@@ -177,7 +177,7 @@ export function sanitizeToolResultForModel(
  * Trace/export sanitizer. Unlike prompt-injection filtering, this removes secrets
  * and direct identifiers before telemetry is persisted or exported.
  */
-const TRACE_SENSITIVE_KEY = /password|passwd|secret|token|api[_-]?key|credential|authorization|cookie|private[_-]?key|email|phone|mobile|address|passport|national.?id|date.?of.?birth|bank.?account|card.?number/i;
+const TRACE_SENSITIVE_KEY = /password|passwd|secret|token|api[_-]?key|credential|authorization|cookie|private[_-]?key|email|phone|mobile|address|passport|national.?id|date.?of.?birth|birthdate|\\bdob\\b|full.?name|first.?name|last.?name|person.?name|social.?security|\\bssn\\b|tax.?id|ip.?address|license.?number|bank.?account|card.?number/i;
 const TRACE_SECRET_VALUE = /\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|sk-(?:proj-|live-|test-|ant-api\d+-)?[A-Za-z0-9_-]{20,})\b/g;
 const TRACE_EMAIL_VALUE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const TRACE_PHONE_VALUE = /(?<!\w)(?:\+?\d[\d\s().-]{7,}\d)(?!\w)/g;
