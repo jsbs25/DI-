@@ -2510,9 +2510,10 @@ export async function executeVoiceServerTool(
         result: { tool: name, ok: true, summary: String(result.summary || result.title || '').slice(0, 180) },
       });
       if (ctx.confirmed) {
-        const pendingKey = `voice:${sessionKey}:${name}:${argsHash}:${timeBucket}:pending`;
+        const pendingPrefix = `voice:${sessionKey}:${name}:${argsHash}:`;
         const pendingTask = listUnifiedTasksForUser(userId, 100).find(item =>
-          item.idempotencyKey === pendingKey && item.status === 'waiting_confirm'
+          Boolean(item.idempotencyKey?.startsWith(pendingPrefix) && item.idempotencyKey.endsWith(':pending')) &&
+          item.status === 'waiting_confirm'
         );
         if (pendingTask) {
           completeOrCancelUnifiedTask({
