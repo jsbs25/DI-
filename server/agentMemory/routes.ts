@@ -130,7 +130,7 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
     return res.json({ success: true, userId, ...result });
   });
 
-  app.patch('/api/agent-memory/:id', (req, res) => {
+  app.patch('/api/agent-memory/:id', async (req, res) => {
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
     if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
@@ -168,16 +168,14 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
     return res.json({ success: true, memory: updated });
   });
 
-  app.delete('/api/agent-memory/:id', (req, res) => {
+  app.delete('/api/agent-memory/:id', async (req, res) => {
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
     if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
     if (memoryService.isEnabled() && isEligiblePersistentUserId(userId)) {
-      void memoryService.delete(userId, req.params.id).then((out) => {
-        if (!out.ok) return res.status(404).json({ success: false, error: out.error });
-        return res.json({ success: true, softDeleted: true, status: 'deleted' });
-      }).catch(() => res.status(500).json({ success: false, error: 'memory_delete_failed' }));
-      return;
+      const out = await memoryService.delete(userId, req.params.id);
+      if (!out.ok) return res.status(404).json({ success: false, error: out.error });
+      return res.json({ success: true, softDeleted: true, status: 'deleted' });
     }
     const ok = admin.deleteMemory(userId, req.params.id);
     if (!ok) {
@@ -190,8 +188,8 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
     if (memoryService.isEnabled() && isEligiblePersistentUserId(userId)) {
-      void memoryService.list(userId, 200).then((memories) => res.json({ success: true, export: { userId, exportedAt: new Date().toISOString(), count: memories.length, memories } }));
-      return;
+      const memories = await memoryService.list(userId, 200);
+      return res.json({ success: true, export: { userId, exportedAt: new Date().toISOString(), count: memories.length, memories } });
     }
     return res.json({ success: true, export: admin.exportMemories(userId) });
   });
