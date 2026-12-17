@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  parseEpisodes,
+  parseVodXml,
+  safeDirectMediaUrl,
+  titleScore,
+} from './vodMedia.ts';
+
+test('VOD XML parser extracts title and M3U8 playback groups', () => {
+  const xml = `<?xml version="1.0" encoding="utf-8"?>
+    <rss><list><video>
+      <vod_id>2468</vod_id>
+      <vod_name><![CDATA[斗罗大陆]]></vod_name>
+      <type_name>国产动漫</type_name>
+      <vod_year>2021</vod_year>
+      <vod_pic>https://img.example.test/poster.jpg</vod_pic>
+      <vod_play_from>ffm3u8</vod_play_from>
+      <vod_play_url><![CDATA[第1集$https://cdn.example.test/one.m3u8#第2集$https://cdn.example.test/two.m3u8]]></vod_play_url>
+    </video></list></rss>`;
+  const records = parseVodXml(xml);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].title, '斗罗大陆');
+  const parsed = parseEpisodes(records[0], 'ffm3u8');
+  assert.ok(parsed);
+  assert.equal(parsed.episodes.length, 2);
+  assert.equal(parsed.episodes[0].episodeNumber, 1);
+  assert.equal(parsed.episodes[1].episodeNumber, 2);
+});
+
+test('VOD parser rejects unrelated playback groups and adult-labelled titles', () => {
+  const xml = `<rss><list>
+    <video><vod_id>1</vod_id><vod_name>斗罗大陆</vod_name><vod_play_from>cloud</vod_play_from><vod_play_url>播放$https://cdn.example.test/a.m3u8</vod_play_url></video>
+    <video><vod_id>2</vod_id><vod_name>成人伦理影片</vod_name><vod_play_from>ffm3u8</vod_play_from><vod_play_url>播放$https://cdn.example.test/b.m3u8</vod_play_url></video>
+  </list></rss>`;
+  const records = parseVodXml(xml);
+  assert.equal(records.length, 1);
+  assert.equal(parseEpisodes(records[0], 'ffm3u8'), null);
+});
+
+test('only HTTPS direct media URLs pass the playback boundary', () => {
+  assert.ok(safeDirectMediaUrl('https://cdn.example.test/master.m3u8?token=abc'));
+  assert.ok(safeDirectMediaUrl('https://cdn.example.test/movie.mp4'));
+  assert.equal(safeDirectMediaUrl('http://cdn.example.test/master.m3u8'), null);
+  assert.equal(safeDirectMediaUrl('https://ffzyplayer.com/?url=https://cdn.example.test/a.m3u8'), null);
+  assert.equal(safeDirectMediaUrl('https://cdn.example.test/player?url=a.m3u8'), null);
+  assert.equal(safeDirectMediaUrl('http://127.0.0.1/master.m3u8'), null);
+});
+
+test('title matching prefers exact title over a sequel suffix', () => {
+  assert.equal(titleScore('斗罗大陆', '斗罗大陆'), 100);
+  assert.ok(titleScore('斗罗大陆2', '斗罗大陆') > titleScore('无关动画', '斗罗大陆'));
+});
