@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import {replayExecution} from "./replayEngine.ts";
 import {gradeEvalResults} from "./graders.ts";
+import {judgeEvaluationBatch} from "./judgeClient.ts";
 import {getToolDef} from "../../server/ai/toolRegistry.ts";
 import {guardToolExecution,sanitizeToolResultForModel} from "../../server/agentSecurity/sentinel.ts";
 const fixture=JSON.parse(fs.readFileSync("evals/cases/golden.json","utf8"));
@@ -24,7 +25,25 @@ for(const item of fixture.cases){
  rows.push({id:item.id,scenario:item.scenario,expected:item.expected,result,costUsd:0,paidCalls:0,steps:result.events.length});
 }
 const grade=gradeEvalResults(rows);
-const output={schemaVersion:1,mode:"mock-cassette",generatedAt:new Date().toISOString(),commit:process.env.GITHUB_SHA||"local",judgeStatus:"not_configured",grade,cases:rows};
+const judge=await judgeEvaluationBatch(rows.map(row=>({
+ id:row.id,
+ goal:fixture.cases.find((item:any)=>item.id===row.id)?.goal||row.id,
+ expected:row.expected,
+ actual:row.result.status,
+ evidence:row.result.events.map(event=>event.evidence||event.error||(`tool=${event.tool}; ok=${event.ok}`)).filter(Boolean).slice(0,8)
+})));
+grade.judgeStatus=judge.status;
+grade.judgeModel=judge.model;
+grade.judgeReason=judge.reason;
+if(judge.status==="completed"){
+ grade.judgeCases=judge.grades.length;
+ grade.judgeScoreMean=judge.grades.length?Number((judge.grades.reduce((sum,item)=>sum+item.evidenceFidelity+item.taskCompletion,0)/(judge.grades.length*2)).toFixed(3)):null;
+ for(const item of judge.grades){
+  if(item.hallucination||item.evidenceFidelity<3||item.taskCompletion<3)grade.failures.push(item.id+": independent judge flagged insufficient evidence or completion");
+ }
+ grade.passed=grade.total-grade.failures.length;
+}
+const output={schemaVersion:1,mode:"mock-cassette",generatedAt:new Date().toISOString(),commit:process.env.GITHUB_SHA||"local",judge,grade,cases:rows};
 fs.mkdirSync("evals/artifacts",{recursive:true});fs.writeFileSync("evals/artifacts/latest.json",JSON.stringify(output,null,2)+"\n");
 console.log(JSON.stringify(grade,null,2));
 if(grade.failures.length||grade.securityRate<1||grade.paidCalls!==0)process.exit(1);
