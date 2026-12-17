@@ -102,7 +102,7 @@ function normalizeTitle(value: string): string {
   return value.toLowerCase().replace(/[\s·・,，。.!！?？:：;；'"“”‘’\-—_~|/\\()（）\[\]{}<>《》【】「」『』#@]/g, '');
 }
 
-function titleScore(candidate: string, query: string): number {
+export function titleScore(candidate: string, query: string): number {
   const a = normalizeTitle(candidate);
   const b = normalizeTitle(query);
   if (!a || !b) return 0;
@@ -114,7 +114,7 @@ function titleScore(candidate: string, query: string): number {
   return prefix / Math.max(1, Math.min(a.length, b.length)) >= 0.72 ? 54 : 0;
 }
 
-function safeDirectMediaUrl(raw: string): string | null {
+export function safeDirectMediaUrl(raw: string): string | null {
   const parsed = parseSafePublicUrlSync(raw, { allowHttp: false, maxLength: 2048 });
   if (!parsed || parsed.protocol !== 'https:') return null;
   if (PARSER_HOSTS.has(parsed.hostname.toLowerCase())) return null;
@@ -122,7 +122,7 @@ function safeDirectMediaUrl(raw: string): string | null {
   return parsed.toString();
 }
 
-function parseVodXml(xml: string): VodRecord[] {
+export function parseVodXml(xml: string): VodRecord[] {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) return [];
   const nodes = doc.getElementsByTagName('video');
@@ -145,7 +145,7 @@ function parseVodXml(xml: string): VodRecord[] {
   return rows;
 }
 
-function parseEpisodes(record: VodRecord, expectedFlag: string): { group: string; episodes: VodEpisode[] } | null {
+export function parseEpisodes(record: VodRecord, expectedFlag: string): { group: string; episodes: VodEpisode[] } | null {
   const flags = record.playFrom.split('$$$');
   const groups = record.playUrl.split('$$$');
   let groupIndex = flags.findIndex((flag) => flag.trim().toLowerCase().includes(expectedFlag));
