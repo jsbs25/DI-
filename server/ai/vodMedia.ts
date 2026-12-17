@@ -214,7 +214,7 @@ async function fetchProvider(provider: VodProvider, title: string): Promise<Arra
 export async function searchFourSourceVod(rawQuery: string): Promise<VodMediaPlayer | null> {
   const query = cleanText(rawQuery, 100);
   if (!query) return null;
-  const titleQuery = query.replace(/第\\s*\\d+\\s*[集话]|\\bEP?\\s*\\d+\\b/gi, '').replace(/\\s+/g, ' ').trim();
+  const titleQuery = query.replace(/第\s*\d+\s*[集话]|\bEP?\s*\d+\b/gi, '').replace(/\s+/g, ' ').trim();
   if (!titleQuery) return null;
   const cacheKey = `${normalizeTitle(titleQuery)}:e${(query.match(/第\\s*\\d+\\s*[集话]|\\bEP?\\s*\\d+\\b/i) || [''])[0]}`;
   const cached = resultCache.get(cacheKey);
