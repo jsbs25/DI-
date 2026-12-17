@@ -511,7 +511,7 @@ export function deletePersistentFact(
   ensurePersistentMemoryTables(db);
   const res = db
     .prepare(`UPDATE persistent_memory_facts SET status = 'deleted', superseded_by = NULL,
-      embedding_blob = NULL, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'active')
+      embedding_blob = NULL, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'active'`)
     .run(Date.now(), factId, userId);
   return { ok: true, deleted: Number(res.changes || 0) > 0 };
 }
