@@ -98,7 +98,7 @@ import {
   type ToolCategory,
 } from './server/ai/toolRegistry.ts';
 import { checkToolHealth } from './server/ai/toolHealth.ts';
-import { getExecutionTrace, listExecutionTraces } from './server/ai/executionTrace.ts';
+import { buildEvaluationCaseFromTrace, getExecutionTrace, listExecutionTraces } from './server/ai/executionTrace.ts';
 import { getAllToolMetrics } from './server/ai/toolMetrics.ts';
 import { getBrowserPoolMetrics } from './server/agentBrowser/playwright.ts';
 import { getCommandRunnerMetrics } from './server/agentWorkspace/commandRunner.ts';
@@ -5666,6 +5666,25 @@ app.get(['/api/ai/traces/:traceId', '/api/one-ai/traces/:traceId'], (req, res) =
     return res.status(403).json({ success: false, error: 'Forbidden' });
   }
   return res.json({ success: true, trace });
+});
+
+app.get(['/api/ai/traces/:traceId/eval-case', '/api/one-ai/traces/:traceId/eval-case'], (req, res) => {
+  const sessionUser = getSessionUser(req);
+  if (!sessionUser) {
+    return res.status(401).json({ success: false, error: 'Authentication required' });
+  }
+  if (!isOneAiSwitchOn('ONE_AI_EVAL_TRACE_EXPORT')) {
+    return res.status(404).json({ success: false, error: 'Trace case export is disabled' });
+  }
+  const trace = getExecutionTrace(String(req.params.traceId || ''));
+  if (!trace) {
+    return res.status(404).json({ success: false, error: 'Trace not found' });
+  }
+  const isAdmin = isOneAiAdmin(sessionUser);
+  if (!isAdmin && trace.userId !== String(sessionUser.id)) {
+    return res.status(403).json({ success: false, error: 'Forbidden' });
+  }
+  return res.json({ success: true, evaluationCase: buildEvaluationCaseFromTrace(trace) });
 });
 
 app.get(['/api/ai/runtime/health', '/api/one-ai/runtime/health'], (req, res) => {
