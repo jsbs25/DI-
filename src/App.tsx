@@ -1258,7 +1258,7 @@ export default function App() {
   const showDesktopSidebar = true;
   // 2026-12-17 用户定版：主界面（globe）去掉底部导航栏，其他页导航不动；
   // 主页入口由工业主页 MODULES 2×2 与顶栏承担，功能可达。
-  const showMobileNav = currentTab !== 'globe';
+  const showMobileNav = false; // 2026-12-17 用户定版：底部导航全站去掉
 
   return (
     <PlayerProvider>

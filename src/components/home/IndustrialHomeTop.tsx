@@ -279,7 +279,6 @@ export const IndustrialHomeTop: React.FC<Props> = ({
               <span className="ih-orb-nucleus" />
             </span>
           </button>
-          <span className="ih-seal">独一</span>
           <span className="ih-mono truncate text-[11px] font-semibold tracking-[0.06em] sm:text-xs" style={{ color: 'var(--ih-text)' }}>ONE</span>
         </div>
         <div className="flex shrink-0 items-center gap-2">
