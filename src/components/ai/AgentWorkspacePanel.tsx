@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RadarSweep } from '../ui/interactions.tsx';
+import { AiOverlay } from './AiOverlay.tsx';
 import {
   Activity,
   AlertTriangle,
@@ -59,6 +60,7 @@ import {
 } from './agentWorkspaceApi.ts';
 
 interface AgentWorkspacePanelProps {
+  open: boolean;
   isZh: boolean;
   /** 仅负责人（Boss）可见急停按钮。 */
   isBoss?: boolean;
@@ -230,7 +232,7 @@ const primaryBtnCls =
 const ghostBtnCls =
   'inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-medium text-[#374151] ring-1 ring-black/[0.06] hover:bg-[#f4f4f6] disabled:opacity-50 cursor-pointer';
 
-export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ isZh, isBoss = false, onClose }) => {
+export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ open, isZh, isBoss = false, onClose }) => {
   const [tab, setTab] = useState<WorkspaceTabId>('tasks');
   const [banner, setBanner] = useState<string | null>(null);
   const bannerTimer = useRef<number | null>(null);
@@ -279,10 +281,11 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ isZh, 
   }, []);
 
   useEffect(() => {
+    if (!open) return;
     void loadTopStatus();
     const t = window.setInterval(() => void loadTopStatus(), 20000);
     return () => window.clearInterval(t);
-  }, [loadTopStatus]);
+  }, [open, loadTopStatus]);
 
   const handleMarkRead = async (id: string) => {
     const res = await markNotificationRead(id);
@@ -306,8 +309,15 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ isZh, 
           : isZh ? '状态异常' : 'Unavailable';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-3" role="dialog" aria-modal="true">
-      <div className="flex h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white text-[#111827] shadow-2xl ring-1 ring-black/[0.06]">
+    <AiOverlay
+      open={open}
+      onClose={() => onClose?.()}
+      ariaLabel={isZh ? 'ONE AI 自主智能体工作台' : 'ONE AI Agent Workspace'}
+      side="center"
+      zIndex={110}
+      panelClassName="h-[min(92dvh,900px)] w-[min(calc(100vw-24px),1024px)] rounded-2xl bg-white shadow-2xl"
+    >
+      <div className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-white text-[#111827]">
         {/* 顶部栏 */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] px-5 py-4">
           <div className="flex items-center gap-3">
@@ -471,7 +481,7 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ isZh, 
           {tab === 'developer' && <DeveloperTab isZh={isZh} />}
         </div>
       </div>
-    </div>
+    </AiOverlay>
   );
 };
 
@@ -729,9 +739,18 @@ const TasksTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ is
       )}
 
       {/* 任务详情抽屉 */}
-      {(detail || detailLoading) && (
-        <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/30 sm:items-center sm:p-4" role="dialog" aria-modal="true">
-          <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
+      <AiOverlay
+        open={Boolean(detail || detailLoading)}
+        onClose={() => {
+          setDetail(null);
+          setDetailLoading(false);
+        }}
+        ariaLabel={isZh ? '任务详情' : 'Task details'}
+        side="center"
+        zIndex={160}
+        panelClassName="max-h-[88vh] w-full max-w-2xl rounded-2xl bg-white shadow-2xl"
+      >
+        <div className="flex max-h-[88vh] w-full flex-col overflow-hidden">
             <div className="flex items-center justify-between gap-2 border-b border-black/[0.06] px-5 py-3.5">
               <p className="min-w-0 flex-1 truncate text-sm font-semibold text-[#111827]">
                 {detail ? firstText(detail, ['title', 'name']) || (isZh ? '任务详情' : 'Task details') : isZh ? '任务详情' : 'Task details'}
@@ -794,9 +813,8 @@ const TasksTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ is
                 </div>
               ) : null}
             </div>
-          </div>
         </div>
-      )}
+      </AiOverlay>
     </div>
   );
 };
