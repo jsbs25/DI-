@@ -22,7 +22,8 @@ import type {
 import { DailyStudyPlaque } from './DailyStudyPlaque.tsx';
 import { HomeClockWidget } from './HomeClockWidget.tsx';
 import { HomeContinueWidget } from './HomeContinueWidget.tsx';
-import { HomeWeatherCard, type WeatherData } from './HomeWeatherCard.tsx';
+import { type WeatherData } from './HomeWeatherCard.tsx';
+import { IndustrialHomeTop } from './IndustrialHomeTop.tsx';
 import { TextReveal, TiltCard } from '../ui/interactions.tsx';
 import {
   BRIDGE_UPDATED_EVENT,
@@ -91,6 +92,8 @@ export const OneHome: React.FC<Props> = ({
   onOpenCallCenter,
   unreadCommCount,
   onSelectLang,
+  theme = 'dark',
+  onToggleTheme,
 }) => {
   // 粉色跟账号走（妻子 002），不跟伴侣形象走
   const pinkTheme = currentUser?.memberNumber === '00002';
@@ -317,6 +320,17 @@ export const OneHome: React.FC<Props> = ({
     };
   }, []);
   const verse = HOME_PROVERBS[verseIdx];
+  const nextVerse = () => {
+    setVerseFading(true);
+    window.setTimeout(() => {
+      setVerseIdx((prev) => {
+        let next = prev;
+        while (next === prev) next = Math.floor(Math.random() * HOME_PROVERBS.length);
+        return next;
+      });
+      setVerseFading(false);
+    }, 200);
+  };
   const [bridge, setBridge] = useState<StudyBridgeSnapshot>(() => readStudyBridgeSnapshot());
   useEffect(() => {
     const syncBridge = () => setBridge(readStudyBridgeSnapshot());
@@ -333,65 +347,35 @@ export const OneHome: React.FC<Props> = ({
 
   return (
     <div
-      className="one-home-page relative min-h-[100dvh] w-full overflow-x-clip"
+      className="one-home-page ih-root ih-dotmatrix relative min-h-[100dvh] w-full overflow-x-clip"
       style={{
-        background: pinkTheme ? 'var(--i2-pink-bg)' : 'transparent',
+        background: pinkTheme ? 'var(--i2-pink-bg)' : theme === 'dark' ? '#0B0C0E' : '#ECECE8',
         color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)',
       }}
     >
-      <div className="one-home-container mx-auto w-full px-4 sm:px-6">
+      <div className="one-home-container mx-auto w-full max-w-3xl px-3 pb-24 pt-1 sm:px-4">
         
 
-        <section className="one-home-hero" aria-label={isZh ? '时间、名言与天气' : 'Time, proverb and weather'}>
-          <div className="one-home-clock-open">
-            <HomeClockWidget dateLine={clockDateLine} weatherLine={null} pinkTheme={pinkTheme} />
-          </div>
-          <div className="one-home-quote" dir="rtl" style={{ opacity: verseFading ? 0 : 1, transition: 'opacity 400ms ease' }}>
-            <p className="qh-arabic" lang="ar">{verse.ar}</p>
-            <p dir={lang === 'ar' ? 'rtl' : 'ltr'} className="one-home-quote-translation">{isZh ? verse.zh : lang === 'ar' ? '' : verse.en}</p>
-          </div>
-          {weatherData && (
-            <div className="one-home-weather-compact" aria-label={isZh ? '实时天气' : 'Live weather'}>
-              <HomeWeatherCard data={weatherData} lang={lang} proverbAr="" proverbSub="" />
-            </div>
-          )}
-        </section>
-
-        <section className="one-home-spaces" aria-label={isZh ? '核心空间' : 'Core spaces'}>
-          <div className="one-home-section-heading">
-            <div>
-              
-              <h2>{isZh ? '你的空间' : lang === 'ar' ? 'مساحاتك' : 'Your spaces'}</h2>
-            </div>
-            
-          </div>
-
-          <div className="one-home-feature-grid">
-            {features
-              .filter((feature) => ['library', 'ai', 'language', 'interpreter', 'communication'].includes(feature.id))
-              .map((feature, index) => {
-                const Icon = feature.icon;
-                return (
-                  <button
-                    key={feature.id}
-                    type="button"
-                    onClick={feature.action}
-                    className="one-home-feature-card"
-                  >
-                    <span className="one-home-feature-topline">
-                      <span />
-                      <Icon aria-hidden="true" />
-                    </span>
-                    <span className="one-home-feature-name">{feature.title}</span>
-                    <span className="one-home-feature-description">{feature.sub}</span>
-                    <span className="one-home-feature-open" aria-hidden="true">
-                      <ChevronRight />
-                    </span>
-                  </button>
-                );
-              })}
-          </div>
-        </section>
+        <IndustrialHomeTop
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          pinkTheme={pinkTheme}
+          weatherData={weatherData}
+          weatherCity={weatherLoc.split(' · ').pop()?.trim() || weatherData?.city || ''}
+          verse={verse}
+          verseFading={verseFading}
+          isZh={isZh}
+          lang={lang}
+          onOpenAi={() => onSelectTab('aihub')}
+          onNextVerse={nextVerse}
+          modules={features.map((f, i) => ({
+            id: f.id,
+            code: `${String(i + 1).padStart(2, '0')} // ${{ library: 'LIB', ai: 'AI', language: 'LANG', interpreter: 'SYNC', communication: 'COMM' }[f.id] || 'MOD'}`,
+            title: f.title,
+            sub: f.sub,
+            action: f.action,
+          }))}
+        />
 
         {/* Precision Acoustic Continuity Bench — Three-Way Live Workspace Bridge */}
         <section className="mt-8 sm:mt-10" aria-label={isZh ? '学习与工作流衔接' : 'Study & workflow continuity'}>
