@@ -28,6 +28,7 @@ const orch = await import('../server/agentOrchestrator/index.ts');
 const { OrchDb} = await import('../server/agentOrchestrator/db.ts');
 const expressMod = await import('express');
 const express = expressMod.default;
+const { getUnifiedTaskForUser } = await import('../server/agentRuntime/unifiedTaskStore.ts');
 
 type AgentRunResult = import('../server/ai/agentExecutor.ts').AgentRunResult;
 const fakeResult = (reply: string, extra: Partial<AgentRunResult> = {}): AgentRunResult => ({
@@ -174,6 +175,11 @@ check('落库：3 条子任务记录', stored1!== null && stored1.subtasks.lengt
 check('落库：报告已存', stored1!== null && stored1.run.report.includes('MERGE-REPORT'));
 check('隔离：别人查不到这条记录', db1.getRun('userB', res1.runId) === null);
 check('隔离：列表按用户过滤', db1.listRuns('userB').length === 0 && db1.listRuns('userA').length === 1);
+check('统一运行时：编排父任务有统一 ID', Boolean(res1.unifiedTaskId), String(res1.unifiedTaskId || 'missing'));
+const unifiedRes1 = res1.unifiedTaskId ? getUnifiedTaskForUser('userA', res1.unifiedTaskId) : null;
+check('统一运行时：部分完成父任务保持 paused', unifiedRes1?.status === 'paused', unifiedRes1?.status || 'missing');
+check('统一运行时：其他账号不能读取父任务', res1.unifiedTaskId ? getUnifiedTaskForUser('userB', res1.unifiedTaskId) === null : false);
+
 
 // ---------- 4) planner 返回 null → 单任务直跑 ----------
 const db2 = new OrchDb(path.join(testDir, 't2.db'));
@@ -321,6 +327,16 @@ const res9 = await orch.runOrchestratedTask(
 check('核对：无证据声称被判未通过', res9.verification!== undefined && res9.verification.verified === false);
 check('核对：报告带核对提示', res9.report.includes('核对提示'));
 
+// ---------- 10B) 不把 AgentExecutor 的 paused/max_steps 误报为子任务完成 ----------
+const db11 = new OrchDb(path.join(testDir, 't11.db'));
+const misleadingRunTask = async (): Promise<AgentRunResult> =>
+fakeResult('任务还没全部做完。', { taskStatus: 'paused', stoppedReason: 'max_steps' });
+const res11 = await orch.runOrchestratedTask(
+{ userId: 'userA', sessionId: 'sess11', goal: '必须完整完成的任务', deadlineMs: 60_000},
+{ runTask: misleadingRunTask, planner: async () => null, db: db11, enabled: true}
+);
+check('验收门：paused / max_steps 不能标记子任务完成', res11.status === 'failed' && res11.subtasks[0]?.status === 'failed', JSON.stringify(res11.subtasks));
+
 // ---------- 11) 路由：401 / 503 / 隔离 / 404 / roles ----------
 const routeDb = new OrchDb(path.join(testDir, 'routes.db'));
 const getSessionUser = (req: any) => {
@@ -408,7 +424,9 @@ enabled: true,
 const execOut = await executor({ prompt: '帮我查一下安曼天气', userId: 'userA', sessionId: 'rt1'});
 check('Runtime executor：返回 {result, runId, status}', Boolean(execOut.result) && Boolean(execOut.runId) && execOut.status === 'completed', JSON.stringify(execOut).slice(0, 160));
 
-for (const d of [db1, db2, db3, db4, db5, db7, db8, db9, routeDb, db10]) d.close();
+for (const d of [db1, db2, db3, db4, db5, db7, db8, db9, db10, db11, routeDb]) d.close();
+const { closeRuntimeDb } = await import('../server/agentRuntime/runtimeDb.ts');
+closeRuntimeDb();
 fs.rmSync(testDir, { recursive: true, force: true});
 
 console.log(failures === 0? '\n全部通过': `\n${failures} 项失败`);
