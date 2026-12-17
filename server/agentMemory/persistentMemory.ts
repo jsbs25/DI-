@@ -120,7 +120,7 @@ function ensurePersistentMemoryTables(db: DatabaseSync): void {
       expires_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_persistent_memory_facts_user
-      ON persistent_memory_facts (user_id, status, updated_at DESC);
+      ON persistent_memory_facts (user_id, updated_at DESC);
 
     CREATE TABLE IF NOT EXISTS persistent_memory_events (
       id TEXT PRIMARY KEY,
@@ -132,6 +132,16 @@ function ensurePersistentMemoryTables(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_persistent_memory_events_user
       ON persistent_memory_events (user_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS persistent_memory_legacy_map (
+      user_id TEXT NOT NULL,
+      legacy_memory_id TEXT NOT NULL,
+      persistent_fact_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, legacy_memory_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_persistent_memory_legacy_map_fact
+      ON persistent_memory_legacy_map (user_id, persistent_fact_id);
   `);
   // Idempotent additive migration: old facts remain active until copied/reconciled.
   const columns = db.prepare('PRAGMA table_info(persistent_memory_facts)').all() as Array<{ name: string }>;
@@ -147,8 +157,12 @@ function ensurePersistentMemoryTables(db: DatabaseSync): void {
   for (const [name, definition] of additions) {
     if (!names.has(name)) db.exec(`ALTER TABLE persistent_memory_facts ADD COLUMN ${name} ${definition}`);
   }
-  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_persistent_memory_legacy_id
-    ON persistent_memory_facts (user_id, legacy_memory_id) WHERE legacy_memory_id IS NOT NULL`);
+  // One canonical fact can absorb several legacy duplicates; their old IDs are kept in a mapping table.
+  db.exec('DROP INDEX IF EXISTS idx_persistent_memory_legacy_id');
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_persistent_memory_facts_status
+    ON persistent_memory_facts (user_id, status, updated_at DESC)`);
+  db.exec(`INSERT OR IGNORE INTO persistent_memory_legacy_map (user_id, legacy_memory_id, persistent_fact_id, created_at)
+    SELECT user_id, legacy_memory_id, id, created_at FROM persistent_memory_facts WHERE legacy_memory_id IS NOT NULL`);
   db.exec(`CREATE INDEX IF NOT EXISTS idx_persistent_memory_active_canonical
     ON persistent_memory_facts (user_id, status, canonical_key)`);
   initializedDb = db;
@@ -310,16 +324,27 @@ export async function createPersistentFact(input: {
   const expiresAt = typeof input.expiresAt === 'number' && input.expiresAt > now ? input.expiresAt : null;
 
   // Stable migration identity is checked before content deduplication. Replaying a migration is safe.
+  const existingMap = legacyMemoryId
+    ? db.prepare(`SELECT f.* FROM persistent_memory_legacy_map m
+        JOIN persistent_memory_facts f ON f.id = m.persistent_fact_id AND f.user_id = m.user_id
+        WHERE m.user_id = ? AND m.legacy_memory_id = ? LIMIT 1`)
+        .get(input.userId, legacyMemoryId) as unknown as FactRow | undefined
+    : undefined;
+  if (existingMap) return { ok: true, fact: hydrateFact(existingMap) };
   const existingByLegacyId = legacyMemoryId
     ? db.prepare('SELECT * FROM persistent_memory_facts WHERE user_id = ? AND legacy_memory_id = ? LIMIT 1')
         .get(input.userId, legacyMemoryId) as unknown as FactRow | undefined
     : undefined;
-  if (existingByLegacyId) return { ok: true, fact: hydrateFact(existingByLegacyId) };
+  if (existingByLegacyId) {
+    db.prepare(`INSERT OR IGNORE INTO persistent_memory_legacy_map (user_id, legacy_memory_id, persistent_fact_id, created_at) VALUES (?, ?, ?, ?)`)
+      .run(input.userId, legacyMemoryId, existingByLegacyId.id, now);
+    return { ok: true, fact: hydrateFact(existingByLegacyId) };
+  }
 
   const existingExact = db.prepare(
     "SELECT * FROM persistent_memory_facts WHERE user_id = ? AND content = ? AND status = 'active' LIMIT 1"
   ).get(input.userId, content) as unknown as FactRow | undefined;
-  if (existingExact && !legacyMemoryId) {
+  if (existingExact) {
     db.prepare(
       `UPDATE persistent_memory_facts
        SET category = ?, source = ?, confidence = MAX(confidence, ?), importance = MAX(importance, ?),
@@ -330,6 +355,10 @@ export async function createPersistentFact(input: {
     ).run(category, source, confidence, importance, canonicalKey, keywords,
       float32ToBytes(await computeSingleEmbeddingLimited(content, input.skipVector)),
       now, expiresAt, existingExact.id, input.userId);
+    if (legacyMemoryId) {
+      db.prepare(`INSERT OR IGNORE INTO persistent_memory_legacy_map (user_id, legacy_memory_id, persistent_fact_id, created_at) VALUES (?, ?, ?, ?)`)
+        .run(input.userId, legacyMemoryId, existingExact.id, now);
+    }
     const updated = db.prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
       .get(existingExact.id, input.userId) as unknown as FactRow;
     return { ok: true, fact: hydrateFact(updated) };
@@ -355,12 +384,18 @@ export async function createPersistentFact(input: {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?)`,
     ).run(id, input.userId, content, category, source, confidence, blob, now, now, expiresAt,
       canonicalKey, keywords, importance, legacyMemoryId);
+    if (legacyMemoryId) {
+      db.prepare(`INSERT OR IGNORE INTO persistent_memory_legacy_map (user_id, legacy_memory_id, persistent_fact_id, created_at) VALUES (?, ?, ?, ?)`)
+        .run(input.userId, legacyMemoryId, id, now);
+    }
     db.exec('COMMIT');
   } catch (error) {
     try { db.exec('ROLLBACK'); } catch {}
     // A competing migration may have inserted the same legacy ID first.
     if (legacyMemoryId) {
-      const row = db.prepare('SELECT * FROM persistent_memory_facts WHERE user_id = ? AND legacy_memory_id = ? LIMIT 1')
+      const row = db.prepare(`SELECT f.* FROM persistent_memory_legacy_map m
+        JOIN persistent_memory_facts f ON f.id = m.persistent_fact_id AND f.user_id = m.user_id
+        WHERE m.user_id = ? AND m.legacy_memory_id = ? LIMIT 1`)
         .get(input.userId, legacyMemoryId) as unknown as FactRow | undefined;
       if (row) return { ok: true, fact: hydrateFact(row) };
     }
