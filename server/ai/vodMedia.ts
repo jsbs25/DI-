@@ -112,7 +112,7 @@ export function titleScore(candidate: string, query: string): number {
   if (a === b) return 100;
   if (a.startsWith(b)) {
     const suffix = a.slice(b.length);
-    if (/^(?:[2-9]|ii|第二部|第三部|第二季|第三季|绝世唐门|龙王传说|终极斗罗|双神战双神)/i.test(suffix)) return 55;
+    if (/^(?:[2-9](?:季|部)|[2-9]$|[2-9](?:绝世唐门|龙王传说|终极斗罗)|ii|第二部|第三部|第二季|第三季|绝世唐门|龙王传说|终极斗罗|双神战双神)/i.test(suffix)) return 55;
     return 82;
   }
   if (a.includes(b)) return 82;
