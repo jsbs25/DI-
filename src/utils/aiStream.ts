@@ -29,6 +29,44 @@ export interface AIInlineMediaPlayer {
   quality?: '4K';
 }
 
+
+function parseAIInlineMediaPlayer(value: unknown): AIInlineMediaPlayer | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const item = value as Record<string, unknown>;
+  if (typeof item.embedUrl !== 'string' || typeof item.id !== 'string' ||
+      (item.category !== '4k' && item.category !== 'arabic_news') ||
+      (item.language !== 'en' && item.language !== 'ar')) return undefined;
+
+  try {
+    const url = new URL(item.embedUrl);
+    if (url.protocol !== 'https:' || url.hostname !== 'www.youtube-nocookie.com') return undefined;
+    if (item.category === '4k') {
+      if (url.pathname !== '/embed/yMMTtY_L-y0' ||
+          [...url.searchParams.keys()].some((key) => !['autoplay', 'mute'].includes(key))) return undefined;
+    } else {
+      const allowedChannels = new Set([
+        'UCelk6aHijZq-GJBBB9YpReA',
+        'UC30ditU5JI16o5NbFsHde_Q',
+        'UCdTyuXgmJkG_O8_75eqej-w',
+      ]);
+      if (url.pathname !== '/embed/live_stream' ||
+          !allowedChannels.has(url.searchParams.get('channel') || '') ||
+          [...url.searchParams.keys()].some((key) => key !== 'channel')) return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+
+  return {
+    id: item.id.slice(0, 64),
+    title: (typeof item.title === 'string' ? item.title : 'LIVE').slice(0, 120),
+    embedUrl: item.embedUrl,
+    category: item.category,
+    language: item.language,
+    ...(item.quality === '4K' ? { quality: '4K' as const } : {}),
+  };
+}
+
 export interface AIStreamResult {
   reply?: string;
   tokens?: number;
@@ -142,6 +180,7 @@ export async function readAIStream(
       workspaceAction: data.workspaceAction && typeof data.workspaceAction === 'object' ? data.workspaceAction : undefined,
       savedMemories: Array.isArray(data.savedMemories) ? data.savedMemories : undefined,
       movieResults: Array.isArray(data.movieResults) ? data.movieResults : undefined,
+      mediaPlayer: parseAIInlineMediaPlayer(data.mediaPlayer),
       agentSteps: Array.isArray(data.agentSteps) ? data.agentSteps : undefined,
       clientToolCalls: Array.isArray(data.clientToolCalls) ? data.clientToolCalls : undefined,
       generatedImages: Array.isArray(data.generatedImages) ? data.generatedImages : undefined,
@@ -205,6 +244,7 @@ export async function readAIStream(
         workspaceAction: chunk.workspaceAction && typeof chunk.workspaceAction === 'object' ? chunk.workspaceAction : undefined,
         savedMemories: Array.isArray(chunk.savedMemories) ? chunk.savedMemories : undefined,
         movieResults: Array.isArray(chunk.movieResults) ? chunk.movieResults : undefined,
+        mediaPlayer: parseAIInlineMediaPlayer(chunk.mediaPlayer),
         agentSteps: Array.isArray(chunk.agentSteps) ? chunk.agentSteps : undefined,
         clientToolCalls: Array.isArray(chunk.clientToolCalls) ? chunk.clientToolCalls : undefined,
         generatedImages: Array.isArray(chunk.generatedImages) ? chunk.generatedImages : undefined,
