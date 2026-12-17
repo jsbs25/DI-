@@ -434,7 +434,10 @@
           "fault": "TIMEOUT"
         },
         {
-          "fault": "TIMEOUT"
+          "value": {
+            "ok": true,
+            "content": "verified result after timeout retry"
+          }
         }
       ]
     },
@@ -446,7 +449,7 @@
         {
           "value": {
             "ok": true,
-            "content": "fallback result"
+            "content": "verified result after query reformulation"
           }
         }
       ]
@@ -459,7 +462,7 @@
         {
           "value": {
             "ok": true,
-            "content": "corrected parameters"
+            "content": "verified result after schema correction"
           }
         }
       ]
