@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import {
   Activity,
   BookOpen,
@@ -231,10 +232,14 @@ export const AiSlashCommandMenu: React.FC<{
   if (items.length === 0) return null;
 
   return (
-    <div
+    <motion.div
       role="listbox"
       aria-label={isZh ? '快捷指令菜单' : 'Slash commands'}
-      className="i2-glass-strong mb-2 max-h-64 overflow-y-auto rounded-2xl border border-[var(--i2-border)] p-1.5 shadow-[var(--i2-shadow-md)]"
+      initial={{ opacity: 0, y: 7, scale: 0.99 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 4, scale: 0.995 }}
+      transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+      className="one-ai-command-menu i2-glass-strong mb-2 max-h-64 overflow-y-auto rounded-2xl border border-[var(--i2-border)] p-1.5 shadow-[var(--i2-shadow-md)]"
     >
       <div className="flex items-center justify-between px-2.5 py-1 text-[11px] text-[var(--i2-text-tertiary)]">
         <span>{isZh ? '快捷能力指令' : 'Commands'}</span>
@@ -279,6 +284,6 @@ export const AiSlashCommandMenu: React.FC<{
           );
         })}
       </div>
-    </div>
+    </motion.div>
   );
 };

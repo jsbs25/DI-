@@ -17,9 +17,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { SelfDevStudio } from './SelfDevStudio.tsx';
+import { AiOverlay } from './AiOverlay.tsx';
 
 interface OneAiAdminConsoleProps {
   isZh: boolean;
+  open?: boolean;
   onClose?: () => void;
   embedded?: boolean;
   initialTab?: AdminTab;
@@ -29,6 +31,7 @@ type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'audit' | 's
 
 export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   isZh,
+  open = true,
   onClose,
   embedded = false,
   initialTab = 'overview',
@@ -119,8 +122,8 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   }, []);
 
   useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
+    if (embedded || open) void loadAll();
+  }, [loadAll, embedded, open]);
 
   const loadEvalSuite = useCallback(async () => {
     try {
@@ -136,8 +139,8 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   }, []);
 
   useEffect(() => {
-    if (tab === 'evalsuite') void loadEvalSuite();
-  }, [tab, loadEvalSuite]);
+    if ((embedded || open) && tab === 'evalsuite') void loadEvalSuite();
+  }, [embedded, open, tab, loadEvalSuite]);
 
   const loadKnowledge = useCallback(async (q = '') => {
     try {
@@ -154,8 +157,8 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   }, []);
 
   useEffect(() => {
-    if (tab === 'knowledge') void loadKnowledge();
-  }, [tab, loadKnowledge]);
+    if ((embedded || open) && tab === 'knowledge') void loadKnowledge();
+  }, [embedded, open, tab, loadKnowledge]);
 
   const handleDeleteKnowledge = async (id: string) => {
     setKnowledgeBusyId(id);
@@ -1407,8 +1410,15 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
 
   if (embedded) return innerContent;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-md sm:p-6">
+    <AiOverlay
+      open={open}
+      onClose={() => onClose?.()}
+      ariaLabel={isZh ? 'ONE AI 全球智能调度管理控制台' : 'ONE AI Global Control Plane'}
+      side="center"
+      zIndex={130}
+      panelClassName="h-[min(90dvh,900px)] w-[min(calc(100vw-24px),1200px)] rounded-2xl"
+    >
       {innerContent}
-    </div>
+    </AiOverlay>
   );
 };
