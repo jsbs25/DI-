@@ -72,11 +72,11 @@ export type ExplicitMediaRequest = {
 /** Deterministic preflight for clear user playback commands; never guesses from casual mentions. */
 export function detectExplicitMediaRequest(raw: string): ExplicitMediaRequest | null {
   const prompt = String(raw || '').trim();
-  const match = prompt.match(/^(?:(?:我想|我要|想要|想|请|给我|帮我)\\s*)?(?:看|收看|播放)\\s*(.+)$/i);
+  const match = prompt.match(/^(?:(?:我想|我要|想要|想|请|给我|帮我)\s*)?(?:看|收看|播放)\s*(.+)$/i);
   if (!match) return null;
 
   let target = String(match[1] || '').replace(/[。！!？?]+$/g, '').trim();
-  target = target.replace(/^(?:电影|电视剧|动画片?|动漫|番剧)\\s*/i, '').trim();
+  target = target.replace(/^(?:电影|电视剧|动画片?|动漫|番剧)\s*/i, '').trim();
   const normalized = normalize(target);
   if (!target || /^(?:电影|电视剧|动画|动漫|番剧|影视|视频)$/i.test(target)) return null;
 
