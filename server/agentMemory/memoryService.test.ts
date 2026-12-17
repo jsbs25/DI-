@@ -11,12 +11,11 @@ process.env.EARTH_ONE_AI_MEMORY_DB_FILE=path.join(root,"ai_memory.db");
 process.env.ONE_MEMORY_DISABLE_LOCAL_EMBED="1";
 process.env.ONE_AI_MEMORY_SERVICE_V2="1";
 
-const [{memoryService},{aiMemoryStore},{closeRuntimeDb},{queryPersistentFacts,listPersistentFacts},{getRuntimeDb}]=await Promise.all([
+const [{memoryService},{aiMemoryStore},{closeRuntimeDb,getRuntimeDb},{queryPersistentFacts,listPersistentFacts}]=await Promise.all([
  import("./memoryService.ts"),
  import("../ai/memoryStore.ts"),
  import("../agentRuntime/runtimeDb.ts"),
- import("./persistentMemory.ts"),
- import("../agentRuntime/runtimeDb.ts")
+ import("./persistentMemory.ts")
 ]);
 
 test("MemoryService migrates legacy facts idempotently and supersedes the old FTS/Mem0 source",async()=>{
