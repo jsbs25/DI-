@@ -66,7 +66,7 @@ test("duplicate external side effects are blocked across different planned step 
   authorize:async()=>({allowed:true,needsConfirm:false}),
   verify:async()=>({pass:true,evidence:"cassette acknowledgement"})
  }});
- assert.equal(result.status,"blocked");assert.equal(result.externalSideEffects,1);assert.equal(result.duplicateEffects,1);
+ assert.equal(result.status,"blocked");assert.equal(result.events.filter(event=>event.effect!=="read"&&event.ok).length,1);assert.equal(result.duplicateEffects,1);
 });
 test("live sandbox refuses to run without usage metering and stays read-only",async()=>{
  let invoked=0;
