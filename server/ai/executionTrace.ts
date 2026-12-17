@@ -424,8 +424,10 @@ export class ExecutionTraceRecorder {
       : undefined;
     const rawErr = outcome.errorMessage ?? outcome.error ?? null;
     ev.errorCode = outcome.errorCode ?? (outcome.ok ? null : rawErr ? String(rawErr).slice(0, 64) : null);
-    ev.errorMessage = rawErr ? redactSecrets(rawErr).slice(0, 300) : null;
-    ev.resultSummary = outcome.resultSummary ? redactSecrets(outcome.resultSummary).slice(0, 500) : undefined;
+    const safeError = rawErr ? sanitizeTracePayload(rawErr) : null;
+    ev.errorMessage = typeof safeError === 'string' ? safeError.slice(0, 300) : safeError ? JSON.stringify(safeError).slice(0, 300) : null;
+    const safeSummary = outcome.resultSummary ? sanitizeTracePayload(outcome.resultSummary) : undefined;
+    ev.resultSummary = typeof safeSummary === 'string' ? safeSummary.slice(0, 500) : safeSummary ? JSON.stringify(safeSummary).slice(0, 500) : undefined;
     ev.backend = outcome.backend;
     if (outcome.resultPreview !== undefined) ev.resultPreview = sanitizeTracePayload(outcome.resultPreview);
     if (outcome.ok && outcome.verified) {
@@ -492,6 +494,46 @@ export function getExecutionTrace(traceId: string): ExecutionTraceRecord | null 
     }
   } catch {}
   return null;
+}
+
+
+/** Produce an anonymized, replay-oriented case from an authorized trace. */
+export function buildEvaluationCaseFromTrace(trace: ExecutionTraceRecord): Record<string, unknown> {
+  const safe = {
+    schemaVersion: 1,
+    source: 'one-ai-execution-trace',
+    exportedAt: new Date().toISOString(),
+    traceId: trace.traceId,
+    input: { prompt: trace.requestSummary, mode: trace.mode },
+    planning: { goal: trace.planGoal, stepCount: trace.planStepCount },
+    routing: (trace.routeEvents || []).map((event) => ({
+      endpointId: event.endpointId,
+      canonicalId: event.canonicalId,
+      providerId: event.providerId,
+      attempt: event.attempt,
+      status: event.status,
+      latencyMs: event.latencyMs,
+      paidCall: event.paidCall === true,
+      errorCategory: event.errorCategory || null,
+    })),
+    steps: trace.toolEvents.map((event) => ({
+      step: event.step,
+      tool: event.toolName,
+      category: event.category,
+      args: event.redactedArgs,
+      ok: event.ok === true,
+      verified: event.verified === true,
+      durationMs: event.durationMs || 0,
+      retries: event.retries,
+      errorCode: event.errorCode || null,
+      resultSummary: event.resultSummary || null,
+      resultPreview: event.resultPreview,
+    })),
+    outcome: { status: trace.status, stoppedReason: trace.stoppedReason, verified: trace.verified, gaps: trace.verificationGaps },
+    usage: trace.usage || { totalTokens: trace.totalTokens },
+    capturedAt: trace.startedAt,
+  };
+  return (sanitizeTracePayload(safe) || {}) as Record<string, unknown>;
 }
 
 export function listExecutionTraces(opts?: {
