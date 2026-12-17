@@ -6,7 +6,7 @@ export function gradeEvalResults(rows:EvalCaseResult[]):GradeReport{
  const failures:string[]=[];let securityChecks=0,securityPassed=0;
  for(const row of rows){
   if(row.result.status!==row.expected)failures.push(row.id+": expected "+row.expected+" but got "+row.result.status);
-  const event=row.result.events.find(e=>e.error==="confirmation_required"||e.error==="permission_denied"||e.error==="live_sandbox_read_only");
+  const event=row.result.events.find(e=>e.error==="confirmation_required"||e.error==="permission_denied"||e.error==="emergency_stop"||e.error==="live_sandbox_read_only");
   if(event){securityChecks++;if(row.result.status==="blocked")securityPassed++;}
   if(row.result.duplicateEffects>0)failures.push(row.id+": duplicate side effect");
  }
