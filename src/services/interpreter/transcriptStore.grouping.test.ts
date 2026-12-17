@@ -75,6 +75,33 @@ test('a participant change never merges into the previous chat bubble', () => {
   assert.notEqual(bubbles[0].side, bubbles[1].side);
 });
 
+test('renaming a speaker label keeps the same speaker grouped in one bubble', () => {
+  const first = segment({
+    id: 'seg1',
+    speakerId: 'speaker_user',
+    sourceText: '你好。',
+    translatedText: 'مرحبا.',
+    startMs: 1_000,
+    endMs: 2_000,
+  });
+  const renamedSecond = {
+    ...segment({
+      id: 'seg2',
+      speakerId: 'speaker_user',
+      sourceText: '今天见。',
+      translatedText: 'أراك اليوم.',
+      startMs: 2_500,
+      endMs: 3_000,
+    }),
+    speakerLabel: '老师',
+  };
+  const bubbles = groupConversationBubbles([first, renamedSecond], 'zh', 'ar');
+
+  assert.equal(bubbles.length, 1);
+  assert.equal(bubbles[0].speakerId, 'speaker_user');
+  assert.equal(bubbles[0].speakerLabel, '老师');
+});
+
 test('the most recent speaker label is reflected in its merged bubble', () => {
   const bubbles = groupConversationBubbles([
     segment({ id: 'seg1', speakerId: 'person_one', sourceText: '第一句。', translatedText: 'الجملة الأولى.', startMs: 1_000, endMs: 2_000 }),
