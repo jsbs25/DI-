@@ -109,7 +109,7 @@ test("production AgentExecutor executes a validated multi-step TaskPlanner plan 
     return{
      ok:true,
      summary:"Fixture record returned for "+query,
-     results:[{id:query.replace(/\\s+/g,"_"),summary:"Fixture record returned for "+query,source:"offline-e2e"}]
+     results:[{id:query.replace(/\s+/g,"_"),summary:"Fixture record returned for "+query,source:"offline-e2e"}]
     };
    }
   },
