@@ -20,20 +20,89 @@ export interface AIWorkspaceAction {
   };
 }
 
+export interface AIInlineMediaEpisode {
+  label: string;
+  streamUrl: string;
+  episodeNumber?: number;
+}
+
 export interface AIInlineMediaPlayer {
   id: string;
   title: string;
-  embedUrl: string;
-  category: '4k' | 'arabic_news';
-  language: 'en' | 'ar';
+  embedUrl?: string;
+  streamUrl?: string;
+  posterUrl?: string;
+  category: '4k' | 'arabic_news' | 'vod';
+  language: 'en' | 'ar' | 'zh';
   quality?: '4K';
+  episodes?: AIInlineMediaEpisode[];
+  selectedEpisode?: string;
 }
 
+const BLOCKED_MEDIA_HOSTS = new Set([
+  'localhost', 'ffzyplayer.com', 'lziplayer.com', 'jsjiexi.com',
+  'jisuzyjx.com', 'jisuzyjiexi.com', 'jx.xllmcms.com', 'jx.wujinkk.com',
+]);
+
+function safeDirectVideoUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    if (BLOCKED_MEDIA_HOSTS.has(host) || host.endsWith('.local') || host.endsWith('.internal')) return null;
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(':')) return null;
+    if (!/\.(?:m3u8|mp4)$/i.test(url.pathname)) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function safePosterUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 2048) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password) return undefined;
+    if (BLOCKED_MEDIA_HOSTS.has(url.hostname.toLowerCase())) return undefined;
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
 
 function parseAIInlineMediaPlayer(value: unknown): AIInlineMediaPlayer | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const item = value as Record<string, unknown>;
-  if (typeof item.embedUrl !== 'string' || typeof item.id !== 'string' ||
+  if (typeof item.id !== 'string' || typeof item.title !== 'string') return undefined;
+
+  if (item.category === 'vod') {
+    const streamUrl = safeDirectVideoUrl(item.streamUrl);
+    if (!streamUrl || item.language !== 'zh') return undefined;
+    const episodes = Array.isArray(item.episodes)
+      ? item.episodes
+          .filter((episode): episode is Record<string, unknown> => Boolean(episode) && typeof episode === 'object')
+          .map((episode) => ({
+            label: (typeof episode.label === 'string' ? episode.label : '播放').slice(0, 80),
+            streamUrl: safeDirectVideoUrl(episode.streamUrl) || '',
+            ...(Number(episode.episodeNumber) > 0 ? { episodeNumber: Number(episode.episodeNumber) } : {}),
+          }))
+          .filter((episode) => Boolean(episode.streamUrl))
+          .slice(0, 80)
+      : [];
+    return {
+      id: item.id.slice(0, 64),
+      title: item.title.slice(0, 120),
+      category: 'vod',
+      language: 'zh',
+      streamUrl,
+      ...(safePosterUrl(item.posterUrl) ? { posterUrl: safePosterUrl(item.posterUrl) } : {}),
+      episodes,
+      selectedEpisode: (typeof item.selectedEpisode === 'string' ? item.selectedEpisode : episodes[0]?.label || '播放').slice(0, 80),
+    };
+  }
+
+  if (typeof item.embedUrl !== 'string' ||
       (item.category !== '4k' && item.category !== 'arabic_news') ||
       (item.language !== 'en' && item.language !== 'ar')) return undefined;
 
@@ -59,7 +128,7 @@ function parseAIInlineMediaPlayer(value: unknown): AIInlineMediaPlayer | undefin
 
   return {
     id: item.id.slice(0, 64),
-    title: (typeof item.title === 'string' ? item.title : 'LIVE').slice(0, 120),
+    title: item.title.slice(0, 120),
     embedUrl: item.embedUrl,
     category: item.category,
     language: item.language,
