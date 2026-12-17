@@ -298,7 +298,7 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   workspace_project: '搜索或编辑工作区文件',
   background_task: '管理后台任务',
   tool_catalog: '查询可用工具目录',
-  open_live_media: '打开播放器',
+  open_live_media: '准备画面',
 };
 
 /** Unified confirmation policy: local delegated work may proceed; destructive or external actions pause. */
