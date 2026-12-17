@@ -167,8 +167,7 @@ export function parseVodXml(xml: string): VodRecord[] {
 export function parseEpisodes(record: VodRecord, expectedFlag: string): { group: string; episodes: VodEpisode[] } | null {
   const flags = record.playFrom.split('$$$');
   const groups = record.playUrl.split('$$$');
-  let groupIndex = flags.findIndex((flag) => flag.trim().toLowerCase().includes(expectedFlag));
-  if (groupIndex < 0 && flags.length === 1) groupIndex = 0;
+  const groupIndex = flags.findIndex((flag) => flag.trim().toLowerCase().includes(expectedFlag));
   if (groupIndex < 0 || !groups[groupIndex]) return null;
 
   const episodes: VodEpisode[] = [];
