@@ -76,7 +76,7 @@ test("MemoryService enforces owner isolation and rejects guest storage",async()=
 test("PersistentMemory upgrades an old SQLite facts table before creating status indexes",()=>{
  const legacyPath=path.join(root,"legacy_pre_v2.db");
  const oldDb=new DatabaseSync(legacyPath);
- oldDb.exec(\`
+ oldDb.exec(`
   CREATE TABLE persistent_memory_facts (
    id TEXT PRIMARY KEY,
    user_id TEXT NOT NULL,
@@ -90,10 +90,10 @@ test("PersistentMemory upgrades an old SQLite facts table before creating status
    expires_at INTEGER
   );
   CREATE INDEX idx_persistent_memory_facts_user ON persistent_memory_facts (user_id, updated_at DESC);
- \`);
- oldDb.prepare(\`INSERT INTO persistent_memory_facts
+ `);
+ oldDb.prepare(`INSERT INTO persistent_memory_facts
   (id,user_id,content,category,source,confidence,created_at,updated_at,expires_at)
-  VALUES (?,?,?,?,?,?,?,?,NULL)\`).run("old_fact_1","user_old","Old schema fact about cedar notebooks","note","legacy",0.9,100,100);
+  VALUES (?,?,?,?,?,?,?,?,NULL)`).run("old_fact_1","user_old","Old schema fact about cedar notebooks","note","legacy",0.9,100,100);
  oldDb.close();
  process.env.EARTH_ONE_AI_DB_FILE=legacyPath;
  closeRuntimeDb();
