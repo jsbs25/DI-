@@ -33,7 +33,8 @@ jobs:
           if [ -f evals/baselines/main.json ]; then
             npm run eval:diff
           else
-            echo 'Initial baseline bootstrap run passed; baseline artifact will be reviewed before merge.' >> "$GITHUB_STEP_SUMMARY"
+            npx tsx evals/runner/runEval.ts --bootstrap-baseline
+            echo 'Initial baseline generated from this deterministic run; review the artifact before merging.' >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Upload evaluation artifacts
         if: always()
