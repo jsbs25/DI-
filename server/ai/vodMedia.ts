@@ -38,6 +38,7 @@ interface VodProvider {
   id: string;
   endpoint: string;
   expectedPlayFlag: string;
+  allowHttp?: boolean;
 }
 
 interface VodRecord {
@@ -53,8 +54,10 @@ interface VodRecord {
 const PROVIDERS: VodProvider[] = [
   {
     id: 'feifan',
-    endpoint: 'https://api.ffzyapi.com/api.php/provide/vod/from/ffm3u8/at/xml/',
+    endpoint: 'http://api.ffzyapi.com/api.php/provide/vod/from/ffm3u8/at/xml/',
     expectedPlayFlag: 'ffm3u8',
+    // The provider documents this XML feed as HTTP-only; results are still required to be HTTPS direct media.
+    allowHttp: true,
   },
   {
     id: 'wujin',
@@ -197,7 +200,7 @@ async function fetchProvider(provider: VodProvider, title: string): Promise<Arra
       headers: { Accept: 'application/xml,text/xml;q=0.9,*/*;q=0.5', 'User-Agent': 'ONE-AI-Media/1.0' },
       timeoutMs: FETCH_TIMEOUT_MS,
       maxRedirects: 2,
-      allowHttp: false,
+      allowHttp: provider.allowHttp === true,
     });
     if (!response.ok) return [];
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
