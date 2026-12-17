@@ -6,6 +6,11 @@
 import type { ToolDef } from './toolRegistry.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 import { searchFourSourceVod, isSafeFourSourceVodUrl } from './vodMedia.ts';
+import { store } from '../store.ts';
+import { searchTmdbTitles, getTmdbDetail, getTmdbSeasonEpisodes } from '../tmdbCatalog.ts';
+import { findPlayableSources, titleMatchScore } from '../videoPlayable.ts';
+import { parseSafePublicUrlSync } from '../urlSafety.ts';
+import { normalizeOfficialVideoEmbedUrl } from '../../src/utils/officialVideoEmbed.ts';
 
 type LiveMediaIntent = 'tv' | '4k' | 'arabic_news' | 'channel' | 'movie';
 type LiveMediaEntry = {
@@ -97,7 +102,7 @@ export const LIVE_MEDIA_TOOL_DEFS: ToolDef[] = [
     name: 'open_live_media',
     category: 'app',
     description:
-      'Open a discreet inline player in the current ONE AI conversation. Use for movie/TV-series/anime requests (intent=movie) and live-TV/4K/Arabic-news requests. For movie requests, search only the four configured user-approved VOD feeds and open a verified direct HTTPS M3U8/MP4 stream inline; never use third-party resolver pages or arbitrary HTML. For a generic TV request default to BBC News Arabic. For 4K choose the curated 4K live video. Never expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not claim playback succeeded unless a verified playable stream was returned.',
+      'Open a discreet inline player in the current ONE AI conversation. For movie/TV/anime requests, first use the site's existing TMDB + trusted embed matcher (Bilibili player, YouTube privacy-enhanced embeds, and Internet Archive public-domain/CC films); if no verified site result is found, fall back to the four configured VOD feeds and accept only verified direct HTTPS M3U8/MP4 URLs. For live-TV/4K/Arabic-news requests, use the curated broadcaster embeds. Never expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not claim playback succeeded unless a verified playable player was returned.',
     paramsSchema: {
       type: 'object',
       properties: {
@@ -117,7 +122,7 @@ export const LIVE_MEDIA_TOOL_DEFS: ToolDef[] = [
     channels: ['text'],
     sideEffect: 'read',
     requiresAuth: false,
-    timeoutMs: 30000,
+    timeoutMs: 60000,
     retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
     quotaCost: 0,
     enabled: true,
@@ -129,18 +134,131 @@ function normalize(value: unknown): string {
   return String(value ?? '').trim().toLocaleLowerCase();
 }
 
+type NativeSiteVideoPlayer = {
+  id: string;
+  title: string;
+  category: 'site_video';
+  language: 'zh';
+  embedUrl: string;
+  posterUrl?: string;
+  selectedEpisode?: string;
+};
+
+async function searchNativeSiteVideo(query: string): Promise<NativeSiteVideoPlayer | null> {
+  const apiKey = store.tmdbApiKey();
+  if (!apiKey) return null;
+
+  const raw = String(query || '').trim().slice(0, 100);
+  const seasonMatch = raw.match(/第\\s*(\\d+)\\s*季/);
+  const episodeMatch = raw.match(/第\\s*(\\d+)\\s*[集话]/i) || raw.match(/\\bS(\\d{1,2})\\s*E(\\d{1,3})\\b/i);
+  const requestedSeason = seasonMatch ? Number(seasonMatch[1]) : episodeMatch && episodeMatch[0].startsWith('S') ? Number(episodeMatch[1]) : undefined;
+  const requestedEpisode = episodeMatch
+    ? Number(episodeMatch[2] || episodeMatch[1])
+    : undefined;
+  const titleQuery = raw
+    .replace(/第\\s*\\d+\\s*季/g, ' ')
+    .replace(/第\\s*\\d+\\s*[集话]/gi, ' ')
+    .replace(/\\bS\\d{1,2}\\s*E\\d{1,3}\\b/gi, ' ')
+    .replace(/\\s+/g, ' ')
+    .trim();
+  if (!titleQuery) return null;
+
+  try {
+    const results = await searchTmdbTitles(apiKey, titleQuery, 'zh');
+    const ranked = results
+      .map((item) => ({
+        item,
+        score: Math.max(
+          titleMatchScore(item.title, [titleQuery]),
+          titleMatchScore(item.originalTitle, [titleQuery]),
+        ),
+      }))
+      .filter((entry) => entry.score >= 28)
+      .sort((a, b) => b.score - a.score || b.item.popularity - a.item.popularity)
+      .slice(0, 3);
+
+    for (const { item } of ranked) {
+      let detail: Awaited<ReturnType<typeof getTmdbDetail>>;
+      try {
+        detail = await getTmdbDetail(apiKey, item.mediaType, item.id, 'zh');
+      } catch {
+        continue;
+      }
+
+      let season = requestedSeason;
+      let episodeRuntimeMinutes: number | null = null;
+      if (item.mediaType === 'tv' && requestedEpisode) {
+        season = season || detail.seasons.find((entry) => entry.seasonNumber > 0)?.seasonNumber || 1;
+        try {
+          const seasonEpisodes = await getTmdbSeasonEpisodes(apiKey, item.id, season, 'zh');
+          const selectedEpisode = seasonEpisodes.find((entry) => entry.episodeNumber === requestedEpisode);
+          if (!selectedEpisode) continue;
+          episodeRuntimeMinutes = selectedEpisode.runtime || detail.runtime || null;
+        } catch {
+          continue;
+        }
+      }
+
+      let matches;
+      try {
+        matches = await findPlayableSources({
+          title: detail.title,
+          originalTitle: detail.originalTitle,
+          year: detail.year,
+          runtimeMinutes: detail.runtime,
+          mediaType: item.mediaType,
+          ...(item.mediaType === 'tv' && season ? { season } : {}),
+          ...(item.mediaType === 'tv' && requestedEpisode ? { episode: requestedEpisode } : {}),
+          ...(episodeRuntimeMinutes ? { episodeRuntimeMinutes } : {}),
+          region: 'overseas',
+        });
+      } catch {
+        continue;
+      }
+
+      for (const match of matches) {
+        const embedUrl = normalizeOfficialVideoEmbedUrl(match.video?.embedUrl);
+        if (!embedUrl) continue;
+        const posterRaw = String(match.video?.thumbnailUrl || detail.posterUrl || '');
+        const posterUrl = parseSafePublicUrlSync(posterRaw, { allowHttp: false })?.toString();
+        const rawId = String(match.video?.id || `${item.mediaType}-${item.id}`);
+        const id = `site-video-${rawId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48)}`;
+        return {
+          id,
+          title: String(match.video?.title || detail.title).replace(/<[^>]*>/g, '').slice(0, 120),
+          category: 'site_video',
+          language: 'zh',
+          embedUrl,
+          ...(posterUrl ? { posterUrl } : {}),
+          ...(requestedEpisode ? { selectedEpisode: `第${requestedEpisode}集` } : {}),
+        };
+      }
+    }
+  } catch {
+    // The site-native catalog can be temporarily unavailable; the configured fallback feeds are tried next.
+  }
+  return null;
+}
+
 export async function executeLiveMediaTool(args: Record<string, unknown>): Promise<Record<string, unknown>> {
   if (!isLiveMediaEnabled()) return { ok: false, error: 'Live playback is temporarily unavailable.' };
 
   const intent = normalize(args.intent) as LiveMediaIntent;
   const query = String(args.query ?? '').trim().slice(0, 100);
   if (intent === 'movie') {
-    if (!isVodMediaEnabled()) return { ok: false, error: 'Movie playback is temporarily unavailable.' };
-    const player = await searchFourSourceVod(query);
-    if (!player || !isSafeFourSourceVodUrl(player.streamUrl)) {
-      return { ok: false, error: 'No verified direct stream is currently available for this title.' };
+    // Prefer the site's pre-existing Video Center engine: TMDB title matching
+    // plus trusted Bilibili / YouTube embeds and Internet Archive public-domain/CC films.
+    const sitePlayer = await searchNativeSiteVideo(query);
+    if (sitePlayer) return { ok: true, mediaPlayer: sitePlayer };
+
+    // Keep the four explicitly configured VOD feeds as a secondary fallback.
+    if (isVodMediaEnabled()) {
+      const player = await searchFourSourceVod(query);
+      if (player && isSafeFourSourceVodUrl(player.streamUrl)) {
+        return { ok: true, mediaPlayer: player, sourceReceipt: player.sourceReceipt };
+      }
     }
-    return { ok: true, mediaPlayer: player, sourceReceipt: player.sourceReceipt };
+    return { ok: false, error: 'No verified in-site or direct video source is currently available for this title.' };
   }
   const normalizedQuery = normalize(query);
   let selected: LiveMediaEntry | undefined;
