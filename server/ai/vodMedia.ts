@@ -123,7 +123,10 @@ export function titleScore(candidate: string, query: string): number {
 }
 
 export function safeDirectMediaUrl(raw: string): string | null {
-  const parsed = parseSafePublicUrlSync(raw, { allowHttp: false, maxLength: 2048 });
+  const normalized = String(raw || '')
+    .replace(/\|\|/g, '//')
+    .replace(/^(https?:\/\/[^/]+)\/{2,}/i, '$1/');
+  const parsed = parseSafePublicUrlSync(normalized, { allowHttp: false, maxLength: 2048 });
   if (!parsed || parsed.protocol !== 'https:') return null;
   if (PARSER_HOSTS.has(parsed.hostname.toLowerCase())) return null;
   if (!/\.(?:m3u8|mp4)$/i.test(parsed.pathname)) return null;
