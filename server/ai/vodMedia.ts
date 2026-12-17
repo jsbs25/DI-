@@ -97,7 +97,13 @@ function cleanText(value: unknown, max = 400): string {
   return String(value ?? '').replace(/<[^>]*>/g, '').trim().slice(0, max);
 }
 
-function nodeText(node: Element, tagName: string): string {
+type XmlElementLike = {
+  getElementsByTagName(tagName: string): {
+    item(index: number): { textContent: string | null } | null;
+  };
+};
+
+function nodeText(node: XmlElementLike, tagName: string): string {
   return cleanText(node.getElementsByTagName(tagName).item(0)?.textContent || '');
 }
 
