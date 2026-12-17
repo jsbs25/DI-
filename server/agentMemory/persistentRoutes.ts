@@ -27,7 +27,7 @@ export function registerPersistentMemoryRoutes(
   deps: PersistentMemoryRoutesDeps,
 ): void {
   const guardSwitch = (res: Response): boolean => {
-    if (!isOneAiSwitchOn('ONE_PERSISTENT_MEMORY_VEC')) {
+    if (!isOneAiSwitchOn('ONE_PERSISTENT_MEMORY_VEC') && !isOneAiSwitchOn('ONE_AI_MEMORY_SERVICE_V2')) {
       res.status(404).json({ error: 'persistent_memory_disabled' });
       return false;
     }
