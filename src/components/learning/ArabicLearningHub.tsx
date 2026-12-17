@@ -9,6 +9,10 @@ import {
   GraduationCap,
   Layers,
   Mic,
+  AudioWaveform,
+  CalendarCheck2,
+  Flame,
+  Languages,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import {
@@ -37,6 +41,11 @@ import { ReadingTrainer } from './intel/ReadingTrainer.tsx';
 import { TodayReviewQueue } from './intel/TodayReviewQueue.tsx';
 import { LearningArchive } from './intel/LearningArchive.tsx';
 import type { LearningAgentAction } from '../../agent/agentClient.ts';
+import { DailyFlowDashboard } from './flagship/DailyFlowDashboard.tsx';
+import { FsrsDailyDeck } from './flagship/FsrsDailyDeck.tsx';
+import { AcousticWaveLab } from './flagship/AcousticWaveLab.tsx';
+import { MorphologyAndGradedStudio } from './flagship/MorphologyAndGradedStudio.tsx';
+import { flagshipApi, type CefrLevel, type FlagshipLang, type FlagshipOverviewResponse } from './flagshipApi.ts';
 
 const STORAGE_KEY = 'earth_one_arabic_learning_v1';
 
@@ -48,6 +57,10 @@ interface ArabicLearningHubProps {
 }
 
 type MainTab =
+  | 'daily_flow'
+  | 'fsrs'
+  | 'acoustic'
+  | 'morphology'
   | 'arabic_live'
   | 'basics'
   | 'exam'
@@ -76,7 +89,36 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
   const isZh = lang === 'zh';
   const isRtl = lang === 'ar';
 
-  const [mainTab, setMainTab] = useState<MainTab>('arabic_live');
+  const [mainTab, setMainTab] = useState<MainTab>('daily_flow');
+  const [targetLang, setTargetLang] = useState<FlagshipLang>('ar');
+  const [overview, setOverview] = useState<FlagshipOverviewResponse | null>(null);
+  const [shadowSeedSentence, setShadowSeedSentence] = useState<string | undefined>(undefined);
+  const refreshOverview = async (langCode: FlagshipLang = targetLang) => {
+    try {
+      const data = await flagshipApi.getOverview(langCode);
+      setOverview(data);
+      if (data?.profile?.targetLang) {
+        setTargetLang(data.profile.targetLang);
+      }
+    } catch {}
+  };
+  const handleChangeStudyLang = async (nextLang: FlagshipLang) => {
+    setTargetLang(nextLang);
+    try {
+      await flagshipApi.updateProfile({ targetLang: nextLang });
+    } catch {}
+    await refreshOverview(nextLang);
+  };
+  const handleChangeCefr = async (nextLevel: CefrLevel) => {
+    try {
+      await flagshipApi.updateProfile({ cefrLevel: nextLevel });
+    } catch {}
+    await refreshOverview(targetLang);
+  };
+  useEffect(() => {
+    void refreshOverview(targetLang);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetLang]);
   const [intelEnabled, setIntelEnabled] = useState(false);
   const [intelView, setIntelView] = useState<IntelView>('home');
 
@@ -142,6 +184,10 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
   const masteredCount = Object.values(study.cards).filter((card) => card.repetitions >= 2).length;
 
   const coreNav: NavItem[] = [
+    { id: 'daily_flow', label: isZh ? '今日心流' : 'Daily Flow', icon: CalendarCheck2 },
+    { id: 'fsrs', label: isZh ? 'FSRS 5.0 记忆' : 'FSRS 5.0', icon: Flame },
+    { id: 'acoustic', label: isZh ? '声学波形评测' : 'Acoustic Lab', icon: AudioWaveform },
+    { id: 'morphology', label: isZh ? '词根精析 · i+1' : 'Morphology · i+1', icon: Languages },
     { id: 'arabic_live', label: isZh ? '实时口语对话' : 'Live Speaking', icon: Mic },
     { id: 'basics', label: isZh ? '语言基础' : 'Basics', icon: BookOpen },
     { id: 'exam', label: isZh ? '模拟考试' : 'Exams', icon: ClipboardCheck },
@@ -193,6 +239,19 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
           </div>
 
           <div className="flex items-center gap-3 sm:gap-4">
+            <select
+              aria-label={isZh ? '目标语言' : 'Target Language'}
+              value={targetLang}
+              onChange={(e) => setTargetLang(e.target.value as FlagshipLang)}
+              className="h-8 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 text-xs text-[color:var(--color-one-text)] outline-none"
+            >
+              <option value="ar">العربية · Arabic</option>
+              <option value="en">English · 英语</option>
+              <option value="zh">中文 · Chinese</option>
+              <option value="es">Español · 西语</option>
+              <option value="fr">Français · 法语</option>
+              <option value="ja">日本語 · 日语</option>
+            </select>
             <div className="hidden sm:flex items-center gap-3.5 text-xs text-[color:var(--color-one-text-muted)]">
               <span className="inline-flex items-center gap-1.5">
                 <span>{isZh ? '待复习' : 'Due'}</span>
@@ -313,6 +372,69 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
 
           {/* Main Workspace Area */}
           <main className="min-w-0 flex-1 px-4 py-5 pb-16 sm:px-6 lg:px-8">
+            {(mainTab === 'daily_flow' || mainTab === 'fsrs' || mainTab === 'acoustic' || mainTab === 'morphology') && !overview && (
+              <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-12 text-center">
+                <p className="text-sm text-[color:var(--color-one-text-muted)]">
+                  {isZh ? '正在同步 FSRS 5.0 记忆引擎与声学语言内核…' : 'Loading FSRS 5.0 & Acoustic Language Engines…'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void refreshOverview(targetLang)}
+                  className="mt-3 rounded-lg border border-[var(--color-one-border)] px-3 py-1.5 text-xs font-medium text-[color:var(--color-one-text)] hover:opacity-80 cursor-pointer"
+                >
+                  {isZh ? '重新同步' : 'Retry Sync'}
+                </button>
+              </div>
+            )}
+            {mainTab === 'daily_flow' && overview && (
+              <DailyFlowDashboard
+                lang={lang}
+                overview={overview}
+                onChangeStudyLang={(nextLang: FlagshipLang) => void handleChangeStudyLang(nextLang)}
+                onChangeCefr={(nextLevel: CefrLevel) => void handleChangeCefr(nextLevel)}
+                onJumpStep={(step) => setMainTab(step as MainTab)}
+              />
+            )}
+            {mainTab === 'fsrs' && overview && (
+              <FsrsDailyDeck
+                lang={lang}
+                studyLang={targetLang}
+                dueCards={overview.dueQueue}
+                allCards={overview.allCards}
+                librarySyncedCount={overview.fsrs.librarySyncedCount}
+                onCardsUpdated={() => void refreshOverview(targetLang)}
+                onContinueNextStep={() => setMainTab('acoustic')}
+                onPracticePhonetics={(sentence: string) => {
+                  setShadowSeedSentence(sentence);
+                  setMainTab('acoustic');
+                }}
+              />
+            )}
+            {mainTab === 'acoustic' && overview && (
+              <AcousticWaveLab
+                lang={lang}
+                studyLang={targetLang}
+                initialSentence={shadowSeedSentence}
+                prompts={overview.shadowPrompts}
+                history={overview.acousticHistory}
+                onAttemptRecorded={() => void refreshOverview(targetLang)}
+                onContinueNextStep={() => setMainTab('morphology')}
+              />
+            )}
+            {mainTab === 'morphology' && overview && (
+              <MorphologyAndGradedStudio
+                lang={lang}
+                studyLang={targetLang}
+                cefrLevel={overview.profile.cefrLevel}
+                libraryBooks={overview.libraryBooks}
+                onCardAdded={() => void refreshOverview(targetLang)}
+                onPracticeSentence={(sentence: string) => {
+                  setShadowSeedSentence(sentence);
+                  setMainTab('acoustic');
+                }}
+                onContinueNextStep={() => setMainTab('arabic_live')}
+              />
+            )}
             {mainTab === 'arabic_live' && <RealtimeArabicVoiceTutor lang={lang} memberNumber={memberNumber} />}
             {mainTab === 'basics' && <LanguageBasics lang={lang} />}
             {mainTab === 'exam' && <LanguageExamCenter lang={lang} memberNumber={memberNumber} />}

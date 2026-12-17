@@ -305,6 +305,9 @@ import { mountLibraryIntel } from './server/libraryIntel/index.ts';
 import { mountReadingEngine } from './server/readingEngine/index.ts';
 // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次）：语言智能，开关 ONE_LANGUAGE_INTEL 控制
 import { mountLanguageIntel } from './server/languageIntel/index.ts';
+import { registerLanguageFlagshipRoutes } from './server/languageIntel/flagshipRoutes.ts';
+import { proxyFetchWebPage, rewriteHtmlForProxy } from './server/browserProxyEngine.ts';
+import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
 import { mountLearningLoop } from './server/learningLoop/index.ts';
 import { recordReadingEvent } from './server/learningLoop/db.ts';
 import { mountMuseState } from './server/museState/index.ts';
@@ -6023,6 +6026,8 @@ async function buildTextResearchContext(
     return empty;
   }
 }
+
+app.post('/api/ai/hub-stream', async (req, res) => handleAIHubStream(req, res, store));
 
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const {
@@ -12893,20 +12898,20 @@ app.get('/api/browser/raw-html', async (req, res) => {
   } catch {
     return res.status(400).type('text/plain; charset=utf-8').send('网址不对，需要 http 或 https 开头的完整网址');
   }
-
   try {
+    const proxied = await proxyFetchWebPage(safeUrl.toString());
+    if (proxied.ok && proxied.html !== undefined) {
+      res.removeHeader('X-Frame-Options');
+      res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.type('text/html; charset=utf-8').send(proxied.html);
+    }
     const html = await fetchRawHtml(safeUrl.toString());
-    const baseHref = escapeHtml(`${safeUrl.protocol}//${safeUrl.host}${safeUrl.pathname.substring(0, safeUrl.pathname.lastIndexOf('/') + 1)}`);
-    const withBase = /<head([^>]*)>/i.test(html)
-      ? html.replace(/<head([^>]*)>/i, `<head$1><base href="${baseHref}">`)
-      : `<base href="${baseHref}">${html}`;
-    const cleaned = withBase
-      .replace(/<meta[^>]+http-equiv=["']?X-Frame-Options["']?[^>]*>/gi, '')
-      .replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '');
+    const rewritten = rewriteHtmlForProxy(html, safeUrl);
     res.removeHeader('X-Frame-Options');
     res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.type('text/html; charset=utf-8').send(cleaned);
+    return res.type('text/html; charset=utf-8').send(rewritten);
   } catch (err: any) {
     res.status(502).type('text/plain; charset=utf-8').send(err?.message || 'Unable to fetch this URL');
   }
@@ -14019,6 +14024,7 @@ async function startServer() {
   // ONE LANGUAGE INTELLIGENCE：语言智能挂载（ONE_LANGUAGE_INTEL 开关控制；
   // 关时直接 return 不挂载任何路由零行为变化；必须在 vite 中间件/SPA fallback 之前）。
   try {
+    registerLanguageFlagshipRoutes(app, (req) => getSessionUser(req) ?? null);
     await mountLanguageIntel(app, { getSessionUser, verifyMutationOrigin });
   } catch (err) {
     console.warn('[ONE Language Intelligence] 挂载失败（不影响主服务）:', err);

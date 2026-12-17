@@ -3429,3 +3429,6 @@ html.pwa-ios-standalone .one-lib-topbar.i2-glass {
   box-shadow: none !important;
   opacity: 1 !important;
 }
+
+.font-calligraphy { font-family: 'Amiri', 'Scheherazade New', 'Noto Naskh Arabic', serif; }
+.font-tabular { font-variant-numeric: tabular-nums; }
