@@ -73,6 +73,8 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次，Boss「全部提交上去/都开了」）：
   // 语言智能新系统默认开；env ONE_LANGUAGE_INTEL=0 关回滚（关时 languageIntel 不挂载路由）。
   ONE_LANGUAGE_INTEL: true,
+  // ONE VIDEO INTELLIGENCE：影视检索工具接入 AI 中心，env ONE_AI_VIDEO_INTEL=0 可回滚。
+  ONE_AI_VIDEO_INTEL: true,
   // 语言基础（2026-11-30 Boss 下达）：每种语言的基础课程入口默认开；
   // env ONE_LANGUAGE_BASICS=0 关回滚（关时 /api/learning/basics/* 返回 404）。
   ONE_LANGUAGE_BASICS: true,
