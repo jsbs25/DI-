@@ -374,11 +374,6 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-int
   color: #FFFFFF !important;
 }
 
-html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="bg-white"]:not([class*="dark:bg-white"]) {
-  background-color: #121417 !important;
-  color: #F2F3F5;
-}
-
 /* Bring legacy hard-coded blue accent classes onto the same signal-orange
    without touching other semantic colours (success, warning, danger). */
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="text-[#2563EB]"],
