@@ -122,8 +122,8 @@ export const OnboardingModal: React.FC<OnboardingModalProps> = ({
     'w-full px-3.5 py-2.5 rounded-xl bg-white/65 dark:bg-slate-900/60 backdrop-blur-md border border-sky-900/15 dark:border-sky-300/18 text-slate-900 dark:text-sky-50 focus:outline-none focus:border-sky-500 dark:focus:border-sky-400 transition-colors';
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#030916]/72 backdrop-blur-xl flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
-      <div className="w-full max-w-xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain bg-[#f4f9ff]/84 dark:bg-[#081326]/82 backdrop-blur-2xl border border-sky-900/15 dark:border-sky-300/22 rounded-[28px] shadow-[0_24px_80px_rgba(2,8,23,0.52)] space-y-5 sm:space-y-6 p-5 sm:p-8 animate-in fade-in duration-300">
+    <div className="one-industrial-onboarding-overlay fixed inset-0 z-50 bg-[#030916]/72 backdrop-blur-xl flex items-center justify-center p-3 sm:p-4 overflow-y-auto overscroll-contain">
+      <div className="one-industrial-onboarding-panel w-full max-w-xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain bg-[#f4f9ff]/84 dark:bg-[#081326]/82 backdrop-blur-2xl border border-sky-900/15 dark:border-sky-300/22 rounded-[28px] shadow-[0_24px_80px_rgba(2,8,23,0.52)] space-y-5 sm:space-y-6 p-5 sm:p-8 animate-in fade-in duration-300">
         {/* Top Progress Indicator */}
         <div className="space-y-3">
           <div className="flex items-center justify-between text-xs text-sky-600 dark:text-sky-300">
