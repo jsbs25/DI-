@@ -24,6 +24,8 @@ export const PERSISTENT_FACT_CATEGORIES: PersistentFactCategory[] = [
   'note',
 ];
 
+export type PersistentMemoryStatus = 'active' | 'superseded' | 'deleted';
+
 export interface PersistentMemoryFact {
   id: string;
   userId: string;
@@ -31,6 +33,12 @@ export interface PersistentMemoryFact {
   category: PersistentFactCategory;
   source: string;
   confidence: number;
+  canonicalKey: string;
+  keywords: string;
+  importance: number;
+  status: PersistentMemoryStatus;
+  supersededBy: string | null;
+  legacyMemoryId: string | null;
   hasVector: boolean;
   createdAt: number;
   updatedAt: number;
@@ -63,6 +71,12 @@ interface FactRow {
   created_at: number;
   updated_at: number;
   expires_at: number | null;
+  canonical_key: string;
+  keywords: string;
+  importance: number;
+  status: string;
+  superseded_by: string | null;
+  legacy_memory_id: string | null;
 }
 
 interface EventRow {
@@ -106,7 +120,7 @@ function ensurePersistentMemoryTables(db: DatabaseSync): void {
       expires_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_persistent_memory_facts_user
-      ON persistent_memory_facts (user_id, updated_at DESC);
+      ON persistent_memory_facts (user_id, status, updated_at DESC);
 
     CREATE TABLE IF NOT EXISTS persistent_memory_events (
       id TEXT PRIMARY KEY,
@@ -119,6 +133,24 @@ function ensurePersistentMemoryTables(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_persistent_memory_events_user
       ON persistent_memory_events (user_id, created_at DESC);
   `);
+  // Idempotent additive migration: old facts remain active until copied/reconciled.
+  const columns = db.prepare('PRAGMA table_info(persistent_memory_facts)').all() as Array<{ name: string }>;
+  const names = new Set(columns.map((column) => String(column.name)));
+  const additions: Array<[string, string]> = [
+    ['canonical_key', "TEXT NOT NULL DEFAULT ''"],
+    ['keywords', "TEXT NOT NULL DEFAULT ''"],
+    ['importance', 'INTEGER NOT NULL DEFAULT 5'],
+    ['status', "TEXT NOT NULL DEFAULT 'active'"],
+    ['superseded_by', 'TEXT'],
+    ['legacy_memory_id', 'TEXT'],
+  ];
+  for (const [name, definition] of additions) {
+    if (!names.has(name)) db.exec(`ALTER TABLE persistent_memory_facts ADD COLUMN ${name} ${definition}`);
+  }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_persistent_memory_legacy_id
+    ON persistent_memory_facts (user_id, legacy_memory_id) WHERE legacy_memory_id IS NOT NULL`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_persistent_memory_active_canonical
+    ON persistent_memory_facts (user_id, status, canonical_key)`);
   initializedDb = db;
 }
 
@@ -132,6 +164,12 @@ function hydrateFact(row: FactRow): PersistentMemoryFact {
       : 'note',
     source: row.source,
     confidence: Number(row.confidence ?? 0.9),
+    canonicalKey: String(row.canonical_key || ''),
+    keywords: String(row.keywords || ''),
+    importance: Math.max(1, Math.min(10, Number(row.importance ?? 5))),
+    status: row.status === 'superseded' || row.status === 'deleted' ? row.status : 'active',
+    supersededBy: row.superseded_by ? String(row.superseded_by) : null,
+    legacyMemoryId: row.legacy_memory_id ? String(row.legacy_memory_id) : null,
     hasVector: Boolean(row.embedding_blob && row.embedding_blob.byteLength >= 16),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -246,59 +284,104 @@ export async function createPersistentFact(input: {
   category?: PersistentFactCategory;
   source?: string;
   confidence?: number;
+  importance?: number;
+  canonicalKey?: string;
+  keywords?: string;
+  legacyMemoryId?: string | null;
+  replacesConflictingKey?: boolean;
   expiresAt?: number | null;
   skipVector?: boolean;
 }): Promise<{ ok: boolean; fact?: PersistentMemoryFact; error?: string }> {
-  if (!isEligiblePersistentUserId(input.userId)) {
-    return { ok: false, error: 'guest_memory_forbidden' };
-  }
+  if (!isEligiblePersistentUserId(input.userId)) return { ok: false, error: 'guest_memory_forbidden' };
   const content = String(input.content || '').trim().slice(0, 1200);
   if (!content) return { ok: false, error: 'content_required' };
 
   const db = getRuntimeDb();
   ensurePersistentMemoryTables(db);
-
   const now = Date.now();
   const category: PersistentFactCategory =
-    input.category && PERSISTENT_FACT_CATEGORIES.includes(input.category)
-      ? input.category
-      : 'note';
+    input.category && PERSISTENT_FACT_CATEGORIES.includes(input.category) ? input.category : 'note';
   const source = String(input.source || 'user').trim().slice(0, 120) || 'user';
   const confidence = Math.max(0.1, Math.min(1, Number(input.confidence ?? 0.9)));
+  const importance = Math.max(1, Math.min(10, Math.round(Number(input.importance ?? 5))));
+  const canonicalKey = String(input.canonicalKey || '').trim().slice(0, 160);
+  const keywords = String(input.keywords || content).trim().slice(0, 600);
+  const legacyMemoryId = input.legacyMemoryId ? String(input.legacyMemoryId).slice(0, 96) : null;
   const expiresAt = typeof input.expiresAt === 'number' && input.expiresAt > now ? input.expiresAt : null;
 
-  const vec = await computeSingleEmbeddingLimited(content, input.skipVector);
-  const blob = float32ToBytes(vec);
+  // Stable migration identity is checked before content deduplication. Replaying a migration is safe.
+  const existingByLegacyId = legacyMemoryId
+    ? db.prepare('SELECT * FROM persistent_memory_facts WHERE user_id = ? AND legacy_memory_id = ? LIMIT 1')
+        .get(input.userId, legacyMemoryId) as unknown as FactRow | undefined
+    : undefined;
+  if (existingByLegacyId) return { ok: true, fact: hydrateFact(existingByLegacyId) };
 
-  // Deduplicate exact same fact text for this user
-  const existing = db
-    .prepare('SELECT id FROM persistent_memory_facts WHERE user_id = ? AND content = ? LIMIT 1')
-    .get(input.userId, content) as { id: string } | undefined;
-
-  if (existing) {
+  const existingExact = db.prepare(
+    "SELECT * FROM persistent_memory_facts WHERE user_id = ? AND content = ? AND status = 'active' LIMIT 1"
+  ).get(input.userId, content) as unknown as FactRow | undefined;
+  if (existingExact && !legacyMemoryId) {
     db.prepare(
       `UPDATE persistent_memory_facts
-       SET category = ?, source = ?, confidence = ?, embedding_blob = COALESCE(?, embedding_blob),
-           updated_at = ?, expires_at = ?
-       WHERE id = ? AND user_id = ?`,
-    ).run(category, source, confidence, blob, now, expiresAt, existing.id, input.userId);
-    const updated = db
-      .prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
-      .get(existing.id, input.userId) as unknown as FactRow;
+       SET category = ?, source = ?, confidence = MAX(confidence, ?), importance = MAX(importance, ?),
+           canonical_key = CASE WHEN canonical_key = '' THEN ? ELSE canonical_key END,
+           keywords = CASE WHEN keywords = '' THEN ? ELSE keywords END,
+           embedding_blob = COALESCE(embedding_blob, ?), updated_at = ?, expires_at = ?
+       WHERE id = ? AND user_id = ? AND status = 'active'`,
+    ).run(category, source, confidence, importance, canonicalKey, keywords,
+      float32ToBytes(await computeSingleEmbeddingLimited(content, input.skipVector)),
+      now, expiresAt, existingExact.id, input.userId);
+    const updated = db.prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
+      .get(existingExact.id, input.userId) as unknown as FactRow;
     return { ok: true, fact: hydrateFact(updated) };
   }
 
+  const vec = await computeSingleEmbeddingLimited(content, input.skipVector);
+  const blob = float32ToBytes(vec);
   const id = newRuntimeId('mem');
-  db.prepare(
-    `INSERT INTO persistent_memory_facts
-      (id, user_id, content, category, source, confidence, embedding_blob, created_at, updated_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, input.userId, content, category, source, confidence, blob, now, now, expiresAt);
 
-  const row = db
-    .prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (canonicalKey && input.replacesConflictingKey !== false) {
+      db.prepare(
+        `UPDATE persistent_memory_facts
+         SET status = 'superseded', superseded_by = ?, updated_at = ?
+         WHERE user_id = ? AND canonical_key = ? AND status = 'active'`,
+      ).run(id, now, input.userId, canonicalKey);
+    }
+    db.prepare(
+      `INSERT INTO persistent_memory_facts
+        (id, user_id, content, category, source, confidence, embedding_blob, created_at, updated_at, expires_at,
+         canonical_key, keywords, importance, status, superseded_by, legacy_memory_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', NULL, ?)`,
+    ).run(id, input.userId, content, category, source, confidence, blob, now, now, expiresAt,
+      canonicalKey, keywords, importance, legacyMemoryId);
+    db.exec('COMMIT');
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch {}
+    // A competing migration may have inserted the same legacy ID first.
+    if (legacyMemoryId) {
+      const row = db.prepare('SELECT * FROM persistent_memory_facts WHERE user_id = ? AND legacy_memory_id = ? LIMIT 1')
+        .get(input.userId, legacyMemoryId) as unknown as FactRow | undefined;
+      if (row) return { ok: true, fact: hydrateFact(row) };
+    }
+    throw error;
+  }
+
+  const row = db.prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
     .get(id, input.userId) as unknown as FactRow;
   return { ok: true, fact: hydrateFact(row) };
+}
+
+export function supersedePersistentFact(userId: string, factId: string, supersededBy: string): boolean {
+  if (!isEligiblePersistentUserId(userId)) return false;
+  const db = getRuntimeDb();
+  ensurePersistentMemoryTables(db);
+  const result = db.prepare(
+    `UPDATE persistent_memory_facts
+     SET status = 'superseded', superseded_by = ?, embedding_blob = NULL, updated_at = ?
+     WHERE id = ? AND user_id = ? AND status = 'active'`,
+  ).run(String(supersededBy || '').slice(0, 96), Date.now(), factId, userId);
+  return Number(result.changes || 0) > 0;
 }
 
 export function listPersistentFacts(
@@ -315,14 +398,14 @@ export function listPersistentFacts(
     ? (db
         .prepare(
           `SELECT * FROM persistent_memory_facts
-           WHERE user_id = ? AND category = ? AND (expires_at IS NULL OR expires_at > ?)
+           WHERE user_id = ? AND status = 'active' AND category = ? AND (expires_at IS NULL OR expires_at > ?)
            ORDER BY updated_at DESC LIMIT ?`,
         )
         .all(userId, opts.category, now, limit) as unknown as FactRow[])
     : (db
         .prepare(
           `SELECT * FROM persistent_memory_facts
-           WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)
+           WHERE user_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)
            ORDER BY updated_at DESC LIMIT ?`,
         )
         .all(userId, now, limit) as unknown as FactRow[]);
@@ -345,7 +428,7 @@ export async function updatePersistentFact(input: {
   ensurePersistentMemoryTables(db);
 
   const existing = db
-    .prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ? LIMIT 1')
+    .prepare("SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ? AND status = 'active' LIMIT 1")
     .get(input.factId, input.userId) as unknown as FactRow | undefined;
   if (!existing) return { ok: false, error: 'fact_not_found' };
 
@@ -392,8 +475,9 @@ export function deletePersistentFact(
   const db = getRuntimeDb();
   ensurePersistentMemoryTables(db);
   const res = db
-    .prepare('DELETE FROM persistent_memory_facts WHERE id = ? AND user_id = ?')
-    .run(factId, userId);
+    .prepare(\`UPDATE persistent_memory_facts SET status = 'deleted', superseded_by = NULL,
+      embedding_blob = NULL, updated_at = ? WHERE id = ? AND user_id = ? AND status = 'active'\`)
+    .run(Date.now(), factId, userId);
   return { ok: true, deleted: Number(res.changes || 0) > 0 };
 }
 
@@ -417,14 +501,14 @@ export async function queryPersistentFacts(input: {
     ? (db
         .prepare(
           `SELECT * FROM persistent_memory_facts
-           WHERE user_id = ? AND category = ? AND (expires_at IS NULL OR expires_at > ?)
+           WHERE user_id = ? AND status = 'active' AND category = ? AND (expires_at IS NULL OR expires_at > ?)
            ORDER BY updated_at DESC LIMIT 400`,
         )
         .all(input.userId, input.category, now) as unknown as FactRow[])
     : (db
         .prepare(
           `SELECT * FROM persistent_memory_facts
-           WHERE user_id = ? AND (expires_at IS NULL OR expires_at > ?)
+           WHERE user_id = ? AND status = 'active' AND (expires_at IS NULL OR expires_at > ?)
            ORDER BY updated_at DESC LIMIT 400`,
         )
         .all(input.userId, now) as unknown as FactRow[]);
@@ -436,7 +520,7 @@ export async function queryPersistentFacts(input: {
 
   const hits: PersistentMemorySearchHit[] = [];
   for (const row of rows) {
-    const lex = computeLexicalScore(q, row.content);
+    const lex = computeLexicalScore(q, row.content + ' ' + String(row.keywords || ''));
     let score = lex;
     let mode: 'hybrid' | 'lexical' = 'lexical';
 
