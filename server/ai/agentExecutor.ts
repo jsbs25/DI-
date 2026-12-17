@@ -822,6 +822,7 @@ async function runAgentTaskInner(
       toolId: def.id,
       toolName: call.name,
       category: def.category || inferToolCategory(def),
+      schema: def.paramsSchema,
       args: call.args,
       parallelBatchId: opts?.parallelBatchId,
     });
