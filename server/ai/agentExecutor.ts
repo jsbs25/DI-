@@ -2207,7 +2207,7 @@ async function runAgentTaskInner(
     trace.setBrowserState(getBrowserPoolMetrics() as unknown as Record<string, unknown>);
     trace.setContainerState(getCommandRunnerMetrics() as unknown as Record<string, unknown>);
   } catch {}
-  if (isOneAiSwitchOn('ONE_AI_TRACE_CAPTURE_FINAL_REPLY')) trace.setFinalReply(reply);
+  trace.setFinalReply(reply);
   trace.setUsage({ totalTokens, paidCalls: trace.record.routeEvents?.filter((event) => event.paidCall).length || 0, estimatedCostUsd: (trace.record.routeEvents || []).reduce((sum, event) => sum + (event.estimatedCostUsd || 0), 0) });
   trace.finalize({
     status: finalStatus as ExecutionTraceRecorder['record']['status'],
