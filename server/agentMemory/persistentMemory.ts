@@ -523,12 +523,11 @@ export async function updatePersistentFact(input: {
     typeof input.importance === 'number'
       ? Math.max(1, Math.min(10, Math.round(input.importance)))
       : existing.importance;
+  const contentChanged = nextContent !== existing.content;
   const nextKeywords =
     typeof input.keywords === 'string' && input.keywords.trim()
       ? input.keywords.trim().slice(0, 1000)
       : (contentChanged ? nextContent : existing.keywords);
-
-  const contentChanged = nextContent !== existing.content;
   const nextBlob = contentChanged
     ? float32ToBytes(await computeSingleEmbeddingLimited(nextContent, input.skipVector))
     : existing.embedding_blob;
