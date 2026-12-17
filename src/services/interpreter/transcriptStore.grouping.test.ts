@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { ReconciledTranscriptSegment } from './types.ts';
+import { CONVERSATION_BUBBLE_MERGE_WINDOW_MS, groupConversationBubbles } from './transcriptStore.ts';
+
+function segment(input: {
+  id: string;
+  channel?: 'A' | 'B';
+  speakerId?: string;
+  sourceLanguage?: string;
+  targetLanguage?: string;
+  sourceText: string;
+  translatedText: string;
+  startMs: number;
+  endMs: number;
+  finalized?: boolean;
+}): ReconciledTranscriptSegment {
+  const finalized = input.finalized ?? true;
+  return {
+    segmentId: input.id,
+    sequenceNumber: Number(input.id.replace(/\D/g, '')) || 1,
+    version: 1,
+    channel: input.channel || 'A',
+    speakerId: input.speakerId || (input.channel === 'B' ? 'spk_b' : 'spk_a'),
+    speakerLabel: input.channel === 'B' ? '对方' : '我',
+    speakerUncertain: false,
+    sourceLanguage: input.sourceLanguage || (input.channel === 'B' ? 'ar' : 'zh'),
+    targetLanguage: input.targetLanguage || (input.channel === 'B' ? 'zh' : 'ar'),
+    sourceText: input.sourceText,
+    translatedText: input.translatedText,
+    state: finalized ? 'finalized' : 'recognizing',
+    startMs: input.startMs,
+    endMs: input.endMs,
+    isFinalized: finalized,
+    isRevision: false,
+    confidence: 0.96,
+    provider: 'test',
+    recordingId: null,
+    createdAt: new Date(input.startMs).toISOString(),
+    lastUpdatedMs: input.endMs,
+  };
+}
+
+test('the live compare grouping window is fixed at four seconds', () => {
+  assert.equal(CONVERSATION_BUBBLE_MERGE_WINDOW_MS, 4_000);
+});
+
+test('same speaker and channel merge when the gap is exactly four seconds', () => {
+  const bubbles = groupConversationBubbles([
+    segment({ id: 'seg1', sourceText: '你好。', translatedText: 'مرحبا.', startMs: 1_000, endMs: 2_000 }),
+    segment({ id: 'seg2', sourceText: '你好吗？', translatedText: 'كيف حالك؟', startMs: 6_000, endMs: 7_000 }),
+  ], 'zh', 'ar');
+
+  assert.equal(bubbles.length, 1);
+  assert.match(bubbles[0].sourceText, /你好/);
+  assert.match(bubbles[0].sourceText, /你好吗/);
+});
+
+test('same speaker starts a new bubble when the pause exceeds four seconds', () => {
+  const bubbles = groupConversationBubbles([
+    segment({ id: 'seg1', sourceText: '你好。', translatedText: 'مرحبا.', startMs: 1_000, endMs: 2_000 }),
+    segment({ id: 'seg2', sourceText: '你好吗？', translatedText: 'كيف حالك؟', startMs: 6_001, endMs: 7_000 }),
+  ], 'zh', 'ar');
+
+  assert.equal(bubbles.length, 2);
+});
+
+test('a participant change never merges into the previous chat bubble', () => {
+  const bubbles = groupConversationBubbles([
+    segment({ id: 'seg1', channel: 'A', speakerId: 'speaker_user', sourceText: '你好。', translatedText: 'مرحبا.', startMs: 1_000, endMs: 2_000 }),
+    segment({ id: 'seg2', channel: 'B', speakerId: 'speaker_guest', sourceLanguage: 'ar', targetLanguage: 'zh', sourceText: 'أهلاً.', translatedText: '你好。', startMs: 2_100, endMs: 3_000 }),
+  ], 'zh', 'ar');
+
+  assert.equal(bubbles.length, 2);
+  assert.notEqual(bubbles[0].side, bubbles[1].side);
+});
+
+test('different identified speakers on the same channel remain separate', () => {
+  const bubbles = groupConversationBubbles([
+    segment({ id: 'seg1', speakerId: 'person_one', sourceText: '第一位。', translatedText: 'الأول.', startMs: 1_000, endMs: 2_000 }),
+    segment({ id: 'seg2', speakerId: 'person_two', sourceText: '第二位。', translatedText: 'الثاني.', startMs: 2_500, endMs: 3_000 }),
+  ], 'zh', 'ar');
+
+  assert.equal(bubbles.length, 2);
+});
+
+test('generic speaker IDs may merge only within their own channel', () => {
+  const bubbles = groupConversationBubbles([
+    segment({ id: 'seg1', channel: 'A', speakerId: 'spk_a', sourceText: '甲。', translatedText: 'أ.', startMs: 1_000, endMs: 2_000 }),
+    segment({ id: 'seg2', channel: 'B', speakerId: 'spk_b', sourceLanguage: 'ar', targetLanguage: 'zh', sourceText: 'ب.', translatedText: '乙。', startMs: 2_100, endMs: 3_000 }),
+  ], 'zh', 'ar');
+
+  assert.equal(bubbles.length, 2);
+});
+
+test('one streaming partial is represented by one active bubble', () => {
+  const bubbles = groupConversationBubbles([
+    segment({
+      id: 'seg1',
+      sourceText: '我想去',
+      translatedText: 'أريد الذهاب',
+      startMs: 1_000,
+      endMs: 2_000,
+      finalized: false,
+    }),
+  ], 'zh', 'ar');
+
+  assert.equal(bubbles.length, 1);
+  assert.equal(bubbles[0].isLive, true);
+  assert.equal(bubbles[0].segments.length, 1);
+});
