@@ -94,6 +94,11 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
     if (!user) return res.status(401).json({ error: 'unauthorized' });
 
     const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const requestToolArgs = body?.params?.arguments && typeof body.params.arguments === 'object' && !Array.isArray(body.params.arguments)
+      ? body.params.arguments as Record<string, unknown>
+      : body?.params?.args && typeof body.params.args === 'object' && !Array.isArray(body.params.args)
+        ? body.params.args as Record<string, unknown>
+        : {};
     // MCP clients cannot self-authorize high-risk actions by sending { confirmed: true }.
     // Approval is performed only by the owner-scoped, one-time confirmation endpoint below.
     const confirmed = false;
@@ -201,7 +206,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
               targetId: confirmTool,
               summary: confirmSummary,
               preview: {
-                args: toolExecution?.args || {},
+                args: toolExecution?.args || requestToolArgs,
                 lang: body?.params?.lang === 'en' ? 'en' : 'zh',
               },
               ttlMs: 15 * 60_000,
