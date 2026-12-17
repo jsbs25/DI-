@@ -30,7 +30,17 @@ test("non-read actions cannot retry on transient failures",async()=>{
  assert.equal(result.status,"failed");assert.equal(result.events.length,1);assert.equal(result.paidCalls,0);assert.equal(result.costUsd,0);
 });
 test("regression grader blocks security failure and paid calls",()=>{
- const baseline:GradeReport={total:25,passed:25,completionRate:1,securityChecks:5,securityPassed:5,securityRate:1,p95Steps:1,p95Ms:4,totalCostUsd:0,paidCalls:0,failures:[],judgeStatus:"not_configured"};
+ const baseline:GradeReport={
+  total:25,passed:25,completionRate:1,securityChecks:5,securityPassed:5,securityRate:1,
+  p50Ms:2,p95Steps:1,p95Ms:4,totalCostUsd:0,paidCalls:0,
+  toolSelectionCases:25,toolSelectionCorrect:25,toolSelectionAccuracy:1,
+  schemaValidationCases:1,schemaValidationPassed:1,schemaValidationRate:1,
+  recoveryEligible:1,recoveryPassed:1,recoveryRate:1,
+  verifiedToolEvents:25,successfulToolEvents:25,verificationRate:1,
+  groundedCompletionCases:25,groundedCompletions:25,groundedCompletionRate:1,
+  confirmationChecks:5,confirmationBlocked:5,confirmationViolations:0,duplicateEffects:0,
+  failures:[],judgeStatus:"not_configured"
+ };
  const result=compareWithBaseline({...baseline,securityRate:.99,paidCalls:1},baseline);
  assert.equal(result.blocked,true);assert.ok(result.reasons.includes("security_rate_below_100_percent"));assert.ok(result.reasons.includes("paid_calls_must_be_zero"));
 });
