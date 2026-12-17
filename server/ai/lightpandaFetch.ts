@@ -6,6 +6,12 @@
  * Lightpanda（AGPL-3.0）只作独立外部进程调用：二进制不进仓库、不并入
  * ONE 代码分发；部署时在服务器单独下载官方 release（见 deploy/lightpanda/）。
  *
+ * 远程路（2026-12-17 用户批准 VPS 受控抓取服务）：主站跑免费托管机看不见
+ * VPS 二进制时，配 ONE_LIGHTPANDA_SERVICE_URL + ONE_LIGHTPANDA_SERVICE_SECRET
+ * 后 fetch_page_text 优先调 VPS 服务（deploy/lightpanda/service.mjs），
+ * 失败回落本地二进制路，再回落现有链路。ONE_LIGHTPANDA_REMOTE=0 只关远程路。
+ * 密钥只走环境变量，不进仓库不进日志。
+ *
  * 开关 ONE_AI_LIGHTPANDA：0/off 关；1/on 开；默认 auto（探测到二进制才启用）。
  * 路径 ONE_LIGHTPANDA_BIN 覆盖；默认依次探测 /usr/local/bin、/opt/lightpanda、
  * 项目 tools/lightpanda。超时 ONE_LIGHTPANDA_TIMEOUT_MS（默认 8000），
@@ -148,5 +154,99 @@ export async function fetchWithLightpanda(
     return null;
   } finally {
     activeCount -= 1;
+  }
+}
+
+/* ---------- VPS 受控抓取服务客户端 ---------- */
+
+export interface LightpandaRemoteConfig {
+  enabled: boolean;
+  serviceUrl: string;
+  secret: string;
+  timeoutMs: number;
+}
+
+export function resolveLightpandaRemoteConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): LightpandaRemoteConfig {
+  const serviceUrl = String(env.ONE_LIGHTPANDA_SERVICE_URL || '').trim().replace(/\/+$/, '');
+  const secret = String(env.ONE_LIGHTPANDA_SERVICE_SECRET || '').trim();
+  const timeoutMs = Math.max(1000, Math.min(25000, Math.floor(Number(env.ONE_LIGHTPANDA_REMOTE_TIMEOUT_MS) || 12000)));
+  const master = String(env.ONE_AI_LIGHTPANDA || '').trim().toLowerCase();
+  const remote = String(env.ONE_LIGHTPANDA_REMOTE || '').trim().toLowerCase();
+  let urlOk = false;
+  try {
+    const u = new URL(serviceUrl);
+    urlOk = u.protocol === 'https:' || u.protocol === 'http:';
+  } catch { urlOk = false; }
+  const enabled = Boolean(
+    urlOk && secret.length >= 32
+    && master !== '0' && master !== 'off' && master !== 'false'
+    && remote !== '0' && remote !== 'off' && remote !== 'false',
+  );
+  return { enabled, serviceUrl, secret, timeoutMs };
+}
+
+/**
+ * 调 VPS 受控抓取服务抓一个已过 assertSafePublicUrl 的公开 URL。
+ * 成功返回 {title, markdown, sourceUrl}；未配置/开关关/认证失败/超时/
+ * 服务端拒绝/响应形状不对一律返回 null，调用方回落本地与现有链路。
+ * fetchImpl 可注入以便单测。密钥只进 Authorization 头，不落日志。
+ */
+export async function fetchWithLightpandaService(
+  url: string,
+  opts: {
+    maxChars?: number;
+    config?: LightpandaRemoteConfig;
+    fetchImpl?: typeof fetch;
+  } = {},
+): Promise<LightpandaResult | null> {
+  let parsed: URL;
+  try {
+    parsed = new URL(String(url || ''));
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password) return null;
+
+  const cfg = opts.config ?? resolveLightpandaRemoteConfig();
+  if (!cfg.enabled || !cfg.serviceUrl || !cfg.secret) return null;
+
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), cfg.timeoutMs);
+  try {
+    const res = await fetchImpl(`${cfg.serviceUrl}/fetch`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${cfg.secret}`,
+      },
+      body: JSON.stringify({ url: parsed.toString(), maxChars: opts.maxChars ?? 12000 }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!data || data.ok !== true) return null;
+    const sourceUrl = String(data.sourceUrl || '');
+    let sourceParsed: URL;
+    try {
+      sourceParsed = new URL(sourceUrl);
+    } catch {
+      return null;
+    }
+    if (sourceParsed.protocol !== 'http:' && sourceParsed.protocol !== 'https:') return null;
+    const { title, markdown } = cleanLightpandaMarkdown(String(data.markdown || ''), opts.maxChars ?? 12000);
+    if (!markdown || /^#\s*Navigation failed\b/m.test(markdown)) return null;
+    return {
+      title: String(data.title || title || sourceParsed.hostname).slice(0, 200),
+      markdown,
+      sourceUrl: sourceParsed.toString(),
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }

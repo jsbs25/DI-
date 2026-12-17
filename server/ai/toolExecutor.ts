@@ -159,7 +159,7 @@ import {
 // markitdown 兜底（2026-12-01 Boss 批准）：read_workspace_document 遇到原生解析器
 // 覆盖不了的格式时调 VPS one-markitdown 转 Markdown，失败回落原报错。
 import { convertWithMarkitdown } from '../libraryIntel/markitdownClient.ts';
-import { fetchWithLightpanda } from './lightpandaFetch.ts';
+import { fetchWithLightpanda, fetchWithLightpandaService } from './lightpandaFetch.ts';
 
 export interface VoiceToolContext {
   memberNumber?: string;
@@ -1376,9 +1376,10 @@ const handlers: Record<string, VoiceToolHandler> = {
     try {
       const safeUrl = (await assertSafePublicUrl(rawUrl)).toString();
       ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: safeUrl, title: safeUrl });
-      // Lightpanda 后台快速通道（2026-12-17 接入）：只作后台预读/查证加速，
+      // Lightpanda 后台快速通道（2026-12-17 接入，远程 VPS 服务优先、本地二进制次之）：只作后台预读/查证加速，
       // 不替代用户可见真浏览器；失败/未装/开关关自动回落下方现有链路。
-      const fast = await fetchWithLightpanda(safeUrl, { maxChars });
+      const fast = (await fetchWithLightpandaService(safeUrl, { maxChars }))
+        ?? (await fetchWithLightpanda(safeUrl, { maxChars }));
       if (fast) {
         ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: fast.title });
         return {
