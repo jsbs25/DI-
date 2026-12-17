@@ -112,6 +112,12 @@ import {
   isPersonaStateEnabled,
 } from './personaState.ts';
 import { isToolRouterEnabled, routeToolsForPrompt } from './toolRouter.ts';
+import {
+  createToolReceipt,
+  guardClaimsWithReceipts,
+  receiptGuardMode,
+  type ToolReceipt,
+} from './toolReceipts.ts';
 
 export interface AgentStepEvent {
   type: 'agent_step';
@@ -177,6 +183,10 @@ export interface AgentRunResult {
   /** ONE AI CENTER 2.0：统一执行追踪 ID 与并行只读批次数 */
   traceId?: string;
   parallelBatches?: number;
+  /** 工具回执账本：本轮每次真实执行的回执（旧客户端忽略） */
+  toolReceipts?: ToolReceipt[];
+  /** 声称对账差距（shadow 模式只记录；enforce 已改写） */
+  claimGaps?: string[];
 }
 
 export type ExtraServerToolHandler = (
@@ -571,6 +581,7 @@ async function runAgentTaskInner(
   });
   let parallelBatchCount = 0;
   const steps: ExecutedStepRecord[] = existingTask ? restoreStepRecords(existingTask) : [];
+  const toolReceipts: ToolReceipt[] = [];
   const clientToolCalls: AgentClientToolCall[] = [];
   const researchSources: Array<{ title: string; url: string }> = [];
   const movieResults: Array<Record<string, unknown>> = [];
@@ -822,6 +833,7 @@ async function runAgentTaskInner(
         : '这一步上次已经执行过了，为避免重复执行已跳过（上次结果未留存）。';
       const reusedOk = cached ? cached.ok : true;
       if (cached?.result) collectArtifacts(call.name, cached.result, reusedOk);
+      toolReceipts.push(createToolReceipt({ step: stepNo, tool: call.name, args: call.args, startedMs: Date.now(), ok: reusedOk, errorCode: reusedOk ? null : cached?.errorCode || 'tool_failed', result: cached?.result, reused: true }));
       steps.push({
         step: stepNo,
         tool: call.name,
@@ -1058,6 +1070,11 @@ async function runAgentTaskInner(
       const attempt = await runOnce(activeName, activeArgs);
       result = attempt.result;
       const attemptOk = result.ok === true;
+      toolReceipts.push(createToolReceipt({
+        step: stepNo, tool: activeName, args: activeArgs, startedMs: attempt.startedMs,
+        ok: attemptOk, errorCode: attemptOk ? null : String((result as any).errorCode || 'tool_failed'),
+        result, dispatched: (result as any).dispatched === true,
+      }));
       if (!attempt.auditedByExecutor) {
         writeStepAudit(activeName, activeArgs, attemptOk, stepNo, attempt.startedMs);
       }
@@ -2096,6 +2113,22 @@ async function runAgentTaskInner(
     const confidentialityFiltered = filterConfidentialityLeak(rawReply);
     if (confidentialityFiltered.filtered) rawReply = confidentialityFiltered.text;
   }
+  // 工具回执账本声称对账（2026-12-17）：默认 shadow 只记录差距不改回答；
+  // ONE_AI_RECEIPT_GUARD=enforce 时无回执声称改写为如实说法，off 关闭。
+  let claimGaps: string[] = [];
+  if (stoppedReason !== 'confirm_required') {
+    const receiptCheck = guardClaimsWithReceipts(rawReply, toolReceipts, receiptGuardMode());
+    claimGaps = receiptCheck.gaps;
+    if (receiptCheck.rewritten) rawReply = receiptCheck.text;
+    if (claimGaps.length > 0) {
+      verification = {
+        ...verification,
+        verified: false,
+        checks: [...verification.checks, { step: 0, tool: '(receipt-claim)', pass: false, evidence: claimGaps.join('；') }],
+        gaps: [...verification.gaps, ...claimGaps],
+      };
+    }
+  }
   // 里程碑④：声称核对（没调工具就声称存好了/发了也算假完成）+ 无证据宣称降级为"未确认"
   if (stoppedReason !== 'confirm_required') {
     verification = applyClaimCheck(verification, rawReply);
@@ -2213,6 +2246,8 @@ async function runAgentTaskInner(
     verification,
     traceId,
     parallelBatches: parallelBatchCount,
+    toolReceipts,
+    claimGaps,
     ...(dualMeta
       ? {
           dualAnswer: {
