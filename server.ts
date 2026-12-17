@@ -12801,6 +12801,7 @@ registerAgentSecurityRoutes(app, { getSessionUser });
 registerAgentMemoryRoutes(app, {
   getSessionUser,
   isBoss: agentIsBoss,
+  verifyMutationOrigin,
   resolveMemoryUserId: (req: express.Request) => {
     const profileKeyRaw =
       (typeof (req as any).query?.profileKey === 'string' ? (req as any).query.profileKey : '') ||
