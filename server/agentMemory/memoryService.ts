@@ -332,7 +332,7 @@ export class MemoryService {
       confidence: 1,
       importance: current.importance,
       canonicalKey,
-      keywords: current.keywords || content,
+      keywords: content,
       replacesConflictingKey: true,
     });
     if (!created.ok || !created.fact) return { ok: false, error: created.error || "memory_correction_failed" };
