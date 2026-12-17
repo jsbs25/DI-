@@ -1,13 +1,13 @@
 name: ONE AI Offline Evaluation Gate
 on:
-  push:
-    branches: ["**"]
-    paths: ["server/ai/**", "server/oneAi/**", "server/agent*/**", "server/mcp/**", "evals/**", "package.json", ".github/workflows/ai-eval-gate.yml"]
   pull_request:
     paths: ["server/ai/**", "server/oneAi/**", "server/agent*/**", "server/mcp/**", "evals/**", "package.json", ".github/workflows/ai-eval-gate.yml"]
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:
+concurrency:
+  group: one-ai-eval-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
