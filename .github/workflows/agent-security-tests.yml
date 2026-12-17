@@ -6,6 +6,10 @@ on:
       - '**'
   pull_request:
 
+concurrency:
+  group: one-agent-security-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
