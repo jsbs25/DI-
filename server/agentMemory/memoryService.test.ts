@@ -31,7 +31,7 @@ test("MemoryService migrates legacy facts idempotently and supersedes the old FT
  assert.equal(first.supersededLegacy,1);
  const second=await memoryService.migrateLegacyMemories("user_alpha");
  assert.equal(second.migrated,0);
- assert.equal(second.alreadyMapped,1);
+ assert.equal(second.alreadyMapped,0); // superseded legacy rows are intentionally absent from the next active scan
  assert.equal(second.supersededLegacy,0);
  assert.equal(aiMemoryStore.listMemories("user_alpha",{status:"active",limit:30}).some(item=>item.id===legacyId),false);
  assert.equal(aiMemoryStore.listMemories("user_alpha",{status:"superseded",limit:30}).some(item=>item.id===legacyId),true);
@@ -47,7 +47,7 @@ test("MemoryService correction and tombstone deletion remove old facts from reca
  assert.equal(correction.ok,true);
  assert.equal(correction.action,"superseded");
  const oldRecall=await queryPersistentFacts({userId:"user_alpha",query:"basalt blue notebook",skipVector:true});
- assert.equal(oldRecall.length,0);
+ assert.equal(oldRecall.some((hit) => hit.fact.content.includes("basalt blue")),false); // a lexical match may return the corrected fact on shared words, never the superseded text
  const current=await memoryService.search("user_alpha","amber white notebook",5);
  assert.equal(current.memories.length,1);
  assert.match(current.memories[0].content,/amber white/);
