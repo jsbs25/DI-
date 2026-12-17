@@ -34,10 +34,13 @@ export interface McpRuntimeRoutesDeps {
     isBoss: boolean;
     lang: 'zh' | 'en';
   }) => Promise<Record<string, unknown> | null>;
+  /** Isolated confirmation storage for tests; defaults to the production ONE DB. */
+  confirmationStore?: typeof oneAiDb;
   verifyMutationOrigin?: (req: Request, res: Response) => boolean;
 }
 
 export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntimeRoutesDeps): void {
+  const confirmationStore = deps.confirmationStore || oneAiDb;
   const guardSwitch = (res: Response): boolean => {
     if (!isOneAiSwitchOn('ONE_UNIFIED_RUNTIME_MCP')) {
       res.status(404).json({ error: 'unified_runtime_mcp_disabled' });
@@ -198,7 +201,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
           const confirmTool = String(rpcError?.data?.tool || body.params.name).slice(0, 80);
           const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
           try {
-            oneAiDb.createPendingConfirmation({
+            confirmationStore.createPendingConfirmation({
               confirmToken,
               sessionId: 'mcp-unified:' + unifiedTaskId,
               userId: user.id,
@@ -361,7 +364,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
 
     const confirmToken = typeof req.body?.confirmToken === 'string' ? req.body.confirmToken.trim() : '';
     if (!confirmToken) return res.status(400).json({ error: 'confirm_token_required' });
-    const pending = oneAiDb.getPendingConfirmation(confirmToken);
+    const pending = confirmationStore.getPendingConfirmation(confirmToken);
     const expectedSession = 'mcp-unified:' + taskId;
     if (
       !pending ||
@@ -381,7 +384,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
     if (!args) return res.status(400).json({ error: 'confirmation_payload_invalid' });
 
     if (decision === 'cancel') {
-      const claimed = oneAiDb.claimPendingConfirmation(confirmToken, user.id, expectedSession, 'cancelled');
+      const claimed = confirmationStore.claimPendingConfirmation(confirmToken, user.id, expectedSession, 'cancelled');
       if (!claimed) return res.status(409).json({ error: 'confirmation_already_processed_or_expired' });
       completeOrCancelUnifiedTask({
         userId: user.id,
@@ -393,7 +396,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
     }
 
     if (Date.now() > new Date(pending.expiresAt).getTime()) {
-      const claimedExpired = oneAiDb.claimPendingConfirmation(confirmToken, user.id, expectedSession, 'expired');
+      const claimedExpired = confirmationStore.claimPendingConfirmation(confirmToken, user.id, expectedSession, 'expired');
       if (claimedExpired) {
         recordUnifiedTaskCheckpoint({
           userId: user.id,
@@ -407,7 +410,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
       return res.status(410).json({ error: 'confirmation_expired', taskStatus: 'paused' });
     }
 
-    const claimed = oneAiDb.claimPendingConfirmation(confirmToken, user.id, expectedSession, 'confirmed');
+    const claimed = confirmationStore.claimPendingConfirmation(confirmToken, user.id, expectedSession, 'confirmed');
     if (!claimed) return res.status(409).json({ error: 'confirmation_already_processed_or_expired' });
 
     const lang = pending.preview?.lang === 'en' ? 'en' : 'zh';
