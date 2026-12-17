@@ -86,7 +86,10 @@ test('MCP never labels schema validation alone as successful execution', async (
   assert.equal(noExecutor.error?.data?.executionStarted, false);
 });
 
-test('MCP HTTP route ignores client-supplied confirmed=true for high-risk browser actions', async () => {
+test('MCP HTTP route records high-risk confirmation state and rejects fake client approval', async () => {
+  const tmpFile = path.join(os.tmpdir(), `one_mcp_confirm_${Date.now()}.db`);
+  process.env.EARTH_ONE_AI_DB_FILE = tmpFile;
+  closeRuntimeDb();
   const handlers = new Map<string, (req: any, res: any) => unknown>();
   const fakeApp = {
     get: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`GET ${path}`, handler),
@@ -125,6 +128,30 @@ test('MCP HTTP route ignores client-supplied confirmed=true for high-risk browse
   assert.equal(response.statusCode, 200);
   assert.equal(response.body?.error?.code, -32004);
   assert.equal(response.body?.error?.data?.confirmRequired, true);
+
+  const tasks = listUnifiedTasksForUser('mcp_route_user');
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].channel, 'mcp');
+  assert.equal(tasks[0].status, 'waiting_confirm');
+  assert.ok(tasks[0].pendingConfirm);
+
+  const resumeHandler = handlers.get('POST /api/runtime/unified-tasks/:id/resume');
+  assert.ok(resumeHandler);
+  const resumeResponse: { statusCode: number; body?: any } = { statusCode: 200 };
+  const resumeRes = {
+    status(code: number) { resumeResponse.statusCode = code; return this; },
+    json(body: unknown) { resumeResponse.body = body; return this; },
+  };
+  await resumeHandler!(
+    { params: { id: tasks[0].id }, body: { approved: true }, query: {}, headers: {} },
+    resumeRes,
+  );
+  assert.equal(resumeResponse.statusCode, 409);
+  assert.equal(resumeResponse.body?.error, 'mcp_confirmation_executor_unavailable');
+
+  closeRuntimeDb();
+  try { fs.unlinkSync(tmpFile); } catch {}
+  delete process.env.EARTH_ONE_AI_DB_FILE;
 });
 
 test('MCP HTTP route dispatches server tools through ONE ToolExecutor and records unified execution', async () => {
