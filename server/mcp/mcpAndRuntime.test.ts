@@ -13,6 +13,7 @@ import {
 } from '../agentRuntime/unifiedTaskStore.ts';
 import { closeRuntimeDb } from '../agentRuntime/runtimeDb.ts';
 import { registerMcpAndUnifiedRuntimeRoutes } from './routes.ts';
+import { OneAiDatabase } from '../oneAi/db.ts';
 
 test('MCP JSON-RPC lists ONE ToolRegistry tools and enforces confirmation gates on high-risk tools', async () => {
   const initRes = await handleMcpJsonRpc(
@@ -95,10 +96,12 @@ test('MCP HTTP route records high-risk confirmation state and rejects fake clien
     get: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`GET ${path}`, handler),
     post: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`POST ${path}`, handler),
   };
+  const confirmationDb = new OneAiDatabase(tmpFile + '.confirm.db');
   let confirmedExecutions = 0;
   registerMcpAndUnifiedRuntimeRoutes(fakeApp as any, {
     getSessionUser: () => ({ id: 'mcp_route_user' }),
     isBoss: () => false,
+    confirmationStore: confirmationDb,
     executeTool: async input => {
       assert.equal(input.name, 'browser_session');
       assert.equal(input.confirmed, true);
@@ -198,8 +201,12 @@ test('MCP HTTP route records high-risk confirmation state and rejects fake clien
   assert.equal(replayResponse.statusCode, 409);
   assert.equal(confirmedExecutions, 1);
 
+  confirmationDb.close();
   closeRuntimeDb();
   try { fs.unlinkSync(tmpFile); } catch {}
+  try { fs.unlinkSync(tmpFile + '.confirm.db'); } catch {}
+  try { fs.unlinkSync(tmpFile + '.confirm.db-wal'); } catch {}
+  try { fs.unlinkSync(tmpFile + '.confirm.db-shm'); } catch {}
   delete process.env.EARTH_ONE_AI_DB_FILE;
 });
 
