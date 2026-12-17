@@ -9,7 +9,7 @@
  */
 import { DOMParser } from '@xmldom/xmldom';
 import { probeDirectMediaUrl } from '../media/probe.ts';
-import { parseSafePublicUrlSync } from '../urlSafety.ts';
+import { parseSafePublicUrlSync, safePublicFetch } from '../urlSafety.ts';
 
 export interface VodEpisode {
   label: string;
@@ -188,9 +188,11 @@ async function fetchProvider(provider: VodProvider, title: string): Promise<Arra
   url.searchParams.set('pg', '1');
 
   try {
-    const response = await fetch(url.toString(), {
+    const { response } = await safePublicFetch(url.toString(), {
       headers: { Accept: 'application/xml,text/xml;q=0.9,*/*;q=0.5', 'User-Agent': 'ONE-AI-Media/1.0' },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      timeoutMs: FETCH_TIMEOUT_MS,
+      maxRedirects: 2,
+      allowHttp: false,
     });
     if (!response.ok) return [];
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
@@ -234,12 +236,16 @@ export async function searchFourSourceVod(rawQuery: string): Promise<VodMediaPla
   ).filter((item) => item.score >= 68);
 
   candidates.sort((a, b) => b.score - a.score || a.providerRank - b.providerRank);
-  for (const candidate of candidates.slice(0, 8)) {
+  const probeResults = await Promise.all(candidates.slice(0, 8).map(async (candidate) => {
     const selectedIndex = chooseEpisodeIndex(candidate.episodes, query);
     const selected = candidate.episodes[selectedIndex] || candidate.episodes[0];
-    if (!selected) continue;
+    if (!selected) return null;
     const probe = await probeDirectMediaUrl(selected.streamUrl, 'video', PROBE_TIMEOUT_MS);
-    if (!probe.ok) continue;
+    return probe.ok ? { candidate, selected } : null;
+  }));
+  const playable = probeResults.find((item) => item !== null);
+  if (playable) {
+    const { candidate, selected } = playable;
     const posterUrl = parseSafePublicUrlSync(candidate.record.poster, { allowHttp: false })?.toString();
     const player: VodMediaPlayer = {
       id: `vod-${candidate.provider.id}-${normalizeTitle(candidate.record.id).slice(0, 48)}`,
