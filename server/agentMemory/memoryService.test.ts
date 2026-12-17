@@ -11,11 +11,12 @@ process.env.EARTH_ONE_AI_MEMORY_DB_FILE=path.join(root,"ai_memory.db");
 process.env.ONE_MEMORY_DISABLE_LOCAL_EMBED="1";
 process.env.ONE_AI_MEMORY_SERVICE_V2="1";
 
-const [{memoryService},{aiMemoryStore},{closeRuntimeDb},{queryPersistentFacts,listPersistentFacts}]=await Promise.all([
+const [{memoryService},{aiMemoryStore},{closeRuntimeDb},{queryPersistentFacts,listPersistentFacts},{getRuntimeDb}]=await Promise.all([
  import("./memoryService.ts"),
  import("../ai/memoryStore.ts"),
  import("../agentRuntime/runtimeDb.ts"),
  import("./persistentMemory.ts"),
+ import("../agentRuntime/runtimeDb.ts")
 ]);
 
 test("MemoryService migrates legacy facts idempotently and supersedes the old FTS/Mem0 source",async()=>{
@@ -57,6 +58,32 @@ test("MemoryService correction and tombstone deletion remove old facts from reca
  assert.equal(listPersistentFacts("user_alpha").length,0);
  const afterDelete=await memoryService.search("user_alpha","amber white notebook",5);
  assert.equal(afterDelete.memories.length,0);
+});
+
+test("MemoryService preserves provenance and expires facts from recall",async()=>{
+ const remembered=await memoryService.remember({
+  userId:"user_expiry",
+  content:"Temporary browser research note about cedar acoustics",
+  category:"note",
+  source:"tool:web_research",
+  confidence:0.92,
+  importance:6,
+  expiresAt:Date.now()+60_000
+ });
+ assert.equal(remembered.ok,true);
+ assert.equal(remembered.memory?.source,"tool:web_research");
+ assert.equal(remembered.memory?.confidence,0.92);
+ assert.equal(remembered.memory?.status,"active");
+ assert.ok((remembered.memory?.createdAt||0)>0);
+ assert.ok((remembered.memory?.expiresAt||0)>Date.now());
+
+ const row=listPersistentFacts("user_expiry")[0];
+ assert.ok(row?.id);
+ getRuntimeDb().prepare("UPDATE persistent_memory_facts SET expires_at = ? WHERE id = ? AND user_id = ?")
+  .run(Date.now()-1000,row.id,"user_expiry");
+ assert.equal(listPersistentFacts("user_expiry").length,0);
+ const expired=await memoryService.search("user_expiry","cedar acoustics",5);
+ assert.equal(expired.memories.length,0);
 });
 
 test("MemoryService enforces owner isolation and rejects guest storage",async()=>{
