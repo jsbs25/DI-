@@ -22,7 +22,7 @@ interface ArtifactCanvasProps {
 
 function wrapHtmlOrSvgForPreview(artifact: ArtifactItem): string {
   if (artifact.kind === 'svg') {
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#FBF9F5;padding:24px;box-sizing:border-box;}svg{max-width:100%;height:auto;}</style></head><body>${artifact.content}</body></html>`;
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#FFFFFF;padding:24px;box-sizing:border-box;}svg{max-width:100%;height:auto;}</style></head><body>${artifact.content}</body></html>`;
   }
   if (/<!DOCTYPE|<html/i.test(artifact.content)) {
     return artifact.content;
@@ -86,50 +86,50 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
   };
 
   return (
-    <div className="flex h-full flex-col bg-[#FFFFFF] dark:bg-[#171719] text-[#1C1917] dark:text-[#EAEAEA]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E4DF] dark:border-[#262629] bg-[#FBF9F5] dark:bg-[#0F0F10] px-3 py-2">
+    <div className="flex h-full flex-col bg-[#FFFFFF] dark:bg-[#141518] text-[#111827] dark:text-[#F3F4F6]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] dark:border-[#27272A] bg-[#F9FAFB] dark:bg-[#111215] px-3.5 py-2.5">
         <div className="min-w-0">
-          <p className="truncate text-xs font-semibold">{active.title}</p>
-          <p className="font-tabular text-[11px] text-[#78716C]">
-            {active.kind.toUpperCase()} · {active.content.split('\n').length} lines
+          <p className="truncate text-xs font-medium">{active.title}</p>
+          <p className="font-mono text-[11px] tabular-nums text-[#6B7280]">
+            {active.kind} · {active.content.split('\n').length} lines
           </p>
         </div>
 
         <div className="flex items-center gap-1">
           {canVisualPreview && (
-            <>
+            <div className="flex items-center rounded-lg bg-[#F3F4F6] dark:bg-[#1E2025] p-0.5 mr-1">
               <button
                 type="button"
                 onClick={() => setTab('preview')}
-                className={`inline-flex h-8 items-center gap-1 rounded border px-2.5 text-[11px] font-medium ${
+                className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                   effectiveTab === 'preview'
-                    ? 'border-[#FF4F00] bg-[#FF4F00]/10 text-[#FF4F00]'
-                    : 'border-[#E6E4DF] dark:border-[#262629] text-[#57534E] dark:text-[#A1A1AA]'
+                    ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                    : 'text-[#6B7280] dark:text-[#9CA3AF]'
                 }`}
               >
                 <Eye className="h-3 w-3" />
-                <span>{isZh ? '实时预览' : 'Preview'}</span>
+                <span>{isZh ? '预览' : 'Preview'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTab('code')}
-                className={`inline-flex h-8 items-center gap-1 rounded border px-2.5 text-[11px] font-medium ${
+                className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                   effectiveTab === 'code'
-                    ? 'border-[#FF4F00] bg-[#FF4F00]/10 text-[#FF4F00]'
-                    : 'border-[#E6E4DF] dark:border-[#262629] text-[#57534E] dark:text-[#A1A1AA]'
+                    ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                    : 'text-[#6B7280] dark:text-[#9CA3AF]'
                 }`}
               >
                 <Code2 className="h-3 w-3" />
-                <span>{isZh ? '源码' : 'Code'}</span>
+                <span>{isZh ? '代码' : 'Code'}</span>
               </button>
-            </>
+            </div>
           )}
 
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="flex h-8 w-8 items-center justify-center rounded border border-[#E6E4DF] dark:border-[#262629] text-[#57534E] hover:border-[#FF4F00] hover:text-[#FF4F00]"
-            title={isZh ? '复制产物内容' : 'Copy'}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6]"
+            title={isZh ? '复制' : 'Copy'}
           >
             {copied ? <Check className="h-3.5 w-3.5 text-[#16A34A]" /> : <Copy className="h-3.5 w-3.5" />}
           </button>
@@ -137,8 +137,8 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
           <button
             type="button"
             onClick={handleDownload}
-            className="flex h-8 w-8 items-center justify-center rounded border border-[#E6E4DF] dark:border-[#262629] text-[#57534E] hover:border-[#FF4F00] hover:text-[#FF4F00]"
-            title={isZh ? '下载导出' : 'Download'}
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6]"
+            title={isZh ? '下载' : 'Download'}
           >
             <Download className="h-3.5 w-3.5" />
           </button>
@@ -147,7 +147,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
             <button
               type="button"
               onClick={onToggleFullscreen}
-              className="flex h-8 w-8 items-center justify-center rounded border border-[#E6E4DF] dark:border-[#262629] text-[#57534E] hover:border-[#FF4F00] hover:text-[#FF4F00]"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6]"
               title={isFullscreen ? (isZh ? '退出全屏' : 'Exit fullscreen') : (isZh ? '全屏' : 'Fullscreen')}
             >
               {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -158,7 +158,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded border border-[#E6E4DF] dark:border-[#262629] text-[#57534E] hover:border-[#FF4F00] hover:text-[#FF4F00]"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6]"
               title={isZh ? '收起画布' : 'Close'}
             >
               <X className="h-3.5 w-3.5" />
@@ -168,19 +168,19 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
       </div>
 
       {artifacts.length > 1 && (
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-[#E6E4DF] dark:border-[#262629] px-3 py-1.5">
-          {artifacts.map((art, i) => (
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-[#E5E7EB] dark:border-[#27272A] px-3 py-1.5">
+          {artifacts.map((art) => (
             <button
               key={art.id}
               type="button"
               onClick={() => onSelectArtifact(art.id)}
-              className={`shrink-0 rounded border px-2.5 py-1 text-[11px] ${
+              className={`shrink-0 rounded-lg px-2.5 py-1 text-[11px] transition-colors ${
                 art.id === active.id
-                  ? 'border-[#FF4F00] bg-[#FF4F00]/10 font-semibold text-[#FF4F00]'
-                  : 'border-[#E6E4DF] dark:border-[#262629] text-[#57534E] dark:text-[#A1A1AA]'
+                  ? 'bg-[#F3F4F6] dark:bg-[#27272A] font-medium text-[#111827] dark:text-[#F3F4F6]'
+                  : 'text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F9FAFB] dark:hover:bg-[#1E2025]'
               }`}
             >
-              {String(i + 1).padStart(2, '0')} · {art.title}
+              {art.title}
             </button>
           ))}
         </div>
@@ -199,7 +199,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
             {active.content}
           </div>
         ) : (
-          <pre className="h-full overflow-auto bg-[#0F0F10] p-4 font-mono text-xs leading-6 text-[#EAEAEA]">
+          <pre className="h-full overflow-auto bg-[#111215] p-4 font-mono text-xs leading-6 text-[#E5E7EB]">
             <code>{active.content}</code>
           </pre>
         )}

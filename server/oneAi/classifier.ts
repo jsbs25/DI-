@@ -17,7 +17,13 @@ export function estimateMessagesTokens(messages: UnifiedMessage[]): number {
 
 export function hasVisionAttachment(messages: UnifiedMessage[]): boolean {
   return messages.some(
-    (m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url' && Boolean(p.imageUrl))
+    (m) =>
+      Array.isArray(m.content) &&
+      m.content.some(
+        (p) =>
+          (p.type === 'image_url' && Boolean(p.imageUrl)) ||
+          (p.type === 'media_url' && Boolean(p.mediaUrl))
+      )
   );
 }
 

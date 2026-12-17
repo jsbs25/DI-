@@ -105,6 +105,7 @@ import {
   FileCode2,
   FileText,
   Globe,
+  Image as ImageIcon,
   ImagePlus,
   Languages,
   Laptop,
@@ -123,6 +124,7 @@ import {
   Star,
   Terminal,
   Trash2,
+  Video,
   Volume2,
   VolumeX,
   X,
@@ -419,6 +421,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const [promptInput, setPromptInput] = useState('');
   const [attachedImages, setAttachedImages] = useState<string[]>([]);
   const [attachedDocs, setAttachedDocs] = useState<Array<{ name: string; size: number; content: string }>>([]);
+  const [attachedMedia, setAttachedMedia] = useState<Array<{ kind: 'video' | 'document'; name: string; size: number; mimeType: string; dataUrl: string; previewUrl?: string }>>([]);
+  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
+  const mediaObjectUrlsRef = useRef<Set<string>>(new Set());
   const [isDragOver, setIsDragOver] = useState(false);
   const [museThreads, setMuseThreads] = useState<MuseThread[]>(() => loadMuseThreads());
   const [personalSpaces, setPersonalSpaces] = useState<MusePersonalSpace[]>(() => loadPersonalSpaces(lang !== 'en'));
@@ -756,6 +761,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   const miniDockRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const videoInputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const urls = mediaObjectUrlsRef.current;
+    return () => {
+      urls.forEach((u) => {
+        try { URL.revokeObjectURL(u); } catch {}
+      });
+      urls.clear();
+    };
+  }, []);
   const requestAbortRef = useRef<AbortController | null>(null);
   const browserSearchAbortRef = useRef<AbortController | null>(null);
   const browserSearchCacheRef = useRef(new Map<string, { results: WorkspaceSearchResult[]; at: number }>());
@@ -1295,18 +1311,75 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     }
   };
 
+  const showAttachmentNotice = (msg: string) => {
+    setAttachmentNotice(msg);
+    window.setTimeout(() => {
+      setAttachmentNotice((curr) => (curr === msg ? null : curr));
+    }, 3600);
+  };
+
+  const readFileAsDataUrl = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(reader.error || new Error('read failed'));
+      reader.readAsDataURL(file);
+    });
+
   const handleImageFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const textExtRe = /\.(txt|md|markdown|csv|tsv|json|js|jsx|ts|tsx|py|html|htm|css|scss|sql|yaml|yml|xml|sh|bash|log|env\.example|ini|toml|rb|go|rs|java|c|cpp|h|swift|kt)$/i;
     for (const file of Array.from(files)) {
       if (file.type.startsWith('image/')) {
-        if (file.size > 15_000_000) continue;
+        if (file.size > 15_000_000) {
+          showAttachmentNotice(isZh ? `图片「${file.name}」超过 15MB 限制` : `Image "${file.name}" exceeds 15MB limit`);
+          continue;
+        }
         const dataUrl = await compressImageFile(file);
         if (dataUrl) setAttachedImages((prev) => (prev.length < 4 ? [...prev, dataUrl] : prev));
         continue;
       }
+      if (file.type.startsWith('video/')) {
+        if (file.size > 18_000_000) {
+          showAttachmentNotice(isZh ? `视频「${file.name}」超过 18MB 限制` : `Video "${file.name}" exceeds 18MB limit`);
+          continue;
+        }
+        try {
+          const dataUrl = await readFileAsDataUrl(file);
+          const previewUrl = URL.createObjectURL(file);
+          mediaObjectUrlsRef.current.add(previewUrl);
+          if (dataUrl) {
+            setAttachedMedia((prev) =>
+              prev.length < 4
+                ? [...prev, { kind: 'video', name: file.name, size: file.size, mimeType: file.type || 'video/mp4', dataUrl, previewUrl }]
+                : prev
+            );
+          }
+        } catch {}
+        continue;
+      }
+      if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+        if (file.size > 12_000_000) {
+          showAttachmentNotice(isZh ? `文件「${file.name}」超过 12MB 限制` : `File "${file.name}" exceeds 12MB limit`);
+          continue;
+        }
+        try {
+          const dataUrl = await readFileAsDataUrl(file);
+          if (dataUrl) {
+            setAttachedMedia((prev) =>
+              prev.length < 4
+                ? [...prev, { kind: 'document', name: file.name, size: file.size, mimeType: 'application/pdf', dataUrl }]
+                : prev
+            );
+          }
+        } catch {}
+        continue;
+      }
       if (file.type.startsWith('text/') || textExtRe.test(file.name) || file.type === 'application/json') {
-        if (file.size > 2_000_000) continue;
+        if (file.size > 2_000_000) {
+          showAttachmentNotice(isZh ? `文件「${file.name}」超过 2MB 文本限制` : `Text file "${file.name}" exceeds 2MB limit`);
+          continue;
+        }
         try {
           const rawText = await file.text();
           const trimmed = rawText.slice(0, 48_000);
@@ -1708,8 +1781,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     const textToSend = (overrideText ?? promptInput).trim();
     const imagesToSend = overrideText ? [] : attachedImages;
     const docsToSend = overrideText ? [] : attachedDocs;
+    const mediaToSend = overrideText ? [] : attachedMedia;
     const activeMode = overrideMode || capabilityMode;
-    if ((!textToSend && imagesToSend.length === 0 && docsToSend.length === 0) || isLoading) return '';
+    if ((!textToSend && imagesToSend.length === 0 && docsToSend.length === 0 && mediaToSend.length === 0) || isLoading) return '';
     // 同步防重入：一轮没回完绝不并发第二轮（防「问一句回两条」）
     if (sendingRef.current) return '';
     sendingRef.current = true;
@@ -1717,6 +1791,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       setPromptInput('');
       setAttachedImages([]);
       setAttachedDocs([]);
+      setAttachedMedia([]);
       if (inputRef.current) inputRef.current.style.height = 'auto';
     }
     const docsContextBlock =
@@ -1729,8 +1804,20 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             .join('\n\n')}`
         : '';
     const effectivePromptText =
-      (textToSend || (docsToSend.length > 0 ? (isZh ? '请阅读并分析我发送的文档内容，给出清晰的重点总结和建议。' : 'Please read and analyze the attached document(s) and summarize the key takeaways.') : '')) +
-      docsContextBlock;
+      (textToSend ||
+        (docsToSend.length > 0
+          ? isZh
+            ? '请阅读并分析我发送的文档内容，给出清晰的重点总结和建议。'
+            : 'Please read and analyze the attached document(s) and summarize the key takeaways.'
+          : mediaToSend.some((m) => m.kind === 'video')
+            ? isZh
+              ? '请观看并详细分析我上传的视频内容。'
+              : 'Please watch and analyze the attached video.'
+            : mediaToSend.length > 0
+              ? isZh
+                ? '请阅读并分析我上传的文件内容。'
+                : 'Please analyze the attached file.'
+              : '')) + docsContextBlock;
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const userMsg: Message = {
       id: `user_${Date.now()}`,
@@ -1747,7 +1834,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             ? '[已发送图片]'
             : '[Image attached]'),
       images: imagesToSend.length > 0 ? imagesToSend : undefined,
-      files: docsToSend.length > 0 ? docsToSend.map((d) => ({ name: d.name, size: d.size })) : undefined,
+      videos: mediaToSend.filter((m) => m.kind === 'video').length > 0
+        ? mediaToSend.filter((m) => m.kind === 'video').map((m) => ({ name: m.name, size: m.size, previewUrl: m.previewUrl }))
+        : undefined,
+      files:
+        docsToSend.length > 0 || mediaToSend.some((m) => m.kind === 'document')
+          ? [
+              ...docsToSend.map((d) => ({ name: d.name, size: d.size })),
+              ...mediaToSend.filter((m) => m.kind === 'document').map((d) => ({ name: d.name, size: d.size })),
+            ]
+          : undefined,
       mode: activeMode,
       timestamp: nowTime,
     };
@@ -1841,7 +1937,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           activeComputerFile: activeFileName || undefined,
         },
         history: priorMessages.map((m) => ({ role: m.role, content: m.content })),
-        attachments: imagesToSend.map((img) => ({ type: 'image_url', imageUrl: img })),
+        attachments: [
+          ...imagesToSend.map((img) => ({ type: 'image_url', imageUrl: img })),
+          ...mediaToSend.map((m) => ({ type: 'media_url', mediaUrl: m.dataUrl, mimeType: m.mimeType, name: m.name })),
+        ],
         stream: true,
       };
       const requestStartMs = Date.now();
@@ -3989,7 +4088,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
           className="pointer-events-none fixed inset-0 z-[96] flex items-center justify-center bg-[#FFFFFF]/90"
         >
           <div className="border border-dashed border-[#111111] bg-[#FFFFFF] px-10 py-8 text-center">
-            <Paperclip className="mx-auto mb-2.5 h-5 w-5 text-[#FF4F00]" />
+            <Paperclip className="mx-auto mb-2.5 h-5 w-5 text-[#2563EB]" />
             <div className="text-[15px] font-medium text-[#111111]">
               {isZh ? '松手即可加入当前对话' : 'Drop files into dialogue'}
             </div>
@@ -4090,20 +4189,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               {/* Contextual Title / Back from Non-Chat Surface */}
               {activeSurface === 'chat' ? (
                 <div className="flex min-w-0 items-center gap-2">
-                  <span className="text-[13.5px] font-semibold tracking-[-0.01em] text-[#111111] whitespace-nowrap shrink-0">
-                    ONE AI
-                  </span>
                   {messages.length > 0 && (
-                    <>
-                      <span className="text-[#D1D5DB]" aria-hidden="true">/</span>
-                      <span className="truncate text-[13px] text-[#6B7280]">
-                        {museThreads.find((t) => t.id === sessionId)?.title || (isZh ? '新对话' : 'New Dialogue')}
-                      </span>
-                    </>
+                    <span className="truncate text-[13.5px] font-medium text-[#374151]">
+                      {museThreads.find((t) => t.id === sessionId)?.title || (isZh ? '新对话' : 'New Dialogue')}
+                    </span>
                   )}
                   {liveActionText && (
                     <span className="hidden items-center gap-1.5 font-mono text-[11px] text-[#2563EB] sm:inline-flex whitespace-nowrap shrink-0">
-                      <span aria-hidden="true">·</span>
+                      {messages.length > 0 && <span aria-hidden="true">·</span>}
                       <span>{liveActionText}</span>
                     </span>
                   )}
@@ -4305,7 +4398,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       <button
                         type="button"
                         onClick={() => void handleAddMemory()}
-                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1 bg-[#111111] px-3 text-xs font-medium text-[#FFFFFF] hover:bg-[#FF4F00] cursor-pointer"
+                        className="inline-flex h-8 shrink-0 items-center justify-center gap-1 bg-[#111111] px-3 text-xs font-medium text-[#FFFFFF] hover:bg-[#111827] cursor-pointer"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         <span>{isZh ? '保存' : 'Save'}</span>
@@ -4368,7 +4461,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                                 type="button"
                                 aria-label={isZh ? '删除记忆' : 'Delete memory'}
                                 onClick={() => void handleDeleteMemory(m.id)}
-                                className="inline-flex h-7 w-7 items-center justify-center text-[#6B6B68] hover:text-[#FF4F00] cursor-pointer"
+                                className="inline-flex h-7 w-7 items-center justify-center text-[#6B6B68] hover:text-[#2563EB] cursor-pointer"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
@@ -4452,7 +4545,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                             !String(messages[messages.length - 1]?.content || '').trim()
                           ) && (
                             <div className="my-3 inline-flex items-center gap-2.5 border border-[#E4E4E0] bg-[#F7F7F5] px-3 py-1.5 text-xs text-[#6B6B68]">
-                              <WorkingDots className="text-[#FF4F00]" />
+                              <WorkingDots className="text-[#2563EB]" />
                               <span>
                                 {liveActionText ||
                                   (workPanel && !workPanel.done
@@ -4467,7 +4560,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           streamingMessageId &&
                           String(messages.find((m) => m.id === streamingMessageId)?.content || '').trim().length > 0 && (
                             <div className="my-2 inline-flex items-center gap-2 border border-[#E4E4E0] bg-[#F7F7F5] px-3 py-1.5 text-xs text-[#6B6B68]">
-                              <WorkingDots className="text-[#FF4F00]" />
+                              <WorkingDots className="text-[#2563EB]" />
                               <span className="truncate">
                                 {liveActionText || workPanel.steps[workPanel.steps.length - 1] || (isZh ? '正在执行…' : 'Working…')}
                               </span>
@@ -4568,7 +4661,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       onClick={() => scrollToBottom('smooth')}
                       className="pointer-events-auto inline-flex items-center gap-1.5 border border-[#111111] bg-[#FFFFFF] px-3 py-1 text-[11.5px] font-medium text-[#111111] transition-colors hover:bg-[#111111] hover:text-[#FFFFFF] cursor-pointer"
                     >
-                      <ArrowDown className="h-3 w-3 text-[#FF4F00]" />
+                      <ArrowDown className="h-3 w-3 text-[#2563EB]" />
                       <span>{isZh ? '回到底部' : 'Latest'}</span>
                     </button>
                   </div>
@@ -4576,9 +4669,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
 
                 {/* High-Risk Action Confirmation Gate */}
                 {pendingTaskConfirm && (
-                  <div className="mb-2.5 border border-[#FF4F00] bg-[#FFFFFF] p-3.5">
+                  <div className="mb-2.5 border border-[#2563EB] bg-[#FFFFFF] p-3.5">
                     <div className="flex items-start gap-3">
-                      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#FF4F00]" />
+                      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
                       <div className="min-w-0 flex-1">
                         <div className="text-[12.5px] font-semibold text-[#111111]">
                           {isZh ? '需要你的屏幕确认' : 'Explicit Confirmation Required'}
@@ -4591,7 +4684,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                             type="button"
                             disabled={taskConfirmBusy}
                             onClick={() => void respondTaskConfirm('confirm')}
-                            className="inline-flex h-8 items-center gap-1.5 bg-[#FF4F00] px-3.5 text-[12px] font-medium text-[#FFFFFF] hover:opacity-90 cursor-pointer disabled:opacity-50"
+                            className="inline-flex h-8 items-center gap-1.5 bg-[#111827] px-3.5 text-[12px] font-medium text-[#FFFFFF] hover:opacity-90 cursor-pointer disabled:opacity-50"
                           >
                             <Check className="h-3.5 w-3.5" />
                             <span>{isZh ? '确认允许' : 'Allow Once'}</span>
@@ -4616,7 +4709,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
                         className={`inline-block h-2 w-2 shrink-0 ${
-                          isSpeaking || livePhase === 'speaking' ? 'bg-[#FF4F00]' : 'bg-[#111111]'
+                          isSpeaking || livePhase === 'speaking' ? 'bg-[#111827]' : 'bg-[#111111]'
                         }`}
                         aria-hidden="true"
                       />
@@ -4650,7 +4743,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                               className={`w-[3px] transition-colors duration-75 ${
                                 lit
                                   ? isHot
-                                    ? 'bg-[#FF4F00]'
+                                    ? 'bg-[#111827]'
                                     : 'bg-[#111111]'
                                   : 'bg-[#E4E4E0]'
                               }`}
@@ -4669,7 +4762,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         <button
                           type="button"
                           onClick={() => stopLiveAiOutput(true)}
-                          className="h-7 border border-[#E4E4E0] bg-[#FFFFFF] px-2 text-[11px] font-medium text-[#111111] transition-colors hover:border-[#FF4F00] hover:text-[#FF4F00] cursor-pointer"
+                          className="h-7 border border-[#E4E4E0] bg-[#FFFFFF] px-2 text-[11px] font-medium text-[#111111] transition-colors hover:border-[#2563EB] hover:text-[#2563EB] cursor-pointer"
                         >
                           {isZh ? '打断' : 'Interrupt'}
                         </button>
@@ -4679,7 +4772,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         onClick={() => setLiveMuted((m) => !m)}
                         className={`inline-flex h-7 w-7 items-center justify-center border bg-[#FFFFFF] transition-colors cursor-pointer ${
                           liveMuted
-                            ? 'border-[#FF4F00] text-[#FF4F00]'
+                            ? 'border-[#2563EB] text-[#2563EB]'
                             : 'border-[#E4E4E0] text-[#111111] hover:border-[#111111]'
                         }`}
                         title={liveMuted ? (isZh ? '取消静音' : 'Unmute') : (isZh ? '静音' : 'Mute')}
@@ -4689,7 +4782,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       <button
                         type="button"
                         onClick={stopHubLiveVoice}
-                        className="inline-flex h-7 items-center gap-1 bg-[#111111] px-2.5 text-[11px] font-medium text-[#FFFFFF] transition-colors hover:bg-[#FF4F00] cursor-pointer"
+                        className="inline-flex h-7 items-center gap-1 bg-[#111111] px-2.5 text-[11px] font-medium text-[#FFFFFF] transition-colors hover:bg-[#111827] cursor-pointer"
                         title={isZh ? '结束实时语音' : 'End live voice'}
                       >
                         <span>{isZh ? '结束' : 'End'}</span>
@@ -4698,36 +4791,77 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   </div>
                 )}
 
-                {/* Pending File / Image Attachments Strip */}
-                {(attachedImages.length > 0 || attachedDocs.length > 0) && (
-                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                {attachmentNotice && (
+                  <div className="mb-2 rounded-xl bg-[#F3F4F6] px-3 py-1.5 text-xs text-[#6B7280]">
+                    {attachmentNotice}
+                  </div>
+                )}
+
+                {/* Pending Photo / Video / File Attachments Strip */}
+                {(attachedImages.length > 0 || attachedDocs.length > 0 || attachedMedia.length > 0) && (
+                  <div className="mb-2.5 flex flex-wrap items-center gap-2">
                     {attachedImages.map((src, idx) => (
-                      <div key={`img-${idx}`} className="relative border border-[#E4E4E0]">
-                        <img src={src} alt="upload" className="h-12 w-12 object-cover" />
+                      <div key={`img-${idx}`} className="relative overflow-hidden rounded-2xl border border-[#E5E7EB] bg-[#F7F7F8]">
+                        <img src={src} alt="upload" className="h-14 w-14 object-cover" />
                         <button
                           type="button"
                           onClick={() => setAttachedImages((prev) => prev.filter((_, i) => i !== idx))}
-                          className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center bg-[#111111] text-[#FFFFFF] hover:bg-[#FF4F00] cursor-pointer"
+                          className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/65 text-white hover:bg-black cursor-pointer"
                         >
-                          <X className="h-2.5 w-2.5" />
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                    {attachedMedia.map((m, idx) => (
+                      <div
+                        key={`med-${idx}`}
+                        className="relative flex items-center overflow-hidden rounded-2xl border border-[#E5E7EB] bg-[#F7F7F8]"
+                      >
+                        {m.kind === 'video' && m.previewUrl ? (
+                          <div className="relative h-14 w-20 bg-black">
+                            <video src={m.previewUrl} muted playsInline className="h-full w-full object-cover opacity-90" />
+                            <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-black/65 px-1 py-0.5 text-[10px] text-white">
+                              {isZh ? '视频' : 'Video'}
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="inline-flex max-w-[210px] items-center gap-1.5 px-3 py-2 text-xs text-[#111827]">
+                            <FileText className="h-3.5 w-3.5 shrink-0 text-[#6B7280]" />
+                            <span className="truncate font-mono text-[11px]">{m.name}</span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (m.previewUrl) {
+                              try {
+                                URL.revokeObjectURL(m.previewUrl);
+                                mediaObjectUrlsRef.current.delete(m.previewUrl);
+                              } catch {}
+                            }
+                            setAttachedMedia((prev) => prev.filter((_, i) => i !== idx));
+                          }}
+                          className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/65 text-white hover:bg-black cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
                         </button>
                       </div>
                     ))}
                     {attachedDocs.map((doc, idx) => (
                       <div
                         key={`doc-${idx}`}
-                        className="inline-flex max-w-[220px] items-center gap-1.5 border border-[#E4E4E0] bg-[#F7F7F5] px-2.5 py-1 text-[12px] text-[#111111]"
+                        className="inline-flex max-w-[220px] items-center gap-1.5 rounded-2xl border border-[#E5E7EB] bg-[#F7F7F8] px-3 py-2 text-[12px] text-[#111827]"
                       >
-                        <FileText className="h-3.5 w-3.5 shrink-0 text-[#6B6B68]" />
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-[#6B7280]" />
                         <span className="truncate font-mono text-[11px]">{doc.name}</span>
-                        <span className="shrink-0 font-mono text-[10px] text-[#6B6B68] tabular-nums">
+                        <span className="shrink-0 font-mono text-[10px] text-[#6B7280] tabular-nums">
                           {Math.max(1, Math.round(doc.size / 1024))}K
                         </span>
                         <button
                           type="button"
                           onClick={() => setAttachedDocs((prev) => prev.filter((_, i) => i !== idx))}
                           aria-label={isZh ? '移除文件' : 'Remove file'}
-                          className="ml-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-[#6B6B68] hover:text-[#FF4F00] cursor-pointer"
+                          className="ml-0.5 flex h-4 w-4 shrink-0 items-center justify-center text-[#6B7280] hover:text-[#111827] cursor-pointer"
                         >
                           <X className="h-3 w-3" />
                         </button>
@@ -4750,216 +4884,84 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                   )}
                 </AnimatePresence>
 
-                {/* Minimalist Single-Box Composer (All Modes & Tools Folded into + Menu) */}
-                <div className="one-ai-composer-frame relative rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_2px_12px_rgba(15,23,42,0.04)] transition-all focus-within:border-[#111111]/35 focus-within:shadow-[0_4px_20px_rgba(15,23,42,0.07)]">
-                  {/* Unified + Tools & Modes Popover */}
+                {/* Minimalist Single-Box Capsule Composer (+ Menu restricted to Files, Photos & Videos only) */}
+                <div className="one-ai-composer-frame relative rounded-[26px] border border-[#E5E7EB] bg-[#FFFFFF] shadow-[0_6px_28px_rgba(0,0,0,0.06)] transition-all focus-within:border-[#D1D5DB] focus-within:shadow-[0_10px_36px_rgba(0,0,0,0.09)]">
                   <AnimatePresence>
                   {showPlusMenu && (
                     <motion.div
                       ref={plusMenuRef}
-                      initial={{ opacity: 0, y: 9, scale: 0.985 }}
+                      initial={{ opacity: 0, y: 8, scale: 0.985 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
-                      exit={{ opacity: 0, y: 5, scale: 0.99 }}
-                      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                      exit={{ opacity: 0, y: 4, scale: 0.99 }}
+                      transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
                       style={{ transformOrigin: 'bottom left' }}
-                      className="one-ai-tool-popover absolute bottom-[calc(100%+10px)] left-0 z-40 w-[300px] sm:w-[332px] rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-2 shadow-[0_14px_40px_rgba(15,23,42,0.12)]"
+                      className="one-ai-tool-popover absolute bottom-[calc(100%+10px)] left-0 z-40 w-48 rounded-2xl border border-[#E5E7EB] bg-[#FFFFFF] p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)]"
                     >
-                      {/* Section 1: Attachments */}
-                      <div className="pb-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowPlusMenu(false);
-                            fileInputRef.current?.click();
-                          }}
-                          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] text-[#111111] transition-colors hover:bg-[#F3F4F6] cursor-pointer"
-                        >
-                          <Paperclip className="h-4 w-4 text-[#6B7280]" />
-                          <span>{isZh ? '上传图片或文档' : 'Attach image or file'}</span>
-                        </button>
-                      </div>
-
-                      {/* Section 2: Thinking & Execution Mode */}
-                      <div className="border-t border-[#F3F4F6] py-1.5">
-                        <div className="px-2.5 pb-1 text-[10.5px] font-medium text-[#9CA3AF]">
-                          {isZh ? '思考与执行模式' : 'Mode'}
-                        </div>
-                        <div className="grid grid-cols-2 gap-1">
-                          {modes.slice(0, 4).map((m) => {
-                            const active = !contemplatingMode && capabilityMode === m.id;
-                            return (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onClick={() => {
-                                  setContemplatingMode(false);
-                                  setCapabilityMode(m.id);
-                                  setShowPlusMenu(false);
-                                }}
-                                className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors cursor-pointer ${
-                                  active
-                                    ? 'bg-[#2563EB]/10 font-medium text-[#2563EB]'
-                                    : 'text-[#374151] hover:bg-[#F3F4F6]'
-                                }`}
-                              >
-                                <span className="truncate">{m.label}</span>
-                                {active && <Check className="h-3.5 w-3.5 shrink-0" />}
-                              </button>
-                            );
-                          })}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setContemplatingMode((v) => !v);
-                              setShowPlusMenu(false);
-                            }}
-                            className={`col-span-2 flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[12.5px] transition-colors cursor-pointer ${
-                              contemplatingMode
-                                ? 'bg-[#2563EB]/10 font-medium text-[#2563EB]'
-                                : 'text-[#374151] hover:bg-[#F3F4F6]'
-                            }`}
-                          >
-                            <span className="inline-flex items-center gap-2">
-                              <Cpu className="h-3.5 w-3.5" />
-                              <span>{isZh ? '多智能体并行协作' : 'Multi-Agent Orchestrator'}</span>
-                            </span>
-                            {contemplatingMode && <Check className="h-3.5 w-3.5 shrink-0" />}
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* Section 3: Workspaces & Tools */}
-                      <div className="border-t border-[#F3F4F6] pt-1.5">
-                        <div className="px-2.5 pb-1 text-[10.5px] font-medium text-[#9CA3AF]">
-                          {isZh ? '工作区与扩展工具' : 'Workspaces & Tools'}
-                        </div>
-                        <div className="grid grid-cols-2 gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowPlusMenu(false);
-                              setCapabilityMode('browser');
-                              openWorkspaceTo('browser');
-                            }}
-                            className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
-                          >
-                            <Globe className="h-3.5 w-3.5 text-[#6B7280]" />
-                            <span className="truncate">{isZh ? '云浏览器' : 'Browser'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowPlusMenu(false);
-                              setShowComputerUseDrawer(true);
-                            }}
-                            className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
-                          >
-                            <Laptop className="h-3.5 w-3.5 text-[#6B7280]" />
-                            <span className="truncate">{isZh ? '执行视窗' : 'Viewport'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowPlusMenu(false);
-                              setShowMemoryLedgerDrawer(true);
-                            }}
-                            className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
-                          >
-                            <Brain className="h-3.5 w-3.5 text-[#6B7280]" />
-                            <span className="truncate">{isZh ? '长期记忆' : 'Memory'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowPlusMenu(false);
-                              setActiveSpaceId(null);
-                              setActiveSurface('spaces');
-                            }}
-                            className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
-                          >
-                            <Code2 className="h-3.5 w-3.5 text-[#6B7280]" />
-                            <span className="truncate">{isZh ? '专属空间' : 'Spaces'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowPlusMenu(false);
-                              setActiveSurface('goals');
-                            }}
-                            className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
-                          >
-                            <Bot className="h-3.5 w-3.5 text-[#6B7280]" />
-                            <span className="truncate">{isZh ? '目标协作' : 'Goals'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowPlusMenu(false);
-                              setActiveSurface('feed');
-                            }}
-                            className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
-                          >
-                            <Search className="h-3.5 w-3.5 text-[#6B7280]" />
-                            <span className="truncate">{isZh ? '动态灵感' : 'Feed'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowPlusMenu(false);
-                              setActiveSurface('vm');
-                            }}
-                            className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
-                          >
-                            <Terminal className="h-3.5 w-3.5 text-[#6B7280]" />
-                            <span className="truncate">{isZh ? '云端工作区' : 'Cloud VM'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowPlusMenu(false);
-                              openStudio('tools');
-                            }}
-                            className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] text-[#374151] hover:bg-[#F3F4F6] cursor-pointer"
-                          >
-                            <SlidersHorizontal className="h-3.5 w-3.5 text-[#6B7280]" />
-                            <span className="truncate">{isZh ? '高级设置' : 'Studio'}</span>
-                          </button>
-                        </div>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPlusMenu(false);
+                          fileInputRef.current?.click();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13.5px] text-[#111827] transition-colors hover:bg-[#F3F4F6] cursor-pointer"
+                      >
+                        <FileText className="h-4 w-4 text-[#6B7280]" />
+                        <span>{isZh ? '添加文件' : 'Add files'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPlusMenu(false);
+                          imageInputRef.current?.click();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13.5px] text-[#111827] transition-colors hover:bg-[#F3F4F6] cursor-pointer"
+                      >
+                        <ImageIcon className="h-4 w-4 text-[#6B7280]" />
+                        <span>{isZh ? '添加图片' : 'Add photos'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPlusMenu(false);
+                          videoInputRef.current?.click();
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[13.5px] text-[#111827] transition-colors hover:bg-[#F3F4F6] cursor-pointer"
+                      >
+                        <Video className="h-4 w-4 text-[#6B7280]" />
+                        <span>{isZh ? '添加视频' : 'Add videos'}</span>
+                      </button>
                     </motion.div>
                   )}
-                </AnimatePresence>
-
-                  {/* Active Non-Default Mode Indicator (Only shown when explicitly selected) */}
-                  {(contemplatingMode || (capabilityMode !== 'general' && capabilityMode !== modes[0]?.id)) && (
-                    <div className="flex items-center gap-2 px-3.5 pt-2.5">
-                      <span className="inline-flex items-center gap-1.5 rounded-md bg-[#2563EB]/10 px-2 py-0.5 text-[11.5px] font-medium text-[#2563EB]">
-                        <span>
-                          {contemplatingMode
-                            ? isZh ? '多智能体协作' : 'Multi-Agent'
-                            : modes.find((m) => m.id === capabilityMode)?.label || capabilityMode}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setContemplatingMode(false);
-                            setCapabilityMode(modes[0]?.id || 'general');
-                          }}
-                          aria-label={isZh ? '恢复默认模式' : 'Reset mode'}
-                          className="hover:text-[#111111] cursor-pointer"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </span>
-                    </div>
-                  )}
+                  </AnimatePresence>
 
                   {/* Clean Single Input Row: [+] + Textarea + [Mic] + [Send] */}
-                  <div className="flex items-end gap-1.5 px-2.5 py-2.5">
+                  <div className="flex items-end gap-1.5 px-3 py-2.5">
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept="image/*,.txt,.md,.csv,.json,.js,.jsx,.ts,.tsx,.py,.html,.css,.sql,.yaml,.yml,.xml,.log"
+                      accept=".txt,.md,.markdown,.csv,.tsv,.json,.pdf,.js,.jsx,.ts,.tsx,.py,.html,.htm,.css,.scss,.sql,.yaml,.yml,.xml,.log"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleImageFiles(e.target.files);
+                        e.target.value = '';
+                      }}
+                    />
+                    <input
+                      ref={imageInputRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleImageFiles(e.target.files);
+                        e.target.value = '';
+                      }}
+                    />
+                    <input
+                      ref={videoInputRef}
+                      type="file"
+                      accept="video/*"
                       multiple
                       className="hidden"
                       onChange={(e) => {
@@ -4971,15 +4973,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       type="button"
                       onClick={() => setShowPlusMenu((v) => !v)}
                       aria-expanded={showPlusMenu}
-                      aria-label={isZh ? '打开工具与模式菜单' : 'Open tools & modes menu'}
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                      aria-label={isZh ? '添加文件、图片或视频' : 'Add files, photos or videos'}
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
                         showPlusMenu
-                          ? 'bg-[#111111] text-[#FFFFFF]'
-                          : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111111]'
+                          ? 'bg-[#111827] text-[#FFFFFF]'
+                          : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]'
                       }`}
-                      title={isZh ? '工具、模式与上传' : 'Tools, modes & attach'}
+                      title={isZh ? '添加文件、图片或视频' : 'Add files, photos or videos'}
                     >
-                      <Plus className={`h-4 w-4 transition-transform ${showPlusMenu ? 'rotate-45' : ''}`} strokeWidth={1.9} />
+                      <Plus className={`h-5 w-5 transition-transform duration-150 ${showPlusMenu ? 'rotate-45' : ''}`} strokeWidth={1.9} />
                     </button>
 
                     <textarea
@@ -5021,9 +5023,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                           void handleSend();
                         }
                       }}
-                      placeholder={isZh ? '输入消息，或键入 / 调用工具…' : 'Ask anything, or type / for tools…'}
+                      placeholder={isZh ? '输入任何问题…' : 'Ask anything…'}
                       aria-label={isZh ? '输入消息' : 'Message input'}
-                      className="one-composer-field h-[36px] max-h-[148px] min-h-[36px] flex-1 resize-none overflow-y-auto bg-transparent px-1.5 py-[6px] text-[15px] leading-[24px] text-[#111111] placeholder:text-[#9CA3AF] outline-none"
+                      className="one-composer-field h-[36px] max-h-[148px] min-h-[36px] flex-1 resize-none overflow-y-auto bg-transparent px-1.5 py-[6px] text-[15px] leading-[24px] text-[#111827] placeholder:text-[#9CA3AF] outline-none"
                     />
 
                     {/* Subtle Voice Icon Button */}
@@ -5031,10 +5033,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       type="button"
                       onClick={toggleHubLiveVoice}
                       aria-pressed={liveVoiceActive}
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors cursor-pointer ${
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
                         liveVoiceActive || isListening
                           ? 'bg-[#2563EB] text-[#FFFFFF]'
-                          : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111111]'
+                          : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]'
                       }`}
                       title={liveVoiceActive ? (isZh ? '结束实时语音' : 'End live voice') : (isZh ? '实时语音对话' : 'Live voice')}
                     >
@@ -5045,7 +5047,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       <button
                         type="button"
                         onClick={handleAbort}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111111] text-[#FFFFFF] transition-colors hover:bg-[#2563EB] cursor-pointer"
+                        aria-label={isZh ? '停止生成' : 'Stop'}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-[#FFFFFF] transition-opacity hover:opacity-85 cursor-pointer"
                         title={isZh ? '停止生成' : 'Stop'}
                       >
                         <Square className="h-3.5 w-3.5 fill-current" strokeWidth={1.75} />
@@ -5054,8 +5057,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       <button
                         type="button"
                         onClick={() => void handleSend()}
-                        disabled={!promptInput.trim() && attachedImages.length === 0 && attachedDocs.length === 0}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#111111] text-[#FFFFFF] transition-colors hover:bg-[#2563EB] disabled:opacity-20 cursor-pointer"
+                        disabled={!promptInput.trim() && attachedImages.length === 0 && attachedDocs.length === 0 && attachedMedia.length === 0}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-[#FFFFFF] transition-opacity hover:opacity-85 disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF] cursor-pointer"
                         title={isZh ? '发送' : 'Send'}
                       >
                         <ArrowUp className="h-4 w-4" strokeWidth={1.9} />

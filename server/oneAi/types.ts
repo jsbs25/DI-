@@ -174,12 +174,19 @@ export interface UnifiedImagePart {
   mimeType?: string;
 }
 
+export interface UnifiedMediaPart {
+  type: 'media_url';
+  mediaUrl: string; // data:(video|application)/...;base64,...
+  mimeType?: string;
+  name?: string;
+}
+
 export interface UnifiedTextPart {
   type: 'text';
   text: string;
 }
 
-export type UnifiedContentPart = UnifiedTextPart | UnifiedImagePart;
+export type UnifiedContentPart = UnifiedTextPart | UnifiedImagePart | UnifiedMediaPart;
 
 export interface UnifiedMessage {
   role: 'system' | 'user' | 'assistant';

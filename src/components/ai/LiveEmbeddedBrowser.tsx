@@ -183,7 +183,8 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
 
     setSearchingBar(true);
     try {
-      const res = await fetch(apiUrl(`/api/browser/search?q=${encodeURIComponent(parsed.value)}&lang=${isZh ? 'zh' : 'en'}`)
+      const res = await fetch(
+        apiUrl(`/api/browser/search?q=${encodeURIComponent(parsed.value)}&lang=${isZh ? 'zh' : 'en'}`)
       );
       const data = await res.json();
       if (data?.success && Array.isArray(data.results) && data.results.length > 0) {
@@ -241,18 +242,18 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
 
   return (
     <div
-      className={`flex flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#171719] text-[#1C1917] dark:text-[#EAEAEA] ${
-        compact ? 'rounded border border-[#E6E4DF] dark:border-[#262629]' : 'h-full'
+      className={`flex flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#141518] text-[#111827] dark:text-[#F3F4F6] ${
+        compact ? 'rounded-2xl border border-[#E5E7EB] dark:border-[#27272A]' : 'h-full'
       }`}
     >
       {/* Top Toolbar: Nav + Address/Search + Mode + Actions */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E6E4DF] dark:border-[#262629] bg-[#FBF9F5] dark:bg-[#0F0F10] px-2.5 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E5E7EB] dark:border-[#27272A] bg-[#F9FAFB] dark:bg-[#111215] px-3 py-2">
         <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={handleBack}
             disabled={!canBack}
-            className="flex h-8 w-8 items-center justify-center rounded border border-transparent text-[#57534E] hover:border-[#E6E4DF] hover:text-[#1C1917] disabled:opacity-30 dark:text-[#A1A1AA] dark:hover:border-[#262629] dark:hover:text-[#EAEAEA]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] disabled:opacity-30 dark:text-[#9CA3AF] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6] transition-colors"
             title={isZh ? '后退' : 'Back'}
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -261,7 +262,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
             type="button"
             onClick={handleForward}
             disabled={!canForward}
-            className="flex h-8 w-8 items-center justify-center rounded border border-transparent text-[#57534E] hover:border-[#E6E4DF] hover:text-[#1C1917] disabled:opacity-30 dark:text-[#A1A1AA] dark:hover:border-[#262629] dark:hover:text-[#EAEAEA]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] disabled:opacity-30 dark:text-[#9CA3AF] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6] transition-colors"
             title={isZh ? '前进' : 'Forward'}
           >
             <ArrowRight className="h-3.5 w-3.5" />
@@ -269,7 +270,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
           <button
             type="button"
             onClick={handleReload}
-            className="flex h-8 w-8 items-center justify-center rounded border border-transparent text-[#57534E] hover:border-[#E6E4DF] hover:text-[#1C1917] dark:text-[#A1A1AA] dark:hover:border-[#262629] dark:hover:text-[#EAEAEA]"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6] transition-colors"
             title={isZh ? '刷新网页' : 'Reload'}
           >
             <RotateCw className={`h-3.5 w-3.5 ${iframeLoading || searchingBar ? 'animate-spin' : ''}`} />
@@ -278,42 +279,44 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
 
         <form onSubmit={(e) => void handleAddressSubmit(e)} className="flex min-w-[160px] flex-1 items-center">
           <div className="relative flex w-full items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#78716C]" />
+            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9CA3AF]" />
             <input
               type="text"
               value={addressInput}
               onChange={(e) => setAddressInput(e.target.value)}
-              placeholder={isZh ? '输入网址或直接搜索全网网页…' : 'Enter URL or search web…'}
-              className="h-8 w-full rounded border border-[#E6E4DF] dark:border-[#262629] bg-[#FFFFFF] dark:bg-[#171719] pl-8 pr-3 font-tabular text-xs text-[#1C1917] dark:text-[#EAEAEA] focus:border-[#FF4F00] focus:outline-none"
+              placeholder={isZh ? '输入网址或搜索网页…' : 'Enter URL or search web…'}
+              className="h-8 w-full rounded-full border border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] pl-8 pr-3 text-xs text-[#111827] dark:text-[#F3F4F6] focus:border-[#9CA3AF] focus:outline-none"
             />
           </div>
         </form>
 
         <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setViewMode('live')}
-            className={`inline-flex h-8 items-center gap-1 rounded border px-2 text-[11px] font-medium whitespace-nowrap shrink-0 ${
-              viewMode === 'live'
-                ? 'border-[#FF4F00] bg-[#FF4F00]/10 text-[#FF4F00]'
-                : 'border-[#E6E4DF] dark:border-[#262629] text-[#57534E] dark:text-[#A1A1AA]'
-            }`}
-          >
-            <Globe className="h-3 w-3" />
-            <span>{isZh ? '实时网页' : 'Live Web'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('reader')}
-            className={`inline-flex h-8 items-center gap-1 rounded border px-2 text-[11px] font-medium whitespace-nowrap shrink-0 ${
-              viewMode === 'reader'
-                ? 'border-[#FF4F00] bg-[#FF4F00]/10 text-[#FF4F00]'
-                : 'border-[#E6E4DF] dark:border-[#262629] text-[#57534E] dark:text-[#A1A1AA]'
-            }`}
-          >
-            <BookOpen className="h-3 w-3" />
-            <span>{isZh ? '纯净阅读' : 'Reader'}</span>
-          </button>
+          <div className="flex items-center rounded-lg bg-[#F3F4F6] dark:bg-[#1E2025] p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode('live')}
+              className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                viewMode === 'live'
+                  ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                  : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#111827] dark:hover:text-[#F3F4F6]'
+              }`}
+            >
+              <Globe className="h-3 w-3" />
+              <span>{isZh ? '实时网页' : 'Live Web'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('reader')}
+              className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                viewMode === 'reader'
+                  ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                  : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#111827] dark:hover:text-[#F3F4F6]'
+              }`}
+            >
+              <BookOpen className="h-3 w-3" />
+              <span>{isZh ? '纯净阅读' : 'Reader'}</span>
+            </button>
+          </div>
 
           {onSendPageToAI && activeUrl && (
             <button
@@ -325,10 +328,10 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
                 }
                 await loadCleanReader(activeUrl);
               }}
-              className="hidden h-8 items-center gap-1 rounded border border-[#E6E4DF] dark:border-[#262629] px-2 text-[11px] font-medium text-[#1C1917] dark:text-[#EAEAEA] hover:border-[#FF4F00] sm:inline-flex whitespace-nowrap shrink-0"
+              className="hidden h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] px-2.5 text-[11px] font-medium text-[#111827] dark:text-[#F3F4F6] hover:bg-[#F3F4F6] dark:hover:bg-[#27272A] sm:inline-flex whitespace-nowrap shrink-0 transition-colors"
               title={isZh ? '引用当前网页继续向 AI 提问' : 'Ask AI about this page'}
             >
-              <Sparkles className="h-3 w-3 text-[#FF4F00]" />
+              <Sparkles className="h-3 w-3 text-[#2563EB]" />
               <span>{isZh ? '问 AI' : 'Ask AI'}</span>
             </button>
           )}
@@ -338,8 +341,8 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
               href={activeUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex h-8 w-8 items-center justify-center rounded border border-[#E6E4DF] dark:border-[#262629] text-[#57534E] hover:border-[#FF4F00] hover:text-[#FF4F00] dark:text-[#A1A1AA]"
-              title={isZh ? '在新标签页直开原站' : 'Open externally'}
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6] transition-colors"
+              title={isZh ? '在新标签页打开原站' : 'Open externally'}
             >
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
@@ -349,7 +352,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
             <button
               type="button"
               onClick={onToggleFullscreen}
-              className="flex h-8 w-8 items-center justify-center rounded border border-[#E6E4DF] dark:border-[#262629] text-[#57534E] hover:border-[#FF4F00] hover:text-[#FF4F00] dark:text-[#A1A1AA]"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6] transition-colors"
               title={isFullscreen ? (isZh ? '退出全屏' : 'Exit fullscreen') : (isZh ? '全屏浏览' : 'Fullscreen')}
             >
               {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
@@ -360,7 +363,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded border border-[#E6E4DF] dark:border-[#262629] text-[#57534E] hover:border-[#FF4F00] hover:text-[#FF4F00] dark:text-[#A1A1AA]"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6] transition-colors"
               title={isZh ? '收起浏览器' : 'Close browser'}
             >
               <X className="h-3.5 w-3.5" />
@@ -371,7 +374,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
 
       {/* Multi-Tab Search Strip */}
       {tabs.length > 0 && (
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-[#E6E4DF] dark:border-[#262629] bg-[#FFFFFF] dark:bg-[#171719] px-2.5 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="flex items-center gap-1 overflow-x-auto border-b border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#141518] px-3 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {tabs.map((tab, idx) => {
             const active = tab.url === activeUrl;
             const label = resolvedTitles[tab.url] || tab.title || tab.domain || extractDomain(tab.url);
@@ -380,14 +383,13 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
                 key={`${tab.url}_${idx}`}
                 type="button"
                 onClick={() => onSelectUrl(tab.url)}
-                className={`inline-flex max-w-[185px] shrink-0 items-center gap-1.5 rounded border px-2.5 py-1 text-[11px] transition-colors ${
+                className={`inline-flex max-w-[190px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] transition-colors ${
                   active
-                    ? 'border-[#FF4F00] bg-[#FF4F00]/10 font-semibold text-[#FF4F00]'
-                    : 'border-[#E6E4DF] dark:border-[#262629] text-[#57534E] dark:text-[#A1A1AA] hover:text-[#1C1917] dark:hover:text-[#EAEAEA]'
+                    ? 'bg-[#F3F4F6] dark:bg-[#27272A] font-medium text-[#111827] dark:text-[#F3F4F6]'
+                    : 'text-[#6B7280] dark:text-[#9CA3AF] hover:bg-[#F9FAFB] dark:hover:bg-[#1E2025] hover:text-[#111827] dark:hover:text-[#F3F4F6]'
                 }`}
                 title={`${label} · ${tab.url}`}
               >
-                <span className="font-tabular opacity-65">{String(idx + 1).padStart(2, '0')}</span>
                 <span className="truncate">{label}</span>
               </button>
             );
@@ -396,11 +398,11 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
       )}
 
       {/* Viewport */}
-      <div className={`relative min-h-0 flex-1 ${compact ? 'h-[420px]' : ''}`}>
+      <div className={`relative min-h-0 flex-1 ${compact ? 'h-[380px]' : ''}`}>
         {!activeUrl ? (
-          <div className="flex h-full min-h-[260px] flex-col items-center justify-center p-6 text-center text-xs text-[#78716C]">
-            <Globe className="mb-2 h-6 w-6 opacity-60" />
-            <p>{isZh ? '输入关键词或网址，即可在实时浏览器中直接观看网页' : 'Enter a query or URL to browse live'}</p>
+          <div className="flex h-full min-h-[260px] flex-col items-center justify-center p-6 text-center text-xs text-[#6B7280]">
+            <Globe className="mb-2 h-6 w-6 opacity-50" />
+            <p>{isZh ? '输入关键词或网址，即可直接查看实时网页' : 'Enter a query or URL to browse live'}</p>
           </div>
         ) : viewMode === 'live' ? (
           <div className="relative h-full w-full bg-white">
@@ -415,21 +417,21 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
             />
           </div>
         ) : (
-          <div className="h-full overflow-y-auto bg-[#FBF9F5] dark:bg-[#0F0F10] p-5 sm:p-7">
+          <div className="h-full overflow-y-auto bg-[#FFFFFF] dark:bg-[#0D0E10] p-5 sm:p-7">
             <div className="mx-auto max-w-[65ch]">
               {readerLoading ? (
-                <p className="text-xs text-[#78716C]">{isZh ? '正在提纯网页正文内容...' : 'Distilling webpage content...'}</p>
+                <p className="text-xs text-[#6B7280]">{isZh ? '正在提纯网页正文内容…' : 'Distilling webpage content…'}</p>
               ) : readerError ? (
-                <div className="rounded border border-[#E6E4DF] dark:border-[#262629] bg-[#FFFFFF] dark:bg-[#171719] p-5 text-xs">
-                  <p className="font-semibold text-[#FF4F00]">{readerError}</p>
-                  <p className="mt-2 text-[#78716C]">
-                    {isZh ? '可切换回「实时网页」视图或在新标签页打开查看原站。' : 'Switch back to Live Web or open externally.'}
+                <div className="rounded-xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#F9FAFB] dark:bg-[#17181C] p-5 text-xs">
+                  <p className="font-medium text-[#111827] dark:text-[#F3F4F6]">{readerError}</p>
+                  <p className="mt-1.5 text-[#6B7280]">
+                    {isZh ? '可切换回「实时网页」或在新标签页查看原站。' : 'Switch back to Live Web or open externally.'}
                   </p>
                 </div>
               ) : readerData ? (
                 <article className="space-y-4">
-                  <div className="border-b border-[#E6E4DF] dark:border-[#262629] pb-3">
-                    <div className="flex flex-wrap items-center gap-2 font-tabular text-[11px] text-[#78716C]">
+                  <div className="border-b border-[#E5E7EB] dark:border-[#27272A] pb-3">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B7280]">
                       <span>{extractDomain(readerData.url)}</span>
                       {readerData.author && (
                         <>
@@ -447,16 +449,16 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
                     <h2 className="mt-1.5 text-lg font-semibold leading-snug">{readerData.title}</h2>
                   </div>
 
-                  <div className="space-y-3 text-[15px] leading-[1.7] text-[#1C1917] dark:text-[#EAEAEA]">
+                  <div className="space-y-3 text-[15px] leading-[1.7] text-[#111827] dark:text-[#F3F4F6]">
                     {readerData.content.split('\n\n').map((p, idx) => (
                       <p key={idx}>{p}</p>
                     ))}
                   </div>
 
                   {readerData.links && readerData.links.length > 0 && (
-                    <div className="border-t border-[#E6E4DF] dark:border-[#262629] pt-4">
-                      <p className="mb-2 font-tabular text-[11px] font-semibold uppercase tracking-[0.14em] text-[#78716C]">
-                        {isZh ? '页内可继续点开观看的链接' : 'Links found on page'}
+                    <div className="border-t border-[#E5E7EB] dark:border-[#27272A] pt-4">
+                      <p className="mb-2 text-xs font-medium text-[#6B7280]">
+                        {isZh ? '相关页面链接' : 'Links on page'}
                       </p>
                       <div className="grid gap-1.5">
                         {readerData.links.slice(0, 8).map((lnk, idx) => (
@@ -467,7 +469,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
                               setViewMode('live');
                               onSelectUrl(lnk);
                             }}
-                            className="truncate rounded border border-[#E6E4DF] dark:border-[#262629] bg-[#FFFFFF] dark:bg-[#171719] px-3 py-2 text-left font-tabular text-xs hover:border-[#FF4F00] hover:text-[#FF4F00]"
+                            className="truncate rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-[#F9FAFB] dark:bg-[#17181C] px-3 py-2 text-left text-xs hover:bg-[#F3F4F6] dark:hover:bg-[#27272A]"
                           >
                             {lnk}
                           </button>

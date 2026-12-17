@@ -470,7 +470,7 @@ app.use((req, res, next) => {
   ) {
     return express.json({ limit: '65mb' })(req, res, next);
   }
-  return express.json({ limit: '20mb' })(req, res, next);
+  return express.json({ limit: '35mb' })(req, res, next);
 });
 
 // 请求体超限（大图原样发）等 body 解析错误：回中文 JSON，别让默认 HTML 错误页/连接重置
@@ -6063,16 +6063,37 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
 
   const cleanAttachments = Array.isArray(attachments)
     ? attachments
-        .slice(0, 4)
-        .filter(
-          (a: any) =>
-            a &&
+        .slice(0, 6)
+        .filter((a: any) => {
+          if (!a) return false;
+          if (
             a.type === 'image_url' &&
             typeof a.imageUrl === 'string' &&
             /^(data:image\/(png|jpeg|jpg|webp|gif);base64,|https:\/\/)/i.test(a.imageUrl.trim()) &&
-            a.imageUrl.length <= 6_000_000
+            a.imageUrl.length <= 14_000_000
+          ) {
+            return true;
+          }
+          if (
+            a.type === 'media_url' &&
+            typeof a.mediaUrl === 'string' &&
+            /^data:(video\/[a-z0-9.+-]+|application\/pdf);base64,/i.test(a.mediaUrl.trim()) &&
+            a.mediaUrl.length <= 28_000_000
+          ) {
+            return true;
+          }
+          return false;
+        })
+        .map((a: any) =>
+          a.type === 'media_url'
+            ? {
+                type: 'media_url' as const,
+                mediaUrl: a.mediaUrl.trim(),
+                mimeType: typeof a.mimeType === 'string' ? a.mimeType : undefined,
+                name: typeof a.name === 'string' ? a.name : undefined,
+              }
+            : { type: 'image_url' as const, imageUrl: a.imageUrl.trim() }
         )
-        .map((a: any) => ({ type: 'image_url' as const, imageUrl: a.imageUrl.trim() }))
     : [];
 
   // 用户发了图但全被过滤掉（太大/格式不对）：不能静默当没发图，更不能让 AI 说「你没发图片」
@@ -6503,7 +6524,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       if (cleanAttachments.length > 0) {
         const parts: UnifiedContentPart[] = [{ type: 'text', text: userPrompt }];
         for (const att of cleanAttachments) {
-          parts.push({ type: 'image_url', imageUrl: att.imageUrl });
+          if (att.type === 'media_url') {
+            parts.push({ type: 'media_url', mediaUrl: att.mediaUrl, mimeType: att.mimeType, name: att.name });
+          } else {
+            parts.push({ type: 'image_url', imageUrl: att.imageUrl });
+          }
         }
         unifiedMessages.push({ role: 'user', content: parts });
       } else {

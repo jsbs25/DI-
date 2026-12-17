@@ -53,6 +53,7 @@ export interface AiChatMessage {
   role: 'user' | 'assistant';
   content: string;
   images?: string[];
+  videos?: Array<{ name: string; size?: number; previewUrl?: string }>;
   files?: Array<{ name: string; size: number }>;
   model?: string;
   mode?: AiRowCapabilityMode;
@@ -419,6 +420,24 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
                       className="max-h-40 rounded-xl object-cover"
                     />
                   ))}
+                </div>
+              )}
+              {Array.isArray(msg.videos) && msg.videos.length > 0 && (
+                <div className="mb-2 flex flex-wrap gap-2">
+                  {msg.videos.map((v, i) =>
+                    v.previewUrl ? (
+                      <video
+                        key={i}
+                        src={v.previewUrl}
+                        controls
+                        className="max-h-44 max-w-[260px] rounded-xl bg-black"
+                      />
+                    ) : (
+                      <div key={i} className="inline-flex items-center gap-1.5 rounded-lg bg-black/5 px-2.5 py-1 text-[12px] text-[#374151]">
+                        <span className="truncate font-mono">{v.name}</span>
+                      </div>
+                    )
+                  )}
                 </div>
               )}
               {Array.isArray(msg.files) && msg.files.length > 0 && (

@@ -7,6 +7,13 @@ import { getSafeBrowserFetchUrl } from '../browserProxyEngine.ts';
 
 export type HubTaskMode = 'auto' | 'research' | 'build' | 'writing';
 
+export interface HubMediaAttachmentInput {
+  kind: 'image' | 'video' | 'document';
+  name: string;
+  mimeType: string;
+  dataBase64: string;
+}
+
 export interface HubStreamRequest {
   prompt: string;
   history?: Array<{ role: 'user' | 'assistant'; content: string }>;
@@ -15,6 +22,7 @@ export interface HubStreamRequest {
   webSearch?: 'auto' | 'always' | 'off';
   lang?: 'zh' | 'en';
   attachmentText?: string;
+  mediaAttachments?: HubMediaAttachmentInput[];
   apiKey?: string;
   baseUrl?: string;
   customModel?: string;
@@ -178,11 +186,31 @@ function writeNdjson(res: Response, payload: Record<string, unknown>) {
 export async function handleAIHubStream(req: Request, res: Response, store: SearchableStore): Promise<void> {
   const startedAt = Date.now();
   const body = (req.body || {}) as HubStreamRequest;
-  const prompt = String(body.prompt || '').trim();
+  const rawPrompt = String(body.prompt || '').trim();
   const isZh = body.lang !== 'en';
   const mode: HubTaskMode = body.mode || 'auto';
   const webSearchPref: 'auto' | 'always' | 'off' = body.webSearch || 'auto';
-  const attachmentText = String(body.attachmentText || '').trim().slice(0, 12_000);
+  const attachmentText = String(body.attachmentText || '').trim().slice(0, 18_000);
+  const mediaAttachments = Array.isArray(body.mediaAttachments)
+    ? body.mediaAttachments
+        .filter(
+          (m) =>
+            m &&
+            (m.kind === 'image' || m.kind === 'video' || m.kind === 'document') &&
+            typeof m.mimeType === 'string' &&
+            typeof m.dataBase64 === 'string' &&
+            m.dataBase64.length > 0 &&
+            m.dataBase64.length <= 28_000_000
+        )
+        .slice(0, 6)
+    : [];
+  const prompt =
+    rawPrompt ||
+    (mediaAttachments.length > 0 || attachmentText
+      ? isZh
+        ? '请仔细查看我上传的内容，并给出清晰有条理的分析与解答。'
+        : 'Please carefully analyze the attached media/files and respond clearly.'
+      : '');
   const history = Array.isArray(body.history)
     ? body.history
         .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string')
@@ -190,7 +218,7 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
     : [];
 
   if (!prompt) {
-    res.status(400).json({ success: false, error: isZh ? '请输入问题或指令' : 'Prompt is required' });
+    res.status(400).json({ success: false, error: isZh ? '请输入问题或上传内容' : 'Prompt or attachment is required' });
     return;
   }
 
@@ -381,18 +409,33 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
       const geminiModel = requestedModel === 'gemini-4-neon' ? 'gemini-4-neon' : 'gemini-4-hydrogen';
       resolvedModelName = geminiModel;
 
+      const userContentBlocks: Array<Record<string, unknown>> = [];
+      for (const att of mediaAttachments) {
+        if (att.kind === 'image') {
+          userContentBlocks.push({ type: 'image', mime_type: att.mimeType, data: att.dataBase64 });
+        } else if (att.kind === 'video') {
+          userContentBlocks.push({ type: 'video', mime_type: att.mimeType, data: att.dataBase64 });
+        } else {
+          userContentBlocks.push({ type: 'document', mime_type: att.mimeType || 'application/pdf', data: att.dataBase64 });
+        }
+      }
+      userContentBlocks.push({ type: 'text', text: fullUserTurn });
+
       const inputSteps = [
         ...history.map((h) => ({
           type: (h.role === 'user' ? 'user_input' : 'model_output') as any,
           content: [{ type: 'text' as const, text: h.content }],
         })),
-        { type: 'user_input' as const, content: [{ type: 'text' as const, text: fullUserTurn }] },
+        { type: 'user_input' as const, content: userContentBlocks },
       ];
 
       try {
         const stream = await ai.interactions.create({
           model: geminiModel,
-          input: inputSteps.length > 1 ? (inputSteps as any) : fullUserTurn,
+          input:
+            inputSteps.length > 1 || mediaAttachments.length > 0
+              ? (inputSteps as any)
+              : fullUserTurn,
           system_instruction: systemInstruction,
           tools: webSearchPref !== 'off' && sources.length === 0 && willSearch ? [{ type: 'google_search' }] : undefined,
           generation_config: { thinking_level: mode === 'build' ? 'medium' : 'low' },
