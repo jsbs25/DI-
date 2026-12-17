@@ -348,7 +348,7 @@
     --i2-font-serif: 'Playfair Display', Georgia, 'Noto Serif SC', 'Songti SC', 'STSong', 'Times New Roman', serif;
     --qh-font-calli: 'ONE UI CJK', 'Ma Shan Zheng', 'Long Cang', 'Noto Serif SC', 'Songti SC', serif;
     --i2-font-arabic: 'Amiri', 'Aref Ruqaa', 'Noto Naskh Arabic', 'Scheherazade New', 'Geeza Pro', 'Traditional Arabic', serif;
-    --i2-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+    --i2-font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     /* Typography — type scale (size / leading / weight / tracking) */
     --i2-text-display-size: 2.125rem;
     --i2-text-display-leading: 2.5625rem;
@@ -1223,6 +1223,31 @@ html.dark .eo-original-vars {
     background: var(--i2-bg);
     border: 1px solid var(--i2-border);
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  }
+  /* Precision Acoustic Workbench Surfaces — hairline 1px structural framing */
+  .pa-surface {
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(38, 41, 46, 0.12);
+    transition: border-color 150ms var(--i2-ease-out-strong), background-color 150ms var(--i2-ease-out-strong);
+  }
+  html.dark .pa-surface {
+    background: rgba(20, 21, 25, 0.88);
+    border: 1px solid rgba(245, 243, 238, 0.12);
+  }
+  .pa-surface-interactive:hover {
+    background: rgba(255, 255, 255, 0.96);
+    border-color: rgba(38, 41, 46, 0.24);
+  }
+  html.dark .pa-surface-interactive:hover {
+    background: rgba(28, 29, 35, 0.95);
+    border-color: rgba(245, 243, 238, 0.24);
+  }
+  .pa-mono {
+    font-family: var(--i2-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .pa-reading-measure {
+    max-width: 72ch;
   }
   html.dark .i2-glass {
     background: linear-gradient(115deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.02) 35%, rgba(255, 255, 255, 0.09) 100%), linear-gradient(155deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0.06)), var(--i2-glass-bg);

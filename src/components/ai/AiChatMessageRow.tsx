@@ -16,6 +16,8 @@ import {
   Sparkles,
   Star,
   Volume2,
+  BookmarkPlus,
+  GraduationCap,
   X,
 } from 'lucide-react';
 import type { AIRecalledMemorySummary, AIResearchSource } from '../../utils/aiStream.ts';
@@ -298,6 +300,9 @@ export interface AiChatMessageRowProps {
   onOpenUrl: (url: string) => void;
   onOpenCreatedFile: (fileName: string) => void;
   onInspectTrace: () => void;
+  onSaveToFlashcard?: (id: string, text: string) => void;
+  savedFlashcardId?: string | null;
+  onOpenLanguageCenter?: () => void;
 }
 
 export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
@@ -321,6 +326,9 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
   onOpenUrl,
   onOpenCreatedFile,
   onInspectTrace,
+  onSaveToFlashcard,
+  savedFlashcardId,
+  onOpenLanguageCenter,
 }) => {
   const [thoughtExpanded, setThoughtExpanded] = useState(false);
   const [orchExpanded, setOrchExpanded] = useState(true);
@@ -962,6 +970,34 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
             >
               <Cpu className="h-3 w-3" />
               <span>{isZh ? '追踪' : 'Trace'}</span>
+            </button>
+          )}
+          {onSaveToFlashcard && answer.trim().length > 0 && (
+            <button
+              type="button"
+              onClick={() => onSaveToFlashcard(msg.id, answer)}
+              className="inline-flex items-center gap-1 hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              {savedFlashcardId === msg.id ? (
+                <Check className="h-3 w-3 text-[#2563EB]" />
+              ) : (
+                <BookmarkPlus className="h-3 w-3" />
+              )}
+              <span>
+                {savedFlashcardId === msg.id
+                  ? isZh ? '已存词卡' : 'Saved'
+                  : isZh ? '存词卡' : 'Save card'}
+              </span>
+            </button>
+          )}
+          {onOpenLanguageCenter && (
+            <button
+              type="button"
+              onClick={onOpenLanguageCenter}
+              className="inline-flex items-center gap-1 hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              <GraduationCap className="h-3 w-3" />
+              <span>{isZh ? '语言中心' : 'Language'}</span>
             </button>
           )}
         </div>

@@ -125,7 +125,8 @@ export async function runStructuredJsonInteraction<T>(params: {
         `${params.systemInstruction}\nReturn valid JSON only matching the requested structure.`,
         undefined,
         [],
-        { fastMode: true, strictNoKnowledgeFallback: true }
+        undefined,
+        { mode: 'language-intel' }
       );
       if (res.success && res.content) {
         const parsed = parseJsonObjectLoose<T>(res.content);

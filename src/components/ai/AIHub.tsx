@@ -90,6 +90,15 @@ import { uploadAndCalibratePortrait } from './customAvatarStore.ts';
 import { collectLivePageContext } from '../../utils/pageContextEngine.ts';
 import { sanitizeAiPlainReply } from '../../utils/aiPlainText.ts';
 import {
+  AIHUB_CONTEXT_EVENT,
+  clearPendingAiBridgeContext,
+  openLanguageCenterWithTarget,
+  publishAiContinuity,
+  readPendingAiBridgeContext,
+  saveBridgePhraseToSrsAndRecord,
+  type AiBridgeContext,
+} from '../../services/oneStudyBridge.ts';
+import {
   ArrowDown,
   ArrowUp,
   Bot,
@@ -473,6 +482,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
   }, [activeSurface, capabilityMode, currentUser?.id]);
   const [isLoading, setIsLoading] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const [incomingBridgeCtx, setIncomingBridgeCtx] = useState<AiBridgeContext | null>(() => readPendingAiBridgeContext());
+  const [savedFlashcardId, setSavedFlashcardId] = useState<string | null>(null);
   const [voiceOutput, setVoiceOutput] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [liveVoiceActive, setLiveVoiceActive] = useState(false);
@@ -502,6 +513,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       }
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const onCtx = (e: Event) => {
+      const detail = (e as CustomEvent<AiBridgeContext>).detail || readPendingAiBridgeContext();
+      if (detail) {
+        setIncomingBridgeCtx(detail);
+        if (detail.prompt) setPromptInput(detail.prompt);
+      }
+    };
+    window.addEventListener(AIHUB_CONTEXT_EVENT, onCtx as EventListener);
+    return () => window.removeEventListener(AIHUB_CONTEXT_EVENT, onCtx as EventListener);
   }, []);
   // 侧栏实时角标轮询：动态未读数 + 运行中/排队中云端目标数（轻量 30s 周期 + 切页立即刷新）
   useEffect(() => {
@@ -882,7 +904,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     if (messages.length > 0) {
       setMuseThreads((prev) => upsertMuseThread(prev, sessionId, messages as any, capabilityMode, isZh));
     }
-  }, [messages, sessionId, capabilityMode, isZh]);
+    const lastMsg = [...messages].reverse().find((m) => (m.content || '').trim().length > 0);
+    const activeThread = museThreads.find((t) => t.id === sessionId);
+    publishAiContinuity({
+      threadId: sessionId,
+      threadTitle: activeThread?.title || (isZh ? 'ONE AI 对话' : 'ONE AI Dialogue'),
+      lastSnippet: (lastMsg?.content || '').replace(/\s+/g, ' ').trim().slice(0, 140),
+      spacesCount: personalSpaces.length,
+      updatedAt: Date.now(),
+    });
+  }, [messages, sessionId, capabilityMode, isZh, personalSpaces.length]);
 
   // Hydrate Muse Spaces & Multi-Thread history from SQLite backend (/api/muse/*) when signed in
   useEffect(() => {
@@ -1268,6 +1299,23 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       setTimeout(() => setCopiedId(null), 1800);
     } catch {}
   }, []);
+
+  const handleSaveAssistantToFlashcard = useCallback((id: string, text: string) => {
+    const clean = (parseThoughtAndAnswerRich(text).answer || sanitizeAiRichReply(text)).replace(/\s+/g, ' ').trim();
+    if (!clean) return;
+    const firstLine = clean.split(/\n|。|\./)[0]?.trim() || clean.slice(0, 100);
+    const hasArabic = /[\u0600-\u06FF]/.test(clean);
+    saveBridgePhraseToSrsAndRecord({
+      sourceText: firstLine.slice(0, 110),
+      translatedText: clean.slice(0, 160),
+      sourceLanguage: hasArabic ? 'ar' : isZh ? 'zh' : 'en',
+      targetLanguage: isZh ? 'zh' : 'en',
+      example: clean.slice(0, 180),
+      mode: 'aihub',
+    });
+    setSavedFlashcardId(id);
+    window.setTimeout(() => setSavedFlashcardId((prev) => (prev === id ? null : prev)), 2200);
+  }, [isZh]);
 
   const handleAbort = () => {
     requestAbortRef.current?.abort();
@@ -4534,6 +4582,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                               onOpenUrl={handleRowOpenUrl}
                               onOpenCreatedFile={handleRowOpenCreatedFile}
                               onInspectTrace={handleRowInspectTrace}
+                              onSaveToFlashcard={handleSaveAssistantToFlashcard}
+                              savedFlashcardId={savedFlashcardId}
+                              onOpenLanguageCenter={() => openLanguageCenterWithTarget({ targetTab: 'flashcards' })}
                             />
                           );
                         })}
@@ -4786,6 +4837,56 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         title={isZh ? '结束实时语音' : 'End live voice'}
                       >
                         <span>{isZh ? '结束' : 'End'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Incoming Cross-Module Study Context Card */}
+                {incomingBridgeCtx && (
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#2563EB]/25 bg-[#2563EB]/[0.04] px-3.5 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 text-[10.5px] font-medium uppercase tracking-wider text-[#2563EB] pa-mono">
+                        <span>
+                          {incomingBridgeCtx.origin === 'interpreter'
+                            ? isZh ? '来自实时翻译' : 'FROM LIVE TRANSLATE'
+                            : incomingBridgeCtx.origin === 'language'
+                              ? isZh ? '来自语言中心' : 'FROM LANGUAGE'
+                              : isZh ? '学习精讲上下文' : 'STUDY CONTEXT'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-[13px] font-medium text-[#111111]">
+                        {incomingBridgeCtx.sourceText}
+                      </p>
+                      {incomingBridgeCtx.translatedText && (
+                        <p className="truncate text-[12px] text-[#6B7280]">
+                          {incomingBridgeCtx.translatedText}
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const p = incomingBridgeCtx.prompt;
+                          setIncomingBridgeCtx(null);
+                          clearPendingAiBridgeContext();
+                          void handleSend(p);
+                        }}
+                        className="h-7 rounded-lg bg-[#111111] px-2.5 text-[11.5px] font-medium text-white hover:bg-[#2563EB] cursor-pointer"
+                      >
+                        {isZh ? '立即精讲' : 'Explain Now'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIncomingBridgeCtx(null);
+                          clearPendingAiBridgeContext();
+                        }}
+                        aria-label={isZh ? '关闭' : 'Dismiss'}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111111] cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>

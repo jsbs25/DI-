@@ -1087,6 +1087,18 @@ export default function App() {
     }
   }, [agentSnap.commDrawerOpen]);
 
+  // Cross-module navigation bridge (OneHome / Interpreter / AI Center / Language Center)
+  useEffect(() => {
+    const onRequestNavigate = (e: Event) => {
+      const detail = (e as CustomEvent<{ tab?: string }>).detail;
+      if (detail?.tab) {
+        navigateToTab(detail.tab as Parameters<typeof navigateToTab>[0]);
+      }
+    };
+    window.addEventListener('one-request-navigate', onRequestNavigate);
+    return () => window.removeEventListener('one-request-navigate', onRequestNavigate);
+  }, [navigateToTab]);
+
   // Handle interactive quick action buttons inside the Butterfly's ambient speech bubble
   useEffect(() => {
     const onSpiritQuickAction = (e: Event) => {
