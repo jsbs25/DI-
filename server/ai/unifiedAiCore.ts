@@ -17,7 +17,7 @@ export interface UnifiedAiRequest {
   history?: AIConversationMessage[];
   imageBase64?: string;
   imageMimeType?: string;
-  attachments?: Array<{ imageUrl: string; mimeType?: string }>;
+  attachments?: Array<{ type?: 'image_url' | 'media_url'; imageUrl?: string; mediaUrl?: string; mimeType?: string; name?: string }>;
   maxTokens?: number;
   temperature?: number;
   /** 'fast' optimizes for low latency; 'deep' allocates deeper reasoning; 'autonomous' uses ThinkingLevel.HIGH for code & architecture */
@@ -97,8 +97,9 @@ function buildGeminiContents(req: UnifiedAiRequest): Array<{ role: 'user' | 'mod
     }
   }
   if (Array.isArray(req.attachments)) {
-    for (const att of req.attachments.slice(0, 3)) {
-      const parsed = parseDataUrl(att.imageUrl);
+    for (const att of req.attachments.slice(0, 6)) {
+      const rawUrl = att.imageUrl || att.mediaUrl;
+      const parsed = rawUrl ? parseDataUrl(rawUrl) : null;
       if (parsed) {
         userParts.push({
           inlineData: {
@@ -696,18 +697,20 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       // 此前兜底只转发 imageBase64，带图轮次落到路由兜底时图片被整段丢弃，
       // 路由按纯文字选了文本模型，模型回「请把图片上传给我」（用户实测）。
       // 现在 attachments 一并转发，路由才能按 hasImages 只选支持看图的端点。
-      const visionParts: Array<{ type: 'image_url'; imageUrl: string }> = [];
+      const visionParts: Array<{ type: 'image_url'; imageUrl: string } | { type: 'media_url'; mediaUrl: string; mimeType?: string; name?: string }> = [];
       if (req.imageBase64) {
         visionParts.push({ type: 'image_url', imageUrl: req.imageBase64 });
       }
       if (Array.isArray(req.attachments)) {
-        for (const att of req.attachments.slice(0, 3)) {
-          if (att?.imageUrl && typeof att.imageUrl === 'string') {
+        for (const att of req.attachments.slice(0, 6)) {
+          if (att?.mediaUrl && typeof att.mediaUrl === 'string') {
+            visionParts.push({ type: 'media_url', mediaUrl: att.mediaUrl, mimeType: att.mimeType, name: att.name });
+          } else if (att?.imageUrl && typeof att.imageUrl === 'string') {
             visionParts.push({ type: 'image_url', imageUrl: att.imageUrl });
           }
         }
       }
-      const userContent: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; imageUrl: string }> =
+      const userContent: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; imageUrl: string } | { type: 'media_url'; mediaUrl: string; mimeType?: string; name?: string }> =
         visionParts.length > 0 ? [{ type: 'text', text: req.prompt }, ...visionParts] : req.prompt;
       // 与对冲车道同口径瘦身（2026-12-03 Groq 429 根治）：快档轮只带最近 6 条、
       // 单条截 800 字；深度/自主/OCR 轮保持原样（最近 10 条不截断）。

@@ -1718,8 +1718,10 @@ export function createOneAiAgentRouter(deps: OneAiAgentDeps) {
     }
     if (attachments.length > 0) {
       const parts: UnifiedContentPart[] = [{ type: 'text', text: cleanPrompt || '请分析附件内容' }];
-      for (const att of attachments.slice(0, 3)) {
-        if (att?.imageUrl && typeof att.imageUrl === 'string') {
+      for (const att of attachments.slice(0, 6)) {
+        if (att?.type === 'media_url' && typeof att?.mediaUrl === 'string') {
+          parts.push({ type: 'media_url', mediaUrl: att.mediaUrl, mimeType: att.mimeType, name: att.name });
+        } else if (att?.imageUrl && typeof att.imageUrl === 'string') {
           parts.push({ type: 'image_url', imageUrl: att.imageUrl });
         }
       }

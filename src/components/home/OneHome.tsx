@@ -24,6 +24,14 @@ import { HomeClockWidget } from './HomeClockWidget.tsx';
 import { HomeContinueWidget } from './HomeContinueWidget.tsx';
 import { HomeWeatherCard, type WeatherData } from './HomeWeatherCard.tsx';
 import { TextReveal, TiltCard } from '../ui/interactions.tsx';
+import {
+  BRIDGE_UPDATED_EVENT,
+  carryPhraseToAi,
+  openLanguageCenterWithTarget,
+  readStudyBridgeSnapshot,
+  requestWorkspaceNavigate,
+  type StudyBridgeSnapshot,
+} from '../../services/oneStudyBridge.ts';
 
 // One Interface 2.0 阶段 2：主页去 3D（不再挂载 ParadiseWorld3D），
 // 改为二维干净界面五区：问候/欢迎 → 五大功能卡 → 最近活动 → 学习总结 → 底部导航。
@@ -309,6 +317,18 @@ export const OneHome: React.FC<Props> = ({
     };
   }, []);
   const verse = HOME_PROVERBS[verseIdx];
+  const [bridge, setBridge] = useState<StudyBridgeSnapshot>(() => readStudyBridgeSnapshot());
+  useEffect(() => {
+    const syncBridge = () => setBridge(readStudyBridgeSnapshot());
+    window.addEventListener(BRIDGE_UPDATED_EVENT, syncBridge);
+    window.addEventListener('earthone-srs-updated', syncBridge);
+    window.addEventListener('storage', syncBridge);
+    return () => {
+      window.removeEventListener(BRIDGE_UPDATED_EVENT, syncBridge);
+      window.removeEventListener('earthone-srs-updated', syncBridge);
+      window.removeEventListener('storage', syncBridge);
+    };
+  }, []);
   const roomClasses = ['qh-room-lib', 'qh-room-lang', 'qh-room-mus', 'qh-room-com'];
 
   return (
@@ -371,6 +391,220 @@ export const OneHome: React.FC<Props> = ({
                 );
               })}
           </div>
+        </section>
+
+        {/* Precision Acoustic Continuity Bench — Three-Way Live Workspace Bridge */}
+        <section className="mt-8 sm:mt-10" aria-label={isZh ? '学习与工作流衔接' : 'Study & workflow continuity'}>
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--i2-text-tertiary)] pa-mono">
+                {isZh ? '三区联动工作台' : 'CONTINUITY BENCH'}
+              </span>
+              {bridge.savedPhrases.length > 0 && (
+                <span className="rounded border border-[var(--i2-border)] px-1.5 py-0.5 text-[10.5px] text-[var(--i2-text-secondary)] pa-mono">
+                  {bridge.savedPhrases.length} {isZh ? '句生词已同步' : 'saved'}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setStudyBoardOpen(true)}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              <span>{isZh ? '今日进度' : 'Progress'}</span>
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+            {/* Live Interpreter Continuity (5 cols) */}
+            <div className="pa-surface rounded-2xl p-4 md:col-span-5 flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium tracking-wider uppercase text-[var(--i2-text-tertiary)] pa-mono">
+                  {isZh ? '实时翻译' : 'LIVE TRANSLATE'}
+                </span>
+                <span className="text-[11px] text-[var(--i2-text-tertiary)] pa-mono">
+                  {bridge.interpreter ? `${bridge.interpreter.segmentsCount} ${isZh ? '段' : 'seg'}` : (isZh ? '待命' : 'Ready')}
+                </span>
+              </div>
+              {bridge.interpreter?.lastSource || bridge.interpreter?.lastTranslated ? (
+                <div className="space-y-1">
+                  <p className="line-clamp-2 text-[14px] font-medium leading-snug text-[var(--i2-text)]">
+                    {bridge.interpreter.lastTranslated || bridge.interpreter.lastSource}
+                  </p>
+                  {bridge.interpreter.lastTranslated && bridge.interpreter.lastSource && (
+                    <p className="line-clamp-1 text-[12px] text-[var(--i2-text-secondary)]">
+                      {bridge.interpreter.lastSource}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-[13px] leading-relaxed text-[var(--i2-text-secondary)]">
+                  {isZh ? '开启同声传译，生词一键入词卡，难句直接转交 ONE AI 精讲。' : 'Start live captions, save phrases to flashcards, or explain with ONE AI.'}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('interpreter')}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--i2-border-strong)] px-3 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                >
+                  <Languages className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isZh ? '进入同传' : 'Open Live'}</span>
+                </button>
+                {bridge.interpreter?.lastSource && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      carryPhraseToAi({
+                        origin: 'home',
+                        sourceText: bridge.interpreter!.lastSource,
+                        translatedText: bridge.interpreter!.lastTranslated,
+                        sourceLanguage: bridge.interpreter!.otherLanguage,
+                        targetLanguage: bridge.interpreter!.myLanguage,
+                        isZh,
+                      })
+                    }
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[var(--i2-border)] px-2.5 text-xs text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{isZh ? 'AI 精讲' : 'Ask AI'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* ONE AI Continuity (4 cols) */}
+            <div className="pa-surface rounded-2xl p-4 md:col-span-4 flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium tracking-wider uppercase text-[var(--i2-text-tertiary)] pa-mono">
+                  ONE AI
+                </span>
+                <span className="text-[11px] text-[var(--i2-text-tertiary)] pa-mono">
+                  {bridge.ai ? (isZh ? '最近对话' : 'Active') : (isZh ? '工作区' : 'Studio')}
+                </span>
+              </div>
+              <div className="space-y-1">
+                <p className="truncate text-[13.5px] font-medium text-[var(--i2-text)]">
+                  {bridge.ai?.threadTitle || (isZh ? '开始高密度推理与语言精讲' : 'Deep reasoning & phrase study')}
+                </p>
+                {bridge.ai?.lastSnippet && (
+                  <p className="line-clamp-2 text-[12px] leading-relaxed text-[var(--i2-text-secondary)]">
+                    {bridge.ai.lastSnippet}
+                  </p>
+                )}
+              </div>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => requestWorkspaceNavigate('aihub')}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--i2-border-strong)] px-3 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{bridge.ai ? (isZh ? '继续对话' : 'Resume') : (isZh ? '进入 AI 中心' : 'Open AI')}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Language Center Continuity (3 cols) */}
+            <div className="pa-surface rounded-2xl p-4 md:col-span-3 flex flex-col justify-between gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium tracking-wider uppercase text-[var(--i2-text-tertiary)] pa-mono">
+                  {isZh ? '语言中心' : 'LANGUAGE'}
+                </span>
+                <span className="text-[11px] text-[var(--i2-text-tertiary)] pa-mono">
+                  FSRS
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 text-center">
+                <div className="rounded-lg border border-[var(--i2-border)] px-1.5 py-1.5">
+                  <div className="text-[15px] font-semibold text-[var(--i2-text)] pa-mono">{bridge.srs.dueCount}</div>
+                  <div className="text-[10px] text-[var(--i2-text-tertiary)]">{isZh ? '待复习' : 'Due'}</div>
+                </div>
+                <div className="rounded-lg border border-[var(--i2-border)] px-1.5 py-1.5">
+                  <div className="text-[15px] font-semibold text-[var(--i2-text)] pa-mono">{bridge.srs.reviewedToday}</div>
+                  <div className="text-[10px] text-[var(--i2-text-tertiary)]">{isZh ? '今日' : 'Today'}</div>
+                </div>
+                <div className="rounded-lg border border-[var(--i2-border)] px-1.5 py-1.5">
+                  <div className="text-[15px] font-semibold text-[var(--i2-text)] pa-mono">{bridge.srs.masteredCount}</div>
+                  <div className="text-[10px] text-[var(--i2-text-tertiary)]">{isZh ? '掌握' : 'Known'}</div>
+                </div>
+              </div>
+              <div className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => openLanguageCenterWithTarget({ targetTab: 'flashcards' })}
+                  className="inline-flex w-full min-h-[36px] items-center justify-center gap-1.5 rounded-xl border border-[var(--i2-border-strong)] px-3 text-xs font-medium text-[var(--i2-text)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+                >
+                  <GraduationCap className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isZh ? '开始复习' : 'Practice'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Saved Phrases Quick Strip */}
+          {bridge.savedPhrases.length > 0 && (
+            <div className="mt-3 pa-surface rounded-2xl p-3.5">
+              <div className="mb-2 flex items-center justify-between">
+                <span className="text-[11px] font-medium tracking-wider uppercase text-[var(--i2-text-tertiary)] pa-mono">
+                  {isZh ? '最近捕获生词与地道表达' : 'RECENT CAPTURED PHRASES'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openLanguageCenterWithTarget({ targetTab: 'flashcards' })}
+                  className="text-xs text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                >
+                  {isZh ? '全部词卡 →' : 'All cards →'}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {bridge.savedPhrases.slice(0, 3).map((p) => (
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-[var(--i2-border)] px-3 py-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate text-[13px] font-medium text-[var(--i2-text)]">{p.sourceText}</div>
+                      <div className="truncate text-[11.5px] text-[var(--i2-text-secondary)]">{p.translatedText}</div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          carryPhraseToAi({
+                            origin: 'home',
+                            sourceText: p.sourceText,
+                            translatedText: p.translatedText,
+                            sourceLanguage: p.sourceLanguage,
+                            targetLanguage: p.targetLanguage,
+                            isZh,
+                          })
+                        }
+                        className="rounded-lg border border-[var(--i2-border)] px-2 py-1 text-[11px] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                      >
+                        {isZh ? '精讲' : 'AI'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openLanguageCenterWithTarget({
+                            word: p.sourceText,
+                            translation: p.translatedText,
+                            lang: p.sourceLanguage,
+                            targetTab: 'flashcards',
+                          })
+                        }
+                        className="rounded-lg border border-[var(--i2-border)] px-2 py-1 text-[11px] text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                      >
+                        {isZh ? '复习' : 'Card'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
 
         {canUseBrowser && (

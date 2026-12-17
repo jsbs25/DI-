@@ -118,6 +118,7 @@ interface LiveFinalizedCardRowProps {
   copied: boolean;
   onExpandAttention: (card: LiveStreamCardItem) => void;
   onSavePhrase?: (seg: InterpreterSegment) => void;
+  onAskAi?: (seg: InterpreterSegment) => void;
 }
 
 const LiveFinalizedCardRow: React.FC<LiveFinalizedCardRowProps> = React.memo(({
@@ -139,6 +140,7 @@ const LiveFinalizedCardRow: React.FC<LiveFinalizedCardRowProps> = React.memo(({
   copied,
   onExpandAttention,
   onSavePhrase,
+  onAskAi,
 }) => (
   <article
     className="group py-5 first:pt-1 transition-colors"
@@ -237,6 +239,17 @@ const LiveFinalizedCardRow: React.FC<LiveFinalizedCardRowProps> = React.memo(({
             <span className="hidden sm:inline">存词</span>
           </button>
         )}
+        {onAskAi && (
+          <button
+            type="button"
+            onClick={() => onAskAi(card.segment)}
+            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface)] hover:text-[var(--i2-text)] cursor-pointer"
+            title="送入 ONE AI 精讲这句话"
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">问 AI</span>
+          </button>
+        )}
       </div>
     </div>
 
@@ -289,6 +302,7 @@ interface LiveTranslatorCanvasProps {
   onExpandAttention: (card: LiveStreamCardItem) => void;
   onRenameSpeaker: (segId: string, nextName: string) => void;
   onSavePhrase?: (seg: InterpreterSegment) => void;
+  onAskAi?: (seg: InterpreterSegment) => void;
   activeAudioUrl: string | null;
   audioPlayerRef: React.RefObject<HTMLAudioElement | null>;
   showQuickText: boolean;
@@ -324,6 +338,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   onExpandAttention,
   onRenameSpeaker,
   onSavePhrase,
+  onAskAi,
   activeAudioUrl,
   audioPlayerRef,
   showQuickText,
@@ -496,6 +511,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
                   copied={copiedId === card.id}
                   onExpandAttention={onExpandAttention}
                   onSavePhrase={onSavePhrase}
+                  onAskAi={onAskAi}
                 />
               ))}
 

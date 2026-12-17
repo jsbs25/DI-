@@ -16,6 +16,8 @@ import {
   Sparkles,
   Star,
   Volume2,
+  BookmarkPlus,
+  GraduationCap,
   X,
 } from 'lucide-react';
 import type { AIRecalledMemorySummary, AIResearchSource } from '../../utils/aiStream.ts';
@@ -24,6 +26,9 @@ import type { MuseSubtaskInfo } from '../../utils/museThreads.ts';
 import { TaskTimelineCollapsible, type TimelinePlanItem, type TimelineStep } from './TaskTimeline.tsx';
 import { WorkingDots } from './WorkingDots.tsx';
 import { AiMessageRenderer } from './AiMessageRenderer.tsx';
+import { LiveEmbeddedBrowser } from './LiveEmbeddedBrowser.tsx';
+import { ArtifactCanvas, type ArtifactItem } from './ArtifactCanvas.tsx';
+import { Code2, ExternalLink } from 'lucide-react';
 
 export type AiRowCapabilityMode = 'general' | 'deep' | 'research' | 'code' | 'translate' | 'browser';
 
@@ -50,6 +55,7 @@ export interface AiChatMessage {
   role: 'user' | 'assistant';
   content: string;
   images?: string[];
+  videos?: Array<{ name: string; size?: number; previewUrl?: string }>;
   files?: Array<{ name: string; size: number }>;
   model?: string;
   mode?: AiRowCapabilityMode;
@@ -231,6 +237,35 @@ export function generateContextualFollowUps(
       ];
 }
 
+function extractInlineArtifacts(text: string): ArtifactItem[] {
+  const out: ArtifactItem[] = [];
+  const fenceRe = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+  let m: RegExpExecArray | null;
+  let idx = 0;
+  while ((m = fenceRe.exec(text)) !== null) {
+    const langTag = (m[1] || 'text').toLowerCase();
+    const content = (m[2] || '').trim();
+    if (content.length < 40) continue;
+    idx += 1;
+    const kind: ArtifactItem['kind'] =
+      langTag === 'html' || langTag === 'htm'
+        ? 'html'
+        : langTag === 'svg'
+          ? 'svg'
+          : langTag === 'md' || langTag === 'markdown'
+            ? 'markdown'
+            : 'code';
+    out.push({
+      id: `inline-art-${idx}`,
+      title: kind === 'html' ? 'Interactive HTML' : kind === 'svg' ? 'SVG Visual' : `${langTag.toUpperCase()} Snippet #${idx}`,
+      kind,
+      language: langTag || 'text',
+      content,
+    });
+  }
+  return out;
+}
+
 function getSourceHost(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./i, '');
@@ -265,6 +300,9 @@ export interface AiChatMessageRowProps {
   onOpenUrl: (url: string) => void;
   onOpenCreatedFile: (fileName: string) => void;
   onInspectTrace: () => void;
+  onSaveToFlashcard?: (id: string, text: string) => void;
+  savedFlashcardId?: string | null;
+  onOpenLanguageCenter?: () => void;
 }
 
 export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
@@ -288,10 +326,17 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
   onOpenUrl,
   onOpenCreatedFile,
   onInspectTrace,
+  onSaveToFlashcard,
+  savedFlashcardId,
+  onOpenLanguageCenter,
 }) => {
   const [thoughtExpanded, setThoughtExpanded] = useState(false);
   const [orchExpanded, setOrchExpanded] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
+  const [inlineBrowserExpanded, setInlineBrowserExpanded] = useState(isLatestAssistant);
+  const [inlineBrowserUrl, setInlineBrowserUrl] = useState('');
+  const [artifactDrawerOpen, setArtifactDrawerOpen] = useState(false);
+  const [activeArtifactId, setActiveArtifactId] = useState('');
   const [editDraft, setEditDraft] = useState(msg.content);
   const editRef = useRef<HTMLTextAreaElement>(null);
 
@@ -322,7 +367,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
     };
 
     return (
-      <div className="group flex flex-col items-end">
+      <div className="one-ai-message-user group flex flex-col items-end">
         {isEditing ? (
           <div className="w-full max-w-[92%] rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] p-3 shadow-[var(--i2-shadow-sm)]">
             <textarea
@@ -372,7 +417,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
           </div>
         ) : (
           <>
-            <div className="max-w-[82%] rounded-[22px] rounded-br-[6px] bg-[var(--i2-gray-900)] px-4 py-2.5 text-[15px] leading-[1.65] text-[var(--i2-gray-50)] shadow-[var(--i2-shadow-xs)]">
+            <div className="one-ai-user-bubble max-w-[82%] rounded-[22px] rounded-br-[6px] border border-[#E9E9E9] bg-[#F2F2F2] px-4 py-2.5 text-[15px] leading-[1.65] text-[#181818]">
               {Array.isArray(msg.images) && msg.images.length > 0 && (
                 <div className="mb-2 flex flex-wrap gap-2">
                   {msg.images.map((src, i) => (
@@ -385,10 +430,28 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
                   ))}
                 </div>
               )}
+              {Array.isArray(msg.videos) && msg.videos.length > 0 && (
+                <div className="mb-2 flex flex-wrap gap-2">
+                  {msg.videos.map((v, i) =>
+                    v.previewUrl ? (
+                      <video
+                        key={i}
+                        src={v.previewUrl}
+                        controls
+                        className="max-h-44 max-w-[260px] rounded-xl bg-black"
+                      />
+                    ) : (
+                      <div key={i} className="inline-flex items-center gap-1.5 rounded-lg bg-black/5 px-2.5 py-1 text-[12px] text-[#374151]">
+                        <span className="truncate font-mono">{v.name}</span>
+                      </div>
+                    )
+                  )}
+                </div>
+              )}
               {Array.isArray(msg.files) && msg.files.length > 0 && (
                 <div className="mb-2 space-y-1">
                   {msg.files.map((f, i) => (
-                    <div key={i} className="flex items-center gap-1.5 text-[12px] text-white/80">
+                    <div key={i} className="flex items-center gap-1.5 text-[12px] text-[#626262]">
                       <FileText className="h-3.5 w-3.5 shrink-0 opacity-80" />
                       <span className="truncate font-mono">{f.name}</span>
                       <span className="shrink-0 font-mono text-[11px] opacity-60 tabular-nums">
@@ -402,7 +465,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
             </div>
 
             {/* Subtle hover actions for user message: Copy & Inline Edit */}
-            <div className="mt-1 flex items-center gap-2.5 pr-1 text-[11px] text-[var(--i2-text-tertiary)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+            <div className="one-ai-message-actions mt-1 flex items-center gap-2.5 pr-1 text-[11px] text-[var(--i2-text-tertiary)] opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
               <button
                 type="button"
                 onClick={() => onCopy(msg.id, msg.content)}
@@ -452,6 +515,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
 
   const { thought, isThinkingOpen, answer } = parseThoughtAndAnswerRich(activeContent);
   const hasAnswer = Boolean(answer.trim());
+  const inlineArtifacts = extractInlineArtifacts(answer);
   const hasAssistantBody =
     Boolean(thought) ||
     hasAnswer ||
@@ -497,9 +561,11 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
           : 'Reasoning trace';
 
   const canExpandThought = Boolean(thought);
+  const firstSourceUrl = Array.isArray(activeSources) && activeSources.length > 0 ? activeSources[0].url : '';
+  const effectiveInlineUrl = inlineBrowserUrl || firstSourceUrl;
 
   return (
-    <div className="group flex w-full flex-col items-start">
+    <div className="one-ai-message-assistant group flex w-full flex-col items-start">
       {/* 1. Collapsible Thinking Duration Bar (ChatGPT / Gemini 2.5 Pro style) */}
       {showThinkingBar && (
         <div className="mb-2.5 w-full overflow-hidden rounded-xl border border-[var(--i2-border)]/80 bg-[var(--i2-surface)]/85">
@@ -734,6 +800,92 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
                 </button>
               ))}
             </div>
+
+            {/* Inline Collapsible Live Webpage Frame (Single-Column Focus + Sync to Right Browser) */}
+            {effectiveInlineUrl && !isStreaming && (
+              <div className="mt-3 overflow-hidden rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)]/60">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--i2-border)] px-3 py-2 text-[11.5px]">
+                  <button
+                    type="button"
+                    onClick={() => setInlineBrowserExpanded((v) => !v)}
+                    className="inline-flex items-center gap-1.5 font-medium text-[var(--i2-text)] hover:text-[var(--i2-brand)] cursor-pointer"
+                  >
+                    <Globe className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
+                    <span>
+                      {isZh ? '对话内实时网页框' : 'Inline Live Webpage'}
+                    </span>
+                    <span className="font-mono text-[10.5px] text-[var(--i2-text-tertiary)]">
+                      · {getSourceHost(effectiveInlineUrl)}
+                    </span>
+                    {inlineBrowserExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 opacity-70" />
+                    )}
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenUrl(effectiveInlineUrl)}
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2 py-0.5 text-[11px] font-medium text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] cursor-pointer"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      <span>{isZh ? '右侧滑出实时查看' : 'Open Right Browser'}</span>
+                    </button>
+                  </div>
+                </div>
+                {inlineBrowserExpanded && (
+                  <LiveEmbeddedBrowser
+                    lang={isZh ? 'zh' : 'en'}
+                    tabs={(activeSources || []).slice(0, 6).map((s) => ({
+                      title: s.title || getSourceHost(s.url),
+                      url: s.url,
+                      domain: getSourceHost(s.url),
+                    }))}
+                    activeUrl={effectiveInlineUrl}
+                    onSelectUrl={(nextUrl) => setInlineBrowserUrl(nextUrl)}
+                    compact
+                    onToggleFullscreen={() => onOpenUrl(effectiveInlineUrl)}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Right-Side Artifacts Live Preview Trigger */}
+        {inlineArtifacts.length > 0 && !isStreaming && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]/85 px-3 py-2 text-[12px]">
+            <div className="flex items-center gap-2">
+              <Code2 className="h-3.5 w-3.5 text-[var(--i2-brand)]" />
+              <span className="font-medium text-[var(--i2-text)]">
+                {isZh
+                  ? `Artifacts 实时画布 · ${inlineArtifacts.length} 个可预览代码/图文块`
+                  : `Artifacts Canvas · ${inlineArtifacts.length} previewable item(s)`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveArtifactId(inlineArtifacts[0].id);
+                setArtifactDrawerOpen(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-md border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--i2-text)] hover:text-[var(--i2-brand)] cursor-pointer"
+            >
+              <span>{isZh ? '打开右侧画布' : 'Open Canvas'}</span>
+            </button>
+          </div>
+        )}
+
+        {artifactDrawerOpen && inlineArtifacts.length > 0 && (
+          <div className="fixed inset-y-0 right-0 z-[70] w-full border-l border-[#E6E4DF] bg-[#FFFFFF] shadow-2xl md:w-[50vw]">
+            <ArtifactCanvas
+              lang={isZh ? 'zh' : 'en'}
+              artifacts={inlineArtifacts}
+              activeId={activeArtifactId || inlineArtifacts[0].id}
+              onSelectArtifact={setActiveArtifactId}
+              onClose={() => setArtifactDrawerOpen(false)}
+            />
           </div>
         )}
 
@@ -818,6 +970,34 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
             >
               <Cpu className="h-3 w-3" />
               <span>{isZh ? '追踪' : 'Trace'}</span>
+            </button>
+          )}
+          {onSaveToFlashcard && answer.trim().length > 0 && (
+            <button
+              type="button"
+              onClick={() => onSaveToFlashcard(msg.id, answer)}
+              className="inline-flex items-center gap-1 hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              {savedFlashcardId === msg.id ? (
+                <Check className="h-3 w-3 text-[#2563EB]" />
+              ) : (
+                <BookmarkPlus className="h-3 w-3" />
+              )}
+              <span>
+                {savedFlashcardId === msg.id
+                  ? isZh ? '已存词卡' : 'Saved'
+                  : isZh ? '存词卡' : 'Save card'}
+              </span>
+            </button>
+          )}
+          {onOpenLanguageCenter && (
+            <button
+              type="button"
+              onClick={onOpenLanguageCenter}
+              className="inline-flex items-center gap-1 hover:text-[var(--i2-text)] cursor-pointer"
+            >
+              <GraduationCap className="h-3 w-3" />
+              <span>{isZh ? '语言中心' : 'Language'}</span>
             </button>
           )}
         </div>

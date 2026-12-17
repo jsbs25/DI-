@@ -305,6 +305,9 @@ import { mountLibraryIntel } from './server/libraryIntel/index.ts';
 import { mountReadingEngine } from './server/readingEngine/index.ts';
 // ONE LANGUAGE INTELLIGENCE（2026-11-29 批次）：语言智能，开关 ONE_LANGUAGE_INTEL 控制
 import { mountLanguageIntel } from './server/languageIntel/index.ts';
+import { registerLanguageFlagshipRoutes } from './server/languageIntel/flagshipRoutes.ts';
+import { proxyFetchWebPage, rewriteHtmlForProxy } from './server/browserProxyEngine.ts';
+import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
 import { mountLearningLoop } from './server/learningLoop/index.ts';
 import { recordReadingEvent } from './server/learningLoop/db.ts';
 import { mountMuseState } from './server/museState/index.ts';
@@ -467,7 +470,7 @@ app.use((req, res, next) => {
   ) {
     return express.json({ limit: '65mb' })(req, res, next);
   }
-  return express.json({ limit: '20mb' })(req, res, next);
+  return express.json({ limit: '35mb' })(req, res, next);
 });
 
 // 请求体超限（大图原样发）等 body 解析错误：回中文 JSON，别让默认 HTML 错误页/连接重置
@@ -6024,6 +6027,8 @@ async function buildTextResearchContext(
   }
 }
 
+app.post('/api/ai/hub-stream', async (req, res) => handleAIHubStream(req, res, store));
+
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const {
     prompt,
@@ -6058,16 +6063,37 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
 
   const cleanAttachments = Array.isArray(attachments)
     ? attachments
-        .slice(0, 4)
-        .filter(
-          (a: any) =>
-            a &&
+        .slice(0, 6)
+        .filter((a: any) => {
+          if (!a) return false;
+          if (
             a.type === 'image_url' &&
             typeof a.imageUrl === 'string' &&
             /^(data:image\/(png|jpeg|jpg|webp|gif);base64,|https:\/\/)/i.test(a.imageUrl.trim()) &&
-            a.imageUrl.length <= 6_000_000
+            a.imageUrl.length <= 14_000_000
+          ) {
+            return true;
+          }
+          if (
+            a.type === 'media_url' &&
+            typeof a.mediaUrl === 'string' &&
+            /^data:(video\/[a-z0-9.+-]+|application\/pdf);base64,/i.test(a.mediaUrl.trim()) &&
+            a.mediaUrl.length <= 28_000_000
+          ) {
+            return true;
+          }
+          return false;
+        })
+        .map((a: any) =>
+          a.type === 'media_url'
+            ? {
+                type: 'media_url' as const,
+                mediaUrl: a.mediaUrl.trim(),
+                mimeType: typeof a.mimeType === 'string' ? a.mimeType : undefined,
+                name: typeof a.name === 'string' ? a.name : undefined,
+              }
+            : { type: 'image_url' as const, imageUrl: a.imageUrl.trim() }
         )
-        .map((a: any) => ({ type: 'image_url' as const, imageUrl: a.imageUrl.trim() }))
     : [];
 
   // 用户发了图但全被过滤掉（太大/格式不对）：不能静默当没发图，更不能让 AI 说「你没发图片」
@@ -6498,7 +6524,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
       if (cleanAttachments.length > 0) {
         const parts: UnifiedContentPart[] = [{ type: 'text', text: userPrompt }];
         for (const att of cleanAttachments) {
-          parts.push({ type: 'image_url', imageUrl: att.imageUrl });
+          if (att.type === 'media_url') {
+            parts.push({ type: 'media_url', mediaUrl: att.mediaUrl, mimeType: att.mimeType, name: att.name });
+          } else {
+            parts.push({ type: 'image_url', imageUrl: att.imageUrl });
+          }
         }
         unifiedMessages.push({ role: 'user', content: parts });
       } else {
@@ -12893,20 +12923,20 @@ app.get('/api/browser/raw-html', async (req, res) => {
   } catch {
     return res.status(400).type('text/plain; charset=utf-8').send('网址不对，需要 http 或 https 开头的完整网址');
   }
-
   try {
+    const proxied = await proxyFetchWebPage(safeUrl.toString());
+    if (proxied.ok && proxied.html !== undefined) {
+      res.removeHeader('X-Frame-Options');
+      res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      return res.type('text/html; charset=utf-8').send(proxied.html);
+    }
     const html = await fetchRawHtml(safeUrl.toString());
-    const baseHref = escapeHtml(`${safeUrl.protocol}//${safeUrl.host}${safeUrl.pathname.substring(0, safeUrl.pathname.lastIndexOf('/') + 1)}`);
-    const withBase = /<head([^>]*)>/i.test(html)
-      ? html.replace(/<head([^>]*)>/i, `<head$1><base href="${baseHref}">`)
-      : `<base href="${baseHref}">${html}`;
-    const cleaned = withBase
-      .replace(/<meta[^>]+http-equiv=["']?X-Frame-Options["']?[^>]*>/gi, '')
-      .replace(/<meta[^>]+http-equiv=["']?Content-Security-Policy["']?[^>]*>/gi, '');
+    const rewritten = rewriteHtmlForProxy(html, safeUrl);
     res.removeHeader('X-Frame-Options');
     res.setHeader('Content-Security-Policy', 'sandbox allow-scripts allow-forms allow-popups');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.type('text/html; charset=utf-8').send(cleaned);
+    return res.type('text/html; charset=utf-8').send(rewritten);
   } catch (err: any) {
     res.status(502).type('text/plain; charset=utf-8').send(err?.message || 'Unable to fetch this URL');
   }
@@ -14019,6 +14049,7 @@ async function startServer() {
   // ONE LANGUAGE INTELLIGENCE：语言智能挂载（ONE_LANGUAGE_INTEL 开关控制；
   // 关时直接 return 不挂载任何路由零行为变化；必须在 vite 中间件/SPA fallback 之前）。
   try {
+    registerLanguageFlagshipRoutes(app, (req) => getSessionUser(req) ?? null);
     await mountLanguageIntel(app, { getSessionUser, verifyMutationOrigin });
   } catch (err) {
     console.warn('[ONE Language Intelligence] 挂载失败（不影响主服务）:', err);

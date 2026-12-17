@@ -117,6 +117,9 @@ function serializeOpenAiMessages(messages: UnifiedMessage[]) {
       role: m.role,
       content: m.content.map((part) => {
         if (part.type === 'text') return { type: 'text', text: part.text };
+        if (part.type === 'media_url') {
+          return { type: 'text', text: `[Attached media: ${part.name || part.mimeType || 'file'}]` };
+        }
         return { type: 'image_url', image_url: { url: part.imageUrl } };
       }),
     };
@@ -481,6 +484,11 @@ export class GeminiUnifiedAdapter implements IAiProviderAdapter {
             const match = p.imageUrl.match(/^data:([^;]+);base64,(.+)$/);
             if (match) {
               parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+            }
+          } else if (p.type === 'media_url' && p.mediaUrl.startsWith('data:')) {
+            const match = p.mediaUrl.match(/^data:([^;]+);base64,(.+)$/);
+            if (match) {
+              parts.push({ inlineData: { mimeType: p.mimeType || match[1], data: match[2] } });
             }
           }
         }

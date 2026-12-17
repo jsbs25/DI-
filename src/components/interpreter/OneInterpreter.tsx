@@ -91,6 +91,11 @@ import { CompanionViewer } from './CompanionViewer.tsx';
 import { QrCodeSvg } from './QrCodeSvg.tsx';
 import { type InterpreterScenePreset } from '../../services/interpreter/scenePresets.ts';
 import { type LiveIntelligenceHandle } from '../live/LiveIntelligence.tsx';
+import {
+  carryPhraseToAi,
+  publishInterpreterContinuity,
+  saveBridgePhraseToSrsAndRecord,
+} from '../../services/oneStudyBridge.ts';
 
 export interface OneInterpreterProps {
   lang?: Language;
@@ -1690,6 +1695,14 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   };
 
   const handleSaveToLanguageCenter = async (term: string, translation: string, language: string, context?: string) => {
+    saveBridgePhraseToSrsAndRecord({
+      sourceText: term,
+      translatedText: translation || term,
+      sourceLanguage: language || otherLanguage,
+      targetLanguage: myLanguage,
+      example: context,
+      mode,
+    });
     try {
       const res = await fetch('/api/interpreter/save-vocab', {
         method: 'POST',
@@ -2045,6 +2058,22 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
       })),
     [segments, myLanguage, otherLanguage],
   );
+
+  useEffect(() => {
+    const latest = finalizedLiveCards[finalizedLiveCards.length - 1];
+    if (!latest && !activeSession) return;
+    publishInterpreterContinuity({
+      sessionId: activeSession?.id,
+      sessionTitle: activeSession?.title || (lang === 'zh' ? '实时同传会话' : 'Live Session'),
+      lastSource: latest?.sourceText || '',
+      lastTranslated: latest?.translatedText || '',
+      myLanguage,
+      otherLanguage,
+      mode,
+      segmentsCount: finalizedLiveCards.length,
+      updatedAt: Date.now(),
+    });
+  }, [finalizedLiveCards, activeSession?.id, activeSession?.title, myLanguage, otherLanguage, mode, lang]);
 
   const activeLivePartial = useMemo(() => {
     const partials = reconciledSegments.filter((s) => !s.isFinalized);
@@ -2595,6 +2624,16 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                   seg.sourceLanguage || otherLanguage,
                   activeSession?.title,
                 )
+              }
+              onAskAi={(seg) =>
+                carryPhraseToAi({
+                  origin: 'interpreter',
+                  sourceText: seg.sourceText,
+                  translatedText: seg.translatedText,
+                  sourceLanguage: seg.sourceLanguage || otherLanguage,
+                  targetLanguage: seg.targetLanguage || myLanguage,
+                  isZh: lang === 'zh',
+                })
               }
               activeAudioUrl={activeAudioUrl}
               audioPlayerRef={audioPlayerRef}
