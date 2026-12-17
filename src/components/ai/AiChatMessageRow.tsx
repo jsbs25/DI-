@@ -8,9 +8,12 @@ import {
   ChevronRight,
   Copy,
   Cpu,
+  Download,
   FileCode2,
   FileText,
   Globe,
+  Image as ImageIcon,
+  Maximize2,
   Pencil,
   RefreshCw,
   Sparkles,
@@ -337,8 +340,19 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
   const [inlineBrowserUrl, setInlineBrowserUrl] = useState('');
   const [artifactDrawerOpen, setArtifactDrawerOpen] = useState(false);
   const [activeArtifactId, setActiveArtifactId] = useState('');
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
+  const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
   const [editDraft, setEditDraft] = useState(msg.content);
   const editRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!lightboxSrc) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxSrc(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxSrc]);
 
   useEffect(() => {
     if (isEditing) {
@@ -683,16 +697,93 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
 
         {/* Generated Images */}
         {Array.isArray(activeImages) && activeImages.length > 0 && (
-          <div className="mt-3.5 flex flex-wrap gap-2">
-            {activeImages.map((src, i) => (
+          <div className="mt-3.5 flex flex-wrap gap-3">
+            {activeImages.map((src, i) => {
+              const resolvedSrc = resolveAssetUrl(src);
+              const failed = Boolean(failedImages[i]);
+              return (
+                <div
+                  key={i}
+                  className="group/img relative w-full max-w-[460px] overflow-hidden rounded-[20px] border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)]"
+                >
+                  {failed ? (
+                    <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 px-4 text-center text-xs text-[var(--i2-text-tertiary)]">
+                      <ImageIcon className="h-6 w-6 opacity-70" />
+                      <span>{isZh ? '图片加载失败，请重试生成。' : 'Image unavailable. Please regenerate.'}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <img
+                        src={resolvedSrc}
+                        alt={isZh ? '生成的图片' : 'Generated image'}
+                        referrerPolicy="no-referrer"
+                        onClick={() => setLightboxSrc(resolvedSrc)}
+                        onError={() => setFailedImages((prev) => ({ ...prev, [i]: true }))}
+                        className="block max-h-[460px] w-full cursor-zoom-in object-cover"
+                        loading="lazy"
+                      />
+                      <div className="absolute right-2.5 top-2.5 flex items-center gap-1.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover/img:opacity-100">
+                        <button
+                          type="button"
+                          onClick={() => setLightboxSrc(resolvedSrc)}
+                          aria-label={isZh ? '放大查看' : 'Zoom image'}
+                          title={isZh ? '放大查看' : 'Zoom image'}
+                          className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-xs transition hover:bg-black/80 cursor-pointer"
+                        >
+                          <Maximize2 className="h-3.5 w-3.5" />
+                        </button>
+                        <a
+                          href={resolvedSrc}
+                          download={`one-ai-${msg.id}-${i + 1}.png`}
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label={isZh ? '下载图片' : 'Download image'}
+                          title={isZh ? '下载图片' : 'Download image'}
+                          className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-xs transition hover:bg-black/80"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </a>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {lightboxSrc && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setLightboxSrc(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-xs sm:p-8"
+          >
+            <div onClick={(e) => e.stopPropagation()} className="flex max-h-full max-w-full flex-col items-center gap-3">
+              <div className="flex w-full items-center justify-end gap-2">
+                <a
+                  href={lightboxSrc}
+                  download={`one-ai-${msg.id}.png`}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-full bg-white/15 px-3.5 text-xs font-medium text-white transition hover:bg-white/25"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>{isZh ? '下载原图' : 'Download'}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setLightboxSrc(null)}
+                  aria-label={isZh ? '关闭预览' : 'Close preview'}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
               <img
-                key={i}
-                src={resolveAssetUrl(src)}
-                alt={isZh ? '生成的图片' : 'Generated image'}
-                className="max-h-72 w-auto max-w-full rounded-2xl object-contain ring-1 ring-[var(--i2-border)]"
-                loading="lazy"
+                src={lightboxSrc}
+                alt={isZh ? '生成的图片预览' : 'Generated image preview'}
+                referrerPolicy="no-referrer"
+                className="max-h-[82dvh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
               />
-            ))}
+            </div>
           </div>
         )}
 

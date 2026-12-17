@@ -4,6 +4,7 @@ import { aiGateway } from '../aiGateway.ts';
 import { searchEarthIndex, type SearchableStore } from '../jupiterSearch.ts';
 import { fetchAndExtract, searchWebProviders, type SearchResult } from '../webFetcher.ts';
 import { getSafeBrowserFetchUrl } from '../browserProxyEngine.ts';
+import { generateHubImage, isImageGenerationIntent } from './imageEngine.ts';
 
 export type HubTaskMode = 'auto' | 'research' | 'build' | 'writing';
 
@@ -233,6 +234,63 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.flushHeaders();
+
+  const isImageTask = webSearchPref !== 'always' && isImageGenerationIntent(prompt);
+  if (isImageTask) {
+    const drawSteps = [
+      { id: 'intent', label: isZh ? '理解画面构图与提示词' : 'Analyzing visual composition', status: 'done' as const, detail: prompt.slice(0, 60) },
+      { id: 'draw', label: isZh ? '正在绘制高清画面…' : 'Rendering artwork…', status: 'running' as const },
+    ];
+    writeNdjson(res, { type: 'plan', steps: drawSteps });
+    try {
+      const img = await generateHubImage({ prompt, isZh, mediaAttachments });
+      writeNdjson(res, {
+        type: 'step',
+        id: 'draw',
+        status: 'done',
+        detail: `${img.engineLabel} · ${(img.latencyMs / 1000).toFixed(1)}s`,
+      });
+      writeNdjson(res, {
+        type: 'generated_images',
+        images: [
+          {
+            id: img.id,
+            url: img.url,
+            prompt: img.prompt,
+            caption: img.caption,
+            aspectRatio: img.aspectRatio,
+            engineLabel: img.engineLabel,
+          },
+        ],
+      });
+      const captionText = isZh
+        ? `已为您生成画面：${img.caption}`
+        : `Here is your generated image: ${img.caption}`;
+      writeNdjson(res, { type: 'delta', text: captionText });
+      writeNdjson(res, {
+        type: 'followups',
+        items: isZh
+          ? ['换一种光影或艺术风格重画一张', '把构图调整成 16:9 横屏壁纸尺寸', '增加更多画面主体与环境细节']
+          : ['Reimagine this in a different lighting or style', 'Regenerate in 16:9 widescreen wallpaper ratio', 'Add richer background atmosphere and detail'],
+      });
+      writeNdjson(res, {
+        type: 'done',
+        model: img.engineLabel,
+        durationMs: Date.now() - startedAt,
+      });
+      res.end();
+    } catch (drawErr: any) {
+      writeNdjson(res, { type: 'step', id: 'draw', status: 'error', detail: String(drawErr?.message || '') });
+      writeNdjson(res, {
+        type: 'error',
+        error: isZh
+          ? `图片暂时没生成出来（${drawErr?.message || '渲染服务繁忙'}），请稍后再试。`
+          : `Image generation failed (${drawErr?.message || 'service busy'}). Please try again.`,
+      });
+      res.end();
+    }
+    return;
+  }
 
   const willSearch = shouldTriggerWebSearch(prompt, webSearchPref, mode);
   const directUrls = detectUrlsInPrompt(prompt);

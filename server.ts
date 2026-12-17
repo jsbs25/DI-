@@ -308,6 +308,7 @@ import { mountLanguageIntel } from './server/languageIntel/index.ts';
 import { registerLanguageFlagshipRoutes } from './server/languageIntel/flagshipRoutes.ts';
 import { proxyFetchWebPage, rewriteHtmlForProxy } from './server/browserProxyEngine.ts';
 import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
+import { resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
 import { mountLearningLoop } from './server/learningLoop/index.ts';
 import { recordReadingEvent } from './server/learningLoop/db.ts';
 import { mountMuseState } from './server/museState/index.ts';
@@ -6028,6 +6029,15 @@ async function buildTextResearchContext(
 }
 
 app.post('/api/ai/hub-stream', async (req, res) => handleAIHubStream(req, res, store));
+
+app.get('/api/ai/generated-images/:fileName', (req, res) => {
+  const safePath = resolveSafeGeneratedImagePath(req.params.fileName || '');
+  if (!safePath || !fs.existsSync(safePath) || !fs.statSync(safePath).isFile()) {
+    return res.status(404).json({ success: false, error: 'Image not found' });
+  }
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  return res.sendFile(safePath);
+});
 
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const {

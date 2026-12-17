@@ -2050,9 +2050,17 @@ async function runAgentTaskInner(
     if (/((放|播放|来一首|听).{0,8}(歌|音乐))/.test(p)) {
       // 2026-12-11 音乐下线：本站没有音乐、放歌功能，如实告知，不下发任何播放工具。
       finalText = '本站现在没有音乐、放歌功能了，播不了歌。';
-    } else if (/(画.{0,10}(图|画))|(生成.{0,6}(图|图片))/.test(p)) {
-      // 2026-12-11 生图下线：本站没有生图功能，如实告知，不下发任何生图工具。
-      finalText = '本站现在没有生图功能了，画不了图。';
+    } else if (
+      /(画.{0,12}(图|画|海报|壁纸|插画)|画一只|画一幅|画一张|画个|帮我画|给我画|生成.{0,8}(图|图片|海报|壁纸)|draw\s+(?:a|an|me|the)|paint\s+|generate\s+(?:an?\s+)?image)/i.test(p) &&
+      !/(mermaid|流程图|架构图|思维导图|uml)/i.test(p)
+    ) {
+      const outcome = await executeToolCall({ name: 'generate_image_file', args: { prompt: p } }, fallbackStepNo);
+      if (outcome.kind === 'executed' && outcome.ok && outcome.result) {
+        finalText = String(outcome.result.summary || '已为你画好了，图片就在上面。');
+      } else {
+        const errMsg = outcome.kind === 'executed' && outcome.result?.error ? String(outcome.result.error) : '生图节点暂时繁忙，请稍后再试。';
+        finalText = `图片没生成出来：${errMsg}`;
+      }
     } else if (/(看|找|搜|放|播|打开|刷).{0,8}(视频|电影|电视剧|剧集|纪录片|短视频|YouTube|油管|B站|哔哩哔哩|bilibili|抖音|快手)|(生成|做).{0,6}(视频|短视频)|搜剧|找片|看片/.test(p)) {
       // 2026-12-11 视频下线：本站没有视频功能，如实告知，不下发任何视频工具。
       finalText = '本站现在没有视频功能了，看不了视频，也做不了视频。';
