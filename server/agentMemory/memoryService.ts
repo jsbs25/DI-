@@ -382,7 +382,6 @@ export class MemoryService {
       importance: current.importance,
       canonicalKey,
       keywords: content,
-      legacyMemoryId: current.legacyMemoryId || (mapped ? factId : null),
       replacesConflictingKey: true,
     });
     if (!created.ok || !created.fact) return { ok: false, error: created.error || "memory_correction_failed" };
