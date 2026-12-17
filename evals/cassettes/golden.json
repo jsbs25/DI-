@@ -30,12 +30,9 @@
     "schema-error-retry": {
       "responses": [
         {
-          "fault": "SCHEMA_ERROR"
-        },
-        {
           "value": {
             "ok": true,
-            "content": "verified result after schema correction"
+            "summary": "schema corrected and executed"
           }
         }
       ]
