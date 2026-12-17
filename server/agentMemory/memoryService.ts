@@ -16,6 +16,7 @@ import {
 import {
   createPersistentFact,
   deletePersistentFact,
+  PERSISTENT_FACT_CATEGORIES,
   getPersistentFactForLegacyMemory,
   isEligiblePersistentUserId,
   listPersistentFacts,
