@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ReconciledTranscriptSegment } from './types.ts';
-import { CONVERSATION_BUBBLE_MERGE_WINDOW_MS, groupConversationBubbles } from './transcriptStore.ts';
+import { CONVERSATION_BUBBLE_MERGE_WINDOW_MS, groupConversationBubbles, updateSegmentSpeaker } from './transcriptStore.ts';
 
 function segment(input: {
   id: string;
@@ -84,21 +84,31 @@ test('renaming a speaker label keeps the same speaker grouped in one bubble', ()
     startMs: 1_000,
     endMs: 2_000,
   });
-  const renamedSecond = {
-    ...segment({
-      id: 'seg2',
-      speakerId: 'speaker_user',
-      sourceText: '今天见。',
-      translatedText: 'أراك اليوم.',
-      startMs: 2_500,
-      endMs: 3_000,
-    }),
-    speakerLabel: '老师',
+  const second = segment({
+    id: 'seg2',
+    speakerId: 'speaker_user',
+    sourceText: '今天见。',
+    translatedText: 'أراك اليوم.',
+    startMs: 2_500,
+    endMs: 3_000,
+  });
+  const state = {
+    byId: { seg1: first, seg2: second },
+    orderedIds: ['seg1', 'seg2'],
+    nextLocalSeq: 3,
+    duplicatesBlocked: 0,
+    staleUpdatesBlocked: 0,
   };
-  const bubbles = groupConversationBubbles([first, renamedSecond], 'zh', 'ar');
+  const renamed = updateSegmentSpeaker(state, 'seg2', '老师');
+  const bubbles = groupConversationBubbles(
+    [renamed.byId.seg1, renamed.byId.seg2],
+    'zh',
+    'ar',
+  );
 
+  assert.equal(renamed.byId.seg2.speakerId, 'speaker_user');
+  assert.equal(renamed.byId.seg2.speakerLabel, '老师');
   assert.equal(bubbles.length, 1);
-  assert.equal(bubbles[0].speakerId, 'speaker_user');
   assert.equal(bubbles[0].speakerLabel, '老师');
 });
 
