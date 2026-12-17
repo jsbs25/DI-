@@ -89,7 +89,7 @@ export const LIVE_MEDIA_TOOL_DEFS: ToolDef[] = [
     channels: ['text'],
     sideEffect: 'read',
     requiresAuth: false,
-    timeoutMs: 5000,
+    timeoutMs: 30000,
     retryPolicy: { maxRetries: 0, baseDelayMs: 0, retryable: false },
     quotaCost: 0,
     enabled: true,
