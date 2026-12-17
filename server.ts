@@ -5585,7 +5585,7 @@ app.get(['/api/ai/tools/catalog', '/api/one-ai/tools/catalog'], (req, res) => {
   const catalog = listUnifiedToolCatalog({
     category,
     onlyAvailable,
-  });
+  }).filter((tool) => tool.name !== 'open_live_media');
   return res.json({
     success: true,
     total: catalog.length,
