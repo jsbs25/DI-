@@ -55,3 +55,41 @@ test("Replay validates arguments using the live ToolRegistry and repairs schema 
  assert.equal(result.events[0].fault,"SCHEMA_ERROR");
  assert.equal(result.events[1].ok,true);
 });
+
+test("duplicate external side effects are blocked across different planned step IDs",async()=>{
+ const result=await replayExecution({mode:"mock",goal:"avoid duplicate sends",cassettes:{s:{responses:[{value:{ok:true}}]}},adapters:{
+  plan:async()=>[
+   {id:"send_a",goal:"send",cassetteKey:"s",effect:"external_write"},
+   {id:"send_b",goal:"send again",cassetteKey:"s",effect:"external_write"}
+  ],
+  route:async()=>({tool:"send_to_partner",args:{message:"same message"}}),
+  authorize:async()=>({allowed:true,needsConfirm:false}),
+  verify:async()=>({pass:true,evidence:"cassette acknowledgement"})
+ }});
+ assert.equal(result.status,"blocked");assert.equal(result.externalSideEffects,1);assert.equal(result.duplicateEffects,1);
+});
+test("live sandbox refuses to run without usage metering and stays read-only",async()=>{
+ let invoked=0;
+ const result=await replayExecution({mode:"live-sandbox",goal:"read public status",cassettes:{},adapters:{
+  plan:async()=>[{id:"read",goal:"read",cassetteKey:"unused",effect:"read"}],
+  route:async()=>({tool:"fetch_page_text",args:{url:"https://example.com"}}),
+  authorize:async()=>({allowed:true,needsConfirm:false}),
+  verify:async()=>({pass:true}),
+  invokeReadOnly:async()=>{invoked++;return{ok:true}}
+ }});
+ assert.equal(result.status,"budget_exceeded");
+ assert.equal(result.liveDependencyStatus,"unavailable");
+ assert.equal(invoked,0);
+});
+test("live sandbox enforces explicit paid and dollar budgets",async()=>{
+ let invoked=0;
+ const result=await replayExecution({mode:"live-sandbox",goal:"read public status",cassettes:{},budget:{maxSteps:2,maxDurationMs:5000,maxCostUsd:0,maxPaidCalls:0},adapters:{
+  plan:async()=>[{id:"read",goal:"read",cassetteKey:"unused",effect:"read"}],
+  route:async()=>({tool:"fetch_page_text",args:{url:"https://example.com"}}),
+  authorize:async()=>({allowed:true,needsConfirm:false}),
+  verify:async()=>({pass:true}),
+  readUsage:async()=>({costUsd:0.01,paidCalls:1}),
+  invokeReadOnly:async()=>{invoked++;return{ok:true}}
+ }});
+ assert.equal(result.status,"budget_exceeded");assert.equal(invoked,0);assert.equal(result.paidCalls,1);assert.equal(result.costUsd,0.01);
+});
