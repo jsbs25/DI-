@@ -56,6 +56,7 @@ import {
   shouldUseExplicitPlan,
   summarizePlanForPrompt,
   type TaskPlan,
+  type GeneratePlanParams,
 } from './taskPlanner.ts';
 import {
   claimIdempotencyKey,
@@ -238,6 +239,8 @@ export interface AgentRunInput {
   allowedTools?: string[];
   /** 可选决策覆写（仅供测试套件注入确定性多步/并行决策，生产不传） */
   decideNextStepOverride?: (params: DecideNextStepParams) => Promise<DecisionResult>;
+  /** 显式计划生成注入点：仅离线集成测试使用；生产未传时仍走真实 TaskPlanner / ONE AI Router。 */
+  generateTaskPlanOverride?: (params: GeneratePlanParams) => Promise<TaskPlan | null>;
 }
 
 const TOOL_LABELS_ZH: Record<string, string> = {
@@ -1340,7 +1343,7 @@ async function runAgentTaskInner(
   ) {
     emit({ type: 'agent_step', step: 0, status: 'planning', label: '正在拆解任务步骤…' });
     try {
-      plan = await generateTaskPlan({
+      plan = await (input.generateTaskPlanOverride || generateTaskPlan)({
         prompt: input.prompt,
         toolNames: toolDefs.map((d) => d.name),
         subjectKey: input.subjectKey,
