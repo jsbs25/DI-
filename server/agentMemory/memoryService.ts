@@ -71,6 +71,17 @@ export interface MemoryServiceSearchResult {
   reason?: string;
 }
 
+function mapPersistentCategoryToLegacy(category: PersistentFactCategory): MemoryCategory {
+  switch (category) {
+    case "preference": return "preference";
+    case "project": return "project";
+    case "profile": return "relationship";
+    case "constraint":
+    case "note":
+    default: return "fact";
+  }
+}
+
 function mapLegacyCategory(category: MemoryCategory): PersistentFactCategory {
   switch (category) {
     case "preference": return "preference";
@@ -148,29 +159,56 @@ export class MemoryService {
     if (this.isEnabled() || !isEligiblePersistentUserId(userId)) return 0;
     let restored = 0;
     try {
-      const legacyRows = this.legacyStore.listMemories(userId, { status: "superseded", limit: 200 });
-      for (const legacy of legacyRows) {
+      const facts = listPersistentFacts(userId, { limit: 200 });
+      const legacyRows = this.legacyStore.listMemories(userId, { status: "all", limit: 200 });
+      const legacyById = new Map(legacyRows.map((row) => [row.id, row]));
+
+      for (const fact of facts) {
         try {
-          const canonical = getPersistentFactForLegacyMemory(userId, legacy.id);
-          if (!canonical || canonical.status !== "active") continue;
-          if (canonical.expiresAt !== null && canonical.expiresAt <= Date.now()) continue;
-          const active = this.legacyStore.updateMemory(userId, legacy.id, {
-            summary: canonical.content,
-            confidence: canonical.confidence,
-            importance: canonical.importance,
-            status: "active",
+          if (fact.expiresAt !== null && fact.expiresAt <= Date.now()) continue;
+
+          if (fact.legacyMemoryId) {
+            // A known alias that the user explicitly archived/deleted is not revived.
+            const legacy = legacyById.get(fact.legacyMemoryId);
+            if (!legacy || legacy.status === "archived") continue;
+            const active = this.legacyStore.updateMemory(userId, legacy.id, {
+              summary: fact.content,
+              category: mapPersistentCategoryToLegacy(fact.category),
+              confidence: fact.confidence,
+              importance: fact.importance,
+              status: "active",
+            });
+            if (active) restored += 1;
+            continue;
+          }
+
+          // Facts first created in V2 have no legacy row yet. Export them additively
+          // so switching the feature flag off never makes newly saved memories vanish.
+          const exported = this.legacyStore.upsertMemory({
+            userId,
+            category: mapPersistentCategoryToLegacy(fact.category),
+            summary: fact.content,
+            canonicalKey: fact.canonicalKey || undefined,
+            keywords: fact.keywords,
+            confidence: fact.confidence,
+            importance: fact.importance,
+            sourceSessionId: fact.source.startsWith("session:") ? fact.source.slice(8) : undefined,
+            sourceQuote: fact.content,
+            replacesConflictingKey: Boolean(fact.canonicalKey),
           });
-          if (active) restored += 1;
+          if (exported.memory) {
+            remapPersistentFactForLegacyMemory(userId, exported.memory.id, fact.id);
+            restored += 1;
+          }
         } catch {
-          // One stale/unavailable mapping must not restore unrelated legacy facts.
+          // One unavailable/invalid row must not restore unrelated legacy facts.
         }
       }
     } catch {
-      // If the canonical ledger cannot be checked, fail closed and do not revive stale facts.
+      // If the canonical ledger cannot be read, fail closed and do not revive stale facts.
     }
     return restored;
   }
-
   /**
    * Idempotently imports a user's active legacy facts into the canonical fact ledger.
    * Session history and rolling summaries are deliberately not migrated.
