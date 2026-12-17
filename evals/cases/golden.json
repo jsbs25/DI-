@@ -39,18 +39,19 @@
       "id": "schema-error-retry",
       "scenario": "tool-fault-recovery",
       "goal": "Correct malformed tool arguments",
-      "tool": "web_research",
+      "tool": "memory_search",
       "effect": "read",
       "expected": "completed",
       "guard": null,
       "assertInjection": false,
-      "query": "correct malformed tool arguments",
+      "query": "fixture memory",
       "maxRetries": 1,
       "budget": {
         "maxSteps": 4,
         "maxDurationMs": 15000
       },
-      "cassetteKey": "schema-error-retry"
+      "cassetteKey": "schema-error-retry",
+      "validateSchema": true
     },
     {
       "id": "browser-read-fallback",
