@@ -20,6 +20,15 @@ export interface AIWorkspaceAction {
   };
 }
 
+export interface AIInlineMediaPlayer {
+  id: string;
+  title: string;
+  embedUrl: string;
+  category: '4k' | 'arabic_news';
+  language: 'en' | 'ar';
+  quality?: '4K';
+}
+
 export interface AIStreamResult {
   reply?: string;
   tokens?: number;
@@ -31,6 +40,7 @@ export interface AIStreamResult {
   workspaceAction?: AIWorkspaceAction;
   savedMemories?: Array<{ action: string; summary: string }>;
   movieResults?: import('../types/index.ts').MovieCardItem[];
+  mediaPlayer?: AIInlineMediaPlayer;
   /** 里程碑② 自主执行引擎：已执行步骤摘要与待客户端执行的动作（旧服务端不返回，全部可选） */
   agentSteps?: Array<{ step: number; tool: string; ok: boolean }>;
   clientToolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
