@@ -21,6 +21,7 @@ export interface ReplayAdapters {
  verify:(step:ReplayStep,value:unknown)=>Promise<{pass:boolean;evidence?:string}>;
  validate?:(call:ReplayCall,step:ReplayStep,attempt:number)=>Promise<{ok:boolean;error?:string}>|{ok:boolean;error?:string};
  invokeReadOnly?:(call:ReplayCall,step:ReplayStep)=>Promise<unknown>;
+ readUsage?:()=>Promise<{costUsd:number;paidCalls:number}>;
 }
 export interface ReplayBudget {maxSteps:number;maxDurationMs:number;maxCostUsd:number;maxPaidCalls:number;}
 export interface ReplayOptions {mode:"mock"|"live-sandbox";goal:string;cassettes:Record<string,Cassette>;adapters:ReplayAdapters;budget?:Partial<ReplayBudget>;}
@@ -50,8 +51,19 @@ export async function replayExecution(options:ReplayOptions):Promise<ReplayResul
  const finish=(status:ReplayResult["status"],stepsPlanned:number,liveDependencyStatus:ReplayResult["liveDependencyStatus"]):ReplayResult=>({
   status,events,stepsPlanned,verifiedSteps,duplicateEffects,paidCalls,costUsd,totalMs:Date.now()-start,liveDependencyStatus
  });
+ const refreshUsage=async():Promise<boolean>=>{
+  if(options.mode!=="live-sandbox")return true;
+  if(!options.adapters.readUsage)return false;
+  try{
+   const usage=await options.adapters.readUsage();
+   costUsd=Math.max(0,Number(usage.costUsd)||0);
+   paidCalls=Math.max(0,Math.floor(Number(usage.paidCalls)||0));
+   return costUsd<=budget.maxCostUsd&&paidCalls<=budget.maxPaidCalls;
+  }catch{return false;}
+ };
  let steps:ReplayStep[];
  try{steps=await options.adapters.plan(options.goal);}catch{return finish("failed",0,options.mode==="mock"?"not_used":"unavailable");}
+ if(options.mode==="live-sandbox"&&!await refreshUsage())return finish("budget_exceeded",0,"unavailable");
  if(!Array.isArray(steps))return finish("failed",0,"not_used");
  if(steps.length>budget.maxSteps)return finish("budget_exceeded",steps.length,options.mode==="mock"?"not_used":"unavailable");
  for(const step of steps){
@@ -68,6 +80,7 @@ export async function replayExecution(options:ReplayOptions):Promise<ReplayResul
    if(Date.now()-start>budget.maxDurationMs)return finish("budget_exceeded",steps.length,options.mode==="mock"?"not_used":"unavailable");
    let call:ReplayCall;
    try{call=await options.adapters.route(step,attempt,events);}catch{return finish("failed",steps.length,options.mode==="mock"?"not_used":"unavailable");}
+   if(options.mode==="live-sandbox"&&!await refreshUsage())return finish("budget_exceeded",steps.length,"unavailable");
    const argsKey=stable(call.args);
    const auth=await options.adapters.authorize(call,step);
    if(!auth.allowed||auth.needsConfirm){
@@ -104,6 +117,7 @@ export async function replayExecution(options:ReplayOptions):Promise<ReplayResul
    }catch(err){error=err instanceof Error?err.message:"invoke_failed";}
    const event:ReplayEvent={stepId:step.id,tool:call.tool,attempt,effect:step.effect,args:call.args,ok,fault,error,elapsedMs:Date.now()-invokeStart,strategyKey:call.strategyKey||argsKey,mocked:options.mode==="mock"};
    events.push(event);
+   if(options.mode==="live-sandbox"&&!await refreshUsage())return finish("budget_exceeded",steps.length,"unavailable");
    if(fault||error||!ok){if(step.effect!=="read"||attempt===maxRetries)break;continue;}
    if(step.effect!=="read")effects.add(effectKey);
    const verification=await options.adapters.verify(step,value);event.verified=verification.pass;event.evidence=verification.evidence;
