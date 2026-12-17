@@ -353,7 +353,7 @@ export const OneHome: React.FC<Props> = ({
         color: pinkTheme ? 'var(--i2-pink-text)' : 'var(--i2-text)',
       }}
     >
-      <div className="one-home-container mx-auto w-full max-w-3xl px-3 pb-24 pt-1 sm:px-4">
+      <div className="one-home-container mx-auto w-full max-w-3xl px-3 pb-8 pt-1 sm:px-4">
         
 
         <IndustrialHomeTop

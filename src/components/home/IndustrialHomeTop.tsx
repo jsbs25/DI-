@@ -50,6 +50,26 @@ function cardinal(deg: number) {
   return ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 }
 
+// CHRONO 标 UTC+3：强制安曼时区，不随访客设备时区漂移
+const AMMAN_FMT = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Amman', hourCycle: 'h23',
+  year: 'numeric', month: 'numeric', day: 'numeric',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', weekday: 'short',
+});
+function ammanParts(d: Date) {
+  const p: Record<string, string> = {};
+  for (const part of AMMAN_FMT.formatToParts(d)) p[part.type] = part.value;
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday);
+  return {
+    hour: p.hour === '24' ? '00' : p.hour,
+    minute: p.minute,
+    second: p.second,
+    month: Number(p.month),
+    day: Number(p.day),
+    weekday: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][wd < 0 ? 0 : wd],
+  };
+}
+
 export const IndustrialHomeTop: React.FC<Props> = ({
   theme, onToggleTheme, pinkTheme, weatherData, weatherCity,
   verse, verseFading, isZh, lang, modules, onOpenAi, onNextVerse,
@@ -163,7 +183,7 @@ export const IndustrialHomeTop: React.FC<Props> = ({
       if (c) {
         const { ctx, w, h } = c;
         const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.44;
-        const sec = new Date().getSeconds();
+        const sec = Number(ammanParts(new Date()).second);
         ticks(ctx, cx, cy, R, sec);
         ctx.strokeStyle = accent; ctx.globalAlpha = 0.68; ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.arc(cx, cy, R * 0.8, -Math.PI / 2, (sec / 60) * Math.PI * 2 - Math.PI / 2); ctx.stroke();
@@ -234,7 +254,8 @@ export const IndustrialHomeTop: React.FC<Props> = ({
 
   const fmtT = (celsius: number) => (unit === 'C' ? `${Math.round(celsius)}°` : `${Math.round((celsius * 9) / 5 + 32)}°`);
   const today = weatherData?.daily?.[0];
-  const weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()];
+  const amman = ammanParts(now);
+  const weekday = amman.weekday;
   const headingDeg = Math.round(compass.heading) % 360;
 
   const speakQuote = () => {
@@ -314,16 +335,16 @@ export const IndustrialHomeTop: React.FC<Props> = ({
             <div className="pointer-events-none relative z-10 flex flex-col items-center px-1 text-center">
               <div className="flex items-baseline justify-center gap-0.5">
                 <span className="ih-mono font-semibold leading-none tracking-[-0.04em]" style={{ fontSize: 'clamp(22px,6.2vw,44px)' }}>
-                  {String(now.getHours()).padStart(2, '0')}:{String(now.getMinutes()).padStart(2, '0')}
+                  {amman.hour}:{amman.minute}
                 </span>
                 {showSec && (
                   <span className="ih-mono font-semibold leading-none" style={{ fontSize: 'clamp(9px,2.2vw,14px)', color: 'var(--ih-accent)' }}>
-                    :{String(now.getSeconds()).padStart(2, '0')}
+                    :{amman.second}
                   </span>
                 )}
               </div>
               <div className="ih-mono mt-1 leading-none" style={{ fontSize: 'clamp(8.5px,2.1vw,11px)', color: 'var(--ih-muted)' }}>
-                {now.getMonth() + 1}月{now.getDate()}日 {weekday}
+                {amman.month}月{amman.day}日 {weekday}
               </div>
             </div>
           </div>

@@ -1256,7 +1256,9 @@ export default function App() {
   // ONE 单入口导航：主页面集中展示所有功能；工作空间内部只保留返回主页入口。
   // 旧桌面侧栏与底部导航组件保留在代码库，但不再挂载，不影响现有功能模块。
   const showDesktopSidebar = true;
-  const showMobileNav = true;
+  // 2026-12-17 用户定版：主界面（globe）去掉底部导航栏，其他页导航不动；
+  // 主页入口由工业主页 MODULES 2×2 与顶栏承担，功能可达。
+  const showMobileNav = currentTab !== 'globe';
 
   return (
     <PlayerProvider>
