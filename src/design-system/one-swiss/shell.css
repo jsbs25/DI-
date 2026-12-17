@@ -11,11 +11,11 @@
 
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) {
   color-scheme: light;
-  --one-swiss-canvas: #f3f4f1;
-  --one-swiss-surface: rgba(255, 255, 255, 0.96);
-  --one-swiss-surface-soft: #f8f9f7;
-  --one-swiss-text: #191d20;
-  --one-swiss-text-muted: #687078;
+  --one-swiss-canvas: #ffffff;
+  --one-swiss-surface: #ffffff;
+  --one-swiss-surface-soft: #fafafa;
+  --one-swiss-text: #111113;
+  --one-swiss-text-muted: #5c5c60;
   --one-swiss-line: rgba(25, 29, 32, 0.12);
   --one-swiss-line-strong: rgba(25, 29, 32, 0.2);
   --one-swiss-accent: #b8381f;
@@ -25,9 +25,9 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) {
 
 html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) {
   color-scheme: dark;
-  --one-swiss-canvas: #151719;
-  --one-swiss-surface: #1e2225;
-  --one-swiss-surface-soft: #24292d;
+  --one-swiss-canvas: #111113;
+  --one-swiss-surface: #171719;
+  --one-swiss-surface-soft: #1d1d20;
   --one-swiss-text: #f0f2f1;
   --one-swiss-text-muted: #a2a9ad;
   --one-swiss-line: rgba(240, 242, 241, 0.12);
@@ -1608,4 +1608,81 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-ai-cent
   .one-home-weather-compact{max-width:360px;width:100%}
   .one-home-feature-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 18px}
   .one-home-feature-card{min-height:0;padding:4px 0}
+}
+
+/* ── 2026-12-17 纯白瑞士精密统一层 ──
+   规范来源：UI UX Pro Max（对比度4.5:1、触控≥44px、SVG图标不用emoji）、
+   Emil Kowalski（按钮:active scale(.97)、transition 只写具体属性、ease-out）、
+   better-ui（hover 只在 hover 设备、图标 currentColor、圆角同心）、
+   Taste/Impeccable（去模板感、发丝线代替卡片阴影、留白成系统）。
+   花纹背景取消；002 粉色与阅读器纸色排除不变。 */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) {
+  --one-radius-s: 6px; --one-radius-m: 10px; --one-radius-l: 14px;
+  --one-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --one-space-unit: 8px;
+}
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) body::before,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) body::after {
+  background-image: none !important;
+}
+/* 按钮反馈与禁用/焦点状态全站统一 */
+html:has(.one-swiss-shell):not(.pink-theme) button {
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 140ms var(--one-ease-out), background-color 140ms ease, color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+html:has(.one-swiss-shell):not(.pink-theme) button:active:not(:disabled) { transform: scale(0.97); }
+html:has(.one-swiss-shell):not(.pink-theme) button:disabled { opacity: 0.42; cursor: not-allowed; }
+html:has(.one-swiss-shell):not(.pink-theme) :focus-visible {
+  outline: 2px solid var(--one-swiss-accent); outline-offset: 2px;
+}
+@media (hover: hover) {
+  html:has(.one-swiss-shell):not(.pink-theme) .one-home-feature-card:hover { background: var(--one-swiss-surface-soft); }
+}
+/* 主页入口：发丝线行列代替卡片，图标与标题左对齐成瑞士网格 */
+html:has(.one-swiss-shell):not(.pink-theme) .one-home-feature-card {
+  border: 0 !important; border-top: 1px solid var(--one-swiss-line) !important;
+  border-radius: 0 !important; box-shadow: none !important; background: transparent !important;
+  text-align: left; min-height: 88px;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-home-feature-topline {
+  display: flex; justify-content: flex-start !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-home-feature-topline svg {
+  color: var(--one-swiss-accent); width: 20px; height: 20px; stroke-width: 1.75;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-home-section-heading h2 {
+  letter-spacing: 0.01em;
+}
+/* 加载/空白/错误状态工具类（供各页复用，不改业务逻辑） */
+.one-state-empty, .one-state-error {
+  border-top: 1px solid var(--one-swiss-line, rgba(17,17,19,.14));
+  padding: 28px 4px; color: var(--one-swiss-text-muted, #5c5c60);
+  font-size: 14px; line-height: 1.6; text-align: left;
+}
+.one-state-error { color: var(--one-swiss-accent, #b8381f); }
+.one-skeleton {
+  border-radius: var(--one-radius-s, 6px);
+  background: linear-gradient(90deg, rgba(17,17,19,.05), rgba(17,17,19,.09), rgba(17,17,19,.05));
+  background-size: 200% 100%; animation: one-skeleton 1.4s ease infinite;
+}
+@keyframes one-skeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+/* 滚动与转场：惯性滚动保留，减动效尊重系统 */
+html:has(.one-swiss-shell) { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) {
+  html:has(.one-swiss-shell) { scroll-behavior: auto; }
+  html:has(.one-swiss-shell) *, html:has(.one-swiss-shell) *::before, html:has(.one-swiss-shell) *::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+/* 平板竖屏（768–1023）：左导航出现、底胶囊隐藏（定版平板用左导航） */
+@media (min-width: 768px) and (max-width: 1023px) {
+  html:has(.one-swiss-shell):not(.pink-theme) #root > div > aside.i2-glass { display: flex !important; }
+  html:has(.one-swiss-shell):not(.pink-theme) #root nav[aria-label="底部主导航"],
+  html:has(.one-swiss-shell):not(.pink-theme) #root nav[aria-label="Bottom primary navigation"] { display: none !important; }
+}
+html:has(.one-swiss-shell):not(.pink-theme) #root > div > aside.i2-glass nav button svg { color: var(--one-swiss-text-muted); }
+html:has(.one-swiss-shell):not(.pink-theme) #root > div > aside.i2-glass nav button[aria-current="page"] svg { color: var(--one-swiss-accent) !important; }
+@media (min-width: 768px) and (max-width: 1023px) {
+  html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-shell > div { padding-left: 72px; }
 }
