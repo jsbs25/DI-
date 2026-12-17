@@ -52,6 +52,7 @@ test('title matching prefers exact title over a sequel suffix', () => {
   assert.equal(titleScore('斗罗大陆', '斗罗大陆'), 100);
   assert.ok(titleScore('斗罗大陆', '斗罗大陆') > titleScore('斗罗大陆2', '斗罗大陆'));
   assert.ok(titleScore('斗罗大陆2', '斗罗大陆') < 68, 'sequel should not be auto-selected for the original title');
+  assert.ok(titleScore('斗罗大陆2021', '斗罗大陆') >= 68, 'year suffix should not be mistaken for a sequel number');
 });
 
 
