@@ -27,7 +27,12 @@ jobs:
       - name: Build
         run: npm run build
       - name: Run deterministic offline evaluation
-        run: npm run eval:pr
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            npm run eval:full
+          else
+            npm run eval:pr
+          fi
       - name: Compare with checked-in baseline
         run: |
           if [ -f evals/baselines/main.json ]; then
@@ -41,5 +46,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: one-ai-eval-${{ github.run_id }}
-          path: evals/artifacts/
+          path: |
+            evals/artifacts/
+            evals/baselines/main.json
           if-no-files-found: warn
