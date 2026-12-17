@@ -29,6 +29,7 @@ import { isLibraryIntelEnabled} from '../libraryIntel/db.ts';
 import { LIBRARY_INTEL_TOOL_NAMES} from '../libraryIntel/tools.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
 import { LANGUAGE_INTEL_TOOL_NAMES } from '../languageIntel/tools.ts';
+import { LIVE_MEDIA_TOOL_NAMES, isLiveMediaEnabled } from './liveMedia.ts';
 import {
   markerActionToAgentToolCall,
   parseActionMarkers,
@@ -189,6 +190,8 @@ export const TEXT_AGENT_TOOL_NAMES: string[] = [
 ...LIBRARY_INTEL_TOOL_NAMES,
 // ONE LANGUAGE INTELLIGENCE 语言工具（ONE_LANGUAGE_INTEL 开关控制，listTextAgentTools 按开关过滤）
 ...LANGUAGE_INTEL_TOOL_NAMES,
+// Quiet live media playback stays internal to the AI Center conversation.
+...LIVE_MEDIA_TOOL_NAMES,
 // 客户端动作（下发前端执行）
 'navigate_to_space',
 'open_book_action',
@@ -214,6 +217,7 @@ const toolboxOn = isToolboxEnabled();
 const libraryIntelOn = isLibraryIntelEnabled();
 // ONE LANGUAGE INTELLIGENCE：语言工具随 ONE_LANGUAGE_INTEL 开关出现（关时清单与改动前一致）
 const languageIntelOn = isLanguageIntelEnabled();
+const liveMediaOn = isLiveMediaEnabled();
 // VPS 远程容器工具：随 ONE_AGENT_WORKSPACE 开关出现（默认开）
 const vpsOn = isOneAiSwitchOn('ONE_AGENT_WORKSPACE');
 // 开源技能接入：随 ONE_AI_OSS_TOOLS 开关出现（默认开）
@@ -233,6 +237,7 @@ return TEXT_AGENT_TOOL_NAMES.map((n) => getToolDef(n))
 .filter((d) => toolboxOn || !TOOLBOX_TOOL_NAMES.includes(d.name))
 .filter((d) => libraryIntelOn || !(LIBRARY_INTEL_TOOL_NAMES as readonly string[]).includes(d.name))
 .filter((d) => languageIntelOn || !(LANGUAGE_INTEL_TOOL_NAMES as readonly string[]).includes(d.name))
+.filter((d) => liveMediaOn || !(LIVE_MEDIA_TOOL_NAMES as readonly string[]).includes(d.name))
 .filter((d) => vpsOn || !VPS_TOOL_NAMES.includes(d.name))
 .filter((d) => ossOn || !OSS_TOOL_NAMES.includes(d.name))
 .filter((d) => siteToolsOn || !SITE_TOOL_NAMES.includes(d.name))
