@@ -144,10 +144,32 @@ type NativeSiteVideoPlayer = {
   selectedEpisode?: string;
 };
 
+type NativePlayableMatch = Awaited<ReturnType<typeof findPlayableSources>>[number];
+
+function toNativeSitePlayer(
+  match: NativePlayableMatch,
+  fallbackTitle: string,
+  selectedEpisode?: number,
+): NativeSiteVideoPlayer | null {
+  const embedUrl = normalizeOfficialVideoEmbedUrl(match.video?.embedUrl);
+  if (!embedUrl) return null;
+  const posterRaw = String(match.video?.thumbnailUrl || '');
+  const posterUrl = parseSafePublicUrlSync(posterRaw, { allowHttp: false })?.toString();
+  const rawId = String(match.video?.id || fallbackTitle);
+  const id = `site-video-${rawId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48)}`;
+  return {
+    id,
+    title: String(match.video?.title || fallbackTitle).replace(/<[^>]*>/g, '').slice(0, 120),
+    category: 'site_video',
+    language: 'zh',
+    embedUrl,
+    ...(posterUrl ? { posterUrl } : {}),
+    ...(selectedEpisode ? { selectedEpisode: `第${selectedEpisode}集` } : {}),
+  };
+}
+
 async function searchNativeSiteVideo(query: string): Promise<NativeSiteVideoPlayer | null> {
   const apiKey = store.tmdbApiKey();
-  if (!apiKey) return null;
-
   const raw = String(query || '').trim().slice(0, 100);
   const seasonMatch = raw.match(/第\\s*(\\d+)\\s*季/);
   const episodeMatch = raw.match(/第\\s*(\\d+)\\s*[集话]/i) || raw.match(/\\bS(\\d{1,2})\\s*E(\\d{1,3})\\b/i);
@@ -162,6 +184,32 @@ async function searchNativeSiteVideo(query: string): Promise<NativeSiteVideoPlay
     .replace(/\\s+/g, ' ')
     .trim();
   if (!titleQuery) return null;
+
+  // Even without a configured TMDB key, reuse the site's existing direct title
+  // matcher. This covers official Bilibili/YouTube embeds and licensed Archive films.
+  if (!apiKey) {
+    const mediaTypes: Array<'tv' | 'movie'> = requestedEpisode || requestedSeason
+      ? ['tv']
+      : ['tv', 'movie'];
+    for (const mediaType of mediaTypes) {
+      try {
+        const matches = await findPlayableSources({
+          title: titleQuery,
+          mediaType,
+          ...(requestedSeason ? { season: requestedSeason } : {}),
+          ...(requestedEpisode ? { episode: requestedEpisode } : {}),
+          region: 'overseas',
+        });
+        for (const match of matches) {
+          const player = toNativeSitePlayer(match, titleQuery, requestedEpisode);
+          if (player) return player;
+        }
+      } catch {
+        // Try the next native media type.
+      }
+    }
+    return null;
+  }
 
   try {
     const results = await searchTmdbTitles(apiKey, titleQuery, 'zh');
@@ -217,21 +265,8 @@ async function searchNativeSiteVideo(query: string): Promise<NativeSiteVideoPlay
       }
 
       for (const match of matches) {
-        const embedUrl = normalizeOfficialVideoEmbedUrl(match.video?.embedUrl);
-        if (!embedUrl) continue;
-        const posterRaw = String(match.video?.thumbnailUrl || detail.posterUrl || '');
-        const posterUrl = parseSafePublicUrlSync(posterRaw, { allowHttp: false })?.toString();
-        const rawId = String(match.video?.id || `${item.mediaType}-${item.id}`);
-        const id = `site-video-${rawId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48)}`;
-        return {
-          id,
-          title: String(match.video?.title || detail.title).replace(/<[^>]*>/g, '').slice(0, 120),
-          category: 'site_video',
-          language: 'zh',
-          embedUrl,
-          ...(posterUrl ? { posterUrl } : {}),
-          ...(requestedEpisode ? { selectedEpisode: `第${requestedEpisode}集` } : {}),
-        };
+        const player = toNativeSitePlayer(match, detail.title, requestedEpisode);
+        if (player) return player;
       }
     }
   } catch {
