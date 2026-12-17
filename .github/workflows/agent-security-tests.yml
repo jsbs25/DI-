@@ -3,7 +3,7 @@ name: ONE Agent Security Tests
 on:
   push:
     branches:
-      - '**'
+      - main
   pull_request:
 
 concurrency:
