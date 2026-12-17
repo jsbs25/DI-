@@ -114,7 +114,8 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
       const paged = items.slice(start, start + limit).map((item) => ({
         id: item.id, userId: item.userId, summary: item.content, category: item.category,
         canonicalKey: item.canonicalKey, keywords: item.keywords, confidence: item.confidence,
-        importance: item.importance, status: 'active', updatedAt: item.updatedAt,
+        importance: item.importance, source: item.source, status: item.status,
+        createdAt: item.createdAt, updatedAt: item.updatedAt, expiresAt: item.expiresAt,
       }));
       return res.json({ success: true, userId, items: paged, memories: paged, total, page, pageSize: limit, backend: 'memory-service-v2' });
     }
