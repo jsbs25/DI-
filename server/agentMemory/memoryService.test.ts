@@ -85,14 +85,16 @@ test("MemoryService rollback restores corrected text and never resurrects delete
  assert.equal(before.length,1);
  const corrected=await memoryService.correct("user_rollback",before[0].id,"Uses a walnut desk for study");
  assert.equal(corrected.ok,true);
+ const correctedAgain=await memoryService.correct("user_rollback",corrected.memory!.id,"Uses an oak desk for study");
+ assert.equal(correctedAgain.ok,true);
 
  process.env.ONE_AI_MEMORY_SERVICE_V2="0";
  const fallback=await memoryService.list("user_rollback");
  assert.equal(fallback.length,1);
- assert.match(fallback[0].content,/walnut desk/);
+ assert.match(fallback[0].content,/oak desk/);
  process.env.ONE_AI_MEMORY_SERVICE_V2="1";
 
- const current=await memoryService.search("user_rollback","walnut desk",5);
+ const current=await memoryService.search("user_rollback","oak desk",5);
  assert.equal(current.memories.length,1);
  const deleted=await memoryService.delete("user_rollback",current.memories[0].id);
  assert.equal(deleted.ok,true);
