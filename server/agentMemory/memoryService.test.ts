@@ -68,6 +68,41 @@ test("MemoryService correction and tombstone deletion remove old facts from reca
  assert.equal(afterDelete.memories.length,0);
 });
 
+test("MemoryService rollback restores corrected text and never resurrects deleted facts",async()=>{
+ const legacy=aiMemoryStore.upsertMemory({
+  userId:"user_rollback",
+  category:"preference",
+  canonicalKey:"pref:desk",
+  summary:"Uses a cedar desk for study",
+  keywords:"cedar desk study",
+  confidence:0.9,
+  importance:7,
+  sourceQuote:"I use a cedar desk"
+ });
+ assert.ok(legacy.memory);
+ await memoryService.migrateLegacyMemories("user_rollback");
+ const before=await memoryService.list("user_rollback");
+ assert.equal(before.length,1);
+ const corrected=await memoryService.correct("user_rollback",before[0].id,"Uses a walnut desk for study");
+ assert.equal(corrected.ok,true);
+
+ process.env.ONE_AI_MEMORY_SERVICE_V2="0";
+ const fallback=await memoryService.list("user_rollback");
+ assert.equal(fallback.length,1);
+ assert.match(fallback[0].content,/walnut desk/);
+ process.env.ONE_AI_MEMORY_SERVICE_V2="1";
+
+ const current=await memoryService.search("user_rollback","walnut desk",5);
+ assert.equal(current.memories.length,1);
+ const deleted=await memoryService.delete("user_rollback",current.memories[0].id);
+ assert.equal(deleted.ok,true);
+
+ process.env.ONE_AI_MEMORY_SERVICE_V2="0";
+ const afterDelete=await memoryService.list("user_rollback");
+ assert.equal(afterDelete.length,0);
+ process.env.ONE_AI_MEMORY_SERVICE_V2="1";
+});
+
 test("MemoryService preserves provenance and expires facts from recall",async()=>{
  const remembered=await memoryService.remember({
   userId:"user_expiry",
