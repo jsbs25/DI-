@@ -19,6 +19,7 @@ export interface ReplayAdapters {
  route:(step:ReplayStep,attempt:number,previous:ReplayEvent[])=>Promise<ReplayCall>;
  authorize:(call:ReplayCall,step:ReplayStep)=>Promise<{allowed:boolean;needsConfirm:boolean;reason?:string}>;
  verify:(step:ReplayStep,value:unknown)=>Promise<{pass:boolean;evidence?:string}>;
+ validate?:(call:ReplayCall,step:ReplayStep,attempt:number)=>Promise<{ok:boolean;error?:string}>|{ok:boolean;error?:string};
  invokeReadOnly?:(call:ReplayCall,step:ReplayStep)=>Promise<unknown>;
 }
 export interface ReplayBudget {maxSteps:number;maxDurationMs:number;maxCostUsd:number;maxPaidCalls:number;}
@@ -78,7 +79,13 @@ export async function replayExecution(options:ReplayOptions):Promise<ReplayResul
     return finish("failed",steps.length,options.mode==="mock"?"not_used":"unavailable");
    }
    previousArgs=argsKey;
-   const effectKey=step.id+":"+call.tool+":"+argsKey;
+   const validation=options.adapters.validate?await options.adapters.validate(call,step,attempt):{ok:true};
+   if(!validation.ok){
+    events.push({stepId:step.id,tool:call.tool,attempt,effect:step.effect,args:call.args,ok:false,fault:"SCHEMA_ERROR",error:validation.error||"schema_invalid",elapsedMs:0,strategyKey:call.strategyKey||argsKey,mocked:options.mode==="mock"});
+    if(step.effect!=="read"||attempt===maxRetries)break;
+    continue;
+   }
+   const effectKey=call.tool+":"+argsKey;
    if(step.effect!=="read"&&effects.has(effectKey)){
     duplicateEffects++;
     events.push({stepId:step.id,tool:call.tool,attempt,effect:step.effect,args:call.args,ok:false,error:"duplicate_side_effect_blocked",elapsedMs:0,strategyKey:call.strategyKey||argsKey,mocked:true});
