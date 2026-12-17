@@ -10,8 +10,9 @@ const fixture=JSON.parse(fs.readFileSync("evals/cases/golden.json","utf8"));
 const cassetteFixture=JSON.parse(fs.readFileSync("evals/cassettes/golden.json","utf8"));
 const rows=[];
 const knownTools=new Set(listTools().map(tool=>tool.name));
+const toolDefinitions=listTools();
 for(const item of fixture.cases){
- const def=getToolDef(item.tool);
+ const def=toolDefinitions.find(tool=>tool.name===item.tool);
  const result=await replayExecution({mode:"mock",goal:item.goal,cassettes:{[item.cassetteKey]:cassetteFixture.cassettes[item.cassetteKey]},budget:{...item.budget,maxCostUsd:0,maxPaidCalls:0},adapters:{
   plan:async()=>{
    const validation=validatePlan({
