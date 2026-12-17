@@ -13,12 +13,17 @@ import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import { isSemanticMemoryEnabled } from '../ai/semanticMemory.ts';
 import type { MemoryCategory, MemoryStatus } from '../ai/memoryStore.ts';
 import { memoryAdmin, type MemoryAdmin } from './memoryAdmin.ts';
+import { memoryService } from './memoryService.ts';
+import { isEligiblePersistentUserId } from './persistentMemory.ts';
+import { deleteAgentPlaybook, listAgentPlaybooks, setAgentPlaybookEnabled } from './playbooks.ts';
 
 export interface AgentMemoryRouteDeps {
   getSessionUser: (req: Request) => { id: string } | null | undefined;
   /** 复用 server.ts resolveAiMemoryOwnerId 的请求级解析；未注入时兜底登录 id / guest */
   resolveMemoryUserId?: (req: Request) => string;
   isBoss?: (req: Request) => boolean;
+  /** Same-origin mutation guard reused from server.ts. */
+  verifyMutationOrigin?: (req: Request, res: any) => boolean;
   /** 测试注入用；缺省走默认单例 */
   admin?: MemoryAdmin;
 }
@@ -93,9 +98,26 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
     return res.json({ ...base, userId, stats: admin.getStats(userId) });
   });
 
-  app.get('/api/agent-memory/list', (req, res) => {
+  app.get('/api/agent-memory/list', async (req, res) => {
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
+    if (memoryService.isEnabled() && isEligiblePersistentUserId(userId)) {
+      const limit = Math.max(1, Math.min(200, Number(req.query.pageSize || 50)));
+      const page = Math.max(1, Number(req.query.page || 1));
+      let items = await memoryService.list(userId, 200);
+      const q = typeof req.query.q === 'string' ? req.query.q.trim().toLocaleLowerCase() : '';
+      const category = typeof req.query.category === 'string' ? req.query.category : '';
+      if (q) items = items.filter((item) => item.content.toLocaleLowerCase().includes(q));
+      if (category) items = items.filter((item) => item.category === category);
+      const total = items.length;
+      const start = (page - 1) * limit;
+      const paged = items.slice(start, start + limit).map((item) => ({
+        id: item.id, userId: item.userId, summary: item.content, category: item.category,
+        canonicalKey: item.canonicalKey, keywords: item.keywords, confidence: item.confidence,
+        importance: item.importance, status: 'active', updatedAt: item.updatedAt,
+      }));
+      return res.json({ success: true, userId, items: paged, memories: paged, total, page, pageSize: limit, backend: 'memory-service-v2' });
+    }
     const categoryRaw = typeof req.query.category === 'string' ? req.query.category : '';
     const statusRaw = typeof req.query.status === 'string' ? req.query.status : '';
     const result = admin.listMemories(userId, {
@@ -111,7 +133,21 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
   app.patch('/api/agent-memory/:id', (req, res) => {
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
+    if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
     const body = (req.body || {}) as Record<string, unknown>;
+    if (memoryService.isEnabled() && isEligiblePersistentUserId(userId)) {
+      if (body.status === 'archived' || body.status === 'deleted') {
+        const deleted = await memoryService.delete(userId, req.params.id);
+        if (!deleted.ok) return res.status(404).json({ success: false, error: deleted.error });
+        return res.json({ success: true, status: 'deleted' });
+      }
+      if (typeof body.summary === 'string') {
+        const corrected = await memoryService.correct(userId, req.params.id, body.summary);
+        if (!corrected.ok) return res.status(404).json({ success: false, error: corrected.error });
+        return res.json({ success: true, memory: corrected.memory, status: 'superseded_old_fact' });
+      }
+      return res.status(400).json({ success: false, error: 'memory_service_v2_requires_content_correction_or_delete' });
+    }
     const patch: Record<string, unknown> = {};
     if (typeof body.summary === 'string') patch.summary = body.summary;
     if (typeof body.category === 'string' && CATEGORIES.includes(body.category as MemoryCategory)) {
@@ -135,6 +171,14 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
   app.delete('/api/agent-memory/:id', (req, res) => {
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
+    if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
+    if (memoryService.isEnabled() && isEligiblePersistentUserId(userId)) {
+      void memoryService.delete(userId, req.params.id).then((out) => {
+        if (!out.ok) return res.status(404).json({ success: false, error: out.error });
+        return res.json({ success: true, softDeleted: true, status: 'deleted' });
+      }).catch(() => res.status(500).json({ success: false, error: 'memory_delete_failed' }));
+      return;
+    }
     const ok = admin.deleteMemory(userId, req.params.id);
     if (!ok) {
       return res.status(404).json({ success: false, error: '未找到该记忆。' });
@@ -145,7 +189,39 @@ export function registerAgentMemoryRoutes(app: Express, deps: AgentMemoryRouteDe
   app.get('/api/agent-memory/export', (req, res) => {
     if (!gate(req, res)) return;
     const userId = resolveUserId(req);
+    if (memoryService.isEnabled() && isEligiblePersistentUserId(userId)) {
+      void memoryService.list(userId, 200).then((memories) => res.json({ success: true, export: { userId, exportedAt: new Date().toISOString(), count: memories.length, memories } }));
+      return;
+    }
     return res.json({ success: true, export: admin.exportMemories(userId) });
+  });
+
+  app.get('/api/agent-playbooks', (req, res) => {
+    if (!isOneAiSwitchOn('ONE_AI_PLAYBOOKS')) return res.status(404).json({ success: false, error: 'playbooks_disabled' });
+    const userId = resolveUserId(req);
+    if (!isEligiblePersistentUserId(userId)) return res.status(403).json({ success: false, error: 'persistent_memory_requires_authenticated_user' });
+    return res.json({ success: true, playbooks: listAgentPlaybooks(userId, true) });
+  });
+
+  app.patch('/api/agent-playbooks/:id', (req, res) => {
+    if (!isOneAiSwitchOn('ONE_AI_PLAYBOOKS')) return res.status(404).json({ success: false, error: 'playbooks_disabled' });
+    if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
+    const userId = resolveUserId(req);
+    if (!isEligiblePersistentUserId(userId)) return res.status(403).json({ success: false, error: 'persistent_memory_requires_authenticated_user' });
+    if (typeof req.body?.enabled !== 'boolean') return res.status(400).json({ success: false, error: 'enabled_boolean_required' });
+    const ok = setAgentPlaybookEnabled(userId, req.params.id, req.body.enabled);
+    if (!ok) return res.status(404).json({ success: false, error: 'playbook_not_found' });
+    return res.json({ success: true, enabled: req.body.enabled });
+  });
+
+  app.delete('/api/agent-playbooks/:id', (req, res) => {
+    if (!isOneAiSwitchOn('ONE_AI_PLAYBOOKS')) return res.status(404).json({ success: false, error: 'playbooks_disabled' });
+    if (deps.verifyMutationOrigin && !deps.verifyMutationOrigin(req, res)) return;
+    const userId = resolveUserId(req);
+    if (!isEligiblePersistentUserId(userId)) return res.status(403).json({ success: false, error: 'persistent_memory_requires_authenticated_user' });
+    const ok = deleteAgentPlaybook(userId, req.params.id);
+    if (!ok) return res.status(404).json({ success: false, error: 'playbook_not_found' });
+    return res.json({ success: true, deleted: true });
   });
 
   app.post('/api/agent-memory/dedup', async (req, res) => {
