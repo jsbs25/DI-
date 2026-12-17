@@ -89,9 +89,12 @@ html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-li
 }
 
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-topbar h1,
-html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-topbar .qh-brand,
-html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-topbar .qh-sealmark {
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-topbar .qh-brand {
   color: var(--one-swiss-text);
+}
+/* 朱砂印章：实底上必须白字（此前被上条墨字覆盖，对比度不达标） */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-topbar .qh-sealmark {
+  color: var(--i2-on-seal, #ffffff);
 }
 
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-topbar button,
@@ -1685,4 +1688,167 @@ html:has(.one-swiss-shell):not(.pink-theme) #root > div > aside.i2-glass nav but
 html:has(.one-swiss-shell):not(.pink-theme) #root > div > aside.i2-glass nav button[aria-current="page"] svg { color: var(--one-swiss-accent) !important; }
 @media (min-width: 768px) and (max-width: 1023px) {
   html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-shell > div { padding-left: 72px; }
+}
+
+/* ============================================================
+   UI 第二包（2026-12-17）：通信页 / 账户·设置 / 个人资料
+   纯白瑞士精密统一。只改视觉：发丝线、小圆角、无卡片堆叠、
+   无毛玻璃/辉光；功能、结构、事件一律不动。002 粉色不进。
+   深色主题经 --one-swiss-* 变量自动适配（石墨底+发丝线）。
+   ============================================================ */
+
+/* —— 设置 / 个人主页 / 通话 入口页：去居中卡片，改发丝线版面 —— */
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-plain-page {
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 2px solid var(--one-swiss-text) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding-left: 4px !important;
+  padding-right: 4px !important;
+  text-align: left;
+  color: var(--one-swiss-text);
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-plain-page h1 {
+  letter-spacing: 0.01em;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-plain-page button {
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+
+/* —— 账户与安全弹窗：深色卡片堆叠 → 纯白发丝线分节 —— */
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account {
+  background: rgba(17, 17, 19, 0.42) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel {
+  background: var(--one-swiss-surface) !important;
+  color: var(--one-swiss-text) !important;
+  border: 1px solid var(--one-swiss-line-strong) !important;
+  border-radius: 6px !important;
+  box-shadow: var(--one-swiss-shadow) !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel section {
+  background: transparent !important;
+  border: 0 !important;
+  border-top: 1px solid var(--one-swiss-line) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding-left: 2px !important;
+  padding-right: 2px !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel section > div[class*="rounded"],
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel section div[class*="bg-slate-9"] {
+  background: transparent !important;
+  border-color: var(--one-swiss-line) !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel h2,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel h3,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel .text-slate-100,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel .text-slate-200,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel .text-slate-300 {
+  color: var(--one-swiss-text) !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel .text-slate-400,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel .text-slate-500 {
+  color: var(--one-swiss-text-muted) !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel .text-amber-300\/80 {
+  color: var(--one-swiss-accent) !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel input,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel select {
+  background: var(--one-swiss-surface) !important;
+  color: var(--one-swiss-text) !important;
+  border: 1px solid var(--one-swiss-line-strong) !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel input:focus-visible,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel select:focus-visible {
+  outline: 2px solid var(--one-swiss-accent);
+  outline-offset: 1px;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel button {
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel button[class*="bg-slate-800"] {
+  background: var(--one-swiss-text) !important;
+  color: var(--one-swiss-surface) !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel button[class*="bg-slate-500"] {
+  background: transparent !important;
+  color: var(--one-swiss-text) !important;
+  border: 1px solid var(--one-swiss-line-strong) !important;
+}
+
+/* —— 个人资料弹窗：白底上浅色字不可见 → 墨字+发丝线 —— */
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-profile {
+  background: rgba(17, 17, 19, 0.42) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-profile-panel {
+  background: var(--one-swiss-surface) !important;
+  color: var(--one-swiss-text) !important;
+  border: 1px solid var(--one-swiss-line-strong) !important;
+  border-radius: 6px !important;
+  box-shadow: var(--one-swiss-shadow) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-profile-panel .text-slate-100,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-profile-panel .text-slate-200,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-profile-panel .text-slate-300 {
+  color: var(--one-swiss-text) !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-profile-panel .text-slate-400,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-profile-panel .text-slate-500 {
+  color: var(--one-swiss-text-muted) !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-profile-panel input,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-profile-panel textarea {
+  background: var(--one-swiss-surface) !important;
+  color: var(--one-swiss-text) !important;
+  border: 1px solid var(--one-swiss-line-strong) !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-profile-panel button {
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+
+/* —— 通讯中心：去浮卡/大圆角/毛玻璃，发丝线分栏 —— */
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-messenger {
+  background: var(--one-swiss-surface) !important;
+  color: var(--one-swiss-text);
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-messenger [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-messenger [class*="shadow-"] {
+  box-shadow: none !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-messenger .rounded-2xl,
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-messenger .rounded-\[28px\] {
+  border-radius: 6px !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-messenger .rounded-xl {
+  border-radius: 5px !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-messenger .rounded-lg {
+  border-radius: 4px !important;
+}
+html:has(.one-swiss-shell):not(.pink-theme) .one-swiss-account-panel > button {
+  background: transparent !important;
+  color: var(--one-swiss-text-muted) !important;
 }
