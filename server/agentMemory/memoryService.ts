@@ -51,7 +51,10 @@ export interface MemoryServiceHit {
   keywords: string;
   score?: number;
   hasVector?: boolean;
+  createdAt: number;
   updatedAt: number;
+  expiresAt: number | null;
+  status: "active" | "superseded" | "deleted" | "archived";
   legacy?: boolean;
 }
 export interface MemoryServiceWriteResult {
@@ -93,7 +96,10 @@ function mapPersistentFact(fact: PersistentMemoryFact, score?: number): MemorySe
     keywords: fact.keywords,
     score,
     hasVector: fact.hasVector,
+    createdAt: fact.createdAt,
     updatedAt: fact.updatedAt,
+    expiresAt: fact.expiresAt,
+    status: fact.status,
   };
 }
 function mapLegacyMemory(memory: AIMemoryRecord): MemoryServiceHit {
@@ -109,7 +115,10 @@ function mapLegacyMemory(memory: AIMemoryRecord): MemoryServiceHit {
     canonicalKey: memory.canonicalKey,
     keywords: memory.keywords,
     score: memory.score,
+    createdAt: memory.createdAt,
     updatedAt: memory.updatedAt,
+    expiresAt: null,
+    status: memory.status,
     legacy: true,
   };
 }
@@ -262,6 +271,7 @@ export class MemoryService {
     source?: string;
     sessionId?: string;
     replacesConflictingKey?: boolean;
+    expiresAt?: number | null;
   }): Promise<MemoryServiceWriteResult> {
     const content = String(input.content || "").trim();
     if (!content) return { ok: false, error: "content_required" };
@@ -300,6 +310,7 @@ export class MemoryService {
       importance: input.importance,
       source: input.source || (input.sessionId ? "session:" + input.sessionId : "conversation"),
       replacesConflictingKey: input.replacesConflictingKey,
+      expiresAt: input.expiresAt,
     });
     return result.ok && result.fact
       ? { ok: true, action: "inserted", memory: mapPersistentFact(result.fact) }
