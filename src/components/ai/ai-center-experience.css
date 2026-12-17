@@ -64,7 +64,7 @@
   width: 100%;
 }
 
-.one-ai-center .one-ai-message-user > :first-child {
+.one-ai-center .one-ai-user-bubble {
   max-width: min(82%, 720px);
   border-radius: 22px 22px 6px 22px;
   background: #f2f2f2;
@@ -95,23 +95,27 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .one-ai-center .one-ai-message-assistant .one-ai-message-actions {
+  .one-ai-center .one-ai-message-assistant .one-ai-message-actions,
+  .one-ai-center .one-ai-message-user .one-ai-message-actions {
     opacity: 0.58;
     transition: opacity 150ms ease;
   }
 
   .one-ai-center .one-ai-message-assistant:hover .one-ai-message-actions,
-  .one-ai-center .one-ai-message-assistant:focus-within .one-ai-message-actions {
+  .one-ai-center .one-ai-message-assistant:focus-within .one-ai-message-actions,
+  .one-ai-center .one-ai-message-user:hover .one-ai-message-actions,
+  .one-ai-center .one-ai-message-user:focus-within .one-ai-message-actions {
     opacity: 1;
   }
 }
 
 @media (hover: none), (pointer: coarse) {
-  .one-ai-center .one-ai-message-assistant .one-ai-message-actions {
+  .one-ai-center .one-ai-message-assistant .one-ai-message-actions,
+  .one-ai-center .one-ai-message-user .one-ai-message-actions {
     opacity: 1;
   }
 
-  .one-ai-center .one-ai-message-user > :first-child {
+  .one-ai-center .one-ai-user-bubble {
     max-width: min(90%, 720px);
   }
 }
@@ -126,7 +130,7 @@
     scrollbar-gutter: auto;
   }
 
-  .one-ai-center .one-ai-message-user > :first-child {
+  .one-ai-center .one-ai-user-bubble {
     max-width: 92%;
   }
 }
