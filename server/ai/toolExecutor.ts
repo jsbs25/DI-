@@ -109,6 +109,7 @@ import { oneAiDb } from '../oneAi/db.ts';
 import {
   completeOrCancelUnifiedTask,
   createOrReuseUnifiedTask,
+  listUnifiedTasksForUser,
   recordUnifiedTaskCheckpoint,
   resumeUnifiedTask,
   type UnifiedTaskChannel,
@@ -2440,7 +2441,7 @@ export async function executeVoiceServerTool(
   const argsHash = createHash('sha256').update(stable(args || {})).digest('hex').slice(0, 20);
   const timeBucket = Math.floor(Date.now() / 30_000);
   const sessionKey = String(ctx.sessionId || 'voice').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
-  const idempotencyKey = `voice:${sessionKey}:${name}:${argsHash}:${timeBucket}`;
+  const idempotencyKey = `voice:${sessionKey}:${name}:${argsHash}:${timeBucket}:${ctx.confirmed ? 'confirmed' : 'pending'}`;
 
   let taskId = '';
   try {
@@ -2480,7 +2481,7 @@ export async function executeVoiceServerTool(
   }
 
   try {
-    const result = await executeVoiceServerToolCore(name, args, ctx);
+    const result = await executeVoiceServerToolCore(name, args, { ...ctx, taskId });
     if (result === null) {
       completeOrCancelUnifiedTask({ userId, taskId, status: 'failed', error: 'voice_tool_executor_missing' });
       return null;
@@ -2508,6 +2509,20 @@ export async function executeVoiceServerTool(
         status: 'completed',
         result: { tool: name, ok: true, summary: String(result.summary || result.title || '').slice(0, 180) },
       });
+      if (ctx.confirmed) {
+        const pendingKey = `voice:${sessionKey}:${name}:${argsHash}:${timeBucket}:pending`;
+        const pendingTask = listUnifiedTasksForUser(userId, 100).find(item =>
+          item.idempotencyKey === pendingKey && item.status === 'waiting_confirm'
+        );
+        if (pendingTask) {
+          completeOrCancelUnifiedTask({
+            userId,
+            taskId: pendingTask.id,
+            status: 'completed',
+            result: { tool: name, ok: true, confirmedByFollowupTaskId: taskId },
+          });
+        }
+      }
     } else {
       completeOrCancelUnifiedTask({
         userId,
