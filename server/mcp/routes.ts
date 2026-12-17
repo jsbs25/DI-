@@ -2,7 +2,6 @@
  * ONE AUTONOMOUS RUNTIME · M3 HTTP Routes (MCP JSON-RPC 2.0 + Unified Task State Machine)
  */
 import type { Express, Request, Response } from 'express';
-import { randomBytes } from 'node:crypto';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import { executeVoiceServerTool } from '../ai/toolExecutor.ts';
 import { handleMcpJsonRpc, listMcpTools } from './index.ts';
