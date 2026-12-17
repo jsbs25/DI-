@@ -9,7 +9,7 @@
  */
 import { DOMParser } from '@xmldom/xmldom';
 import { probeDirectMediaUrl } from '../media/probe.ts';
-import { parseSafePublicUrlSync, safePublicFetch } from '../urlSafety.ts';
+import { parseSafePublicUrlSync, readResponseBufferWithLimit, safePublicFetch } from '../urlSafety.ts';
 
 export interface VodEpisode {
   label: string;
@@ -140,6 +140,8 @@ export function safeDirectMediaUrl(raw: string): string | null {
 }
 
 export function parseVodXml(xml: string): VodRecord[] {
+  // CMS data is untrusted input: reject DTD/entity declarations before parsing.
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) return [];
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) return [];
   const nodes = doc.getElementsByTagName('video');
@@ -214,9 +216,8 @@ async function fetchProvider(provider: VodProvider, title: string): Promise<Arra
     });
     if (!response.ok) return [];
     const contentType = (response.headers.get('content-type') || '').toLowerCase();
-    if (contentType.includes('text/html')) return [];
-    const xml = await response.text();
-    if (xml.length > 3_000_000) return [];
+    if (contentType.includes('text/html') || contentType.includes('application/json')) return [];
+    const xml = (await readResponseBufferWithLimit(response, 3_000_000, FETCH_TIMEOUT_MS)).toString('utf8');
     const records = parseVodXml(xml);
     return records
       .map((record) => {
