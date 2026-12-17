@@ -429,3 +429,24 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-int
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="dark:bg-cyan-500/"] {
   background-color: var(--one-swiss-accent-soft) !important;
 }
+
+
+/* Normalize literal utility surfaces across every active workspace. This is
+   deliberately limited to neutral white/ink/line utilities; coloured states,
+   semantic badges, imagery, code previews and reader paper remain untouched. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="bg-white"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="bg-[#FFFFFF]"] {
+  background-color: var(--one-swiss-surface) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="text-black"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="text-[#111111]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="text-[#111827]"] {
+  color: var(--one-swiss-text) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="border-white"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="border-[#E5E7EB]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell [class*="border-[#E4E4E0]"] {
+  border-color: var(--one-swiss-line) !important;
+}
