@@ -378,29 +378,38 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
     () => new Map<string, LiveStreamCardItem>(finalizedCards.map((card) => [card.id, card] as const)),
     [finalizedCards],
   );
-  const bubbleRows = useMemo(
-    () => conversationBubbles.map((bubble) => {
+  type BubbleRow = {
+    bubble: ConversationBubble;
+    card: LiveStreamCardItem | null;
+    renameSegmentId: string;
+  };
+  const bubbleRowCacheRef = useRef(new Map<string, {
+    bubble: ConversationBubble;
+    latestCard: LiveStreamCardItem | null;
+    row: BubbleRow;
+  }>());
+  const bubbleRows = useMemo(() => {
+    const nextCache = new Map<string, {
+      bubble: ConversationBubble;
+      latestCard: LiveStreamCardItem | null;
+      row: BubbleRow;
+    }>();
+    const rows = conversationBubbles.map((bubble) => {
       const latestCard = [...bubble.segments]
         .reverse()
         .map((segment) => cardsBySegmentId.get(segment.segmentId))
         .find((card): card is LiveStreamCardItem => Boolean(card)) || null;
-      if (!latestCard) return { bubble, card: null, renameSegmentId: bubble.lastSegmentId };
-      const mergedSegment = {
-        ...latestCard.segment,
-        id: bubble.bubbleId,
-        speakerId: bubble.speakerId,
-        speakerLabel: bubble.speakerLabel,
-        sourceLanguage: bubble.sourceLanguage,
-        targetLanguage: bubble.targetLanguage,
-        sourceText: bubble.sourceText,
-        translatedText: bubble.translatedText,
-        startMs: bubble.startMs,
-        endMs: bubble.endMs,
-      };
-      return {
-        bubble,
-        card: {
-          ...latestCard,
+      const cached = bubbleRowCacheRef.current.get(bubble.bubbleId);
+      if (cached && cached.bubble === bubble && cached.latestCard === latestCard) {
+        nextCache.set(bubble.bubbleId, cached);
+        return cached.row;
+      }
+      let row: BubbleRow;
+      if (!latestCard) {
+        row = { bubble, card: null, renameSegmentId: bubble.lastSegmentId };
+      } else {
+        const mergedSegment = {
+          ...latestCard.segment,
           id: bubble.bubbleId,
           speakerId: bubble.speakerId,
           speakerLabel: bubble.speakerLabel,
@@ -408,13 +417,31 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
           targetLanguage: bubble.targetLanguage,
           sourceText: bubble.sourceText,
           translatedText: bubble.translatedText,
-          segment: mergedSegment,
-        },
-        renameSegmentId: latestCard.segment.id,
-      };
-    }),
-    [conversationBubbles, cardsBySegmentId],
-  );
+          startMs: bubble.startMs,
+          endMs: bubble.endMs,
+        };
+        row = {
+          bubble,
+          card: {
+            ...latestCard,
+            id: bubble.bubbleId,
+            speakerId: bubble.speakerId,
+            speakerLabel: bubble.speakerLabel,
+            sourceLanguage: bubble.sourceLanguage,
+            targetLanguage: bubble.targetLanguage,
+            sourceText: bubble.sourceText,
+            translatedText: bubble.translatedText,
+            segment: mergedSegment,
+          },
+          renameSegmentId: latestCard.segment.id,
+        };
+      }
+      nextCache.set(bubble.bubbleId, { bubble, latestCard, row });
+      return row;
+    });
+    bubbleRowCacheRef.current = nextCache;
+    return rows;
+  }, [conversationBubbles, cardsBySegmentId]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -462,6 +489,32 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
   const handleCancelEditSpeaker = useCallback(() => {
     setEditingSpeakerId(null);
   }, []);
+
+  const actionRefs = useRef({
+    onSeekAudio,
+    onReplaySegment,
+    onCopyText,
+    onExpandAttention,
+    onRenameSpeaker,
+    onSavePhrase,
+    onAskAi,
+  });
+  actionRefs.current = {
+    onSeekAudio,
+    onReplaySegment,
+    onCopyText,
+    onExpandAttention,
+    onRenameSpeaker,
+    onSavePhrase,
+    onAskAi,
+  };
+  const stableOnSeekAudio = useCallback((startMs?: number) => actionRefs.current.onSeekAudio(startMs), []);
+  const stableOnReplaySegment = useCallback((segment: InterpreterSegment) => actionRefs.current.onReplaySegment(segment), []);
+  const stableOnCopyText = useCallback((id: string, source: string, translated: string) => actionRefs.current.onCopyText(id, source, translated), []);
+  const stableOnExpandAttention = useCallback((card: LiveStreamCardItem) => actionRefs.current.onExpandAttention(card), []);
+  const stableOnRenameSpeaker = useCallback((id: string, name: string) => actionRefs.current.onRenameSpeaker(id, name), []);
+  const stableOnSavePhrase = useCallback((segment: InterpreterSegment) => actionRefs.current.onSavePhrase?.(segment), []);
+  const stableOnAskAi = useCallback((segment: InterpreterSegment) => actionRefs.current.onAskAi?.(segment), []);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-[var(--i2-bg)]">
@@ -565,17 +618,17 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
                   speakerDraft={editingSpeakerId === bubble.bubbleId ? speakerDraft : ''}
                   onStartEditSpeaker={handleStartEditSpeaker}
                   onChangeSpeakerDraft={setSpeakerDraft}
-                  onCommitSpeaker={onRenameSpeaker}
+                  onCommitSpeaker={stableOnRenameSpeaker}
                   onCancelEditSpeaker={handleCancelEditSpeaker}
                   activeAudioUrl={activeAudioUrl}
-                  onSeekAudio={seekAudio}
-                  onReplaySegment={onReplaySegment}
+                  onSeekAudio={stableOnSeekAudio}
+                  onReplaySegment={stableOnReplaySegment}
                   replaying={replayingSegId === bubble.bubbleId}
-                  onCopyText={onCopyText}
+                  onCopyText={stableOnCopyText}
                   copied={copiedId === bubble.bubbleId}
-                  onExpandAttention={onExpandAttention}
-                  onSavePhrase={onSavePhrase}
-                  onAskAi={onAskAi}
+                  onExpandAttention={stableOnExpandAttention}
+                  onSavePhrase={onSavePhrase ? stableOnSavePhrase : undefined}
+                  onAskAi={onAskAi ? stableOnAskAi : undefined}
                 />
               ))}
               {conversationBubbles.length === 0 && livePartial && (livePartial.sourceText || livePartial.translatedText) && (
