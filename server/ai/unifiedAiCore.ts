@@ -40,85 +40,19 @@ export const UNIFIED_PRIMARY_MODEL = 'gemini-4-hydrogen';
 export const UNIFIED_LITE_MODEL = 'gemini-3.5-flash-lite';
 const UNIFIED_FALLBACK_MODELS = [UNIFIED_PRIMARY_MODEL, UNIFIED_LITE_MODEL] as const;
 
-// In-memory per-model cooldowns so 429 RESOURCE_EXHAUSTED (daily or per-minute) or 404 NOT_FOUND models
-// are skipped gracefully instead of spamming upstream errors on every turn.
-interface GeminiCooldownEntry {
-  until: number;
-  reason: 'daily_quota' | 'rpm_quota' | 'not_found' | 'transient';
-}
-const modelCooldownUntil = new Map<string, GeminiCooldownEntry>();
-
-export function isGeminiModelInCooldown(model: string): boolean {
-  const entry = modelCooldownUntil.get(model);
-  if (!entry) return false;
-  if (Date.now() >= entry.until) {
-    modelCooldownUntil.delete(model);
-    return false;
-  }
-  return true;
-}
-
-export function isGeminiModelDailyExhausted(model: string): boolean {
-  const entry = modelCooldownUntil.get(model);
-  if (!entry) return false;
-  if (Date.now() >= entry.until) {
-    modelCooldownUntil.delete(model);
-    return false;
-  }
-  return entry.reason === 'daily_quota' || entry.reason === 'not_found';
-}
-
-export function recordGeminiModelFailure(
-  model: string,
-  err: any
-): { isQuotaError: boolean; isDailyQuota: boolean; isNotFound: boolean; isTransient: boolean; cooldownSec: number } {
-  const msg = String(err?.message || err || '');
-  const status = Number(err?.status || err?.code || 0);
-  const isQuotaError =
-    status === 429 ||
-    msg.includes('RESOURCE_EXHAUSTED') ||
-    msg.includes('"code":429') ||
-    msg.toLowerCase().includes('quota exceeded');
-  const isNotFound =
-    status === 404 ||
-    msg.includes('NOT_FOUND') ||
-    msg.includes('"code":404') ||
-    msg.includes('is no longer available');
-  const isTransient =
-    status === 503 ||
-    status === 504 ||
-    msg.includes('UNAVAILABLE') ||
-    msg.includes('DEADLINE_EXCEEDED') ||
-    msg.includes('Gemini timeout');
-
-  const retryMatch = msg.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/i);
-  const parsedSec = retryMatch ? Math.ceil(Number(retryMatch[1])) : 0;
-  const isDailyQuota =
-    isQuotaError &&
-    (msg.includes('PerDay') ||
-      msg.toLowerCase().includes('per day') ||
-      msg.includes('Please retry in ') && /\d+h\d+m/i.test(msg) ||
-      parsedSec > 600);
-
-  let cooldownMs = 0;
-  if (isDailyQuota) {
-    // Respect daily quota exhaustion so we NEVER hammer an exhausted 20/day free-tier model every 30s
-    cooldownMs = Math.min(6 * 60 * 60 * 1000, Math.max(30 * 60 * 1000, (parsedSec || 3600) * 1000));
-    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'daily_quota' });
-  } else if (isQuotaError) {
-    cooldownMs = Math.min(3 * 60 * 1000, Math.max(30 * 1000, (parsedSec || 45) * 1000));
-    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'rpm_quota' });
-  } else if (isNotFound) {
-    cooldownMs = 12 * 60 * 60 * 1000;
-    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'not_found' });
-  } else if (isTransient) {
-    // 超时类故障把该模型多晾一会儿（20s→90s）：首字挂死的模型 20s 后就被重试会周期性复现尖峰
-    cooldownMs = 90 * 1000;
-    modelCooldownUntil.set(model, { until: Date.now() + cooldownMs, reason: 'transient' });
-  }
-
-  return { isQuotaError, isDailyQuota, isNotFound, isTransient, cooldownSec: Math.round(cooldownMs / 1000) };
-}
+// Per-model cooldowns + error classification live in geminiModelHealth.ts
+// (no imports, unit-tested). Re-exported here so existing importers
+// (languageCoach, predictiveVoiceStream, aiImageGenerator) keep working.
+export {
+  isGeminiModelInCooldown,
+  isGeminiModelDailyExhausted,
+  recordGeminiModelFailure,
+  getGeminiModelHealthSnapshot,
+} from './geminiModelHealth.ts';
+import {
+  isGeminiModelInCooldown,
+  recordGeminiModelFailure,
+} from './geminiModelHealth.ts';
 
 export function hasUnifiedLiveEngine(): boolean {
   return Boolean(getGeminiApiKey()) || oneAiRouter.hasAnyUsableEngine() || aiGateway.hasLiveEngine();
@@ -464,8 +398,14 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
         const effectiveErr = attemptController.signal.aborted
           ? new Error(timedOutReason || `Gemini timeout (${idleTimeoutMs}ms)`)
           : err;
-        const { isQuotaError, isDailyQuota, cooldownSec } = recordGeminiModelFailure(model, effectiveErr);
+        const { isQuotaError, isDailyQuota, isModelUnavailable, cooldownSec } =
+          recordGeminiModelFailure(model, effectiveErr);
         if (isQuotaError) sawQuotaExhausted = true;
+        if (isModelUnavailable) {
+          console.error(
+            `[UnifiedAI:${model}] model unavailable; cooling down ${cooldownSec}s and failing over.`
+          );
+        }
         if (isQuotaError) {
           console.info(
             `[UnifiedAI:${model}] ${isDailyQuota ? 'daily' : 'rpm'} quota reached; cooling down ${cooldownSec}s and failing over.`
@@ -1215,7 +1155,7 @@ export async function runLibraryAiStreamRace(
   }
 
   const gemini = getGeminiClient();
-  if (gemini) {
+  if (gemini && !isGeminiModelInCooldown(UNIFIED_LITE_MODEL)) {
     lanes.push({
       id: 'gemini',
       run: async (signal, emit) => {
@@ -1237,7 +1177,16 @@ export async function runLibraryAiStreamRace(
             }
           }
           return emitted;
-        } catch {
+        } catch (err: any) {
+          if (!signal.aborted) {
+            // Record + log instead of silently swallowing: a dead model
+            // name must enter cooldown and be visible, other lanes still
+            // carry the turn exactly as before.
+            const failure = recordGeminiModelFailure(UNIFIED_LITE_MODEL, err);
+            console.error(
+              `[LibraryRace:${UNIFIED_LITE_MODEL}] lane failed (${failure.kind}); other lanes continue.`
+            );
+          }
           return false;
         }
       },
