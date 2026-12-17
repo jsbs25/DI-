@@ -77,6 +77,63 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-int
   outline-color: var(--one-swiss-accent) !important;
 }
 
+/* AI Center legacy Tailwind colors: keep specialised media/code panels intact,
+   while normal controls and conversation chrome inherit the homepage palette. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-chat-scroll,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-composer-wrap {
+  background: transparent !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="bg-[#FFFFFF]"] {
+  background-color: var(--one-swiss-surface) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="bg-[#F7F7F5]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="bg-[#F7F7F8]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="bg-[#F9FAFB]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="bg-[#F3F4F6]"] {
+  background-color: var(--one-swiss-surface-soft) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="bg-[#FFFFFF]/"] {
+  background-color: color-mix(in srgb, var(--one-swiss-surface) 90%, transparent) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="bg-[#111111]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="bg-[#111827]"] {
+  background-color: var(--one-swiss-accent) !important;
+  border-color: var(--one-swiss-accent) !important;
+  color: #FFFFFF !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="hover:bg-[#111827]"]:hover,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="hover:bg-[#111111]"]:hover {
+  background-color: color-mix(in srgb, var(--one-swiss-accent) 84%, #000000) !important;
+  border-color: var(--one-swiss-accent) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="text-[#111111]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="text-[#111827]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="text-[#374151]"] {
+  color: var(--one-swiss-text) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="text-[#6B6B68]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="text-[#6B7280]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="text-[#9CA3AF]"] {
+  color: var(--one-swiss-text-muted) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="border-[#E4E4E0]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="border-[#E5E7EB]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="border-[#D1D5DB]"] {
+  border-color: var(--one-swiss-line) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap .one-ai-center [class*="focus:border-[#111111]"]:focus {
+  border-color: var(--one-swiss-accent) !important;
+}
+
 /* Language Center — keep the left rail, mobile tab strip, and practice canvas
    exactly where they are; unify legacy blue accents and controls only. */
 html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-language {
