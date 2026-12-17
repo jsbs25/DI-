@@ -10,6 +10,7 @@
  * 开关 ONE_AGENT_SENTINEL（集中开关表，默认开）启用路由与守卫接入；
  * 守卫函数本身是纯函数可测，开关关时协调人侧不调用即可（本模块不自行拦截现有链路）。
  */
+import { createHash } from 'node:crypto';
 import type { ToolDef } from '../ai/toolRegistry.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import { getSecurityFlag, setSecurityFlag } from './db.ts';
@@ -197,9 +198,19 @@ export function sanitizeTracePayload(value: unknown, depth = 0): unknown {
     const source = value as Record<string, unknown>;
     const output: Record<string, unknown> = {};
     for (const [key, child] of Object.entries(source).slice(0, 80)) {
-      output[key] = TRACE_SENSITIVE_KEY.test(key)
-        ? "[REDACTED]"
-        : sanitizeTracePayload(child, depth + 1);
+      if (TRACE_SENSITIVE_KEY.test(key)) {
+        output[key] = "[REDACTED]";
+        continue;
+      }
+      if (
+        typeof child === "string" &&
+        /screenshot|image.?base64|png.?base64|dom.?snapshot|accessibility.?tree|html.?snapshot/i.test(key)
+      ) {
+        output[`${key}Sha256`] = createHash("sha256").update(child).digest("hex");
+        output[`${key}Bytes`] = Buffer.byteLength(child, "utf8");
+        continue;
+      }
+      output[key] = sanitizeTracePayload(child, depth + 1);
     }
     return output;
   }
