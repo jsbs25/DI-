@@ -407,6 +407,17 @@ export async function createPersistentFact(input: {
   return { ok: true, fact: hydrateFact(row) };
 }
 
+export function getPersistentFactForLegacyMemory(userId: string, legacyMemoryId: string): PersistentMemoryFact | null {
+  if (!isEligiblePersistentUserId(userId) || !legacyMemoryId) return null;
+  const db = getRuntimeDb();
+  ensurePersistentMemoryTables(db);
+  const row = db.prepare(`SELECT f.* FROM persistent_memory_legacy_map m
+    JOIN persistent_memory_facts f ON f.id = m.persistent_fact_id AND f.user_id = m.user_id
+    WHERE m.user_id = ? AND m.legacy_memory_id = ? LIMIT 1`)
+    .get(userId, legacyMemoryId) as unknown as FactRow | undefined;
+  return row ? hydrateFact(row) : null;
+}
+
 export function supersedePersistentFact(userId: string, factId: string, supersededBy: string): boolean {
   if (!isEligiblePersistentUserId(userId)) return false;
   const db = getRuntimeDb();
