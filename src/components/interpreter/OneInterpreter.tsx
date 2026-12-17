@@ -79,6 +79,7 @@ import type { InterpreterAudioSource, SyncAiIntent, SyncAiMessage } from '../../
 import type { LiveStreamCardItem } from './LecSyncLiveStreamView';
 import type { LivePartialState } from '../../services/interpreter/types';
 import { InterpreterSettingsDrawer } from './InterpreterSettingsDrawer';
+import { AetherInterpreterStage, type InterpreterViewMode } from './AetherInterpreterStage';
 import {
   ArchiveWorkspaceView,
   CompanionNotesView,
@@ -881,6 +882,19 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
   const [glossarySourceInput, setGlossarySourceInput] = useState<string>('');
   const [glossaryTargetInput, setGlossaryTargetInput] = useState<string>('');
   const [splitView, setSplitView] = useState<boolean>(false);
+  // AETHER 三模式舞台：对照 / 面对面 / 沉浸同传（呈现层，引擎与功能不变）
+  const [viewMode, setViewMode] = useState<InterpreterViewMode>(() => {
+    try {
+      const saved = localStorage.getItem('one_interpreter_view_mode_v1');
+      if (saved === 'compare' || saved === 'face' || saved === 'immersive') return saved;
+    } catch {}
+    return 'immersive';
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('one_interpreter_view_mode_v1', viewMode);
+    } catch {}
+  }, [viewMode]);
   const [attentionCard, setAttentionCard] = useState<{
     sourceText: string;
     translatedText: string;
@@ -2517,6 +2531,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
                         onClick={() => {
                           setWorkspaceMenuOpen(false);
                           setMode('face_to_face');
+                          setWorkspaceTab('live');
+                          setViewMode('face');
                         }}
                         className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-[var(--i2-text)] transition hover:bg-[var(--i2-surface)] cursor-pointer"
                       >
@@ -2587,6 +2603,37 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
 
           {/* Main Workspace Canvas */}
           {workspaceTab === 'live' && (
+            <AetherInterpreterStage
+              theme={theme}
+              viewMode={viewMode}
+              onChangeViewMode={setViewMode}
+              lifecycle={lecLifecycle}
+              tone={translationTone}
+              onChangeTone={setTranslationTone}
+              myLanguageLabel={displayLangName(myLanguage)}
+              otherLanguageLabel={displayLangName(otherLanguage)}
+              myRtl={Boolean(langByCode.get(myLanguage)?.rtl)}
+              otherRtl={Boolean(langByCode.get(otherLanguage)?.rtl)}
+              latestSource={activeLivePartial?.sourceText || finalizedLiveCards[finalizedLiveCards.length - 1]?.sourceText || ''}
+              latestTranslated={activeLivePartial?.translatedText || finalizedLiveCards[finalizedLiveCards.length - 1]?.translatedText || ''}
+              latestSourceRtl={Boolean(langByCode.get(activeLivePartial?.sourceLanguage || finalizedLiveCards[finalizedLiveCards.length - 1]?.sourceLanguage || otherLanguage)?.rtl)}
+              latestTranslatedRtl={Boolean(langByCode.get(activeLivePartial?.targetLanguage || finalizedLiveCards[finalizedLiveCards.length - 1]?.targetLanguage || myLanguage)?.rtl)}
+              previousTranslated={finalizedLiveCards.length > 1 ? finalizedLiveCards[finalizedLiveCards.length - 2]?.translatedText || '' : ''}
+              faceOtherText={(() => { const b = [...conversationBubbles].reverse().find((x) => x.side === 'right') || conversationBubbles[conversationBubbles.length - 1]; return b ? (b.side === 'right' ? b.translatedText || b.sourceText : b.sourceText) : ''; })()}
+              faceMeText={(() => { const b = [...conversationBubbles].reverse().find((x) => x.side === 'left') || conversationBubbles[conversationBubbles.length - 1]; return b ? (b.side === 'left' ? b.translatedText || b.sourceText : b.sourceText) : ''; })()}
+              activeSpeakerDir={activeSpeakerDir}
+              isLive={isLive}
+              onTriggerHalfMic={(dir) => {
+                if (isLive && activeSpeakerDir === dir) { void handleStopInterpreter(); return; }
+                handleSwitchDirection(dir);
+                if (!isLive && !isBusy) void handleStartInterpreter();
+              }}
+              onSwapLanguages={handleSwapLanguages}
+              onStartLive={() => void handleTapOrb()}
+              onStopLive={() => void handleStopInterpreter()}
+              onReplayLatest={finalizedLiveCards.length ? () => void handleReplaySegment(finalizedLiveCards[finalizedLiveCards.length - 1].segment) : undefined}
+              subscribeAudioLevel={subscribeAudioLevel}
+            >
             <LiveTranslatorCanvas
               lifecycle={lecLifecycle}
               silenceStandby={silenceStandby}
@@ -2644,6 +2691,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
               sendingQuickText={sendingQuickText}
               streamEndRef={streamEndRef}
             />
+            </AetherInterpreterStage>
           )}
 
           {workspaceTab === 'archive' && (
@@ -2728,7 +2776,8 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
             creatingQrShare={creatingQrShare}
             onOpenSplitView={() => {
               setSettingsDrawerOpen(false);
-              setSplitView(true);
+              setWorkspaceTab('live');
+              setViewMode('face');
             }}
           />
         </>
