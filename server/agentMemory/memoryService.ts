@@ -282,9 +282,10 @@ export class MemoryService {
         sourceQuote: content,
         replacesConflictingKey: input.replacesConflictingKey,
       });
-      return result.memory
-        ? { ok: true, action: result.action, memory: mapLegacyMemory(result.memory) }
-        : { ok: false, error: "legacy_memory_rejected" };
+      if (!result.memory || result.action === "rejected") {
+        return { ok: false, error: "legacy_memory_rejected" };
+      }
+      return { ok: true, action: result.action, memory: mapLegacyMemory(result.memory) };
     }
     await this.migrateLegacyMemories(input.userId);
     const result = await createPersistentFact({
