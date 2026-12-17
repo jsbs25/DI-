@@ -1,0 +1,56 @@
+/* Industrial telemetry unification — library batch (2026-12-17).
+   Visual layer only: layout & functions unchanged. Tokens paired with
+   homepage industrial-home.css; 002 pink vars untouched, reader paper
+   surfaces excluded via :not() guards below. */
+.one-library-root{
+  --i2-bg:#ECECE8;--i2-bg-secondary:#F5F5F2;--i2-bg-tertiary:#FFFFFF;
+  --i2-surface:#F5F5F2;--i2-surface-elevated:#FFFFFF;--i2-surface-sunken:#E4E4DF;--i2-surface-grouped:#F5F5F2;
+  --i2-text:#141517;--i2-text-secondary:#636770;--i2-text-tertiary:#8A8F98;--i2-text-quaternary:#B9BDC4;
+  --i2-brand:#FF4D1C;--i2-brand-hover:#E63E12;--i2-brand-active:#CC350E;--i2-brand-soft:rgba(255,77,28,.10);--i2-on-brand:#FFFFFF;
+  --i2-border:rgba(0,0,0,.10);--i2-border-strong:rgba(0,0,0,.24);--i2-separator:rgba(0,0,0,.10);--i2-separator-opaque:#D8D8D2;
+  --i2-fill:rgba(0,0,0,.06);--i2-fill-secondary:rgba(0,0,0,.05);
+  --i2-seal:#FF4D1C;--i2-on-seal:#FFFFFF;--i2-seal-soft:rgba(255,77,28,.10);
+  --i2-silver-1:#FFFFFF;--i2-silver-2:#F5F5F2;--i2-silver-3:#E9E9E4;--i2-on-metal:#141517;
+  --i2-glass-bg:rgba(245,245,242,.92);--i2-glass-bg-strong:rgba(255,255,255,.96);--i2-glass-border:rgba(0,0,0,.10);
+  --i2-card-border:rgba(0,0,0,.10);
+  --i2-font-sans:Inter,-apple-system,BlinkMacSystemFont,"Noto Sans SC","PingFang SC",sans-serif;
+  --i2-font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-family:var(--i2-font-sans);
+  background-image:radial-gradient(rgba(0,0,0,.085) 1px,transparent 1px);
+  background-size:18px 18px;
+}
+.one-library-root.dark{
+  --i2-bg:#0B0C0E;--i2-bg-secondary:#121417;--i2-bg-tertiary:#181B1F;
+  --i2-surface:#121417;--i2-surface-elevated:#181B1F;--i2-surface-sunken:#08090B;--i2-surface-grouped:#121417;
+  --i2-text:#F2F3F5;--i2-text-secondary:#8A8F98;--i2-text-tertiary:#6C717D;--i2-text-quaternary:#4A4F57;
+  --i2-brand:#FF4D1C;--i2-brand-hover:#FF6A3D;--i2-brand-active:#E63E12;--i2-brand-soft:rgba(255,77,28,.14);
+  --i2-border:rgba(255,255,255,.10);--i2-border-strong:rgba(255,255,255,.22);--i2-separator:rgba(255,255,255,.10);--i2-separator-opaque:#26292E;
+  --i2-fill:rgba(255,255,255,.07);--i2-fill-secondary:rgba(255,255,255,.06);
+  --i2-seal-soft:rgba(255,77,28,.14);
+  --i2-silver-1:#181B1F;--i2-silver-2:#121417;--i2-silver-3:#1E2126;--i2-on-metal:#F2F3F5;
+  --i2-glass-bg:rgba(18,20,23,.92);--i2-glass-bg-strong:rgba(24,27,31,.96);--i2-glass-border:rgba(255,255,255,.10);
+  --i2-card-border:rgba(255,255,255,.10);
+  background-image:radial-gradient(rgba(255,255,255,.065) 1px,transparent 1px);
+}
+/* Square industrial corners on chrome (not book covers / reader paper) */
+.one-library-root :is(button,input,select,textarea){border-radius:2px}
+.one-library-root :is(section,article,aside)>div{border-radius:2px}
+.one-library-root img{border-radius:2px}
+.one-library-root :focus-visible{outline:2px solid #FF4D1C;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){
+  .one-library-root *{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}
+/* Beat the Swiss shell canvas override (same specificity, later import) */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-library-root{
+  background-color:#ECECE8!important;
+  background-image:radial-gradient(rgba(0,0,0,.085) 1px,transparent 1px)!important;
+  background-size:18px 18px!important;color:#141517;
+}
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active) .one-library-root{
+  background-color:#0B0C0E!important;
+  background-image:radial-gradient(rgba(255,255,255,.065) 1px,transparent 1px)!important;
+  background-size:18px 18px!important;color:#F2F3F5;
+}
+.one-library-root .ind-upload{background:#FF4D1C!important;color:#fff!important;border:1px solid #FF4D1C;border-radius:2px!important}
+.one-library-root .ind-search{background:#F5F5F2!important;border:1px solid rgba(0,0,0,.10);border-radius:2px!important}
+.one-library-root.dark .ind-search{background:#121417!important;border-color:rgba(255,255,255,.10)}

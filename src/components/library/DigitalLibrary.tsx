@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import './industrial-library.css';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
@@ -1405,7 +1406,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           }}
           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
             navSection === 'home'
-              ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
+              ? 'bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] font-medium'
               : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
           }`}
         >
@@ -1439,7 +1440,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               }}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
                 active
-                  ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
+                  ? 'bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] font-medium'
                   : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
               }`}
             >
@@ -1460,7 +1461,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           }}
           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
             navSection === 'notes'
-              ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
+              ? 'bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] font-medium'
               : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
           }`}
         >
@@ -1690,9 +1691,9 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             <button
               type="button"
               onClick={() => setNavSection('search')}
-              className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-2xl flex items-center gap-2.5 text-[15px] text-[var(--i2-text-tertiary)] bg-[#EFECE7] dark:bg-[var(--i2-fill-secondary)] text-start"
+              className="ind-search flex-1 min-w-0 min-h-[44px] px-3.5 flex items-center gap-2.5 text-[15px] text-[var(--i2-text-tertiary)] bg-[#F5F5F2] dark:bg-[var(--i2-fill-secondary)] text-start"
             >
-              <Search className="w-[17px] h-[17px] text-[#868179] shrink-0" />
+              <Search className="w-[17px] h-[17px] text-[#8A8F98] shrink-0" />
               <span className="truncate">{searchQuery || t.searchPlaceholder}</span>
             </button>
             <button
@@ -1700,7 +1701,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               onClick={() => setImportModalOpen(true)}
               aria-label={locale === 'en' ? 'Import PDF or EPUB file' : locale === 'ar' ? 'استيراد ملف PDF أو EPUB' : '外部导入 PDF / EPUB 文件'}
               title={locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}
-              className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white shadow-sm hover:opacity-95 active:scale-95 transition-all"
+              style={{ color: '#FF4D1C' }}
+              className="ind-upload shrink-0 w-11 h-11 flex items-center justify-center bg-[#FF4D1C] text-white shadow-sm hover:opacity-95 active:scale-95 transition-all"
             >
               <Upload className="w-[18px] h-[18px]" />
             </button>
@@ -1892,7 +1894,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                               </button>
                               <div dir={primaryRtl ? 'rtl' : 'ltr'} className="relative z-10 flex-1 min-w-0 flex flex-col justify-between text-center sm:text-start">
                                 <div>
-                                  <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#9B5B2E]">
+                                  <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#FF4D1C]">
                                     {locale === 'en' ? 'Reading Now' : locale === 'ar' ? 'تقرأ الآن' : '正在阅读'}
                                   </div>
                                   <h2
@@ -1925,7 +1927,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                     </div>
                                     <div className="h-[3px] w-full rounded-full bg-black/[0.07] dark:bg-white/[0.10] overflow-hidden">
                                       <div
-                                        className="h-full rounded-full bg-[#9B5B2E] transition-[width] duration-300"
+                                        className="h-full rounded-full bg-[#FF4D1C] transition-[width] duration-300"
                                         style={{ width: `${Math.max(primaryPct > 0 ? 3 : 0, primaryPct)}%` }}
                                       />
                                     </div>
@@ -1934,7 +1936,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => openReader(primaryBook)}
-                                      className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-full text-[13px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity shadow-sm"
+                                      className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-full text-[13px] font-medium bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] hover:opacity-90 transition-opacity shadow-sm"
                                     >
                                       <BookOpen className="w-3.5 h-3.5" />
                                       {primaryPct > 0 ? t.continueBtn : t.startReading}
@@ -1966,7 +1968,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                     cy="18"
                                     r="14"
                                     fill="none"
-                                    stroke="#9B5B2E"
+                                    stroke="#FF4D1C"
                                     strokeWidth="3.2"
                                     strokeLinecap="round"
                                     strokeDasharray={2 * Math.PI * 14}
@@ -2037,7 +2039,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                       }}
                                       className={`px-2.5 py-1 rounded-full text-[11.5px] font-medium transition-colors ${
                                         dailyGoal.goalMinutes === m
-                                          ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715]'
+                                          ? 'bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517]'
                                           : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                                       }`}
                                     >
@@ -2056,7 +2058,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                       cy="70"
                                       r="56"
                                       fill="none"
-                                      stroke="#9B5B2E"
+                                      stroke="#FF4D1C"
                                       strokeWidth="7.5"
                                       strokeLinecap="round"
                                       strokeDasharray={2 * Math.PI * 56}
@@ -2077,7 +2079,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                 <div className="space-y-2.5 text-start min-w-[96px]">
                                   <div>
                                     <div className="inline-flex items-center gap-1 text-[11px] text-[var(--i2-text-tertiary)]">
-                                      <Flame className="w-3 h-3 text-[#C26A3A]" />
+                                      <Flame className="w-3 h-3 text-[#FF4D1C]" />
                                       {locale === 'en' ? 'Streak' : locale === 'ar' ? 'السلسلة' : '连续阅读'}
                                     </div>
                                     <div className="text-[16px] font-semibold tabular-nums text-[var(--i2-text)]">
@@ -2102,7 +2104,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => setNavSection('notes')}
-                                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#9B5B2E] hover:underline"
+                                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-[#FF4D1C] hover:underline"
                                   >
                                     <Highlighter className="w-3 h-3" />
                                     {hydratedNotes.length} {locale === 'en' ? 'notes' : locale === 'ar' ? 'ملاحظة' : '条笔记'}
@@ -2243,7 +2245,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         onClick={() => setShelfFilter(f.id)}
                         className={`px-3.5 py-1.5 rounded-full text-[12.5px] whitespace-nowrap transition-colors min-h-[34px] ${
                           shelfFilter === f.id
-                            ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
+                            ? 'bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] font-medium'
                             : 'text-[var(--i2-text-secondary)] bg-[var(--i2-fill-secondary)]/70'
                         }`}
                       >
@@ -2318,7 +2320,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       <button
                         type="button"
                         onClick={() => setCreatingBooklist((v) => !v)}
-                        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12.5px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90"
+                        className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[12.5px] font-medium bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517] hover:opacity-90"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>{locale === 'en' ? 'New Booklist' : locale === 'ar' ? 'قائمة جديدة' : '新建书单'}</span>
@@ -2363,7 +2365,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                         className="w-full rounded-lg border border-[var(--i2-border)] bg-transparent px-3 py-1.5 text-[12.5px] outline-none"
                       />
                       <div className="flex items-center gap-2">
-                        <button type="submit" className="rounded-lg px-3 py-1 text-[12.5px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715]">
+                        <button type="submit" className="rounded-lg px-3 py-1 text-[12.5px] font-medium bg-[#141517] text-white dark:bg-[#F2F3F5] dark:text-[#141517]">
                           {locale === 'en' ? 'Create' : '创建'}
                         </button>
                         <button type="button" onClick={() => setCreatingBooklist(false)} className="rounded-lg px-3 py-1 text-[12.5px] text-[var(--i2-text-secondary)]">
@@ -2739,7 +2741,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                   <h3 className="text-[16.5px] font-semibold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
                                     {col.title}
                                   </h3>
-                                  <span className="text-[11.5px] tracking-wider uppercase text-[#868179] dark:text-[#8E887E]">
+                                  <span className="text-[11.5px] tracking-wider uppercase text-[#8A8F98] dark:text-[#8E887E]">
                                     {col.subtitle}
                                   </span>
                                 </div>
@@ -2948,8 +2950,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* Drag-and-drop PDF / EPUB overlay across the library */}
       {libraryDropActive && (
         <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center bg-black/35 backdrop-blur-sm p-6">
-          <div className="rounded-3xl border-2 border-dashed border-[#9B5B2E] bg-[var(--i2-surface-elevated)]/95 px-10 py-8 text-center shadow-2xl">
-            <Upload className="w-8 h-8 mx-auto text-[#9B5B2E]" />
+          <div className="rounded-3xl border-2 border-dashed border-[#FF4D1C] bg-[var(--i2-surface-elevated)]/95 px-10 py-8 text-center shadow-2xl">
+            <Upload className="w-8 h-8 mx-auto text-[#FF4D1C]" />
             <p className="mt-3 text-[16px] font-semibold text-[var(--i2-text)]">
               {locale === 'en'
                 ? 'Drop PDF or EPUB files to add to your library'
