@@ -2,6 +2,7 @@
  * ONE AUTONOMOUS RUNTIME · M3 HTTP Routes (MCP JSON-RPC 2.0 + Unified Task State Machine)
  */
 import type { Express, Request, Response } from 'express';
+import { randomBytes } from 'node:crypto';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import { executeVoiceServerTool } from '../ai/toolExecutor.ts';
 import { handleMcpJsonRpc, listMcpTools } from './index.ts';
@@ -65,6 +66,52 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
     // dedicated endpoint, confirmation-required tools remain blocked on this HTTP surface.
     const confirmed = false;
     const isBoss = Boolean(deps.isBoss?.(user));
+    const isToolCall = body.method === 'tools/call' && typeof body?.params?.name === 'string';
+    let unifiedTaskId: string | undefined;
+    let toolExecution: { name: string; ok: boolean; code?: string } | undefined;
+
+    if (isToolCall) {
+      const suppliedIdempotencyKey = typeof req.headers['idempotency-key'] === 'string'
+        ? req.headers['idempotency-key'].trim().slice(0, 180)
+        : '';
+      const idempotencyKey = suppliedIdempotencyKey
+        ? 'mcp:' + suppliedIdempotencyKey
+        : 'mcp:' + randomBytes(16).toString('hex');
+      const envelope = createOrReuseUnifiedTask({
+        userId: user.id,
+        goal: 'MCP tool: ' + String(body.params.name).slice(0, 100),
+        title: 'MCP · ' + String(body.params.name).slice(0, 80),
+        channel: 'mcp',
+        idempotencyKey,
+        maxSteps: 2,
+      });
+      if (envelope.deduplicated) {
+        // A retried HTTP request must not replay an external side effect. The caller
+        // can inspect the original durable task using /api/runtime/unified-tasks/:id.
+        res.status(409).json({
+          jsonrpc: '2.0',
+          id: body.id ?? null,
+          error: {
+            code: -32007,
+            message: 'Duplicate MCP request blocked; the original execution record is retained.',
+            data: { taskId: envelope.task.id, executionStarted: false },
+          },
+        });
+        return;
+      }
+      unifiedTaskId = envelope.task.id;
+      resumeUnifiedTask({ userId: user.id, taskId: unifiedTaskId });
+      recordUnifiedTaskCheckpoint({
+        userId: user.id,
+        taskId: unifiedTaskId,
+        phase: 'mcp:tool_start',
+        notes: 'MCP 工具调用已进入 ONE 执行器。',
+        data: { tool: String(body.params.name).slice(0, 80) },
+        nextStatus: 'running',
+        incrementStep: false,
+      });
+    }
+
     const rpcRes = await handleMcpJsonRpc(body, {
       userId: user.id,
       isBoss,
@@ -81,15 +128,48 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
           isBoss,
         });
         if (result === null) {
+          toolExecution = { name, ok: false, code: 'mcp_executor_unavailable' };
           return {
             ok: false,
             error: 'This tool has no server-side executor and cannot be run through the MCP server.',
             code: 'mcp_executor_unavailable',
           };
         }
+        toolExecution = {
+          name,
+          ok: result.ok === true,
+          code: typeof result.code === 'string' ? result.code.slice(0, 80) : undefined,
+        };
         return result;
       },
     });
+
+    if (unifiedTaskId) {
+      try {
+        const rpcError = rpcRes.error;
+        const structured = rpcRes.result && typeof rpcRes.result === 'object'
+          ? rpcRes.result as Record<string, unknown>
+          : {};
+        const failed = Boolean(rpcError) || structured.isError === true || toolExecution?.ok === false;
+        if (failed) {
+          completeOrCancelUnifiedTask({
+            userId: user.id,
+            taskId: unifiedTaskId,
+            status: 'failed',
+            error: String(rpcError?.message || toolExecution?.code || 'mcp_tool_execution_failed').slice(0, 300),
+          });
+        } else {
+          completeOrCancelUnifiedTask({
+            userId: user.id,
+            taskId: unifiedTaskId,
+            status: 'completed',
+            result: { tool: toolExecution?.name || String(body.params.name), executed: true },
+          });
+        }
+      } catch {
+        // MCP JSON-RPC result is primary; failure to mirror the task ledger cannot change it.
+      }
+    }
     res.json(rpcRes);
   });
 
