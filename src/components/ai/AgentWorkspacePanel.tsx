@@ -482,6 +482,7 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ open, 
           {tab === 'developer' && <DeveloperTab isZh={isZh} />}
         </div>
       </div>
+      ) : null}
     </AiOverlay>
   );
 };
