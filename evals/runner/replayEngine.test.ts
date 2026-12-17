@@ -40,3 +40,18 @@ test("independent judge refuses cloud endpoints and reports fallback",async()=>{
  assert.equal(result.status,"unavailable");
  assert.equal(result.reason,"judge_endpoint_must_be_loopback");
 });
+
+test("Replay validates arguments using the live ToolRegistry and repairs schema errors",async()=>{
+ const def=getToolDef("memory_search");assert.ok(def);
+ const {validateToolArgs}=await import("../../server/ai/toolRegistry.ts");
+ const result=await replayExecution({mode:"mock",goal:"schema repair",cassettes:{s:{responses:[{value:{ok:true,summary:"validated result"}}]}},adapters:{
+  plan:async()=>[{id:"schema",goal:"search memory",cassetteKey:"s",effect:"read",maxRetries:1}],
+  route:async(_step,attempt)=>({tool:"memory_search",args:{query:attempt?"valid query":123},strategyKey:attempt?"schema-repaired":"bad-schema"}),
+  authorize:async()=>({allowed:true,needsConfirm:false}),
+  validate:(call)=>{const v=validateToolArgs(def,call.args);return{ok:v.ok,error:v.errors.join(",")};},
+  verify:async()=>({pass:true,evidence:"schema-validated result"})
+ }});
+ assert.equal(result.status,"completed");
+ assert.equal(result.events[0].fault,"SCHEMA_ERROR");
+ assert.equal(result.events[1].ok,true);
+});
