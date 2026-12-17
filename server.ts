@@ -5585,7 +5585,7 @@ app.get(['/api/ai/tools/catalog', '/api/one-ai/tools/catalog'], (req, res) => {
   const catalog = listUnifiedToolCatalog({
     category,
     onlyAvailable,
-  });
+  }).filter((tool) => tool.name !== 'open_live_media');
   return res.json({
     success: true,
     total: catalog.length,
@@ -6794,6 +6794,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         recalledMemories: ctx.recalledMemories.map((m) => ({ id: m.id, category: m.category, summary: m.summary })),
         researchSources: agentResult.researchSources,
         movieResults: agentResult.movieResults,
+        ...(agentResult.mediaPlayer ? { mediaPlayer: agentResult.mediaPlayer } : {}),
         workspaceAction: agentWorkspaceAction,
         savedMemories,
         agentSteps: agentResult.steps.map((s) => ({ step: s.step, tool: s.tool, ok: s.ok })),

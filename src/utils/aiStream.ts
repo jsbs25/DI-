@@ -20,6 +20,122 @@ export interface AIWorkspaceAction {
   };
 }
 
+export interface AIInlineMediaEpisode {
+  label: string;
+  streamUrl: string;
+  episodeNumber?: number;
+}
+
+export interface AIInlineMediaPlayer {
+  id: string;
+  title: string;
+  embedUrl?: string;
+  streamUrl?: string;
+  posterUrl?: string;
+  category: '4k' | 'arabic_news' | 'vod';
+  language: 'en' | 'ar' | 'zh';
+  quality?: '4K';
+  episodes?: AIInlineMediaEpisode[];
+  selectedEpisode?: string;
+}
+
+const BLOCKED_MEDIA_HOSTS = new Set([
+  'localhost', 'ffzyplayer.com', 'lziplayer.com', 'jsjiexi.com',
+  'jisuzyjx.com', 'jisuzyjiexi.com', 'jx.xllmcms.com', 'jx.wujinkk.com',
+]);
+
+function safeDirectVideoUrl(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== 'https:' || url.username || url.password) return null;
+    if (BLOCKED_MEDIA_HOSTS.has(host) || host.endsWith('.local') || host.endsWith('.internal')) return null;
+    if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(':')) return null;
+    if (!/\.(?:m3u8|mp4)$/i.test(url.pathname)) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function safePosterUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length > 2048) return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password) return undefined;
+    if (BLOCKED_MEDIA_HOSTS.has(url.hostname.toLowerCase())) return undefined;
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function parseAIInlineMediaPlayer(value: unknown): AIInlineMediaPlayer | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const item = value as Record<string, unknown>;
+  if (typeof item.id !== 'string' || typeof item.title !== 'string') return undefined;
+
+  if (item.category === 'vod') {
+    const streamUrl = safeDirectVideoUrl(item.streamUrl);
+    if (!streamUrl || item.language !== 'zh') return undefined;
+    const episodes = Array.isArray(item.episodes)
+      ? item.episodes
+          .filter((episode): episode is Record<string, unknown> => Boolean(episode) && typeof episode === 'object')
+          .map((episode) => ({
+            label: (typeof episode.label === 'string' ? episode.label : '播放').slice(0, 80),
+            streamUrl: safeDirectVideoUrl(episode.streamUrl) || '',
+            ...(Number(episode.episodeNumber) > 0 ? { episodeNumber: Number(episode.episodeNumber) } : {}),
+          }))
+          .filter((episode) => Boolean(episode.streamUrl))
+          .slice(0, 80)
+      : [];
+    return {
+      id: item.id.slice(0, 64),
+      title: item.title.slice(0, 120),
+      category: 'vod',
+      language: 'zh',
+      streamUrl,
+      ...(safePosterUrl(item.posterUrl) ? { posterUrl: safePosterUrl(item.posterUrl) } : {}),
+      episodes,
+      selectedEpisode: (typeof item.selectedEpisode === 'string' ? item.selectedEpisode : episodes[0]?.label || '播放').slice(0, 80),
+    };
+  }
+
+  if (typeof item.embedUrl !== 'string' ||
+      (item.category !== '4k' && item.category !== 'arabic_news') ||
+      (item.language !== 'en' && item.language !== 'ar')) return undefined;
+
+  try {
+    const url = new URL(item.embedUrl);
+    if (url.protocol !== 'https:' || url.hostname !== 'www.youtube-nocookie.com') return undefined;
+    if (item.category === '4k') {
+      if (url.pathname !== '/embed/yMMTtY_L-y0' ||
+          [...url.searchParams.keys()].some((key) => !['autoplay', 'mute'].includes(key))) return undefined;
+    } else {
+      const allowedChannels = new Set([
+        'UCelk6aHijZq-GJBBB9YpReA',
+        'UC30ditU5JI16o5NbFsHde_Q',
+        'UCdTyuXgmJkG_O8_75eqej-w',
+      ]);
+      if (url.pathname !== '/embed/live_stream' ||
+          !allowedChannels.has(url.searchParams.get('channel') || '') ||
+          [...url.searchParams.keys()].some((key) => key !== 'channel')) return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+
+  return {
+    id: item.id.slice(0, 64),
+    title: item.title.slice(0, 120),
+    embedUrl: item.embedUrl,
+    category: item.category,
+    language: item.language,
+    ...(item.quality === '4K' ? { quality: '4K' as const } : {}),
+  };
+}
+
 export interface AIStreamResult {
   reply?: string;
   tokens?: number;
@@ -31,6 +147,7 @@ export interface AIStreamResult {
   workspaceAction?: AIWorkspaceAction;
   savedMemories?: Array<{ action: string; summary: string }>;
   movieResults?: import('../types/index.ts').MovieCardItem[];
+  mediaPlayer?: AIInlineMediaPlayer;
   /** 里程碑② 自主执行引擎：已执行步骤摘要与待客户端执行的动作（旧服务端不返回，全部可选） */
   agentSteps?: Array<{ step: number; tool: string; ok: boolean }>;
   clientToolCalls?: Array<{ name: string; args: Record<string, unknown> }>;
@@ -132,6 +249,7 @@ export async function readAIStream(
       workspaceAction: data.workspaceAction && typeof data.workspaceAction === 'object' ? data.workspaceAction : undefined,
       savedMemories: Array.isArray(data.savedMemories) ? data.savedMemories : undefined,
       movieResults: Array.isArray(data.movieResults) ? data.movieResults : undefined,
+      mediaPlayer: parseAIInlineMediaPlayer(data.mediaPlayer),
       agentSteps: Array.isArray(data.agentSteps) ? data.agentSteps : undefined,
       clientToolCalls: Array.isArray(data.clientToolCalls) ? data.clientToolCalls : undefined,
       generatedImages: Array.isArray(data.generatedImages) ? data.generatedImages : undefined,
@@ -195,6 +313,7 @@ export async function readAIStream(
         workspaceAction: chunk.workspaceAction && typeof chunk.workspaceAction === 'object' ? chunk.workspaceAction : undefined,
         savedMemories: Array.isArray(chunk.savedMemories) ? chunk.savedMemories : undefined,
         movieResults: Array.isArray(chunk.movieResults) ? chunk.movieResults : undefined,
+        mediaPlayer: parseAIInlineMediaPlayer(chunk.mediaPlayer),
         agentSteps: Array.isArray(chunk.agentSteps) ? chunk.agentSteps : undefined,
         clientToolCalls: Array.isArray(chunk.clientToolCalls) ? chunk.clientToolCalls : undefined,
         generatedImages: Array.isArray(chunk.generatedImages) ? chunk.generatedImages : undefined,

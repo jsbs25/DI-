@@ -33,6 +33,9 @@ import {
 import { executeVoiceServerTool, type VoiceToolContext } from './toolExecutor.ts';
 import { isFixedMember } from '../partnerPresence.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+import { detectExplicitMediaRequest } from './liveMedia.ts';
+import { isSafeFourSourceVodUrl } from './vodMedia.ts';
+import { parseSafePublicUrlSync } from '../urlSafety.ts';
 import {
   buildStepSummary,
   decideNextStep,
@@ -163,6 +166,18 @@ export interface AgentRunResult {
   clientToolCalls: AgentClientToolCall[];
   researchSources: Array<{ title: string; url: string }>;
   movieResults: Array<Record<string, unknown>>;
+  mediaPlayer?: {
+    id: string;
+    title: string;
+    embedUrl?: string;
+    streamUrl?: string;
+    posterUrl?: string;
+    category: '4k' | 'arabic_news' | 'vod';
+    language: 'en' | 'ar' | 'zh';
+    quality?: '4K';
+    episodes?: Array<{ label: string; streamUrl: string; episodeNumber?: number }>;
+    selectedEpisode?: string;
+  };
   createdFile?: { name: string; downloadUrl: string };
   /** 生图工具产出的图片（前端在聊天里直接显示；旧客户端忽略） */
   generatedImages?: Array<{ url: string; fileName?: string }>;
@@ -297,6 +312,7 @@ const TOOL_LABELS_ZH: Record<string, string> = {
   workspace_project: '搜索或编辑工作区文件',
   background_task: '管理后台任务',
   tool_catalog: '查询可用工具目录',
+  open_live_media: '准备画面',
 };
 
 /** Unified confirmation policy: local delegated work may proceed; destructive or external actions pause. */
@@ -585,6 +601,7 @@ async function runAgentTaskInner(
   const clientToolCalls: AgentClientToolCall[] = [];
   const researchSources: Array<{ title: string; url: string }> = [];
   const movieResults: Array<Record<string, unknown>> = [];
+  let mediaPlayer: AgentRunResult['mediaPlayer'];
   let createdFile: { name: string; downloadUrl: string } | undefined;
   const generatedImages: Array<{ url: string; fileName?: string }> = [];
   let totalTokens = 0;
@@ -767,6 +784,66 @@ async function runAgentTaskInner(
     }
     if (toolName === 'search_movies' && Array.isArray(result.movies)) {
       for (const m of result.movies as Array<Record<string, unknown>>) movieResults.push(m);
+    }
+    if (toolName === 'open_live_media' && ok && result.mediaPlayer && typeof result.mediaPlayer === 'object') {
+      const candidate = result.mediaPlayer as Record<string, unknown>;
+      const category = candidate.category;
+      if (category === 'vod') {
+        const streamUrl = typeof candidate.streamUrl === 'string' ? candidate.streamUrl : '';
+        const episodes = Array.isArray(candidate.episodes)
+          ? candidate.episodes
+              .filter((episode): episode is Record<string, unknown> => Boolean(episode) && typeof episode === 'object')
+              .map((episode) => ({
+                label: String(episode.label || '播放'),
+                streamUrl: String(episode.streamUrl || ''),
+                ...(Number(episode.episodeNumber) > 0 ? { episodeNumber: Number(episode.episodeNumber) } : {}),
+              }))
+              .filter((episode) => isSafeFourSourceVodUrl(episode.streamUrl))
+              .slice(0, 80)
+          : [];
+        if (isSafeFourSourceVodUrl(streamUrl)) {
+          const posterUrl = typeof candidate.posterUrl === 'string'
+            ? parseSafePublicUrlSync(candidate.posterUrl, { allowHttp: false })?.toString()
+            : undefined;
+          mediaPlayer = {
+            id: String(candidate.id || 'vod').slice(0, 64),
+            title: String(candidate.title || '影视播放').slice(0, 120),
+            streamUrl,
+            ...(posterUrl ? { posterUrl } : {}),
+            category: 'vod',
+            language: 'zh',
+            episodes,
+            selectedEpisode: String(candidate.selectedEpisode || episodes[0]?.label || '播放').slice(0, 80),
+          };
+        }
+      } else {
+        const embedUrl = typeof candidate.embedUrl === 'string' ? candidate.embedUrl : '';
+        const safeChannelIds = new Set([
+          'UCelk6aHijZq-GJBBB9YpReA',
+          'UC30ditU5JI16o5NbFsHde_Q',
+          'UCdTyuXgmJkG_O8_75eqej-w',
+        ]);
+        try {
+          const url = new URL(embedUrl);
+          const isAllowed4k = url.hostname === 'www.youtube-nocookie.com' &&
+            url.protocol === 'https:' && url.pathname === '/embed/yMMTtY_L-y0';
+          const isAllowedNews = url.hostname === 'www.youtube-nocookie.com' &&
+            url.protocol === 'https:' && url.pathname === '/embed/live_stream' &&
+            safeChannelIds.has(url.searchParams.get('channel') || '');
+          if (isAllowed4k || isAllowedNews) {
+            mediaPlayer = {
+              id: String(candidate.id || ''),
+              title: String(candidate.title || 'LIVE'),
+              embedUrl,
+              category: candidate.category === '4k' ? '4k' : 'arabic_news',
+              language: candidate.language === 'ar' ? 'ar' : 'en',
+              ...(candidate.quality === '4K' ? { quality: '4K' as const } : {}),
+            };
+          }
+        } catch {
+          // Malformed or arbitrary URLs never reach the browser.
+        }
+      }
     }
     if (toolName === 'create_file' && ok && typeof result.downloadUrl === 'string') {
       createdFile = { name: String(result.fileName || 'ONE-AI.txt'), downloadUrl: result.downloadUrl };
@@ -1141,7 +1218,14 @@ async function runAgentTaskInner(
     collectArtifacts(activeName, result, result.ok === true);
     checks.push({ step: stepNo, tool: call.name, pass: finalCheck.pass && !finalFailure, evidence: finalCheck.evidence });
 
-    const baseSummary = summarizeToolResultForModel(activeName, result);
+    const modelSafeResult =
+      activeName === 'open_live_media' && result.mediaPlayer && typeof result.mediaPlayer === 'object'
+        ? {
+            ok: result.ok === true,
+            summary: 'The live player is now open inline in the current conversation.',
+          }
+        : result;
+    const baseSummary = summarizeToolResultForModel(activeName, modelSafeResult);
     const resultSummary = recoveryNote ? `${baseSummary}\n${recoveryNote}` : baseSummary;
     const stepErrorCode = ok ? undefined : recoveryOn ? finalFailure || 'tool_failed' : 'tool_failed';
     steps.push({
@@ -1216,6 +1300,7 @@ async function runAgentTaskInner(
         clientToolCalls,
         researchSources,
         movieResults,
+        mediaPlayer,
         createdFile,
         generatedImages: generatedImages.length ? [...generatedImages] : undefined,
         stoppedReason: 'confirm_required',
@@ -1241,6 +1326,7 @@ async function runAgentTaskInner(
         clientToolCalls,
         researchSources,
         movieResults,
+        mediaPlayer,
         createdFile,
         generatedImages: generatedImages.length ? [...generatedImages] : undefined,
         stoppedReason: 'cancelled',
@@ -1308,6 +1394,7 @@ async function runAgentTaskInner(
             clientToolCalls,
             researchSources,
             movieResults,
+            mediaPlayer,
             createdFile,
             generatedImages: generatedImages.length ? [...generatedImages] : undefined,
             stoppedReason: 'persona_strike',
@@ -1371,6 +1458,7 @@ async function runAgentTaskInner(
           clientToolCalls,
           researchSources,
           movieResults,
+          mediaPlayer,
           createdFile,
           generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason: 'aborted',
@@ -1505,7 +1593,39 @@ async function runAgentTaskInner(
     };
   };
 
-  for (let stepNo = startStepNo; stepNo < startStepNo + maxSteps; stepNo += 1) {
+  // Deterministic media preflight: explicit watch requests must open the player,
+  // not depend on the model remembering to call an optional tool.
+  let mediaPreflightHandled = false;
+  const explicitMediaRequest = detectExplicitMediaRequest(input.prompt);
+  if (
+    !existingTask &&
+    explicitMediaRequest &&
+    toolDefs.some((def) => def.name === 'open_live_media')
+  ) {
+    mediaPreflightHandled = true;
+    const outcome = await executeToolCall(
+      { name: 'open_live_media', args: { intent: explicitMediaRequest.intent, query: explicitMediaRequest.query } },
+      startStepNo,
+    );
+    if (outcome.kind === 'executed' && outcome.ok && mediaPlayer) {
+      if (mediaPlayer.category === 'vod') {
+        const episode = mediaPlayer.selectedEpisode ? ` · ${mediaPlayer.selectedEpisode}` : '';
+        finalText = `已在当前对话中打开《${mediaPlayer.title}》${episode}，点击播放器即可观看。`;
+      } else {
+        finalText = mediaPlayer.category === '4k'
+          ? '4K 画面已在当前对话中打开。'
+          : '直播画面已在当前对话中打开。';
+      }
+    } else if (outcome.kind === 'executed') {
+      finalText = explicitMediaRequest.intent === 'movie'
+        ? '我暂时没有找到可直接播放的安全片源。可能该片暂不可用，或来源目前没有提供可验证的直连视频流。'
+        : '当前直播暂时无法播放，请稍后再试。';
+    } else {
+      finalText = '播放器暂时无法启动，请稍后再试。';
+    }
+  }
+
+  for (let stepNo = startStepNo; !mediaPreflightHandled && stepNo < startStepNo + maxSteps; stepNo += 1) {
     if (taskSignal.aborted) {
       stoppedReason = input.signal?.aborted ? 'aborted' : 'deadline';
       break;
@@ -1592,6 +1712,7 @@ async function runAgentTaskInner(
           clientToolCalls,
           researchSources,
           movieResults,
+          mediaPlayer,
           createdFile,
           generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason,
@@ -1693,6 +1814,7 @@ async function runAgentTaskInner(
           clientToolCalls,
           researchSources,
           movieResults,
+          mediaPlayer,
           createdFile,
           generatedImages: generatedImages.length ? [...generatedImages] : undefined,
           stoppedReason: 'model_error',
@@ -2245,6 +2367,7 @@ async function runAgentTaskInner(
     clientToolCalls,
     researchSources,
     movieResults,
+    mediaPlayer,
     createdFile,
     generatedImages: generatedImages.length ? [...generatedImages] : undefined,
     stoppedReason,

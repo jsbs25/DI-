@@ -166,7 +166,7 @@ export function analyzeDialogueTurn(
     /(详细|深入|对比|区别|优劣|架构|原理|步骤|代码|方案|analyze|compare|architecture|implement)/i.test(normalized)
   ) {
     kind = 'deep_analysis_request';
-  } else if (/(帮我|给我|打开|播放|搜索|换|停|改|整理|写一份|生成)/i.test(normalized)) {
+  } else if (/(?:我想|我要|想)?看.{1,32}|(?:给我|帮我)?播放.{1,32}|(?:我想|我要|帮我|给我|请)?(?:看电视|收看电视|打开电视|看直播|我要看电视|我想看电视|watch\s+(?:live\s+)?tv|turn\s+on\s+(?:the\s+)?tv)|(?:帮我|给我|打开|播放|搜索|换|停|改|整理|写一份|生成)/i.test(normalized)) {
     kind = 'task_control';
   }
 
@@ -488,7 +488,7 @@ export function isConversationalFramingNotCommand(
   // Explicit direct user actions (music, reading, learning, art, weather) must NEVER be suppressed
   // even when prefixed by conversational bridges like "但是我想看书" or "嗯，我想听歌".
   const hasExplicitAction =
-    /(?:我想|我要|帮我|给我|请|快|马上|现在)?(?:听歌|听首歌|听点歌|听音乐|放歌|放首歌|放音乐|播放音乐|来首歌|来点音乐|换一首|下一首|上一首|暂停音乐|停止音乐|看书|读书|看本书|找一?本.*书|推荐一?本.*书|打开图书馆|学英语|练英语|学阿拉伯语|练阿拉伯语|画一?张|生成一?张|打开网页|打开网站|打开链接|打开浏览器|打开视频|看视频|放个?视频|播个?视频|搜视频|刷短视频|提交作业|交作业|写作业|切换.*(?:模式|天气|白天|夜晚|黑夜|黄昏)|play\s+(?:a\s+)?(?:song|music)|listen\s+to\s+music|read\s+a\s+book|find\s+(?:me\s+)?a\s+book|open\s+(?:https?:\/\/|website|video)|submit\s+homework)/i.test(
+    /(?:我想|我要|帮我|给我|请|快|马上|现在)?(?:听歌|听首歌|听点歌|听音乐|放歌|放首歌|放音乐|播放音乐|来首歌|来点音乐|换一首|下一首|上一首|暂停音乐|停止音乐|看书|读书|看本书|找一?本.*书|推荐一?本.*书|打开图书馆|学英语|练英语|学阿拉伯语|练阿拉伯语|画一?张|生成一?张|打开网页|打开网站|打开链接|打开浏览器|打开视频|看视频|我想看.{1,40}|我要看.{1,40}|想看.{1,40}|播放.{1,32}|看电视|收看电视|看直播|打开电视|watch\s+(?:live\s+)?tv|turn\s+on\s+(?:the\s+)?tv|放个?视频|播个?视频|搜视频|刷短视频|提交作业|交作业|写作业|切换.*(?:模式|天气|白天|夜晚|黑夜|黄昏)|play\s+(?:a\s+)?(?:song|music)|listen\s+to\s+music|read\s+a\s+book|find\s+(?:me\s+)?a\s+book|open\s+(?:https?:\/\/|website|video)|submit\s+homework)/i.test(
       clean
     );
 

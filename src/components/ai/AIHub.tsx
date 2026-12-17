@@ -2023,6 +2023,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                       createdFile: m.createdFile,
                       savedCount: m.savedCount,
                       movies: m.movies,
+                      mediaPlayer: m.mediaPlayer,
                       images: m.images,
                       timeline: m.timeline,
                       timelinePlan: m.timelinePlan,
@@ -2043,6 +2044,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               sources: undefined,
               createdFile: undefined,
               movies: undefined,
+              mediaPlayer: undefined,
               images: undefined,
               timeline: undefined,
               timelinePlan: undefined,
@@ -2465,6 +2467,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
       const finalTimeline = liveTimelineRef.current.length ? [...liveTimelineRef.current] : undefined;
       const finalPlan = livePlanRef.current;
       const finalMovies = streamResult.movieResults?.length ? streamResult.movieResults : undefined;
+      const finalMediaPlayer = streamResult.mediaPlayer;
       setMessages((prev) =>
         prev.map((m) => {
           if (m.id !== activeStreamId) return m;
@@ -2483,6 +2486,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
                         createdFile: createdFile || undefined,
                         savedCount: streamResult!.savedMemories?.length || 0,
                         movies: finalMovies,
+                        mediaPlayer: finalMediaPlayer,
                         images: finalImages,
                         timeline: finalTimeline,
                         timelinePlan: finalPlan,
@@ -2502,6 +2506,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
             createdFile: createdFile || undefined,
             savedCount: streamResult!.savedMemories?.length || 0,
             movies: finalMovies,
+            mediaPlayer: finalMediaPlayer,
             images: finalImages,
             timeline: finalTimeline,
             timelinePlan: finalPlan,
