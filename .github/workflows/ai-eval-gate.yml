@@ -1,0 +1,39 @@
+name: ONE AI Offline Evaluation Gate
+on:
+  push:
+    branches: ["**"]
+    paths: ["server/ai/**", "server/oneAi/**", "server/agent*/**", "server/mcp/**", "evals/**", "package.json", ".github/workflows/ai-eval-gate.yml"]
+  pull_request:
+    paths: ["server/ai/**", "server/oneAi/**", "server/agent*/**", "server/mcp/**", "evals/**", "package.json", ".github/workflows/ai-eval-gate.yml"]
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund --ignore-scripts --package-lock=false
+      - name: TypeScript
+        run: npm run lint
+      - name: Build
+        run: npm run build
+      - name: Run deterministic offline evaluation
+        run: npm run eval:pr
+      - name: Compare with checked-in baseline
+        run: npx tsx evals/runner/diffReport.ts
+      - name: Upload evaluation artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: one-ai-eval-${{ github.run_id }}
+          path: evals/artifacts/
+          if-no-files-found: warn
