@@ -165,8 +165,8 @@ export async function generateTaskPlan(params: GeneratePlanParams): Promise<Task
           '历史验证步骤：' + playbook.verifiedSteps.slice(0, 8).join(' → '),
           playbook.pitfalls.length ? '避坑：' + playbook.pitfalls.slice(0, 6).join('；') : '',
           '历史成功率：' + Math.round(playbook.successRate * 100) + '%（成功 ' + playbook.successCount + ' / 失败 ' + playbook.failCount + '）',
-        ].filter(Boolean).join('\\n')),
-      ].join('\\n')
+        ].filter(Boolean).join('\n')),
+      ].join('\n')
     : '';
   const messages: UnifiedMessage[] = [
     {
@@ -174,7 +174,8 @@ export async function generateTaskPlan(params: GeneratePlanParams): Promise<Task
       content: [
         '你是 ONE AI 的任务规划器。把用户任务拆成最多 8 步的执行计划，只输出 JSON，不要输出其他文字。格式：{"goal":"一句话目标","steps":[{"id":"s1","tool":"工具名","argsHint":"参数要点","dependsOn":[],"verifyHint":"这步做完的判据"}]}。tool 只能从给定工具列表里选。',
         playbookContext,
-      ].filter(Boolean).join('\\n\\n'),  },
+      ].filter(Boolean).join('\n\n'),
+    },
     {
       role: 'user',
       content: `可用工具：${params.toolNames.join('、')}\n\n用户任务：${params.prompt}`,
