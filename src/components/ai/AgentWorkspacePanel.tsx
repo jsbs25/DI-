@@ -816,7 +816,6 @@ const TasksTab: React.FC<{ isZh: boolean; notify: (m: string) => void }> = ({ is
               ) : null}
             </div>
         </div>
-      ) : null}
     </AiOverlay>
     </div>
   );
