@@ -627,6 +627,7 @@ export class ComputerUseLoopManager {
       prompt,
       systemPrompt,
       history: [],
+      executionChannel: 'browser',
       maxSteps: agentMaxSteps,
       deadlineMs: 120_000,
       signal: controller.signal,
