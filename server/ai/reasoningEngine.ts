@@ -13,7 +13,7 @@
 * 原生不支持的免费模型可输出文本协议 [[TOOL:{...}]]，本引擎解析兜底。
 * 定版不动：ONE AI 自称、免费额度（路由层付费硬过滤）、自问自答防护均不触碰。
 */
-import { oneAiRouter} from '../oneAi/router.ts';
+import { oneAiRouter, type RouteAttemptEvent} from '../oneAi/router.ts';
 import type { UnifiedMessage, UnifiedToolSpec, UserTier} from '../oneAi/types.ts';
 import type { AIConversationMessage} from '../aiConversation.ts';
 import {
@@ -654,6 +654,7 @@ excludeProviders?: string[];
  * 返回值（text/toolCalls）与改动前一致。
  */
 onTextDelta?: (delta: string) => void;
+onRouteEvent?: (event: RouteAttemptEvent) => void;
 }
 
 /**
@@ -720,6 +721,7 @@ onDelta: (piece: string) => {
   } catch {}
 },
 signal: params.signal,
+onRouteEvent: params.onRouteEvent,
 // AI 中心定版（2026-12-02）：云端电脑/真浏览器任务轮的决策与汇报模型轮次
 // 同样优先走谷歌 Gemini，其他免费端点只在谷歌失败/超时时兜底。
 // 2026-12-03 放宽（Boss「打字回得很慢」）：仅第一轮决策（stepSummaries 为空、
