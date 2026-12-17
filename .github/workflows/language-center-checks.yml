@@ -20,6 +20,10 @@ on:
       - 'scripts/test-language-intel-core.ts'
       - '.github/workflows/language-center-checks.yml'
 
+concurrency:
+  group: language-center-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
