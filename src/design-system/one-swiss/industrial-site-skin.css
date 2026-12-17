@@ -389,3 +389,43 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-int
   background-color: var(--one-swiss-accent) !important;
   border-color: var(--one-swiss-accent) !important;
 }
+
+
+/* Retire legacy cinnabar/blue accents in active workspace chrome. The homepage
+   uses signal orange; semantic success, warning and danger colours stay intact. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="text-[#B8381F]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="border-[#B8381F]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="text-[#B83B24]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="border-[#B83B24]"] {
+  color: var(--one-swiss-accent) !important;
+  border-color: var(--one-swiss-accent) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="bg-[#B8381F]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="bg-[#B83B24]"] {
+  background-color: var(--one-swiss-accent) !important;
+  border-color: var(--one-swiss-accent) !important;
+}
+
+/* Sky/cyan utility accents are used as generic brand highlights in legacy
+   workspace chrome. Normalize those highlights while keeping status colours. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="text-sky-600"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="text-sky-500"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="text-cyan-600"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="text-cyan-500"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="dark:text-sky-300"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="dark:text-cyan-300"] {
+  color: var(--one-swiss-accent) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="border-sky-"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="border-cyan-"] {
+  border-color: color-mix(in srgb, var(--one-swiss-accent) 34%, transparent) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="bg-sky-50"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="bg-cyan-50"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="dark:bg-sky-500/"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="dark:bg-cyan-500/"] {
+  background-color: var(--one-swiss-accent-soft) !important;
+}
