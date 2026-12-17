@@ -461,6 +461,72 @@ export class MemoryService {
     return { ok: true, action: "superseded", memory: mapPersistentFact(created.fact) };
   }
 
+  async update(
+    userId: string,
+    factId: string,
+    patch: {
+      summary?: string;
+      category?: MemoryCategory;
+      importance?: number;
+      confidence?: number;
+      status?: "active" | "superseded" | "archived" | "deleted";
+    },
+  ): Promise<MemoryServiceWriteResult> {
+    if (!isEligiblePersistentUserId(userId)) return { ok: false, error: "guest_memory_forbidden" };
+
+    if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
+      if (patch.status === "archived" || patch.status === "deleted") return this.delete(userId, factId);
+      const updated = this.legacyStore.updateMemory(userId, factId, {
+        summary: patch.summary,
+        category: patch.category,
+        importance: patch.importance,
+        confidence: patch.confidence,
+        status: patch.status,
+      });
+      if (!updated) return { ok: false, error: "memory_not_found_or_invalid" };
+      const mapped = getPersistentFactForLegacyMemory(userId, factId);
+      if (mapped?.status === "active") {
+        const synced = await updatePersistentFact({
+          userId,
+          factId: mapped.id,
+          content: updated.summary,
+          category: mapLegacyCategory(updated.category),
+          confidence: updated.confidence,
+          importance: updated.importance,
+          keywords: updated.keywords || updated.summary,
+          skipVector: false,
+        });
+        if (!synced.ok) return { ok: false, error: synced.error || "canonical_memory_sync_failed" };
+      }
+      return { ok: true, action: "updated", memory: mapLegacyMemory(updated) };
+    }
+
+    await this.migrateLegacyMemories(userId);
+    const mapped = getPersistentFactForLegacyMemory(userId, factId);
+    const current = mapped || listPersistentFacts(userId, { limit: 200 }).find(fact => fact.id === factId);
+    if (!current || current.status !== "active") return { ok: false, error: "memory_not_found" };
+    if (patch.status === "archived" || patch.status === "deleted" || patch.status === "superseded") {
+      const deleted = deletePersistentFact(userId, current.id);
+      return deleted.deleted
+        ? { ok: true, action: "deleted" }
+        : { ok: false, error: "memory_delete_failed" };
+    }
+    const updated = await updatePersistentFact({
+      userId,
+      factId: current.id,
+      content: patch.summary,
+      category: patch.category ? mapLegacyCategory(patch.category) : current.category,
+      importance: patch.importance,
+      confidence: patch.confidence,
+      keywords: patch.summary,
+      skipVector: false,
+    });
+    return updated.ok && updated.fact
+      ? { ok: true, action: "updated", memory: mapPersistentFact(updated.fact) }
+      : { ok: false, error: updated.error || "memory_update_failed" };
+  }
+
   async delete(userId: string, factId: string): Promise<MemoryServiceWriteResult> {
     if (!this.isEnabled()) {
       this.restoreMigratedLegacyMemories(userId);
