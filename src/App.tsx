@@ -1284,7 +1284,9 @@ export default function App() {
       <div className={showDesktopSidebar ? (showGlobeTools ? 'lg:pl-[232px]' : 'lg:pl-[72px]') : ''}>
       {/* Boss 2026-12-03 定版：书库顶部与全站同一套——书库页也渲染全局顶栏（ONE 徽标+标题+头像），
           书库自带 header 降为顶栏下的工具条（搜索/导入/主题/通讯），不再自成一套顶栏。AI 中心仍为全屏工作区除外。 */}
-      {currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive && (
+      {/* 2026-12-17 用户定版：主界面顶部导航与底部导航都不许恢复。
+          主页只留工业原型自带条带（轨道球/独一印章/ONE/SYS OK/CARBON），旧 Navbar 不在主页渲染。 */}
+      {currentTab !== 'globe' && currentTab !== 'aihub' && currentTab !== 'interpreter' && !libraryReaderActive && (
         <Navbar
           currentTab={currentTab}
           immersive={immersive}
