@@ -241,6 +241,11 @@ export const TOOL_GROUPS: ToolGroup[] = [
     pattern: /(火灾|火点|野火|山火|fire\s*hotspot|wildfire)/i,
   },
   {
+    name: 'live_media',
+    tools: ['open_live_media'],
+    pattern: /(4k|4\\s*k|超高清|4k专区|阿拉伯语新闻|阿语新闻|阿拉伯新闻|直播新闻|bbc earth|bbc arabic|bbc news arabic|dw arabic|dw عربية|france ?24 arabic|france24_ar|sky news arabia|سكاي نيوز عربية|فرانس 24 عربي|دويتشه فيله عربية|بي بي سي عربي)/i,
+  },
+  {
     name: 'cinema',
     tools: ['cinema_listings'],
     pattern: /(电影排片|排片|影院.{0,4}(场次|电影)|看电影|cinema|showtime)/i,
