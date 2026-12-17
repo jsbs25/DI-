@@ -375,7 +375,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
 
   const rafScrollRef = useRef<number | null>(null);
   const cardsBySegmentId = useMemo(
-    () => new Map(finalizedCards.map((card) => [card.id, card])),
+    () => new Map<string, LiveStreamCardItem>(finalizedCards.map((card) => [card.id, card] as const)),
     [finalizedCards],
   );
   const bubbleRows = useMemo(
