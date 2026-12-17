@@ -136,6 +136,7 @@ export function registerMcpAndUnifiedRuntimeRoutes(app: Express, deps: McpRuntim
           sessionId: `mcp_${String(body?.id ?? 'request').slice(0, 72)}`,
           confirmed,
           isBoss,
+          unifiedTaskTracking: false,
         });
         if (result === null) {
           toolExecution = { name, ok: false, code: 'mcp_executor_unavailable' };
