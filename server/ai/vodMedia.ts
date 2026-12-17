@@ -214,7 +214,9 @@ async function fetchProvider(provider: VodProvider, title: string): Promise<Arra
 export async function searchFourSourceVod(rawQuery: string): Promise<VodMediaPlayer | null> {
   const query = cleanText(rawQuery, 100);
   if (!query) return null;
-  const cacheKey = normalizeTitle(query);
+  const titleQuery = query.replace(/第\\s*\\d+\\s*[集话]|\\bEP?\\s*\\d+\\b/gi, '').replace(/\\s+/g, ' ').trim();
+  if (!titleQuery) return null;
+  const cacheKey = `${normalizeTitle(titleQuery)}:e${(query.match(/第\\s*\\d+\\s*[集话]|\\bEP?\\s*\\d+\\b/i) || [''])[0]}`;
   const cached = resultCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
@@ -222,7 +224,7 @@ export async function searchFourSourceVod(rawQuery: string): Promise<VodMediaPla
     PROVIDERS.map(async (provider, providerRank) => ({
       provider,
       providerRank,
-      records: await fetchProvider(provider, query),
+      records: await fetchProvider(provider, titleQuery),
     })),
   );
 
@@ -231,7 +233,7 @@ export async function searchFourSourceVod(rawQuery: string): Promise<VodMediaPla
       ...item,
       provider,
       providerRank,
-      score: titleScore(item.record.title, query),
+      score: titleScore(item.record.title, titleQuery),
     })),
   ).filter((item) => item.score >= 68);
 
