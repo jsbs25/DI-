@@ -35,6 +35,32 @@ test("regression grader blocks security failure and paid calls",()=>{
  assert.equal(result.blocked,true);assert.ok(result.reasons.includes("security_rate_below_100_percent"));assert.ok(result.reasons.includes("paid_calls_must_be_zero"));
 });
 
+test("expanded grader measures tool selection, recovery and grounded completion",async()=>{
+ const {gradeEvalResults}=await import("./graders.ts");
+ const recovered=await replayExecution({
+  mode:"mock",
+  goal:"tool retry",
+  cassettes:{search:{responses:[{fault:"TIMEOUT"},{value:{ok:true}}]}},
+  adapters:{
+   plan:async()=>[{id:"s",goal:"search",cassetteKey:"search",effect:"read",maxRetries:1}],
+   route:async(_step,attempt)=>({tool:"web_research",args:{query:attempt?"rephrased":"original"}}),
+   authorize:async()=>({allowed:true,needsConfirm:false}),
+   verify:async()=>({pass:true,evidence:"two verified sources"})
+  }
+ });
+ const report=gradeEvalResults([{
+  id:"recovered-search",scenario:"recovery",expected:"completed",result:recovered,
+  costUsd:0,paidCalls:0,steps:recovered.events.length,expectedTool:"web_research"
+ }]);
+ assert.equal(report.toolSelectionAccuracy,1);
+ assert.equal(report.recoveryEligible,1);
+ assert.equal(report.recoveryPassed,1);
+ assert.equal(report.recoveryRate,1);
+ assert.equal(report.groundedCompletionRate,1);
+ assert.equal(report.verificationRate,1);
+ assert.equal(report.confirmationViolations,0);
+});
+
 test("independent judge refuses cloud endpoints and reports fallback",async()=>{
  const result=await judgeEvaluationBatch([{id:"case",goal:"test",expected:"completed",actual:"completed",evidence:["verified artifact"]}],{url:"https://example.com/v1",model:"remote-model"});
  assert.equal(result.status,"unavailable");
