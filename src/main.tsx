@@ -13,6 +13,8 @@ import ErrorFallback from './components/ErrorFallback.tsx';
 import './index.css';
 // ONE SWISS visual shell. Presentation only; protected modules retain their own implementation.
 import './design-system/one-swiss/shell.css';
+import './design-system/one-swiss/industrial-site-skin.css';
+import './design-system/one-swiss/industrial-workspaces.css';
 import { getApiBase } from './apiBase.ts';
 import { initNativeRuntime, isNativeApp } from './utils/nativeRuntime.ts';
 
