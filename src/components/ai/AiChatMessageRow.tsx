@@ -388,7 +388,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
               {Array.isArray(msg.files) && msg.files.length > 0 && (
                 <div className="mb-2 space-y-1">
                   {msg.files.map((f, i) => (
-                    <div key={i} className="flex items-center gap-1.5 text-[12px] text-white/80">
+                    <div key={i} className="flex items-center gap-1.5 text-[12px] text-[#626262]">
                       <FileText className="h-3.5 w-3.5 shrink-0 opacity-80" />
                       <span className="truncate font-mono">{f.name}</span>
                       <span className="shrink-0 font-mono text-[11px] opacity-60 tabular-nums">
