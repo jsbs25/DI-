@@ -1,0 +1,147 @@
+/* ONE AI — conversation-first experience. Scoped so other ONE surfaces remain unchanged. */
+
+.one-ai-center {
+  --one-ai-ink: #171717;
+  --one-ai-muted: #737373;
+  --one-ai-line: #e8e8e8;
+  --one-ai-soft: #f5f5f5;
+  --one-ai-accent: #b83b24;
+  isolation: isolate;
+  background: #fff;
+}
+
+.one-ai-center .one-ai-center-pane {
+  background: #fff;
+}
+
+.one-ai-center .one-ai-center-pane > header {
+  min-height: 52px;
+  border-bottom: 1px solid rgba(23, 23, 23, 0.055);
+}
+
+.one-ai-center .one-ai-chat-scroll {
+  scroll-behavior: smooth;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+}
+
+.one-ai-center .one-ai-chat-scroll > div {
+  text-rendering: optimizeLegibility;
+}
+
+.one-ai-center .one-ai-composer-wrap {
+  padding-top: 10px;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+.one-ai-center .one-ai-composer-frame {
+  border-color: #e4e4e7;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.035), 0 12px 32px rgba(15, 23, 42, 0.035);
+  transition: border-color 160ms ease, box-shadow 180ms ease, background-color 160ms ease;
+}
+
+.one-ai-center .one-ai-composer-frame:focus-within {
+  border-color: rgba(38, 38, 38, 0.42);
+  box-shadow: 0 0 0 3px rgba(38, 38, 38, 0.045), 0 12px 34px rgba(15, 23, 42, 0.055);
+}
+
+.one-ai-center .one-ai-composer-frame textarea {
+  line-height: 1.55;
+}
+
+.one-ai-center .one-ai-tool-popover {
+  transform-origin: bottom left;
+  border-color: #e7e7e9;
+  box-shadow: 0 18px 54px rgba(15, 23, 42, 0.14), 0 2px 8px rgba(15, 23, 42, 0.045);
+  max-height: min(68vh, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.one-ai-center .one-ai-message-user {
+  width: 100%;
+}
+
+.one-ai-center .one-ai-message-user > :first-child {
+  max-width: min(82%, 720px);
+  border-radius: 22px 22px 6px 22px;
+  background: #f2f2f2;
+  color: #1a1a1a;
+  box-shadow: none;
+}
+
+.one-ai-center .one-ai-message-assistant {
+  width: 100%;
+}
+
+.one-ai-center .one-ai-message-assistant :focus-visible,
+.one-ai-center button:focus-visible,
+.one-ai-center a:focus-visible,
+.one-ai-center textarea:focus-visible,
+.one-ai-center input:focus-visible,
+[role="dialog"][aria-modal="true"] :focus-visible {
+  outline: 2px solid rgba(184, 59, 36, 0.72);
+  outline-offset: 2px;
+}
+
+.one-ai-center button {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.one-ai-center button:active {
+  transition-duration: 80ms;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .one-ai-center .one-ai-message-assistant .one-ai-message-actions {
+    opacity: 0.58;
+    transition: opacity 150ms ease;
+  }
+
+  .one-ai-center .one-ai-message-assistant:hover .one-ai-message-actions,
+  .one-ai-center .one-ai-message-assistant:focus-within .one-ai-message-actions {
+    opacity: 1;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .one-ai-center .one-ai-message-assistant .one-ai-message-actions {
+    opacity: 1;
+  }
+
+  .one-ai-center .one-ai-message-user > :first-child {
+    max-width: min(90%, 720px);
+  }
+}
+
+@media (max-width: 640px) {
+  .one-ai-center .one-ai-tool-popover {
+    width: min(88vw, 340px);
+    max-height: min(62dvh, 500px);
+  }
+
+  .one-ai-center .one-ai-chat-scroll {
+    scrollbar-gutter: auto;
+  }
+
+  .one-ai-center .one-ai-message-user > :first-child {
+    max-width: 92%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .one-ai-center .one-ai-chat-scroll {
+    scroll-behavior: auto;
+  }
+
+  .one-ai-center *,
+  .one-ai-center *::before,
+  .one-ai-center *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
