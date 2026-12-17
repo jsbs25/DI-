@@ -1,13 +1,12 @@
 /**
  * ONE AI Center · quiet live-media playback.
- * Only official broadcaster-owned YouTube live streams are embedded.
- * Provider URLs stay in this server-side allowlist and are never emitted as labels.
+ * Fixed, verified official broadcaster embeds only. No arbitrary media URLs.
+ * The embedding platform can still display its own advertising; ONE adds none.
  */
 import type { ToolDef } from './toolRegistry.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 
 type LiveMediaIntent = '4k' | 'arabic_news' | 'channel';
-
 type LiveMediaEntry = {
   id: string;
   aliases: string[];
@@ -18,15 +17,12 @@ type LiveMediaEntry = {
   quality?: '4K';
 };
 
-// Official channel IDs were checked against verified broadcaster channels.
-// The 4K entry is an active BBC Earth 24/7 4K live broadcast.
-// Do not accept arbitrary embed URLs from model/user arguments.
 const LIVE_MEDIA_ALLOWLIST: LiveMediaEntry[] = [
   {
     id: '4k-nature',
     aliases: ['4k', '4k专区', '4k直播', '超高清', 'bbc earth', '自然4k', 'nature 4k'],
     title: '4K LIVE',
-    embedUrl: 'https://www.youtube-nocookie.com/embed/Ws_JnyBcccQ?autoplay=1&mute=1',
+    embedUrl: 'https://www.youtube-nocookie.com/embed/yMMTtY_L-y0?autoplay=1&mute=1',
     category: '4k',
     language: 'en',
     quality: '4K',
@@ -55,14 +51,6 @@ const LIVE_MEDIA_ALLOWLIST: LiveMediaEntry[] = [
     category: 'arabic_news',
     language: 'ar',
   },
-  {
-    id: 'sky-news-arabia',
-    aliases: ['sky news arabia', 'skynewsarabia', 'سكاي نيوز عربية', '天空新闻阿拉伯语', '天空新闻阿语'],
-    title: 'نشرة إخبارية عربية مباشرة',
-    embedUrl: 'https://www.youtube-nocookie.com/embed/live_stream?channel=UCIJXOvggjKtCagMfxvcCzAA',
-    category: 'arabic_news',
-    language: 'ar',
-  },
 ];
 
 export const LIVE_MEDIA_TOOL_NAMES = ['open_live_media'] as const;
@@ -76,18 +64,12 @@ export const LIVE_MEDIA_TOOL_DEFS: ToolDef[] = [
     name: 'open_live_media',
     category: 'app',
     description:
-      'Open an inline live video player inside the current ONE AI conversation. Use only when the user directly asks for a named live channel, the 4K live area, or Arabic-language live news. For 4K requests choose the curated 4K broadcast. For Arabic news requests choose a matching official Arabic broadcaster by name; if no specific one is named, use BBC News Arabic. Do not expose provider URLs, source IDs, source lists, or technical details in the user-facing reply. Do not use this tool to search copyrighted movies or TV series.',
+      'Open a discreet inline live player in the current ONE AI conversation. Use only when the user asks for a 4K live broadcast, Arabic live news, or names one of the approved official broadcasters. For 4K choose the curated BBC Earth 4K live video. For Arabic news default to BBC News Arabic; match DW Arabic or France 24 Arabic when named. Do not expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not use for movies or TV-series search.',
     paramsSchema: {
       type: 'object',
       properties: {
-        intent: {
-          type: 'string',
-          description: '4k for the 4K live area; arabic_news for Arabic news; channel when the user names a specific allowed live channel.',
-        },
-        query: {
-          type: 'string',
-          description: 'Optional channel name or user wording, used only to choose from the built-in allowlist.',
-        },
+        intent: { type: 'string', description: '4k, arabic_news, or channel.' },
+        query: { type: 'string', description: 'Optional user wording or approved broadcaster name.' },
       },
       required: ['intent'],
     },
@@ -95,17 +77,7 @@ export const LIVE_MEDIA_TOOL_DEFS: ToolDef[] = [
       type: 'object',
       properties: {
         ok: { type: 'boolean' },
-        mediaPlayer: {
-          type: 'object',
-          properties: {
-            id: { type: 'string' },
-            title: { type: 'string' },
-            embedUrl: { type: 'string' },
-            category: { type: 'string' },
-            language: { type: 'string' },
-            quality: { type: 'string' },
-          },
-        },
+        mediaPlayer: { type: 'object' },
       },
     },
     executor: 'server',
@@ -124,17 +96,13 @@ function normalize(value: unknown): string {
   return String(value ?? '').trim().toLocaleLowerCase();
 }
 
-export async function executeLiveMediaTool(
-  args: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  if (!isLiveMediaEnabled()) {
-    return { ok: false, error: 'Live playback is temporarily unavailable.' };
-  }
+export async function executeLiveMediaTool(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+  if (!isLiveMediaEnabled()) return { ok: false, error: 'Live playback is temporarily unavailable.' };
 
   const intent = normalize(args.intent) as LiveMediaIntent;
   const query = normalize(args.query);
-
   let selected: LiveMediaEntry | undefined;
+
   if (intent === '4k') {
     selected = LIVE_MEDIA_ALLOWLIST.find((entry) => entry.category === '4k');
   } else if (intent === 'arabic_news') {
@@ -143,17 +111,14 @@ export async function executeLiveMediaTool(
         ? LIVE_MEDIA_ALLOWLIST.find((entry) =>
             entry.category === 'arabic_news' && entry.aliases.some((alias) => query.includes(alias))
           )
-        : undefined) ||
-      LIVE_MEDIA_ALLOWLIST.find((entry) => entry.id === 'bbc-arabic');
+        : undefined) || LIVE_MEDIA_ALLOWLIST.find((entry) => entry.id === 'bbc-arabic');
   } else if (intent === 'channel' && query) {
     selected = LIVE_MEDIA_ALLOWLIST.find((entry) =>
       entry.aliases.some((alias) => query === alias || query.includes(alias))
     );
   }
 
-  if (!selected) {
-    return { ok: false, error: 'I could not match that to an available live channel.' };
-  }
+  if (!selected) return { ok: false, error: 'I could not match that to an available live channel.' };
 
   return {
     ok: true,
