@@ -95,9 +95,16 @@ test('MCP HTTP route records high-risk confirmation state and rejects fake clien
     get: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`GET ${path}`, handler),
     post: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`POST ${path}`, handler),
   };
+  let confirmedExecutions = 0;
   registerMcpAndUnifiedRuntimeRoutes(fakeApp as any, {
     getSessionUser: () => ({ id: 'mcp_route_user' }),
     isBoss: () => false,
+    executeTool: async input => {
+      assert.equal(input.name, 'browser_session');
+      assert.equal(input.confirmed, true);
+      confirmedExecutions++;
+      return { ok: true, summary: 'Approved test action executed' };
+    },
   });
   const handler = handlers.get('POST /api/mcp/rpc');
   assert.ok(handler);
@@ -128,6 +135,9 @@ test('MCP HTTP route records high-risk confirmation state and rejects fake clien
   assert.equal(response.statusCode, 200);
   assert.equal(response.body?.error?.code, -32004);
   assert.equal(response.body?.error?.data?.confirmRequired, true);
+  assert.equal(typeof response.body?.error?.data?.confirmToken, 'string');
+  assert.equal(response.body?.error?.data?.taskId, listUnifiedTasksForUser('mcp_route_user')[0]?.id);
+  assert.equal(confirmedExecutions, 0);
 
   const tasks = listUnifiedTasksForUser('mcp_route_user');
   assert.equal(tasks.length, 1);
@@ -147,7 +157,45 @@ test('MCP HTTP route records high-risk confirmation state and rejects fake clien
     resumeRes,
   );
   assert.equal(resumeResponse.statusCode, 409);
-  assert.equal(resumeResponse.body?.error, 'mcp_confirmation_executor_unavailable');
+  assert.equal(resumeResponse.body?.error, 'mcp_confirmation_requires_approval_endpoint');
+
+  const confirmHandler = handlers.get('POST /api/runtime/unified-tasks/:id/confirm');
+  assert.ok(confirmHandler);
+  const confirmResponse: { statusCode: number; body?: any } = { statusCode: 200 };
+  const confirmRes = {
+    status(code: number) { confirmResponse.statusCode = code; return this; },
+    json(body: unknown) { confirmResponse.body = body; return this; },
+  };
+  await confirmHandler!(
+    {
+      params: { id: tasks[0].id },
+      body: { confirmToken: response.body.error.data.confirmToken, decision: 'confirm' },
+      query: {},
+      headers: {},
+    },
+    confirmRes,
+  );
+  assert.equal(confirmResponse.statusCode, 200);
+  assert.equal(confirmResponse.body?.taskStatus, 'completed');
+  assert.equal(confirmedExecutions, 1);
+  assert.equal(listUnifiedTasksForUser('mcp_route_user')[0]?.status, 'completed');
+
+  const replayResponse: { statusCode: number; body?: any } = { statusCode: 200 };
+  const replayRes = {
+    status(code: number) { replayResponse.statusCode = code; return this; },
+    json(body: unknown) { replayResponse.body = body; return this; },
+  };
+  await confirmHandler!(
+    {
+      params: { id: tasks[0].id },
+      body: { confirmToken: response.body.error.data.confirmToken, decision: 'confirm' },
+      query: {},
+      headers: {},
+    },
+    replayRes,
+  );
+  assert.equal(replayResponse.statusCode, 409);
+  assert.equal(confirmedExecutions, 1);
 
   closeRuntimeDb();
   try { fs.unlinkSync(tmpFile); } catch {}
