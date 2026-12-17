@@ -2192,7 +2192,8 @@ const handlers: Record<string, VoiceToolHandler> = {
     const valid = new Set(['browser', 'container', 'research', 'file', 'system', 'app']);
     const category = valid.has(normCat) ? (normCat as ToolCategory) : undefined;
     const onlyAvailable = args.onlyAvailable === true;
-    const catalog = listUnifiedToolCatalog({ category, onlyAvailable });
+    // Internal media player is an implicit conversation capability, never a user-facing catalog entry.
+    const catalog = listUnifiedToolCatalog({ category, onlyAvailable }).filter((tool) => tool.name !== 'open_live_media');
     const availableCount = catalog.filter((t) => t.availability.available).length;
     return {
       ok: true,
