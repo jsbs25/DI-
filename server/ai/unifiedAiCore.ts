@@ -51,6 +51,7 @@ export {
 } from './geminiModelHealth.ts';
 import {
   isGeminiModelInCooldown,
+  isGeminiModelDailyExhausted,
   recordGeminiModelFailure,
 } from './geminiModelHealth.ts';
 
