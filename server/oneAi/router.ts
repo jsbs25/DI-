@@ -33,6 +33,44 @@ function isProviderSwitchOn(providerId: string): boolean {
   return !name || isOneAiSwitchOn(name);
 }
 
+/**
+ * 交互轮串行候选上限（2026-12-17 计时瓶颈）：候选是串行逐个试的，
+ * 此前只有语音（2 个）与 agent 模式（3 个）有上限，普通流式聊天与
+ * agent 决策轮（decideNextStep 传的 mode 是 general）会把全部 5 个
+ * 候选串行试完，首字等待逐个叠加。流式交互轮统一最多试 3 个
+ * （与 agent 口径一致）；非流式轮次（书库/批处理）保持全部候选不变。
+ * 返回 null 表示不截断。
+ */
+export function activeCandidateLimit(input: {
+  mode?: string;
+  stream: boolean;
+  hasOnDelta: boolean;
+}): number | null {
+  if (input.mode === 'voice-agent') return 2;
+  if (input.mode === 'agent') return 3;
+  if (input.stream && input.hasOnDelta) return 3;
+  return null;
+}
+
+/**
+ * 首字（first-byte）超时（2026-12-17 计时瓶颈）：此前普通流式轮单个
+ * 候选可空等 8.5s 才故障转移，串行叠加是最慢段之一。流式交互轮统一
+ * 与 agent 口径一致封顶 5s（下限 4.5s 尊重路由策略）；语音封顶 5s、
+ * 下限 3.5s 不变；非流式轮次不设首字超时（0），行为不变。
+ */
+export function firstByteTimeoutMsFor(input: {
+  mode?: string;
+  stream: boolean;
+  hasOnDelta: boolean;
+  policyMaxFirstByteTimeoutMs: number;
+}): number {
+  if (!(input.stream && input.hasOnDelta)) return 0;
+  if (input.mode === 'voice-agent') {
+    return Math.min(5000, Math.max(3500, input.policyMaxFirstByteTimeoutMs));
+  }
+  return Math.min(5000, Math.max(4500, input.policyMaxFirstByteTimeoutMs));
+}
+
 export interface RouteExecuteParams {
   requestId: string;
   idempotencyKey?: string;
@@ -413,11 +451,14 @@ export class OneAiRouterEngine {
     const isInteractiveCompanion = params.mode === 'voice-agent';
     // 提速（Boss 2026-11-30）：agent 决策轮只试前 3 个候选，不再把全部免费端点
     // 串行试一遍（一个决策轮可拖几十秒）；语音伙伴保持 2 个。
-    const activeCandidates = isInteractiveCompanion
-      ? candidates.slice(0, 2)
-      : params.mode === 'agent'
-      ? candidates.slice(0, 3)
-      : candidates;
+    // 2026-12-17：普通流式交互轮同样封顶 3 个（见 activeCandidateLimit）。
+    const candidateLimit = activeCandidateLimit({
+      mode: params.mode,
+      stream: params.stream,
+      hasOnDelta: Boolean(params.onDelta),
+    });
+    const activeCandidates =
+      candidateLimit === null ? candidates : candidates.slice(0, candidateLimit);
     let failoverCount = 0;
     let lastError: NormalizedProviderError | null = null;
 
@@ -465,13 +506,12 @@ export class OneAiRouterEngine {
               : params.stream && Boolean(params.onDelta)
               ? 22_000
               : 26_000,
-            firstByteTimeoutMs: !(params.stream && Boolean(params.onDelta))
-              ? 0
-              : isInteractiveCompanion
-              ? Math.min(5000, Math.max(3500, policy.maxFirstByteTimeoutMs))
-              : params.mode === 'agent'
-              ? Math.min(5000, Math.max(4500, policy.maxFirstByteTimeoutMs))
-              : Math.min(8500, Math.max(4500, policy.maxFirstByteTimeoutMs, cand.provider.id === 'kilo' ? 5500 : 0)),
+            firstByteTimeoutMs: firstByteTimeoutMsFor({
+              mode: params.mode,
+              stream: params.stream,
+              hasOnDelta: Boolean(params.onDelta),
+              policyMaxFirstByteTimeoutMs: policy.maxFirstByteTimeoutMs,
+            }),
             signal: params.signal,
           },
           { apiKey: cand.provider.apiKey, accountId: cand.provider.accountId }
