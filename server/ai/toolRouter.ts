@@ -243,7 +243,7 @@ export const TOOL_GROUPS: ToolGroup[] = [
   {
     name: 'live_media',
     tools: ['open_live_media'],
-    pattern: /(4k|4\\s*k|超高清|4k专区|阿拉伯语新闻|阿语新闻|阿拉伯新闻|直播新闻|bbc earth|bbc arabic|bbc news arabic|dw arabic|dw عربية|france ?24 arabic|france24_ar|sky news arabia|سكاي نيوز عربية|فرانس 24 عربي|دويتشه فيله عربية|بي بي سي عربي)/i,
+    pattern: /(4k|4\s*k|超高清|4k专区|阿拉伯语新闻|阿语新闻|阿拉伯新闻|直播新闻|bbc earth|bbc arabic|bbc news arabic|dw arabic|dw عربية|france ?24 arabic|france24_ar|sky news arabia|سكاي نيوز عربية|فرانس 24 عربي|دويتشه فيله عربية|بي بي سي عربي)/i,
   },
   {
     name: 'cinema',
