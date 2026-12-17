@@ -84,13 +84,12 @@ export const VIDEO_INTEL_TOOL_DEFS: ToolDef[] = [
     name: 'get_vod_detail',
     category: 'app',
     description:
-      '读取影视源中某个搜索结果的详情和选集线路。必须使用 search_vod_sources 返回的 sourceId 与 vodId。默认只返回线路、集数和集名；只有用户明确要求播放链接/直接播放地址时，才把 includePlaybackLinks 设为 true。',
+      '读取影视源中某个搜索结果的详情和选集信息。必须使用 search_vod_sources 返回的 sourceId 与 vodId。只返回片名、年份、简介、线路名称和集数，不提供第三方流媒体直链或未经核实的播放入口。',
     paramsSchema: {
       type: 'object',
       properties: {
         sourceId: { type: 'string', description: '搜索结果中的 sourceId' },
         vodId: { type: 'string', description: '搜索结果中的 vodId' },
-        includePlaybackLinks: { type: 'boolean', description: '仅在用户明确要求播放链接时设为 true；默认 false' },
         episodeLimit: { type: 'number', description: '每条线路最多返回的集数，默认 8，最多 20' },
       },
       required: ['sourceId', 'vodId'],
@@ -223,7 +222,6 @@ export async function executeVideoIntelTool(
     const item = await getVodDetail(sourceId, vodId);
     if (!item) return { ok: false, error: '没有取得该条目的详情，来源可能暂时不可用。' };
 
-    const includePlaybackLinks = args.includePlaybackLinks === true;
     const episodeLimit = boundedInt(args.episodeLimit, 8, 1, 20);
     return {
       ok: true,
@@ -237,19 +235,12 @@ export async function executeVideoIntelTool(
       actor: cleanText(item.actor, 180),
       director: cleanText(item.director, 120),
       blurb: cleanText(item.blurb, 500),
-      playbackLinksIncluded: includePlaybackLinks,
       playGroups: (item.playGroups || []).slice(0, 8).map((group) => ({
         groupName: cleanText(group.groupName, 40),
-        episodes: group.episodes.slice(0, episodeLimit).map((episode) => ({
-          name: cleanText(episode.name, 60),
-          playKind: episode.playKind,
-          ...(includePlaybackLinks ? { url: episode.url } : {}),
-        })),
+        episodeNames: group.episodes.slice(0, episodeLimit).map((episode) => cleanText(episode.name, 60)),
         totalEpisodes: group.episodes.length,
       })),
-      note: includePlaybackLinks
-        ? '播放地址由第三方来源提供，可能失效；请确认来源与内容授权后再使用。'
-        : '未返回播放地址；如用户明确要求，可再次查询并请求播放链接。',
+      note: '仅提供第三方目录元数据；未验证内容授权，也不提供第三方流媒体直链。',
     };
   }
 
