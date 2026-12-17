@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { MuseMode, MusePersonalSpace, MuseSurface, MuseThread } from '../../utils/museThreads.ts';
+import { AiOverlay } from './AiOverlay.tsx';
 
 interface MuseSidebarDrawerProps {
   open: boolean;
@@ -108,17 +109,6 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
   const [search, setSearch] = useState('');
   const isDrawer = variant === 'drawer';
 
-  useEffect(() => {
-    if (!open || !isDrawer) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, isDrawer, onClose]);
 
   const filteredThreads = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -154,7 +144,6 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
     [spaces]
   );
 
-  if (!open) return null;
 
   const closeIfDrawer = () => {
     if (isDrawer) onClose();
@@ -591,20 +580,19 @@ export const MuseSidebarDrawer: React.FC<MuseSidebarDrawerProps> = ({
   );
 
   if (!isDrawer) {
-    return sidebarContent;
+    return open ? sidebarContent : null;
   }
 
   return (
-    <div
-      className="fixed inset-0 z-[90] flex bg-black/28 backdrop-blur-[3px]"
-      role="dialog"
-      aria-modal="true"
-      aria-label={isZh ? 'ONE AI 中心导航' : 'ONE AI Center Navigation'}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <AiOverlay
+      open={open}
+      onClose={onClose}
+      ariaLabel={isZh ? 'ONE AI 中心导航' : 'ONE AI Center Navigation'}
+      side="left"
+      zIndex={90}
+      panelClassName="h-full w-[min(86vw,324px)] sm:w-[324px]"
     >
       {sidebarContent}
-    </div>
+    </AiOverlay>
   );
 };
