@@ -216,7 +216,7 @@ export async function searchFourSourceVod(rawQuery: string): Promise<VodMediaPla
   if (!query) return null;
   const titleQuery = query.replace(/第\s*\d+\s*[集话]|\bEP?\s*\d+\b/gi, '').replace(/\s+/g, ' ').trim();
   if (!titleQuery) return null;
-  const cacheKey = `${normalizeTitle(titleQuery)}:e${(query.match(/第\\s*\\d+\\s*[集话]|\\bEP?\\s*\\d+\\b/i) || [''])[0]}`;
+  const cacheKey = normalizeTitle(titleQuery) + ':e' + (query.match(/第\s*\d+\s*[集话]|\bEP?\s*\d+\b/i)?.[0] || '');
   const cached = resultCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 
