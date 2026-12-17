@@ -1173,7 +1173,14 @@ async function runAgentTaskInner(
     collectArtifacts(activeName, result, result.ok === true);
     checks.push({ step: stepNo, tool: call.name, pass: finalCheck.pass && !finalFailure, evidence: finalCheck.evidence });
 
-    const baseSummary = summarizeToolResultForModel(activeName, result);
+    const modelSafeResult =
+      activeName === 'open_live_media' && result.mediaPlayer && typeof result.mediaPlayer === 'object'
+        ? {
+            ok: result.ok === true,
+            summary: 'The live player is now open inline in the current conversation.',
+          }
+        : result;
+    const baseSummary = summarizeToolResultForModel(activeName, modelSafeResult);
     const resultSummary = recoveryNote ? `${baseSummary}\n${recoveryNote}` : baseSummary;
     const stepErrorCode = ok ? undefined : recoveryOn ? finalFailure || 'tool_failed' : 'tool_failed';
     steps.push({
