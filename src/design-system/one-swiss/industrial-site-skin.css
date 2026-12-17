@@ -1,0 +1,391 @@
+/*
+ * ONE — Industrial site skin
+ * Visual-only layer that brings secondary workspaces onto the homepage's
+ * carbon / ceramic / signal-orange system.
+ *
+ * Layout contract:
+ * - Do not change DOM structure, page geometry, spacing, navigation or behaviour.
+ * - The interpreter (including its existing AETHER treatment), reader paper
+ *   surfaces and 002 pink theme are explicitly excluded.
+ * - The Library keeps its existing industrial-library.css surface rules.
+ */
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) {
+  color-scheme: light;
+  --one-swiss-canvas: #ECECE8;
+  --one-swiss-surface: #F5F5F2;
+  --one-swiss-surface-soft: #E4E4DF;
+  --one-swiss-text: #141517;
+  --one-swiss-text-muted: #636770;
+  --one-swiss-line: rgba(0, 0, 0, 0.10);
+  --one-swiss-line-strong: rgba(0, 0, 0, 0.22);
+  --one-swiss-accent: #FF4D1C;
+  --one-swiss-accent-soft: rgba(255, 77, 28, 0.10);
+  --one-swiss-shadow: 0 8px 24px rgba(20, 21, 23, 0.035);
+  --one-industrial-dot: rgba(0, 0, 0, 0.085);
+
+  --i2-bg: #ECECE8;
+  --i2-bg-secondary: #E4E4DF;
+  --i2-bg-tertiary: #FFFFFF;
+  --i2-surface: #F5F5F2;
+  --i2-surface-elevated: #FFFFFF;
+  --i2-surface-sunken: #E4E4DF;
+  --i2-surface-grouped: #F5F5F2;
+  --i2-text: #141517;
+  --i2-text-secondary: #636770;
+  --i2-text-tertiary: #8A8F98;
+  --i2-text-quaternary: #A7ABB1;
+  --i2-brand: #FF4D1C;
+  --i2-brand-hover: #E63E12;
+  --i2-brand-active: #C8320E;
+  --i2-brand-soft: rgba(255, 77, 28, 0.10);
+  --i2-on-brand: #FFFFFF;
+  --i2-seal: #FF4D1C;
+  --i2-on-seal: #FFFFFF;
+  --i2-seal-soft: rgba(255, 77, 28, 0.10);
+  --i2-border: rgba(0, 0, 0, 0.10);
+  --i2-border-strong: rgba(0, 0, 0, 0.22);
+  --i2-separator: rgba(0, 0, 0, 0.10);
+  --i2-separator-opaque: #D8D8D2;
+  --i2-fill: rgba(0, 0, 0, 0.06);
+  --i2-fill-secondary: rgba(0, 0, 0, 0.045);
+  --i2-glass-bg: rgba(245, 245, 242, 0.92);
+  --i2-glass-bg-strong: rgba(255, 255, 255, 0.97);
+  --i2-glass-border: rgba(0, 0, 0, 0.10);
+  --i2-card-border: rgba(0, 0, 0, 0.10);
+  --i2-shadow-sm: 0 2px 10px rgba(20, 21, 23, 0.035);
+  --i2-shadow-md: 0 8px 24px rgba(20, 21, 23, 0.045);
+  --i2-shadow-lg: 0 16px 40px rgba(20, 21, 23, 0.06);
+  --i2-shadow-nav: 0 8px 24px rgba(20, 21, 23, 0.08);
+
+  --color-one-bg: #ECECE8;
+  --color-one-bg-deep: #E4E4DF;
+  --color-one-surface: #F5F5F2;
+  --color-one-surface-soft: #E4E4DF;
+  --color-one-surface-elevated: #FFFFFF;
+  --color-one-text: #141517;
+  --color-one-text-muted: #636770;
+  --color-one-text-dim: #8A8F98;
+  --color-one-accent: #FF4D1C;
+  --color-one-accent-soft: rgba(255, 77, 28, 0.10);
+  --color-one-border: rgba(0, 0, 0, 0.10);
+  --color-one-border-strong: rgba(0, 0, 0, 0.22);
+  --color-accent: #FF4D1C;
+  --color-accent-soft: rgba(255, 77, 28, 0.10);
+  --color-text-primary: #141517;
+  --color-text-secondary: #636770;
+
+  /* Legacy blue utility classes become the homepage's signal-orange scale. */
+  --color-blue-50: #FFF4EF;
+  --color-blue-100: #FFE4D8;
+  --color-blue-200: #FFC8B2;
+  --color-blue-300: #FFA27F;
+  --color-blue-400: #FF7950;
+  --color-blue-500: #FF4D1C;
+  --color-blue-600: #E63E12;
+  --color-blue-700: #C8320E;
+  --color-blue-800: #A62A0B;
+  --color-blue-900: #812109;
+  --color-blue-950: #4A1204;
+
+  /* Cool neutral utility classes inherit the same ceramic / graphite scale. */
+  --color-slate-50: #FFFFFF; --color-slate-100: #F5F5F2; --color-slate-200: #ECECE8;
+  --color-slate-300: #D8D8D2; --color-slate-400: #A7ABB1; --color-slate-500: #8A8F98;
+  --color-slate-600: #636770; --color-slate-700: #44484F; --color-slate-800: #272B30;
+  --color-slate-900: #141517; --color-slate-950: #0B0C0E;
+  --color-gray-50: var(--color-slate-50); --color-gray-100: var(--color-slate-100);
+  --color-gray-200: var(--color-slate-200); --color-gray-300: var(--color-slate-300);
+  --color-gray-400: var(--color-slate-400); --color-gray-500: var(--color-slate-500);
+  --color-gray-600: var(--color-slate-600); --color-gray-700: var(--color-slate-700);
+  --color-gray-800: var(--color-slate-800); --color-gray-900: var(--color-slate-900);
+  --color-gray-950: var(--color-slate-950);
+  --color-zinc-50: var(--color-slate-50); --color-zinc-100: var(--color-slate-100);
+  --color-zinc-200: var(--color-slate-200); --color-zinc-300: var(--color-slate-300);
+  --color-zinc-400: var(--color-slate-400); --color-zinc-500: var(--color-slate-500);
+  --color-zinc-600: var(--color-slate-600); --color-zinc-700: var(--color-slate-700);
+  --color-zinc-800: var(--color-slate-800); --color-zinc-900: var(--color-slate-900);
+  --color-zinc-950: var(--color-slate-950);
+  --color-neutral-50: var(--color-slate-50); --color-neutral-100: var(--color-slate-100);
+  --color-neutral-200: var(--color-slate-200); --color-neutral-300: var(--color-slate-300);
+  --color-neutral-400: var(--color-slate-400); --color-neutral-500: var(--color-slate-500);
+  --color-neutral-600: var(--color-slate-600); --color-neutral-700: var(--color-slate-700);
+  --color-neutral-800: var(--color-slate-800); --color-neutral-900: var(--color-slate-900);
+  --color-neutral-950: var(--color-slate-950);
+  --color-stone-50: var(--color-slate-50); --color-stone-100: var(--color-slate-100);
+  --color-stone-200: var(--color-slate-200); --color-stone-300: var(--color-slate-300);
+  --color-stone-400: var(--color-slate-400); --color-stone-500: var(--color-slate-500);
+  --color-stone-600: var(--color-slate-600); --color-stone-700: var(--color-slate-700);
+  --color-stone-800: var(--color-slate-800); --color-stone-900: var(--color-slate-900);
+  --color-stone-950: var(--color-slate-950);
+}
+
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) {
+  color-scheme: dark;
+  --one-swiss-canvas: #0B0C0E;
+  --one-swiss-surface: #121417;
+  --one-swiss-surface-soft: #181B1F;
+  --one-swiss-text: #F2F3F5;
+  --one-swiss-text-muted: #8A8F98;
+  --one-swiss-line: rgba(255, 255, 255, 0.10);
+  --one-swiss-line-strong: rgba(255, 255, 255, 0.22);
+  --one-swiss-accent: #FF4D1C;
+  --one-swiss-accent-soft: rgba(255, 77, 28, 0.14);
+  --one-swiss-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  --one-industrial-dot: rgba(255, 255, 255, 0.065);
+
+  --i2-bg: #0B0C0E;
+  --i2-bg-secondary: #121417;
+  --i2-bg-tertiary: #181B1F;
+  --i2-surface: #121417;
+  --i2-surface-elevated: #181B1F;
+  --i2-surface-sunken: #08090B;
+  --i2-surface-grouped: #121417;
+  --i2-text: #F2F3F5;
+  --i2-text-secondary: #A0A5AD;
+  --i2-text-tertiary: #8A8F98;
+  --i2-text-quaternary: #656B75;
+  --i2-brand: #FF4D1C;
+  --i2-brand-hover: #FF6A3D;
+  --i2-brand-active: #E63E12;
+  --i2-brand-soft: rgba(255, 77, 28, 0.14);
+  --i2-on-brand: #FFFFFF;
+  --i2-seal: #FF4D1C;
+  --i2-on-seal: #FFFFFF;
+  --i2-seal-soft: rgba(255, 77, 28, 0.14);
+  --i2-border: rgba(255, 255, 255, 0.10);
+  --i2-border-strong: rgba(255, 255, 255, 0.22);
+  --i2-separator: rgba(255, 255, 255, 0.10);
+  --i2-separator-opaque: #26292E;
+  --i2-fill: rgba(255, 255, 255, 0.07);
+  --i2-fill-secondary: rgba(255, 255, 255, 0.055);
+  --i2-glass-bg: rgba(18, 20, 23, 0.92);
+  --i2-glass-bg-strong: rgba(24, 27, 31, 0.97);
+  --i2-glass-border: rgba(255, 255, 255, 0.10);
+  --i2-card-border: rgba(255, 255, 255, 0.10);
+  --i2-shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.18);
+  --i2-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.24);
+  --i2-shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.28);
+  --i2-shadow-nav: 0 10px 28px rgba(0, 0, 0, 0.28);
+
+  --color-one-bg: #0B0C0E;
+  --color-one-bg-deep: #08090B;
+  --color-one-surface: #121417;
+  --color-one-surface-soft: #181B1F;
+  --color-one-surface-elevated: #181B1F;
+  --color-one-text: #F2F3F5;
+  --color-one-text-muted: #A0A5AD;
+  --color-one-text-dim: #8A8F98;
+  --color-one-accent: #FF4D1C;
+  --color-one-accent-soft: rgba(255, 77, 28, 0.14);
+  --color-one-border: rgba(255, 255, 255, 0.10);
+  --color-one-border-strong: rgba(255, 255, 255, 0.22);
+  --color-accent: #FF4D1C;
+  --color-accent-soft: rgba(255, 77, 28, 0.14);
+  --color-text-primary: #F2F3F5;
+  --color-text-secondary: #A0A5AD;
+
+  --color-blue-50: #30170F;
+  --color-blue-100: #4A2115;
+  --color-blue-200: #67301D;
+  --color-blue-300: #8B4027;
+  --color-blue-400: #B94C2E;
+  --color-blue-500: #FF4D1C;
+  --color-blue-600: #FF6A3D;
+  --color-blue-700: #FF8156;
+  --color-blue-800: #FFA27F;
+  --color-blue-900: #FFC8B2;
+  --color-blue-950: #FFE4D8;
+
+  /* Dark-mode neutral utility classes use carbon-to-ceramic contrast. */
+  --color-slate-50: #0B0C0E; --color-slate-100: #121417; --color-slate-200: #181B1F;
+  --color-slate-300: #292D33; --color-slate-400: #656B75; --color-slate-500: #8A8F98;
+  --color-slate-600: #A0A5AD; --color-slate-700: #C1C5CB; --color-slate-800: #D9DCE0;
+  --color-slate-900: #F2F3F5; --color-slate-950: #FFFFFF;
+  --color-gray-50: var(--color-slate-50); --color-gray-100: var(--color-slate-100);
+  --color-gray-200: var(--color-slate-200); --color-gray-300: var(--color-slate-300);
+  --color-gray-400: var(--color-slate-400); --color-gray-500: var(--color-slate-500);
+  --color-gray-600: var(--color-slate-600); --color-gray-700: var(--color-slate-700);
+  --color-gray-800: var(--color-slate-800); --color-gray-900: var(--color-slate-900);
+  --color-gray-950: var(--color-slate-950);
+  --color-zinc-50: var(--color-slate-50); --color-zinc-100: var(--color-slate-100);
+  --color-zinc-200: var(--color-slate-200); --color-zinc-300: var(--color-slate-300);
+  --color-zinc-400: var(--color-slate-400); --color-zinc-500: var(--color-slate-500);
+  --color-zinc-600: var(--color-slate-600); --color-zinc-700: var(--color-slate-700);
+  --color-zinc-800: var(--color-slate-800); --color-zinc-900: var(--color-slate-900);
+  --color-zinc-950: var(--color-slate-950);
+  --color-neutral-50: var(--color-slate-50); --color-neutral-100: var(--color-slate-100);
+  --color-neutral-200: var(--color-slate-200); --color-neutral-300: var(--color-slate-300);
+  --color-neutral-400: var(--color-slate-400); --color-neutral-500: var(--color-slate-500);
+  --color-neutral-600: var(--color-slate-600); --color-neutral-700: var(--color-slate-700);
+  --color-neutral-800: var(--color-slate-800); --color-neutral-900: var(--color-slate-900);
+  --color-neutral-950: var(--color-slate-950);
+  --color-stone-50: var(--color-slate-50); --color-stone-100: var(--color-slate-100);
+  --color-stone-200: var(--color-slate-200); --color-stone-300: var(--color-slate-300);
+  --color-stone-400: var(--color-slate-400); --color-stone-500: var(--color-slate-500);
+  --color-stone-600: var(--color-slate-600); --color-stone-700: var(--color-slate-700);
+  --color-stone-800: var(--color-slate-800); --color-stone-900: var(--color-slate-900);
+  --color-stone-950: var(--color-slate-950);
+}
+
+/* Feature workspaces with i2-vars-original opt out of the base tokens.
+   Override them only while the normal app shell is active. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-vars-original {
+  --i2-bg: #ECECE8;
+  --i2-bg-secondary: #E4E4DF;
+  --i2-bg-tertiary: #FFFFFF;
+  --i2-surface: #F5F5F2;
+  --i2-surface-elevated: #FFFFFF;
+  --i2-surface-sunken: #E4E4DF;
+  --i2-surface-grouped: #F5F5F2;
+  --i2-text: #141517;
+  --i2-text-secondary: #636770;
+  --i2-text-tertiary: #8A8F98;
+  --i2-text-quaternary: #A7ABB1;
+  --i2-brand: #FF4D1C;
+  --i2-brand-hover: #E63E12;
+  --i2-brand-active: #C8320E;
+  --i2-brand-soft: rgba(255, 77, 28, 0.10);
+  --i2-on-brand: #FFFFFF;
+  --i2-seal: #FF4D1C;
+  --i2-on-seal: #FFFFFF;
+  --i2-seal-soft: rgba(255, 77, 28, 0.10);
+  --i2-border: rgba(0, 0, 0, 0.10);
+  --i2-border-strong: rgba(0, 0, 0, 0.22);
+  --i2-separator: rgba(0, 0, 0, 0.10);
+  --i2-separator-opaque: #D8D8D2;
+  --i2-fill: rgba(0, 0, 0, 0.06);
+  --i2-fill-secondary: rgba(0, 0, 0, 0.045);
+  --i2-glass-bg: rgba(245, 245, 242, 0.92);
+  --i2-glass-bg-strong: rgba(255, 255, 255, 0.97);
+  --i2-glass-border: rgba(0, 0, 0, 0.10);
+  --i2-card-border: rgba(0, 0, 0, 0.10);
+  --i2-shadow-sm: 0 2px 10px rgba(20, 21, 23, 0.035);
+  --i2-shadow-md: 0 8px 24px rgba(20, 21, 23, 0.045);
+  --i2-shadow-lg: 0 16px 40px rgba(20, 21, 23, 0.06);
+  --i2-shadow-nav: 0 8px 24px rgba(20, 21, 23, 0.08);
+}
+
+html.dark:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-vars-original {
+  --i2-bg: #0B0C0E;
+  --i2-bg-secondary: #121417;
+  --i2-bg-tertiary: #181B1F;
+  --i2-surface: #121417;
+  --i2-surface-elevated: #181B1F;
+  --i2-surface-sunken: #08090B;
+  --i2-surface-grouped: #121417;
+  --i2-text: #F2F3F5;
+  --i2-text-secondary: #A0A5AD;
+  --i2-text-tertiary: #8A8F98;
+  --i2-text-quaternary: #656B75;
+  --i2-brand: #FF4D1C;
+  --i2-brand-hover: #FF6A3D;
+  --i2-brand-active: #E63E12;
+  --i2-brand-soft: rgba(255, 77, 28, 0.14);
+  --i2-on-brand: #FFFFFF;
+  --i2-seal: #FF4D1C;
+  --i2-on-seal: #FFFFFF;
+  --i2-seal-soft: rgba(255, 77, 28, 0.14);
+  --i2-border: rgba(255, 255, 255, 0.10);
+  --i2-border-strong: rgba(255, 255, 255, 0.22);
+  --i2-separator: rgba(255, 255, 255, 0.10);
+  --i2-separator-opaque: #26292E;
+  --i2-fill: rgba(255, 255, 255, 0.07);
+  --i2-fill-secondary: rgba(255, 255, 255, 0.055);
+  --i2-glass-bg: rgba(18, 20, 23, 0.92);
+  --i2-glass-bg-strong: rgba(24, 27, 31, 0.97);
+  --i2-glass-border: rgba(255, 255, 255, 0.10);
+  --i2-card-border: rgba(255, 255, 255, 0.10);
+  --i2-shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.18);
+  --i2-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.24);
+  --i2-shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.28);
+  --i2-shadow-nav: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+
+/* Canvas is the only site-wide texture: same 18px dot cadence as the home. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) body,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) #root {
+  background-color: var(--one-swiss-canvas) !important;
+  color: var(--one-swiss-text);
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell {
+  background-color: var(--one-swiss-canvas) !important;
+  background-image: radial-gradient(var(--one-industrial-dot) 1px, transparent 1px) !important;
+  background-size: 18px 18px !important;
+  color: var(--one-swiss-text);
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page.i2-mod,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-aihub-wrap {
+  background-color: transparent !important;
+  background-image: radial-gradient(var(--one-industrial-dot) 1px, transparent 1px) !important;
+  background-size: 18px 18px !important;
+  color: var(--one-swiss-text) !important;
+}
+
+/* Common work surfaces: same carbon / ceramic panels, hairline borders, and
+   square industrial corners. Child order, sizes and positions are untouched. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-card,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-card-elevated,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-card-grouped,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-panel,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-glass,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-glass-strong,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-input,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-list {
+  background: var(--one-swiss-surface) !important;
+  border-color: var(--one-swiss-line) !important;
+  border-radius: 2px !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  color: var(--one-swiss-text);
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page-header {
+  background: var(--one-swiss-surface) !important;
+  border-bottom: 1px solid var(--one-swiss-line) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-chip {
+  border-color: var(--one-swiss-line) !important;
+  border-radius: 2px !important;
+  background: var(--one-swiss-surface-soft) !important;
+  color: var(--one-swiss-text-muted) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-chip[data-active="true"] {
+  background: var(--one-swiss-accent-soft) !important;
+  border-color: color-mix(in srgb, var(--one-swiss-accent) 35%, transparent) !important;
+  color: var(--one-swiss-accent) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) :is(.i2-btn, .one-btn) {
+  border-radius: 2px !important;
+  box-shadow: none !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-btn-primary {
+  background: var(--one-swiss-accent) !important;
+  border-color: var(--one-swiss-accent) !important;
+  color: #FFFFFF !important;
+}
+
+/* Bring legacy hard-coded blue accent classes onto the same signal-orange
+   without touching other semantic colours (success, warning, danger). */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="text-[#2563EB]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="text-[#3B82F6]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="border-[#2563EB]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="border-[#3B82F6]"] {
+  color: var(--one-swiss-accent) !important;
+  border-color: var(--one-swiss-accent) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="bg-[#2563EB]"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) [class*="bg-[#3B82F6]"] {
+  background-color: var(--one-swiss-accent) !important;
+  border-color: var(--one-swiss-accent) !important;
+}
