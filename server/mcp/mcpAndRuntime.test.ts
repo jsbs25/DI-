@@ -102,6 +102,7 @@ test('MCP HTTP route records high-risk confirmation state and rejects fake clien
     executeTool: async input => {
       assert.equal(input.name, 'browser_session');
       assert.equal(input.confirmed, true);
+      assert.deepEqual(input.args, { actions: [{ type: 'click', selector: '#pay' }] });
       confirmedExecutions++;
       return { ok: true, summary: 'Approved test action executed' };
     },
