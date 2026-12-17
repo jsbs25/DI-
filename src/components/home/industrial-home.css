@@ -56,3 +56,166 @@
 @media (prefers-reduced-motion:reduce){
   .ih-orb-scene,.ih-orb-ring,.ih-orb-nucleus,.ih-led{animation:none}
 }
+
+
+/* Home-wide cohesion: extend the same carbon / ceramic / signal-orange
+   language from the telemetry header to the continuity, tools and reading
+   sections. This layer is deliberately visual-only: no grid, spacing,
+   component order, control size or interaction rules are changed.
+   The 002 pink space remains independently themed. */
+.one-home-page:not(.ih-pink) {
+  --ih-home-hairline: var(--ih-line);
+  --ih-home-hairline-strong: var(--ih-line-strong);
+}
+
+.one-home-page:not(.ih-pink) .pa-surface,
+.one-home-page:not(.ih-pink) .one-home-reading-shelf {
+  background: var(--ih-surface) !important;
+  border: 1px solid var(--ih-home-hairline) !important;
+  border-radius: 2px !important;
+  box-shadow: none !important;
+  color: var(--ih-text);
+}
+
+.one-home-page:not(.ih-pink) .pa-surface :is(.rounded-2xl, .rounded-xl, .rounded-lg),
+.one-home-page:not(.ih-pink) .one-home-book-item,
+.one-home-page:not(.ih-pink) .one-home-empty-shelf {
+  border-radius: 2px !important;
+}
+
+.one-home-page:not(.ih-pink) .pa-surface :is(.rounded-xl, .rounded-lg) {
+  border-color: var(--ih-home-hairline) !important;
+  background-color: var(--ih-elev);
+}
+
+.one-home-page:not(.ih-pink) .pa-surface button,
+.one-home-page:not(.ih-pink) .one-home-tool-link,
+.one-home-page:not(.ih-pink) .one-home-section-link {
+  border-radius: 2px !important;
+  box-shadow: none !important;
+  transition: border-color .14s ease, color .14s ease, background-color .14s ease;
+}
+
+.one-home-page:not(.ih-pink) .pa-surface button[class*="border"],
+.one-home-page:not(.ih-pink) .one-home-tool-link {
+  border-color: var(--ih-home-hairline-strong);
+  background: var(--ih-elev);
+  color: var(--ih-text);
+}
+
+.one-home-page:not(.ih-pink) .pa-surface button:hover,
+.one-home-page:not(.ih-pink) .one-home-tool-link:hover,
+.one-home-page:not(.ih-pink) .one-home-section-link:hover {
+  border-color: var(--ih-accent) !important;
+  color: var(--ih-accent) !important;
+}
+
+.one-home-page:not(.ih-pink) .pa-surface button:focus-visible,
+.one-home-page:not(.ih-pink) .one-home-tool-link:focus-visible,
+.one-home-page:not(.ih-pink) .one-home-section-link:focus-visible,
+.one-home-page:not(.ih-pink) .one-home-web-search:focus-within {
+  outline: 2px solid var(--ih-accent);
+  outline-offset: 2px;
+}
+
+.one-home-page:not(.ih-pink) .pa-surface :is(.text-\\[var\\(--i2-text\\)\\], .text-\\[var\\(--i2-text-secondary\\)\\]) {
+  color: var(--ih-text);
+}
+
+.one-home-page:not(.ih-pink) .pa-surface .text-\\[var\\(--i2-text-tertiary\\)\\],
+.one-home-page:not(.ih-pink) .one-home-tools-label,
+.one-home-page:not(.ih-pink) .one-home-section-note,
+.one-home-page:not(.ih-pink) .one-home-book-author {
+  color: var(--ih-muted) !important;
+}
+
+.one-home-page:not(.ih-pink) .pa-surface .pa-mono,
+.one-home-page:not(.ih-pink) .one-home-tools-label {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .08em;
+}
+
+.one-home-page:not(.ih-pink) .one-home-tools {
+  border-bottom-color: var(--ih-home-hairline);
+}
+
+.one-home-page:not(.ih-pink) .one-home-web-search {
+  border: 1px solid var(--ih-home-hairline) !important;
+  border-radius: 2px !important;
+  background: var(--ih-surface) !important;
+  box-shadow: none !important;
+}
+
+.one-home-page:not(.ih-pink) .one-home-web-search input {
+  background: transparent;
+  color: var(--ih-text);
+}
+
+.one-home-page:not(.ih-pink) .one-home-web-search input::placeholder {
+  color: var(--ih-muted);
+  opacity: .82;
+}
+
+.one-home-page:not(.ih-pink) .one-home-web-search button {
+  border-radius: 2px !important;
+  background: var(--ih-accent) !important;
+  color: #fff !important;
+}
+
+.one-home-page:not(.ih-pink) .one-home-section-heading h2 {
+  color: var(--ih-text) !important;
+}
+
+.one-home-page:not(.ih-pink) .one-home-section-link {
+  color: var(--ih-accent);
+}
+
+.one-home-page:not(.ih-pink) .one-home-book-item {
+  border: 1px solid var(--ih-home-hairline) !important;
+  background: var(--ih-elev) !important;
+  box-shadow: none !important;
+}
+
+.one-home-page:not(.ih-pink) .one-home-book-cover-wrap,
+.one-home-page:not(.ih-pink) .one-home-book-cover {
+  border-radius: 1px !important;
+}
+
+.one-home-page:not(.ih-pink) .one-home-book-title {
+  color: var(--ih-text);
+}
+
+.one-home-page:not(.ih-pink) .one-home-book-index,
+.one-home-page:not(.ih-pink) .one-home-reading-goal svg {
+  color: var(--ih-accent) !important;
+}
+
+.one-home-page:not(.ih-pink) .one-home-book-progress > span {
+  background: var(--ih-home-hairline) !important;
+}
+
+.one-home-page:not(.ih-pink) .one-home-book-progress > span > span {
+  background: var(--ih-accent) !important;
+}
+
+.one-home-page:not(.ih-pink) .one-home-empty-shelf {
+  border-color: var(--ih-home-hairline-strong) !important;
+  background: var(--ih-surface) !important;
+  color: var(--ih-text);
+}
+
+.one-home-page:not(.ih-pink) .one-home-empty-shelf-mark {
+  border-color: var(--ih-home-hairline-strong) !important;
+  color: var(--ih-accent) !important;
+}
+
+.one-home-page:not(.ih-pink) :is(.pa-surface, .one-home-reading-shelf) :is(button, a):active {
+  transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .one-home-page:not(.ih-pink) :is(button, a, input) {
+    transition: none !important;
+  }
+}
