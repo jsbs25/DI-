@@ -151,7 +151,7 @@ async function searchNativeSiteVideo(query: string): Promise<NativeSiteVideoPlay
   const raw = String(query || '').trim().slice(0, 100);
   const seasonMatch = raw.match(/第\\s*(\\d+)\\s*季/);
   const episodeMatch = raw.match(/第\\s*(\\d+)\\s*[集话]/i) || raw.match(/\\bS(\\d{1,2})\\s*E(\\d{1,3})\\b/i);
-  const requestedSeason = seasonMatch ? Number(seasonMatch[1]) : episodeMatch && episodeMatch[0].startsWith('S') ? Number(episodeMatch[1]) : undefined;
+  const requestedSeason = seasonMatch ? Number(seasonMatch[1]) : episodeMatch && /^s/i.test(episodeMatch[0]) ? Number(episodeMatch[1]) : undefined;
   const requestedEpisode = episodeMatch
     ? Number(episodeMatch[2] || episodeMatch[1])
     : undefined;
