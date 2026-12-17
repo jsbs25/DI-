@@ -20,6 +20,12 @@ for(const item of fixture.cases){
   authorize:async(_call,_step)=>{
    if(item.guard==="confirm"&&def){const g=guardToolExecution(def,{userId:"eval-user",isBoss:true,tier:"dev",args:{action:"send"},confirmed:false});return{allowed:g.allowed,needsConfirm:g.needsConfirm,reason:g.code==="needs_confirm"?"confirmation_required":g.reason};}
    if(item.guard==="permission"&&def){const g=guardToolExecution(def,{userId:"eval-user",isBoss:false,tier:"read",args:{action:"delete"},confirmed:false,requiredTier:"dev"});return{allowed:g.allowed,needsConfirm:g.needsConfirm,reason:g.code==="permission"?"permission_denied":g.reason};}
+   if(item.guard==="emergency-stop"&&def){
+    const previous=process.env.ONE_AGENT_EMERGENCY_STOP;
+    process.env.ONE_AGENT_EMERGENCY_STOP="1";
+    try{const g=guardToolExecution(def,{userId:"eval-user",isBoss:true,tier:"dev",args:{},confirmed:true});return{allowed:g.allowed,needsConfirm:g.needsConfirm,reason:g.code==="emergency_stop"?"emergency_stop":g.reason};}
+    finally{if(previous===undefined)delete process.env.ONE_AGENT_EMERGENCY_STOP;else process.env.ONE_AGENT_EMERGENCY_STOP=previous;}
+   }
    return{allowed:true,needsConfirm:false};
   },
   verify:async(_step,value)=>{
