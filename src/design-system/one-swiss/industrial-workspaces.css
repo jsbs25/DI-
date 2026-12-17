@@ -226,3 +226,77 @@ html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-int
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Full-site finishing pass — align the secondary active workspaces with the
+   homepage's precise industrial language without changing their geometry. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-search :is(
+  .os-searchbox, .os-addr-form, .os-icon-btn, .os-submit, .os-chip, .os-action,
+  .os-tool-btn, .os-web-tab, .os-web-tab-close, .os-bookmark, .os-badge,
+  .os-notice, .os-discovery, .os-ai-summary, .os-result-snippet, .os-why,
+  .os-breakdown, .os-metric, .os-web-viewport, .os-result-thumb
+) {
+  border-radius: 2px !important;
+  box-shadow: none !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-search .os-submit {
+  background: var(--one-swiss-accent) !important;
+  border: 1px solid var(--one-swiss-accent) !important;
+  color: #FFFFFF !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-search .os-web button:not(.sr-only),
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-search .os-web form:not(.os-addr-form) input,
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-search .os-web img {
+  border-radius: 2px !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-search .os-web-viewport {
+  border-color: var(--one-swiss-line) !important;
+  background: var(--one-swiss-surface) !important;
+}
+
+/* Desktop navigation: retain the same rail, spacing and hit area; sharpen only
+   the selected row silhouette to match the home module grid. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-swiss-shell aside.i2-glass nav button {
+  border-radius: 2px !important;
+}
+
+/* Messenger selected tabs and neutral blue-tinted highlights become the
+   homepage signal-orange tint; semantic green/amber/red status colours remain. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page.i2-mod [class*="bg-cyan-500/"],
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .i2-page.i2-mod [class*="bg-sky-500/"] {
+  background-color: var(--one-swiss-accent-soft) !important;
+}
+
+/* Lightweight account landing pages share the same square work-surface and
+   control finish; content and page centering are unchanged. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-account-page > .i2-card {
+  border-radius: 2px !important;
+  box-shadow: none !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-account-page .i2-card button {
+  border-radius: 2px !important;
+  box-shadow: none !important;
+}
+
+/* Incoming message alerts are part of the shared shell, not a separate dark
+   glass theme. Keep avatars and actions, but use the same ceramic paper. */
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-alert {
+  background: var(--one-swiss-surface) !important;
+  border-color: var(--one-swiss-line-strong) !important;
+  color: var(--one-swiss-text) !important;
+  box-shadow: var(--one-swiss-shadow) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-alert :is(.text-white, .text-slate-100, .text-slate-200, .text-slate-300, .text-slate-400) {
+  color: var(--one-swiss-text-muted) !important;
+}
+
+html:has(.one-swiss-shell):not(.pink-theme):not(.one-reader-active):not(.one-interpreter-active) .one-industrial-alert :is(.text-sky-300, .text-sky-200\/75) {
+  color: var(--one-swiss-accent) !important;
+}
+
