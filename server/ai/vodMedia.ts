@@ -167,8 +167,9 @@ export function parseVodXml(xml: string): VodRecord[] {
 export function parseEpisodes(record: VodRecord, expectedFlag: string): { group: string; episodes: VodEpisode[] } | null {
   const flags = record.playFrom.split('$$$');
   const groups = record.playUrl.split('$$$');
-  let groupIndex = flags.findIndex((flag) => flag.trim().toLowerCase().includes(expectedFlag));
-  if (groupIndex < 0 && flags.length === 1) groupIndex = 0;
+  // Only use the playback group explicitly configured for this provider.
+  // Never fall back to an unrelated group such as "cloud" or "parse".
+  const groupIndex = flags.findIndex((flag) => flag.trim().toLowerCase().includes(expectedFlag));
   if (groupIndex < 0 || !groups[groupIndex]) return null;
 
   const episodes: VodEpisode[] = [];
