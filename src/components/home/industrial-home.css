@@ -66,6 +66,15 @@
 .one-home-page:not(.ih-pink) {
   --ih-home-hairline: var(--ih-line);
   --ih-home-hairline-strong: var(--ih-line-strong);
+  --i2-text: var(--ih-text);
+  --i2-text-secondary: var(--ih-muted);
+  --i2-text-tertiary: var(--ih-muted);
+  --i2-text-quaternary: var(--ih-muted);
+  --i2-border: var(--ih-line);
+  --i2-border-strong: var(--ih-line-strong);
+  --i2-fill-secondary: var(--ih-elev);
+  --i2-brand: var(--ih-accent);
+  --i2-brand-soft: rgba(255, 77, 28, .12);
 }
 
 .one-home-page:not(.ih-pink) .pa-surface,
@@ -116,10 +125,6 @@
 .one-home-page:not(.ih-pink) .one-home-web-search:focus-within {
   outline: 2px solid var(--ih-accent);
   outline-offset: 2px;
-}
-
-.one-home-page:not(.ih-pink) .pa-surface :is(.text-\\[var\\(--i2-text\\)\\], .text-\\[var\\(--i2-text-secondary\\)\\]) {
-  color: var(--ih-text);
 }
 
 .one-home-page:not(.ih-pink) .pa-surface .text-\\[var\\(--i2-text-tertiary\\)\\],
