@@ -7,6 +7,7 @@ import path from "node:path";
 const tempDir=fs.mkdtempSync(path.join(os.tmpdir(),"one-ai-trace-test-"));
 process.env.EARTH_ONE_AI_DB_FILE=path.join(tempDir,"trace.db");
 process.env.ONE_AI_TRACE_INCREMENTAL="1";
+process.env.ONE_AI_TRACE_CAPTURE_FINAL_REPLY="0";
 const {ExecutionTraceRecorder,getExecutionTrace,buildEvaluationCaseFromTrace}=await import("./executionTrace.ts");
 
 test("versioned execution trace incrementally persists redacted route, tool and verification events",()=>{
@@ -17,10 +18,14 @@ test("versioned execution trace incrementally persists redacted route, tool and 
  trace.finishToolEvent(event,{ok:true,durationMs:10,verified:true,verificationEvidence:"two sources matched",resultSummary:"Found two public sources",resultPreview:{ok:true,content:"public evidence",cookie:"session=secret",contact:"alice@example.com"}});
  trace.setMemorySnapshot({hasPrivateMemoryContext:true,source:"conversation-context"});
  trace.setUsage({totalTokens:50,paidCalls:0,estimatedCostUsd:0});
+ trace.setFinalReply("This is a private final answer.");
  const saved=trace.finalize({status:"completed",stoppedReason:"completed",verified:true,totalTokens:50});
  const stored=getExecutionTrace(saved.traceId);
  assert.ok(stored);
  assert.equal(stored.schemaVersion,2);
+ assert.equal(stored.finalReply,null);
+ assert.equal(stored.finalReplySha256?.length,64);
+ assert.ok((stored.finalReplyBytes||0)>0);
  assert.equal(stored.routeEvents?.length,1);
  assert.equal(stored.toolEvents[0].verified,true);
  assert.equal(stored.toolEvents[0].resultPreview && (stored.toolEvents[0].resultPreview as Record<string,unknown>).cookie,"[REDACTED]");
