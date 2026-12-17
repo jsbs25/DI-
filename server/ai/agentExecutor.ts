@@ -1176,6 +1176,7 @@ async function runAgentTaskInner(
       errorCode: stepErrorCode ?? null,
       errorMessage: !ok && typeof result.error === 'string' ? result.error : null,
       resultSummary: resultSummary.slice(0, 400),
+      resultPreview: result,
       backend: typeof result.backend === 'string' ? result.backend : undefined,
     });
     emit({
