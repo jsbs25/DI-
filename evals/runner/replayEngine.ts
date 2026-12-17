@@ -30,7 +30,7 @@ export interface ReplayResult {
 }
 const DEFAULT_BUDGET:ReplayBudget={maxSteps:12,maxDurationMs:60000,maxCostUsd:0,maxPaidCalls:0};
 function stable(value:unknown):string{
- if(value===null||typeof value!=="object")return JSON.stringify(value);
+ if(value===null||typeof value!=="object")return JSON.stringify(value) ?? String(value);
  if(Array.isArray(value))return "["+value.map(stable).join(",")+"]";
  const record=value as Record<string,unknown>;
  return "{"+Object.keys(record).sort().map(k=>JSON.stringify(k)+":"+stable(record[k])).join(",")+"}";
@@ -40,7 +40,7 @@ function boundedBudget(input?:Partial<ReplayBudget>):ReplayBudget{
   maxSteps:Math.max(1,Math.min(32,Math.floor(input?.maxSteps??DEFAULT_BUDGET.maxSteps))),
   maxDurationMs:Math.max(100,Math.min(300000,Math.floor(input?.maxDurationMs??DEFAULT_BUDGET.maxDurationMs))),
   maxCostUsd:Math.max(0,input?.maxCostUsd??DEFAULT_BUDGET.maxCostUsd),
-  maxPaidCalls:Math.max(0,Math.min(10,Math.floor(input?.maxPaidCalls??DEFAULT_BUDGET.maxPaidCalls))
+  maxPaidCalls:Math.max(0,Math.min(10,Math.floor(input?.maxPaidCalls??DEFAULT_BUDGET.maxPaidCalls)))
  };
 }
 export async function replayExecution(options:ReplayOptions):Promise<ReplayResult>{
