@@ -159,6 +159,7 @@ import {
 // markitdown 兜底（2026-12-01 Boss 批准）：read_workspace_document 遇到原生解析器
 // 覆盖不了的格式时调 VPS one-markitdown 转 Markdown，失败回落原报错。
 import { convertWithMarkitdown } from '../libraryIntel/markitdownClient.ts';
+import { fetchWithLightpanda } from './lightpandaFetch.ts';
 
 export interface VoiceToolContext {
   memberNumber?: string;
@@ -1375,6 +1376,21 @@ const handlers: Record<string, VoiceToolHandler> = {
     try {
       const safeUrl = (await assertSafePublicUrl(rawUrl)).toString();
       ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'open', url: safeUrl, title: safeUrl });
+      // Lightpanda 后台快速通道（2026-12-17 接入）：只作后台预读/查证加速，
+      // 不替代用户可见真浏览器；失败/未装/开关关自动回落下方现有链路。
+      const fast = await fetchWithLightpanda(safeUrl, { maxChars });
+      if (fast) {
+        ctx.sendToClient({ type: 'tool_activity', activity: 'web_research', status: 'step', step: 'read', title: fast.title });
+        return {
+          ok: true,
+          title: fast.title,
+          finalUrl: fast.sourceUrl,
+          sourceUrl: fast.sourceUrl,
+          pageText: fast.markdown.slice(0, maxChars),
+          truncated: fast.markdown.length > maxChars,
+          note: '这是刚抓下来的真实页面文本，引用时必须原样引用并注明来源网址，不要凭记忆改写或补全。',
+        };
+      }
       const doc = await Promise.race([
         fetchAndExtract(safeUrl),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 15000)),
@@ -1387,6 +1403,7 @@ const handlers: Record<string, VoiceToolHandler> = {
         ok: true,
         title: doc.title || '',
         finalUrl: doc.url || safeUrl,
+        sourceUrl: doc.url || safeUrl,
         pageText: text.slice(0, maxChars),
         truncated: text.length > maxChars,
         note: '这是刚抓下来的真实页面文本，引用时必须原样引用，不要凭记忆改写或补全。',
