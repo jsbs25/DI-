@@ -3071,6 +3071,11 @@ export class OneAiDatabase {
       .prepare('SELECT * FROM ai_tool_audit WHERE task_id = ? ORDER BY created_at ASC LIMIT ?')
       .all(taskId, Math.max(1, Math.min(500, limit))) as Array<Record<string, unknown>>;
   }
+
+  /** Close a dedicated database instance (used by isolated tests and orderly shutdown). */
+  public close(): void {
+    this.db.close();
+  }
 }
 
 export const oneAiDb = new OneAiDatabase();
