@@ -486,7 +486,9 @@ export class MemoryService {
       });
       if (!updated) return { ok: false, error: "memory_not_found_or_invalid" };
       const mapped = getPersistentFactForLegacyMemory(userId, factId);
-      if (mapped?.status === "active") {
+      if (mapped?.status === "active" && patch.status === "superseded") {
+        deletePersistentFact(userId, mapped.id);
+      } else if (mapped?.status === "active") {
         const synced = await updatePersistentFact({
           userId,
           factId: mapped.id,
