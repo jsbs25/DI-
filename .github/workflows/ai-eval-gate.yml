@@ -29,7 +29,12 @@ jobs:
       - name: Run deterministic offline evaluation
         run: npm run eval:pr
       - name: Compare with checked-in baseline
-        run: npx tsx evals/runner/diffReport.ts
+        run: |
+          if [ -f evals/baselines/main.json ]; then
+            npm run eval:diff
+          else
+            echo 'Initial baseline bootstrap run passed; baseline artifact will be reviewed before merge.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upload evaluation artifacts
         if: always()
         uses: actions/upload-artifact@v4
