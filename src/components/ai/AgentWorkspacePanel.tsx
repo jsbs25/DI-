@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { RadarSweep } from '../ui/interactions.tsx';
 import { AiOverlay } from './AiOverlay.tsx';
 import {
@@ -317,8 +318,16 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ open, 
       zIndex={110}
       panelClassName="h-[min(92dvh,900px)] w-[min(calc(100vw-24px),1024px)] rounded-2xl bg-white shadow-2xl"
     >
-      {open ? (
-      <div className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-white text-[#111827]">
+      <AnimatePresence initial={false}>
+        {open ? (
+          <motion.div
+            key="one-agent-workspace"
+            initial={{ opacity: 0, y: 5 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 3 }}
+            transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+            className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-white text-[#111827]"
+          >
         {/* 顶部栏 */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-black/[0.06] px-5 py-4">
           <div className="flex items-center gap-3">
@@ -480,9 +489,10 @@ export const AgentWorkspacePanel: React.FC<AgentWorkspacePanelProps> = ({ open, 
           )}
           {tab === 'tools' && <ToolsTab isZh={isZh} />}
           {tab === 'developer' && <DeveloperTab isZh={isZh} />}
-        </div>
-      </div>
-      ) : null}
+          </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </AiOverlay>
   );
 };
