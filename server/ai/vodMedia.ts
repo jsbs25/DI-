@@ -107,7 +107,12 @@ export function titleScore(candidate: string, query: string): number {
   const b = normalizeTitle(query);
   if (!a || !b) return 0;
   if (a === b) return 100;
-  if (a.startsWith(b) || a.includes(b)) return 82;
+  if (a.startsWith(b)) {
+    const suffix = a.slice(b.length);
+    if (/^(?:[2-9]|ii|第二部|第三部|第二季|第三季|绝世唐门|龙王传说|终极斗罗|双神战双神)/i.test(suffix)) return 55;
+    return 82;
+  }
+  if (a.includes(b)) return 82;
   if (b.includes(a) && a.length >= 3) return 68;
   let prefix = 0;
   while (prefix < Math.min(a.length, b.length) && a[prefix] === b[prefix]) prefix++;
