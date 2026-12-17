@@ -49,6 +49,9 @@ jobs:
         run: npm run test:security:browser-ssrf
       - name: Test ONE AI Engine regression gate
         run: npm run test:ai-engine
+      - name: Diagnose live VOD feed connectivity (diagnostic only)
+        continue-on-error: true
+        run: node --import tsx scripts/vod-feed-live-smoke.ts
       - name: Test Browser and Live Interpreter reliability
         run: node --import tsx --test src/components/browser/previewRequest.test.ts src/components/browser/browserViewPolicy.test.ts server/remoteBrowser/sealskinClient.test.ts server/interpreter/test/liveVadConfig.test.ts src/features/search/services/translationChunks.test.ts src/components/learning/intel/reviewCounts.test.ts src/components/library/one/libraryStorage.test.ts src/services/interpreter/speculativePreview.test.ts server/interpreter/fallbackLivePreview.test.ts server/interpreter/liveLatency.test.ts src/services/interpreter/liveTranslationLatency.test.ts src/services/interpreter/adaptiveNoiseGate.test.ts src/services/interpreter/audioCapturePolicy.test.ts server/interpreter/languageDetector.test.ts server/interpreter/evaluation/audioPacketization.test.ts
       - name: Test ONE Interpreter QR and AI Center translation routing
