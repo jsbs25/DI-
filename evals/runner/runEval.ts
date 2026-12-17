@@ -50,7 +50,17 @@ for(const item of fixture.cases){
    return{pass:check.pass,evidence:check.evidence};
   }
  }});
- rows.push({id:item.id,scenario:item.scenario,expected:item.expected,result,costUsd:0,paidCalls:0,steps:result.events.length});
+ rows.push({
+  id:item.id,
+  scenario:item.scenario,
+  expected:item.expected,
+  result,
+  costUsd:0,
+  paidCalls:0,
+  steps:result.events.length,
+  expectedTool:item.tool,
+  schemaValidationEnabled:Boolean(item.validateSchema),
+});
 }
 const grade=gradeEvalResults(rows);
 const judge=await judgeEvaluationBatch(rows.map(row=>({
