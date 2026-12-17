@@ -146,6 +146,7 @@ import { recordAudit } from '../agentSecurity/audit.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
 import { isLibraryIntelEnabled } from '../libraryIntel/db.ts';
 import { isLanguageIntelEnabled } from '../languageIntel/db.ts';
+import { executeVideoIntelTool } from '../videoIntel/tools.ts';
 // 开源技能接入（2026-12-01）：read_workspace_document 复用书库导入的文档解析器（PDF/DOCX/TXT/MD/HTML/EPUB）
 import {
   detectFormat,
@@ -320,6 +321,10 @@ const handlers: Record<string, VoiceToolHandler> = {
   make_study_cards: libraryIntelHandler('make_study_cards'),
   start_research: libraryIntelHandler('start_research'),
   library_progress: libraryIntelHandler('library_progress'),
+  // ONE VIDEO INTELLIGENCE：文本 AI 中心只读查询 86 个 VOD 源与 6 个 IPTV 列表
+  search_vod_sources: async (args, ctx) => executeVideoIntelTool('search_vod_sources', args, { signal: ctx.signal }),
+  get_vod_detail: async (args, ctx) => executeVideoIntelTool('get_vod_detail', args, { signal: ctx.signal }),
+  search_live_channels: async (args, ctx) => executeVideoIntelTool('search_live_channels', args, { signal: ctx.signal }),
   // ONE LANGUAGE INTELLIGENCE 语言工具（7 个，统一转发 languageIntel/tools.ts；
   // ctx.userId 取 ctx.authUserId，无登录用户一律拒绝，不走 guest 共享）
   language_learning_status: languageIntelHandler('language_learning_status'),
