@@ -6156,6 +6156,13 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   // AI Hub TTFT diagnostics: timings only; never record prompts, replies, identity, or credentials.
   const chatStartedAt = Date.now();
   let chatFirstDeltaAt = 0;
+  // 可见首字时刻（2026-12-17）：firstDeltaMs 记的是模型原始首 token，
+  // 用户真正看见字还要过标记剥离+保密锁滚动窗口（扣 80 字尾巴）；
+  // 两者差值就是流式守卫的可见延迟，只记毫秒、不记内容。
+  let chatVisibleFirstDeltaAt = 0;
+  const markVisibleDelta = () => {
+    if (!chatVisibleFirstDeltaAt) chatVisibleFirstDeltaAt = Date.now();
+  };
   let chatResearchMs = 0;
   let chatContextReadyAt = 0;
   let chatPath = 'unknown';
@@ -6665,6 +6672,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         ? (piece: string) => {
             if (!piece || res.writableEnded) return;
             if (!chatFirstDeltaAt) chatFirstDeltaAt = Date.now();
+            markVisibleDelta();
             agentStreamedAny = true;
             writeDeltaLine(piece);
           }
@@ -6767,10 +6775,11 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
           researchMs: chatResearchMs,
           contextReadyMs: chatContextReadyAt ? chatContextReadyAt - chatStartedAt : null,
           firstDeltaMs: chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null,
+          visibleFirstDeltaMs: chatVisibleFirstDeltaAt ? chatVisibleFirstDeltaAt - chatStartedAt : null,
           totalMs: Date.now() - chatStartedAt,
         },
       };
-      console.info(`[ai-chat] path=agent firstDeltaMs=${agentPayload.serverTiming.firstDeltaMs} totalMs=${Date.now() - chatStartedAt}`);
+      console.info(`[ai-chat] path=agent firstDeltaMs=${agentPayload.serverTiming.firstDeltaMs} visibleFirstDeltaMs=${agentPayload.serverTiming.visibleFirstDeltaMs} totalMs=${Date.now() - chatStartedAt}`);
       if (shouldStream) {
         openNdjsonStream();
         if (!res.writableEnded) {
@@ -6806,13 +6815,19 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         streamedText += token;
         if (!bufferImageDeltas) {
           const guarded = streamConfGuard.push(streamMarkerStripper.push(token));
-          if (guarded) writeDeltaLine(guarded);
+          if (guarded) {
+            markVisibleDelta();
+            writeDeltaLine(guarded);
+          }
         }
       });
       if (!bufferImageDeltas && !streamConfGuard.tripped) {
         const tail = streamConfGuard.push(streamMarkerStripper.flush()) + streamConfGuard.flush();
         // flush 尾巴同样过全量保密判定，命中就不发（终稿 done 载荷会带拒绝语替换）
-        if (tail && !hasConfidentialityLeak(tail)) writeDeltaLine(tail);
+        if (tail && !hasConfidentialityLeak(tail)) {
+          markVisibleDelta();
+          writeDeltaLine(tail);
+        }
       }
 
       if (result.success) {
@@ -6845,8 +6860,9 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
         });
         if (!res.writableEnded) {
           chatPath = plainChatFastLane ? 'fastlane' : 'stream';
+          if (bufferImageDeltas) markVisibleDelta();
           console.info(
-            `[ai-chat] path=${chatPath} firstDeltaMs=${chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null} totalMs=${Date.now() - chatStartedAt}`
+            `[ai-chat] path=${chatPath} firstDeltaMs=${chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null} visibleFirstDeltaMs=${chatVisibleFirstDeltaAt ? chatVisibleFirstDeltaAt - chatStartedAt : null} totalMs=${Date.now() - chatStartedAt}`
           );
           if (bufferImageDeltas) {
             res.write(`${JSON.stringify({ delta: finalContent })}\n`);
@@ -6876,6 +6892,7 @@ app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
                 researchMs: chatResearchMs,
                 contextReadyMs: chatContextReadyAt ? chatContextReadyAt - chatStartedAt : null,
                 firstDeltaMs: chatFirstDeltaAt ? chatFirstDeltaAt - chatStartedAt : null,
+                visibleFirstDeltaMs: chatVisibleFirstDeltaAt ? chatVisibleFirstDeltaAt - chatStartedAt : null,
                 totalMs: Date.now() - chatStartedAt,
               },
             })}\n`

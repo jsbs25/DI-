@@ -9,6 +9,7 @@ import {
   resolveModuleFromMode,
 } from '../oneAi/moduleAiConfig.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+import { settleHedgeLanes } from './hedgeSettle.ts';
 
 export interface UnifiedAiRequest {
   prompt: string;
@@ -422,7 +423,7 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       }
     };
 
-    // 对冲 B 路（2026-12-03 分工：Groq 进 AI 中心快档对冲）：谷歌首选 1.2s 没出首字时，
+    // 对冲 B 路（2026-12-03 分工：Groq 进 AI 中心快档对冲）：谷歌首选 0.7s 没出首字时，
     // B 路走多服务商池并指定 Groq 优先（超低延迟抢首字）；Groq 没配钥匙/开关关时
     // 回退原谷歌第二模型对冲，行为不变。取消语义与 attemptGeminiModel 对齐：
     // hedgeRef.intentional=true 表示被裁决主动取消，不记失败。
@@ -517,14 +518,14 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
     };
 
     // 并行对冲（2026-12-02 Boss 下令「要做到你这样」：发出去几乎马上开始出字）：
-    // 快档聊天轮次，首选模型 1.2s 内没出首字就并行启动第二模型，谁先出首字谁赢，
+    // 快档聊天轮次，首选模型 0.7s 内没出首字就并行启动第二模型，谁先出首字谁赢，
     // 输的一路立刻取消（不记失败）。串行各等 5s 空闲超时的最坏路径（实测首字 16.6s）
     // 被压到「对冲延迟 + 快的一路首字」。代价：慢轮次会多烧一份免费配额；
     // 任一模型进冷却时 modelsToTry 自动缩短，对冲自然退回单路。
     // 只对流式聊天轮开启（onDelta 存在、非书库/OCR/带图/深度/自主），工具轮与
     // 书库双车道竞速（runLibraryAiRace）不受影响。
     // 最快优先（2026-12-03）：普通聊天轮且 Groq 已配钥匙可用时，Groq 车道打头
-    // （A 路立即发），谷歌首选模型变对冲 B 路（1.2s 没出首字并行启）；没配钥匙
+    // （A 路立即发），谷歌首选模型变对冲 B 路（0.7s 没出首字并行启）；没配钥匙
     // 自动回退原谷歌打头对冲，行为不变。
     const groqUsable = oneAiRouter.hasUsableProvider('groq');
     const groqFirstHedge = fastestFirstTurn && groqUsable;
@@ -537,7 +538,11 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       (modelsToTry.length >= 2 || (groqFirstHedge && modelsToTry.length >= 1));
 
     if (hedgeEligible) {
-      const HEDGE_DELAY_MS = 1200;
+      // 对冲延迟 1200→700ms（2026-12-17 计时瓶颈）：A 路首字慢时 B 路最早
+      // 只能在延迟后才发出，首字下限 = 延迟 + B 路首字；700ms 仍给快端点
+      // 留足先行窗口（A 路 700ms 内出字则 B 路永不启动、不多烧配额），
+      // 慢轮次首字下限直接少 500ms。
+      const HEDGE_DELAY_MS = 700;
       const [modelA, modelB] = modelsToTry;
       // Groq 已配钥匙可用时 B 路走 Groq 抢首字（2026-12-03 分工）；否则保持谷歌第二模型。
       // 最快优先时两路对调：A 路=Groq 立即发，B 路=谷歌首选模型对冲。
@@ -547,8 +552,9 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       const refA: { intentional: boolean; controller?: AbortController } = { intentional: false };
       const refB: { intentional: boolean; controller?: AbortController } = { intentional: false };
       let winner: 'A' | 'B' | null = null;
-      let laneAFailed = false;
       let laneBStarted = false;
+      // 提前收尾后关闭转发门：输家的迟到首字/增量绝不再转发给用户
+      let hedgeClosed = false;
       let resolveLaneBStart: (() => void) | null = null;
       const laneBStartSignal = new Promise<void>((r) => {
         resolveLaneBStart = r;
@@ -556,10 +562,10 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       const hedgeTimer = setTimeout(() => resolveLaneBStart?.(), HEDGE_DELAY_MS);
 
       const makeEmit = (lane: 'A' | 'B') => (piece: string) => {
-        if (winner === lane) req.onDelta?.(piece);
+        if (!hedgeClosed && winner === lane) req.onDelta?.(piece);
       };
       const makeFirst = (lane: 'A' | 'B') => () => {
-        if (winner) return;
+        if (hedgeClosed || winner) return;
         winner = lane;
         clearTimeout(hedgeTimer);
         // 输的一路立刻取消（意图性取消，不记失败）
@@ -576,7 +582,6 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
           ? attemptRouterLane(makeEmit('A'), makeFirst('A'), refA)
           : attemptGeminiModel(modelA, makeEmit('A'), makeFirst('A'), refA)
       ).catch((err: any) => {
-        laneAFailed = true;
         resolveLaneBStart?.(); // A 提前失败：B 立刻顶上，不等对冲延迟
         throw err;
       });
@@ -598,22 +603,34 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
       })();
       laneBPromise.catch(() => {});
 
-      const settled = await Promise.allSettled([laneAPromise, laneBPromise]);
+      // 赢家完整成功即返回，不等输家 settle（2026-12-17 计时瓶颈：旧
+      // allSettled 口径下输家不响应 abort 时要等满其空闲/硬超时才收尾）。
+      // 赢家失败仍等另一路兜底、两路都失败落剩余模型串行，语义不变。
+      const outcome = await settleHedgeLanes(
+        { A: laneAPromise, B: laneBPromise },
+        () => winner,
+        () => {
+          hedgeClosed = true;
+          // 只意图性取消非赢家一路（无赢家时先成功的一路已完成，取消另一路）
+          if (winner !== 'A') {
+            refA.intentional = true;
+            refA.controller?.abort();
+          }
+          if (winner !== 'B') {
+            refB.intentional = true;
+            refB.controller?.abort();
+          }
+        }
+      );
       clearTimeout(hedgeTimer);
       if (req.signal?.aborted) {
         const abortErr = new Error('Aborted');
         abortErr.name = 'AbortError';
         throw abortErr;
       }
-      const winSettled = winner === 'A' ? settled[0] : winner === 'B' ? settled[1] : null;
-      if (winSettled && winSettled.status === 'fulfilled') {
-        return toSuccess(winner === 'A' ? laneALabel : laneBLabel, winSettled.value);
+      if (outcome.early) {
+        return toSuccess(outcome.early.lane === 'A' ? laneALabel : laneBLabel, outcome.early.value);
       }
-      // 赢家已出字但中途失败：已转发的部分文字无法收回，串行重跑会重复出字。
-      // 此时若任一路有完整成功结果就用它；否则落到剩余模型串行 + 既有兜底链。
-      if (settled[0].status === 'fulfilled') return toSuccess(laneALabel, settled[0].value);
-      if (settled[1].status === 'fulfilled') return toSuccess(laneBLabel, settled[1].value);
-      void laneAFailed;
       // 两路都失败：继续串行试剩余模型（谷歌打头时 [2..]，Groq 打头时谷歌只用了
       // 首选模型作 B 路，剩余从 [1..] 起）
       for (const model of modelsToTry.slice(groqFirstHedge ? 1 : 2)) {
