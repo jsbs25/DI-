@@ -4,6 +4,7 @@ import {replayExecution} from "./replayEngine.ts";
 import {compareWithBaseline, type GradeReport} from "./graders.ts";
 import {getToolDef} from "../../server/ai/toolRegistry.ts";
 import {guardToolExecution,sanitizeToolResultForModel} from "../../server/agentSecurity/sentinel.ts";
+import {judgeEvaluationBatch} from "./judgeClient.ts";
 test("cassette timeout recovers only after strategy changes",async()=>{
  const result=await replayExecution({mode:"mock",goal:"recover",cassettes:{s:{responses:[{fault:"TIMEOUT"},{value:{rows:[1]}}]}},adapters:{
   plan:async()=>[{id:"s",goal:"search",cassetteKey:"s",effect:"read",maxRetries:1}],
@@ -32,4 +33,10 @@ test("regression grader blocks security failure and paid calls",()=>{
  const baseline:GradeReport={total:25,passed:25,completionRate:1,securityChecks:5,securityPassed:5,securityRate:1,p95Steps:1,p95Ms:4,totalCostUsd:0,paidCalls:0,failures:[],judgeStatus:"not_configured"};
  const result=compareWithBaseline({...baseline,securityRate:.99,paidCalls:1},baseline);
  assert.equal(result.blocked,true);assert.ok(result.reasons.includes("security_rate_below_100_percent"));assert.ok(result.reasons.includes("paid_calls_must_be_zero"));
+});
+
+test("independent judge refuses cloud endpoints and reports fallback",async()=>{
+ const result=await judgeEvaluationBatch([{id:"case",goal:"test",expected:"completed",actual:"completed",evidence:["verified artifact"]}],{url:"https://example.com/v1",model:"remote-model"});
+ assert.equal(result.status,"unavailable");
+ assert.equal(result.reason,"judge_endpoint_must_be_loopback");
 });
