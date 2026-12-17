@@ -102,7 +102,7 @@ export const LIVE_MEDIA_TOOL_DEFS: ToolDef[] = [
     name: 'open_live_media',
     category: 'app',
     description:
-      'Open a discreet inline player in the current ONE AI conversation. For movie/TV/anime requests, first use the site's existing TMDB + trusted embed matcher (Bilibili player, YouTube privacy-enhanced embeds, and Internet Archive public-domain/CC films); if no verified site result is found, fall back to the four configured VOD feeds and accept only verified direct HTTPS M3U8/MP4 URLs. For live-TV/4K/Arabic-news requests, use the curated broadcaster embeds. Never expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not claim playback succeeded unless a verified playable player was returned.',
+      "Open a discreet inline player in the current ONE AI conversation. For movie/TV/anime requests, first use the site's existing TMDB + trusted embed matcher (Bilibili player, YouTube privacy-enhanced embeds, and Internet Archive public-domain/CC films); if no verified site result is found, fall back to the four configured VOD feeds and accept only verified direct HTTPS M3U8/MP4 URLs. For live-TV/4K/Arabic-news requests, use the curated broadcaster embeds. Never expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not claim playback succeeded unless a verified playable player was returned.",
     paramsSchema: {
       type: 'object',
       properties: {
