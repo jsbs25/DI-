@@ -33,6 +33,8 @@ import {
 import { executeVoiceServerTool, type VoiceToolContext } from './toolExecutor.ts';
 import { isFixedMember } from '../partnerPresence.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+import { sanitizeTracePayload } from '../agentSecurity/sentinel.ts';
+import { recordPlaybookFailure, recordVerifiedPlaybook } from '../agentMemory/playbooks.ts';
 import { detectExplicitMediaRequest } from './liveMedia.ts';
 import { isSafeFourSourceVodUrl } from './vodMedia.ts';
 import { parseSafePublicUrlSync } from '../urlSafety.ts';
@@ -2300,6 +2302,55 @@ async function runAgentTaskInner(
         : stoppedReason === 'completed'
           ? 'completed'
           : 'paused';
+
+  // Procedural memory: only store executable steps after the final verifier confirms the whole task.
+  // Failed attempts may add sanitized pitfalls, never verified steps.
+  if (isOneAiSwitchOn('ONE_AI_PLAYBOOKS')) {
+    try {
+      const verifiedSteps = steps
+        .filter((step) => step.ok)
+        .map((step) => (sanitizeTracePayload((step.tool + ': ' + step.resultSummary).slice(0, 280)) as string))
+        .filter((value) => typeof value === 'string' && value.length > 0)
+        .slice(0, 12);
+      const toolPattern = Array.from(new Set(steps.filter((step) => step.ok).map((step) => step.tool))).slice(0, 5);
+      const triggerPattern = [
+        String(input.mode || 'general'),
+        String(input.intentKind || 'task'),
+        'verified workflow',
+        ...toolPattern,
+      ].join(' ');
+      if (
+        finalStatus === 'completed' &&
+        verification.verified === true &&
+        verifiedSteps.length > 0
+      ) {
+        recordVerifiedPlaybook({
+          userId: input.userId,
+          triggerPattern,
+          domain: String(input.mode || 'general').slice(0, 64),
+          verifiedSteps,
+          pitfalls: steps.filter((step) => !step.ok).map((step) =>
+            String(sanitizeTracePayload((step.tool + ': ' + (step.errorCode || 'step_failed')).slice(0, 240)))
+          ),
+        });
+      } else if (verification.verified !== true) {
+        const pitfalls = [
+          ...verification.gaps,
+          ...steps.filter((step) => !step.ok).map((step) => step.tool + ': ' + (step.errorCode || 'step_failed')),
+        ].map((item) => String(sanitizeTracePayload(String(item).slice(0, 240)))).slice(0, 12);
+        if (pitfalls.length > 0) {
+          recordPlaybookFailure({
+            userId: input.userId,
+            triggerPattern,
+            domain: String(input.mode || 'general').slice(0, 64),
+            pitfalls,
+          });
+        }
+      }
+    } catch {
+      // Playbook persistence is ancillary and cannot change the verified task result.
+    }
+  }
 
   // ---- 里程碑⑤ 层3 知识沉淀（开关关/未过入选门时 distillKnowledgeEntry 内部直接跳过）----
   // 1) 裁判选优且验证通过的深度答题；2) 有失败步但最终验证通过的纠错成功轨迹。
