@@ -234,7 +234,11 @@ export async function fetchWordLookupEntry<TEntry extends { partial?: boolean }>
     payload.contextSentence || '',
     payload.lang || 'zh',
   );
-  if (cachedHit && !cachedHit.entry.partial) {
+  if (
+    cachedHit &&
+    !cachedHit.entry.partial &&
+    (cachedHit.isExact || !payload.contextSentence?.trim())
+  ) {
     return { entry: cachedHit.entry, error: '' };
   }
 
