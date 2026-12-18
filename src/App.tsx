@@ -76,7 +76,7 @@ const CrawlerDashboard = lazyWithRetry(() => import('./components/crawler/Crawle
 const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNetworkCenter.tsx').then(m => ({ default: m.OneNetworkCenter })));
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
-const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/OneInterpreter.tsx').then(m => ({ default: m.OneInterpreter })));
+const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/sovereign/SovereignInterpreter.tsx').then(m => ({ default: m.SovereignInterpreter })));
 // ONE SEARCH（2026-12-12）：独立搜索环境，懒加载；入口先只走 /search 直达，
 // 不进底部导航/庭院，等用户批准上线后再定入口位置。后端开关默认关时页面明示未开启。
 const OneSearchPage = lazyWithRetry(() => import('./features/search/pages/OneSearchPage.tsx').then(m => ({ default: m.OneSearchPage })));

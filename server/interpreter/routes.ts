@@ -43,6 +43,7 @@ import {
 import { generateBilingualPdf, renderBilingualDocumentHtml } from './pdfEngine.ts';
 import { guestBreaker } from './guestBreaker.ts';
 import { saveWord } from '../languageIntel/vocabulary.ts';
+import { mountSovereignInterpreterRoutes } from './sovereign/routes.ts';
 import { GUEST_TEMP_NOTICE_ZH, GUEST_TEMP_RECORDING_CAP_BYTES, guestTempUserId, isGuestTempUserId } from '../guestTemp.ts';
 
 export interface InterpreterRouteDeps {
@@ -140,6 +141,7 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
   const { getSessionUser, verifyMutationOrigin, isBossUser } = deps;
   // C9：登录会话自动过期 sweep（首次 dry-run，之后每小时真删已结束超期会话）
   interpreterDb.startRetentionSweep();
+  mountSovereignInterpreterRoutes(app, deps);
 
   const requireUser = (req: Request, res: Response): any | null => {
     const user = getSessionUser(req);
