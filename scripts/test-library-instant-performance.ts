@@ -16,6 +16,8 @@ async function verifyPdfSlidingWindowAndIncrementalBatches() {
   const totalPages = 17;
   let activeTextExtractions = 0;
   let maxActiveTextExtractions = 0;
+  let pageOneCompleted = false;
+  let laterPageStartedBeforePageOneCompleted = false;
 
   // A deterministic PDFDocumentProxy-shaped fixture exercises the actual
   // converter without external files, network services, OCR, or user data.
@@ -29,6 +31,9 @@ async function verifyPdfSlidingWindowAndIncrementalBatches() {
         height: 792,
       }),
       getTextContent: async () => {
+        if (pageNumber > 8 && !pageOneCompleted) {
+          laterPageStartedBeforePageOneCompleted = true;
+        }
         activeTextExtractions += 1;
         maxActiveTextExtractions = Math.max(maxActiveTextExtractions, activeTextExtractions);
         // Make page 1 deliberately slower: a fixed batch would wait for it
@@ -37,6 +42,7 @@ async function verifyPdfSlidingWindowAndIncrementalBatches() {
         const delayMs = pageNumber === 1 ? 45 : (pageNumber % 3) + 2;
         await new Promise((resolve) => setTimeout(resolve, delayMs));
         activeTextExtractions -= 1;
+        if (pageNumber === 1) pageOneCompleted = true;
 
         const pageText =
           `Page ${String(pageNumber).padStart(2, '0')} contains searchable embedded text and preserves its original page order.`;
@@ -79,6 +85,11 @@ async function verifyPdfSlidingWindowAndIncrementalBatches() {
   assert.equal(delivered[delivered.length - 1]?.done, totalPages);
   assert.ok(maxActiveTextExtractions > 1, 'page extraction should run concurrently');
   assert.ok(maxActiveTextExtractions <= 8, 'page extraction concurrency must remain bounded at eight');
+  assert.equal(
+    laterPageStartedBeforePageOneCompleted,
+    true,
+    'page 9 must start before deliberately slow page 1 completes (sliding window, not fixed batches)',
+  );
 }
 
 async function main() {
