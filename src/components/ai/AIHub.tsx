@@ -2,10 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowUp,
+  AudioLines,
   BookMarked,
   Check,
-  ChevronDown,
-  ChevronRight,
   Code2,
   Copy,
   Cpu,
@@ -13,12 +12,10 @@ import {
   FileText,
   Globe,
   Image as ImageIcon,
-  Layers,
   Maximize2,
   Mic,
   MicOff,
   PanelLeft,
-  PanelRight,
   Pin,
   Plus,
   RotateCcw,
@@ -31,7 +28,11 @@ import {
   X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
-import { speakExpressively } from '../../utils/expressiveSpeech.ts';
+import {
+  primeExpressiveAudio,
+  speakExpressively,
+  stopExpressiveSpeech,
+} from '../../utils/expressiveSpeech.ts';
 import { apiUrl } from '../../apiBase.ts';
 import { ArtifactCanvas, type ArtifactItem } from './ArtifactCanvas.tsx';
 import { LiveEmbeddedBrowser, type EmbeddedBrowserTab } from './LiveEmbeddedBrowser.tsx';
@@ -218,10 +219,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [artifacts, setArtifacts] = useState<ArtifactItem[]>([]);
   const [activeArtifactId, setActiveArtifactId] = useState('');
 
+  // Live Hands-Free Voice Chat state
+  const [voiceChatOpen, setVoiceChatOpen] = useState(false);
+  const [voiceChatPhase, setVoiceChatPhase] = useState<'listening' | 'thinking' | 'speaking' | 'muted'>('listening');
+  const [voiceChatMuted, setVoiceChatMuted] = useState(false);
+  const [voiceChatTranscript, setVoiceChatTranscript] = useState('');
+  const [voiceChatReplyPreview, setVoiceChatReplyPreview] = useState('');
+  const [voiceChatNotice, setVoiceChatNotice] = useState<string | null>(null);
+
   // Per-turn UI state
-  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
-  const [expandedInlineWeb, setExpandedInlineWeb] = useState<Record<string, boolean>>({});
-  const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
   const [lightboxImage, setLightboxImage] = useState<GeneratedHubImageItem | null>(null);
   const [failedGeneratedImages, setFailedGeneratedImages] = useState<Record<string, boolean>>({});
 
@@ -233,6 +239,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const videoInputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<any>(null);
+  const voiceChatRecRef = useRef<any>(null);
+  const voiceChatSilenceTimerRef = useRef<number | null>(null);
+  const voiceChatOpenRef = useRef(false);
+  const voiceChatMutedRef = useRef(false);
+  const voiceChatBusyRef = useRef(false);
   const objectUrlsRef = useRef<Set<string>>(new Set());
 
   const activeSession = useMemo(
@@ -498,10 +509,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   };
 
   const handleSend = useCallback(
-    async (overridePrompt?: string) => {
+    async (overridePrompt?: string): Promise<string> => {
       const rawText = (overridePrompt ?? promptInput).trim();
       const pendingMedia = overridePrompt ? [] : composerMedia;
-      if ((!rawText && pendingMedia.length === 0) || isStreaming) return;
+      if ((!rawText && pendingMedia.length === 0) || isStreaming) return '';
 
       const userTurnId = `usr_${Date.now().toString(36)}`;
       const assistantTurnId = `ast_${(Date.now() + 1).toString(36)}`;
@@ -654,7 +665,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             const nextTabs: EmbeddedBrowserTab[] = Array.isArray(ev.tabs)
               ? ev.tabs
               : [{ title: ev.primaryUrl, url: ev.primaryUrl }];
-            openUrlInSideBrowser(ev.primaryUrl, nextTabs);
+            setBrowserTabs(nextTabs);
+            setBrowserActiveUrl(ev.primaryUrl);
             applyPatch((m) => ({ ...m, primaryUrl: ev.primaryUrl }));
           } else if (ev.type === 'artifact' && ev.artifact) {
             const art = ev.artifact as ArtifactItem;
@@ -664,10 +676,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             }));
             setArtifacts((prev) => [...prev.filter((x) => x.id !== art.id), art]);
             setActiveArtifactId(art.id);
-            if (!rightOpen) {
-              setRightPane('artifact');
-              setRightOpen(true);
-            }
           } else if (ev.type === 'generated_images' && Array.isArray(ev.images)) {
             receivedImages = true;
             const imgs = ev.images as GeneratedHubImageItem[];
@@ -756,9 +764,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       } finally {
         setIsStreaming(false);
         abortRef.current = null;
-        if (!displayPrompt) return;
-        setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 80);
+        if (displayPrompt) {
+          setTimeout(() => chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 80);
+        }
       }
+      return fullContent;
     },
     [
       promptInput,
@@ -769,8 +779,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       activeSession.messages,
       activeSession.id,
       updateActiveSession,
-      openUrlInSideBrowser,
-      rightOpen,
     ]
   );
 
@@ -819,7 +827,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       return;
     }
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) return;
+    if (!SR) {
+      clearNoticeSoon(isZh ? '当前浏览器暂不支持语音识字' : 'Voice dictation is not supported in this browser');
+      return;
+    }
     const rec = new SR();
     rec.lang = isZh ? 'zh-CN' : 'en-US';
     rec.interimResults = true;
@@ -828,6 +839,10 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         .map((r: any) => r[0]?.transcript || '')
         .join('');
       setPromptInput(transcript);
+      if (inputRef.current) {
+        inputRef.current.style.height = 'auto';
+        inputRef.current.style.height = `${Math.min(inputRef.current.scrollHeight, 160)}px`;
+      }
     };
     rec.onend = () => setIsListening(false);
     rec.onerror = () => setIsListening(false);
@@ -835,6 +850,214 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     setIsListening(true);
     rec.start();
   };
+
+  // --- Hands-Free Live Voice Chat (语音聊天) ---
+  const stopVoiceChatRecognition = useCallback(() => {
+    if (voiceChatSilenceTimerRef.current !== null) {
+      window.clearTimeout(voiceChatSilenceTimerRef.current);
+      voiceChatSilenceTimerRef.current = null;
+    }
+    try {
+      if (voiceChatRecRef.current) {
+        voiceChatRecRef.current.onresult = null;
+        voiceChatRecRef.current.onend = null;
+        voiceChatRecRef.current.onerror = null;
+        voiceChatRecRef.current.stop();
+      }
+    } catch {}
+    voiceChatRecRef.current = null;
+  }, []);
+
+  const startVoiceChatListening = useCallback(() => {
+    if (!voiceChatOpenRef.current || voiceChatMutedRef.current || voiceChatBusyRef.current) return;
+    stopVoiceChatRecognition();
+
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) {
+      setVoiceChatNotice(isZh ? '当前浏览器不支持实时语音识别，请尝试 Chrome 或 Edge' : 'Speech recognition unavailable in this browser');
+      setVoiceChatPhase('muted');
+      return;
+    }
+
+    const rec = new SR();
+    rec.lang = isZh ? 'zh-CN' : 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+
+    let latestTranscript = '';
+
+    const commitUtterance = async () => {
+      const spoken = latestTranscript.trim();
+      if (!spoken || !voiceChatOpenRef.current || voiceChatBusyRef.current) return;
+      voiceChatBusyRef.current = true;
+      stopVoiceChatRecognition();
+      setVoiceChatTranscript(spoken);
+      setVoiceChatReplyPreview('');
+      setVoiceChatPhase('thinking');
+
+      try {
+        const rawReply = await handleSend(spoken);
+        if (!voiceChatOpenRef.current) return;
+        const { answer } = extractThinkSection(rawReply || '');
+        const cleanSpoken = (answer || '')
+          .replace(/```[\s\S]*?```/g, isZh ? '代码已呈现在对话中。' : 'Code is ready in the chat.')
+          .replace(/[#*_>`~]/g, '')
+          .replace(/\[(\d+)\]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+        if (!cleanSpoken) {
+          voiceChatBusyRef.current = false;
+          if (voiceChatOpenRef.current && !voiceChatMutedRef.current) {
+            setVoiceChatPhase('listening');
+            startVoiceChatListening();
+          }
+          return;
+        }
+
+        setVoiceChatReplyPreview(cleanSpoken.slice(0, 140) + (cleanSpoken.length > 140 ? '…' : ''));
+        setVoiceChatPhase('speaking');
+        await speakExpressively({
+          text: cleanSpoken.slice(0, 900),
+          lang: isZh ? 'zh' : 'en',
+          locale: isZh ? 'zh-CN' : 'en-US',
+          module: 'general',
+        });
+      } catch {
+        // Silently recover into listening loop
+      } finally {
+        voiceChatBusyRef.current = false;
+        if (voiceChatOpenRef.current && !voiceChatMutedRef.current) {
+          setVoiceChatTranscript('');
+          setVoiceChatPhase('listening');
+          window.setTimeout(() => {
+            if (voiceChatOpenRef.current && !voiceChatMutedRef.current && !voiceChatBusyRef.current) {
+              startVoiceChatListening();
+            }
+          }, 260);
+        }
+      }
+    };
+
+    rec.onresult = (e: any) => {
+      if (!voiceChatOpenRef.current || voiceChatBusyRef.current) return;
+      const combined = Array.from(e.results)
+        .map((r: any) => r[0]?.transcript || '')
+        .join('')
+        .trim();
+      if (!combined) return;
+      latestTranscript = combined;
+      setVoiceChatTranscript(combined);
+
+      if (voiceChatSilenceTimerRef.current !== null) {
+        window.clearTimeout(voiceChatSilenceTimerRef.current);
+      }
+      voiceChatSilenceTimerRef.current = window.setTimeout(() => {
+        void commitUtterance();
+      }, 1150);
+    };
+
+    rec.onerror = (ev: any) => {
+      const code = String(ev?.error || '');
+      if (code === 'not-allowed' || code === 'service-not-allowed') {
+        setVoiceChatNotice(isZh ? '请先允许麦克风权限以开启语音聊天' : 'Please allow microphone permission');
+        setVoiceChatMuted(true);
+        voiceChatMutedRef.current = true;
+        setVoiceChatPhase('muted');
+      }
+    };
+
+    rec.onend = () => {
+      if (!voiceChatOpenRef.current || voiceChatMutedRef.current || voiceChatBusyRef.current) return;
+      if (latestTranscript.trim()) {
+        void commitUtterance();
+      } else {
+        window.setTimeout(() => {
+          if (voiceChatOpenRef.current && !voiceChatMutedRef.current && !voiceChatBusyRef.current) {
+            startVoiceChatListening();
+          }
+        }, 280);
+      }
+    };
+
+    voiceChatRecRef.current = rec;
+    setVoiceChatPhase('listening');
+    try {
+      rec.start();
+    } catch {}
+  }, [handleSend, isZh, stopVoiceChatRecognition]);
+
+  const openVoiceChat = () => {
+    // Stop regular dictation if active
+    if (isListening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      setIsListening(false);
+    }
+    primeExpressiveAudio();
+    stopExpressiveSpeech();
+    voiceChatOpenRef.current = true;
+    voiceChatMutedRef.current = false;
+    voiceChatBusyRef.current = false;
+    setVoiceChatOpen(true);
+    setVoiceChatMuted(false);
+    setVoiceChatTranscript('');
+    setVoiceChatReplyPreview('');
+    setVoiceChatNotice(null);
+    setVoiceChatPhase('listening');
+    window.setTimeout(() => startVoiceChatListening(), 120);
+  };
+
+  const closeVoiceChat = useCallback(() => {
+    voiceChatOpenRef.current = false;
+    voiceChatBusyRef.current = false;
+    stopVoiceChatRecognition();
+    stopExpressiveSpeech();
+    abortRef.current?.abort();
+    setVoiceChatOpen(false);
+    setVoiceChatTranscript('');
+    setVoiceChatReplyPreview('');
+    setVoiceChatNotice(null);
+  }, [stopVoiceChatRecognition]);
+
+  const toggleVoiceChatMute = () => {
+    const nextMuted = !voiceChatMuted;
+    setVoiceChatMuted(nextMuted);
+    voiceChatMutedRef.current = nextMuted;
+    if (nextMuted) {
+      stopVoiceChatRecognition();
+      if (voiceChatPhase === 'listening') setVoiceChatPhase('muted');
+    } else {
+      setVoiceChatNotice(null);
+      if (!voiceChatBusyRef.current) {
+        setVoiceChatPhase('listening');
+        startVoiceChatListening();
+      }
+    }
+  };
+
+  const interruptVoiceChatAndListen = () => {
+    if (voiceChatPhase === 'speaking') {
+      stopExpressiveSpeech();
+      voiceChatBusyRef.current = false;
+      setVoiceChatMuted(false);
+      voiceChatMutedRef.current = false;
+      setVoiceChatTranscript('');
+      setVoiceChatPhase('listening');
+      window.setTimeout(() => startVoiceChatListening(), 120);
+    } else if (voiceChatMuted) {
+      toggleVoiceChatMute();
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      voiceChatOpenRef.current = false;
+      stopVoiceChatRecognition();
+      stopExpressiveSpeech();
+    };
+  }, [stopVoiceChatRecognition]);
 
   const handleCopy = async (id: string, text: string) => {
     try {
@@ -1011,12 +1234,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             <button
               type="button"
               onClick={toggleVoiceInput}
+              aria-label={isZh ? '语音识字' : 'Voice dictation'}
               className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
                 isListening
-                  ? 'bg-[#2563EB]/10 text-[#2563EB]'
+                  ? 'bg-[#111827] text-white dark:bg-[#F3F4F6] dark:text-[#0D0E10]'
                   : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#27272A] dark:hover:text-[#F3F4F6]'
               }`}
-              title={isZh ? '语音输入' : 'Voice input'}
+              title={isZh ? '语音识字' : 'Voice dictation'}
             >
               {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
             </button>
@@ -1030,15 +1254,24 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               >
                 <Square className="h-3.5 w-3.5 fill-current" />
               </button>
-            ) : (
+            ) : canSend ? (
               <button
                 type="button"
                 onClick={() => void handleSend()}
-                disabled={!canSend}
                 aria-label={isZh ? '发送' : 'Send'}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#111827] text-white transition hover:opacity-85 disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF] dark:bg-[#F3F4F6] dark:text-[#0D0E10] dark:disabled:bg-[#27272A] dark:disabled:text-[#52525B]"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#111827] text-white transition hover:opacity-85 dark:bg-[#F3F4F6] dark:text-[#0D0E10]"
               >
                 <ArrowUp className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={openVoiceChat}
+                aria-label={isZh ? '语音聊天' : 'Voice chat'}
+                title={isZh ? '语音聊天' : 'Voice chat'}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#111827] text-white transition hover:opacity-85 dark:bg-[#F3F4F6] dark:text-[#0D0E10]"
+              >
+                <AudioLines className="h-4 w-4" />
               </button>
             )}
           </div>
@@ -1222,22 +1455,59 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 </div>
               </div>
             )}
+
+            {/* Hidden Utility Footer inside Drawer: Foundry & Workspace Access */}
+            <div className="shrink-0 border-t border-[#E5E7EB] dark:border-[#27272A] p-2.5 space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setHistoryOpen(false);
+                  setRightFullscreen(false);
+                  setRightPane('refinery');
+                  setRightOpen(true);
+                }}
+                className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#4B5563] transition-colors hover:bg-[#ECECEE] hover:text-[#111827] dark:text-[#D1D5DB] dark:hover:bg-[#1D1F24] dark:hover:text-[#F3F4F6]"
+              >
+                <Cpu className="h-3.5 w-3.5 text-[#6B7280]" />
+                <span>{isZh ? '自我开发工厂' : 'Token Foundry'}</span>
+              </button>
+
+              {(browserTabs.length > 0 || artifacts.length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistoryOpen(false);
+                    setRightFullscreen(false);
+                    setRightPane(artifacts.length > 0 ? 'artifact' : 'browser');
+                    setRightOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-[#4B5563] transition-colors hover:bg-[#ECECEE] hover:text-[#111827] dark:text-[#D1D5DB] dark:hover:bg-[#1D1F24] dark:hover:text-[#F3F4F6]"
+                >
+                  {artifacts.length > 0 ? (
+                    <Code2 className="h-3.5 w-3.5 text-[#6B7280]" />
+                  ) : (
+                    <Globe className="h-3.5 w-3.5 text-[#6B7280]" />
+                  )}
+                  <span>{artifacts.length > 0 ? (isZh ? '打开画布预览' : 'Open Canvas') : (isZh ? '打开实时网页' : 'Open Browser')}</span>
+                </button>
+              )}
+            </div>
           </aside>
         </>
       )}
 
       {/* Main Focused Conversation Column */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Whisper-Quiet Top Bar: Back + History Toggle + Quiet Title + New Chat */}
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-1.5">
+        {/* Ultra-Minimal Top Corner Controls (Icon-only, Zero Surface Clutter) */}
+        <header className="flex h-12 shrink-0 items-center justify-between px-3 sm:px-5">
+          <div className="flex min-w-0 items-center gap-1">
             {onBack && (
               <button
                 type="button"
                 onClick={onBack}
                 aria-label={isZh ? '返回首页' : 'Back home'}
                 title={isZh ? '返回首页' : 'Back home'}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#9CA3AF] transition-colors hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#6B7280] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
               >
                 <ArrowLeft className="h-4 w-4" />
               </button>
@@ -1245,93 +1515,23 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              aria-label={isZh ? '打开历史对话' : 'Open history'}
-              title={isZh ? '历史对话与记忆' : 'History & memory'}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
+              aria-label={isZh ? '打开菜单' : 'Open menu'}
+              title={isZh ? '历史、记忆与工厂' : 'History, memory & foundry'}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#9CA3AF] transition-colors hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#6B7280] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
             >
               <PanelLeft className="h-4 w-4" />
             </button>
-            {!isEmptyState && (
-              <span className="truncate pl-1 text-sm font-medium text-[#374151] dark:text-[#D1D5DB]">
-                {activeSession.title}
-              </span>
-            )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {(browserTabs.length > 0 || artifacts.length > 0) && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (rightOpen && rightPane !== 'refinery') {
-                    setRightOpen(false);
-                  } else {
-                    setRightPane(browserTabs.length > 0 ? 'browser' : 'artifact');
-                    setRightFullscreen(false);
-                    setRightOpen(true);
-                  }
-                }}
-                title={
-                  rightPane === 'browser'
-                    ? isZh
-                      ? '实时网页窗口'
-                      : 'Live webpage'
-                    : isZh
-                      ? '代码预览画布'
-                      : 'Canvas preview'
-                }
-                className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-colors ${
-                  rightOpen && rightPane !== 'refinery'
-                    ? 'bg-[#F3F4F6] text-[#111827] dark:bg-[#17181C] dark:text-[#F3F4F6]'
-                    : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]'
-                }`}
-              >
-                <PanelRight className="h-4 w-4" />
-                <span className="hidden sm:inline">
-                  {rightPane === 'artifact'
-                    ? isZh
-                      ? '画布'
-                      : 'Canvas'
-                    : isZh
-                      ? '实时网页'
-                      : 'Browser'}
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                if (rightOpen && rightPane === 'refinery') {
-                  setRightOpen(false);
-                } else {
-                  setRightFullscreen(false);
-                  setRightPane('refinery');
-                  setRightOpen(true);
-                }
-              }}
-              aria-label={isZh ? '自我开发工厂' : 'Token Foundry'}
-              title={isZh ? '自我开发工厂 · 实时增强与进化' : 'Self-Evolving Token Foundry'}
-              className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-colors ${
-                rightOpen && rightPane === 'refinery'
-                  ? 'bg-[#111827] text-[#FFFFFF] dark:bg-[#F3F4F6] dark:text-[#0D0E10]'
-                  : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]'
-              }`}
-            >
-              <Cpu className="h-4 w-4" />
-              <span className="hidden sm:inline">{isZh ? '工厂' : 'Foundry'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleNewSession}
-              className="flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
-              title={isZh ? '新对话' : 'New chat'}
-            >
-              <SquarePen className="h-4 w-4" />
-              <span className="hidden sm:inline">{isZh ? '新对话' : 'New'}</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={handleNewSession}
+            aria-label={isZh ? '新对话' : 'New chat'}
+            title={isZh ? '新对话' : 'New chat'}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#9CA3AF] transition-colors hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#6B7280] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
+          >
+            <SquarePen className="h-4 w-4" />
+          </button>
         </header>
 
         {/* Empty State: Centered Greeting + Centered Capsule Composer */}
@@ -1349,10 +1549,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               <div className="mx-auto w-full max-w-[720px] space-y-6">
                 {activeSession.messages.map((msg, idx) => {
                   const isUser = msg.role === 'user';
-                  const stepsOpen = expandedSteps[msg.id] ?? false;
-                  const inlineWebOpen = expandedInlineWeb[msg.id] ?? false;
-                  const { thought, answer } = extractThinkSection(msg.content);
-                  const thoughtOpen = expandedThoughts[msg.id] ?? false;
+                  const { answer } = extractThinkSection(msg.content);
 
                   if (isUser) {
                     return (
@@ -1402,8 +1599,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                     );
                   }
 
-                  const hasSteps = Boolean(msg.steps && msg.steps.length > 0);
-                  const runningStep = msg.steps?.find((s) => s.status === 'running');
                   const isDrawingImage = Boolean(
                     isStreaming &&
                       msg.steps?.some((s) => s.id === 'draw' && s.status === 'running') &&
@@ -1412,99 +1607,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
 
                   return (
                     <article key={msg.id} className="group space-y-3">
-                      {/* Whisper-Quiet Collapsible Progress (Only when background steps ran) */}
-                      {hasSteps && (
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => setExpandedSteps((p) => ({ ...p, [msg.id]: !stepsOpen }))}
-                            className="inline-flex items-center gap-1.5 rounded-lg py-1 text-xs text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]"
-                          >
-                            <Layers className={`h-3.5 w-3.5 ${runningStep ? 'text-[#2563EB]' : ''}`} />
-                            <span>
-                              {runningStep
-                                ? runningStep.label
-                                : isZh
-                                  ? `已完成 ${msg.steps!.length} 步检索与整理`
-                                  : `Completed ${msg.steps!.length} steps`}
-                            </span>
-                            {stepsOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                          </button>
-
-                          {stepsOpen && (
-                            <div className="mt-1.5 space-y-1 rounded-2xl bg-[#F7F7F8] dark:bg-[#17181C] px-3.5 py-2.5 text-xs">
-                              {msg.steps!.map((st) => (
-                                <div key={st.id} className="flex items-center justify-between gap-2">
-                                  <span
-                                    className={
-                                      st.status === 'running'
-                                        ? 'font-medium text-[#2563EB]'
-                                        : st.status === 'done'
-                                          ? 'text-[#374151] dark:text-[#D1D5DB]'
-                                          : 'text-[#9CA3AF]'
-                                    }
-                                  >
-                                    {st.label}
-                                  </span>
-                                  <span className="shrink-0 text-[11px] text-[#9CA3AF]">
-                                    {st.detail ||
-                                      (st.status === 'running'
-                                        ? isZh
-                                          ? '进行中'
-                                          : 'Running'
-                                        : st.status === 'done'
-                                          ? isZh
-                                            ? '完成'
-                                            : 'Done'
-                                          : '')}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {((msg.recalledMemoryCount ?? 0) > 0 || (msg.savedMemories && msg.savedMemories.length > 0)) && (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#9CA3AF]">
-                          {(msg.recalledMemoryCount ?? 0) > 0 && (
-                            <span className="inline-flex items-center gap-1">
-                              <BookMarked className="h-3 w-3" />
-                              {isZh
-                                ? `已关联 ${msg.recalledMemoryCount} 条长期记忆`
-                                : `Applied ${msg.recalledMemoryCount} memories`}
-                            </span>
-                          )}
-                          {msg.savedMemories && msg.savedMemories.length > 0 && (
-                            <span>
-                              {isZh
-                                ? `已更新记忆：${msg.savedMemories[0].slice(0, 36)}`
-                                : `Remembered: ${msg.savedMemories[0].slice(0, 36)}`}
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Optional Collapsible Reasoning Trace */}
-                      {thought && (
-                        <div>
-                          <button
-                            type="button"
-                            onClick={() => setExpandedThoughts((p) => ({ ...p, [msg.id]: !thoughtOpen }))}
-                            className="inline-flex items-center gap-1 text-xs text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6]"
-                          >
-                            <span>{isZh ? '思考过程' : 'Thought process'}</span>
-                            {thoughtOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                          </button>
-                          {thoughtOpen && (
-                            <div className="mt-1.5 max-h-56 overflow-y-auto rounded-2xl bg-[#F7F7F8] dark:bg-[#17181C] p-3.5 font-mono text-xs leading-6 text-[#6B7280] dark:text-[#9CA3AF] whitespace-pre-wrap">
-                              {thought}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Clean Prose Answer */}
+                      {/* Pure Clean Prose Answer (No step bars, no memory banners, no surface clutter) */}
                       {(answer || (!isDrawingImage && isStreaming && idx === activeSession.messages.length - 1)) && (
                         <div className="text-[15px] leading-[1.72] text-[#111827] dark:text-[#F3F4F6]">
                           <EditorialResponseRenderer
@@ -1546,7 +1649,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                         <div className="flex aspect-[4/3] w-full max-w-[460px] flex-col items-center justify-center gap-2.5 rounded-[20px] border border-[#E5E7EB] dark:border-[#27272A] bg-[#F3F4F6] dark:bg-[#17181C] animate-pulse">
                           <ImageIcon className="h-6 w-6 text-[#9CA3AF]" />
                           <span className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                            {isZh ? '正在绘制高清画面…' : 'Rendering artwork…'}
+                            {isZh ? '正在绘制…' : 'Rendering…'}
                           </span>
                         </div>
                       )}
@@ -1565,7 +1668,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                 {hasFailed ? (
                                   <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 px-4 text-center text-xs text-[#6B7280] dark:text-[#9CA3AF]">
                                     <ImageIcon className="h-6 w-6 text-[#9CA3AF]" />
-                                    <span>{isZh ? '图片加载失败，请重试生成。' : 'Image unavailable. Please try regenerating.'}</span>
+                                    <span>{isZh ? '图片加载失败，请重试。' : 'Image unavailable.'}</span>
                                   </div>
                                 ) : (
                                   <div className="relative">
@@ -1602,212 +1705,74 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                     </div>
                                   </div>
                                 )}
-                                {img.caption && (
-                                  <figcaption className="border-t border-[#E5E7EB]/70 dark:border-[#27272A]/80 px-3.5 py-2 text-xs leading-5 text-[#6B7280] dark:text-[#9CA3AF]">
-                                    {img.caption}
-                                  </figcaption>
-                                )}
                               </figure>
                             );
                           })}
                         </div>
                       )}
 
-                      {/* Retrieved Sources + Inline Collapsible Live Browser */}
-                      {msg.sources && msg.sources.length > 0 && (
-                        <div className="space-y-2.5 pt-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {msg.sources.map((src) => (
-                              <button
-                                key={src.id}
-                                type="button"
-                                onClick={() =>
-                                  openUrlInSideBrowser(
-                                    src.url,
-                                    msg.sources!.map((s) => ({
-                                      title: s.title,
-                                      url: s.url,
-                                      domain: s.domain,
-                                      snippet: s.snippet,
-                                    }))
-                                  )
-                                }
-                                className="inline-flex max-w-[220px] items-center gap-1.5 rounded-xl bg-[#F7F7F8] dark:bg-[#17181C] px-2.5 py-1 text-xs text-[#4B5563] dark:text-[#D1D5DB] transition-colors hover:bg-[#ECECEE] hover:text-[#111827] dark:hover:bg-[#27272A]"
-                                title={src.url}
-                              >
-                                <span className="font-tabular text-[11px] font-medium text-[#2563EB]">
-                                  {src.index}
-                                </span>
-                                <span className="truncate">{src.domain}</span>
-                              </button>
-                            ))}
-                          </div>
-
-                          {msg.primaryUrl && (
-                            <div className="rounded-2xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#17181C]">
-                              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 text-xs">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpandedInlineWeb((p) => ({ ...p, [msg.id]: !inlineWebOpen }))
-                                  }
-                                  className="inline-flex min-h-[30px] items-center gap-2 font-medium text-[#374151] dark:text-[#E5E7EB] hover:text-[#111827]"
-                                >
-                                  <Globe className="h-3.5 w-3.5 text-[#2563EB]" />
-                                  <span>
-                                    {inlineWebOpen
-                                      ? isZh
-                                        ? '收起实时网页'
-                                        : 'Collapse webpage'
-                                      : isZh
-                                        ? `展开实时网页 · ${msg.sources[0]?.domain}`
-                                        : `Open inline webpage · ${msg.sources[0]?.domain}`}
-                                  </span>
-                                  {inlineWebOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openUrlInSideBrowser(
-                                      msg.primaryUrl!,
-                                      msg.sources!.map((s) => ({
-                                        title: s.title,
-                                        url: s.url,
-                                        domain: s.domain,
-                                        snippet: s.snippet,
-                                      }))
-                                    )
-                                  }
-                                  className="text-xs text-[#6B7280] hover:text-[#2563EB]"
-                                >
-                                  {isZh ? '右侧浏览器打开 →' : 'Open side browser →'}
-                                </button>
-                              </div>
-
-                              {inlineWebOpen && (
-                                <div className="border-t border-[#E5E7EB] dark:border-[#27272A] p-2">
-                                  <LiveEmbeddedBrowser
-                                    lang={lang}
-                                    compact
-                                    tabs={msg.sources.map((s) => ({
-                                      title: s.title,
-                                      url: s.url,
-                                      domain: s.domain,
-                                      snippet: s.snippet,
-                                    }))}
-                                    activeUrl={msg.primaryUrl}
-                                    onSaveToCanvas={handleSaveWebPageToCanvas}
-                                    onSelectUrl={(u) =>
-                                      setSessions((prev) =>
-                                        prev.map((sess) =>
-                                          sess.id === activeSession.id
-                                            ? {
-                                                ...sess,
-                                                messages: sess.messages.map((m) =>
-                                                  m.id === msg.id ? { ...m, primaryUrl: u } : m
-                                                ),
-                                              }
-                                            : sess
-                                        )
-                                      )
-                                    }
-                                    onToggleFullscreen={() => {
-                                      openUrlInSideBrowser(
-                                        msg.primaryUrl!,
-                                        msg.sources!.map((s) => ({
-                                          title: s.title,
-                                          url: s.url,
-                                          domain: s.domain,
-                                          snippet: s.snippet,
-                                        }))
-                                      );
-                                      setRightFullscreen(true);
-                                    }}
-                                  />
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Generated Artifact Canvas Cards */}
+                      {/* Generated Artifact Canvas Button (Only when code/HTML canvas was created) */}
                       {msg.artifacts && msg.artifacts.length > 0 && (
-                        <div className="flex flex-wrap gap-2 pt-1">
+                        <div className="flex flex-wrap gap-2 pt-0.5">
                           {msg.artifacts.map((art) => (
                             <button
                               key={art.id}
                               type="button"
                               onClick={() => openArtifactInDrawer(art, msg.artifacts)}
-                              className="inline-flex min-h-[36px] items-center gap-2 rounded-xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#17181C] px-3 py-1.5 text-xs font-medium text-[#111827] dark:text-[#F3F4F6] hover:bg-[#ECECEE] dark:hover:bg-[#27272A]"
+                              className="inline-flex min-h-[34px] items-center gap-2 rounded-xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#17181C] px-3 py-1 text-xs font-medium text-[#111827] dark:text-[#F3F4F6] hover:bg-[#ECECEE] dark:hover:bg-[#27272A]"
                             >
-                              <Code2 className="h-3.5 w-3.5 text-[#2563EB]" />
+                              <Code2 className="h-3.5 w-3.5 text-[#6B7280]" />
                               <span>{art.title}</span>
                             </button>
                           ))}
                         </div>
                       )}
 
-                      {/* Subtle Understated Message Actions + Follow-ups */}
+                      {/* Whisper-Quiet Hover-Only Icon Actions */}
                       {msg.content && (
-                        <div className="space-y-2.5 pt-1">
-                          <div className="flex items-center gap-3 text-xs text-[#9CA3AF]">
+                        <div className="flex items-center gap-2 pt-0.5 text-[#9CA3AF] opacity-70 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopy(msg.id, msg.content)}
+                            aria-label={isZh ? '复制' : 'Copy'}
+                            title={isZh ? '复制' : 'Copy'}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
+                          >
+                            {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-[#16A34A]" /> : <Copy className="h-3.5 w-3.5" />}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void speakExpressively({
+                                text: msg.content.replace(/```[\s\S]*?```/g, '').slice(0, 600),
+                                lang: isZh ? 'zh' : 'en',
+                                locale: isZh ? 'zh-CN' : 'en-US',
+                                module: 'general',
+                              })
+                            }
+                            aria-label={isZh ? '朗读' : 'Read aloud'}
+                            title={isZh ? '朗读' : 'Read aloud'}
+                            className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
+                          >
+                            <Volume2 className="h-3.5 w-3.5" />
+                          </button>
+
+                          {idx === activeSession.messages.length - 1 && idx > 0 && (
                             <button
                               type="button"
-                              onClick={() => void handleCopy(msg.id, msg.content)}
-                              className="inline-flex items-center gap-1 hover:text-[#111827] dark:hover:text-[#F3F4F6]"
+                              onClick={() => {
+                                const lastUser = [...activeSession.messages]
+                                  .reverse()
+                                  .find((m) => m.role === 'user');
+                                if (lastUser) void handleSend(lastUser.content);
+                              }}
+                              aria-label={isZh ? '重试' : 'Regenerate'}
+                              title={isZh ? '重试' : 'Regenerate'}
+                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
                             >
-                              {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-[#16A34A]" /> : <Copy className="h-3.5 w-3.5" />}
-                              <span>{copiedId === msg.id ? (isZh ? '已复制' : 'Copied') : (isZh ? '复制' : 'Copy')}</span>
+                              <RotateCcw className="h-3.5 w-3.5" />
                             </button>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void speakExpressively({
-                                  text: msg.content.replace(/```[\s\S]*?```/g, '').slice(0, 600),
-                                  lang: isZh ? 'zh' : 'en',
-                                  locale: isZh ? 'zh-CN' : 'en-US',
-                                  module: 'general',
-                                })
-                              }
-                              className="inline-flex items-center gap-1 hover:text-[#111827] dark:hover:text-[#F3F4F6]"
-                            >
-                              <Volume2 className="h-3.5 w-3.5" />
-                              <span>{isZh ? '朗读' : 'Read'}</span>
-                            </button>
-
-                            {idx === activeSession.messages.length - 1 && idx > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const lastUser = [...activeSession.messages]
-                                    .reverse()
-                                    .find((m) => m.role === 'user');
-                                  if (lastUser) void handleSend(lastUser.content);
-                                }}
-                                className="inline-flex items-center gap-1 hover:text-[#111827] dark:hover:text-[#F3F4F6]"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                                <span>{isZh ? '重试' : 'Regenerate'}</span>
-                              </button>
-                            )}
-                          </div>
-
-                          {msg.followups && msg.followups.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {msg.followups.map((f, fIdx) => (
-                                <button
-                                  key={fIdx}
-                                  type="button"
-                                  onClick={() => void handleSend(f)}
-                                  className="rounded-xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] px-3 py-1 text-xs text-[#4B5563] dark:text-[#D1D5DB] transition-colors hover:bg-[#F7F7F8] hover:text-[#111827] dark:hover:bg-[#27272A]"
-                                >
-                                  {f}
-                                </button>
-                              ))}
-                            </div>
                           )}
                         </div>
                       )}
@@ -1988,6 +1953,121 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 {lightboxImage.caption}
               </p>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Hands-Free Minimalist Voice Chat Overlay (语音聊天) */}
+      {voiceChatOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={isZh ? '语音聊天' : 'Voice chat'}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-[#FFFFFF] px-6 py-10 text-[#111827] dark:bg-[#0D0E10] dark:text-[#F3F4F6]"
+        >
+          <div className="flex w-full max-w-[520px] items-center justify-end">
+            <button
+              type="button"
+              onClick={closeVoiceChat}
+              aria-label={isZh ? '关闭语音聊天' : 'Close voice chat'}
+              className="flex h-10 w-10 items-center justify-center rounded-full text-[#6B7280] transition-colors hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="flex flex-col items-center justify-center gap-8 text-center">
+            <button
+              type="button"
+              onClick={interruptVoiceChatAndListen}
+              aria-label={
+                voiceChatPhase === 'speaking'
+                  ? isZh
+                    ? '点击打断并继续说话'
+                    : 'Tap to interrupt and speak'
+                  : isZh
+                    ? '语音状态球'
+                    : 'Voice orb'
+              }
+              className="relative flex h-44 w-44 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-[#111827] dark:focus-visible:ring-[#F3F4F6]"
+            >
+              <span
+                className={`absolute inset-0 rounded-full bg-[#111827]/8 dark:bg-[#F3F4F6]/10 transition-transform duration-500 ${
+                  voiceChatPhase === 'listening'
+                    ? 'scale-110 animate-pulse'
+                    : voiceChatPhase === 'speaking'
+                      ? 'scale-125 animate-pulse'
+                      : 'scale-95'
+                }`}
+              />
+              <span
+                className={`relative flex h-32 w-32 items-center justify-center rounded-full bg-[#111827] text-[#FFFFFF] shadow-[0_18px_50px_rgba(17,24,39,0.18)] transition-transform duration-300 dark:bg-[#F3F4F6] dark:text-[#0D0E10] ${
+                  voiceChatPhase === 'thinking'
+                    ? 'scale-95 opacity-80'
+                    : voiceChatPhase === 'muted'
+                      ? 'scale-90 opacity-50'
+                      : 'scale-100'
+                }`}
+              >
+                <AudioLines className="h-10 w-10" />
+              </span>
+            </button>
+
+            <div className="max-w-[440px] space-y-2.5">
+              <p className="text-sm font-medium text-[#6B7280] dark:text-[#9CA3AF]">
+                {voiceChatPhase === 'listening'
+                  ? isZh
+                    ? '正在聆听，请直接说话…'
+                    : 'Listening…'
+                  : voiceChatPhase === 'thinking'
+                    ? isZh
+                      ? '思考中…'
+                      : 'Thinking…'
+                    : voiceChatPhase === 'speaking'
+                      ? isZh
+                        ? '正在回复 · 轻点圆球可打断'
+                        : 'Speaking · Tap orb to interrupt'
+                      : isZh
+                        ? '已静音'
+                        : 'Muted'}
+              </p>
+
+              {voiceChatNotice ? (
+                <p className="text-sm text-[#DC2626] dark:text-[#F87171]">{voiceChatNotice}</p>
+              ) : voiceChatPhase === 'speaking' && voiceChatReplyPreview ? (
+                <p className="text-base leading-7 text-[#111827] dark:text-[#F3F4F6]">
+                  {voiceChatReplyPreview}
+                </p>
+              ) : voiceChatTranscript ? (
+                <p className="text-base leading-7 text-[#111827] dark:text-[#F3F4F6]">
+                  {voiceChatTranscript}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-6 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            <button
+              type="button"
+              onClick={toggleVoiceChatMute}
+              aria-label={voiceChatMuted ? (isZh ? '取消静音' : 'Unmute') : (isZh ? '静音' : 'Mute')}
+              className={`flex h-14 w-14 items-center justify-center rounded-full border transition-colors ${
+                voiceChatMuted
+                  ? 'border-[#111827] bg-[#111827] text-white dark:border-[#F3F4F6] dark:bg-[#F3F4F6] dark:text-[#0D0E10]'
+                  : 'border-[#E5E7EB] bg-[#F7F7F8] text-[#111827] hover:bg-[#ECECEE] dark:border-[#27272A] dark:bg-[#17181C] dark:text-[#F3F4F6] dark:hover:bg-[#27272A]'
+              }`}
+            >
+              {voiceChatMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={closeVoiceChat}
+              aria-label={isZh ? '结束语音聊天' : 'End voice chat'}
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-[#DC2626] text-white transition-opacity hover:opacity-90"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
         </div>
       )}
