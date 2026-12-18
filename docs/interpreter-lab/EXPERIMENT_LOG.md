@@ -43,3 +43,18 @@ At 100 ms, message count falls 80% versus 20 ms. This is calculated transport be
 
 **Validation status:** deterministic timing tests are added. Production build, lint, CI, and real-device Chinese↔Arabic voice measurements remain pending; no latency or accuracy improvement is claimed until those checks complete. The local ASR new pipeline is not enabled by this change.
 
+
+
+## 2026-12-18 — Deterministic stale-partial expiry boundary
+
+**Hypothesis:** transcript reconciliation currently calls Date.now() internally when a new segment arrives. This makes the 1,500 ms stale-partial cleanup difficult to test reproducibly and can make boundary regressions timing-sensitive. Injecting an optional clock into the pure reconciliation function will make the threshold deterministic without changing runtime behavior.
+
+**Change:** applyPartialUpdate(state, partial, defaultSourceLang, nowMs = Date.now()) now uses the same supplied clock for stale-partial expiry and lastUpdatedMs. Existing callers remain source-compatible and retain wall-clock behavior.
+
+**Regression cases:** exact boundary (1,499 ms must not expire; 1,500 ms must expire), stable prefix preservation, and explicit timestamp propagation.
+
+**Measurement:** deterministic policy boundary is 1,500 ms; no speech latency, ASR accuracy, translation quality, browser performance, or provider behavior is inferred from this unit test.
+
+**Validation status:** PR CI will run interpreter tests, multilingual V2 benchmark, TypeScript check, and production build. No local runner is available in this GitHub-only execution; report CI results only after Actions completes.
+
+**Decision:** keep production behavior unchanged; do not promote any timing threshold change. Next experiment: replay a fixed consented Chinese↔Arabic audio fixture through the same provider while measuring first visible target text and stale preview churn on iOS Safari/PWA, Android Chrome/PWA, and desktop browsers.

@@ -64,3 +64,9 @@ The work is ordered by user-visible quality and risk. A candidate does not enter
 - Google Gemini 4 Live Translate currently recommends 100 ms audio chunks; OpenAI Realtime Translation currently documents 200 ms engine frames for WebSocket transport at 24 kHz PCM16. These are provider-specific transport contracts, not interchangeable defaults.
 - Deterministic 16 kHz PCM16 profile: 20/40/60/100 ms = 50/25/16.7/10 packets/s, 640/1,280/1,920/3,200 payload bytes, and 0/20/40/80 ms maximum added batching delay. These are calculated transport values, not live provider latency.
 - Decision remains unchanged: preserve 20 ms production behavior until same-recording provider A/B runs and real-device results show improved end-to-end latency without accuracy or stability regression.
+
+
+## 2026-12-18 — Deterministic transcript expiry
+- Make stale-partial reconciliation accept an injected clock so tests can reproduce the 1,500 ms expiry boundary exactly.
+- Keep wall-clock behavior unchanged in production when no clock is supplied.
+- Next: exercise sustained partials and speaker changes with event-time fixtures; then measure actual render/update behavior on iOS Safari/PWA, Android Chrome/PWA, and desktop browsers.
