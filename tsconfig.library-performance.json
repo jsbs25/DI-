@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [],
+  "files": [
+    "src/utils/pdfEbookExtractor.ts",
+    "src/utils/wordLookup.ts",
+    "src/components/browser/PdfDocumentViewer.tsx",
+    "src/components/library/one/PdfReader2.tsx",
+    "server/dictionaryService.ts",
+    "scripts/test-library-instant-performance.ts"
+  ]
+}
