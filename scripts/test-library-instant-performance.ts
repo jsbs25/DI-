@@ -63,7 +63,7 @@ async function verifyPdfSlidingWindowAndIncrementalBatches() {
   assert.equal(result.ocrPages, 0);
   assert.ok(result.chapters.length > 0, 'embedded text should form readable chapters');
 
-  const allChapterText = result.chapters.map((chapter) => chapter.content).join('\\n');
+  const allChapterText = result.chapters.map((chapter) => chapter.content).join('\n');
   for (let page = 1; page <= totalPages; page += 1) {
     assert.ok(
       allChapterText.includes(`Page ${String(page).padStart(2, '0')}`),
