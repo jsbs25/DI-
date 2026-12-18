@@ -12,7 +12,77 @@ interface TestEntry {
   partial?: boolean;
 }
 
+async function verifyPdfSlidingWindowAndIncrementalBatches() {
+  const totalPages = 17;
+  let activeTextExtractions = 0;
+  let maxActiveTextExtractions = 0;
+
+  // A deterministic PDFDocumentProxy-shaped fixture exercises the actual
+  // converter without external files, network services, OCR, or user data.
+  const pdf = {
+    numPages: totalPages,
+    getOutline: async () => null,
+    getPage: async (pageNumber: number) => ({
+      getViewport: () => ({
+        transform: [1, 0, 0, 1, 0, 0],
+        width: 612,
+        height: 792,
+      }),
+      getTextContent: async () => {
+        activeTextExtractions += 1;
+        maxActiveTextExtractions = Math.max(maxActiveTextExtractions, activeTextExtractions);
+        // Make page 1 deliberately slower: a fixed batch would wait for it
+        // before progressing to the next group, while a sliding window fills
+        // released slots with later pages immediately.
+        const delayMs = pageNumber === 1 ? 45 : (pageNumber % 3) + 2;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        activeTextExtractions -= 1;
+
+        const pageText =
+          `Page ${String(pageNumber).padStart(2, '0')} contains searchable embedded text and preserves its original page order.`;
+        return {
+          items: [{
+            str: pageText,
+            transform: [12, 0, 0, 12, 40, 400],
+            width: pageText.length * 5.5,
+            height: 12,
+          }],
+        };
+      },
+    }),
+  } as any;
+
+  const delivered: Array<{ chapters: Array<{ content: string }>; done: number; total: number }> = [];
+  const { convertPdfDocumentToEbook } = await import('../src/utils/pdfEbookExtractor.ts');
+  const result = await convertPdfDocumentToEbook(pdf, 'PDF 性能回归测试', {
+    onBatchReady: (chapters, done, total) => delivered.push({ chapters, done, total }),
+  });
+
+  assert.equal(result.pageCount, totalPages);
+  assert.equal(result.cleanPages, totalPages);
+  assert.equal(result.ocrPages, 0);
+  assert.ok(result.chapters.length > 0, 'embedded text should form readable chapters');
+
+  const allChapterText = result.chapters.map((chapter) => chapter.content).join('\\n');
+  for (let page = 1; page <= totalPages; page += 1) {
+    assert.ok(
+      allChapterText.includes(`Page ${String(page).padStart(2, '0')}`),
+      `converted chapters must preserve page ${page}`,
+    );
+  }
+
+  assert.ok(delivered.length >= 2, 'partial chapter snapshots should be delivered during extraction');
+  assert.ok(
+    delivered.some((batch) => batch.done < totalPages),
+    'at least one chapter snapshot must arrive before the full PDF is extracted',
+  );
+  assert.equal(delivered[delivered.length - 1]?.done, totalPages);
+  assert.ok(maxActiveTextExtractions > 1, 'page extraction should run concurrently');
+  assert.ok(maxActiveTextExtractions <= 8, 'page extraction concurrency must remain bounded at eight');
+}
+
 async function main() {
+  await verifyPdfSlidingWindowAndIncrementalBatches();
   assert.equal(normalizeLookupWordKey('كِتَاب'), 'كتاب');
   assert.equal(normalizeLookupWordKey('BOOK'), 'book');
 
