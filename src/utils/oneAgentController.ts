@@ -380,21 +380,30 @@ async function executeGeminiToolCallInner(
     }
 
     case 'watch_cinema_video': {
-      // 2026-12-11 视频下线：本站没有视频功能，如实告知，不执行。
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      h.onWatchDocumentaryAction?.({ query: query || '纪录片' });
       return {
-        ok: false,
-        summary: isZh ? '本站已没有视频功能。' : 'This site no longer has video.',
-        response: { ok: false, error: 'video disabled' },
+        ok: true,
+        summary: isZh ? '已在小框里打开视频' : 'Opened video in mini player',
+        response: { ok: true, openedMiniPlayer: true },
       };
     }
 
     case 'search_movies': {
-      // 2026-12-11 视频下线：本站没有视频功能（搜剧也不行），如实告知，不执行。
-      return {
-        ok: false,
-        summary: isZh ? '本站已没有视频功能。' : 'This site no longer has video.',
-        response: { ok: false, error: 'video disabled' },
-      };
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      try {
+        const res = await fetch(`/api/tmdb/ai-search?q=${encodeURIComponent(query)}`);
+        const data = await res.json().catch(() => null);
+        const movies = Array.isArray(data?.results) ? data.results : [];
+        return {
+          ok: movies.length > 0,
+          summary: movies.length ? (isZh ? `找到 ${movies.length} 部` : `Found ${movies.length}`) : (isZh ? '没找到匹配的作品' : 'No matches'),
+          response: { ok: movies.length > 0, movies },
+          movies,
+        };
+      } catch {
+        return { ok: false, summary: isZh ? '搜剧没成功' : 'Search failed', response: { ok: false, error: 'search failed' } };
+      }
     }
 
     case 'open_book_action': {
@@ -538,11 +547,12 @@ async function executeGeminiToolCallInner(
     }
 
     case 'control_youtube': {
-      // 2026-12-11 视频下线：本站没有视频功能，视频播控也不行，如实告知，不执行。
+      const action = String(args.action || 'play');
+      const ack = await dispatchBrowserControl('eo-browser-control', { action });
       return {
-        ok: false,
-        summary: isZh ? '本站已没有视频功能。' : 'This site no longer has video.',
-        response: { ok: false, error: 'video disabled' },
+        ok: ack.ok,
+        summary: ack.note || (isZh ? '已操控播放器' : 'Player controlled'),
+        response: { ok: ack.ok, action },
       };
     }
 
@@ -1046,21 +1056,31 @@ async function executeGeminiToolCallInner(
     }
 
     case 'make_video': {
-      // 2026-12-11 视频下线：本站没有视频功能，做不了视频，如实告知，不执行。
       return {
         ok: false,
-        summary: isZh ? '本站已没有视频功能。' : 'This site no longer has video.',
-        response: { ok: false, error: 'video disabled' },
+        summary: isZh ? '本站已没有做视频功能，看视频可以。' : 'Video generation is unavailable; watching works.',
+        response: { ok: false, error: 'video generation disabled' },
       };
     }
 
     case 'generate_image': {
-      // 2026-12-11 生图下线：本站没有生图功能，如实告知，不生成图片。
-      return {
-        ok: false,
-        summary: isZh ? '本站已没有生图功能。' : 'This site no longer generates images.',
-        response: { ok: false, error: 'image generation disabled' },
-      };
+      const prompt = String(args.prompt || args.query || '').trim();
+      if (!prompt) return { ok: false, summary: isZh ? '没说要画什么' : 'No prompt', response: { ok: false, error: 'missing prompt' } };
+      try {
+        const img: any = await generateFreePoolImage(prompt, {
+          aspectRatio: (args.aspectRatio as any) || '4:3',
+          style: typeof args.style === 'string' ? args.style : undefined,
+        });
+        const imageUrl = img?.imageUrl || img?.url || img?.dataUrl || '';
+        return {
+          ok: Boolean(imageUrl),
+          summary: isZh ? '图片已生成' : 'Image generated',
+          response: { ok: Boolean(imageUrl), imageUrl },
+          imageUrl: imageUrl || undefined,
+        };
+      } catch (err: any) {
+        return { ok: false, summary: String(err?.message || (isZh ? '图片没生成出来' : 'Image failed')), response: { ok: false, error: String(err?.message || 'image failed') } };
+      }
     }
 
     default:
@@ -1198,11 +1218,13 @@ export function parseInstantAgentAction(
       raw
     )
   ) {
-    return null; // 2026-12-11 视频下线：交给模型按提示词如实说没有视频功能。
+    const query = extractMovieQuery(raw);
+    return { type: 'search_movies', query, reply: isZh ? `好，我来找《${query}》` : `Finding ${query}` };
   }
 
   if (/纪录片|记录片|看电影|看视频|看大片|看片|影院|星环影院|documentary|watch.*(movie|video|film|doc)/i.test(raw)) {
-    return null; // 2026-12-11 视频下线：交给模型按提示词如实说没有视频功能。
+    const query = extractDocumentaryQuery(raw);
+    return { type: 'watch_documentary', query, reply: isZh ? '好，在小框里打开' : 'Opening in the mini player' };
   }
 
   if (

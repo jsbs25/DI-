@@ -1774,15 +1774,10 @@ let cachedVoiceChannelTools: ToolDef[] | null = null;
 // set_companion_avatar（换形象也要生图）、search_music、control_music_player、play_music、show_generated_image、
 // watch_cinema_video、search_movies、control_youtube、make_video（视频：看视频/搜剧/播控/做视频）。
 export const DISABLED_TOOL_NAMES = new Set([
-  'generate_image',
-  'set_companion_avatar',
+
   'search_music',
   'control_music_player',
   'play_music',
-  'show_generated_image',
-  'watch_cinema_video',
-  'search_movies',
-  'control_youtube',
   'make_video',
 ]);
 

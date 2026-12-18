@@ -385,17 +385,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
     onBrowserSearchAction: (query) => {
       void miniBrowserNavRef.current(query || '', true);
     },
-    onWatchDocumentaryAction: (_opts) => {
-      // 2026-12-11 视频下线：本站没有视频功能，看不了视频/纪录片，如实告知，不打开视频搜索页。
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `novideo_${Date.now()}`,
-          role: 'assistant' as const,
-          content: '本站现在没有视频功能了，看不了视频。',
-          timestamp: new Date().toISOString(),
-        },
-      ]);
+    onWatchDocumentaryAction: (opts) => {
+      // 2026-12-18 看视频恢复：小框打开官方平台视频搜索（B站/YouTube官方嵌入），游客可用。
+      const q = opts.query || '纪录片';
+      const platform = opts.platform === 'bilibili' ? 'bilibili' : 'youtube';
+      void miniBrowserNavRef.current(
+        `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&eo_platform=${platform}`,
+        true,
+      );
     },
     onPlayMusicAction: (_opts) => {
       // 2026-12-11 音乐下线：本站没有音乐功能，不播放。
@@ -2523,19 +2520,6 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
         void (async () => {
           for (const call of calls) {
             try {
-              if (call.name === 'generate_image') {
-                // 2026-12-11 生图下线：本站没有生图功能，如实告知，不请求生图接口。
-                setMessages((prev) => [
-                  ...prev,
-                  {
-                    id: `noimg_${Date.now()}`,
-                    role: 'assistant' as const,
-                    content: '本站现在没有生图功能了，画不了图。',
-                    timestamp: new Date().toISOString(),
-                  },
-                ]);
-                continue;
-              }
               await executeGeminiToolCall(call.name, call.args as Record<string, unknown>, controlHandlersRef.current);
             } catch {}
           }
@@ -3421,21 +3405,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, memberNumber, isBoss, onBack
               : liveActionLabelForTool(call.name, isZh)
           );
           if (call.name === 'search_movies') {
-            // 2026-12-11 视频下线：本站没有视频功能，搜剧也不行，如实告知，不请求搜剧接口。
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: `novideo_${Date.now()}`,
-                role: 'assistant' as const,
-                content: '本站现在没有视频功能了，搜剧看片也不行。',
-                timestamp: new Date().toISOString(),
-              },
-            ]);
-            responses.push({
-              id: call.id,
-              name: call.name,
-              response: { ok: false, error: '本站已没有视频功能。' },
-            });
+            // 2026-12-18 搜剧恢复：真请求 TMDB 目录接口，结果如实回执。
+            try {
+              const res = await fetch(apiUrl(`/api/tmdb/ai-search?q=${encodeURIComponent(qArg)}`));
+              const data = await res.json().catch(() => null);
+              const movies = Array.isArray(data?.results) ? data.results : [];
+              responses.push({
+                id: call.id,
+                name: call.name,
+                response: { ok: movies.length > 0, movies, configured: data?.configured !== false },
+              });
+            } catch {
+              responses.push({ id: call.id, name: call.name, response: { ok: false, error: '搜剧没成功，稍后再试。' } });
+            }
           } else if (call.name === 'close_browser') {
             // 真关闭：收起工作台并清掉页面（视频随之停）；本来没开着就如实回执，不许假装关了。
             // 面板没展开但页面/视频在小框里活动着，也算开着（关了要真停、如实说关了）。

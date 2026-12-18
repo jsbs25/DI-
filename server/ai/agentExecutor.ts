@@ -2202,12 +2202,17 @@ async function runAgentTaskInner(
         const errMsg = outcome.kind === 'executed' && outcome.result?.error ? String(outcome.result.error) : '生图节点暂时繁忙，请稍后再试。';
         finalText = `图片没生成出来：${errMsg}`;
       }
-    } else if (/(看|找|搜|放|播|打开|刷).{0,8}(视频|电影|电视剧|剧集|纪录片|短视频|YouTube|油管|B站|哔哩哔哩|bilibili|抖音|快手)|(生成|做).{0,6}(视频|短视频)|搜剧|找片|看片/.test(p)) {
-      // 2026-12-11 视频下线：本站没有视频功能，如实告知，不下发任何视频工具。
-      finalText = '本站现在没有视频功能了，看不了视频，也做不了视频。';
-    } else if (/(倍速|正常速度|原速)|(\d+(?:\.\d+)?)\s*倍|两倍速|(跳到|快进|退回|倒退)|(换一个视频|换个视频|下一个视频|换别的视频|换一集)|(2160|1440|1080|720|480|360|240|144)\s*p|画质|清晰度|4k|全屏|(暂停|继续播|接着播)/.test(p)) {
-      // 2026-12-11 视频下线：视频播控（倍速/跳转/换视频/画质/全屏/暂停）已随视频功能下线，如实告知。
-      finalText = '本站现在没有视频功能了，视频播控也用不了。';
+    } else if (/(生成|做).{0,6}(视频|短视频)/.test(p)) {
+      finalText = '做视频（生成）本站还没有；看视频可以，告诉我片名我就在小框里打开。';
+    } else if (/(看|找|搜|放|播|打开|刷).{0,8}(视频|电影|电视剧|剧集|纪录片|短视频|YouTube|油管|B站|哔哩哔哩|bilibili)|搜剧|找片|看片/.test(p)) {
+      // 2026-12-18 看视频恢复：兜底真调用 open_live_media（只正规源，游客可用）。
+      const query = p.replace(/^(?:我想|我要|想要|想|请|给我|帮我)?\s*(?:看|找|搜|放|播|打开|刷)\s*/,'').replace(/(?:视频|电影|电视剧|剧集|纪录片|短视频)?[。！!？?]*$/,'').trim() || p;
+      const outcome = await executeToolCall({ name: 'open_live_media', args: { intent: 'movie', query } }, fallbackStepNo);
+      finalText = outcome.kind === 'executed' && outcome.ok
+        ? '已在当前对话小框里打开，点击播放器即可观看。'
+        : '我暂时没有找到可直接播放的正规片源，换个片名我再找。';
+    } else if (/(倍速|正常速度|原速)|(\d+(?:\.\d+)?)\s*倍|两倍速|(跳到|快进|退回|倒退)|(换一个视频|换个视频|下一个视频|换别的视频|换一集)|(2160|1440|1080|720|480|360|240|144)\s*p|画质|清晰度|全屏|(暂停|继续播|接着播)/.test(p)) {
+      finalText = '播放器就在小框里，倍速、暂停、全屏点播放器上的按钮就能调；换一集告诉我集数。';
     } else if (/(后退|上一页|前进|下一页|刷新|回主页)/.test(p) && /(浏览器|页面|网页|上一页|下一页|刷新|主页)/.test(p)) {
       const act = /刷新/.test(p) ? 'refresh' : /主页/.test(p) ? 'home' : /(前进|下一页)/.test(p) ? 'forward' : 'back';
       clientToolCalls.push({ name: 'control_browser', args: { action: act } });
