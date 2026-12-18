@@ -24,7 +24,9 @@ test("standalone authenticated voice tool calls create one unified task and dedu
  assert.equal(rows.length,1);
  assert.equal(rows[0].channel,"voice");
  assert.equal(rows[0].status,"completed");
- assert.deepEqual(rows[0].result,{tool:"tool_catalog",ok:true,summary:""});
+ assert.equal((rows[0].result as any)?.tool,"tool_catalog");
+ assert.equal((rows[0].result as any)?.ok,true);
+ assert.match(String((rows[0].result as any)?.summary||""),/注册工具/);
 
  const retry=await executeVoiceServerTool("tool_catalog",{category:"system"},ctx);
  assert.equal(retry?.ok,false);
