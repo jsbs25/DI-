@@ -3,8 +3,12 @@ name: ONE Agent Security Tests
 on:
   push:
     branches:
-      - '**'
+      - main
   pull_request:
+
+concurrency:
+  group: one-agent-security-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

@@ -10,6 +10,7 @@
  * 开关 ONE_AGENT_SENTINEL（集中开关表，默认开）启用路由与守卫接入；
  * 守卫函数本身是纯函数可测，开关关时协调人侧不调用即可（本模块不自行拦截现有链路）。
  */
+import { createHash } from 'node:crypto';
 import type { ToolDef } from '../ai/toolRegistry.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 import { getSecurityFlag, setSecurityFlag } from './db.ts';
@@ -169,4 +170,51 @@ export function sanitizeToolResultForModel(
     body = `${body.slice(0, maxChars)}\n……（内容太长，已截断）`;
   }
   return { text: `${UNTRUSTED_BEGIN}\n${body}\n${UNTRUSTED_END}`, filteredCount };
+}
+
+
+/**
+ * Trace/export sanitizer. Unlike prompt-injection filtering, this removes secrets
+ * and direct identifiers before telemetry is persisted or exported.
+ */
+const TRACE_SENSITIVE_KEY = /password|passwd|secret|token|api[_-]?key|credential|authorization|cookie|private[_-]?key|email|phone|mobile|address|passport|national.?id|date.?of.?birth|birthdate|\\bdob\\b|full.?name|first.?name|last.?name|person.?name|social.?security|\\bssn\\b|tax.?id|ip.?address|license.?number|bank.?account|card.?number/i;
+const TRACE_SECRET_VALUE = /\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|AIza[0-9A-Za-z_-]{20,}|sk-(?:proj-|live-|test-|ant-api\d+-)?[A-Za-z0-9_-]{20,})\b/g;
+const TRACE_EMAIL_VALUE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+const TRACE_PHONE_VALUE = /(?<!\w)(?:\+?\d[\d\s().-]{7,}\d)(?!\w)/g;
+
+export function sanitizeTracePayload(value: unknown, depth = 0): unknown {
+  if (depth > 8) return "[DEPTH_LIMIT]";
+  if (typeof value === "string") {
+    return value
+      .replace(TRACE_SECRET_VALUE, "[REDACTED_SECRET]")
+      .replace(TRACE_EMAIL_VALUE, "[REDACTED_EMAIL]")
+      .replace(TRACE_PHONE_VALUE, "[REDACTED_PHONE]")
+      .slice(0, 2000);
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 40).map((item) => sanitizeTracePayload(item, depth + 1));
+  }
+  if (value && typeof value === "object") {
+    const source = value as Record<string, unknown>;
+    const output: Record<string, unknown> = {};
+    for (const [key, child] of Object.entries(source).slice(0, 80)) {
+      if (TRACE_SENSITIVE_KEY.test(key)) {
+        output[key] = "[REDACTED]";
+        continue;
+      }
+      if (
+        typeof child === "string" &&
+        /screenshot|image.?base64|png.?base64|dom.?snapshot|accessibility.?tree|html.?snapshot/i.test(key)
+      ) {
+        output[`${key}Sha256`] = createHash("sha256").update(child).digest("hex");
+        output[`${key}Bytes`] = Buffer.byteLength(child, "utf8");
+        continue;
+      }
+      output[key] = sanitizeTracePayload(child, depth + 1);
+    }
+    return output;
+  }
+  if (typeof value === "bigint") return String(value);
+  if (typeof value === "number" && !Number.isFinite(value)) return null;
+  return value;
 }
