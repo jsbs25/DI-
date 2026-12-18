@@ -691,7 +691,7 @@ verification = undefined;
 const completedCount = orderedOutcomes.filter((o) => o.status === 'completed').length;
 let status: OrchRunStatus;
 if (timedOut && completedCount < orderedOutcomes.length) status = 'timeout';
-else if (completedCount === orderedOutcomes.length) status = 'completed';
+else if (completedCount === orderedOutcomes.length && verification?.verified === true) status = 'completed';
 else if (completedCount > 0) status = 'partial';
 else status = 'failed';
 
