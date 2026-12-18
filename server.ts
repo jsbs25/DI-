@@ -6061,7 +6061,15 @@ async function buildTextResearchContext(
   }
 }
 
-app.post('/api/ai/hub-stream', async (req, res) => handleAIHubStream(req, res, store));
+app.post('/api/ai/hub-stream', async (req, res) => {
+  const authUser = getAuthUser(req);
+  const subjectKey = resolveAiMemoryOwnerId(
+    authUser?.id,
+    typeof req.body?.profileKey === 'string' ? req.body.profileKey : undefined,
+    extractMemoryToken(req)
+  );
+  return handleAIHubStream(req, res, store, { subjectKey });
+});
 
 app.get('/api/ai/generated-images/:fileName', (req, res) => {
   const safePath = resolveSafeGeneratedImagePath(req.params.fileName || '');

@@ -1,10 +1,22 @@
-import { GoogleGenAI } from '@google/genai';
 import type { Request, Response } from 'express';
 import { aiGateway } from '../aiGateway.ts';
 import { searchEarthIndex, type SearchableStore } from '../jupiterSearch.ts';
-import { fetchAndExtract, searchWebProviders, type SearchResult } from '../webFetcher.ts';
+import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
 import { getSafeBrowserFetchUrl } from '../browserProxyEngine.ts';
-import { generateHubImage, isImageGenerationIntent } from './imageEngine.ts';
+import { filterConfidentialityLeak } from './confidentialityLock.ts';
+import {
+  analyzeAndDecomposeTurn,
+  buildConverterSystemInstruction,
+  createOneAiOutputConverter,
+  getSharedGeminiClient,
+  isNodeHealthy,
+  markNodeFailure,
+  markNodeSuccess,
+  refineResearchOutputIfNeeded,
+} from './engineConverter.ts';
+import { filterIdentityLeak } from './identityLock.ts';
+import { generateHubImage } from './imageEngine.ts';
+import { aiMemoryStore, type AIMemoryRecord, type MemoryCategory } from './memoryStore.ts';
 
 export type HubTaskMode = 'auto' | 'research' | 'build' | 'writing';
 
@@ -22,6 +34,7 @@ export interface HubStreamRequest {
   mode?: HubTaskMode;
   webSearch?: 'auto' | 'always' | 'off';
   lang?: 'zh' | 'en';
+  profileKey?: string;
   attachmentText?: string;
   mediaAttachments?: HubMediaAttachmentInput[];
   apiKey?: string;
@@ -46,29 +59,6 @@ export interface HubArtifactItem {
   content: string;
 }
 
-function getUsableGeminiKey(): string {
-  const k = String(process.env.GEMINI_API_KEY || '').trim();
-  if (k.length < 12) return '';
-  if (/^(x+|test|demo|none|null|undefined|my_|your_|placeholder|changeme|example)/i.test(k)) return '';
-  return k;
-}
-
-let cachedKey = '';
-let cachedAi: GoogleGenAI | null = null;
-function getGeminiClient(): GoogleGenAI | null {
-  const key = getUsableGeminiKey();
-  if (!key) return null;
-  if (cachedAi && cachedKey === key) return cachedAi;
-  cachedKey = key;
-  const isVertex = key.startsWith('AQ.');
-  cachedAi = new GoogleGenAI(
-    isVertex
-      ? { vertexai: true, apiKey: key, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
-      : { apiKey: key, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } }
-  );
-  return cachedAi;
-}
-
 function detectUrlsInPrompt(text: string): string[] {
   const matches = text.match(/https?:\/\/[^\s<>"')\]]+/gi) || [];
   const valid: string[] = [];
@@ -81,22 +71,22 @@ function detectUrlsInPrompt(text: string): string[] {
   return valid.slice(0, 4);
 }
 
-function shouldTriggerWebSearch(prompt: string, webSearch: 'auto' | 'always' | 'off', mode: HubTaskMode): boolean {
-  if (webSearch === 'off') return false;
-  if (webSearch === 'always' || mode === 'research') return true;
-  if (detectUrlsInPrompt(prompt).length > 0) return true;
-  // Detect explicit lookup, search, news, docs, or current facts intent
-  return /搜索|查一下|帮我查|找一下|查找|最新|新闻|官网|价格|天气|教程|对比|评测|怎么样|什么网站|网页|search|find|look up|latest|news|website|official|compare|docs|documentation|who is|what is the latest/i.test(
-    prompt
-  );
-}
-
 function toDomain(rawUrl: string): string {
   try {
     return new URL(rawUrl).hostname.replace(/^www\./, '');
   } catch {
     return 'web';
   }
+}
+
+function sanitizeVisibleError(rawMsg: unknown, fallback: string): string {
+  const text = String(rawMsg || '').trim();
+  if (!text) return fallback;
+  const scrubbed = filterIdentityLeak(filterConfidentialityLeak(text).text).text;
+  if (/gemini|google|openai|anthropic|deepseek|openrouter|generativelanguage/i.test(scrubbed)) {
+    return fallback;
+  }
+  return scrubbed;
 }
 
 function extractArtifactsFromMarkdown(text: string): HubArtifactItem[] {
@@ -138,8 +128,7 @@ function extractArtifactsFromMarkdown(text: string): HubArtifactItem[] {
     idx += 1;
   }
 
-  // Also capture well-structured long-form markdown reports without code fences
-  if (artifacts.length === 0 && text.length >= 900 && /^#{1,3}\s+/m.test(text)) {
+  if (artifacts.length === 0 && text.length >= 800 && (/^#{1,3}\s+/m.test(text) || /\|.+\|\n\|[-:\s|]+\|/m.test(text))) {
     const headingMatch = text.match(/^#{1,3}\s+(.+)$/m);
     artifacts.push({
       id: `art_doc_${Date.now().toString(36)}`,
@@ -172,10 +161,45 @@ function buildFollowups(prompt: string, hasSearch: boolean, hasArtifacts: boolea
     return list.slice(0, 3);
   }
   return [
-    hasSearch ? 'Compare the key takeaways across those sources' : 'Break this down into concrete action steps',
+    hasSearch ? 'Compare key takeaways across those sources' : 'Break this down into concrete action steps',
     hasArtifacts ? 'Refine this artifact with edge-case handling' : 'Verify the key claims against live web sources',
     'Show a practical real-world example',
   ];
+}
+
+function persistDirectHubMemories(subjectKey: string, prompt: string): AIMemoryRecord[] {
+  if (!subjectKey || subjectKey === 'guest') return [];
+  const clean = prompt.trim();
+  const candidates: Array<{ category: MemoryCategory; summary: string }> = [];
+
+  const zhMatch = clean.match(/(?:请记住|记住|别忘了|记下来|以后都|以后请)\s*[:：]?\s*(.+)$/i);
+  if (zhMatch && zhMatch[1] && zhMatch[1].trim().length >= 4) {
+    candidates.push({ category: 'preference', summary: zhMatch[1].trim().slice(0, 160) });
+  }
+  const enMatch = clean.match(/(?:remember that|please remember|always use|i prefer)\s+(.+)$/i);
+  if (enMatch && enMatch[1] && enMatch[1].trim().length >= 6) {
+    candidates.push({ category: 'preference', summary: enMatch[1].trim().slice(0, 160) });
+  }
+  const projMatch = clean.match(/(?:我在做|我正在做|我的项目是|我们的项目是|i am building|working on)\s+([^。！？\n]{4,90})/i);
+  if (projMatch && projMatch[1]) {
+    candidates.push({ category: 'project', summary: `当前关注项目：${projMatch[1].trim()}` });
+  }
+
+  const saved: AIMemoryRecord[] = [];
+  for (const c of candidates.slice(0, 2)) {
+    const r = aiMemoryStore.upsertMemory({
+      userId: subjectKey,
+      category: c.category,
+      summary: c.summary,
+      keywords: c.summary,
+      confidence: 0.95,
+      importance: 8,
+    });
+    if (r.action !== 'rejected' && r.memory) {
+      saved.push(r.memory);
+    }
+  }
+  return saved;
 }
 
 function writeNdjson(res: Response, payload: Record<string, unknown>) {
@@ -184,7 +208,12 @@ function writeNdjson(res: Response, payload: Record<string, unknown>) {
   }
 }
 
-export async function handleAIHubStream(req: Request, res: Response, store: SearchableStore): Promise<void> {
+export async function handleAIHubStream(
+  req: Request,
+  res: Response,
+  store: SearchableStore,
+  ctx?: { subjectKey?: string }
+): Promise<void> {
   const startedAt = Date.now();
   const body = (req.body || {}) as HubStreamRequest;
   const rawPrompt = String(body.prompt || '').trim();
@@ -223,6 +252,8 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
     return;
   }
 
+  const subjectKey = ctx?.subjectKey || (body.profileKey ? `profile:${body.profileKey}` : 'guest');
+
   const rawReqApiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
   const hasCustomKey =
     rawReqApiKey.length >= 12 && !/^(x+|test|demo|none|null|undefined|my_|your_|placeholder)/i.test(rawReqApiKey);
@@ -235,8 +266,33 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.flushHeaders();
 
-  const isImageTask = webSearchPref !== 'always' && isImageGenerationIntent(prompt);
-  if (isImageTask) {
+  const recalledMemories =
+    subjectKey && subjectKey !== 'guest'
+      ? aiMemoryStore.recallMemories(subjectKey, prompt, { limit: 6, includeCorePreferences: true })
+      : [];
+
+  if (recalledMemories.length > 0) {
+    writeNdjson(res, {
+      type: 'recalled_memories',
+      items: recalledMemories.map((m) => ({
+        id: m.id,
+        category: m.category,
+        summary: m.summary,
+      })),
+    });
+  }
+
+  const directUrls = detectUrlsInPrompt(prompt);
+  const plan = await analyzeAndDecomposeTurn({
+    prompt,
+    mode,
+    webSearchPref,
+    hasUrls: directUrls.length > 0,
+    hasMedia: mediaAttachments.length > 0 || Boolean(attachmentText),
+    isZh,
+  });
+
+  if (plan.intent === 'draw') {
     const drawSteps = [
       { id: 'intent', label: isZh ? '理解画面构图与提示词' : 'Analyzing visual composition', status: 'done' as const, detail: prompt.slice(0, 60) },
       { id: 'draw', label: isZh ? '正在绘制高清画面…' : 'Rendering artwork…', status: 'running' as const },
@@ -248,7 +304,7 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
         type: 'step',
         id: 'draw',
         status: 'done',
-        detail: `${img.engineLabel} · ${(img.latencyMs / 1000).toFixed(1)}s`,
+        detail: `${(img.latencyMs / 1000).toFixed(1)}s`,
       });
       writeNdjson(res, {
         type: 'generated_images',
@@ -259,7 +315,7 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
             prompt: img.prompt,
             caption: img.caption,
             aspectRatio: img.aspectRatio,
-            engineLabel: img.engineLabel,
+            engineLabel: 'ONE AI',
           },
         ],
       });
@@ -275,36 +331,35 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
       });
       writeNdjson(res, {
         type: 'done',
-        model: img.engineLabel,
+        model: 'ONE AI',
         durationMs: Date.now() - startedAt,
       });
       res.end();
     } catch (drawErr: any) {
-      writeNdjson(res, { type: 'step', id: 'draw', status: 'error', detail: String(drawErr?.message || '') });
+      const safeErr = sanitizeVisibleError(drawErr?.message, isZh ? '渲染服务繁忙' : 'service busy');
+      writeNdjson(res, { type: 'step', id: 'draw', status: 'error', detail: safeErr });
       writeNdjson(res, {
         type: 'error',
         error: isZh
-          ? `图片暂时没生成出来（${drawErr?.message || '渲染服务繁忙'}），请稍后再试。`
-          : `Image generation failed (${drawErr?.message || 'service busy'}). Please try again.`,
+          ? `图片暂时没生成出来（${safeErr}），请稍后再试。`
+          : `Image generation failed (${safeErr}). Please try again.`,
       });
       res.end();
     }
     return;
   }
 
-  const willSearch = shouldTriggerWebSearch(prompt, webSearchPref, mode);
-  const directUrls = detectUrlsInPrompt(prompt);
-
+  const willSearch = plan.needsWebSearch;
   const planSteps = willSearch
     ? [
-        { id: 'intent', label: isZh ? '解析任务与检索指令' : 'Parse intent & search query', status: 'running' as const },
-        { id: 'search', label: isZh ? '全网实时检索与导航打开' : 'Live web search & browser launch', status: 'pending' as const },
-        { id: 'read', label: isZh ? '读取关键网页正文上下文' : 'Inspect primary webpage context', status: 'pending' as const },
-        { id: 'synthesize', label: isZh ? '整合引用并生成回答/产物' : 'Synthesize answer & artifacts', status: 'pending' as const },
+        { id: 'intent', label: isZh ? '意图拆解与检索规划' : 'Intent decomposition & search plan', status: 'running' as const },
+        { id: 'search', label: isZh ? '全网多维实时检索与打开' : 'Parallel live web search & launch', status: 'pending' as const },
+        { id: 'read', label: isZh ? '并行精读核心网页正文' : 'Parallel deep webpage extraction', status: 'pending' as const },
+        { id: 'synthesize', label: isZh ? '事实核验与高精产物生成' : 'Fact-checked synthesis & artifacts', status: 'pending' as const },
       ]
     : [
-        { id: 'intent', label: isZh ? '理解任务目标与约束' : 'Analyze goal & constraints', status: 'running' as const },
-        { id: 'synthesize', label: isZh ? '结构化推理并输出正文/产物' : 'Generate structured response & artifacts', status: 'pending' as const },
+        { id: 'intent', label: isZh ? '意图拆解与记忆调度' : 'Intent & memory orchestration', status: 'running' as const },
+        { id: 'synthesize', label: isZh ? '高精推理与输出构建' : 'High-precision synthesis', status: 'pending' as const },
       ];
 
   writeNdjson(res, { type: 'plan', steps: planSteps });
@@ -320,20 +375,13 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
       detail: willSearch
         ? directUrls.length > 0
           ? directUrls[0]
-          : prompt.slice(0, 60)
-        : mode === 'build'
-          ? isZh
-            ? '代码与交互产物模式'
-            : 'Artifact build mode'
-          : isZh
-            ? '直接对话模式'
-            : 'Direct reasoning',
+          : plan.subQueries.slice(0, 2).join(' · ').slice(0, 64)
+        : plan.reasoningGoal,
     });
 
     if (willSearch) {
       writeNdjson(res, { type: 'step', id: 'search', status: 'running' });
 
-      // Seed direct URLs first if user typed/pasted any URL
       for (const u of directUrls) {
         sources.push({
           id: `src_direct_${sources.length + 1}`,
@@ -345,18 +393,23 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
         });
       }
 
-      // Run real multi-provider search + EARTH internal index in parallel
-      const searchQuery = prompt
-        .replace(/https?:\/\/[^\s]+/gi, '')
-        .replace(/^(请|帮我|麻烦)?(搜索|查一下|查找|找一下|打开网页|浏览)/i, '')
-        .trim() || prompt;
+      const queries = plan.subQueries.length > 0 ? plan.subQueries.slice(0, 3) : [prompt];
+      const searchLang = isZh ? 'zh' : 'en';
 
-      const [webHits, earthHits] = await Promise.all([
-        searchWebProviders(searchQuery, 8, isZh ? 'zh' : 'en').catch(() => [] as SearchResult[]),
-        Promise.resolve(searchEarthIndex(searchQuery, store, 3)),
+      const [webBatches, earthHits] = await Promise.all([
+        Promise.all(queries.map((q) => searchWebProviders(q, 6, searchLang).catch(() => []))),
+        Promise.resolve(searchEarthIndex(queries[0], store, 3)),
       ]);
 
-      const merged = [...webHits, ...earthHits];
+      const merged: Array<{ title?: string; url?: string; snippet?: string }> = [];
+      const maxBatchLen = Math.max(0, ...webBatches.map((b) => b.length));
+      for (let i = 0; i < maxBatchLen; i++) {
+        for (const batch of webBatches) {
+          if (batch[i]) merged.push(batch[i]);
+        }
+      }
+      merged.push(...earthHits);
+
       const seenUrl = new Set(sources.map((s) => s.url));
       for (const hit of merged) {
         if (!hit?.url || seenUrl.has(hit.url)) continue;
@@ -370,23 +423,24 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
           domain: toDomain(hit.url),
           snippet: String(hit.snippet || '').trim().slice(0, 260),
         });
-        if (sources.length >= 8) break;
+        if (sources.length >= 10) break;
       }
 
       writeNdjson(res, {
         type: 'step',
         id: 'search',
         status: 'done',
-        detail: isZh ? `命中 ${sources.length} 条实时网页来源` : `Found ${sources.length} live sources`,
+        detail: isZh
+          ? `${queries.length} 组并行检索命中 ${sources.length} 条来源`
+          : `${sources.length} sources across ${queries.length} queries`,
       });
 
       if (sources.length > 0) {
-        writeNdjson(res, { type: 'sources', query: searchQuery, results: sources });
-        // Immediately signal UI to slide open the right-side live browser!
+        writeNdjson(res, { type: 'sources', query: queries[0], results: sources });
         writeNdjson(res, {
           type: 'browser_open',
           primaryUrl: sources[0].url,
-          query: searchQuery,
+          query: queries[0],
           tabs: sources.slice(0, 6).map((s) => ({
             title: s.title,
             url: s.url,
@@ -396,23 +450,22 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
         });
       }
 
-      // Step 3: Read top 2 pages with bounded 3s timeout so streaming stays snappy
       writeNdjson(res, { type: 'step', id: 'read', status: 'running' });
-      const topUrls = sources.slice(0, 2).map((s) => s.url);
+      const topUrls = sources.slice(0, 3).map((s) => s.url);
       await Promise.all(
         topUrls.map(async (u, idx) => {
           try {
             const page = await Promise.race([
               fetchAndExtract(u),
-              new Promise<null>((resolve) => setTimeout(() => resolve(null), 2800)),
+              new Promise<null>((resolve) => setTimeout(() => resolve(null), 3200)),
             ]);
             if (page && page.content) {
               const target = sources.find((s) => s.url === u);
               if (target && page.title) target.title = page.title;
-              extractedSnippets.push(`[Source ${idx + 1}: ${page.title} | ${u}]\n${page.content.slice(0, 2200)}`);
+              extractedSnippets.push(`[Source ${idx + 1}: ${page.title} | ${u}]\n${page.content.slice(0, 2400)}`);
             }
           } catch {
-            // ignore non-fatal fetch error
+            // non-fatal fetch error
           }
         })
       );
@@ -420,16 +473,17 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
         type: 'step',
         id: 'read',
         status: 'done',
-        detail: isZh ? `已读取 ${extractedSnippets.length} 个网页正文` : `Read ${extractedSnippets.length} full pages`,
+        detail: isZh ? `已精读 ${extractedSnippets.length} 篇网页正文` : `Extracted ${extractedSnippets.length} full pages`,
       });
     }
 
-    // Step 4: Synthesis streaming
     writeNdjson(res, { type: 'step', id: 'synthesize', status: 'running' });
 
     const requestedModel = String(body.modelId || '').trim();
-    const useGemini =
-      Boolean(getGeminiClient()) &&
+    const sharedAi = getSharedGeminiClient();
+    const usePrimaryFreeNode =
+      Boolean(sharedAi) &&
+      isNodeHealthy('gemini-4-hydrogen') &&
       !hasCustomKey &&
       (!requestedModel || requestedModel.startsWith('gemini'));
 
@@ -438,35 +492,27 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
         ? `\n\n[LIVE WEB SOURCES RETRIEVED RIGHT NOW]\n${sources
             .map((s) => `[${s.index}] ${s.title} (${s.url})\nSnippet: ${s.snippet}`)
             .join('\n\n')}${
-            extractedSnippets.length > 0 ? `\n\n[PAGE EXCERPTS]\n${extractedSnippets.join('\n---\n')}` : ''
+            extractedSnippets.length > 0 ? `\n\n[FULL PAGE EXCERPTS]\n${extractedSnippets.join('\n---\n')}` : ''
           }`
         : '';
 
     const attachmentBlock = attachmentText ? `\n\n[USER ATTACHED DOCUMENT / CONTEXT]\n${attachmentText}` : '';
 
-    const systemInstruction = isZh
-      ? `你是 ONE AI 中心的高精度全能研究与工程智能助手。
-回答风格要求：
-1. 结构清晰、重点突出、克制专业，直接回应用户核心目标。
-2. 当提供了实时检索来源（[1], [2]...）时，严格依据检索事实回答，在关键论断后标注引用编号如 [1]、[2]。
-3. 当用户要求编写网页原型、组件、图表或完整代码时，使用规范的 Markdown 代码块（如 \`\`\`html、\`\`\`svg、\`\`\`tsx、\`\`\`ts），前端会自动渲染到右侧实时 Artifacts 画布。
-4. 语言与用户保持一致；绝不编造不存在的网址或事实。`
-      : `You are ONE AI Center, a high-precision research and engineering assistant.
-1. Be direct, crisp, and structured.
-2. When live sources [1], [2]... are provided, ground claims directly in those sources and cite with [1], [2].
-3. When producing UI prototypes, HTML pages, SVG diagrams, or substantial code, place them in fenced code blocks (\`\`\`html, \`\`\`svg, \`\`\`tsx, etc.) so they preview live in the Artifacts canvas.`;
+    const systemInstruction = buildConverterSystemInstruction({
+      isZh,
+      memories: recalledMemories,
+      intent: plan.intent,
+      complexity: plan.complexity,
+    });
 
     const fullUserTurn = `${prompt}${sourceContextBlock}${attachmentBlock}`;
 
-    let accumulatedText = '';
-    let resolvedModelName = requestedModel || aiGateway.getChatModelId();
+    const converter = createOneAiOutputConverter();
+    let streamedOutput = '';
+    let rawOutput = '';
     let totalTokens: number | undefined;
 
-    if (useGemini) {
-      const ai = getGeminiClient()!;
-      const geminiModel = requestedModel === 'gemini-4-neon' ? 'gemini-4-neon' : 'gemini-4-hydrogen';
-      resolvedModelName = geminiModel;
-
+    if (usePrimaryFreeNode && sharedAi) {
       const userContentBlocks: Array<Record<string, unknown>> = [];
       for (const att of mediaAttachments) {
         if (att.kind === 'image') {
@@ -488,27 +534,31 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
       ];
 
       try {
-        const stream = await ai.interactions.create({
-          model: geminiModel,
+        const stream = await sharedAi.interactions.create({
+          model: 'gemini-4-hydrogen',
           input:
             inputSteps.length > 1 || mediaAttachments.length > 0
               ? (inputSteps as any)
               : fullUserTurn,
           system_instruction: systemInstruction,
           tools: webSearchPref !== 'off' && sources.length === 0 && willSearch ? [{ type: 'google_search' }] : undefined,
-          generation_config: { thinking_level: mode === 'build' ? 'medium' : 'low' },
+          generation_config: { thinking_level: plan.complexity === 'deep' ? 'medium' : 'low' },
           stream: true,
           store: false,
         });
 
         for await (const event of stream as any) {
           if (event?.event_type === 'step.delta' && event?.delta?.type === 'text' && event?.delta?.text) {
-            const delta = String(event.delta.text);
-            accumulatedText += delta;
-            writeNdjson(res, { type: 'delta', text: delta });
+            const rawDelta = String(event.delta.text);
+            rawOutput += rawDelta;
+            const safeDelta = converter.push(rawDelta);
+            if (safeDelta) {
+              streamedOutput += safeDelta;
+              writeNdjson(res, { type: 'delta', text: safeDelta });
+            }
           } else if (event?.event_type === 'interaction.completed' && event?.interaction) {
             const steps = event.interaction.steps || [];
-            const geminiGroundedSources: HubSourceItem[] = [];
+            const groundedSources: HubSourceItem[] = [];
             const seen = new Set(sources.map((s) => s.url));
             for (const step of steps) {
               if (step?.type === 'model_output') {
@@ -517,14 +567,14 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
                     for (const ann of block.annotations || []) {
                       if (ann?.type === 'url_citation' && ann?.url && !seen.has(ann.url)) {
                         seen.add(ann.url);
-                        const nextIdx = sources.length + geminiGroundedSources.length + 1;
-                        geminiGroundedSources.push({
+                        const nextIdx = sources.length + groundedSources.length + 1;
+                        groundedSources.push({
                           id: `src_g_${nextIdx}`,
                           index: nextIdx,
                           title: String(ann.title || toDomain(ann.url)),
                           url: String(ann.url),
                           domain: toDomain(String(ann.url)),
-                          snippet: isZh ? 'Google Search 实时验证来源' : 'Google Search grounded source',
+                          snippet: isZh ? '全网实时验证来源' : 'Live grounded source',
                         });
                       }
                     }
@@ -532,9 +582,9 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
                 }
               }
             }
-            if (geminiGroundedSources.length > 0) {
+            if (groundedSources.length > 0) {
               const firstBatch = sources.length === 0;
-              sources.push(...geminiGroundedSources);
+              sources.push(...groundedSources);
               writeNdjson(res, { type: 'sources', query: prompt, results: sources });
               if (firstBatch) {
                 writeNdjson(res, {
@@ -552,37 +602,67 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
             }
           }
         }
-      } catch (geminiErr: any) {
-        console.info('[AIHub] Gemini stream fallback to aiGateway:', geminiErr?.message || geminiErr);
-        accumulatedText = '';
+
+        const tail = converter.flush();
+        if (tail) {
+          streamedOutput += tail;
+          writeNdjson(res, { type: 'delta', text: tail });
+        }
+        if (converter.tripped && !streamedOutput) {
+          const safeRefusal = converter.finalizeFullText(rawOutput);
+          streamedOutput = safeRefusal;
+          writeNdjson(res, { type: 'delta', text: safeRefusal });
+        }
+        markNodeSuccess('gemini-4-hydrogen');
+      } catch (err: any) {
+        markNodeFailure('gemini-4-hydrogen', String(err?.message || err));
+        streamedOutput = '';
+        rawOutput = '';
       }
     }
 
-    // Gateway streaming path (DeepSeek / local Ollama / Custom API / fallback)
-    if (!accumulatedText) {
+    if (!streamedOutput && !converter.tripped) {
       const gatewayModelId = hasCustomKey
         ? 'custom'
         : requestedModel && !requestedModel.startsWith('gemini')
           ? requestedModel
           : aiGateway.getChatModelId();
-      resolvedModelName = gatewayModelId;
 
+      const fallbackConverter = createOneAiOutputConverter();
       const gwResult = await aiGateway.generateContent(
         gatewayModelId,
         fullUserTurn,
         systemInstruction,
         (token) => {
-          accumulatedText += token;
-          writeNdjson(res, { type: 'delta', text: token });
+          rawOutput += token;
+          const safeToken = fallbackConverter.push(token);
+          if (safeToken) {
+            streamedOutput += safeToken;
+            writeNdjson(res, { type: 'delta', text: safeToken });
+          }
         },
         history,
-        mode === 'writing' ? 2048 : 4096
+        undefined
       );
 
-      if (!gwResult.success && !accumulatedText) {
+      const tail = fallbackConverter.flush();
+      if (tail) {
+        streamedOutput += tail;
+        writeNdjson(res, { type: 'delta', text: tail });
+      }
+      if (fallbackConverter.tripped && !streamedOutput) {
+        const safeRefusal = fallbackConverter.finalizeFullText(rawOutput);
+        streamedOutput = safeRefusal;
+        writeNdjson(res, { type: 'delta', text: safeRefusal });
+      }
+
+      if (!gwResult.success && !streamedOutput) {
         writeNdjson(res, {
           type: 'error',
-          error: gwResult.errorMessage || (isZh ? 'AI 模型服务当前不可用，请检查服务端模型配置或稍后重试。' : 'AI model service unavailable.'),
+          error: sanitizeVisibleError(
+            gwResult.errorMessage,
+            isZh ? 'ONE AI 引擎节点当前繁忙，请稍后重试。' : 'ONE AI engine nodes are currently busy. Please try again.'
+          ),
         });
         res.end();
         return;
@@ -590,9 +670,36 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
       totalTokens = gwResult.tokens;
     }
 
-    const artifacts = extractArtifactsFromMarkdown(accumulatedText);
+    if (willSearch && sources.length > 0 && streamedOutput.length >= 160 && !/\[\d+\]/.test(streamedOutput)) {
+      const sourcesSummary = sources.map((s) => `[${s.index}] ${s.title} (${s.url}): ${s.snippet}`).join('\n');
+      const addendum = await refineResearchOutputIfNeeded({
+        prompt,
+        draft: streamedOutput,
+        sourcesSummary,
+        isZh,
+      });
+      if (addendum) {
+        streamedOutput += addendum;
+        writeNdjson(res, { type: 'delta', text: addendum });
+      }
+    }
+
+    const finalNormalized = converter.finalizeFullText(streamedOutput || rawOutput);
+    const artifacts = extractArtifactsFromMarkdown(finalNormalized);
     for (const art of artifacts) {
       writeNdjson(res, { type: 'artifact', artifact: art });
+    }
+
+    const savedMemories = persistDirectHubMemories(subjectKey, prompt);
+    if (savedMemories.length > 0) {
+      writeNdjson(res, {
+        type: 'memory_saved',
+        items: savedMemories.map((m) => ({
+          id: m.id,
+          category: m.category,
+          summary: m.summary,
+        })),
+      });
     }
 
     writeNdjson(res, { type: 'step', id: 'synthesize', status: 'done' });
@@ -602,7 +709,7 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
     });
     writeNdjson(res, {
       type: 'done',
-      model: resolvedModelName,
+      model: 'ONE AI',
       tokens: totalTokens,
       durationMs: Date.now() - startedAt,
     });
@@ -610,7 +717,7 @@ export async function handleAIHubStream(req: Request, res: Response, store: Sear
   } catch (err: any) {
     writeNdjson(res, {
       type: 'error',
-      error: err?.message || (isZh ? '请求执行中断' : 'Stream failed'),
+      error: sanitizeVisibleError(err?.message, isZh ? '请求执行中断，请稍后重试。' : 'Stream failed. Please try again.'),
     });
     res.end();
   }

@@ -343,6 +343,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
   const [inlineBrowserUrl, setInlineBrowserUrl] = useState('');
   const [artifactDrawerOpen, setArtifactDrawerOpen] = useState(false);
   const [activeArtifactId, setActiveArtifactId] = useState('');
+  const [savedCanvasArtifacts, setSavedCanvasArtifacts] = useState<ArtifactItem[]>([]);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState<Record<number, boolean>>({});
   const [editDraft, setEditDraft] = useState(msg.content);
@@ -942,6 +943,22 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
                     }))}
                     activeUrl={effectiveInlineUrl}
                     onSelectUrl={(nextUrl) => setInlineBrowserUrl(nextUrl)}
+                    onSaveToCanvas={({ title, url, content }) => {
+                      const item: ArtifactItem = {
+                        id: `web_${Date.now().toString(36)}`,
+                        title: title.slice(0, 48) || (isZh ? '网页提纯笔记' : 'Web Article'),
+                        kind: 'markdown',
+                        language: 'markdown',
+                        content: `# ${title}
+
+> 来源：${url}
+
+${content}`,
+                      };
+                      setSavedCanvasArtifacts((prev) => [...prev.filter((a) => a.title !== item.title), item]);
+                      setActiveArtifactId(item.id);
+                      setArtifactDrawerOpen(true);
+                    }}
                     compact
                     onToggleFullscreen={() => onOpenUrl(effectiveInlineUrl)}
                   />
@@ -975,17 +992,20 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
           </div>
         )}
 
-        {artifactDrawerOpen && inlineArtifacts.length > 0 && (
-          <div className="fixed inset-y-0 right-0 z-[70] w-full border-l border-[#E6E4DF] bg-[#FFFFFF] shadow-2xl md:w-[50vw]">
-            <ArtifactCanvas
-              lang={isZh ? 'zh' : 'en'}
-              artifacts={inlineArtifacts}
-              activeId={activeArtifactId || inlineArtifacts[0].id}
-              onSelectArtifact={setActiveArtifactId}
-              onClose={() => setArtifactDrawerOpen(false)}
-            />
-          </div>
-        )}
+        {artifactDrawerOpen && (inlineArtifacts.length > 0 || savedCanvasArtifacts.length > 0) && (() => {
+          const allArtifacts = [...inlineArtifacts, ...savedCanvasArtifacts];
+          return (
+            <div className="fixed inset-y-0 right-0 z-[70] w-full border-l border-[#E6E4DF] bg-[#FFFFFF] shadow-2xl md:w-[50vw]">
+              <ArtifactCanvas
+                lang={isZh ? 'zh' : 'en'}
+                artifacts={allArtifacts}
+                activeId={activeArtifactId || allArtifacts[0].id}
+                onSelectArtifact={setActiveArtifactId}
+                onClose={() => setArtifactDrawerOpen(false)}
+              />
+            </div>
+          );
+        })()}
 
         {/* Muse Three-Layer Execution Timeline */}
         {Array.isArray(activeTimeline) && activeTimeline.length > 0 && (

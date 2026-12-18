@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BookOpen,
   ExternalLink,
+  FilePlus2,
   Globe,
   Maximize2,
   Minimize2,
@@ -39,6 +40,7 @@ interface LiveEmbeddedBrowserProps {
   onSelectUrl: (url: string) => void;
   onUpdateTabs?: (tabs: EmbeddedBrowserTab[], activeUrl: string) => void;
   onSendPageToAI?: (payload: { title: string; url: string; content: string }) => void;
+  onSaveToCanvas?: (payload: { title: string; url: string; content: string }) => void;
   compact?: boolean;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
@@ -71,6 +73,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
   onSelectUrl,
   onUpdateTabs,
   onSendPageToAI,
+  onSaveToCanvas,
   compact = false,
   isFullscreen = false,
   onToggleFullscreen,
@@ -90,6 +93,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
   const [resolvedTitles, setResolvedTitles] = useState<Record<string, string>>({});
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const readerContainerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setAddressInput(activeUrl);
@@ -108,7 +112,6 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeUrl]);
 
-  // Listen to bridge postMessage from our rewritten proxy HTML so in-page link clicks navigate seamlessly
   useEffect(() => {
     const onMessage = (ev: MessageEvent) => {
       if (!ev.data || typeof ev.data !== 'object') return;
@@ -128,35 +131,41 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
     return () => window.removeEventListener('message', onMessage);
   }, [onSelectUrl]);
 
-  const loadCleanReader = useCallback(async (targetUrl: string) => {
-    if (!targetUrl) return;
-    setReaderLoading(true);
-    setReaderError(null);
-    try {
-      const res = await fetch(apiUrl('/api/browser/fetch-preview'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: targetUrl }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || (isZh ? '无法提纯此网页正文' : 'Unable to distill page'));
+  const loadCleanReader = useCallback(
+    async (targetUrl: string): Promise<CleanReaderData | null> => {
+      if (!targetUrl) return null;
+      setReaderLoading(true);
+      setReaderError(null);
+      try {
+        const res = await fetch(apiUrl('/api/browser/fetch-preview'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: targetUrl }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || (isZh ? '无法提纯此网页正文' : 'Unable to distill page'));
+        }
+        const parsed: CleanReaderData = {
+          url: targetUrl,
+          title: data.title || extractDomain(targetUrl),
+          author: data.author,
+          readTime: data.readTime,
+          content: data.content || '',
+          headings: Array.isArray(data.headings) ? data.headings : [],
+          links: Array.isArray(data.links) ? data.links : [],
+        };
+        setReaderData(parsed);
+        return parsed;
+      } catch (err: any) {
+        setReaderError(err?.message || (isZh ? '正文提纯失败' : 'Distill failed'));
+        return null;
+      } finally {
+        setReaderLoading(false);
       }
-      setReaderData({
-        url: targetUrl,
-        title: data.title || extractDomain(targetUrl),
-        author: data.author,
-        readTime: data.readTime,
-        content: data.content || '',
-        headings: Array.isArray(data.headings) ? data.headings : [],
-        links: Array.isArray(data.links) ? data.links : [],
-      });
-    } catch (err: any) {
-      setReaderError(err?.message || (isZh ? '正文提纯失败' : 'Distill failed'));
-    } finally {
-      setReaderLoading(false);
-    }
-  }, [isZh]);
+    },
+    [isZh]
+  );
 
   useEffect(() => {
     if (viewMode === 'reader' && activeUrl && (!readerData || readerData.url !== activeUrl)) {
@@ -230,6 +239,19 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
     }
   };
 
+  const handleJumpToHeading = (headingText: string) => {
+    const container = readerContainerRef.current;
+    if (!container) return;
+    const norm = headingText.trim().toLowerCase();
+    const candidates = container.querySelectorAll('p, h2, h3');
+    for (const el of candidates) {
+      if (el.textContent && el.textContent.toLowerCase().includes(norm.slice(0, 24))) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        break;
+      }
+    }
+  };
+
   const proxySrc = useMemo(() => {
     if (!activeUrl) return '';
     return apiUrl(`/api/browser/page?url=${encodeURIComponent(activeUrl)}&_t=${reloadTick}`);
@@ -246,7 +268,6 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
         compact ? 'rounded-2xl border border-[#E5E7EB] dark:border-[#27272A]' : 'h-full'
       }`}
     >
-      {/* Top Toolbar: Nav + Address/Search + Mode + Actions */}
       <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E5E7EB] dark:border-[#27272A] bg-[#F9FAFB] dark:bg-[#111215] px-3 py-2">
         <div className="flex items-center gap-0.5">
           <button
@@ -277,7 +298,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
           </button>
         </div>
 
-        <form onSubmit={(e) => void handleAddressSubmit(e)} className="flex min-w-[160px] flex-1 items-center">
+        <form onSubmit={(e) => void handleAddressSubmit(e)} className="flex min-w-[150px] flex-1 items-center">
           <div className="relative flex w-full items-center">
             <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#9CA3AF]" />
             <input
@@ -326,13 +347,37 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
                   onSendPageToAI({ title: readerData.title, url: activeUrl, content: readerData.content });
                   return;
                 }
-                await loadCleanReader(activeUrl);
+                const loaded = await loadCleanReader(activeUrl);
+                if (loaded) {
+                  onSendPageToAI({ title: loaded.title, url: activeUrl, content: loaded.content });
+                }
               }}
               className="hidden h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] px-2.5 text-[11px] font-medium text-[#111827] dark:text-[#F3F4F6] hover:bg-[#F3F4F6] dark:hover:bg-[#27272A] sm:inline-flex whitespace-nowrap shrink-0 transition-colors"
               title={isZh ? '引用当前网页继续向 AI 提问' : 'Ask AI about this page'}
             >
               <Sparkles className="h-3 w-3 text-[#2563EB]" />
               <span>{isZh ? '问 AI' : 'Ask AI'}</span>
+            </button>
+          )}
+
+          {onSaveToCanvas && activeUrl && (
+            <button
+              type="button"
+              onClick={async () => {
+                if (readerData && readerData.url === activeUrl) {
+                  onSaveToCanvas({ title: readerData.title, url: activeUrl, content: readerData.content });
+                  return;
+                }
+                const loaded = await loadCleanReader(activeUrl);
+                if (loaded) {
+                  onSaveToCanvas({ title: loaded.title, url: activeUrl, content: loaded.content });
+                }
+              }}
+              className="hidden h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] px-2.5 text-[11px] font-medium text-[#111827] dark:text-[#F3F4F6] hover:bg-[#F3F4F6] dark:hover:bg-[#27272A] sm:inline-flex whitespace-nowrap shrink-0 transition-colors"
+              title={isZh ? '将提纯网页存入画布以排版和导出' : 'Save clean article to Artifact Canvas'}
+            >
+              <FilePlus2 className="h-3 w-3 text-[#6B7280]" />
+              <span>{isZh ? '存入画布' : 'To Canvas'}</span>
             </button>
           )}
 
@@ -372,7 +417,6 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
         </div>
       </div>
 
-      {/* Multi-Tab Search Strip */}
       {tabs.length > 0 && (
         <div className="flex items-center gap-1 overflow-x-auto border-b border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#141518] px-3 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {tabs.map((tab, idx) => {
@@ -397,7 +441,6 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
         </div>
       )}
 
-      {/* Viewport */}
       <div className={`relative min-h-0 flex-1 ${compact ? 'h-[380px]' : ''}`}>
         {!activeUrl ? (
           <div className="flex h-full min-h-[260px] flex-col items-center justify-center p-6 text-center text-xs text-[#6B7280]">
@@ -417,7 +460,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
             />
           </div>
         ) : (
-          <div className="h-full overflow-y-auto bg-[#FFFFFF] dark:bg-[#0D0E10] p-5 sm:p-7">
+          <div ref={readerContainerRef} className="h-full overflow-y-auto bg-[#FFFFFF] dark:bg-[#0D0E10] p-5 sm:p-7">
             <div className="mx-auto max-w-[65ch]">
               {readerLoading ? (
                 <p className="text-xs text-[#6B7280]">{isZh ? '正在提纯网页正文内容…' : 'Distilling webpage content…'}</p>
@@ -448,6 +491,26 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
                     </div>
                     <h2 className="mt-1.5 text-lg font-semibold leading-snug">{readerData.title}</h2>
                   </div>
+
+                  {readerData.headings && readerData.headings.length > 0 && (
+                    <div className="rounded-xl bg-[#F7F7F8] dark:bg-[#17181C] px-3.5 py-2.5">
+                      <p className="mb-1.5 text-[11px] font-medium text-[#6B7280]">
+                        {isZh ? '文章结构目录' : 'Outline'}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {readerData.headings.slice(0, 8).map((hd, hIdx) => (
+                          <button
+                            key={hIdx}
+                            type="button"
+                            onClick={() => handleJumpToHeading(hd)}
+                            className="rounded-lg bg-[#FFFFFF] dark:bg-[#23252C] px-2 py-1 text-left text-[11px] text-[#374151] dark:text-[#D1D5DB] hover:bg-[#ECECEE] dark:hover:bg-[#27272A]"
+                          >
+                            {hd}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="space-y-3 text-[15px] leading-[1.7] text-[#111827] dark:text-[#F3F4F6]">
                     {readerData.content.split('\n\n').map((p, idx) => (
