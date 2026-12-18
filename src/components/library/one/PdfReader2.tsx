@@ -2234,7 +2234,6 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     if (readerLoadingPage === currentPage && !pageTextMap[currentPage]) return;
     const pageKey = `${book.id}:${currentPage}`;
     if (prefetchedPagesRef.current.has(pageKey) || prefetchingPagesRef.current.has(pageKey)) return;
-    prefetchingPagesRef.current.add(pageKey);
 
     const EN_STOP_WORDS = new Set([
       'that', 'this', 'with', 'from', 'they', 'have', 'were', 'been', 'will', 'would',
@@ -2271,6 +2270,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       .map(([w]) => w);
     if (topWords.length === 0) return;
 
+    prefetchingPagesRef.current.add(pageKey);
     const controller = new AbortController();
     // Page text is already available here; the old 350ms delay often lost
     // the race against the reader's first word tap.
