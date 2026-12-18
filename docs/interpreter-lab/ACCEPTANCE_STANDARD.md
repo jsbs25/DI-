@@ -87,3 +87,10 @@ A change is eligible for production only after:
 
 
 Packetization measurements must distinguish transport arithmetic from provider-observed performance. For each profile, replay the exact same PCM recording and record provider/model version, source direction, first source/target text/audio timestamps, p50/p95, partial revision cadence, final transcript quality, and dropped frames. Never use a calculated batching delay as a substitute for measured translation latency.
+
+
+## Deterministic transcript timing tests (added 2026-12-18)
+- Time-dependent reconciliation policies must accept an injectable monotonic/event clock in unit tests.
+- Test immediately below and exactly at each expiry threshold; assert both state transition and preserved source/translation stable prefixes.
+- Production callers may omit the clock and retain the existing wall-clock default.
+- A deterministic unit test proves policy behavior only; it does not replace browser-device, provider-latency, or multilingual speech evaluation.
