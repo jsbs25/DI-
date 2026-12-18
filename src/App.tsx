@@ -59,7 +59,7 @@ function lazyWithRetry<T extends React.ComponentType<any>>(
 }
 
 // Lazy-loaded workspaces for optimal LCP / INP / mobile bundle performance
-const AIHub = lazyWithRetry(() => import('./components/ai/sovereign/SovereignAIHub.tsx').then(m => ({ default: m.SovereignAIHub })));
+const AIHub = lazyWithRetry(() => import('./components/ai/AIHub.tsx').then(m => ({ default: m.AIHub })));
 const DigitalLibrary = lazyWithRetry(() => import('./components/library/DigitalLibrary.tsx').then(m => ({ default: m.DigitalLibrary })));
 const ArabicLearningHub = lazyWithRetry(() => import('./components/learning/ArabicLearningHub.tsx').then(m => ({ default: m.ArabicLearningHub })));
 const VenusMusicSpace = lazyWithRetry(() => import('./universe/VenusMusicSpace.tsx').then(m => ({ default: m.VenusMusicSpace })));
@@ -1466,7 +1466,7 @@ export default function App() {
           onUnreadSummaryChange={setUnreadSummary}
         />)}
         {hasOpenedAiHub && (
-          <div className={currentTab === 'aihub' ? `one-aihub-wrap h-full w-full max-w-full bg-[var(--i2-bg)] text-[var(--i2-text)] pb-[calc(5.5rem+var(--one-safe-bottom))] lg:pb-[calc(1.5rem+var(--one-safe-bottom))] box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
+          <div className={currentTab === 'aihub' ? `one-aihub-wrap h-full w-full max-w-full bg-[#FFFFFF] dark:bg-[#0D0E10] text-[#111827] dark:text-[#F3F4F6] pb-[var(--one-safe-bottom)] lg:pb-0 box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
             <AIHub lang={lang} theme={theme} onToggleTheme={toggleTheme} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
           </div>
         )}

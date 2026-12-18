@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { aiGateway } from '../aiGateway.ts';
+import { oneAiRouter } from '../oneAi/router.ts';
 import { searchEarthIndex, type SearchableStore } from '../jupiterSearch.ts';
 import { fetchAndExtract, searchWebProviders } from '../webFetcher.ts';
 import { getSafeBrowserFetchUrl } from '../browserProxyEngine.ts';
@@ -618,6 +619,50 @@ export async function handleAIHubStream(
         markNodeFailure('gemini-4-hydrogen', String(err?.message || err));
         streamedOutput = '';
         rawOutput = '';
+      }
+    }
+
+    if (!streamedOutput && !converter.tripped && !hasCustomKey && oneAiRouter.hasAnyUsableEngine()) {
+      try {
+        const routerConverter = createOneAiOutputConverter();
+        const unifiedMessages = [
+          ...(systemInstruction ? [{ role: 'system' as const, content: systemInstruction }] : []),
+          ...history.map((h) => ({ role: h.role as 'user' | 'assistant', content: h.content })),
+          { role: 'user' as const, content: fullUserTurn },
+        ];
+        const routerRes = await oneAiRouter.executeUnifiedTurn({
+          requestId: `hub_${Date.now().toString(36)}`,
+          userId: null,
+          subjectKey,
+          userTier: 'free',
+          prompt: fullUserTurn,
+          messages: unifiedMessages,
+          mode: willSearch ? 'research' : 'general',
+          preferFastest: !willSearch && mediaAttachments.length === 0,
+          reasoningEffort: plan.complexity === 'deep' ? 'medium' : 'low',
+          stream: true,
+          onDelta: (delta) => {
+            rawOutput += delta;
+            const safeDelta = routerConverter.push(delta);
+            if (safeDelta) {
+              streamedOutput += safeDelta;
+              writeNdjson(res, { type: 'delta', text: safeDelta });
+            }
+          },
+        });
+        const rTail = routerConverter.flush();
+        if (rTail) {
+          streamedOutput += rTail;
+          writeNdjson(res, { type: 'delta', text: rTail });
+        }
+        if (routerRes.success && !streamedOutput && routerRes.text) {
+          const safeFull = routerConverter.finalizeFullText(routerRes.text);
+          streamedOutput = safeFull;
+          writeNdjson(res, { type: 'delta', text: safeFull });
+        }
+        if (routerRes.totalTokens) totalTokens = routerRes.totalTokens;
+      } catch {
+        // fallback cleanly to aiGateway below
       }
     }
 
