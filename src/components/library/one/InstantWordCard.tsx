@@ -6,13 +6,14 @@ import {
   GraduationCap,
   Languages,
   Loader2,
+  Play,
   ShieldCheck,
   Volume2,
   X,
 } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
-import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
+import { getLibraryVoiceGender, speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
 import { cleanAiText } from '../../../utils/cleanAiText.ts';
 import type { LibraryLocale } from './libraryTypes.ts';
 import { oneToast, RingDots, Skeleton, WaveBars } from '../../ui/interactions.tsx';
@@ -60,6 +61,7 @@ export interface InstantWordCardProps {
   dark?: boolean;
   onClose: () => void;
   onDeepDive: (action: ReadingAiAction, word: string, contextSentence: string) => void;
+  onReadFromHere?: (contextSentence: string, chapterId?: string) => void;
 }
 
 // 会话缓存统一走 utils/wordLookup（与 AppleBookReader/PdfDocumentViewer 同一份，
@@ -76,6 +78,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
   dark = false,
   onClose,
   onDeepDive,
+  onReadFromHere,
 }) => {
   const uiRtl = locale === 'ar';
   const wordIsArabic = useMemo(() => /[\u0600-\u06FF]/.test(word), [word]);
@@ -222,6 +225,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
 
   const handlePlayAudio = () => {
     setSpeaking(true);
+    const voiceGender = getLibraryVoiceGender();
     if (entry?.audioUrl) {
       try {
         const audio = new Audio(entry.audioUrl);
@@ -233,6 +237,8 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
             text: word,
             lang: wordIsArabic ? 'ar' : book.language || 'en',
             module: 'library',
+            emotion: 'gentle',
+            voiceGender,
           });
         };
         void audio.play();
@@ -243,6 +249,8 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
       text: word,
       lang: wordIsArabic ? 'ar' : book.language || 'en',
       module: 'library',
+      emotion: 'gentle',
+      voiceGender,
       onEnd: () => setSpeaking(false),
       onError: () => setSpeaking(false),
     });
@@ -333,6 +341,17 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
             >
               {speaking ? <WaveBars live bars={3} /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
+            {onReadFromHere && (
+              <button
+                type="button"
+                onClick={() => onReadFromHere(contextSentence || word, chapterId)}
+                className="i2-pressable inline-flex items-center gap-1 px-2.5 h-8 rounded-full border border-current/15 text-[11.5px] font-medium hover:bg-black/5 dark:hover:bg-white/10 whitespace-nowrap shrink-0 cursor-pointer"
+                title={locale === 'en' ? 'Start read-along from here' : locale === 'ar' ? 'ابدأ القراءة من هنا' : '从这句开始温柔伴读'}
+              >
+                <Play className="w-3 h-3 text-[var(--i2-seal)]" />
+                <span>{locale === 'en' ? 'Read from here' : locale === 'ar' ? 'اقرأ من هنا' : '从这句读'}</span>
+              </button>
+            )}
             {entry?.partOfSpeech && (
               <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--i2-seal)]/12 text-[var(--i2-seal)] font-medium">
                 {entry.partOfSpeech}

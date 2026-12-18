@@ -25,7 +25,14 @@ import type { LibraryTranslationStyle, ReadingAiAction } from '../../../../serve
 import type { LibraryLocale } from './libraryTypes.ts';
 import { cleanAiText } from '../../../utils/cleanAiText.ts';
 import { consumeLibrarySseResponse } from '../../../utils/libraryAiStream.ts';
-import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
+import {
+  getLibraryVoiceGender,
+  setLibraryVoiceGender,
+  speakExpressively,
+  stopExpressiveSpeech,
+  subscribeLibraryVoiceGender,
+  type LibraryVoiceGender,
+} from '../../../utils/expressiveSpeech.ts';
 import { SegmentedControl, PulseDots, WaveBars, oneToast } from '../../ui/interactions.tsx';
 
 interface FactCheckWebSource {
@@ -249,6 +256,12 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
     const candidate = (selectedText || '').trim().split(/[\s،,.;:!?。！？]+/).find((w) => w.length >= 2) || '';
     setVocabInput(candidate.slice(0, 60));
   }, [open, selectedText]);
+
+  const [voiceGender, setVoiceGender] = useState<LibraryVoiceGender>(() => getLibraryVoiceGender());
+
+  useEffect(() => {
+    return subscribeLibraryVoiceGender((next) => setVoiceGender(next));
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -644,12 +657,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
     }
   };
 
-  const handleToggleSpeak = () => {
-    if (speaking) {
-      stopExpressiveSpeech();
-      setSpeaking(false);
-      return;
-    }
+  const startSpeakingAnswer = (genderOverride?: LibraryVoiceGender) => {
     const clean = cleanAiText(answer).trim();
     if (!clean) return;
     setSpeaking(true);
@@ -657,10 +665,29 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
       text: clean.slice(0, 1200),
       lang: locale,
       module: 'library',
-      emotion: 'warm_tutor',
+      emotion: 'gentle',
+      voiceGender: genderOverride || voiceGender,
       onEnd: () => setSpeaking(false),
       onError: () => setSpeaking(false),
     });
+  };
+
+  const handleToggleSpeak = () => {
+    if (speaking) {
+      stopExpressiveSpeech();
+      setSpeaking(false);
+      return;
+    }
+    startSpeakingAnswer();
+  };
+
+  const handleSwitchVoiceGender = (nextGender: LibraryVoiceGender) => {
+    setVoiceGender(nextGender);
+    setLibraryVoiceGender(nextGender);
+    if (speaking) {
+      stopExpressiveSpeech();
+      window.setTimeout(() => startSpeakingAnswer(nextGender), 20);
+    }
   };
 
   const handleSendToLanguageCenter = async () => {
@@ -1145,6 +1172,29 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
                       <FileText className="w-3.5 h-3.5" />
                       {locale === 'en' ? 'Study Notes' : locale === 'ar' ? 'مادة دراسية' : '整理讲义'}
                     </button>
+
+                    <div className="inline-flex items-center gap-0.5 rounded-lg border border-current/12 p-0.5 bg-black/[0.025] dark:bg-white/[0.04] ms-auto shrink-0">
+                      {(
+                        [
+                          { id: 'auto' as const, zh: '自动', en: 'Auto', ar: 'تلقائي' },
+                          { id: 'female' as const, zh: '女声', en: 'Female', ar: 'أنثى' },
+                          { id: 'male' as const, zh: '男声', en: 'Male', ar: 'ذكر' },
+                        ]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleSwitchVoiceGender(opt.id)}
+                          className={`px-2 py-1 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                            voiceGender === opt.id
+                              ? 'bg-[var(--i2-seal)] text-white shadow-xs'
+                              : 'opacity-70 hover:opacity-100'
+                          }`}
+                        >
+                          {opt[locale]}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   {/* Send Vocabulary directly to ONE Language Center */}

@@ -32,6 +32,7 @@ import {
 } from './server/urlSafety.ts';
 import { Modality, ThinkingLevel } from '@google/genai';
 import { aiGateway } from './server/aiGateway.ts';
+import { resolveGentleVoiceProfile, streamGentleSpeechPcm, synthesizeGentleSpeechAudio } from './server/ai/neuralGentleTts.ts';
 import { DIALECT_PROFILES, normalizeRegister, translateStructured } from './server/translationEngine.ts';
 import { createOneAiAdminRouter } from './server/oneAi/adminRoutes.ts';
 import { createOneSearchRouter } from './server/search/index.ts';
@@ -9237,7 +9238,7 @@ app.post('/api/ai/voice-turn', async (req, res) => {
 
 // ONE Reader low-latency TTS: stream raw PCM chunks as soon as Gemini/Piper produces them.
 app.post('/api/ai/tts/stream', async (req, res) => {
-  const { text, voiceName, emotion, module: speechModule = 'library', lang = 'zh', locale } = req.body || {};
+  const { text, voiceName, voiceGender, emotion, module: speechModule = 'library', lang = 'zh', locale } = req.body || {};
   const TTS_LOCALE_ALLOWLIST = new Set(['ar-SA', 'en-US', 'en-GB', 'fr-FR', 'fr-CA', 'es-ES', 'es-MX', 'ja-JP', 'ko-KR', 'ru-RU', 'de-DE', 'de-AT', 'it-IT', 'zh-CN', 'zh-TW']);
   const safeLocale = typeof locale === 'string' && TTS_LOCALE_ALLOWLIST.has(locale) ? locale : '';
   const cleanText = typeof text === 'string' ? stripAiControlTags(text).reply.trim().slice(0, 600) : '';
@@ -9249,9 +9250,21 @@ app.post('/api/ai/tts/stream', async (req, res) => {
     lang: typeof lang === 'string' ? lang : 'zh',
     locale: safeLocale || undefined,
   });
-  const safeVoice: ExpressiveVoiceName = ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName)
-    ? (String(voiceName) as ExpressiveVoiceName)
-    : expressiveSpec.voiceName;
+  const gentleProfile = resolveGentleVoiceProfile({
+    text: cleanText,
+    lang: typeof lang === 'string' ? lang : 'zh',
+    locale: safeLocale || undefined,
+    voiceGender: typeof voiceGender === 'string' ? voiceGender : undefined,
+    voiceName: typeof voiceName === 'string' ? voiceName : undefined,
+    module: typeof speechModule === 'string' ? speechModule : 'library',
+    emotion: typeof emotion === 'string' ? emotion : undefined,
+  });
+  const safeVoice: ExpressiveVoiceName =
+    typeof voiceGender === 'string' && (voiceGender === 'female' || voiceGender === 'male')
+      ? gentleProfile.geminiVoice
+      : ALLOWED_EXPRESSIVE_VOICES.has(String(voiceName || '') as ExpressiveVoiceName)
+        ? (String(voiceName) as ExpressiveVoiceName)
+        : expressiveSpec.voiceName;
 
   const controller = new AbortController();
   const abortOnDisconnect = () => {
@@ -9350,6 +9363,34 @@ app.post('/api/ai/tts/stream', async (req, res) => {
         });
       }
     }
+    if (chunksSent === 0 && !controller.signal.aborted) {
+      const neuralRes = await streamGentleSpeechPcm({
+        text: cleanText,
+        lang: typeof lang === 'string' ? lang : 'zh',
+        locale: safeLocale || undefined,
+        voiceGender: typeof voiceGender === 'string' ? voiceGender : undefined,
+        voiceName: safeVoice,
+        module: typeof speechModule === 'string' ? speechModule : 'library',
+        emotion: typeof emotion === 'string' ? emotion : undefined,
+        signal: controller.signal,
+        onChunk: async (data) => {
+          chunksSent += 1;
+          await writeFrame({ type: 'audio', data });
+        },
+      });
+      if (neuralRes.chunksSent > 0) {
+        provider = 'Neural Gentle TTS';
+        model = neuralRes.model;
+        voice = neuralRes.voice;
+        recordBossModuleAiEvent('voice', {
+          provider,
+          model,
+          voice,
+          latencyMs: Date.now() - startedAt,
+          status: 'ok',
+        });
+      }
+    }
 
     if (!controller.signal.aborted && !res.writableEnded) {
       await writeFrame(chunksSent > 0
@@ -9371,7 +9412,7 @@ app.post('/api/ai/tts/stream', async (req, res) => {
 });
 
 app.post('/api/ai/tts', async (req, res) => {
-  const { text, voiceName, emotion, module: speechModule = 'general', lang = 'zh', locale } = req.body || {};
+  const { text, voiceName, voiceGender, emotion, module: speechModule = 'general', lang = 'zh', locale } = req.body || {};
   // 发音变体（语言中心英式/美式等）：只接受白名单 locale，防止任意值透传
   const TTS_LOCALE_ALLOWLIST = new Set(['ar-SA', 'en-US', 'en-GB', 'fr-FR', 'fr-CA', 'es-ES', 'es-MX', 'ja-JP', 'ko-KR', 'ru-RU', 'de-DE', 'de-AT', 'it-IT', 'zh-CN', 'zh-TW']);
   const safeLocale = typeof locale === 'string' && TTS_LOCALE_ALLOWLIST.has(locale) ? locale : '';
@@ -9512,8 +9553,32 @@ app.post('/api/ai/tts', async (req, res) => {
     }
   }
   const ai = getGeminiTtsClient();
-  if (!ai) {
-    return res.status(503).json({ success: false, error: 'GEMINI_API_KEY not configured' });
+  if (!ai || (String(speechModule) === 'library' && typeof voiceGender === 'string' && (voiceGender === 'female' || voiceGender === 'male'))) {
+    const gentleRes = await synthesizeGentleSpeechAudio({
+      text: cleanText,
+      lang: typeof lang === 'string' ? lang : 'zh',
+      locale: safeLocale || undefined,
+      voiceGender: typeof voiceGender === 'string' ? voiceGender : undefined,
+      voiceName: typeof voiceName === 'string' ? voiceName : undefined,
+      module: typeof speechModule === 'string' ? speechModule : 'library',
+      emotion: typeof emotion === 'string' ? emotion : undefined,
+    });
+    if (gentleRes) {
+      const buf = Buffer.from(gentleRes.audioBase64, 'base64');
+      return res.json({
+        success: true,
+        mimeType: gentleRes.mimeType,
+        model: gentleRes.model,
+        voiceName: gentleRes.voiceName,
+        voiceGender: gentleRes.resolvedGender,
+        audioBase64: gentleRes.audioBase64,
+        cached: gentleRes.cached,
+        ...timingsFor(buf),
+      });
+    }
+    if (!ai) {
+      return res.status(503).json({ success: false, error: 'TTS service unavailable' });
+    }
   }
 
   const ttsStartedAt = Date.now();
@@ -9669,6 +9734,28 @@ app.post('/api/ai/tts', async (req, res) => {
     status: 'error',
     error: lastErr?.message || 'TTS generation failed',
   });
+  const gentleFallback = await synthesizeGentleSpeechAudio({
+    text: cleanText,
+    lang: typeof lang === 'string' ? lang : 'zh',
+    locale: safeLocale || undefined,
+    voiceGender: typeof voiceGender === 'string' ? voiceGender : undefined,
+    voiceName: typeof voiceName === 'string' ? voiceName : undefined,
+    module: typeof speechModule === 'string' ? speechModule : 'library',
+    emotion: typeof emotion === 'string' ? emotion : undefined,
+  });
+  if (gentleFallback) {
+    const buf = Buffer.from(gentleFallback.audioBase64, 'base64');
+    return res.json({
+      success: true,
+      mimeType: gentleFallback.mimeType,
+      model: gentleFallback.model,
+      voiceName: gentleFallback.voiceName,
+      voiceGender: gentleFallback.resolvedGender,
+      audioBase64: gentleFallback.audioBase64,
+      cached: gentleFallback.cached,
+      ...timingsFor(buf),
+    });
+  }
   return res.status(502).json({ success: false, error: lastErr?.message || 'TTS generation failed' });
 });
 
@@ -10218,7 +10305,15 @@ app.get('/api/ai/files/:name', (req, res) => {
 
 app.get('/api/ai/tts', async (req, res) => {
   const rawText = typeof req.query.text === 'string' ? req.query.text.trim() : '';
-  const langParam = req.query.lang === 'en' ? 'en' : 'zh';
+  const langParam = typeof req.query.lang === 'string' && req.query.lang.trim() ? req.query.lang.trim() : 'zh';
+  const voiceGenderParam = typeof req.query.voiceGender === 'string' ? req.query.voiceGender.trim() : 'auto';
+  const gentleAudio = rawText ? await synthesizeGentleSpeechAudio({ text: rawText.slice(0, 220), lang: langParam, voiceGender: voiceGenderParam, module: 'library', emotion: 'gentle' }) : null;
+  if (gentleAudio) {
+    const gBuf = Buffer.from(gentleAudio.audioBase64, 'base64');
+    res.setHeader('Content-Type', gentleAudio.mimeType || 'audio/mpeg');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    return res.send(gBuf);
+  }
   const spdNum = Math.max(3, Math.min(6, Number(req.query.spd) || 5));
   if (!rawText) return res.status(400).json({ success: false, error: 'text required' });
 

@@ -15,6 +15,7 @@ import {
 } from '../components/ai/webAudioLipSyncAnalyzer.ts';
 
 export type SpeechModule = 'language' | 'library' | 'floating' | 'general';
+export type LibraryVoiceGender = 'auto' | 'female' | 'male';
 export type SpeechEmotion =
   | 'heartfelt'
   | 'warm_tutor'
@@ -24,11 +25,65 @@ export type SpeechEmotion =
   | 'encouraging'
   | 'empathetic';
 
+const LIBRARY_VOICE_GENDER_KEY = 'one_library_voice_gender_v1';
+const LIBRARY_TTS_RATE_KEY = 'one_library_tts_rate_v1';
+const LIBRARY_VOICE_GENDER_EVENT = 'one-library-voice-gender-changed';
+
+export function getLibraryVoiceGender(): LibraryVoiceGender {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const raw = window.localStorage.getItem(LIBRARY_VOICE_GENDER_KEY);
+    if (raw === 'female' || raw === 'male' || raw === 'auto') return raw;
+  } catch {}
+  return 'auto';
+}
+
+export function setLibraryVoiceGender(gender: LibraryVoiceGender): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LIBRARY_VOICE_GENDER_KEY, gender);
+    window.dispatchEvent(new CustomEvent<LibraryVoiceGender>(LIBRARY_VOICE_GENDER_EVENT, { detail: gender }));
+  } catch {}
+}
+
+export function subscribeLibraryVoiceGender(cb: (gender: LibraryVoiceGender) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = (ev: Event) => {
+    const custom = ev as CustomEvent<LibraryVoiceGender>;
+    const next = custom?.detail;
+    if (next === 'auto' || next === 'female' || next === 'male') {
+      cb(next);
+    } else {
+      cb(getLibraryVoiceGender());
+    }
+  };
+  window.addEventListener(LIBRARY_VOICE_GENDER_EVENT, handler);
+  return () => window.removeEventListener(LIBRARY_VOICE_GENDER_EVENT, handler);
+}
+
+export function getLibraryTtsRate(): number {
+  if (typeof window === 'undefined') return 1.0;
+  try {
+    const raw = Number(window.localStorage.getItem(LIBRARY_TTS_RATE_KEY));
+    if (Number.isFinite(raw) && raw >= 0.7 && raw <= 1.6) return raw;
+  } catch {}
+  return 1.0;
+}
+
+export function setLibraryTtsRate(rate: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const clamped = Math.max(0.7, Math.min(1.6, Number(rate) || 1.0));
+    window.localStorage.setItem(LIBRARY_TTS_RATE_KEY, String(clamped));
+  } catch {}
+}
+
 export interface ExpressiveSpeakOptions {
   text: string;
   lang?: 'zh' | 'en' | 'ar' | string;
   module?: SpeechModule;
   emotion?: SpeechEmotion;
+  voiceGender?: LibraryVoiceGender;
   voiceName?: string;
   rate?: number;
   /** 发音变体 locale（如 en-GB 英式、en-US 美式）；语言中心未传时自动读陪练偏好 */
@@ -93,7 +148,8 @@ class ExpressivePcmStreamPlayer {
     this.context = context;
     this.playbackRate = Math.max(0.65, Math.min(1.5, playbackRate || 1));
     this.gain = context.createGain();
-    this.gain.gain.value = 0.88;
+    this.gain.gain.setValueAtTime(0.01, context.currentTime);
+    this.gain.gain.linearRampToValueAtTime(0.9, context.currentTime + 0.018);
     this.compressor = context.createDynamicsCompressor();
     this.compressor.threshold.value = -18;
     this.compressor.knee.value = 12;
@@ -226,6 +282,7 @@ async function playExpressivePcmStream(params: {
   resolvedLang: string;
   mod: SpeechModule;
   emotion: SpeechEmotion;
+  voiceGender?: LibraryVoiceGender;
   voiceName?: string;
   locale?: string;
   rate: number;
@@ -256,6 +313,7 @@ async function playExpressivePcmStream(params: {
         lang: params.resolvedLang,
         module: params.mod,
         emotion: params.emotion,
+        voiceGender: params.voiceGender,
         voiceName: params.voiceName,
         locale: params.locale || undefined,
       }),
@@ -448,10 +506,11 @@ function expressiveSpeechCacheKey(params: {
   resolvedLang: string;
   mod: SpeechModule;
   emotion: SpeechEmotion;
+  voiceGender?: LibraryVoiceGender;
   voiceName?: string;
   locale?: string;
 }): string {
-  return `${params.mod}:${params.emotion}:${params.voiceName || 'default'}:${params.locale || params.resolvedLang}:${params.cleanText}`;
+  return `${params.mod}:${params.emotion}:${params.voiceGender || 'auto'}:${params.voiceName || 'default'}:${params.locale || params.resolvedLang}:${params.cleanText}`;
 }
 
 async function readExpressivePcmStream(
@@ -506,6 +565,7 @@ async function requestExpressivePcmPrefetch(params: {
   resolvedLang: string;
   mod: SpeechModule;
   emotion: SpeechEmotion;
+  voiceGender?: LibraryVoiceGender;
   voiceName?: string;
   locale?: string;
 }): Promise<string[] | null> {
@@ -520,6 +580,7 @@ async function requestExpressivePcmPrefetch(params: {
         lang: params.resolvedLang,
         module: params.mod,
         emotion: params.emotion,
+        voiceGender: params.voiceGender,
         voiceName: params.voiceName,
         locale: params.locale || undefined,
       }),
@@ -589,6 +650,7 @@ async function fetchExpressiveTtsAudioUrl(params: {
   resolvedLang: string;
   mod: SpeechModule;
   emotion: SpeechEmotion;
+  voiceGender?: LibraryVoiceGender;
   voiceName?: string;
   locale?: string;
   signal?: AbortSignal;
@@ -605,10 +667,6 @@ async function fetchExpressiveTtsAudioUrl(params: {
   const task = (async (): Promise<string | null> => {
     if (params.signal?.aborted) return null;
     try {
-      // The server already owns the Gemini model fallback chain. Repeating the
-      // same full synthesis request after a 502 can add another 30+ seconds and
-      // duplicate model work, so the client makes one POST and uses its existing
-      // secondary audio fallback only when this request genuinely fails.
       const res = await fetch('/api/ai/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -619,6 +677,7 @@ async function fetchExpressiveTtsAudioUrl(params: {
           lang: params.resolvedLang,
           module: params.mod,
           emotion: params.emotion,
+          voiceGender: params.voiceGender,
           voiceName: params.voiceName,
           locale: params.locale || undefined,
           segments: params.segments && params.segments.length > 0 ? params.segments : undefined,
@@ -632,9 +691,9 @@ async function fetchExpressiveTtsAudioUrl(params: {
       if (params.onTimings && Array.isArray(data.timings)) {
         try { params.onTimings(data.timings); } catch {}
       }
-      const wavUrl = base64ToWavUrl(data.audioBase64, data.mimeType || 'audio/wav');
-      cacheAudioUrl(cacheKey, wavUrl);
-      return wavUrl;
+      const audioUrl = base64ToWavUrl(data.audioBase64, data.mimeType || 'audio/wav');
+      cacheAudioUrl(cacheKey, audioUrl);
+      return audioUrl;
     } catch (err: any) {
       if (err?.name === 'AbortError' || params.signal?.aborted) return null;
       return null;
@@ -647,8 +706,31 @@ async function fetchExpressiveTtsAudioUrl(params: {
   return task;
 }
 
+export function hasCachedExpressiveSpeech(
+  opts: Pick<ExpressiveSpeakOptions, 'text' | 'lang' | 'module' | 'emotion' | 'voiceGender' | 'voiceName' | 'locale'>
+): boolean {
+  const cleanText = String(opts.text || '').trim().slice(0, 600);
+  if (!cleanText) return false;
+  const resolvedLang = normalizeLang(opts.lang, cleanText);
+  const mod: SpeechModule = opts.module || 'library';
+  const emotion: SpeechEmotion =
+    opts.emotion || (mod === 'language' ? 'warm_tutor' : mod === 'library' ? 'storyteller' : 'heartfelt');
+  const voiceGender: LibraryVoiceGender =
+    opts.voiceGender || (mod === 'library' ? getLibraryVoiceGender() : 'auto');
+  const key = expressiveSpeechCacheKey({
+    cleanText,
+    resolvedLang,
+    mod,
+    emotion,
+    voiceGender,
+    voiceName: opts.voiceName,
+    locale: opts.locale,
+  });
+  return pcmPrefetchCache.has(key) || audioUrlCache.has(key);
+}
+
 export async function prefetchExpressiveSpeech(
-  opts: Pick<ExpressiveSpeakOptions, 'text' | 'lang' | 'module' | 'emotion' | 'voiceName' | 'locale'>
+  opts: Pick<ExpressiveSpeakOptions, 'text' | 'lang' | 'module' | 'emotion' | 'voiceGender' | 'voiceName' | 'locale'>
 ): Promise<void> {
   const cleanText = String(opts.text || '').trim().slice(0, 600);
   if (!cleanText) return;
@@ -656,11 +738,14 @@ export async function prefetchExpressiveSpeech(
   const mod: SpeechModule = opts.module || 'library';
   const emotion: SpeechEmotion =
     opts.emotion || (mod === 'language' ? 'warm_tutor' : mod === 'library' ? 'storyteller' : 'heartfelt');
+  const voiceGender: LibraryVoiceGender =
+    opts.voiceGender || (mod === 'library' ? getLibraryVoiceGender() : 'auto');
   const params = {
     cleanText,
     resolvedLang,
     mod,
     emotion,
+    voiceGender,
     voiceName: opts.voiceName,
     locale: opts.locale,
   };
@@ -676,7 +761,6 @@ export async function prefetchExpressiveSpeech(
           cacheExpressivePcmPrefetch(key, chunks);
           return chunks;
         }
-        // Older server deployments keep the established unary warm-up fallback.
         await fetchExpressiveTtsAudioUrl(params);
         return null;
       })().finally(() => {
@@ -787,6 +871,8 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
   const mod: SpeechModule = opts.module || 'language';
   const emotion: SpeechEmotion =
     opts.emotion || (mod === 'language' ? 'warm_tutor' : mod === 'library' ? 'storyteller' : 'heartfelt');
+  const voiceGender: LibraryVoiceGender =
+    opts.voiceGender || (mod === 'library' ? getLibraryVoiceGender() : 'auto');
   // 语言中心：未显式传口音/语速时，自动沿用陪练偏好（英式/美式等变体 + 慢/正常/快），
   // 保证朗读、跟读、词典发音与实时对话同一套发音与语速
   let locale = typeof opts.locale === 'string' && opts.locale ? opts.locale : '';
@@ -864,6 +950,7 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
         resolvedLang,
         mod,
         emotion,
+        voiceGender,
         voiceName: opts.voiceName,
         locale: locale || undefined,
       };
@@ -909,16 +996,14 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
       }
     }
 
-    // Older deployments without the streaming endpoint retain the previous unary path.
-    // When the stream endpoint responded but the synthesis failed, do not repeat the same
-    // full Gemini generation request; go directly to the existing lightweight fallback.
-    const shouldUseUnary = mod !== 'library' || streamAttempt === 'unavailable';
+    const shouldUseUnary = mod !== 'library' || streamAttempt === 'unavailable' || streamAttempt === 'failed';
     if (shouldUseUnary) {
-      const wavUrl = await fetchExpressiveTtsAudioUrl({
+      const audioUrl = await fetchExpressiveTtsAudioUrl({
         cleanText,
         resolvedLang,
         mod,
         emotion,
+        voiceGender,
         voiceName: opts.voiceName,
         locale: locale || undefined,
         signal: controller.signal,
@@ -926,18 +1011,15 @@ export async function speakExpressively(opts: ExpressiveSpeakOptions): Promise<b
         onTimings: opts.onTimings,
       });
       if (seq !== activePlaySeq) return false;
-      if (wavUrl) {
-        const ok = await playUrl(wavUrl);
+      if (audioUrl) {
+        const ok = await playUrl(audioUrl);
         if (ok) return true;
       }
     }
 
-    // Secondary network neural voice proxy before touching browser robotic TTS
-    if (resolvedLang === 'zh' || resolvedLang === 'en') {
-      const getUrl = `/api/ai/tts?text=${encodeURIComponent(cleanText.slice(0, 200))}&lang=${resolvedLang}`;
-      const okGet = await playUrl(getUrl);
-      if (okGet) return true;
-    }
+    const getUrl = `/api/ai/tts?text=${encodeURIComponent(cleanText.slice(0, 220))}&lang=${encodeURIComponent(resolvedLang)}&voiceGender=${encodeURIComponent(voiceGender)}`;
+    const okGet = await playUrl(getUrl);
+    if (okGet) return true;
   } catch (err: any) {
     if (err?.name === 'AbortError' || seq !== activePlaySeq) return false;
   } finally {
