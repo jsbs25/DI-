@@ -179,7 +179,6 @@ test('stale partial expiry is deterministic at the exact 1500ms boundary', () =>
   let state = createInitialTranscriptStore();
   state = applyPartialUpdate(state, livePartial('seg-old'), 'auto', 1_000);
   state = applyPartialUpdate(state, livePartial('seg-new'), 'auto', 2_499);
-  assert.equal(state.byId.segOld?.isFinalized, undefined);
   assert.equal(state.byId['seg-old'].isFinalized, false);
 
   state = applyPartialUpdate(state, livePartial('seg-newer'), 'auto', 2_500);
