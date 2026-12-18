@@ -5,7 +5,6 @@
  */
 import type { ToolDef } from './toolRegistry.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
-import { searchFourSourceVod, isSafeFourSourceVodUrl } from './vodMedia.ts';
 import { store } from '../store.ts';
 import { searchTmdbTitles, getTmdbDetail, getTmdbSeasonEpisodes } from '../tmdbCatalog.ts';
 import { findPlayableSources, titleMatchScore } from '../videoPlayable.ts';
@@ -102,7 +101,7 @@ export const LIVE_MEDIA_TOOL_DEFS: ToolDef[] = [
     name: 'open_live_media',
     category: 'app',
     description:
-      "Open a discreet inline player in the current ONE AI conversation. For movie/TV/anime requests, first use the site's existing TMDB + trusted embed matcher (Bilibili player, YouTube privacy-enhanced embeds, and Internet Archive public-domain/CC films); if no verified site result is found, fall back to the four configured VOD feeds and accept only verified direct HTTPS M3U8/MP4 URLs. For live-TV/4K/Arabic-news requests, use the curated broadcaster embeds. Never expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not claim playback succeeded unless a verified playable player was returned.",
+      "Open a discreet inline player in the current ONE AI conversation. For movie/TV/anime requests, first use the site's existing TMDB + trusted embed matcher (Bilibili player, YouTube privacy-enhanced embeds, and Internet Archive public-domain/CC films); if no verified official/public-domain result is found, honestly report no playable source; never use collection/VOD aggregator feeds. For live-TV/4K/Arabic-news requests, use the curated broadcaster embeds. Never expose provider names, URLs, source IDs, or tool details in user-facing copy. Do not claim playback succeeded unless a verified playable player was returned.",
     paramsSchema: {
       type: 'object',
       properties: {
@@ -310,14 +309,9 @@ export async function executeLiveMediaTool(args: Record<string, unknown>): Promi
     const sitePlayer = await searchNativeSiteVideo(query);
     if (sitePlayer) return { ok: true, mediaPlayer: sitePlayer };
 
-    // Keep the four explicitly configured VOD feeds as a secondary fallback.
-    if (isVodMediaEnabled()) {
-      const player = await searchFourSourceVod(query);
-      if (player && isSafeFourSourceVodUrl(player.streamUrl)) {
-        return { ok: true, mediaPlayer: player, sourceReceipt: player.sourceReceipt };
-      }
-    }
-    return { ok: false, error: 'No verified in-site or direct video source is currently available for this title.' };
+    // 2026-12-18 定版：只接正规源（B站/YouTube官方嵌入、Archive公版、TMDB目录），
+    // 不再回落任何采集站/VOD 聚合源；找不到就如实说没有可播片源。
+    return { ok: false, error: 'No verified official or public-domain video source is currently available for this title.' };
   }
   const normalizedQuery = normalize(query);
   let selected: LiveMediaEntry | undefined;

@@ -1197,8 +1197,8 @@ app.get('/api/key-applications/prices', (req, res) => {
 });
 
 app.post('/api/key-applications', async (req, res) => {
-  // 2026-12-11 全开放定版：钥匙码停止新售。已提交的申请仍走 claim / Boss 审批领钥匙。
-  return res.status(410).json({ success: false, error: '钥匙码已停止发售，网站现已开放浏览；私人空间请点 logo 登录。' });
+  // 2026-12-18 定版：解锁码收费取消，网站保持开放，不再发售钥匙码。
+  return res.status(410).json({ success: false, error: '网站现已开放浏览，无需解锁码；私人空间请点 logo 登录。' });
 });
 
 
@@ -5400,9 +5400,22 @@ app.post('/api/articles/:id/tip', (req, res) => {
   res.json({ success: true, tipsTotal: article.tipsTotal });
 });
 
-app.get('/api/videos', (req, res) => {
-  // 2026-12-11 视频下线：视频中心已停用，代码保留。
-  res.status(410).json({ success: false, error: '本站已没有视频功能。' });
+app.get('/api/videos', async (req, res) => {
+  // 2026-12-18 看视频恢复上架：只正规源目录（Internet Archive 公版/CC 官方嵌入），
+  // 游客与普通会员都可用，不接采集站。
+  const regionCtx = resolveRegionFromRequest(req);
+  try {
+    const films = await getArchiveOrgClassics(18);
+    const videos = films.map((f) => ({
+      ...archiveFilmToVideo(f, regionCtx.region),
+      sourceLabel: `Internet Archive · ${f.licenseLabel}`,
+      archiveYear: f.year,
+      archiveLicense: f.licenseLabel,
+    }));
+    return res.json({ success: true, videos });
+  } catch (err: any) {
+    return res.json({ success: true, videos: [], error: err?.message || 'videos failed' });
+  }
 });
 
 // -------------------------------------------------------------
@@ -13822,13 +13835,17 @@ app.post('/api/learning/basics/unit', async (req, res) => {
 // 8b3. FREE-QUOTA RECOMPOSED AI IMAGE & DIALOGUE ILLUSTRATION POOL
 // -------------------------------------------------------------
 app.get('/api/ai/image-pool/status', (_req, res) => {
-  // 2026-12-11 生图下线：图片池已停用，代码保留。
-  res.status(410).json({ success: false, error: '本站已没有生图功能。' });
+  // 2026-12-18 生图恢复上架：免费通道对游客与普通会员开放。
+  res.json({
+    success: true,
+    nodes: [
+      { id: 'free-pool', labelZh: 'ONE 免费生图池', configured: true, quotaNote: '免费通道', status: 'ready', cooldownRemainingSec: 0, successCount: 0 },
+    ],
+  });
 });
 
 app.post('/api/ai/generate-image', async (req, res) => {
-  // 2026-12-11 生图下线：不再生成图片，代码保留。
-  return res.status(410).json({ success: false, error: '本站已没有生图功能。' });
+  // 2026-12-18 生图恢复：免费通道，游客与普通会员都可用（不要求登录）。
   try {
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 600) : '';
     if (!prompt) {

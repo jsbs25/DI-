@@ -1202,8 +1202,7 @@ export default function App() {
     }
   }, [currentTab, authChecked, currentUser]);
 
-  // 2026-12-11 全开放定版：取消钥匙码门禁，未登录也能浏览全站；登录只在点 logo 后
-  // 的私人空间入口（AuthModal 薄层）发生。brand 页例外保留。
+  // 2026-12-18 定版：取消解锁码门禁，网站保持开放；登录只在点 logo 后的私人空间入口。
   if (!currentUser && currentTab === 'brand') {
       return (
         <>

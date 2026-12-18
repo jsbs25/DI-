@@ -165,12 +165,10 @@ export function checkAiChatRoundLimit(
   subjectKey: string,
   userTier: UserTier
 ): { allowed: boolean; roundsToday: number; limit: number } {
-  if (isAiChatRoundLimitExempt(user, userTier)) {
-    return { allowed: true, roundsToday: 0, limit: AI_CHAT_DAILY_ROUNDS_LIMIT };
-  }
+  // 2026-12-18 定版：所有功能开放，AI 聊天不再设每日轮次墙（只记账+RPM防滥用）。
   const roundsToday = oneAiDb.getChatRoundsToday(subjectKey);
   return {
-    allowed: roundsToday < AI_CHAT_DAILY_ROUNDS_LIMIT,
+    allowed: true,
     roundsToday,
     limit: AI_CHAT_DAILY_ROUNDS_LIMIT,
   };
@@ -192,12 +190,10 @@ export function checkAiLookupLimit(
   subjectKey: string,
   userTier: UserTier
 ): { allowed: boolean; roundsToday: number; limit: number } {
-  if (isAiChatRoundLimitExempt(user, userTier)) {
-    return { allowed: true, roundsToday: 0, limit: AI_LOOKUP_DAILY_LIMIT };
-  }
+  // 2026-12-18 定版：AI 查词不再设每日上限墙。
   const roundsToday = oneAiDb.getAiLookupRoundsToday(subjectKey);
   return {
-    allowed: roundsToday < AI_LOOKUP_DAILY_LIMIT,
+    allowed: true,
     roundsToday,
     limit: AI_LOOKUP_DAILY_LIMIT,
   };

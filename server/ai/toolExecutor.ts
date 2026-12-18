@@ -263,12 +263,10 @@ function libraryIntelHandler(name: string): VoiceToolHandler {
     if (!isLibraryIntelEnabled()) {
       return { ok: false, error: '图书馆智能功能还没开启（ONE_LIBRARY_INTEL 开关未打开）。' };
     }
-    if (!ctx.authUserId) {
-      return { ok: false, error: '需要先登录才能用图书馆工具。' };
-    }
     const tools = await getLibraryIntelTools();
     const r = await tools.executeLibraryIntelTool(name, args, {
-      userId: ctx.authUserId,
+      // 2026-12-18 功能全开放：游客用临时科目隔离，不再要求登录。
+      userId: ctx.authUserId || ctx.uid,
       lang: ctx.lang,
     });
     return r ?? { ok: false, error: '图书馆工具不存在。' };
@@ -300,12 +298,9 @@ function languageIntelHandler(name: string): VoiceToolHandler {
     if (!isLanguageIntelEnabled()) {
       return { ok: false, error: '语言智能功能还没开启（ONE_LANGUAGE_INTEL 开关未打开）。' };
     }
-    if (!ctx.authUserId) {
-      return { ok: false, error: '需要先登录才能用语言学习工具。' };
-    }
     const tools = await getLanguageIntelTools();
     const r = await tools.executeLanguageIntelTool(name, args, {
-      userId: ctx.authUserId,
+      userId: ctx.authUserId || ctx.uid,
       lang: ctx.lang,
     });
     return r ?? { ok: false, error: '语言工具不存在。' };
@@ -338,19 +333,19 @@ const handlers: Record<string, VoiceToolHandler> = {
   translate_text: async (args) => translateTextTool(args),
   search_open_catalog: async (args) => searchOpenCatalogTool(args),
   import_book_to_shelf: async (args, ctx) =>
-    importBookToShelfTool(args, { authUserId: ctx.authUserId, lang: ctx.lang, signal: ctx.signal }),
+    importBookToShelfTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang, signal: ctx.signal }),
   save_word_to_vocab: async (args, ctx) =>
-    saveWordToVocabTool(args, { authUserId: ctx.authUserId, lang: ctx.lang, signal: ctx.signal }),
+    saveWordToVocabTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang, signal: ctx.signal }),
   search_music: async (args) => searchMusicTool(args),
   // ONE LEARNING LOOP 跨模块学习闭环工具（图书馆 ↔ 语言中心 ↔ AI 中心）
   get_learning_loop_status: async (args, ctx) =>
-    getLearningLoopStatusTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
+    getLearningLoopStatusTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang }),
   generate_review_papers: async (args, ctx) =>
-    generateReviewPapersTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
+    generateReviewPapersTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang }),
   send_library_word_to_language: async (args, ctx) =>
-    sendLibraryWordToLanguageTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
+    sendLibraryWordToLanguageTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang }),
   configure_review_schedule: async (args, ctx) =>
-    configureReviewScheduleTool(args, { authUserId: ctx.authUserId, lang: ctx.lang }),
+    configureReviewScheduleTool(args, { authUserId: ctx.authUserId || ctx.uid, lang: ctx.lang }),
   // 天气（2026-11-28 Boss 验收未过修复）：复用站内免费天气服务 Open-Meteo，
   // 问天气先调本工具拿真实数据，不再走通用抓网页（weather.com.cn 抓取不稳）。
   get_weather: async (args, ctx) => {
@@ -2272,11 +2267,13 @@ export async function executeVoiceServerTool(
   const handler = handlers[name];
   if (!handler) return null;
   // 2026-12-11 生图、音乐与视频下线：相关工具停用，代码保留；调用一律如实拒绝，不执行。
-  if (['generate_image', 'set_companion_avatar', 'search_music', 'control_music_player', 'play_music'].includes(name)) {
-    return { ok: false, error: /generate_image|set_companion_avatar/.test(name) ? '本站已没有生图功能。' : '本站已没有音乐功能。' };
+  if (['search_music', 'control_music_player', 'play_music'].includes(name)) {
+    return { ok: false, error: '本站已没有音乐功能。' };
   }
-  if (['watch_cinema_video', 'search_movies', 'control_youtube', 'make_video'].includes(name)) {
-    return { ok: false, error: '本站已没有视频功能。' };
+  // 2026-12-18 定版：AI 中心看视频/搜剧/播控恢复上架（只正规源、游客可用）；
+  // 做视频（生成）仍下线。
+  if (name === 'make_video') {
+    return { ok: false, error: '本站已没有做视频功能。' };
   }
   const startedAt = Date.now();
   const validation = validateToolArgs(getToolDef(name), args);
