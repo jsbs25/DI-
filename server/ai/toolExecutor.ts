@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { aiMemoryStore } from './memoryStore.ts';
+import { memoryService } from '../agentMemory/memoryService.ts';
 import { store, isBossUser } from '../store.ts';
 import { guardToolExecution, isSentinelEnabled } from '../agentSecurity/sentinel.ts';
 import {
@@ -471,6 +472,27 @@ const handlers: Record<string, VoiceToolHandler> = {
             : kindRaw === 'project'
               ? 'project'
               : 'fact';
+      if (memoryService.isEnabled()) {
+        const saved = await memoryService.remember({
+          userId: ctx.uid,
+          category,
+          canonicalKey: `${category}:voice_${Date.now().toString(36)}`,
+          content: queryOrContent,
+          keywords: queryOrContent,
+          confidence: 0.96,
+          importance: 9,
+          source: 'voice_tool',
+          sessionId: ctx.sessionId || '',
+          replacesConflictingKey: true,
+        });
+        if (!saved.ok) return { ok: false, saved: false, error: saved.error || 'memory_save_failed' };
+        ctx.sendToClient({
+          type: 'memory_saved',
+          count: 1,
+          items: [{ action: saved.action || 'inserted', summary: saved.memory?.content || queryOrContent }],
+        });
+        return { ok: true, saved: true, content: saved.memory?.content || queryOrContent, backend: 'memory-service-v2' };
+      }
       const res = aiMemoryStore.upsertMemory({
         userId: ctx.uid,
         category,
@@ -494,10 +516,12 @@ const handlers: Record<string, VoiceToolHandler> = {
     }
     // mem0 语义车道（2026-12-01）：异步工具链走真向量+词面合并召回，
     // mem0 关/不可达时与原词面召回一致。
-    const memories = await aiMemoryStore.recallMemoriesWithMem0(ctx.uid, queryOrContent, {
-      limit: 8,
-      includeCorePreferences: true,
-    });
+    const memories = memoryService.isEnabled()
+      ? (await memoryService.search(ctx.uid, queryOrContent, 8)).memories
+      : (await aiMemoryStore.recallMemoriesWithMem0(ctx.uid, queryOrContent, {
+          limit: 8,
+          includeCorePreferences: true,
+        })).map((memory) => ({ category: memory.category, content: memory.summary, summary: memory.summary }));
     // recentActivity：工具说明承诺「问记不记得/刚才先查 recentActivity」，
     // 此前重构后 handler 只回 memories、承诺落空（test-voice-memory 断言失败）。
     // 恢复：取本用户最近会话消息（工具动作行 intent=voice_tool → tool_action），
@@ -521,7 +545,7 @@ const handlers: Record<string, VoiceToolHandler> = {
     }
     return {
       ok: true,
-      memories: memories.map((m) => ({ category: m.category, summary: m.summary })),
+      memories: memories.map((m) => ({ category: m.category, summary: m.content || m.summary })),
       recentActivity,
     };
   },
@@ -958,6 +982,21 @@ const handlers: Record<string, VoiceToolHandler> = {
     const modeRaw = String(args.mode || 'keyword').trim().toLowerCase();
     // 语义记忆（第二阶段）：mode=semantic 且开关开时走语义混合召回；开关关时回退关键词并注明
     const wantSemantic = modeRaw === 'semantic';
+    if (memoryService.isEnabled()) {
+      const result = await memoryService.search(ctx.uid, query, limit);
+      const memories = result.memories;
+      return {
+        ok: true,
+        memories: memories.map((m) => ({ id: m.id, category: m.category, summary: m.content, score: m.score })),
+        count: memories.length,
+        backend: result.backend,
+        degraded: result.degraded,
+        ...(result.degraded ? { note: result.reason || '统一记忆服务正在降级回退。' } : {}),
+        summary: memories.length
+          ? memories.map((m) => `${m.category}: ${m.content}`).join('\n')
+          : '长期记忆里没有匹配的内容。',
+      };
+    }
     const memories = await aiMemoryStore.recallMemoriesWithMem0(ctx.uid, query, {
       limit,
       includeCorePreferences: true,
