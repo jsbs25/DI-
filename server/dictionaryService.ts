@@ -926,10 +926,11 @@ async function lookupAuthoritativeDictionaryInner(
     const aiPromise = fetchAiCambridgeEnrichment(normalizedWord, 'en', contextSentence);
     const relatedPromise = fetchDatamuseRelated(normalizedWord);
     const freeDictPromise = fetchFreeDictionaryEn(normalizedWord);
-    // 软上限 450ms：不让慢速外部免费词典阻塞已返回的 AI 极速释义，后台完成后合并补齐发音与音标
+    // Phonetics/audio are enrichment, not a prerequisite for the first definition.
+    // Give that slower external lane only a short head start; it continues in background.
     const freeDict = await Promise.race([
       freeDictPromise,
-      new Promise<FreeDictPayload | null>((resolve) => setTimeout(() => resolve(null), 450)),
+      new Promise<FreeDictPayload | null>((resolve) => setTimeout(() => resolve(null), 120)),
     ]);
 
     const budgetLeft = Math.max(250, Math.min(1150 - (Date.now() - startedAt), 650));
@@ -1046,6 +1047,20 @@ async function lookupAuthoritativeDictionaryInner(
   const scheduleBackgroundFinish = () => {
     if (enrichInFlight.has(exactKey)) return;
     enrichInFlight.add(exactKey);
+
+    // Wiktionary remains useful even when it misses the first-response budget:
+    // cache it later as a basic entry without delaying the current response.
+    void wikiPromise.then((wikiSenses) => {
+      if (!wikiSenses?.length) return;
+      const cachedBase = getCached(baseKey);
+      if (cachedBase && !cachedBase.partial) return;
+      const wikiEntry = buildMultilingualEntry(normalizedWord, detectedLang, null, ['Wiktionary']);
+      wikiEntry.senses = wikiSenses;
+      wikiEntry.sources = ['Wiktionary'];
+      wikiEntry.partial = true;
+      setCached(baseKey, { ...wikiEntry, contextMeaning: undefined });
+    }).catch(() => {});
+
     void (async () => {
       try {
         const slimDone = await slimPromise.catch(() => null);
@@ -1069,9 +1084,15 @@ async function lookupAuthoritativeDictionaryInner(
     })();
   };
 
+  const wikiFastLane = wikiPromise.then((wikiSenses) =>
+    wikiSenses?.length
+      ? { kind: 'wiki' as const, wikiSenses }
+      : new Promise<never>(() => {}),
+  );
   const raced = await Promise.race([
-    slimPromise.then((s) => ({ kind: 'slim' as const, slim: s })),
-    aiPromise.then((a) => ({ kind: 'full' as const, aiRich: a })),
+    slimPromise.then((s) => s ? { kind: 'slim' as const, slim: s } : new Promise<never>(() => {})),
+    aiPromise.then((a) => a ? { kind: 'full' as const, aiRich: a } : new Promise<never>(() => {})),
+    wikiFastLane,
     new Promise<{ kind: 'timeout' }>((resolve) => setTimeout(() => resolve({ kind: 'timeout' }), 850)),
   ]);
   if (raced.kind === 'slim' && raced.slim) {
@@ -1091,17 +1112,18 @@ async function lookupAuthoritativeDictionaryInner(
     }
   }
 
+  if (raced.kind === 'wiki') {
+    const wikiEntry = buildMultilingualEntry(normalizedWord, detectedLang, null, ['Wiktionary']);
+    wikiEntry.senses = raced.wikiSenses;
+    wikiEntry.sources = ['Wiktionary'];
+    wikiEntry.partial = true;
+    setCached(baseKey, { ...wikiEntry, contextMeaning: undefined });
+    scheduleBackgroundFinish();
+    return wikiEntry;
+  }
+
   const entry = buildMultilingualEntry(normalizedWord, detectedLang, null, sources);
   entry.partial = true;
-  const wikiSenses = await Promise.race([
-    wikiPromise.catch(() => null),
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), 500)),
-  ]);
-  if (wikiSenses && wikiSenses.length > 0 && entry.senses.length === 0) {
-    entry.senses = wikiSenses;
-    entry.sources = ['Wiktionary'];
-    setCached(baseKey, { ...entry, contextMeaning: undefined });
-  }
   scheduleBackgroundFinish();
   return entry;
 }
