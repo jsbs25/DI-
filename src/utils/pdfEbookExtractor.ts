@@ -677,67 +677,86 @@ export async function convertPdfDocumentToEbook(
   let enCharTotal = 0;
   let cleanPages = 0;
 
-  // Pass 1: High-speed parallel local geometry extraction across ALL pages (8 pages per batch)
+  // Pass 1: bounded sliding-window extraction. Unlike fixed batches, every
+  // completed page immediately frees a slot for the next page, so one slow
+  // page cannot stall the other seven and the following batch.
   const BATCH_SIZE = 8;
-  for (let start = 1; start <= totalPages; start += BATCH_SIZE) {
-    if (options?.signal?.aborted) break;
-    const end = Math.min(totalPages, start + BATCH_SIZE - 1);
-    const batchNums: number[] = [];
-    for (let p = start; p <= end; p++) batchNums.push(p);
+  const EXTRACT_CONCURRENCY = 8;
+  let nextPage = 1;
+  let processedPages = 0;
+  const extractionInFlight = new Set<Promise<void>>();
 
-    const results = await Promise.all(
-      batchNums.map(async (p) => {
-        try {
-          const ep = await extractStructuredPdfPage(pdf, p);
-          return { p, ep };
-        } catch {
-          return { p, ep: null };
-        }
-      })
-    );
-
-    for (const { p, ep } of results) {
-      if (ep && !ep.isLikelyScanned && ep.plainText.trim().length >= 24) {
-        const formatted = sanitizeImportedBookText(
-          ep.blocks
-            .map((b) => sanitizeImportedBookText(b.text, { preserveBlankLines: true }))
-            .filter(Boolean)
-            .join('\n\n'),
-          { preserveBlankLines: true }
-        );
-        if (formatted) {
-          pageTexts.set(p, formatted);
-          cleanPages += 1;
-          arCharTotal += (formatted.match(/[\u0600-\u06FF]/g) || []).length;
-          zhCharTotal += (formatted.match(/[\u4E00-\u9FFF]/g) || []).length;
-          enCharTotal += (formatted.match(/[A-Za-z]/g) || []).length;
-        } else {
-          scannedOrGarbledPages.push(p);
-        }
-      } else {
-        scannedOrGarbledPages.push(p);
-      }
-    }
-
+  const publishExtractionProgress = () => {
     onProgress?.({
       stage: 'extracting',
-      currentPage: end,
+      currentPage: processedPages,
       totalPages,
       cleanPages,
       ocrPages: 0,
-      message: `正在极速解析全书文字：第 ${end} / ${totalPages} 页…`,
+      message: `正在极速解析全书文字：已处理 ${processedPages} / ${totalPages} 页…`,
     });
 
-    // Publish usable text after each extraction batch instead of waiting for
-    // the entire PDF. Consumers can show partial progress and warm vocabulary
-    // while later pages continue to parse.
+    // Deliver each completed group as soon as it is ready. Page order is
+    // reconstructed by assemblePagesIntoChapters, not by completion order.
     if (options?.onBatchReady && pageTexts.size > 0) {
       const partialChapters = assemblePagesIntoChapters(pageTexts, toc, totalPages, bookTitle);
       if (partialChapters.length > 0) {
-        options.onBatchReady(partialChapters, end, totalPages);
+        options.onBatchReady(partialChapters, processedPages, totalPages);
       }
     }
+  };
+
+  const launchNextExtraction = (): void => {
+    if (options?.signal?.aborted || nextPage > totalPages) return;
+    const pageNumber = nextPage++;
+    let task!: Promise<void>;
+
+    task = (async () => {
+      try {
+        const ep = await extractStructuredPdfPage(pdf, pageNumber);
+        if (ep && !ep.isLikelyScanned && ep.plainText.trim().length >= 24) {
+          const formatted = sanitizeImportedBookText(
+            ep.blocks
+              .map((b) => sanitizeImportedBookText(b.text, { preserveBlankLines: true }))
+              .filter(Boolean)
+              .join('\n\n'),
+            { preserveBlankLines: true }
+          );
+          if (formatted) {
+            pageTexts.set(pageNumber, formatted);
+            cleanPages += 1;
+            arCharTotal += (formatted.match(/[\u0600-\u06FF]/g) || []).length;
+            zhCharTotal += (formatted.match(/[\u4E00-\u9FFF]/g) || []).length;
+            enCharTotal += (formatted.match(/[A-Za-z]/g) || []).length;
+          } else {
+            scannedOrGarbledPages.push(pageNumber);
+          }
+        } else {
+          scannedOrGarbledPages.push(pageNumber);
+        }
+      } catch {
+        scannedOrGarbledPages.push(pageNumber);
+      }
+
+      processedPages += 1;
+      if (processedPages % BATCH_SIZE === 0 || processedPages === totalPages) {
+        publishExtractionProgress();
+      }
+    })().finally(() => {
+      extractionInFlight.delete(task);
+      launchNextExtraction();
+    });
+
+    extractionInFlight.add(task);
+  };
+
+  for (let i = 0; i < Math.min(EXTRACT_CONCURRENCY, totalPages); i += 1) {
+    launchNextExtraction();
   }
+  while (extractionInFlight.size > 0) {
+    await Promise.race(extractionInFlight);
+  }
+  scannedOrGarbledPages.sort((a, b) => a - b);
 
   // Pass 2: Optional Vision OCR only when explicitly requested (maxAutoOcrPages > 0)
   let ocrPages = 0;
