@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ReconciledTranscriptSegment } from './types.ts';
-import { CONVERSATION_BUBBLE_MERGE_WINDOW_MS, groupConversationBubbles, updateSegmentSpeaker } from './transcriptStore.ts';
+import { CONVERSATION_BUBBLE_MERGE_WINDOW_MS, applyPartialUpdate, createInitialTranscriptStore, groupConversationBubbles, updateSegmentSpeaker } from './transcriptStore.ts';
 
 function segment(input: {
   id: string;
@@ -158,4 +158,42 @@ test('one streaming partial is represented by one active bubble', () => {
   assert.equal(bubbles.length, 1);
   assert.equal(bubbles[0].isLive, true);
   assert.equal(bubbles[0].segments.length, 1);
+});
+
+
+function livePartial(segmentId: string) {
+  return {
+    segmentId,
+    channel: 'A' as const,
+    speakerId: 'speaker_user',
+    speakerLabel: '我',
+    sourceLanguage: 'zh',
+    targetLanguage: 'ar',
+    sourceText: '我想去大学',
+    translatedText: 'أريد الذهاب إلى الجامعة',
+    state: 'translating' as const,
+  };
+}
+
+test('stale partial expiry is deterministic at the exact 1500ms boundary', () => {
+  let state = createInitialTranscriptStore();
+  state = applyPartialUpdate(state, livePartial('seg-old'), 'auto', 1_000);
+  state = applyPartialUpdate(state, livePartial('seg-new'), 'auto', 2_499);
+  assert.equal(state.byId.segOld?.isFinalized, undefined);
+  assert.equal(state.byId['seg-old'].isFinalized, false);
+
+  state = applyPartialUpdate(state, livePartial('seg-newer'), 'auto', 2_500);
+  assert.equal(state.byId['seg-old'].isFinalized, true);
+  assert.equal(state.byId['seg-old'].stableSourcePrefix, '我想去大学');
+  assert.equal(state.byId['seg-old'].lastUpdatedMs, 1_000);
+});
+
+test('partial reconciliation uses the injected clock for lastUpdatedMs', () => {
+  const state = applyPartialUpdate(
+    createInitialTranscriptStore(),
+    livePartial('seg-clock'),
+    'auto',
+    42_000,
+  );
+  assert.equal(state.byId['seg-clock'].lastUpdatedMs, 42_000);
 });
