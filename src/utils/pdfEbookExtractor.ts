@@ -756,6 +756,10 @@ export async function convertPdfDocumentToEbook(
   while (extractionInFlight.size > 0) {
     await Promise.race(extractionInFlight);
   }
+  // Preserve the last partial progress update when a caller cancels mid-book.
+  if (processedPages > 0 && processedPages % BATCH_SIZE !== 0) {
+    publishExtractionProgress();
+  }
   scannedOrGarbledPages.sort((a, b) => a - b);
 
   // Pass 2: Optional Vision OCR only when explicitly requested (maxAutoOcrPages > 0)
