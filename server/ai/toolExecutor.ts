@@ -6,7 +6,7 @@
  * 保持旧链路行为）、计时与 ai_tool_audit 审计写入（只写，失败不影响执行）。
  * 客户端工具仍由 aiLiveWs 下发 tool_call 事件，本执行器不接管。
  */
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { aiMemoryStore } from './memoryStore.ts';
@@ -107,6 +107,14 @@ import {
 } from '../urlSafety.ts';
 import { oneAiDb } from '../oneAi/db.ts';
 import {
+  completeOrCancelUnifiedTask,
+  createOrReuseUnifiedTask,
+  listUnifiedTasksForUser,
+  recordUnifiedTaskCheckpoint,
+  resumeUnifiedTask,
+  type UnifiedTaskChannel,
+} from '../agentRuntime/unifiedTaskStore.ts';
+import {
   getToolDef,
   listUnifiedToolCatalog,
   validateToolArgs,
@@ -172,6 +180,8 @@ export interface VoiceToolContext {
   sessionId?: string;
   /** 里程碑③：自主执行任务 id（审计按任务核对用；语音链路不传，行为不变） */
   taskId?: string;
+  /** Set false when a parent MCP/runtime envelope already records this execution. */
+  unifiedTaskTracking?: boolean;
   /** 里程碑③：当前步序号（审计 step_index） */
   stepIndex?: number;
   /** 人格状态机（第二阶段）：伙伴名字/id（set_companion_emotion 对齐状态机用；不传则按编号解析） */
@@ -2303,7 +2313,7 @@ function writeAudit(entry: {
  * 执行一个语音服务端工具。返回 null 表示该工具不是服务端工具（调用方走客户端下发）。
  * 参数校验只记录（写入审计 error_code 前缀 invalid_args:），不拦截，保持旧链路行为。
  */
-export async function executeVoiceServerTool(
+async function executeVoiceServerToolCore(
   name: string,
   args: Record<string, unknown>,
   ctx: VoiceToolContext
@@ -2402,4 +2412,140 @@ export async function executeVoiceServerTool(
     ctx,
   });
   return response;
+}
+
+
+/**
+ * Voice tool calls outside AgentExecutor share the durable ONE task ledger.
+ * AgentExecutor already owns a parent task; MCP supplies its own envelope.
+ * Only authenticated requests are persisted, and duplicate retries never
+ * invoke a handler twice within the same session/tool/args window.
+ */
+export async function executeVoiceServerTool(
+  name: string,
+  args: Record<string, unknown>,
+  ctx: VoiceToolContext
+): Promise<Record<string, unknown> | null> {
+  if (
+    ctx.unifiedTaskTracking === false ||
+    ctx.taskId ||
+    !ctx.authUserId ||
+    !handlers[name]
+  ) {
+    return executeVoiceServerToolCore(name, args, ctx);
+  }
+
+  const userId = String(ctx.authUserId);
+  const stable = (value: unknown): string => {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? String(value);
+    if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
+    const record = value as Record<string, unknown>;
+    return '{' + Object.keys(record).sort().map(key => JSON.stringify(key) + ':' + stable(record[key])).join(',') + '}';
+  };
+  const argsHash = createHash('sha256').update(stable(args || {})).digest('hex').slice(0, 20);
+  const timeBucket = Math.floor(Date.now() / 30_000);
+  const sessionKey = String(ctx.sessionId || 'voice').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 80);
+  const idempotencyKey = `voice:${sessionKey}:${name}:${argsHash}:${timeBucket}:${ctx.confirmed ? 'confirmed' : 'pending'}`;
+
+  let taskId = '';
+  try {
+    const envelope = createOrReuseUnifiedTask({
+      userId,
+      goal: 'Voice tool: ' + name,
+      title: 'Voice · ' + name,
+      channel: 'voice' as UnifiedTaskChannel,
+      idempotencyKey,
+      maxSteps: 2,
+    });
+    taskId = envelope.task.id;
+    if (envelope.deduplicated) {
+      return {
+        ok: false,
+        error: envelope.task.status === 'running'
+          ? 'duplicate_voice_tool_call_in_progress'
+          : 'duplicate_voice_tool_call_blocked',
+        unifiedTaskId: taskId,
+        taskStatus: envelope.task.status,
+        deduplicated: true,
+      };
+    }
+    resumeUnifiedTask({ userId, taskId });
+    recordUnifiedTaskCheckpoint({
+      userId,
+      taskId,
+      phase: 'voice:tool_start',
+      notes: '语音工具调用已进入 ONE 执行器。',
+      data: { tool: name.slice(0, 80) },
+      nextStatus: 'running',
+      incrementStep: false,
+    });
+  } catch {
+    // Ledger availability is secondary; preserve the existing voice tool path.
+    return executeVoiceServerToolCore(name, args, ctx);
+  }
+
+  try {
+    const result = await executeVoiceServerToolCore(name, args, { ...ctx, taskId });
+    if (result === null) {
+      completeOrCancelUnifiedTask({ userId, taskId, status: 'failed', error: 'voice_tool_executor_missing' });
+      return null;
+    }
+    if (result.needsConfirm === true || result.sentinelCode === 'needs_confirm') {
+      recordUnifiedTaskCheckpoint({
+        userId,
+        taskId,
+        phase: 'voice:waiting_confirm',
+        notes: '语音工具需要明确确认；当前未执行该动作。',
+        data: { tool: name.slice(0, 80), sentinelCode: String(result.sentinelCode || '') },
+        nextStatus: 'waiting_confirm',
+        pendingConfirm: {
+          action: name.slice(0, 80),
+          reason: String(result.error || '需要用户确认').slice(0, 180),
+          riskLevel: 'high',
+          requestedAt: Date.now(),
+        },
+        incrementStep: false,
+      });
+    } else if (result.ok === true) {
+      completeOrCancelUnifiedTask({
+        userId,
+        taskId,
+        status: 'completed',
+        result: { tool: name, ok: true, summary: String(result.summary || result.title || '').slice(0, 180) },
+      });
+      if (ctx.confirmed) {
+        const pendingPrefix = `voice:${sessionKey}:${name}:${argsHash}:`;
+        const pendingTask = listUnifiedTasksForUser(userId, 100).find(item =>
+          Boolean(item.idempotencyKey?.startsWith(pendingPrefix) && item.idempotencyKey.endsWith(':pending')) &&
+          item.status === 'waiting_confirm'
+        );
+        if (pendingTask) {
+          completeOrCancelUnifiedTask({
+            userId,
+            taskId: pendingTask.id,
+            status: 'completed',
+            result: { tool: name, ok: true, confirmedByFollowupTaskId: taskId },
+          });
+        }
+      }
+    } else {
+      completeOrCancelUnifiedTask({
+        userId,
+        taskId,
+        status: 'failed',
+        error: String(result.error || 'voice_tool_failed').slice(0, 300),
+      });
+    }
+    return { ...result, unifiedTaskId: taskId };
+  } catch (error) {
+    try {
+      completeOrCancelUnifiedTask({
+        userId,
+        taskId,
+        status: 'failed',
+        error: error instanceof Error ? error.message.slice(0, 300) : 'voice_tool_failed',
+      });
+    } catch {}
+    throw error;
+  }
 }

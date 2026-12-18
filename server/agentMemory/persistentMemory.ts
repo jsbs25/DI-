@@ -418,6 +418,33 @@ export function getPersistentFactForLegacyMemory(userId: string, legacyMemoryId:
   return row ? hydrateFact(row) : null;
 }
 
+/** Update the legacy alias after a user correction so rollback can restore the current fact, not stale text. */
+export function remapPersistentFactForLegacyMemory(
+  userId: string,
+  legacyMemoryId: string,
+  persistentFactId: string,
+): boolean {
+  if (!isEligiblePersistentUserId(userId) || !legacyMemoryId || !persistentFactId) return false;
+  const db = getRuntimeDb();
+  ensurePersistentMemoryTables(db);
+  const target = db.prepare(
+    "SELECT id FROM persistent_memory_facts WHERE id = ? AND user_id = ? LIMIT 1"
+  ).get(persistentFactId, userId) as { id: string } | undefined;
+  if (!target) return false;
+  const now = Date.now();
+  db.prepare(
+    "UPDATE persistent_memory_facts SET legacy_memory_id = ? WHERE id = ? AND user_id = ?"
+  ).run(legacyMemoryId, persistentFactId, userId);
+  const updated = db.prepare(
+    "UPDATE persistent_memory_legacy_map SET persistent_fact_id = ?, created_at = ? WHERE user_id = ? AND legacy_memory_id = ?"
+  ).run(persistentFactId, now, userId, legacyMemoryId);
+  if (Number(updated.changes || 0) > 0) return true;
+  db.prepare(
+    "INSERT OR IGNORE INTO persistent_memory_legacy_map (user_id, legacy_memory_id, persistent_fact_id, created_at) VALUES (?, ?, ?, ?)"
+  ).run(userId, legacyMemoryId, persistentFactId, now);
+  return true;
+}
+
 export function supersedePersistentFact(userId: string, factId: string, supersededBy: string): boolean {
   if (!isEligiblePersistentUserId(userId)) return false;
   const db = getRuntimeDb();
@@ -465,6 +492,8 @@ export async function updatePersistentFact(input: {
   content?: string;
   category?: PersistentFactCategory;
   confidence?: number;
+  importance?: number;
+  keywords?: string;
   skipVector?: boolean;
 }): Promise<{ ok: boolean; fact?: PersistentMemoryFact; error?: string }> {
   if (!isEligiblePersistentUserId(input.userId)) {
@@ -490,8 +519,15 @@ export async function updatePersistentFact(input: {
     typeof input.confidence === 'number'
       ? Math.max(0.1, Math.min(1, input.confidence))
       : existing.confidence;
-
+  const nextImportance =
+    typeof input.importance === 'number'
+      ? Math.max(1, Math.min(10, Math.round(input.importance)))
+      : existing.importance;
   const contentChanged = nextContent !== existing.content;
+  const nextKeywords =
+    typeof input.keywords === 'string' && input.keywords.trim()
+      ? input.keywords.trim().slice(0, 1000)
+      : (contentChanged ? nextContent : existing.keywords);
   const nextBlob = contentChanged
     ? float32ToBytes(await computeSingleEmbeddingLimited(nextContent, input.skipVector))
     : existing.embedding_blob;
@@ -499,9 +535,20 @@ export async function updatePersistentFact(input: {
   const now = Date.now();
   db.prepare(
     `UPDATE persistent_memory_facts
-     SET content = ?, category = ?, confidence = ?, embedding_blob = ?, updated_at = ?
+     SET content = ?, category = ?, confidence = ?, importance = ?, keywords = ?,
+         embedding_blob = ?, updated_at = ?
      WHERE id = ? AND user_id = ?`,
-  ).run(nextContent, nextCategory, nextConfidence, nextBlob, now, input.factId, input.userId);
+  ).run(
+    nextContent,
+    nextCategory,
+    nextConfidence,
+    nextImportance,
+    nextKeywords,
+    nextBlob,
+    now,
+    input.factId,
+    input.userId,
+  );
 
   const updated = db
     .prepare('SELECT * FROM persistent_memory_facts WHERE id = ? AND user_id = ?')

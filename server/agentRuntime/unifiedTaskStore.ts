@@ -79,7 +79,9 @@ interface UnifiedTaskRow {
 const VALID_TRANSITIONS: Record<UnifiedTaskStatus, Set<UnifiedTaskStatus>> = {
   queued: new Set(['running', 'waiting_confirm', 'paused', 'cancelled', 'failed']),
   running: new Set(['running', 'waiting_confirm', 'paused', 'completed', 'failed', 'cancelled']),
-  waiting_confirm: new Set(['running', 'paused', 'cancelled', 'failed']),
+  // A server-issued, owner-checked one-time confirmation may directly complete a tool action.
+  // Generic state-only resume remains separate and only transitions to running.
+  waiting_confirm: new Set(['running', 'paused', 'completed', 'cancelled', 'failed']),
   paused: new Set(['running', 'cancelled', 'failed']),
   completed: new Set(),
   failed: new Set(['running']),

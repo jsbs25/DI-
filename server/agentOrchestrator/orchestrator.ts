@@ -29,6 +29,12 @@ import type { AIConversationMessage} from '../aiConversation.ts';
 import type { UserTier} from '../oneAi/types.ts';
 import { getOrchDb, type OrchDb, type OrchRunStatus} from './db.ts';
 import {
+  createOrReuseUnifiedTask,
+  recordUnifiedTaskCheckpoint,
+  completeOrCancelUnifiedTask,
+  type UnifiedTaskChannel,
+} from '../agentRuntime/unifiedTaskStore.ts';
+import {
 buildRoleSystemPrompt,
 getOrchRole,
 isOrchRoleId,
@@ -90,6 +96,7 @@ sessionId: string;
 goal: string;
 /** 调用方预生成 runId（前端进度轮询用）：合法格式才采用，否则服务端生成 */
 runId?: string;
+executionChannel?: UnifiedTaskChannel;
 lang?: string;
 userTier?: UserTier;
 maxSubtasks?: number;
@@ -126,6 +133,8 @@ summary: string;
 
 export interface OrchestratedResult {
 runId: string;
+unifiedTaskId?: string;
+childUnifiedTaskIds?: string[];
 status: OrchRunStatus;
 report: string;
 subtasks: OrchSubtaskOutcome[];
@@ -349,10 +358,33 @@ const userTier: UserTier = input.userTier || 'free';
 const maxSubtasks = clampInt(input.maxSubtasks, 1, ORCH_HARD_MAX_SUBTASKS, ORCH_DEFAULT_MAX_SUBTASKS);
 const deadlineMs = clampInt(input.deadlineMs, 10, 900_000, ORCH_DEFAULT_DEADLINE_MS);
 const startedAt = Date.now();
+let unifiedTaskId: string | undefined;
+const childUnifiedTaskIds = new Set<string>();
 const emit = (e: Omit<OrchEvent, 'type' | 'runId'>) => {
 try {
 input.onEvent?.({ type: 'orch_step', runId,...e});
 } catch {}
+if (unifiedTaskId) {
+  try {
+    recordUnifiedTaskCheckpoint({
+      userId: input.userId,
+      taskId: unifiedTaskId,
+      phase: 'orchestrator:' + e.phase,
+      cursor: e.subtaskId || undefined,
+      notes: String(e.message || '').slice(0, 180),
+      data: {
+        subtaskId: e.subtaskId,
+        role: e.role,
+        title: e.title,
+        childUnifiedTaskIds: Array.from(childUnifiedTaskIds).slice(-8),
+      },
+      nextStatus: 'running',
+      incrementStep: e.phase === 'subtask_done' || e.phase === 'subtask_failed',
+    });
+  } catch {
+    // Unified task journaling is additive and must not break orchestration.
+  }
+}
 };
 
 if (!enabled) {
@@ -369,6 +401,38 @@ return { runId, status: 'failed', report: '目标是空的，没有可编排的�
 
 const db = deps.db || getOrchDb();
 const runTask: OrchRunTaskFn = deps.runTask || runAgentTask;
+
+// The parent orchestration and its AgentExecutor children share one owner-scoped ledger.
+try {
+  const envelope = createOrReuseUnifiedTask({
+    userId: input.userId,
+    goal,
+    title: goal.slice(0, 120),
+    channel: input.executionChannel || 'chat',
+    idempotencyKey: 'orchestrator:' + runId,
+    maxSteps: Math.min(30, maxSubtasks + 4),
+  });
+  if (envelope.deduplicated) {
+    return {
+      runId,
+      unifiedTaskId: envelope.task.id,
+      status: envelope.task.status === 'completed' ? 'completed' : 'partial',
+      report: '这个编排任务已经受理过；为避免重复执行副作用，本次没有再次启动。请查看统一任务记录中的原任务状态。',
+      subtasks: [],
+    };
+  }
+  unifiedTaskId = envelope.task.id;
+  recordUnifiedTaskCheckpoint({
+    userId: input.userId,
+    taskId: unifiedTaskId,
+    phase: 'orchestrator:accepted',
+    notes: '主控任务已受理，准备规划子任务。',
+    nextStatus: 'running',
+    incrementStep: false,
+  });
+} catch {
+  // Existing orchestrator DB and execution path remain authoritative on ledger errors.
+}
 const baseCtx = {
 userId: input.userId,
 sessionId: input.sessionId,
@@ -503,6 +567,7 @@ sessionId: baseCtx.sessionId,
 prompt,
 systemPrompt: buildRoleSystemPrompt(role),
 history: input.history || [],
+executionChannel: 'chat',
 maxSteps: role.maxSteps,
 allowedTools: role.toolAllowlist,
 deadlineMs: budget,
@@ -520,7 +585,17 @@ evidence: String(step.resultSummary || '').slice(0, 160) || (step.ok? '步骤完
 });
 }
 const summary = String(result.reply || '').trim().slice(0, 4000);
-if (result.success && summary) {
+if (result.unifiedTaskId) childUnifiedTaskIds.add(result.unifiedTaskId);
+const stepsVerified =
+  (result.steps || []).length === 0 ||
+  (result.verification?.verified === true && result.steps.every((step) => step.ok === true));
+const fullyCompleted =
+  result.success === true &&
+  result.taskStatus === 'completed' &&
+  result.stoppedReason === 'completed' &&
+  stepsVerified &&
+  Boolean(summary);
+if (fullyCompleted) {
 outcomes.set(sub.id, { id: sub.id, role: sub.role, title: sub.title, status: 'completed', summary});
 try {
 db.updateSubtask(recordId, { status: 'completed', summary});
@@ -616,7 +691,7 @@ verification = undefined;
 const completedCount = orderedOutcomes.filter((o) => o.status === 'completed').length;
 let status: OrchRunStatus;
 if (timedOut && completedCount < orderedOutcomes.length) status = 'timeout';
-else if (completedCount === orderedOutcomes.length) status = 'completed';
+else if (completedCount === orderedOutcomes.length && verification?.verified === true) status = 'completed';
 else if (completedCount > 0) status = 'partial';
 else status = 'failed';
 
@@ -635,7 +710,57 @@ status === 'completed'
 : '编排结束，子任务均未成功',
 });
 
-return { runId, status, report, subtasks: orderedOutcomes, verification};
+if (unifiedTaskId) {
+  try {
+    if (status === 'completed') {
+      completeOrCancelUnifiedTask({
+        userId: input.userId,
+        taskId: unifiedTaskId,
+        status: 'completed',
+        result: {
+          runId,
+          subtaskCount: orderedOutcomes.length,
+          completedCount,
+          childUnifiedTaskIds: Array.from(childUnifiedTaskIds).slice(0, 8),
+          verified: verification?.verified ?? null,
+        },
+      });
+    } else if (status === 'failed') {
+      completeOrCancelUnifiedTask({
+        userId: input.userId,
+        taskId: unifiedTaskId,
+        status: 'failed',
+        error: 'all_orchestrated_subtasks_failed',
+      });
+    } else {
+      recordUnifiedTaskCheckpoint({
+        userId: input.userId,
+        taskId: unifiedTaskId,
+        phase: 'orchestrator:partial',
+        notes: '编排任务部分完成或超时；保留检查点供后续恢复。',
+        data: {
+          runId,
+          completedCount,
+          subtaskCount: orderedOutcomes.length,
+          childUnifiedTaskIds: Array.from(childUnifiedTaskIds).slice(0, 8),
+        },
+        nextStatus: 'paused',
+        incrementStep: false,
+      });
+    }
+  } catch {
+    // Never let secondary task-ledger persistence change the orchestrator report.
+  }
+}
+return {
+  runId,
+  status,
+  report,
+  subtasks: orderedOutcomes,
+  verification,
+  unifiedTaskId,
+  childUnifiedTaskIds: Array.from(childUnifiedTaskIds),
+};
 }
 
 /**

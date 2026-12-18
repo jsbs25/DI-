@@ -23,6 +23,13 @@ import { randomBytes } from 'node:crypto';
 import type { AIConversationMessage } from '../aiConversation.ts';
 import type { UserTier } from '../oneAi/types.ts';
 import { oneAiDb } from '../oneAi/db.ts';
+import {
+  createOrReuseUnifiedTask,
+  recordUnifiedTaskCheckpoint,
+  resumeUnifiedTask,
+  completeOrCancelUnifiedTask,
+  type UnifiedTaskChannel,
+} from '../agentRuntime/unifiedTaskStore.ts';
 import { getTierPolicy } from '../oneAi/quotaAndSecurity.ts';
 import {
   getToolDef,
@@ -60,6 +67,7 @@ import {
   shouldUseExplicitPlan,
   summarizePlanForPrompt,
   type TaskPlan,
+  type GeneratePlanParams,
 } from './taskPlanner.ts';
 import {
   claimIdempotencyKey,
@@ -200,6 +208,8 @@ export interface AgentRunResult {
   };
   /** ONE AI CENTER 2.0：统一执行追踪 ID 与并行只读批次数 */
   traceId?: string;
+  /** Cross-channel durable task envelope shared with Runtime/MCP/Computer Use. */
+  unifiedTaskId?: string;
   parallelBatches?: number;
   /** 工具回执账本：本轮每次真实执行的回执（旧客户端忽略） */
   toolReceipts?: ToolReceipt[];
@@ -245,6 +255,8 @@ export interface AgentRunInput {
   deadlineMs?: number;
   /** 里程碑③：客户端带回的任务 id；存在则查状态续跑，不存在则以此 id 建任务 */
   taskId?: string;
+  /** Unified Runtime channel; defaults to chat for ordinary AI Center turns. */
+  executionChannel?: UnifiedTaskChannel;
   /** 人格状态机（第二阶段）：伙伴 id（开关 ONE_AI_PERSONA_STATE 开时罢工门用；不传则不查状态） */
   personaId?: string;
   /**
@@ -254,6 +266,8 @@ export interface AgentRunInput {
   allowedTools?: string[];
   /** 可选决策覆写（仅供测试套件注入确定性多步/并行决策，生产不传） */
   decideNextStepOverride?: (params: DecideNextStepParams) => Promise<DecisionResult>;
+  /** 显式计划生成注入点：仅离线集成测试使用；生产未传时仍走真实 TaskPlanner / ONE AI Router。 */
+  generateTaskPlanOverride?: (params: GeneratePlanParams) => Promise<TaskPlan | null>;
 }
 
 const TOOL_LABELS_ZH: Record<string, string> = {
@@ -437,10 +451,39 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
   if (input.authUserId) warmRemoteBrowser(String(input.authUserId));
   const maxSteps = Math.max(1, Math.min(12, input.maxSteps ?? getAgentMaxSteps()));
   const deadlineMs = input.deadlineMs ?? getAgentDeadlineMs();
+  let unifiedTaskId: string | undefined;
   const emit = (e: AgentStepEvent) => {
     try {
       input.onEvent?.(e);
     } catch {}
+    if (unifiedTaskId) {
+      try {
+        const confirmRequired = e.status === 'confirm_required';
+        recordUnifiedTaskCheckpoint({
+          userId: input.userId,
+          taskId: unifiedTaskId,
+          phase: 'agent:' + e.status,
+          cursor: String(Math.max(0, Number(e.step) || 0)),
+          notes: String(e.label || '').slice(0, 180),
+          data: {
+            tool: typeof e.tool === 'string' ? e.tool.slice(0, 80) : undefined,
+            status: e.status,
+          },
+          nextStatus: confirmRequired ? 'waiting_confirm' : 'running',
+          pendingConfirm: confirmRequired
+            ? {
+                action: String(e.tool || 'agent_action').slice(0, 80),
+                reason: String(e.label || '需要用户确认').slice(0, 180),
+                riskLevel: 'high',
+                requestedAt: Date.now(),
+              }
+            : null,
+          incrementStep: e.status === 'done' || e.status === 'failed',
+        });
+      } catch {
+        // Unified runtime observability must never break the existing agent execution path.
+      }
+    }
   };
 
   // ---- 里程碑③：任务身份解析（续跑/新建/重复提交短路）----
@@ -509,9 +552,32 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
     });
   }
 
+  // All AgentExecutor entry points share one durable owner-scoped envelope.
+  // The idempotency key binds the existing task state machine to the unified store.
+  try {
+    const envelope = createOrReuseUnifiedTask({
+      userId: input.userId,
+      goal: input.prompt,
+      title: input.prompt.trim().slice(0, 120),
+      channel: input.executionChannel || 'chat',
+      idempotencyKey: 'agent-exec:' + taskId,
+      // Reserve headroom for retries, confirmation edges and recovery events; the
+      // unified ledger must not pause a valid AgentExecutor run at its normal step cap.
+      maxSteps: Math.min(30, Math.max(20, maxSteps + 4)),
+    });
+    unifiedTaskId = envelope.task.id;
+    if (!envelope.deduplicated || envelope.task.status === 'queued' || envelope.task.status === 'paused' || envelope.task.status === 'failed') {
+      if (envelope.task.status === 'queued' || envelope.task.status === 'paused' || envelope.task.status === 'failed') {
+        resumeUnifiedTask({ userId: input.userId, taskId: unifiedTaskId });
+      }
+    }
+  } catch {
+    // The legacy task state remains authoritative if the additive unified ledger is unavailable.
+  }
+
   inFlightTasks.add(taskId);
   try {
-    return await runAgentTaskInner(input, {
+    const result = await runAgentTaskInner(input, {
       taskId,
       existingTask,
       resumed,
@@ -520,6 +586,76 @@ export async function runAgentTask(input: AgentRunInput): Promise<AgentRunResult
       deadlineMs,
       emit,
     });
+    if (unifiedTaskId) {
+      try {
+        if (result.stoppedReason === 'confirm_required' || result.taskStatus === 'waiting_confirm') {
+          recordUnifiedTaskCheckpoint({
+            userId: input.userId,
+            taskId: unifiedTaskId,
+            phase: 'waiting_confirm',
+            notes: '该任务需要用户确认后继续。',
+            nextStatus: 'waiting_confirm',
+            pendingConfirm: {
+              action: String(result.confirmRequest?.tool || 'agent_action').slice(0, 80),
+              reason: String(result.confirmRequest?.summary || '需要用户确认').slice(0, 180),
+              riskLevel: 'high',
+              requestedAt: Date.now(),
+            },
+            incrementStep: false,
+          });
+        } else if (result.taskStatus === 'completed') {
+          completeOrCancelUnifiedTask({
+            userId: input.userId,
+            taskId: unifiedTaskId,
+            status: 'completed',
+            result: {
+              traceId: result.traceId || null,
+              stoppedReason: result.stoppedReason,
+              stepCount: result.steps.length,
+              verified: result.verification?.verified ?? null,
+            },
+          });
+        } else if (result.taskStatus === 'failed') {
+          completeOrCancelUnifiedTask({
+            userId: input.userId,
+            taskId: unifiedTaskId,
+            status: 'failed',
+            error: result.stoppedReason || 'agent_execution_failed',
+          });
+        } else if (result.taskStatus === 'cancelled' || result.stoppedReason === 'cancelled') {
+          completeOrCancelUnifiedTask({
+            userId: input.userId,
+            taskId: unifiedTaskId,
+            status: 'cancelled',
+            error: 'cancelled',
+          });
+        } else {
+          recordUnifiedTaskCheckpoint({
+            userId: input.userId,
+            taskId: unifiedTaskId,
+            phase: 'paused',
+            notes: '执行暂停；保留任务检查点供安全续跑。',
+            nextStatus: 'paused',
+            incrementStep: false,
+          });
+        }
+      } catch {
+        // Cross-store synchronization is best-effort; never convert a successful task into failure.
+      }
+    }
+    return { ...result, unifiedTaskId };
+  } catch (error) {
+    if (unifiedTaskId) {
+      try {
+        completeOrCancelUnifiedTask({
+          userId: input.userId,
+          taskId: unifiedTaskId,
+          status: 'failed',
+          error: error instanceof Error ? error.message.slice(0, 500) : 'agent_execution_failed',
+        });
+      } catch {}
+    }
+    throw error;
   } finally {
     inFlightTasks.delete(taskId);
   }
@@ -1446,7 +1582,7 @@ async function runAgentTaskInner(
   ) {
     emit({ type: 'agent_step', step: 0, status: 'planning', label: '正在拆解任务步骤…' });
     try {
-      plan = await generateTaskPlan({
+      plan = await (input.generateTaskPlanOverride || generateTaskPlan)({
         prompt: input.prompt,
         toolNames: toolDefs.map((d) => d.name),
         subjectKey: input.subjectKey,

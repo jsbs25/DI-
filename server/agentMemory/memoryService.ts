@@ -21,7 +21,9 @@ import {
   isEligiblePersistentUserId,
   listPersistentFacts,
   queryPersistentFacts,
+  remapPersistentFactForLegacyMemory,
   supersedePersistentFact,
+  updatePersistentFact,
   type PersistentFactCategory,
   type PersistentMemoryFact,
   type PersistentMemorySearchHit,
@@ -51,7 +53,10 @@ export interface MemoryServiceHit {
   keywords: string;
   score?: number;
   hasVector?: boolean;
+  createdAt: number;
   updatedAt: number;
+  expiresAt: number | null;
+  status: "active" | "superseded" | "deleted" | "archived";
   legacy?: boolean;
 }
 export interface MemoryServiceWriteResult {
@@ -65,6 +70,17 @@ export interface MemoryServiceSearchResult {
   backend: "persistent-sqlite" | "legacy-sqlite-mem0" | "legacy-fallback";
   degraded: boolean;
   reason?: string;
+}
+
+function mapPersistentCategoryToLegacy(category: PersistentFactCategory): MemoryCategory {
+  switch (category) {
+    case "preference": return "preference";
+    case "project": return "project";
+    case "profile": return "relationship";
+    case "constraint":
+    case "note":
+    default: return "fact";
+  }
 }
 
 function mapLegacyCategory(category: MemoryCategory): PersistentFactCategory {
@@ -93,7 +109,10 @@ function mapPersistentFact(fact: PersistentMemoryFact, score?: number): MemorySe
     keywords: fact.keywords,
     score,
     hasVector: fact.hasVector,
+    createdAt: fact.createdAt,
     updatedAt: fact.updatedAt,
+    expiresAt: fact.expiresAt,
+    status: fact.status,
   };
 }
 function mapLegacyMemory(memory: AIMemoryRecord): MemoryServiceHit {
@@ -109,7 +128,10 @@ function mapLegacyMemory(memory: AIMemoryRecord): MemoryServiceHit {
     canonicalKey: memory.canonicalKey,
     keywords: memory.keywords,
     score: memory.score,
+    createdAt: memory.createdAt,
     updatedAt: memory.updatedAt,
+    expiresAt: null,
+    status: memory.status,
     legacy: true,
   };
 }
@@ -129,6 +151,65 @@ export class MemoryService {
     return isOneAiSwitchOn("ONE_AI_MEMORY_SERVICE_V2");
   }
 
+  /**
+   * Restore the legacy recall index when V2 is rolled back. Only facts whose
+   * mapped canonical successor is still active and unexpired are reactivated;
+   * corrected/deleted/expired facts stay suppressed, preventing stale recall.
+   */
+  private restoreMigratedLegacyMemories(userId: string): number {
+    if (this.isEnabled() || !isEligiblePersistentUserId(userId)) return 0;
+    let restored = 0;
+    try {
+      const facts = listPersistentFacts(userId, { limit: 200 });
+      const legacyRows = this.legacyStore.listMemories(userId, { status: "all", limit: 200 });
+      const legacyById = new Map(legacyRows.map((row) => [row.id, row]));
+
+      for (const fact of facts) {
+        try {
+          if (fact.expiresAt !== null && fact.expiresAt <= Date.now()) continue;
+
+          if (fact.legacyMemoryId) {
+            // A known alias that the user explicitly archived/deleted is not revived.
+            const legacy = legacyById.get(fact.legacyMemoryId);
+            if (!legacy || legacy.status === "archived") continue;
+            const active = this.legacyStore.updateMemory(userId, legacy.id, {
+              summary: fact.content,
+              category: mapPersistentCategoryToLegacy(fact.category),
+              confidence: fact.confidence,
+              importance: fact.importance,
+              status: "active",
+            });
+            if (active) restored += 1;
+            continue;
+          }
+
+          // Facts first created in V2 have no legacy row yet. Export them additively
+          // so switching the feature flag off never makes newly saved memories vanish.
+          const exported = this.legacyStore.upsertMemory({
+            userId,
+            category: mapPersistentCategoryToLegacy(fact.category),
+            summary: fact.content,
+            canonicalKey: fact.canonicalKey || undefined,
+            keywords: fact.keywords,
+            confidence: fact.confidence,
+            importance: fact.importance,
+            sourceSessionId: fact.source.startsWith("session:") ? fact.source.slice(8) : undefined,
+            sourceQuote: fact.content,
+            replacesConflictingKey: Boolean(fact.canonicalKey),
+          });
+          if (exported.memory) {
+            remapPersistentFactForLegacyMemory(userId, exported.memory.id, fact.id);
+            restored += 1;
+          }
+        } catch {
+          // One unavailable/invalid row must not restore unrelated legacy facts.
+        }
+      }
+    } catch {
+      // If the canonical ledger cannot be read, fail closed and do not revive stale facts.
+    }
+    return restored;
+  }
   /**
    * Idempotently imports a user's active legacy facts into the canonical fact ledger.
    * Session history and rolling summaries are deliberately not migrated.
@@ -203,6 +284,7 @@ export class MemoryService {
 
   async list(userId: string, limit = 100): Promise<MemoryServiceHit[]> {
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
       return this.legacyStore.listMemories(userId, { status: "active", limit }).map(mapLegacyMemory);
     }
     if (!isEligiblePersistentUserId(userId)) return [];
@@ -225,6 +307,7 @@ export class MemoryService {
     const clean = String(query || "").trim();
     if (!clean) return { memories: [], backend: this.isEnabled() ? "persistent-sqlite" : "legacy-sqlite-mem0", degraded: false };
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
       const legacy = await this.legacyStore.recallMemoriesWithMem0(userId, clean, { limit });
       return { memories: legacy.map(mapLegacyMemory), backend: "legacy-sqlite-mem0", degraded: false };
     }
@@ -262,6 +345,7 @@ export class MemoryService {
     source?: string;
     sessionId?: string;
     replacesConflictingKey?: boolean;
+    expiresAt?: number | null;
   }): Promise<MemoryServiceWriteResult> {
     const content = String(input.content || "").trim();
     if (!content) return { ok: false, error: "content_required" };
@@ -269,6 +353,7 @@ export class MemoryService {
       return { ok: false, error: "guest_memory_forbidden" };
     }
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(input.userId);
       const legacyCategory = (input.category || "fact") as MemoryCategory;
       const result = this.legacyStore.upsertMemory({
         userId: input.userId,
@@ -285,6 +370,20 @@ export class MemoryService {
       if (!result.memory || result.action === "rejected") {
         return { ok: false, error: "legacy_memory_rejected" };
       }
+      const mapped = getPersistentFactForLegacyMemory(input.userId, result.memory.id);
+      if (mapped?.status === "active") {
+        const synced = await updatePersistentFact({
+          userId: input.userId,
+          factId: mapped.id,
+          content,
+          category: mapLegacyCategory(result.memory.category),
+          confidence: result.memory.confidence,
+          importance: result.memory.importance,
+          keywords: input.keywords || content,
+          skipVector: false,
+        });
+        if (!synced.ok) return { ok: false, error: synced.error || "canonical_memory_sync_failed" };
+      }
       return { ok: true, action: result.action, memory: mapLegacyMemory(result.memory) };
     }
     await this.migrateLegacyMemories(input.userId);
@@ -300,6 +399,7 @@ export class MemoryService {
       importance: input.importance,
       source: input.source || (input.sessionId ? "session:" + input.sessionId : "conversation"),
       replacesConflictingKey: input.replacesConflictingKey,
+      expiresAt: input.expiresAt,
     });
     return result.ok && result.fact
       ? { ok: true, action: "inserted", memory: mapPersistentFact(result.fact) }
@@ -310,10 +410,26 @@ export class MemoryService {
     const content = String(nextContent || "").trim();
     if (!content) return { ok: false, error: "content_required" };
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
       const legacy = this.legacyStore.listMemories(userId, { status: "active", limit: 200 }).find((item) => item.id === factId);
       if (!legacy) return { ok: false, error: "memory_not_found" };
+      const mapped = getPersistentFactForLegacyMemory(userId, factId);
       const updated = this.legacyStore.updateMemory(userId, factId, { summary: content });
-      return updated ? { ok: true, action: "updated", memory: mapLegacyMemory(updated) } : { ok: false, error: "memory_update_failed" };
+      if (!updated) return { ok: false, error: "memory_update_failed" };
+      if (mapped?.status === "active") {
+        const synced = await updatePersistentFact({
+          userId,
+          factId: mapped.id,
+          content,
+          category: mapLegacyCategory(updated.category),
+          confidence: 1,
+          importance: updated.importance,
+          keywords: content,
+          skipVector: false,
+        });
+        if (!synced.ok) return { ok: false, error: synced.error || "canonical_memory_sync_failed" };
+      }
+      return { ok: true, action: "updated", memory: mapLegacyMemory(updated) };
     }
 
     await this.migrateLegacyMemories(userId);
@@ -340,13 +456,87 @@ export class MemoryService {
     if (current.status === "active" && current.id !== created.fact.id) {
       supersedePersistentFact(userId, current.id, created.fact.id);
     }
+    const legacyId = current.legacyMemoryId || (mapped ? factId : null);
+    if (legacyId) remapPersistentFactForLegacyMemory(userId, legacyId, created.fact.id);
     return { ok: true, action: "superseded", memory: mapPersistentFact(created.fact) };
+  }
+
+  async update(
+    userId: string,
+    factId: string,
+    patch: {
+      summary?: string;
+      category?: MemoryCategory;
+      importance?: number;
+      confidence?: number;
+      status?: "active" | "superseded" | "archived" | "deleted";
+    },
+  ): Promise<MemoryServiceWriteResult> {
+    if (!isEligiblePersistentUserId(userId)) return { ok: false, error: "guest_memory_forbidden" };
+
+    if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
+      if (patch.status === "archived" || patch.status === "deleted") return this.delete(userId, factId);
+      const updated = this.legacyStore.updateMemory(userId, factId, {
+        summary: patch.summary,
+        category: patch.category,
+        importance: patch.importance,
+        confidence: patch.confidence,
+        status: patch.status,
+      });
+      if (!updated) return { ok: false, error: "memory_not_found_or_invalid" };
+      const mapped = getPersistentFactForLegacyMemory(userId, factId);
+      if (mapped?.status === "active" && patch.status === "superseded") {
+        deletePersistentFact(userId, mapped.id);
+      } else if (mapped?.status === "active") {
+        const synced = await updatePersistentFact({
+          userId,
+          factId: mapped.id,
+          content: updated.summary,
+          category: mapLegacyCategory(updated.category),
+          confidence: updated.confidence,
+          importance: updated.importance,
+          keywords: updated.keywords || updated.summary,
+          skipVector: false,
+        });
+        if (!synced.ok) return { ok: false, error: synced.error || "canonical_memory_sync_failed" };
+      }
+      return { ok: true, action: "updated", memory: mapLegacyMemory(updated) };
+    }
+
+    await this.migrateLegacyMemories(userId);
+    const mapped = getPersistentFactForLegacyMemory(userId, factId);
+    const current = mapped || listPersistentFacts(userId, { limit: 200 }).find(fact => fact.id === factId);
+    if (!current || current.status !== "active") return { ok: false, error: "memory_not_found" };
+    if (patch.status === "archived" || patch.status === "deleted" || patch.status === "superseded") {
+      const deleted = deletePersistentFact(userId, current.id);
+      return deleted.deleted
+        ? { ok: true, action: "deleted" }
+        : { ok: false, error: "memory_delete_failed" };
+    }
+    const updated = await updatePersistentFact({
+      userId,
+      factId: current.id,
+      content: patch.summary,
+      category: patch.category ? mapLegacyCategory(patch.category) : current.category,
+      importance: patch.importance,
+      confidence: patch.confidence,
+      keywords: patch.summary,
+      skipVector: false,
+    });
+    return updated.ok && updated.fact
+      ? { ok: true, action: "updated", memory: mapPersistentFact(updated.fact) }
+      : { ok: false, error: updated.error || "memory_update_failed" };
   }
 
   async delete(userId: string, factId: string): Promise<MemoryServiceWriteResult> {
     if (!this.isEnabled()) {
+      this.restoreMigratedLegacyMemories(userId);
+      const mapped = getPersistentFactForLegacyMemory(userId, factId);
       const deleted = this.legacyStore.deleteMemory(userId, factId);
-      return deleted ? { ok: true, action: "deleted" } : { ok: false, error: "memory_not_found" };
+      if (!deleted) return { ok: false, error: "memory_not_found" };
+      if (mapped?.status === "active") deletePersistentFact(userId, mapped.id);
+      return { ok: true, action: "deleted" };
     }
     if (!isEligiblePersistentUserId(userId)) return { ok: false, error: "guest_memory_forbidden" };
     await this.migrateLegacyMemories(userId);
@@ -362,7 +552,18 @@ export class MemoryService {
     const clean = String(query || "").trim();
     if (!clean) return 0;
     if (!this.isEnabled()) {
-      return this.legacyStore.deleteMemoriesMatching(userId, clean);
+      this.restoreMigratedLegacyMemories(userId);
+      const before = this.legacyStore.listMemories(userId, { status: "active", limit: 200 });
+      const removed = this.legacyStore.deleteMemoriesMatching(userId, clean);
+      if (removed > 0) {
+        const remaining = new Set(this.legacyStore.listMemories(userId, { status: "active", limit: 200 }).map(item => item.id));
+        for (const legacy of before) {
+          if (remaining.has(legacy.id)) continue;
+          const mapped = getPersistentFactForLegacyMemory(userId, legacy.id);
+          if (mapped?.status === "active") deletePersistentFact(userId, mapped.id);
+        }
+      }
+      return removed;
     }
     if (!isEligiblePersistentUserId(userId)) return 0;
     await this.migrateLegacyMemories(userId);
