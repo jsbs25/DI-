@@ -327,6 +327,31 @@ const res9 = await orch.runOrchestratedTask(
 check('核对：无证据声称被判未通过', res9.verification!== undefined && res9.verification.verified === false);
 check('核对：报告带核对提示', res9.report.includes('核对提示'));
 
+// ---------- 10A) 汇总文本核验失败时，父任务不得误报 completed ----------
+const db10 = new OrchDb(path.join(testDir, 't10.db'));
+const unsupportedFinalClaimTask = async (): Promise<AgentRunResult> => fakeResult(
+  '文件已保存好了，放心。',
+  {
+    steps: [
+      { step: 1, tool: 'memory_search', argsSummary: '', ok: true, resultSummary: '已检索到记录' } as any,
+    ],
+    verification: {
+      verified: true,
+      checks: [{ step: 1, tool: 'memory_search', pass: true, evidence: '已检索到记录' }],
+      gaps: [],
+      modelCheck: null,
+    } as any,
+  },
+);
+const res10 = await orch.runOrchestratedTask(
+  { userId: 'userA', sessionId: 'sess10', goal: '把结果存成文件', deadlineMs: 60_000 },
+  { runTask: unsupportedFinalClaimTask, planner: async () => null, db: db10, enabled: true },
+);
+check('最终核验门：无工具证据的完成声称不能标记 completed',
+  res10.status === 'partial' && res10.verification?.verified === false,
+  `status=${res10.status}; verified=${String(res10.verification?.verified)}`);
+
+
 // ---------- 10B) 不把 AgentExecutor 的 paused/max_steps 误报为子任务完成 ----------
 const db11 = new OrchDb(path.join(testDir, 't11.db'));
 const misleadingRunTask = async (): Promise<AgentRunResult> =>
