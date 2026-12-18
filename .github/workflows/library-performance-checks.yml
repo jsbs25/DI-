@@ -15,7 +15,8 @@ permissions:
   contents: read
 
 jobs:
-  library-performance:
+  repository-typecheck:
+    name: Repository TypeScript (includes existing cross-module errors)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -30,7 +31,28 @@ jobs:
         run: npm ci
       - name: TypeScript
         run: npm run lint
+
+  library-production-build:
+    name: Library production build and regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
       - name: Production build
         run: npm run build
+      - name: Existing ONE Library regression suite
+        run: node --import tsx scripts/test-library-2.0.ts
+      - name: Reader core regression
+        run: node --import tsx scripts/test-one-reader-core.ts
       - name: Instant dictionary cache regression
         run: npx tsx scripts/test-library-instant-performance.ts
+      - name: Library ink regression
+        run: node --import tsx --test src/utils/libraryInkGeometry.test.ts
