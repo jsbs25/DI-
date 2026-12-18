@@ -64,3 +64,14 @@ The work is ordered by user-visible quality and risk. A candidate does not enter
 - Google Gemini 4 Live Translate currently recommends 100 ms audio chunks; OpenAI Realtime Translation currently documents 200 ms engine frames for WebSocket transport at 24 kHz PCM16. These are provider-specific transport contracts, not interchangeable defaults.
 - Deterministic 16 kHz PCM16 profile: 20/40/60/100 ms = 50/25/16.7/10 packets/s, 640/1,280/1,920/3,200 payload bytes, and 0/20/40/80 ms maximum added batching delay. These are calculated transport values, not live provider latency.
 - Decision remains unchanged: preserve 20 ms production behavior until same-recording provider A/B runs and real-device results show improved end-to-end latency without accuracy or stability regression.
+
+
+## 2026-12-15 experiment — stale selected microphone recovery
+- Hypothesis: if a saved exact microphone ID disappears, retrying the system-default input only for non-permission failures can recover capture without weakening the user's permission decision.
+- Scope: microphone initialization only; preserve exact-device first attempt, DSP, 20 ms PCM framing, WebSocket protocol, provider routing, and server-side streaming.
+- Regression coverage: permission-denial errors are classified separately from stale/missing/unreadable-device errors. The existing browser reliability workflow already runs audioCapturePolicy.test.ts.
+- Expected measurable outcome: with a stale selected device and a working default input, capture can succeed on the second getUserMedia attempt; permission denial remains terminal. This is a deterministic policy result, not a measured real-device recovery rate.
+- Platform limits: Safari/iOS and Android device-ID persistence/permission UX vary; real-device tests remain outstanding. No SpeechRecognition dependency or paid API is added.
+- Next: mocked getUserMedia lifecycle tests for stale-ID fallback, permission-denial no-retry, and ended tracks; then iOS Safari/PWA, Android Chrome/PWA, desktop Chrome/Safari.
+
+- Microphone lifecycle: test stale saved-device recovery separately from permission denial; never auto-retry a denied permission. See the 2026-12-15 stale-device experiment.

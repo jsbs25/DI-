@@ -87,3 +87,12 @@ A change is eligible for production only after:
 
 
 Packetization measurements must distinguish transport arithmetic from provider-observed performance. For each profile, replay the exact same PCM recording and record provider/model version, source direction, first source/target text/audio timestamps, p50/p95, partial revision cadence, final transcript quality, and dropped frames. Never use a calculated batching delay as a substitute for measured translation latency.
+
+
+## Microphone startup recovery acceptance
+
+- If an exact saved input device fails with a non-permission device/constraint/read error and the system default microphone is available, the engine retries once with default audio constraints.
+- If the browser denies permission (`NotAllowedError` or `SecurityError`), the engine does not retry with relaxed constraints and surfaces the permission error.
+- A fallback attempt must not reuse a stale exact deviceId. The resulting MediaStream must still contain a live audio track before capture proceeds.
+- Record fallback occurrence as a non-content diagnostic; never persist audio samples or transcripts for this metric.
+- Required device validation: iOS Safari/PWA, Android Chrome/PWA, desktop Chrome, and desktop Safari. Automated policy tests do not substitute for device testing.

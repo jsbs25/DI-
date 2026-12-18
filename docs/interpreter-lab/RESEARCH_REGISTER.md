@@ -79,3 +79,11 @@ Last reviewed: 2026-12-13. Re-check vendor documentation and repository activity
 - sherpa-onnx: https://github.com/k2-fsa/sherpa-onnx and https://k2-fsa.github.io/sherpa/onnx/ — useful deployment/runtime framework for streaming ASR, VAD and endpointing across Node/WASM/mobile. Model coverage is model-specific; the framework alone is not proof of a robust Arabic/Levantine model. No new dependency is added.
 
 **Adoption decision:** retain Gemini Live as current production route; continue transport-only experiments without changing the default. Qwen3-ASR is the strongest low-cost research candidate to test on the user's Apple Silicon laptop first, but actual real-time factor, memory, Arabic/Levantine error rate, and streaming revision quality must be measured before any deployment decision.
+
+
+## Browser microphone recovery (2026-12-15)
+- Web reference: https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia
+- getUserMedia distinguishes NotFoundError, OverconstrainedError, NotReadableError, NotAllowedError, and SecurityError. Treating them identically can either strand a valid default microphone or improperly retry a permission denial.
+- Policy: a persisted exact deviceId can become stale after device inventory changes. Retry with system-default audio for stale/missing/unreadable-device failures only; permission denial remains terminal.
+- Cost/license: browser-native API, no hosted model, added dependency, paid usage, downloaded model weights, or GPU requirement.
+- Coverage: supported browsers exposing navigator.mediaDevices.getUserMedia; test iOS Safari/PWA, Android Chrome/PWA, desktop Chrome/Safari separately. SpeechRecognition is not involved.
