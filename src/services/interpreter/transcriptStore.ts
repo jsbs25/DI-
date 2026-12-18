@@ -104,6 +104,7 @@ export function applyPartialUpdate(
   state: TranscriptStoreState,
   partial: LivePartialState,
   defaultSourceLang = 'auto',
+  nowMs = Date.now(),
 ): TranscriptStoreState {
   const segId = String(partial.segmentId || '').trim();
   if (!segId) return state;
@@ -166,7 +167,6 @@ export function applyPartialUpdate(
   // When a brand-new live segment starts streaming, settle any older stale unfinalized partials
   // so two bubbles can never remain stuck in "Translating..." simultaneously.
   if (!existing && !incomingIsFinal && ((partial.sourceText || '').trim() || (partial.translatedText || '').trim())) {
-    const nowMs = Date.now();
     for (const [oid, oseg] of Object.entries(nextById)) {
       if (oid === segId || oseg.isFinalized) continue;
       const oUpdated = oseg.lastUpdatedMs ?? Date.parse(oseg.createdAt || '');
@@ -262,7 +262,7 @@ export function applyPartialUpdate(
     provider: partial.provider || existing?.provider || '',
     recordingId: existing?.recordingId ?? null,
     createdAt: existing?.createdAt || new Date().toISOString(),
-    lastUpdatedMs: Date.now(),
+    lastUpdatedMs: nowMs,
   };
 
   return {
