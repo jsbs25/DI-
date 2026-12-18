@@ -227,6 +227,17 @@ export async function fetchWordLookupEntry<TEntry extends { partial?: boolean }>
   payload: WordLookupPayload,
   timeoutMs = 9000,
 ): Promise<WordLookupResult<TEntry>> {
+  // Complete entries are served from the shared local cache before any fetch.
+  // Partial entries deliberately revalidate so background enrichment can finish.
+  const cachedHit = getCachedWordLookupWithBaseFallback<TEntry>(
+    payload.word,
+    payload.contextSentence || '',
+    payload.lang || 'zh',
+  );
+  if (cachedHit && !cachedHit.entry.partial) {
+    return { entry: cachedHit.entry, error: '' };
+  }
+
   const dedupKey = `${wordLookupCacheKey(payload.word, payload.contextSentence || '', payload.lang || 'zh')}::${payload.bookTitle || ''}`;
   const existing = inFlightRequests.get(dedupKey);
   if (existing) {
