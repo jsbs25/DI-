@@ -1,14 +1,15 @@
 /**
- * 点词查词共享链路（2026-12-04 查词极速升级版）。
+ * 点词查词共享链路（独一四级零等待极速版）。
  *
  * 覆盖全站所有阅读器（InstantWordCard / PdfReader2 / AppleBookReader / PdfDocumentViewer）：
- * 1. 阿语去元音/统一字母变体 + 英语小写归一化缓存键，带标音/不带标音共用命中；
- * 2. 内存 + localStorage 双层持久化 LRU 缓存（最多 600 词，30 天有效），重开书/刷新零等待；
- * 3. 精确语境键 + 基础词键双级命中：页面预热词点开即 0ms 上屏，同时后台静默补全本句语境义；
- * 4. 客户端并发去重（in-flight dedup），避免预取/点词/轮询重复打同一词；
- * 5. 单次批量预热接口 `prefetchWordsBatch`（走 `/api/library/ai/lookup-batch`），
- *    把原先 8 次串行请求合并为 1 次批量预热，支持阿语 + 英语双语。
+ * 1. L0 内置离线核心词库（0ms 零网络请求，含阿拉伯语冠词/介词/人称后缀形态还原与学术英文词干还原）；
+ * 2. L1 内存 + localStorage 双层持久化 LRU 缓存（最多 1200 词，30 天有效），重开书/刷新零等待；
+ * 3. L2 翻页静默批量预热 `prefetchWordsBatch`（单次最多 20 个难词，自动跳过离线词库已覆盖词）；
+ * 4. L3 精确语境单句极速补全 `fetchWordContextMeaningFast`（~400ms）与单次完整查词 `fetchWordLookupEntry`；
+ * 5. 客户端并发去重（in-flight dedup），彻底消除重复请求与无效轮询。
  */
+
+import { hasOfflineCoreLexiconEntry, lookupOfflineCoreLexicon } from './offlineCoreLexicon.ts';
 
 export interface WordLookupPayload {
   word: string;
@@ -27,14 +28,17 @@ interface PersistedCacheRecord {
   savedAt: number;
 }
 
-const PERSIST_STORAGE_KEY = 'earth-one-word-lookup:v2';
-const MAX_SESSION_CACHE = 600;
+const PERSIST_STORAGE_KEY = 'earth-one-word-lookup:v3';
+const LEGACY_STORAGE_KEY = 'earth-one-word-lookup:v2';
+const MAX_SESSION_CACHE = 1200;
+const MAX_PERSIST_CACHE = 800;
 const PERSIST_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** 内存级查词缓存（按 LRU 顺序维护，最新命中置尾） */
 const sessionCache = new Map<string, PersistedCacheRecord>();
 /** 客户端并发去重：同一请求键共享同一个 Promise */
 const inFlightRequests = new Map<string, Promise<WordLookupResult<any>>>();
+const inFlightContextRequests = new Map<string, Promise<string>>();
 
 let hydratedFromStorage = false;
 let persistTimer: number | null = null;
@@ -56,11 +60,10 @@ export function normalizeLookupWordKey(raw: string): string {
     .toLowerCase();
 }
 
-
 const PREFETCH_AR_STOP_WORDS = new Set([
-  'من', 'في', 'على', 'إلى', 'الى', 'عن', 'مع', 'هذا', 'هذه', 'ذلك', 'تلك',
+  'من', 'في', 'علي', 'إلي', 'الي', 'عن', 'مع', 'هذا', 'هذه', 'ذلك', 'تلك',
   'الذي', 'التي', 'الذين', 'كان', 'كانت', 'يكون', 'ليس', 'كما', 'بين', 'عند',
-  'بعد', 'قبل', 'حتى', 'وقد', 'فإن', 'فان', 'لأن', 'لان', 'وهو', 'وهي', 'وهم',
+  'بعد', 'قبل', 'حتي', 'وقد', 'فان', 'لان', 'وهو', 'وهي', 'وهم', 'قال', 'قول',
 ]);
 
 const PREFETCH_EN_STOP_WORDS = new Set([
@@ -73,14 +76,15 @@ const PREFETCH_EN_STOP_WORDS = new Set([
 ]);
 
 /**
- * Extract likely Arabic/English vocabulary from the visible reading surface.
- * This powers silent batch prewarming and never sends the passage itself.
+ * Extract top high-frequency difficult Arabic/English vocabulary from the visible page.
+ * Automatically skips words already covered by the 0ms built-in offline core lexicon
+ * so the 20-word batch budget focuses 100% on specialized/rare classical terms!
  */
-export function extractWordPrefetchCandidates(rawText: string, limit = 12): string[] {
-  const max = Math.max(0, Math.min(24, Math.floor(Number(limit) || 12)));
+export function extractWordPrefetchCandidates(rawText: string, limit = 20): string[] {
+  const max = Math.max(0, Math.min(24, Math.floor(Number(limit) || 20)));
   if (!max) return [];
   const tokens = String(rawText || '').match(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]{2,}|[A-Za-z][A-Za-z'-]{3,}/gu) || [];
-  const ranked = new Map<string, { word: string; count: number; firstIndex: number }>();
+  const ranked = new Map<string, { word: string; count: number; firstIndex: number; score: number }>();
   tokens.forEach((token, index) => {
     const normalized = normalizeLookupWordKey(token);
     if (!normalized) return;
@@ -91,12 +95,20 @@ export function extractWordPrefetchCandidates(rawText: string, limit = 12): stri
     } else if (!/^[a-z][a-z'-]{3,}$/i.test(normalized) || PREFETCH_EN_STOP_WORDS.has(normalized)) {
       return;
     }
+    // Skip words already served in 0ms by built-in offline core lexicon
+    if (hasOfflineCoreLexiconEntry(token)) return;
     const existing = ranked.get(normalized);
-    if (existing) existing.count += 1;
-    else ranked.set(normalized, { word: token, count: 1, firstIndex: index });
+    if (existing) {
+      existing.count += 1;
+      existing.score += 1.5;
+    } else {
+      // Favor slightly longer classical/academic terms alongside frequency
+      const lengthBonus = Math.min(2.5, Math.max(0, (normalized.length - 4) * 0.35));
+      ranked.set(normalized, { word: token, count: 1, firstIndex: index, score: 1 + lengthBonus });
+    }
   });
   return Array.from(ranked.values())
-    .sort((a, b) => b.count - a.count || a.firstIndex - b.firstIndex)
+    .sort((a, b) => b.score - a.score || b.count - a.count || a.firstIndex - b.firstIndex)
     .slice(0, max)
     .map((item) => item.word);
 }
@@ -106,7 +118,9 @@ function hydratePersistentCacheOnce(): void {
   hydratedFromStorage = true;
   if (typeof window === 'undefined') return;
   try {
-    const raw = window.localStorage.getItem(PERSIST_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(PERSIST_STORAGE_KEY) ||
+      window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return;
@@ -134,12 +148,11 @@ function schedulePersistCache(): void {
     try {
       const obj: Record<string, PersistedCacheRecord> = {};
       let count = 0;
-      // 只把最近 400 条且非纯空占位的词条落盘，控制 localStorage 体积
       const entries = Array.from(sessionCache.entries());
-      const slice = entries.slice(Math.max(0, entries.length - 400));
+      const slice = entries.slice(Math.max(0, entries.length - MAX_PERSIST_CACHE));
       for (const [k, rec] of slice) {
         const entryAny = rec.entry as { meaning?: string; partial?: boolean } | null;
-        if (!entryAny || (!entryAny.meaning && entryAny.partial)) continue;
+        if (!entryAny || !entryAny.meaning) continue;
         obj[k] = rec;
         count += 1;
       }
@@ -166,29 +179,40 @@ export function getCachedWordLookup<TEntry>(key: string): TEntry | null {
     sessionCache.delete(key);
     return null;
   }
-  // LRU refresh
   sessionCache.delete(key);
   sessionCache.set(key, hit);
   return (hit.entry as TEntry | undefined) ?? null;
 }
 
 /**
- * 双级缓存命中：先查精确语境键，再查基础词键（由页面批量预热或跨句查词写入）。
- * - `isExact === true`：完全匹配当前语境（可直接展示，若 partial 再轮询）
- * - `isExact === false`：命中基础词条（0ms 立即展示，后台可按需补全本句语境义）
+ * 三级 0ms 本地命中：
+ * 1. 精确语境缓存（isExact: true）
+ * 2. 基础词条缓存（页面批量预热或跨句查词写入，isExact: false）
+ * 3. 内置离线核心词库 + 阿语/英语形态还原（0ms 纯本地，不走网络，isExact: false, fromOffline: true）
  */
 export function getCachedWordLookupWithBaseFallback<TEntry>(
   word: string,
   contextSentence: string,
   lang: string,
-): { entry: TEntry; isExact: boolean } | null {
+): { entry: TEntry; isExact: boolean; fromOffline?: boolean } | null {
   const exactKey = wordLookupCacheKey(word, contextSentence, lang);
   const exact = getCachedWordLookup<TEntry>(exactKey);
   if (exact) return { entry: exact, isExact: true };
+
   if (contextSentence && contextSentence.trim()) {
     const baseKey = wordLookupCacheKey(word, '', lang);
     const base = getCachedWordLookup<TEntry>(baseKey);
     if (base) return { entry: base, isExact: false };
+  }
+
+  // L0: Built-in offline core lexicon (0ms zero-network lookup)
+  const offlineHit = lookupOfflineCoreLexicon(word, lang);
+  if (offlineHit) {
+    return {
+      entry: offlineHit as unknown as TEntry,
+      isExact: !contextSentence || !contextSentence.trim(),
+      fromOffline: true,
+    };
   }
   return null;
 }
@@ -203,7 +227,6 @@ export function setCachedWordLookup<TEntry>(key: string, entry: TEntry): void {
   }
   sessionCache.set(key, { entry, savedAt: Date.now() });
 
-  // 同步写入基础词键（不含 contextSentence），让同一词在同书其他句子/页也能 0ms 首屏命中
   const parts = key.split('::');
   if (parts.length === 3 && parts[1]) {
     const baseKey = `${parts[0]}::::${parts[2]}`;
@@ -220,12 +243,11 @@ export function setCachedWordLookup<TEntry>(key: string, entry: TEntry): void {
 }
 
 /**
- * 单次查词请求：9s 硬超时 + 并发去重（服务端竞速预算 1.5s，超时说明链路异常，
- * 不再让骨架屏无限转）。返回 entry 或错误文案，不抛异常。
+ * 单次查词请求（单路极速直出 + 并发去重，不抛异常）。
  */
 export async function fetchWordLookupEntry<TEntry extends { partial?: boolean }>(
   payload: WordLookupPayload,
-  timeoutMs = 9000,
+  timeoutMs = 8000,
 ): Promise<WordLookupResult<TEntry>> {
   const dedupKey = `${wordLookupCacheKey(payload.word, payload.contextSentence || '', payload.lang || 'zh')}::${payload.bookTitle || ''}`;
   const existing = inFlightRequests.get(dedupKey);
@@ -262,9 +284,48 @@ export async function fetchWordLookupEntry<TEntry extends { partial?: boolean }>
 }
 
 /**
- * 批量静默预热一页高频词（单次 HTTP 请求最多 12 词）：
- * 自动跳过本地/持久化缓存已命中的词；返回的所有词条写入基础词键 + localStorage，
- * 用户后续点击任意预热词直接 0ms 出卡。
+ * 极速轻量本句语境义补全（~350-650ms）：
+ * 供 0ms 命中的内置离线词条 / 翻页预热词条在后台静默补一句语境精解，不阻塞、不转圈。
+ */
+export async function fetchWordContextMeaningFast(
+  payload: WordLookupPayload,
+  timeoutMs = 4200,
+): Promise<string> {
+  if (!payload.word || !payload.contextSentence?.trim()) return '';
+  const dedupKey = `ctx::${wordLookupCacheKey(payload.word, payload.contextSentence, payload.lang || 'zh')}`;
+  const existing = inFlightContextRequests.get(dedupKey);
+  if (existing) return existing;
+
+  const promise = (async (): Promise<string> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch('/api/library/ai/lookup-context', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        signal: controller.signal,
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) return '';
+      const data = await res.json().catch(() => null);
+      return typeof data?.contextMeaning === 'string' ? data.contextMeaning.trim() : '';
+    } catch {
+      return '';
+    } finally {
+      window.clearTimeout(timer);
+      inFlightContextRequests.delete(dedupKey);
+    }
+  })();
+
+  inFlightContextRequests.set(dedupKey, promise);
+  return promise;
+}
+
+/**
+ * 批量静默预热本页高频难词（单次最多 20 词）：
+ * 自动跳过内置离线核心词库与本地缓存已命中的词；
+ * 返回的所有词条写入基础词键 + localStorage，用户点词直接 0ms 出卡。
  */
 export async function prefetchWordsBatch<TEntry extends { word?: string; partial?: boolean }>(
   rawWords: string[],
@@ -281,11 +342,13 @@ export async function prefetchWordsBatch<TEntry extends { word?: string; partial
     const norm = normalizeLookupWordKey(clean);
     if (!norm || seen.has(norm)) continue;
     seen.add(norm);
+    // Built-in offline lexicon already answers in 0ms
+    if (hasOfflineCoreLexiconEntry(clean)) continue;
     const baseKey = wordLookupCacheKey(clean, '', lang);
     const cached = getCachedWordLookup<TEntry>(baseKey);
     if (cached && !cached.partial) continue;
     toFetch.push(clean);
-    if (toFetch.length >= 12) break;
+    if (toFetch.length >= 20) break;
   }
 
   if (toFetch.length === 0) return 0;
@@ -332,8 +395,7 @@ export async function prefetchWordsBatch<TEntry extends { word?: string; partial
 }
 
 /**
- * partial 升级轮询：服务端先返回快速通道条目（partial），AI 富集在后台跑完写缓存；
- * 客户端加密退避重取，拿到完整版回调升级。isCancelled 返回 true 时停止。
+ * 兼容保留的轻量升级轮询（常规单次直出已直接返回完整条目，仅极端 partial 兜底时最多重试 2 次）。
  */
 export function pollWordLookupUpgrade<TEntry extends { partial?: boolean }>(
   payload: WordLookupPayload,
@@ -342,9 +404,7 @@ export function pollWordLookupUpgrade<TEntry extends { partial?: boolean }>(
   onUpgrade: (entry: TEntry) => void,
   onGiveUp?: () => void,
 ): void {
-  // 2026-12-04 查词四轮：服务端首轮竞速已压缩至 1.5s 内，富集常在 1–4s 落地，
-  // 首轮 450ms 起步让中文/词根/搭配升级几乎无感秒换；总窗口约 65s 兜底慢模型。
-  const delays = [180, 420, 820, 1500, 2800, 4800, 8000, 12000, 15000];
+  const delays = [900, 2200];
   const retry = (idx: number) => {
     if (isCancelled()) return;
     if (idx >= delays.length) {
@@ -358,15 +418,9 @@ export function pollWordLookupUpgrade<TEntry extends { partial?: boolean }>(
           retry(idx + 1);
           return;
         }
-        if (!entry.partial) {
-          setCachedWordLookup(cacheKey, entry);
-          onUpgrade(entry);
-        } else {
-          // 仍是 partial：若比当前缓存内容更完整也先更新（如基础释义已补）
-          setCachedWordLookup(cacheKey, entry);
-          onUpgrade(entry);
-          retry(idx + 1);
-        }
+        setCachedWordLookup(cacheKey, entry);
+        onUpgrade(entry);
+        if (entry.partial) retry(idx + 1);
       });
     }, delays[idx]);
   };

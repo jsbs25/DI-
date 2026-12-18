@@ -10,7 +10,18 @@ import { getGeminiClient } from './geminiClient.ts';
 import { runLibraryAiRace, runLibraryAiStreamRace, runUnifiedAiTurn } from './ai/unifiedAiCore.ts';
 import { createConfidentialityStreamGuard, filterConfidentialityLeak } from './ai/confidentialityLock.ts';
 import { buildLibraryAiCacheKey, libraryAiResponseCache } from './libraryAiCache.ts';
-import { lookupAuthoritativeDictionary, lookupBatchWordsFast, type AuthoritativeDictionaryEntry } from './dictionaryService.ts';
+import {
+  lookupAuthoritativeDictionary,
+  lookupBatchWordsFast,
+  lookupContextMeaningFast,
+  streamFastSentenceTranslation,
+  type AuthoritativeDictionaryEntry,
+} from './dictionaryService.ts';
+import {
+  refineOcrTextStage2,
+  runFastVisionOcrStage1,
+  streamFastVisionOcrStage1,
+} from './library/fastDualStageOcr.ts';
 import { sanitizeImportedBookText, sanitizeImportedChapterTitle } from '../src/utils/bookTextCleaner.ts';
 import {
   AI_LOOKUP_EXCEEDED_MESSAGE,
@@ -3577,7 +3588,7 @@ export function registerNoorIslamicLibraryRoutes(
     const cleanWords = words
       .map((w) => (typeof w === 'string' ? w.trim().slice(0, 64) : ''))
       .filter((w) => w.length >= 2)
-      .slice(0, 12);
+      .slice(0, 20);
     if (cleanWords.length === 0) {
       return res.json({ success: true, entries: {} });
     }
@@ -3593,6 +3604,84 @@ export function registerNoorIslamicLibraryRoutes(
       return res.json({ success: true, entries });
     } catch {
       return res.json({ success: true, entries: {} });
+    }
+  });
+
+  // 7c. Lightweight Contextual Meaning Upgrade (~350-650ms) for 0ms Offline / Batch-Prewarmed Cards
+  app.post('/api/library/ai/lookup-context', async (req: Request, res: Response) => {
+    optionalLibrarySessionUser(req);
+    const { word, contextSentence, bookTitle, lang } = req.body || {};
+    const cleanWord = typeof word === 'string' ? word.trim().slice(0, 80) : '';
+    const cleanCtx = typeof contextSentence === 'string' ? contextSentence.trim().slice(0, 320) : '';
+    if (!cleanWord || !cleanCtx) {
+      return res.json({ success: true, contextMeaning: '' });
+    }
+    try {
+      const contextMeaning = await lookupContextMeaningFast({
+        word: cleanWord,
+        contextSentence: cleanCtx,
+        bookTitle: typeof bookTitle === 'string' ? bookTitle.slice(0, 100) : undefined,
+        lang: typeof lang === 'string' ? lang : 'zh',
+      });
+      return res.json({ success: true, contextMeaning });
+    } catch {
+      return res.json({ success: true, contextMeaning: '' });
+    }
+  });
+
+  // 7d. SSE Streaming Fast Sentence Translation (Long-Press / Drag-Select Popover)
+  app.post('/api/library/ai/translate-sentence-stream', async (req: Request, res: Response) => {
+    if (!requireLibraryAiGuest(req, res)) return;
+    const { text, bookTitle, targetLang } = req.body || {};
+    const cleanText = typeof text === 'string' ? text.trim().slice(0, 1500) : '';
+    if (!cleanText || cleanText.length < 2) {
+      return res.status(400).json({ success: false, error: '请选择需要翻译的句子。' });
+    }
+
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const sendEvent = (payload: Record<string, unknown>) => {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
+    };
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 18_000);
+    const onClose = () => {
+      if (!res.writableEnded) controller.abort();
+    };
+    res.once('close', onClose);
+
+    try {
+      const outcome = await streamFastSentenceTranslation({
+        text: cleanText,
+        bookTitle: typeof bookTitle === 'string' ? bookTitle.slice(0, 100) : undefined,
+        targetLang: typeof targetLang === 'string' ? targetLang : 'zh',
+        signal: controller.signal,
+        onDelta: (delta) => {
+          if (delta) sendEvent({ delta });
+        },
+      });
+      if (!controller.signal.aborted) {
+        if (outcome.text) {
+          sendEvent({ done: true, cached: outcome.cached, text: outcome.text });
+        } else {
+          sendEvent({ error: '极速译句暂时不可用，请重试。' });
+        }
+      }
+    } catch {
+      if (!controller.signal.aborted) {
+        sendEvent({ error: '极速译句暂时不可用，请重试。' });
+      }
+    } finally {
+      clearTimeout(timer);
+      res.off('close', onClose);
+      if (!res.writableEnded) res.end();
     }
   });
 
@@ -3805,83 +3894,82 @@ export function registerNoorIslamicLibraryRoutes(
         bookId,
         pageNumber,
         pdfUrl,
-        timeoutMs: 8_000,
+        timeoutMs: 7_000,
       });
 
-      // Give Tesseract a tiny 450ms head start; if it doesn't return instantly, start Vision OCR in parallel!
-      const fastTess = await Promise.race([
-        tessPromise,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 450)),
-      ]);
-      if (fastTess?.gatePassed) {
-        setOcrCache(cacheKey, fastTess.text);
-        console.info(`[OCR] ocr-page done source=tesseract-fast page=${String(pageNumber ?? '')}`);
-        return { text: fastTess.text };
-      }
-
+      // 0ms 并行起跑：不再空等 450ms！直连低延迟视觉引擎与本地 Tesseract 同时竞速
       const visionPromise = (async (): Promise<{ ok: boolean; text?: string; error?: string }> => {
-        let lastError: any = null;
-        const attemptTimeoutsMs = [14_000, 32_000];
-        for (let attempt = 0; attempt < attemptTimeoutsMs.length; attempt++) {
-          if (visionController.signal.aborted) return { ok: false };
-          if (attempt > 0) await new Promise((r) => setTimeout(r, 700));
-          const attemptCtrl = new AbortController();
-          const onParentAbort = () => attemptCtrl.abort();
-          visionController.signal.addEventListener('abort', onParentAbort, { once: true });
-          const timer = setTimeout(() => attemptCtrl.abort(), attemptTimeoutsMs[attempt]);
-          try {
-            const result = await runUnifiedAiTurn({
-              prompt,
-              systemInstruction: buildOcrSystemPrompt(effectiveLanguage),
-              imageBase64: resolvedImage,
-              maxTokens: 1600,
-              temperature: 0,
-              speed: 'fast',
-              mode: 'library-ocr',
-              subjectKey: libraryAiSubjectKey(req),
-              signal: attemptCtrl.signal,
-            });
-            const clean = cleanOcrPageText(result.content || '', effectiveLanguage);
-            if (!result.success || !clean || isBogusOcrText(clean)) {
-              throw new Error(result.errorMessage || 'OCR 识别暂时不可用。');
-            }
-            return { ok: true, text: clean };
-          } catch (err: any) {
-            lastError = err;
-          } finally {
-            clearTimeout(timer);
-            visionController.signal.removeEventListener('abort', onParentAbort);
-          }
+        const fastRes = await runFastVisionOcrStage1({
+          imageBase64: resolvedImage,
+          systemInstruction: buildOcrSystemPrompt(effectiveLanguage),
+          prompt,
+          signal: visionController.signal,
+        });
+        const fastClean = cleanOcrPageText(fastRes.text || '', effectiveLanguage);
+        if (fastRes.ok && fastClean && !isBogusOcrText(fastClean)) {
+          return { ok: true, text: fastClean };
         }
-        return { ok: false, error: lastError?.message || 'OCR 识别暂时不可用。' };
+        if (visionController.signal.aborted) return { ok: false };
+        // Fallback to unified router if primary fast lane unavailable
+        try {
+          const result = await runUnifiedAiTurn({
+            prompt,
+            systemInstruction: buildOcrSystemPrompt(effectiveLanguage),
+            imageBase64: resolvedImage,
+            maxTokens: 1600,
+            temperature: 0,
+            speed: 'fast',
+            mode: 'library-ocr',
+            subjectKey: libraryAiSubjectKey(req),
+            signal: visionController.signal,
+          });
+          const clean = cleanOcrPageText(result.content || '', effectiveLanguage);
+          if (result.success && clean && !isBogusOcrText(clean)) {
+            return { ok: true, text: clean };
+          }
+          return { ok: false, error: result.errorMessage || 'OCR 识别暂时不可用。' };
+        } catch (err: any) {
+          return { ok: false, error: err?.message || 'OCR 识别暂时不可用。' };
+        }
       })();
 
-      // Race Tesseract (if passing confidence gate) vs Vision OCR
       const winner = await Promise.race([
         tessPromise.then((t) => (t?.gatePassed ? { source: 'tesseract' as const, text: t.text } : null)),
         visionPromise.then((v) => (v.ok && v.text ? { source: 'vision' as const, text: v.text } : null)),
       ]);
 
+      const persistAndBackgroundRefine = (draft: string, source: string) => {
+        setOcrCache(cacheKey, draft);
+        setOcrDiskCache(fileHash || bookId, pageNumber, draft);
+        triggerAdjacentPreOcr({ pdfUrl, bookId, fileHash, pageNumber, language: effectiveLanguage });
+        console.info(`[OCR] ocr-page done source=${source} page=${String(pageNumber ?? '')}`);
+        // Silent Stage-2 background refinement updates cache for future opens
+        void refineOcrTextStage2({
+          draftText: draft,
+          language: effectiveLanguage,
+          bookTitle: typeof bookTitle === 'string' ? bookTitle : undefined,
+        }).then((refined) => {
+          const cleanRefined = refined ? cleanOcrPageText(refined, effectiveLanguage) : '';
+          if (cleanRefined && !isBogusOcrText(cleanRefined)) {
+            setOcrCache(cacheKey, cleanRefined);
+            setOcrDiskCache(fileHash || bookId, pageNumber, cleanRefined, 'dual-stage-refined');
+          }
+        });
+      };
+
       if (winner?.text) {
         if (winner.source === 'tesseract') visionController.abort();
-        setOcrCache(cacheKey, winner.text);
-        setOcrDiskCache(fileHash || bookId, pageNumber, winner.text);
-        triggerAdjacentPreOcr({ pdfUrl, bookId, fileHash, pageNumber, language: effectiveLanguage });
-        console.info(`[OCR] ocr-page done source=${winner.source} page=${String(pageNumber ?? '')}`);
+        persistAndBackgroundRefine(winner.text, winner.source);
         return { text: winner.text };
       }
 
-      // First settled lane missed — wait for the other lane
       const [tessFinal, visionFinal] = await Promise.all([tessPromise, visionPromise]);
       if (tessFinal?.gatePassed) {
-        setOcrCache(cacheKey, tessFinal.text);
+        persistAndBackgroundRefine(tessFinal.text, 'tesseract-second');
         return { text: tessFinal.text };
       }
       if (visionFinal.ok && visionFinal.text) {
-        setOcrCache(cacheKey, visionFinal.text);
-        setOcrDiskCache(fileHash || bookId, pageNumber, visionFinal.text);
-        triggerAdjacentPreOcr({ pdfUrl, bookId, fileHash, pageNumber, language: effectiveLanguage });
-        console.info(`[OCR] ocr-page done source=vision-second page=${String(pageNumber ?? '')}`);
+        persistAndBackgroundRefine(visionFinal.text, 'vision-second');
         return { text: visionFinal.text };
       }
       if (tessFinal && tessFinal.wordCount >= 35 && tessFinal.text.length >= 160 && !isBogusOcrText(tessFinal.text)) {
@@ -3984,10 +4072,9 @@ export function registerNoorIslamicLibraryRoutes(
       return;
     }
 
-    // 并行竞速（不再串行干等 25s！）：
-    // 先启动本地 Tesseract（8s 超时），给它 1.2s 零成本抢跑窗口；
-    // 若 1.2s 内未出结果，立即并行启动流式视觉 OCR，首段文字 <1s 上屏；
-    // 若 Tesseract 在流式视觉首字输出前达标完成，立刻秒回整页并中止视觉请求。
+    // 0ms 零空等双阶段起跑（彻底消除旧 1.2s 串行死等！）：
+    // Stage 1: 直连低延迟视觉流式接口与 VPS Tesseract 0ms 同时竞速，首段文字亚秒级上屏即可点词；
+    // Stage 2: 首屏出字完成立刻触发静默精校（修复古典阿语形近字/断行/标音）并落盘持久化。
     const tessPromise = tryTesseractOcrPage({
       language: effectiveLanguage,
       resolvedImage,
@@ -3995,23 +4082,11 @@ export function registerNoorIslamicLibraryRoutes(
       bookId,
       pageNumber,
       pdfUrl,
-      timeoutMs: 8_000,
+      timeoutMs: 7_000,
     });
 
-    const earlyTess = await Promise.race([
-      tessPromise,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
-    ]);
-    if (earlyTess?.gatePassed) {
-      setOcrCache(cacheKey, earlyTess.text);
-      console.info(`[OCR] ocr-page-stream done source=tesseract-fast page=${String(pageNumber ?? '')}`);
-      sendEvent({ done: true, text: earlyTess.text });
-      res.end();
-      return;
-    }
-
     const controller = new AbortController();
-    const timeoutTimer = setTimeout(() => controller.abort(), 55_000);
+    const timeoutTimer = setTimeout(() => controller.abort(), 45_000);
     const onClose = () => {
       if (!res.writableEnded) controller.abort();
     };
@@ -4021,25 +4096,69 @@ export function registerNoorIslamicLibraryRoutes(
     let sentAnyDelta = false;
     let finishedByTess = false;
 
-    // If Tesseract finishes cleanly BEFORE Vision emits any delta, deliver immediately and abort Vision!
+    const finishWithStage2Refine = async (draftClean: string, sourceTag: string) => {
+      setOcrCache(cacheKey, draftClean);
+      setOcrDiskCache(fileHash || bookId, pageNumber, draftClean);
+      triggerAdjacentPreOcr({ pdfUrl, bookId, fileHash, pageNumber, language: effectiveLanguage });
+      // Stage 1 立即交付可阅读/可点词文本，前端零阻塞解锁
+      sendEvent({ stage: 'draft', refining: true, text: draftClean });
+
+      // Stage 2 后台静默精校（保留滚动焦点，精校完推送最终版并写磁盘缓存）
+      let finalClean = draftClean;
+      if (!controller.signal.aborted && draftClean.length >= 50) {
+        const refinedRaw = await refineOcrTextStage2({
+          draftText: draftClean,
+          language: effectiveLanguage,
+          bookTitle: typeof bookTitle === 'string' ? bookTitle : undefined,
+          signal: controller.signal,
+        });
+        const refinedClean = refinedRaw ? cleanOcrPageText(refinedRaw, effectiveLanguage) : '';
+        if (refinedClean && !isBogusOcrText(refinedClean)) {
+          finalClean = refinedClean;
+          setOcrCache(cacheKey, finalClean);
+          setOcrDiskCache(fileHash || bookId, pageNumber, finalClean, 'dual-stage-refined');
+        }
+      }
+      console.info(`[OCR] ocr-page-stream done source=${sourceTag} page=${String(pageNumber ?? '')}`);
+      if (!controller.signal.aborted) {
+        sendEvent({ done: true, stage: 'refined', text: finalClean });
+      }
+    };
+
+    // If VPS Tesseract finishes cleanly BEFORE Vision emits any delta, deliver immediately and abort Vision
     void tessPromise.then((t) => {
       if (t?.gatePassed && !sentAnyDelta && !controller.signal.aborted && !res.writableEnded) {
         finishedByTess = true;
         setOcrCache(cacheKey, t.text);
         console.info(`[OCR] ocr-page-stream done source=tesseract-race page=${String(pageNumber ?? '')}`);
-        sendEvent({ done: true, text: t.text });
+        sendEvent({ done: true, stage: 'refined', text: t.text });
         controller.abort();
       }
     });
 
     try {
-      let lastErrorMessage = '';
-      for (let attempt = 0; attempt < 2; attempt++) {
-        if (finishedByTess || controller.signal.aborted) break;
-        if (attempt > 0) {
-          if (sentAnyDelta || controller.signal.aborted) break;
-          await new Promise((r) => setTimeout(r, 700));
-        }
+      // Primary 0ms Stage-1 Streaming Vision OCR (Interactions API, thinking_level: minimal)
+      const primaryStream = await streamFastVisionOcrStage1({
+        imageBase64: resolvedImage,
+        systemInstruction: buildOcrSystemPrompt(effectiveLanguage),
+        prompt,
+        signal: controller.signal,
+        onDelta: (delta) => {
+          if (delta && !finishedByTess) {
+            sentAnyDelta = true;
+            sendEvent({ delta, stage: 'draft' });
+          }
+        },
+      });
+      if (finishedByTess) return;
+      const primaryClean = cleanOcrPageText(primaryStream.text || '', effectiveLanguage);
+      if (primaryStream.ok && primaryClean && !isBogusOcrText(primaryClean)) {
+        await finishWithStage2Refine(primaryClean, 'vision-dual-stage');
+        return;
+      }
+
+      // Secondary Fallback: unified router if primary fast stream did not yield text
+      if (!controller.signal.aborted && !finishedByTess) {
         try {
           const result = await runUnifiedAiTurn({
             prompt,
@@ -4054,31 +4173,25 @@ export function registerNoorIslamicLibraryRoutes(
             onDelta: (delta) => {
               if (delta && !finishedByTess) {
                 sentAnyDelta = true;
-                sendEvent({ delta });
+                sendEvent({ delta, stage: 'draft' });
               }
             },
           });
           if (finishedByTess) return;
           const clean = cleanOcrPageText(result.content || '', effectiveLanguage);
           if (result.success && clean && !isBogusOcrText(clean)) {
-            setOcrCache(cacheKey, clean);
-            setOcrDiskCache(fileHash || bookId, pageNumber, clean);
-            triggerAdjacentPreOcr({ pdfUrl, bookId, fileHash, pageNumber, language: effectiveLanguage });
-            console.info(`[OCR] ocr-page-stream done source=vision page=${String(pageNumber ?? '')} attempt=${attempt}`);
-            sendEvent({ done: true, text: clean });
+            await finishWithStage2Refine(clean, 'vision-fallback');
             return;
           }
-          lastErrorMessage = 'OCR 识别暂时不可用。';
         } catch {
-          lastErrorMessage = 'OCR 识别暂时不可用。';
-          if (controller.signal.aborted || finishedByTess) break;
+          if (controller.signal.aborted || finishedByTess) return;
         }
       }
+
       if (finishedByTess) return;
-      // 视觉链全挂：若 Tesseract 有成段识别文字就立即兜底交付
       const tessSettled = await Promise.race([
         tessPromise,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1200)),
       ]);
       if (
         !controller.signal.aborted &&
@@ -4089,12 +4202,12 @@ export function registerNoorIslamicLibraryRoutes(
       ) {
         setOcrCache(cacheKey, tessSettled.text);
         console.info(`[OCR] ocr-page-stream done source=tesseract-fallback page=${String(pageNumber ?? '')}`);
-        sendEvent({ done: true, text: tessSettled.text });
+        sendEvent({ done: true, stage: 'refined', text: tessSettled.text });
         return;
       }
       if (!controller.signal.aborted) {
         console.info(`[OCR] ocr-page-stream failed page=${String(pageNumber ?? '')}`);
-        sendEvent({ error: lastErrorMessage || 'OCR 识别暂时不可用。' });
+        sendEvent({ error: 'OCR 识别暂时不可用，请点击重试。' });
       }
     } finally {
       clearTimeout(timeoutTimer);

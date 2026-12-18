@@ -19,6 +19,7 @@ import type { LibraryLocale } from './libraryTypes.ts';
 import { oneToast, RingDots, Skeleton, WaveBars } from '../../ui/interactions.tsx';
 import { buildLanguageCenterVocabPayload } from './AiReadingAssistant.tsx';
 import {
+  fetchWordContextMeaningFast,
   fetchWordLookupEntry,
   getCachedWordLookupWithBaseFallback,
   normalizeLookupWordKey,
@@ -42,8 +43,10 @@ export interface WordLookupEntry {
   antonyms?: string[];
   wordForms?: string[];
   related?: string[];
-  /** true = 快速通道先行结果，中文富集稍后升级 */
+  /** true = 仅极端兜底时标记；常规单次直出恒为 false */
   partial?: boolean;
+  /** true = 0ms 命中本地内置核心词库（零网络请求） */
+  fromOfflineLexicon?: boolean;
   /** 客户端轮询耗尽仍未等到富集：停转圈、提示稍后重试（不伪装完整） */
   enrichTimedOut?: boolean;
   audioUrl?: string;
@@ -84,6 +87,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
   const wordIsArabic = useMemo(() => /[\u0600-\u06FF]/.test(word), [word]);
 
   const [loading, setLoading] = useState(true);
+  const [contextLoading, setContextLoading] = useState(false);
   const [entry, setEntry] = useState<WordLookupEntry | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingVocab, setSavingVocab] = useState(false);
@@ -95,6 +99,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
     let cancelled = false;
     setError(null);
     setVocabSaved(false);
+    setContextLoading(false);
 
     const cacheKey = wordLookupCacheKey(word, contextSentence, locale);
     const payload = { word, contextSentence, bookTitle: book.title, lang: locale };
@@ -120,25 +125,22 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         if (cachedHit.entry.partial && !cachedHit.entry.enrichTimedOut) startPolling();
         return;
       }
-      // 命中了页面预热/跨句基础词条：0ms 立即出卡，同时静默在后台补全本句语境义
-      void fetchWordLookupEntry<WordLookupEntry>(payload).then(({ entry: ctxEntry }) => {
-        if (cancelled || !ctxEntry) return;
-        const merged: WordLookupEntry = {
-          ...cachedHit.entry,
-          ...ctxEntry,
-          meaning: ctxEntry.meaning || cachedHit.entry.meaning,
-          reading: ctxEntry.reading || cachedHit.entry.reading,
-          root: ctxEntry.root || cachedHit.entry.root,
-          usage: ctxEntry.usage || cachedHit.entry.usage,
-          example: ctxEntry.example || cachedHit.entry.example,
-          synonyms: ctxEntry.synonyms?.length ? ctxEntry.synonyms : cachedHit.entry.synonyms,
-          antonyms: ctxEntry.antonyms?.length ? ctxEntry.antonyms : cachedHit.entry.antonyms,
-          wordForms: ctxEntry.wordForms?.length ? ctxEntry.wordForms : cachedHit.entry.wordForms,
-        };
-        setCachedWordLookup(cacheKey, merged);
-        setEntry(merged);
-        if (merged.partial) startPolling();
-      });
+      // L0 离线核心词库或 L1 翻页预热词条 0ms 秒出：仅在存在句子语境且缺少本句语境义时，静默补一次轻量单句语境精解（~400ms）
+      if (contextSentence && contextSentence.trim().length >= 8 && !cachedHit.entry.contextMeaning) {
+        setContextLoading(true);
+        void fetchWordContextMeaningFast(payload).then((ctxMeaning) => {
+          if (cancelled) return;
+          setContextLoading(false);
+          if (!ctxMeaning) return;
+          const merged: WordLookupEntry = {
+            ...cachedHit.entry,
+            contextMeaning: ctxMeaning,
+            partial: false,
+          };
+          setCachedWordLookup(cacheKey, merged);
+          setEntry(merged);
+        });
+      }
       return;
     }
 
@@ -150,7 +152,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         // 1. Primary: Instant Authoritative Dictionary + Contextual Meaning endpoint
         // 共享链路（9s 硬超时 + partial 退避重取 + 会话缓存），见 utils/wordLookup。
         const { entry: firstEntry } = await fetchWordLookupEntry<WordLookupEntry>(payload);
-        if (!cancelled && firstEntry) {
+        if (!cancelled && firstEntry && firstEntry.meaning) {
           setCachedWordLookup(cacheKey, firstEntry);
           setEntry(firstEntry);
           setLoading(false);
@@ -412,14 +414,19 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               </div>
             ) : null}
 
-            {entry.contextMeaning && (
+            {entry.contextMeaning ? (
               <div className="rounded-xl px-3 py-2 bg-[var(--i2-seal)]/[0.06] border border-[var(--i2-seal)]/20 text-[12.5px]">
                 <span className="font-medium text-[var(--i2-seal)] me-1.5">
                   {locale === 'en' ? 'In this sentence:' : locale === 'ar' ? 'في هذا السياق:' : '本句语境义：'}
                 </span>
                 <span>{entry.contextMeaning}</span>
               </div>
-            )}
+            ) : contextLoading ? (
+              <div className="rounded-xl px-3 py-1.5 bg-[var(--i2-seal)]/[0.04] border border-[var(--i2-seal)]/12 text-[11.5px] opacity-65 flex items-center gap-1.5">
+                <RingDots />
+                <span>{locale === 'en' ? 'Refining contextual meaning…' : locale === 'ar' ? 'جارٍ تحديد المعنى السياقي…' : '语境精解补全中…'}</span>
+              </div>
+            ) : null}
 
             {entry.usage && (
               <p className="text-[12.5px] opacity-80">
