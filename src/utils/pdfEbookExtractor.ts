@@ -259,8 +259,9 @@ export async function extractStructuredPdfPage(
       const delta = it.y - candidate.y;
       if (delta > tol) break;
       if (Math.abs(delta) <= tol) {
+        // Preserve the previous lines.find() behavior: prefer the earliest
+        // matching row when unusually tall glyphs make two rows overlap.
         existing = candidate;
-        break;
       }
     }
     if (existing) {
