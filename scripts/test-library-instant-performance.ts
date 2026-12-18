@@ -99,14 +99,14 @@ async function main() {
 
   const arabic: TestEntry = { word: 'كتاب', meaning: '书', partial: false };
   const english: TestEntry = { word: 'book', meaning: '书；书籍', partial: false };
-  setCachedWordLookup(wordLookupCacheKey('كِتَاب', '', 'zh'), arabic);
-  setCachedWordLookup(wordLookupCacheKey('BOOK', '', 'zh'), english);
+  setCachedWordLookup(wordLookupCacheKey('كِتَاب', 'قرأت هذا الكتاب.', 'zh'), arabic);
+  setCachedWordLookup(wordLookupCacheKey('BOOK', 'I read this book.', 'zh'), english);
 
   const originalFetch = globalThis.fetch;
   let networkCalls = 0;
   globalThis.fetch = (async () => {
     networkCalls += 1;
-    throw new Error('A complete local cache hit must not reach the network');
+    throw new Error('A complete exact-context cache hit must not reach the network');
   }) as typeof fetch;
 
   try {
@@ -123,7 +123,39 @@ async function main() {
 
     assert.equal(arabicResult.entry?.meaning, '书');
     assert.equal(englishResult.entry?.meaning, '书；书籍');
-    assert.equal(networkCalls, 0, 'complete local hits should perform zero fetches');
+    assert.equal(networkCalls, 0, 'complete exact-context cache hits should perform zero fetches');
+
+    // A base entry should still appear instantly in the reader, but the shared
+    // lookup must revalidate when a sentence is available so context meaning
+    // is not silently lost.
+    setCachedWordLookup(wordLookupCacheKey('read', '', 'zh'), {
+      word: 'read',
+      meaning: '阅读',
+      partial: false,
+    });
+    globalThis.fetch = (async () => {
+      networkCalls += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          success: true,
+          entry: {
+            word: 'read',
+            meaning: '阅读',
+            contextMeaning: '在这个句子中表示理解文字。',
+            partial: false,
+          },
+        }),
+      } as Response;
+    }) as typeof fetch;
+
+    const contextual = await fetchWordLookupEntry<TestEntry & { contextMeaning?: string }>({
+      word: 'read',
+      contextSentence: 'I read the book every day.',
+      lang: 'zh',
+    });
+    assert.equal(networkCalls, 1, 'base cache must revalidate when contextual meaning is requested');
+    assert.equal(contextual.entry?.contextMeaning, '在这个句子中表示理解文字。');
   } finally {
     globalThis.fetch = originalFetch;
   }
