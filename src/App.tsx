@@ -76,7 +76,8 @@ const CrawlerDashboard = lazyWithRetry(() => import('./components/crawler/Crawle
 const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNetworkCenter.tsx').then(m => ({ default: m.OneNetworkCenter })));
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
-const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/sovereign/SovereignInterpreter.tsx').then(m => ({ default: m.SovereignInterpreter })));
+// 2026-12-18 用户定版：实时翻译界面恢复 AETHER 三视图原版；独一智声新功能（出版级PDF等）保留在后端与 sovereign 模块，不换功能只换界面。
+const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/OneInterpreter.tsx'));
 // ONE SEARCH（2026-12-12）：独立搜索环境，懒加载；入口先只走 /search 直达，
 // 不进底部导航/庭院，等用户批准上线后再定入口位置。后端开关默认关时页面明示未开启。
 const OneSearchPage = lazyWithRetry(() => import('./features/search/pages/OneSearchPage.tsx').then(m => ({ default: m.OneSearchPage })));
