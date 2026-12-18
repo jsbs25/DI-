@@ -18,6 +18,13 @@ import {
 import { filterIdentityLeak } from './identityLock.ts';
 import { generateHubImage } from './imageEngine.ts';
 import { aiMemoryStore, type AIMemoryRecord, type MemoryCategory } from './memoryStore.ts';
+import {
+  evaluateResponseQuality,
+  prepareRefineryTurn,
+  recordAndDistillRefineryRun,
+  runElevationUpgradePass,
+  type DiscoveredComputeNode,
+} from './tokenRefinery.ts';
 
 export type HubTaskMode = 'auto' | 'research' | 'build' | 'writing';
 
@@ -480,13 +487,17 @@ export async function handleAIHubStream(
 
     writeNdjson(res, { type: 'step', id: 'synthesize', status: 'running' });
 
+    // Stage 1 + 2: Millisecond Token Refinery Triage + Prompt DNA Injection (<5ms)
+    const refineryPlan = prepareRefineryTurn({
+      prompt,
+      mode,
+      needsWebSearch: willSearch,
+      hasMedia: mediaAttachments.length > 0 || Boolean(attachmentText),
+      isZh,
+    });
+
     const requestedModel = String(body.modelId || '').trim();
     const sharedAi = getSharedGeminiClient();
-    const usePrimaryFreeNode =
-      Boolean(sharedAi) &&
-      isNodeHealthy('gemini-4-hydrogen') &&
-      !hasCustomKey &&
-      (!requestedModel || requestedModel.startsWith('gemini'));
 
     const sourceContextBlock =
       sources.length > 0
@@ -499,12 +510,13 @@ export async function handleAIHubStream(
 
     const attachmentBlock = attachmentText ? `\n\n[USER ATTACHED DOCUMENT / CONTEXT]\n${attachmentText}` : '';
 
-    const systemInstruction = buildConverterSystemInstruction({
+    const baseSystemInstruction = buildConverterSystemInstruction({
       isZh,
       memories: recalledMemories,
       intent: plan.intent,
       complexity: plan.complexity,
     });
+    const systemInstruction = `${baseSystemInstruction}${refineryPlan.injectedDnaBlock}`;
 
     const fullUserTurn = `${prompt}${sourceContextBlock}${attachmentBlock}`;
 
@@ -512,8 +524,29 @@ export async function handleAIHubStream(
     let streamedOutput = '';
     let rawOutput = '';
     let totalTokens: number | undefined;
+    let usedPrimaryNode: DiscoveredComputeNode =
+      refineryPlan.rankedNodes[0] || {
+        nodeId: 'one_node_flash_swift',
+        codenameZh: 'ONE 智核 · 迅捷一号',
+        codenameEn: 'ONE Core · Swift-1',
+        transport: 'gemini_lite',
+        internalModelRef: 'gemini-3.5-flash-lite',
+        available: true,
+        healthy: true,
+        defaultStrengths: ['fast_chat'],
+      };
 
-    if (usePrimaryFreeNode && sharedAi) {
+    // Try ranked free Gemini nodes in ELO-sorted order (gemini-3.5-flash-lite with 503 retry -> gemini-4-hydrogen)
+    const geminiCandidates = refineryPlan.rankedNodes.filter(
+      (n) => (n.transport === 'gemini_lite' || n.transport === 'gemini_hydrogen') && isNodeHealthy(n.internalModelRef),
+    );
+    const useGeminiLane =
+      Boolean(sharedAi) &&
+      geminiCandidates.length > 0 &&
+      !hasCustomKey &&
+      (!requestedModel || requestedModel.startsWith('gemini'));
+
+    if (useGeminiLane && sharedAi) {
       const userContentBlocks: Array<Record<string, unknown>> = [];
       for (const att of mediaAttachments) {
         if (att.kind === 'image') {
@@ -534,91 +567,116 @@ export async function handleAIHubStream(
         { type: 'user_input' as const, content: userContentBlocks },
       ];
 
-      try {
-        const stream = await sharedAi.interactions.create({
-          model: 'gemini-4-hydrogen',
-          input:
-            inputSteps.length > 1 || mediaAttachments.length > 0
-              ? (inputSteps as any)
-              : fullUserTurn,
-          system_instruction: systemInstruction,
-          tools: webSearchPref !== 'off' && sources.length === 0 && willSearch ? [{ type: 'google_search' }] : undefined,
-          generation_config: { thinking_level: plan.complexity === 'deep' ? 'medium' : 'low' },
-          stream: true,
-          store: false,
-        });
+      for (const candidate of geminiCandidates) {
+        if (streamedOutput || converter.tripped) break;
+        const modelRef = candidate.internalModelRef;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const stream = await sharedAi.interactions.create({
+              model: modelRef,
+              input:
+                inputSteps.length > 1 || mediaAttachments.length > 0
+                  ? (inputSteps as any)
+                  : fullUserTurn,
+              system_instruction: systemInstruction,
+              tools: webSearchPref !== 'off' && sources.length === 0 && willSearch ? [{ type: 'google_search' }] : undefined,
+              generation_config: {
+                thinking_level:
+                  candidate.transport === 'gemini_lite'
+                    ? 'minimal'
+                    : plan.complexity === 'deep'
+                      ? 'medium'
+                      : 'low',
+              },
+              stream: true,
+              store: false,
+            });
 
-        for await (const event of stream as any) {
-          if (event?.event_type === 'step.delta' && event?.delta?.type === 'text' && event?.delta?.text) {
-            const rawDelta = String(event.delta.text);
-            rawOutput += rawDelta;
-            const safeDelta = converter.push(rawDelta);
-            if (safeDelta) {
-              streamedOutput += safeDelta;
-              writeNdjson(res, { type: 'delta', text: safeDelta });
-            }
-          } else if (event?.event_type === 'interaction.completed' && event?.interaction) {
-            const steps = event.interaction.steps || [];
-            const groundedSources: HubSourceItem[] = [];
-            const seen = new Set(sources.map((s) => s.url));
-            for (const step of steps) {
-              if (step?.type === 'model_output') {
-                for (const block of step.content || []) {
-                  if (block?.type === 'text') {
-                    for (const ann of block.annotations || []) {
-                      if (ann?.type === 'url_citation' && ann?.url && !seen.has(ann.url)) {
-                        seen.add(ann.url);
-                        const nextIdx = sources.length + groundedSources.length + 1;
-                        groundedSources.push({
-                          id: `src_g_${nextIdx}`,
-                          index: nextIdx,
-                          title: String(ann.title || toDomain(ann.url)),
-                          url: String(ann.url),
-                          domain: toDomain(String(ann.url)),
-                          snippet: isZh ? '全网实时验证来源' : 'Live grounded source',
-                        });
+            for await (const event of stream as any) {
+              if (event?.event_type === 'step.delta' && event?.delta?.type === 'text' && event?.delta?.text) {
+                const rawDelta = String(event.delta.text);
+                rawOutput += rawDelta;
+                const safeDelta = converter.push(rawDelta);
+                if (safeDelta) {
+                  streamedOutput += safeDelta;
+                  writeNdjson(res, { type: 'delta', text: safeDelta });
+                }
+              } else if (event?.event_type === 'interaction.completed' && event?.interaction) {
+                const steps = event.interaction.steps || [];
+                const groundedSources: HubSourceItem[] = [];
+                const seen = new Set(sources.map((s) => s.url));
+                for (const step of steps) {
+                  if (step?.type === 'model_output') {
+                    for (const block of step.content || []) {
+                      if (block?.type === 'text') {
+                        for (const ann of block.annotations || []) {
+                          if (ann?.type === 'url_citation' && ann?.url && !seen.has(ann.url)) {
+                            seen.add(ann.url);
+                            const nextIdx = sources.length + groundedSources.length + 1;
+                            groundedSources.push({
+                              id: `src_g_${nextIdx}`,
+                              index: nextIdx,
+                              title: String(ann.title || toDomain(ann.url)),
+                              url: String(ann.url),
+                              domain: toDomain(String(ann.url)),
+                              snippet: isZh ? '全网实时验证来源' : 'Live grounded source',
+                            });
+                          }
+                        }
                       }
                     }
                   }
                 }
+                if (groundedSources.length > 0) {
+                  const firstBatch = sources.length === 0;
+                  sources.push(...groundedSources);
+                  writeNdjson(res, { type: 'sources', query: prompt, results: sources });
+                  if (firstBatch) {
+                    writeNdjson(res, {
+                      type: 'browser_open',
+                      primaryUrl: sources[0].url,
+                      query: prompt,
+                      tabs: sources.slice(0, 6).map((s) => ({
+                        title: s.title,
+                        url: s.url,
+                        domain: s.domain,
+                        snippet: s.snippet,
+                      })),
+                    });
+                  }
+                }
               }
             }
-            if (groundedSources.length > 0) {
-              const firstBatch = sources.length === 0;
-              sources.push(...groundedSources);
-              writeNdjson(res, { type: 'sources', query: prompt, results: sources });
-              if (firstBatch) {
-                writeNdjson(res, {
-                  type: 'browser_open',
-                  primaryUrl: sources[0].url,
-                  query: prompt,
-                  tabs: sources.slice(0, 6).map((s) => ({
-                    title: s.title,
-                    url: s.url,
-                    domain: s.domain,
-                    snippet: s.snippet,
-                  })),
-                });
-              }
+
+            const tail = converter.flush();
+            if (tail) {
+              streamedOutput += tail;
+              writeNdjson(res, { type: 'delta', text: tail });
             }
+            if (converter.tripped && !streamedOutput) {
+              const safeRefusal = converter.finalizeFullText(rawOutput);
+              streamedOutput = safeRefusal;
+              writeNdjson(res, { type: 'delta', text: safeRefusal });
+            }
+            if (streamedOutput) {
+              usedPrimaryNode = candidate;
+              markNodeSuccess(modelRef);
+              break;
+            }
+          } catch (err: any) {
+            const msg = String(err?.message || err);
+            const isTransient = err?.status === 503 || /503|UNAVAILABLE/i.test(msg);
+            if (!streamedOutput && isTransient && attempt === 0) {
+              await new Promise((r) => setTimeout(r, 650));
+              continue;
+            }
+            markNodeFailure(modelRef, msg, /429|quota/i.test(msg) ? 120_000 : 45_000);
+            if (!streamedOutput) {
+              rawOutput = '';
+            }
+            break;
           }
         }
-
-        const tail = converter.flush();
-        if (tail) {
-          streamedOutput += tail;
-          writeNdjson(res, { type: 'delta', text: tail });
-        }
-        if (converter.tripped && !streamedOutput) {
-          const safeRefusal = converter.finalizeFullText(rawOutput);
-          streamedOutput = safeRefusal;
-          writeNdjson(res, { type: 'delta', text: safeRefusal });
-        }
-        markNodeSuccess('gemini-4-hydrogen');
-      } catch (err: any) {
-        markNodeFailure('gemini-4-hydrogen', String(err?.message || err));
-        streamedOutput = '';
-        rawOutput = '';
       }
     }
 
@@ -729,7 +787,66 @@ export async function handleAIHubStream(
       }
     }
 
+    // Stage 3: Intelligent Tiered Elevation (complex tasks under `smart`, all under `max_refine`, or low-score `speed_first`)
+    const draftBeforeElevation = converter.finalizeFullText(streamedOutput || rawOutput);
+    const initialDraftScore = evaluateResponseQuality({
+      prompt,
+      answer: draftBeforeElevation,
+      lane: refineryPlan.lane,
+      hasSources: sources.length > 0,
+    });
+    const shouldElevate =
+      !converter.tripped &&
+      draftBeforeElevation.length >= 100 &&
+      (refineryPlan.track === 'multi_elevate' ||
+        (refineryPlan.strategy === 'speed_first' && initialDraftScore < 70));
+
+    let secondaryNode: DiscoveredComputeNode | null = null;
+    if (shouldElevate) {
+      const sourcesSummary =
+        sources.length > 0
+          ? sources.map((s) => `[${s.index}] ${s.title} (${s.url}): ${s.snippet}`).join('\n')
+          : undefined;
+      const elevation = await runElevationUpgradePass({
+        plan: refineryPlan,
+        prompt,
+        primaryNode: usedPrimaryNode,
+        primaryDraft: draftBeforeElevation,
+        sourcesSummary,
+        isZh,
+      });
+      if (elevation.upgraded && elevation.upgradedAddendum) {
+        secondaryNode = elevation.secondaryNode;
+        streamedOutput += elevation.upgradedAddendum;
+        writeNdjson(res, { type: 'delta', text: elevation.upgradedAddendum });
+      }
+    }
+
     const finalNormalized = converter.finalizeFullText(streamedOutput || rawOutput);
+
+    // Stage 4: Real-Time ELO Back-Propagation + Prompt DNA Scoring + SFT / DPO Corpus Distillation
+    let refinerySummary: {
+      draftScore: number;
+      finalScore: number;
+      qualityGain: number;
+      distilledKind: 'none' | 'sft' | 'dpo';
+    } | null = null;
+    try {
+      refinerySummary = recordAndDistillRefineryRun({
+        plan: refineryPlan,
+        primaryNode: usedPrimaryNode,
+        secondaryNode,
+        prompt,
+        draftText: draftBeforeElevation,
+        finalText: finalNormalized,
+        hasSources: sources.length > 0,
+        totalMs: Date.now() - startedAt,
+        succeeded: finalNormalized.length >= 12,
+      });
+    } catch {
+      // non-fatal telemetry/distillation error
+    }
+
     const artifacts = extractArtifactsFromMarkdown(finalNormalized);
     for (const art of artifacts) {
       writeNdjson(res, { type: 'artifact', artifact: art });
@@ -744,6 +861,17 @@ export async function handleAIHubStream(
           category: m.category,
           summary: m.summary,
         })),
+      });
+    }
+
+    if (refinerySummary) {
+      writeNdjson(res, {
+        type: 'refinery_meta',
+        lane: refineryPlan.lane,
+        laneLabel: refineryPlan.laneLabelZh,
+        track: refineryPlan.track,
+        qualityGain: refinerySummary.qualityGain,
+        distilledKind: refinerySummary.distilledKind,
       });
     }
 

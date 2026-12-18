@@ -196,7 +196,12 @@ export async function analyzeAndDecomposeTurn(opts: {
 
   const fallbackSubQueries = heuristicSubQueries(p, opts.isZh);
   const ai = getSharedGeminiClient();
-  if (!ai || !isNodeHealthy('gemini-4-hydrogen') || p.length < 14) {
+  const plannerModel = isNodeHealthy('gemini-3.5-flash-lite')
+    ? 'gemini-3.5-flash-lite'
+    : isNodeHealthy('gemini-4-hydrogen')
+      ? 'gemini-4-hydrogen'
+      : null;
+  if (!ai || !plannerModel || p.length < 14) {
     return {
       intent: 'research',
       complexity,
@@ -209,11 +214,11 @@ export async function analyzeAndDecomposeTurn(opts: {
   try {
     const res = await Promise.race([
       ai.interactions.create({
-        model: 'gemini-4-hydrogen',
+        model: plannerModel,
         input: `User query: "${p.slice(0, 500)}"`,
         system_instruction:
           'Generate 2 concise, complementary web search queries (one in the user language, and one official/technical query in English or focused keywords) to retrieve authoritative sources quickly. Also write a 1-sentence goal.',
-        generation_config: { thinking_level: 'low' },
+        generation_config: { thinking_level: plannerModel === 'gemini-3.5-flash-lite' ? 'minimal' : 'low' },
         store: false,
         response_format: {
           type: 'text',
@@ -354,17 +359,22 @@ export async function refineResearchOutputIfNeeded(opts: {
   if (/\[\d+\]/.test(draftTrim)) return null;
 
   const ai = getSharedGeminiClient();
-  if (!ai || !isNodeHealthy('gemini-4-hydrogen')) return null;
+  const verifierModel = isNodeHealthy('gemini-3.5-flash-lite')
+    ? 'gemini-3.5-flash-lite'
+    : isNodeHealthy('gemini-4-hydrogen')
+      ? 'gemini-4-hydrogen'
+      : null;
+  if (!ai || !verifierModel) return null;
 
   try {
     const res = await Promise.race([
       ai.interactions.create({
-        model: 'gemini-4-hydrogen',
+        model: verifierModel,
         input: `Question: ${opts.prompt.slice(0, 300)}\n\nSources:\n${opts.sourcesSummary.slice(0, 2200)}\n\nDraft Answer (missing citations):\n${draftTrim.slice(0, 2200)}`,
         system_instruction: opts.isZh
           ? '你作为 ONE AI 事实核验转换器，请用 2-3 条极简要点补充上述草稿与检索来源 [1][2] 的精确对照核验结论，必须标注来源编号 [n]。严禁自报任何模型名。'
           : 'Act as the ONE AI fact verifier. Output 2-3 concise bullet points aligning key claims in the draft to exact source numbers [1][2] from the retrieved sources.',
-        generation_config: { thinking_level: 'low' },
+        generation_config: { thinking_level: verifierModel === 'gemini-3.5-flash-lite' ? 'minimal' : 'low' },
         store: false,
       }),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 2400)),

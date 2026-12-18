@@ -310,6 +310,7 @@ import { mountLanguageIntel } from './server/languageIntel/index.ts';
 import { registerLanguageFlagshipRoutes } from './server/languageIntel/flagshipRoutes.ts';
 import { proxyFetchWebPage, rewriteHtmlForProxy } from './server/browserProxyEngine.ts';
 import { handleAIHubStream } from './server/ai/hubOrchestrator.ts';
+import { mountTokenRefineryRoutes } from './server/ai/refineryRoutes.ts';
 import { resolveSafeGeneratedImagePath } from './server/ai/imageEngine.ts';
 import { mountLearningLoop } from './server/learningLoop/index.ts';
 import { recordReadingEvent } from './server/learningLoop/db.ts';
@@ -6080,6 +6081,9 @@ app.get('/api/ai/generated-images/:fileName', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=86400');
   return res.sendFile(safePath);
 });
+
+// Self-Evolving Token Refinery & Model Foundry routes (/api/ai/refinery/*)
+mountTokenRefineryRoutes(app, { verifyMutationOrigin });
 
 app.post(['/api/ai/chat', '/api/one-ai/chat'], async (req, res) => {
   const {

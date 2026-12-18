@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Code2,
   Copy,
+  Cpu,
   Download,
   FileText,
   Globe,
@@ -34,6 +35,7 @@ import { speakExpressively } from '../../utils/expressiveSpeech.ts';
 import { apiUrl } from '../../apiBase.ts';
 import { ArtifactCanvas, type ArtifactItem } from './ArtifactCanvas.tsx';
 import { LiveEmbeddedBrowser, type EmbeddedBrowserTab } from './LiveEmbeddedBrowser.tsx';
+import { TokenRefineryDrawer } from './TokenRefineryDrawer.tsx';
 
 interface AIHubProps {
   lang: Language;
@@ -206,10 +208,11 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [isListening, setIsListening] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Right Slide-Out Workspace Drawer: Live Embedded Browser + Artifacts Canvas (hidden until triggered)
+  // Right Slide-Out Workspace Drawer: Live Embedded Browser + Artifacts Canvas + Token Refinery Foundry
   const [rightOpen, setRightOpen] = useState(false);
   const [rightFullscreen, setRightFullscreen] = useState(false);
-  const [rightPane, setRightPane] = useState<'browser' | 'artifact'>('browser');
+  const [rightPane, setRightPane] = useState<'browser' | 'artifact' | 'refinery'>('browser');
+  const [refineryTick, setRefineryTick] = useState(0);
   const [browserTabs, setBrowserTabs] = useState<EmbeddedBrowserTab[]>([]);
   const [browserActiveUrl, setBrowserActiveUrl] = useState('');
   const [artifacts, setArtifacts] = useState<ArtifactItem[]>([]);
@@ -692,6 +695,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 savedMemories: [...(m.savedMemories || []), ...summaries],
               }));
             }
+          } else if (ev.type === 'refinery_meta') {
+            setRefineryTick((t) => t + 1);
           } else if (ev.type === 'done') {
             applyPatch((m) => ({
               ...m,
@@ -1257,7 +1262,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             {(browserTabs.length > 0 || artifacts.length > 0) && (
               <button
                 type="button"
-                onClick={() => setRightOpen((o) => !o)}
+                onClick={() => {
+                  if (rightOpen && rightPane !== 'refinery') {
+                    setRightOpen(false);
+                  } else {
+                    setRightPane(browserTabs.length > 0 ? 'browser' : 'artifact');
+                    setRightFullscreen(false);
+                    setRightOpen(true);
+                  }
+                }}
                 title={
                   rightPane === 'browser'
                     ? isZh
@@ -1268,23 +1281,46 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                       : 'Canvas preview'
                 }
                 className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-colors ${
-                  rightOpen
+                  rightOpen && rightPane !== 'refinery'
                     ? 'bg-[#F3F4F6] text-[#111827] dark:bg-[#17181C] dark:text-[#F3F4F6]'
                     : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]'
                 }`}
               >
                 <PanelRight className="h-4 w-4" />
                 <span className="hidden sm:inline">
-                  {rightPane === 'browser'
+                  {rightPane === 'artifact'
                     ? isZh
-                      ? '实时网页'
-                      : 'Browser'
-                    : isZh
                       ? '画布'
-                      : 'Canvas'}
+                      : 'Canvas'
+                    : isZh
+                      ? '实时网页'
+                      : 'Browser'}
                 </span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => {
+                if (rightOpen && rightPane === 'refinery') {
+                  setRightOpen(false);
+                } else {
+                  setRightFullscreen(false);
+                  setRightPane('refinery');
+                  setRightOpen(true);
+                }
+              }}
+              aria-label={isZh ? '自我开发工厂' : 'Token Foundry'}
+              title={isZh ? '自我开发工厂 · 实时增强与进化' : 'Self-Evolving Token Foundry'}
+              className={`flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium transition-colors ${
+                rightOpen && rightPane === 'refinery'
+                  ? 'bg-[#111827] text-[#FFFFFF] dark:bg-[#F3F4F6] dark:text-[#0D0E10]'
+                  : 'text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6]'
+              }`}
+            >
+              <Cpu className="h-4 w-4" />
+              <span className="hidden sm:inline">{isZh ? '工厂' : 'Foundry'}</span>
+            </button>
 
             <button
               type="button"
@@ -1790,109 +1826,124 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         )}
       </div>
 
-      {/* Right Slide-Over Workspace: Live Embedded Browser + Artifacts Canvas */}
+      {/* Right Slide-Over Workspace: Live Embedded Browser + Artifacts Canvas + Self-Evolving Token Refinery */}
       {rightOpen && (
         <aside
           className={
             rightFullscreen
               ? 'fixed inset-0 z-50 flex flex-col bg-[#FFFFFF] dark:bg-[#0D0E10]'
-              : 'fixed inset-0 z-40 flex flex-col border-l border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#0D0E10] lg:static lg:w-[50%] lg:shrink-0'
+              : rightPane === 'refinery'
+                ? 'fixed inset-0 z-40 flex flex-col border-l border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#0D0E10] lg:static lg:w-[440px] xl:w-[480px] lg:shrink-0'
+                : 'fixed inset-0 z-40 flex flex-col border-l border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#0D0E10] lg:static lg:w-[50%] lg:shrink-0'
           }
         >
-          <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] px-3">
-            <div className="flex items-center gap-1 rounded-xl bg-[#F3F4F6] dark:bg-[#0D0E10] p-0.5">
-              <button
-                type="button"
-                onClick={() => setRightPane('browser')}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
-                  rightPane === 'browser'
-                    ? 'bg-[#FFFFFF] text-[#111827] shadow-xs dark:bg-[#1E2025] dark:text-[#F3F4F6]'
-                    : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF]'
-                }`}
-              >
-                <Globe className="h-3.5 w-3.5" />
-                <span>{isZh ? '实时浏览器' : 'Live Browser'}</span>
-                {browserTabs.length > 0 && <span className="font-tabular opacity-70">{browserTabs.length}</span>}
-              </button>
+          {rightPane === 'refinery' ? (
+            <TokenRefineryDrawer
+              lang={lang}
+              refreshTick={refineryTick}
+              onClose={() => {
+                setRightFullscreen(false);
+                setRightOpen(false);
+              }}
+            />
+          ) : (
+            <>
+              <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] px-3">
+                <div className="flex items-center gap-1 rounded-xl bg-[#F3F4F6] dark:bg-[#0D0E10] p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setRightPane('browser')}
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                      rightPane === 'browser'
+                        ? 'bg-[#FFFFFF] text-[#111827] shadow-xs dark:bg-[#1E2025] dark:text-[#F3F4F6]'
+                        : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF]'
+                    }`}
+                  >
+                    <Globe className="h-3.5 w-3.5" />
+                    <span>{isZh ? '实时浏览器' : 'Live Browser'}</span>
+                    {browserTabs.length > 0 && <span className="font-tabular opacity-70">{browserTabs.length}</span>}
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => setRightPane('artifact')}
-                className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
-                  rightPane === 'artifact'
-                    ? 'bg-[#FFFFFF] text-[#111827] shadow-xs dark:bg-[#1E2025] dark:text-[#F3F4F6]'
-                    : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF]'
-                }`}
-              >
-                <Code2 className="h-3.5 w-3.5" />
-                <span>{isZh ? '画布预览' : 'Canvas'}</span>
-                {artifacts.length > 0 && <span className="font-tabular opacity-70">{artifacts.length}</span>}
-              </button>
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => setRightPane('artifact')}
+                    className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
+                      rightPane === 'artifact'
+                        ? 'bg-[#FFFFFF] text-[#111827] shadow-xs dark:bg-[#1E2025] dark:text-[#F3F4F6]'
+                        : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF]'
+                    }`}
+                  >
+                    <Code2 className="h-3.5 w-3.5" />
+                    <span>{isZh ? '画布预览' : 'Canvas'}</span>
+                    {artifacts.length > 0 && <span className="font-tabular opacity-70">{artifacts.length}</span>}
+                  </button>
+                </div>
 
-            {(onOpenBrowserUrl || onNavigateTab) && browserActiveUrl && rightPane === 'browser' && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (onOpenBrowserUrl) onOpenBrowserUrl(browserActiveUrl);
-                  else if (onNavigateTab) onNavigateTab('one-web');
-                }}
-                className="hidden text-xs font-medium text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6] sm:inline"
-              >
-                {isZh ? '独立标签页打开 ↗' : 'Full browser ↗'}
-              </button>
-            )}
-          </div>
+                {(onOpenBrowserUrl || onNavigateTab) && browserActiveUrl && rightPane === 'browser' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (onOpenBrowserUrl) onOpenBrowserUrl(browserActiveUrl);
+                      else if (onNavigateTab) onNavigateTab('one-web');
+                    }}
+                    className="hidden text-xs font-medium text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF] dark:hover:text-[#F3F4F6] sm:inline"
+                  >
+                    {isZh ? '独立标签页打开 ↗' : 'Full browser ↗'}
+                  </button>
+                )}
+              </div>
 
-          <div className="min-h-0 flex-1">
-            {rightPane === 'browser' ? (
-              <LiveEmbeddedBrowser
-                lang={lang}
-                tabs={browserTabs}
-                activeUrl={browserActiveUrl}
-                onSelectUrl={(u) => setBrowserActiveUrl(u)}
-                onUpdateTabs={(nextTabs, nextUrl) => {
-                  setBrowserTabs(nextTabs);
-                  setBrowserActiveUrl(nextUrl);
-                }}
-                onSaveToCanvas={handleSaveWebPageToCanvas}
-                onSendPageToAI={({ title, url, content }) => {
-                  setComposerMedia((prev) => [
-                    ...prev.slice(0, MAX_COMPOSER_ATTACHMENTS - 1),
-                    {
-                      id: `page_${Date.now().toString(36)}`,
-                      kind: 'document',
-                      name: `${title}.md`,
-                      mimeType: 'text/markdown',
-                      textContent: `URL: ${url}\n\n${content}`.slice(0, 18_000),
-                      sizeBytes: content.length,
-                    },
-                  ]);
-                  setPromptInput(isZh ? `总结这篇文章的核心要点：` : `Summarize key points from ${title}:`);
-                  inputRef.current?.focus();
-                }}
-                isFullscreen={rightFullscreen}
-                onToggleFullscreen={() => setRightFullscreen((f) => !f)}
-                onClose={() => {
-                  setRightFullscreen(false);
-                  setRightOpen(false);
-                }}
-              />
-            ) : (
-              <ArtifactCanvas
-                lang={lang}
-                artifacts={artifacts}
-                activeId={activeArtifactId}
-                onSelectArtifact={(id) => setActiveArtifactId(id)}
-                isFullscreen={rightFullscreen}
-                onToggleFullscreen={() => setRightFullscreen((f) => !f)}
-                onClose={() => {
-                  setRightFullscreen(false);
-                  setRightOpen(false);
-                }}
-              />
-            )}
-          </div>
+              <div className="min-h-0 flex-1">
+                {rightPane === 'browser' ? (
+                  <LiveEmbeddedBrowser
+                    lang={lang}
+                    tabs={browserTabs}
+                    activeUrl={browserActiveUrl}
+                    onSelectUrl={(u) => setBrowserActiveUrl(u)}
+                    onUpdateTabs={(nextTabs, nextUrl) => {
+                      setBrowserTabs(nextTabs);
+                      setBrowserActiveUrl(nextUrl);
+                    }}
+                    onSaveToCanvas={handleSaveWebPageToCanvas}
+                    onSendPageToAI={({ title, url, content }) => {
+                      setComposerMedia((prev) => [
+                        ...prev.slice(0, MAX_COMPOSER_ATTACHMENTS - 1),
+                        {
+                          id: `page_${Date.now().toString(36)}`,
+                          kind: 'document',
+                          name: `${title}.md`,
+                          mimeType: 'text/markdown',
+                          textContent: `URL: ${url}\n\n${content}`.slice(0, 18_000),
+                          sizeBytes: content.length,
+                        },
+                      ]);
+                      setPromptInput(isZh ? `总结这篇文章的核心要点：` : `Summarize key points from ${title}:`);
+                      inputRef.current?.focus();
+                    }}
+                    isFullscreen={rightFullscreen}
+                    onToggleFullscreen={() => setRightFullscreen((f) => !f)}
+                    onClose={() => {
+                      setRightFullscreen(false);
+                      setRightOpen(false);
+                    }}
+                  />
+                ) : (
+                  <ArtifactCanvas
+                    lang={lang}
+                    artifacts={artifacts}
+                    activeId={activeArtifactId}
+                    onSelectArtifact={(id) => setActiveArtifactId(id)}
+                    isFullscreen={rightFullscreen}
+                    onToggleFullscreen={() => setRightFullscreen((f) => !f)}
+                    onClose={() => {
+                      setRightFullscreen(false);
+                      setRightOpen(false);
+                    }}
+                  />
+                )}
+              </div>
+            </>
+          )}
         </aside>
       )}
 
