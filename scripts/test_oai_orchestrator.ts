@@ -328,7 +328,7 @@ check('核对：无证据声称被判未通过', res9.verification!== undefined 
 check('核对：报告带核对提示', res9.report.includes('核对提示'));
 
 // ---------- 10A) 汇总文本核验失败时，父任务不得误报 completed ----------
-const db10 = new OrchDb(path.join(testDir, 't10.db'));
+const db10ClaimGuard = new OrchDb(path.join(testDir, 't10-claim-guard.db'));
 const unsupportedFinalClaimTask = async (): Promise<AgentRunResult> => fakeResult(
   '文件已保存好了，放心。',
   {
@@ -345,7 +345,7 @@ const unsupportedFinalClaimTask = async (): Promise<AgentRunResult> => fakeResul
 );
 const res10 = await orch.runOrchestratedTask(
   { userId: 'userA', sessionId: 'sess10', goal: '把结果存成文件', deadlineMs: 60_000 },
-  { runTask: unsupportedFinalClaimTask, planner: async () => null, db: db10, enabled: true },
+  { runTask: unsupportedFinalClaimTask, planner: async () => null, db: db10ClaimGuard, enabled: true },
 );
 check('最终核验门：无工具证据的完成声称不能标记 completed',
   res10.status === 'partial' && res10.verification?.verified === false,
