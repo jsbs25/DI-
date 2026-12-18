@@ -2227,13 +2227,13 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   // 批量预热（最多 12 个实词，跳过常见虚词/停用词与已缓存词），结果直接落入内存 + localStorage；
   // 用户点开任意预热词 0ms 秒出词卡，并在后台静默补全本句语境义。
   const prefetchedPagesRef = useRef<Set<string>>(new Set());
+  const prefetchingPagesRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     if (displayMode !== 'reader' || !activeReaderText || activeReaderText.length < 24) return;
     // 仍在流式识别时等待全文就绪后再预热，避免半截词
     if (readerLoadingPage === currentPage && !pageTextMap[currentPage]) return;
     const pageKey = `${book.id}:${currentPage}`;
-    if (prefetchedPagesRef.current.has(pageKey)) return;
-    prefetchedPagesRef.current.add(pageKey);
+    if (prefetchedPagesRef.current.has(pageKey) || prefetchingPagesRef.current.has(pageKey)) return;
 
     const EN_STOP_WORDS = new Set([
       'that', 'this', 'with', 'from', 'they', 'have', 'were', 'been', 'will', 'would',
@@ -2270,18 +2270,22 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       .map(([w]) => w);
     if (topWords.length === 0) return;
 
+    prefetchingPagesRef.current.add(pageKey);
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void prefetchWordsBatch(topWords, {
-        bookTitle: book.title,
-        lang: locale,
-        signal: controller.signal,
-      });
-    }, 350);
+    // Page text is already available here; the old 350ms delay often lost
+    // the race against the reader's first word tap.
+    void prefetchWordsBatch(topWords, {
+      bookTitle: book.title,
+      lang: locale,
+      signal: controller.signal,
+    }).finally(() => {
+      prefetchingPagesRef.current.delete(pageKey);
+      if (!controller.signal.aborted) prefetchedPagesRef.current.add(pageKey);
+    });
 
     return () => {
-      window.clearTimeout(timer);
       controller.abort();
+      prefetchingPagesRef.current.delete(pageKey);
     };
   }, [activeReaderText, book.id, book.title, currentPage, displayMode, locale, pageTextMap, readerLoadingPage]);
 

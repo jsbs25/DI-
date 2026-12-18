@@ -1617,6 +1617,18 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
       const result = await convertPdfDocumentToEbook(pdfProxy, title, {
         maxAutoOcrPages: 20,
         onProgress: (p) => setConvertingEbook(p),
+        onBatchReady: (chapters, donePages, totalPages) => {
+          setConvertingEbook((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              currentPage: Math.max(prev.currentPage, Math.min(totalPages, donePages)),
+              message: isZh
+                ? `已整理出 ${chapters.length} 个章节片段，继续处理剩余页面…`
+                : `${chapters.length} chapter sections are ready; continuing with remaining pages…`,
+            };
+          });
+        },
       });
 
       if (!result.chapters.length) {
