@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { reportExternalNodeHealth } from '../oneAi/faultTolerance.ts';
 import {
   createConfidentialityStreamGuard,
   filterConfidentialityLeak,
@@ -53,6 +54,9 @@ export function markNodeSuccess(id: string): void {
   st.successCount += 1;
   st.cooldownUntil = 0;
   st.lastError = undefined;
+  try {
+    reportExternalNodeHealth({ id, source: 'engine_converter', ok: true });
+  } catch {}
 }
 
 export function markNodeFailure(id: string, reason: string, cooldownMs = 45_000): void {
@@ -60,6 +64,9 @@ export function markNodeFailure(id: string, reason: string, cooldownMs = 45_000)
   st.failCount += 1;
   st.lastError = String(reason || '').slice(0, 140);
   st.cooldownUntil = Date.now() + cooldownMs;
+  try {
+    reportExternalNodeHealth({ id, source: 'engine_converter', ok: false, errorMessage: st.lastError, cooldownMs });
+  } catch {}
 }
 
 function getUsableGeminiKey(): string {

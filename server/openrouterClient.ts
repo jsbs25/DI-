@@ -1,3 +1,5 @@
+import { reportExternalNodeHealth } from './oneAi/faultTolerance.ts';
+
 // OpenRouter 免费模型客户端：只调用 :free 免费模型，绝不碰收费模型。
 // 模型顺序：先用 openrouter/free 自动路由（官方在免费模型间自动选），
 // 失败再逐个试具体免费模型。全部失败则抛错，由上层回退到原有 AI 链路。
@@ -53,6 +55,7 @@ export async function openrouterFreeChat(opts: {
       });
       if (!resp.ok) {
         lastError = `OpenRouter ${model} HTTP ${resp.status}`;
+        try { reportExternalNodeHealth({ id: `openrouter:${model}`, providerId: 'openrouter', source: 'openrouter_free', ok: false, httpStatus: resp.status, errorMessage: lastError }); } catch {}
         continue;
       }
       const data: any = await resp.json();
@@ -61,9 +64,11 @@ export async function openrouterFreeChat(opts: {
         lastError = `OpenRouter ${model} 返回为空`;
         continue;
       }
+      try { reportExternalNodeHealth({ id: `openrouter:${model}`, providerId: 'openrouter', source: 'openrouter_free', ok: true }); } catch {}
       return { content, model: String(data?.model || model), tokens: data?.usage?.total_tokens };
     } catch (err: any) {
       lastError = `OpenRouter ${model}: ${String(err?.message || err)}`;
+      try { reportExternalNodeHealth({ id: `openrouter:${model}`, providerId: 'openrouter', source: 'openrouter_free', ok: false, errorMessage: lastError }); } catch {}
     }
   }
   throw new Error(lastError || 'OpenRouter 免费模型全部不可用');

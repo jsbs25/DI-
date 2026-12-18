@@ -3073,6 +3073,11 @@ export class OneAiDatabase {
   }
 
   /** Close a dedicated database instance (used by isolated tests and orderly shutdown). */
+  /** Internal accessor for transactional ONE AI Factory modules (credits ledger, pool metadata, traces). */
+  public getRawDb(): DatabaseSync {
+    return this.db;
+  }
+
   public close(): void {
     this.db.close();
   }

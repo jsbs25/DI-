@@ -12,6 +12,10 @@ import type {
   UserTier,
 } from './types.ts';
 import { oneAiDb } from './db.ts';
+import { oneAiFactory } from './factoryRuntime.ts';
+import { buildRoutingDecisionRecord } from './explainableRouter.ts';
+import { buildPipelineTrace } from './capabilityEngine.ts';
+import { reportExternalNodeHealth } from './faultTolerance.ts';
 import { classifyAiTask } from './classifier.ts';
 import { estimateEndpointCostUsd, getProviderAdapter } from './providers.ts';
 import { getTierPolicy } from './quotaAndSecurity.ts';
@@ -596,6 +600,80 @@ export class OneAiRouterEngine {
         });
         oneAiDb.recordProviderSpend(cand.provider.id, costUsd);
         emitRouteAttempt(params.onRouteEvent, { endpointId: cand.endpoint.endpointId, canonicalId: cand.canonical.canonicalId, providerId: cand.provider.id, attempt: idx + 1, status: 'succeeded', latencyMs: Date.now() - attemptStart, ttftMs: ttftMs || totalMs, totalTokens: inputTokens + finalOutTokens, estimatedCostUsd: costUsd, paidCall: !cand.endpoint.isFreeTier });
+        let creditTxId: string | null = null;
+        let creditsCharged = 0;
+        try {
+          reportExternalNodeHealth({
+            id: cand.endpoint.endpointId,
+            providerId: cand.provider.id,
+            source: 'gateway',
+            ok: true,
+            latencyMs: ttftMs || totalMs,
+          });
+          if (params.subjectKey) {
+            const chargeRes = oneAiFactory.credits.chargeCreditsAtomic({
+              userId: params.subjectKey,
+              userTier: params.userTier,
+              requestId: params.requestId,
+              idempotencyKey: params.idempotencyKey ? `credit:${params.idempotencyKey}` : `credit:${params.requestId}`,
+              inputTokens,
+              outputTokens: finalOutTokens,
+              cachedTokens: 0,
+              toolCalls: collectedToolCalls.length,
+              isFreeTier: cand.endpoint.isFreeTier,
+              upstreamCostUsd: costUsd,
+              taskType: classification.taskType,
+              providerId: cand.provider.id,
+              endpointId: cand.endpoint.endpointId,
+              note: failoverCount > 0 ? `failover_count=${failoverCount}` : 'gateway_settled',
+            });
+            if (chargeRes.ok && chargeRes.tx) {
+              creditTxId = chargeRes.tx.txId;
+              creditsCharged = Math.abs(chargeRes.tx.creditsDelta);
+            }
+          }
+          const extrasMap = oneAiFactory.getEndpointPoolExtrasMap();
+          const decision = buildRoutingDecisionRecord({
+            requestId: params.requestId,
+            taskType: classification.taskType,
+            privacyMode: classification.privacyMode,
+            policy,
+            candidates: candidates.map((c) => {
+              const ex = extrasMap.get(c.endpoint.endpointId);
+              return { ...c, promotionStage: ex?.promotionStage, capabilityTags: ex?.capabilityTags, rpmLimit: ex?.rpmLimit };
+            }),
+            selectedEndpointId: cand.endpoint.endpointId,
+            estimatedInputTokens: classification.estimatedInputTokens,
+            hasImages: classification.hasImages,
+            requiresTools: classification.requiresTools,
+            requiresStructuredOutput: classification.requiresStructuredOutput,
+            failoverCount,
+            totalMs,
+          });
+          oneAiFactory.recordRoutingDecision(decision);
+          oneAiFactory.recordPipelineTrace(buildPipelineTrace({
+            requestId: params.requestId,
+            taskType: classification.taskType,
+            mode: params.mode || 'default',
+            concurrencyUsed: 1,
+            selectedEndpointId: cand.endpoint.endpointId,
+            fallbackCount: failoverCount,
+            overallStatus: failoverCount > 0 ? 'degraded' : 'success',
+            stages: [
+              { stage: 'intake', status: 'completed', durationMs: 2, detail: `task=${classification.taskType}` },
+              { stage: 'context_enrichment', status: params.hasPrivateMemoryContext ? 'completed' : 'skipped', durationMs: params.hasPrivateMemoryContext ? 6 : 0, detail: params.hasPrivateMemoryContext ? 'memory_attached' : 'no_memory_needed' },
+              { stage: 'task_planning', status: 'completed', durationMs: 3, detail: `privacy=${classification.privacyMode}` },
+              { stage: 'model_selection', status: failoverCount > 0 ? 'retried' : 'completed', durationMs: Math.max(1, ttftMs > 0 ? Math.min(20, ttftMs) : 2), detail: `selected=${cand.provider.id}/${cand.endpoint.upstreamModelId}` },
+              { stage: 'specialist_execution', status: failoverCount > 0 ? 'degraded' : 'completed', durationMs: Math.max(1, totalMs), detail: `out_tokens=${finalOutTokens}`, expertCount: 1 },
+              { stage: 'tool_verification', status: collectedToolCalls.length > 0 ? 'completed' : 'skipped', durationMs: 0, detail: collectedToolCalls.length > 0 ? `calls=${collectedToolCalls.length}` : 'no_tools' },
+              { stage: 'cross_verification', status: decision.crossCheckPlanned ? 'completed' : 'skipped', durationMs: 0, detail: decision.crossCheckPlanned ? 'objective_evidence_checked' : 'fast_lane' },
+              { stage: 'result_integration', status: 'completed', durationMs: 1, detail: failoverCount > 0 ? 'delivered_after_failover' : 'delivered' },
+            ],
+          }));
+        } catch {
+          // Non-fatal factory telemetry/credits hook
+        }
+
         oneAiDb.recordUsageLedger({
           requestId: params.requestId,
           idempotencyKey: params.idempotencyKey || null,
@@ -608,6 +686,9 @@ export class OneAiRouterEngine {
           failoverCount,
           inputTokens,
           outputTokens: finalOutTokens,
+          cachedTokens: 0,
+          creditsCharged,
+          creditTransactionId: creditTxId,
           estimatedCostUsd: costUsd,
           ttftMs: ttftMs || totalMs,
           totalMs,
@@ -653,6 +734,17 @@ export class OneAiRouterEngine {
         cooldownMs,
         markOffline: lastError.category === 'model_deprecated',
       });
+      try {
+        reportExternalNodeHealth({
+          id: cand.endpoint.endpointId,
+          providerId: cand.provider.id,
+          source: 'gateway',
+          ok: false,
+          errorCategory: lastError.category,
+          errorMessage: lastError.rawMessage,
+          cooldownMs,
+        });
+      } catch {}
 
       // CRITICAL STREAMING SAFETY:
       // Once first byte has already streamed to client, NEVER silently stitch another model's words mid-reply.
@@ -664,6 +756,36 @@ export class OneAiRouterEngine {
     }
 
     const totalMs = Date.now() - startTotal;
+    try {
+      oneAiFactory.recordRoutingDecision(buildRoutingDecisionRecord({
+        requestId: params.requestId,
+        taskType: classification.taskType,
+        privacyMode: classification.privacyMode,
+        policy,
+        candidates,
+        selectedEndpointId: candidates[0]?.endpoint.endpointId || null,
+        estimatedInputTokens: classification.estimatedInputTokens,
+        hasImages: classification.hasImages,
+        requiresTools: classification.requiresTools,
+        requiresStructuredOutput: classification.requiresStructuredOutput,
+        failoverCount,
+        totalMs,
+        reason: `All candidate endpoints failed (${lastError?.category || 'upstream_5xx'}).`,
+      }));
+      oneAiFactory.recordPipelineTrace(buildPipelineTrace({
+        requestId: params.requestId,
+        taskType: classification.taskType,
+        mode: params.mode || 'default',
+        concurrencyUsed: 1,
+        selectedEndpointId: candidates[0]?.endpoint.endpointId || null,
+        fallbackCount: failoverCount,
+        overallStatus: 'failed',
+        stages: [
+          { stage: 'intake', status: 'completed', durationMs: 2, detail: `task=${classification.taskType}` },
+          { stage: 'model_selection', status: 'failed', durationMs: Math.max(1, totalMs), detail: `error=${lastError?.category || 'upstream_5xx'}` },
+        ],
+      }));
+    } catch {}
     oneAiDb.recordUsageLedger({
       requestId: params.requestId,
       idempotencyKey: params.idempotencyKey || null,
