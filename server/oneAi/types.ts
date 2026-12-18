@@ -290,6 +290,9 @@ export interface UsageLedgerRecord {
   failoverCount: number;
   inputTokens: number;
   outputTokens: number;
+  cachedTokens?: number;
+  creditsCharged?: number;
+  creditTransactionId?: string | null;
   estimatedCostUsd: number;
   ttftMs: number;
   totalMs: number;
