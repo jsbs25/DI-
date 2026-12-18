@@ -1,7 +1,7 @@
 # ONE Intelligence Engine 2.0 — Foundation Roadmap
 
-**Status:** Phase 1 foundation in progress  
-**Reference base:** `main` at `b33b1126cc01cfd24e01f0e44e97be251adf616c`  
+**Status:** Phases 1–6 implementation is being assembled in the dependent Draft PR chain; release acceptance remains gated on latest-head CI and external-test disclosures.  
+**Reference base:** `main` at `31ce040fc0a6cdbe397a489019da2ad9df54edeb`  
 **Scope:** AI Center / agent runtime only. No merge or production deployment is authorized by this document.
 
 ## Non-negotiable invariants
@@ -36,9 +36,9 @@ Before this change, the HTTP route did not pass an `executeTool` callback. The M
 
 `agentBrowser/actionLoop.ts` now delegates planning and tool selection to the existing AgentExecutor, restricts the task to the user's scoped `browser_session`, reuses the persisted confirmation token/state machine for high-risk actions, executes real Playwright/VPS browser actions, sanitizes accessibility output, and performs a fresh post-action readback plus screenshot. It refuses form filling when credential fields are present or inspection is unavailable. The in-memory UI run presentation remains bounded and is not yet independently resumable after a server restart; the underlying AgentExecutor task/checkpoint store remains durable. The new tests cover the action/approval/readback path, but the final CI run is still required before this is called release-ready.
 
-### F3 — Memory is split across two stores (read path partially integrated in this branch)
+### F3 — Memory is split across two stores (unified fact contract implemented in the dependent draft chain)
 
-The ordinary chat-context path still uses `aiMemoryStore` as its primary source. This branch adds a bounded, supplemental read path from the persistent facts store for authenticated users in the primary chat and voice context; voice uses lexical-only recall to protect latency, while hub chat may use the local vector embedding with a strict timeout. Guest/anonymous identities are excluded, old-memory duplicates are filtered, and the extra records are marked as user data rather than instructions. The write/update/delete paths are not yet synchronized between stores: legacy `recall_or_save_memory` still writes to `aiMemoryStore`, while persistent-fact CRUD uses its own endpoints. A canonical idempotent sync contract and deletion propagation remain open; do not run bulk migration until that contract is designed and tested.
+The Phase 2 `MemoryService` now routes chat-context recall and explicit remember/forget/recall, agent memory tools, and memory-admin CRUD through one authenticated owner-scoped fact interface when `ONE_AI_MEMORY_SERVICE_V2` is enabled. Legacy sessions/messages and rolling conversation history remain in their original database; only fact rows are migrated. The fact ledger carries source, confidence, importance, category, canonical key, creation/update time, optional expiry, active/superseded/deleted state, and correction lineage. Legacy migration is idempotent; deletion/expiry suppresses recall. Phase 3 adds a rollback bridge: the legacy recall index is restored only from a still-active, unexpired canonical successor, with corrected content copied back; deleted or expired facts are never resurrected. The V2 and verified-playbook switches remain disabled by default until full-chain CI and rollout acceptance. This is not a destructive bulk migration: users migrate lazily on their own authenticated memory operations.
 
 ### F4 — The evaluation suite is fragmented
 
@@ -61,24 +61,29 @@ Any explicitly selected privacy mode (`strict_zdr`, `no_training`, or `standard`
 2. Computer Use real action/confirmation/readback loop using the existing AgentExecutor and browser tools (implemented in this branch; tests added; final CI pending).
 3. Memory integration remains open: make the current chat context and persistent facts coherent without blocking live voice; retain provenance, confidence, expiry, correction, deletion, and strict user scoping.
 
-### Phase 3 — Unified runtime contracts
-- One task envelope, user ownership, trace ID, cancellation signal, checkpoint, confirmation token, and evidence format across chat/voice/browser/background/MCP.
-- Resume only safe/idempotent steps; never replay an external side effect just because a worker restarted.
-- Add visible task status and durable audit events without logging prompts, secrets, or private response content unnecessarily.
+### Phase 3 — Unified runtime contracts (implemented; exact-head acceptance checks pending)
+- AgentExecutor creates an owner-scoped unified task envelope and mirrors safe progress checkpoints; task result, trace ID, verification summary, and stop state are recorded. Existing legacy task IDs and the existing executor remain authoritative for actual execution.
+- Chat, standalone authenticated voice-tool calls, visible browser, detached/background workers, orchestrator parent/child, and MCP entries are tagged by channel and linked to the same user-scoped ledger. AgentExecutor-owned tool calls reuse the parent task rather than creating nested voice tasks.
+- MCP calls use idempotency (HTTP `Idempotency-Key`, explicit request key, or JSON-RPC request ID); duplicate requests do not re-run a tool. Client-supplied `confirmed: true` is ignored. A confirmation-required MCP action receives a server-issued 15-minute one-time token in the owner-scoped confirmation store; the dedicated `POST /api/runtime/unified-tasks/:id/confirm` endpoint atomically claims the token, rechecks Sentinel permissions and executes the action once. Cancellation, expiry, replay, and cross-user access are blocked. The generic state-only resume endpoint still rejects waiting-confirm MCP jobs.
+- Checkpoints contain bounded task metadata, phase, cursor, tool name/status and short notes—not prompt text, tool arguments, secrets, or private reply content. Sensitive action arguments are held only in the short-lived existing pending-confirmation store until one-time approval or expiry.
+- Resume is delegated to the existing AgentExecutor/worker state machines; the unified ledger does not itself replay tool side effects. A restart cannot replay an MCP external action merely by resuming a status flag.
 
-### Phase 4 — Specialist orchestration
-- Keep current seven roles and tool allowlists.
-- Add structured handoff contracts, scoped context, explicit dependency graphs, independent verification, bounded parallelism, deadline/cost limits, and partial-failure reporting.
-- Do not add agents merely to increase their count.
+### Phase 4 — Specialist orchestration (existing seven roles retained; stricter completion gate implemented)
+- Keep all seven roles and their existing tool allowlists. The planner, dependency graph, per-role context and bounded parallel executor remain in place.
+- A subtask is no longer marked complete merely because it returned `success: true` and non-empty text. It must be terminal-completed with a completed stop reason; tool-bearing subtasks must also pass result verification for every executed step.
+- Parent and child task IDs are written into the unified runtime ledger. Partial/timeout outcomes remain partial or paused and retain checkpoints; a failed child does not erase successful siblings.
+- Independent model adjudication remains optional/unconfigured; deterministic result verification is not represented as a separate model judge.
 
-### Phase 5 — Memory governance
-- Unified identity and retrieval interface; explicit user correction and forgetting; conflict resolution and freshness; source and confidence on every stored fact.
-- Test 001/002 and anonymous-session isolation with adversarial queries.
+### Phase 5 — Memory governance (fact service and unit coverage implemented)
+- Source, confidence, importance, expiry, correction, superseding, and deletion are part of the MemoryService contract. Owner checks are enforced on reads and writes; anonymous/guest persistence is rejected.
+- Correction updates the canonical successor and re-points the legacy alias so repeated corrections survive a feature-flag rollback. Rollback only restores an active, unexpired current successor; deleted/expired facts stay suppressed.
+- Existing persistent-memory and MemoryService tests cover guest rejection, account isolation, old-schema additive migration, migration idempotence, correction, deletion, provenance and expiry. The complete 001/002 adversarial suite still remains a release check in the security workflow, not a manual claim based on unit coverage alone.
 
-### Phase 6 — Continuous evaluation and operations
-- Track task success, correct tool selection, parameter validity, grounded completion claims, confirmation violations, recovery rate, p50/p95 latency, and paid-call count.
-- Compare each change with a pinned baseline. No release if a critical safety metric regresses or a feature path disappears.
-- Feature flags are rollback controls, not substitutes for tests.
+### Phase 6 — Continuous evaluation and operations (expanded offline gate implemented)
+- The grader now reports task completion, tool-selection accuracy, schema-valid retry recovery, verified tool events, grounded completion, confirmation-gate violations, duplicate effects, p50/p95 latency, cost, and paid-call count.
+- The PR gate compares against the pinned 25-case cassette baseline, requires 100% security/tool-selection/schema/grounded-completion rates, blocks duplicate effects and nonzero paid calls, and applies latency/step regression thresholds where the baseline is large enough to be statistically meaningful.
+- The baseline itself remains unchanged; new metrics are reported and enforced as absolute critical gates until a reviewed richer baseline is committed. The eval output separately records `judgeStatus`; current independent judge is `not_configured`. The Live Sandbox adapter fails closed unless read-usage metering is present, and no real remote sandbox run is claimed.
+- Feature switches remain rollback controls. V2 rollback restores eligible legacy facts; the release still needs the exact-head CI result and production smoke check.
 
 ## Baseline test inventory (existing sources)
 
@@ -101,7 +106,7 @@ Any explicitly selected privacy mode (`strict_zdr`, `no_training`, or `standard`
 - `scripts/test-persona-state.ts`
 - `scripts/test-guest-memory-isolation.ts`
 
-This inventory is a starting point, not a claim that all scripts have been executed on this branch. Any test requiring live credentials, remote browser/container services, or network access must report an explicit skipped/blocked reason rather than being marked passed.
+This inventory is a starting point. The latest recorded checks are per-commit GitHub Actions runs; do not combine results from different SHAs. Tests requiring live credentials, remote browser/container services, or network access must report an explicit skipped/blocked reason rather than being marked passed. The cassette evaluation is deterministic and adapter-injected; it does not prove that a production external model or remote sandbox was invoked.
 
 ## Validation commands
 

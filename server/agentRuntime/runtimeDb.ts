@@ -225,6 +225,26 @@ export function initRuntimeTables(db: DatabaseSync): void {
     );
     CREATE INDEX IF NOT EXISTS idx_agent_notifications_user
       ON agent_notifications (user_id, read, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS agent_playbooks (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      trigger_pattern TEXT NOT NULL,
+      domain TEXT NOT NULL DEFAULT 'general',
+      verified_steps_json TEXT NOT NULL DEFAULT '[]',
+      pitfalls_json TEXT NOT NULL DEFAULT '[]',
+      success_count INTEGER NOT NULL DEFAULT 0,
+      fail_count INTEGER NOT NULL DEFAULT 0,
+      last_verified_at INTEGER,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE (user_id, domain, trigger_pattern)
+    );
+    CREATE INDEX IF NOT EXISTS idx_agent_playbooks_user_enabled
+      ON agent_playbooks (user_id, enabled, success_count DESC, last_verified_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_agent_playbooks_domain
+      ON agent_playbooks (domain, enabled, success_count DESC);
   `);
 }
 

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Download,
   Cpu,
   Globe,
   Layers,
@@ -306,6 +307,7 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
   const [selectedTraceDetail, setSelectedTraceDetail] = useState<ExecutionTraceRecord | null>(null);
   const [traceDetailLoading, setTraceDetailLoading] = useState<boolean>(false);
+  const [exportingTraceId, setExportingTraceId] = useState<string | null>(null);
 
   // Runtime Health state
   const [health, setHealth] = useState<RuntimeHealthPayload | null>(null);
@@ -376,6 +378,28 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
     }
     setTraceDetailLoading(false);
   }, []);
+
+  const handleExportTraceCase = useCallback(async () => {
+    if (!selectedTraceId || exportingTraceId) return;
+    setExportingTraceId(selectedTraceId);
+    const res = await studioFetch<{ success: boolean; evaluationCase: Record<string, unknown> }>(
+      `/api/one-ai/traces/${encodeURIComponent(selectedTraceId)}/eval-case`
+    );
+    if (res.ok && res.data?.evaluationCase) {
+      const blob = new Blob([JSON.stringify(res.data.evaluationCase, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `one-ai-eval-${selectedTraceId}.json`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } else {
+      setErrorMsg(res.error || (isZh ? '评测用例导出失败' : 'Failed to export eval case'));
+    }
+    setExportingTraceId(null);
+  }, [selectedTraceId, exportingTraceId, isZh]);
 
   const filteredTools = useMemo(() => {
     const q = toolSearch.trim().toLowerCase();
@@ -882,6 +906,18 @@ export const AiCenterStudioDrawer: React.FC<AiCenterStudioDrawerProps> = ({
                               </>
                             )}
                           </div>
+                        </div>
+
+                        <div className="mt-3 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => void handleExportTraceCase()}
+                            disabled={exportingTraceId === selectedTraceDetail.traceId}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--i2-border)] px-3 text-[11.5px] font-medium text-[var(--i2-text-secondary)] transition-colors hover:bg-[var(--i2-fill-secondary)] hover:text-[var(--i2-text)] disabled:opacity-50 cursor-pointer"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>{exportingTraceId === selectedTraceDetail.traceId ? (isZh ? '正在脱敏导出…' : 'Exporting…') : (isZh ? '脱敏导出评测用例' : 'Export redacted eval case')}</span>
+                          </button>
                         </div>
 
                         {selectedTraceDetail.verificationGaps.length > 0 && (

@@ -71,6 +71,24 @@ export function firstByteTimeoutMsFor(input: {
   return Math.min(5000, Math.max(4500, input.policyMaxFirstByteTimeoutMs));
 }
 
+export interface RouteAttemptEvent {
+  endpointId: string | null;
+  canonicalId: string | null;
+  providerId: string | null;
+  attempt: number;
+  status: 'started' | 'succeeded' | 'failed';
+  latencyMs: number;
+  ttftMs?: number;
+  totalTokens?: number;
+  estimatedCostUsd?: number;
+  paidCall?: boolean;
+  errorCategory?: ErrorCategory | null;
+}
+
+function emitRouteAttempt(callback: RouteExecuteParams['onRouteEvent'], event: RouteAttemptEvent): void {
+  try { callback?.(event); } catch { /* observability must never break inference */ }
+}
+
 export interface RouteExecuteParams {
   requestId: string;
   idempotencyKey?: string;
@@ -106,6 +124,8 @@ export interface RouteExecuteParams {
    *  （低于谷歌优先的 1000，不推翻谷歌定版；调用方在谷歌已证死时可同时关 preferGeminiFirst）。
    *  用途：Groq 进 AI 中心快档对冲、Cerebras 额度接棒、OpenRouter 强免费难题轮、NVIDIA 书库重活。 */
   preferProviderId?: string;
+  /** Optional sanitized attempt-level route telemetry for the active ExecutionTrace. */
+  onRouteEvent?: (event: RouteAttemptEvent) => void;
 }
 
 export interface RouteToolCall {
@@ -407,6 +427,7 @@ export class OneAiRouterEngine {
 
     if (candidates.length === 0) {
       const totalMs = Date.now() - startTotal;
+      emitRouteAttempt(params.onRouteEvent, { endpointId: null, canonicalId: null, providerId: null, attempt: 0, status: 'failed', latencyMs: totalMs, estimatedCostUsd: 0, paidCall: false, errorCategory: 'quota_exhausted' });
       oneAiDb.recordUsageLedger({
         requestId: params.requestId,
         idempotencyKey: params.idempotencyKey || null,
@@ -472,6 +493,7 @@ export class OneAiRouterEngine {
       const cand = activeCandidates[idx];
       const adapter = getProviderAdapter(cand.provider.adapterType);
       const attemptStart = Date.now();
+      emitRouteAttempt(params.onRouteEvent, { endpointId: cand.endpoint.endpointId, canonicalId: cand.canonical.canonicalId, providerId: cand.provider.id, attempt: idx + 1, status: 'started', latencyMs: 0, paidCall: !cand.endpoint.isFreeTier });
       let ttftMs = 0;
       let firstByteCommitted = false;
       let collectedText = '';
@@ -573,6 +595,7 @@ export class OneAiRouterEngine {
           toolSuccess: classification.requiresTools ? true : undefined,
         });
         oneAiDb.recordProviderSpend(cand.provider.id, costUsd);
+        emitRouteAttempt(params.onRouteEvent, { endpointId: cand.endpoint.endpointId, canonicalId: cand.canonical.canonicalId, providerId: cand.provider.id, attempt: idx + 1, status: 'succeeded', latencyMs: Date.now() - attemptStart, ttftMs: ttftMs || totalMs, totalTokens: inputTokens + finalOutTokens, estimatedCostUsd: costUsd, paidCall: !cand.endpoint.isFreeTier });
         oneAiDb.recordUsageLedger({
           requestId: params.requestId,
           idempotencyKey: params.idempotencyKey || null,
@@ -618,6 +641,7 @@ export class OneAiRouterEngine {
         retryableBeforeFirstByte: !firstByteCommitted,
         rawMessage: 'Empty completion output',
       };
+      emitRouteAttempt(params.onRouteEvent, { endpointId: cand.endpoint.endpointId, canonicalId: cand.canonical.canonicalId, providerId: cand.provider.id, attempt: idx + 1, status: 'failed', latencyMs: Date.now() - attemptStart, ttftMs: ttftMs || undefined, totalTokens: inputTokens + outputTokens, estimatedCostUsd: 0, paidCall: !cand.endpoint.isFreeTier, errorCategory: lastError.category });
 
       const cooldownMs =
         lastError.retryAfterMs || DEFAULT_COOLDOWN_MS_BY_ERR[lastError.category] || 30_000;

@@ -239,6 +239,15 @@ const SWITCH_DEFAULTS: Record<string, boolean> = {
   ONE_REALTIME_PERCEPTION: true,
   ONE_UNIFIED_RUNTIME_MCP: true,
   ONE_PERSISTENT_MEMORY_VEC: true,
+  // Phase 1 observability additions. Incremental disk writes and reply capture are opt-in.
+  ONE_AI_TRACE_INCREMENTAL: false,
+  ONE_AI_TRACE_ROUTE_DECISIONS: true,
+  ONE_AI_TRACE_CAPTURE_FINAL_REPLY: false,
+  // Phase 2: single active fact ledger facade (bridges legacy and vector stores; sessions stay legacy).
+  ONE_AI_MEMORY_SERVICE_V2: false,
+  // Phase 2: verified procedural playbooks. No plan is auto-trusted without verifier evidence.
+  ONE_AI_PLAYBOOKS: false,
+  ONE_AI_EVAL_TRACE_EXPORT: true,
   ONE_AGENT_EMERGENCY_STOP: false,
 };
 

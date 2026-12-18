@@ -7,11 +7,13 @@ import { callExternalMcpTool, handleMcpJsonRpc, listMcpTools } from './index.ts'
 import {
   createOrReuseUnifiedTask,
   getUnifiedTaskForUser,
+  listUnifiedTasksForUser,
   recordUnifiedTaskCheckpoint,
   resumeUnifiedTask,
 } from '../agentRuntime/unifiedTaskStore.ts';
 import { closeRuntimeDb } from '../agentRuntime/runtimeDb.ts';
 import { registerMcpAndUnifiedRuntimeRoutes } from './routes.ts';
+import { OneAiDatabase } from '../oneAi/db.ts';
 
 test('MCP JSON-RPC lists ONE ToolRegistry tools and enforces confirmation gates on high-risk tools', async () => {
   const initRes = await handleMcpJsonRpc(
@@ -85,15 +87,28 @@ test('MCP never labels schema validation alone as successful execution', async (
   assert.equal(noExecutor.error?.data?.executionStarted, false);
 });
 
-test('MCP HTTP route ignores client-supplied confirmed=true for high-risk browser actions', async () => {
+test('MCP HTTP route records high-risk confirmation state and rejects fake client approval', async () => {
+  const tmpFile = path.join(os.tmpdir(), `one_mcp_confirm_${Date.now()}.db`);
+  process.env.EARTH_ONE_AI_DB_FILE = tmpFile;
+  closeRuntimeDb();
   const handlers = new Map<string, (req: any, res: any) => unknown>();
   const fakeApp = {
     get: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`GET ${path}`, handler),
     post: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`POST ${path}`, handler),
   };
+  const confirmationDb = new OneAiDatabase(tmpFile + '.confirm.db');
+  let confirmedExecutions = 0;
   registerMcpAndUnifiedRuntimeRoutes(fakeApp as any, {
     getSessionUser: () => ({ id: 'mcp_route_user' }),
     isBoss: () => false,
+    confirmationStore: confirmationDb,
+    executeTool: async input => {
+      assert.equal(input.name, 'browser_session');
+      assert.equal(input.confirmed, true);
+      assert.deepEqual(input.args, { actions: [{ type: 'click', selector: '#pay' }] });
+      confirmedExecutions++;
+      return { ok: true, summary: 'Approved test action executed' };
+    },
   });
   const handler = handlers.get('POST /api/mcp/rpc');
   assert.ok(handler);
@@ -124,9 +139,81 @@ test('MCP HTTP route ignores client-supplied confirmed=true for high-risk browse
   assert.equal(response.statusCode, 200);
   assert.equal(response.body?.error?.code, -32004);
   assert.equal(response.body?.error?.data?.confirmRequired, true);
+  assert.equal(typeof response.body?.error?.data?.confirmToken, 'string');
+  assert.equal(response.body?.error?.data?.taskId, listUnifiedTasksForUser('mcp_route_user')[0]?.id);
+  assert.equal(confirmedExecutions, 0);
+
+  const tasks = listUnifiedTasksForUser('mcp_route_user');
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].channel, 'mcp');
+  assert.equal(tasks[0].status, 'waiting_confirm');
+  assert.ok(tasks[0].pendingConfirm);
+
+  const resumeHandler = handlers.get('POST /api/runtime/unified-tasks/:id/resume');
+  assert.ok(resumeHandler);
+  const resumeResponse: { statusCode: number; body?: any } = { statusCode: 200 };
+  const resumeRes = {
+    status(code: number) { resumeResponse.statusCode = code; return this; },
+    json(body: unknown) { resumeResponse.body = body; return this; },
+  };
+  await resumeHandler!(
+    { params: { id: tasks[0].id }, body: { approved: true }, query: {}, headers: {} },
+    resumeRes,
+  );
+  assert.equal(resumeResponse.statusCode, 409);
+  assert.equal(resumeResponse.body?.error, 'mcp_confirmation_requires_approval_endpoint');
+
+  const confirmHandler = handlers.get('POST /api/runtime/unified-tasks/:id/confirm');
+  assert.ok(confirmHandler);
+  const confirmResponse: { statusCode: number; body?: any } = { statusCode: 200 };
+  const confirmRes = {
+    status(code: number) { confirmResponse.statusCode = code; return this; },
+    json(body: unknown) { confirmResponse.body = body; return this; },
+  };
+  await confirmHandler!(
+    {
+      params: { id: tasks[0].id },
+      body: { confirmToken: response.body.error.data.confirmToken, decision: 'confirm' },
+      query: {},
+      headers: {},
+    },
+    confirmRes,
+  );
+  assert.equal(confirmResponse.statusCode, 200);
+  assert.equal(confirmResponse.body?.taskStatus, 'completed');
+  assert.equal(confirmedExecutions, 1);
+  assert.equal(listUnifiedTasksForUser('mcp_route_user')[0]?.status, 'completed');
+
+  const replayResponse: { statusCode: number; body?: any } = { statusCode: 200 };
+  const replayRes = {
+    status(code: number) { replayResponse.statusCode = code; return this; },
+    json(body: unknown) { replayResponse.body = body; return this; },
+  };
+  await confirmHandler!(
+    {
+      params: { id: tasks[0].id },
+      body: { confirmToken: response.body.error.data.confirmToken, decision: 'confirm' },
+      query: {},
+      headers: {},
+    },
+    replayRes,
+  );
+  assert.equal(replayResponse.statusCode, 409);
+  assert.equal(confirmedExecutions, 1);
+
+  confirmationDb.close();
+  closeRuntimeDb();
+  try { fs.unlinkSync(tmpFile); } catch {}
+  try { fs.unlinkSync(tmpFile + '.confirm.db'); } catch {}
+  try { fs.unlinkSync(tmpFile + '.confirm.db-wal'); } catch {}
+  try { fs.unlinkSync(tmpFile + '.confirm.db-shm'); } catch {}
+  delete process.env.EARTH_ONE_AI_DB_FILE;
 });
 
-test('MCP HTTP route dispatches server tools through ONE ToolExecutor', async () => {
+test('MCP HTTP route dispatches server tools through ONE ToolExecutor and records unified execution', async () => {
+  const tmpFile = path.join(os.tmpdir(), `one_mcp_route_${Date.now()}.db`);
+  process.env.EARTH_ONE_AI_DB_FILE = tmpFile;
+  closeRuntimeDb();
   const handlers = new Map<string, (req: any, res: any) => unknown>();
   const fakeApp = {
     get: (path: string, handler: (req: any, res: any) => unknown) => handlers.set(`GET ${path}`, handler),
@@ -153,7 +240,7 @@ test('MCP HTTP route dispatches server tools through ONE ToolExecutor', async ()
         params: { name: 'tool_catalog', arguments: {} },
       },
       query: {},
-      headers: {},
+      headers: { 'idempotency-key': 'mcp-http-route-once' },
     },
     res,
   );
@@ -163,6 +250,37 @@ test('MCP HTTP route dispatches server tools through ONE ToolExecutor', async ()
   assert.equal(executed?.ok, true);
   assert.ok(Array.isArray(executed?.tools), 'tool_catalog must return the real registered tool catalogue');
   assert.ok(executed.tools.length > 0);
+
+  const unified = listUnifiedTasksForUser('mcp_route_user');
+  assert.equal(unified.length, 1);
+  assert.equal(unified[0].channel, 'mcp');
+  assert.equal(unified[0].status, 'completed');
+  assert.deepEqual(unified[0].result, { tool: 'tool_catalog', executed: true });
+
+  const duplicateResponse: { statusCode: number; body?: any } = { statusCode: 200 };
+  const duplicateRes = {
+    status(code: number) { duplicateResponse.statusCode = code; return this; },
+    json(body: unknown) { duplicateResponse.body = body; return this; },
+  };
+  await handler!(
+    {
+      body: {
+        jsonrpc: '2.0',
+        id: 'route_exec_1_retry',
+        method: 'tools/call',
+        params: { name: 'tool_catalog', arguments: {} },
+      },
+      query: {},
+      headers: { 'idempotency-key': 'mcp-http-route-once' },
+    },
+    duplicateRes,
+  );
+  assert.equal(duplicateResponse.statusCode, 409);
+  assert.equal(duplicateResponse.body?.error?.code, -32007);
+  assert.equal(listUnifiedTasksForUser('mcp_route_user').length, 1);
+  closeRuntimeDb();
+  try { fs.unlinkSync(tmpFile); } catch {}
+  delete process.env.EARTH_ONE_AI_DB_FILE;
 });
 
 test('Unified Task State Machine enforces idempotency, checkpoint pause/resume, and user isolation', () => {

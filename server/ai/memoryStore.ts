@@ -944,6 +944,22 @@ export class AIMemoryDatabase {
     return updated;
   }
 
+  /** Move a migrated/corrected fact out of the active legacy recall set. */
+  public supersedeMemory(userId: string, memoryId: string, supersededBy: string): boolean {
+    const uid = (userId || 'guest').trim() || 'guest';
+    if (this.isGuestBlocked(uid)) return false;
+    const now = Date.now();
+    const result = this.db.prepare(
+      `UPDATE ai_memories
+       SET status = 'superseded', superseded_by = ?, updated_at = ?
+       WHERE id = ? AND user_id = ? AND status = 'active'`
+    ).run(String(supersededBy || '').slice(0, 96), now, memoryId, uid);
+    if (Number(result.changes || 0) <= 0) return false;
+    this.db.prepare('DELETE FROM ai_memories_fts WHERE memory_id = ? AND user_id = ?').run(memoryId, uid);
+    this.deleteMemoryFromMem0(uid, memoryId);
+    return true;
+  }
+
   public deleteMemory(userId: string, memoryId: string): boolean {
     if (this.isGuestBlocked((userId || 'guest').trim() || 'guest')) return false;
     this.db.prepare('DELETE FROM ai_memories_fts WHERE memory_id = ? AND user_id = ?').run(memoryId, userId);
