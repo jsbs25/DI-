@@ -679,7 +679,7 @@ export function attachAiLiveWs(
               role: 'assistant',
               content: aText,
               intent: 'voice_live',
-              model: 'gemini-3.8-live',
+              model: 'gemini-4-live',
             });
           }
         }
@@ -961,7 +961,10 @@ export function attachAiLiveWs(
           : ALLOWED_VOICES.has(floatingCfg.voiceName)
             ? floatingCfg.voiceName
             : 'Charon';
-      const liveModel = floatingCfg.liveVoiceModel || 'gemini-3.8-live';
+      const liveModel =
+        floatingCfg.liveVoiceModel && floatingCfg.liveVoiceModel !== 'gemini-3.8-live'
+          ? floatingCfg.liveVoiceModel
+          : 'gemini-4-live';
       const liveConnectStartedAt = Date.now();
       const uid = resolveMemoryUserId();
       const recalledMemories =
@@ -1523,7 +1526,7 @@ export function attachAiLiveWs(
       if (msg.type === 'ping') {
         safeSend(clientWs, {
           type: 'pong',
-          engine: geminiSession ? 'gemini-3.8-live' : 'deepseek',
+          engine: geminiSession ? 'gemini-4-live' : 'deepseek',
           ts: Date.now(),
         });
         return;

@@ -300,6 +300,7 @@ import { registerAgentDeveloperRoutes } from './server/agentDeveloper/routes.ts'
 import { registerRealtimePerceptionRoutes } from './server/voiceTurns/routes.ts';
 import { registerMcpAndUnifiedRuntimeRoutes } from './server/mcp/routes.ts';
 import { registerPersistentMemoryRoutes } from './server/agentMemory/persistentRoutes.ts';
+import { registerSovereignAiRoutes } from './server/sovereignAi/routes.ts';
 // ONE LIBRARY INTELLIGENCE（2026-11-29 批次）：智能图书馆，开关 ONE_LIBRARY_INTEL 控制
 import { mountLibraryIntel } from './server/libraryIntel/index.ts';
 import { mountReadingEngine } from './server/readingEngine/index.ts';
@@ -12835,6 +12836,22 @@ registerMcpAndUnifiedRuntimeRoutes(app, {
   verifyMutationOrigin,
 });
 registerPersistentMemoryRoutes(app, { getSessionUser, verifyMutationOrigin });
+registerSovereignAiRoutes(app, {
+  getSessionUser,
+  resolveGuestOwnerId: (req: express.Request) => {
+    const profileKeyRaw =
+      (typeof (req as any).headers?.['x-one-profile-key'] === 'string'
+        ? String((req as any).headers['x-one-profile-key'])
+        : '') ||
+      (typeof (req as any).query?.profileKey === 'string' ? String((req as any).query.profileKey) : '');
+    return resolveAiMemoryOwnerId(
+      (getSessionUser(req) as any)?.id,
+      profileKeyRaw || undefined,
+      extractMemoryToken(req),
+    );
+  },
+  verifyMutationOrigin,
+});
 
 // -------------------------------------------------------------
 // 9. WEB CRAWLER & CONTENT INGESTION (CHAPTER 6)
