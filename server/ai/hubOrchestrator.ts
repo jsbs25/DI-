@@ -655,8 +655,8 @@ export async function handleAIHubStream(
           streamedOutput += rTail;
           writeNdjson(res, { type: 'delta', text: rTail });
         }
-        if (routerRes.success && !streamedOutput && routerRes.text) {
-          const safeFull = routerConverter.finalizeFullText(routerRes.text);
+        if (routerRes.success && !streamedOutput && routerRes.content) {
+          const safeFull = routerConverter.finalizeFullText(routerRes.content);
           streamedOutput = safeFull;
           writeNdjson(res, { type: 'delta', text: safeFull });
         }
