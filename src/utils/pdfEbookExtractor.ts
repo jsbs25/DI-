@@ -251,7 +251,18 @@ export async function extractStructuredPdfPage(
   const lines: VisualLine[] = [];
   for (const it of rawItems) {
     const tol = Math.max(4, it.fontSize * 0.55);
-    const existing = lines.find((l) => Math.abs(l.y - it.y) <= tol);
+    // rawItems are sorted by y, so only the most recent nearby rows can match.
+    // Avoid the old full lines.find() scan for every span (quadratic on dense PDFs).
+    let existing: VisualLine | undefined;
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const candidate = lines[i];
+      const delta = it.y - candidate.y;
+      if (delta > tol) break;
+      if (Math.abs(delta) <= tol) {
+        existing = candidate;
+        break;
+      }
+    }
     if (existing) {
       existing.items.push(it);
       existing.y = (existing.y * (existing.items.length - 1) + it.y) / existing.items.length;
@@ -716,6 +727,16 @@ export async function convertPdfDocumentToEbook(
       ocrPages: 0,
       message: `正在极速解析全书文字：第 ${end} / ${totalPages} 页…`,
     });
+
+    // Publish usable text after each extraction batch instead of waiting for
+    // the entire PDF. Consumers can show partial progress and warm vocabulary
+    // while later pages continue to parse.
+    if (options?.onBatchReady && pageTexts.size > 0) {
+      const partialChapters = assemblePagesIntoChapters(pageTexts, toc, totalPages, bookTitle);
+      if (partialChapters.length > 0) {
+        options.onBatchReady(partialChapters, end, totalPages);
+      }
+    }
   }
 
   // Pass 2: Optional Vision OCR only when explicitly requested (maxAutoOcrPages > 0)
