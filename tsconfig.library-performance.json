@@ -2,6 +2,7 @@
   "extends": "./tsconfig.json",
   "include": [],
   "files": [
+    "src/types/pdfjs-worker.d.ts",
     "src/utils/pdfEbookExtractor.ts",
     "src/utils/wordLookup.ts",
     "src/components/browser/PdfDocumentViewer.tsx",
