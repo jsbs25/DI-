@@ -43,3 +43,15 @@ At 100 ms, message count falls 80% versus 20 ms. This is calculated transport be
 
 **Validation status:** deterministic timing tests are added. Production build, lint, CI, and real-device Chinese↔Arabic voice measurements remain pending; no latency or accuracy improvement is claimed until those checks complete. The local ASR new pipeline is not enabled by this change.
 
+
+## 2026-12-17 — Chat bubble compaction benchmark
+
+**Hypothesis:** grouping adjacent finalized segments by participant/channel within a 4,000 ms gap reduces transcript card clutter while preserving every segment and speaker-turn boundaries. Live partials must remain visible immediately; grouping must never be implemented as a 4-second debounce.
+
+**Reproducible fixture:** 20 alternating participant turns × 5 segments per turn = 100 finalized segments. Within-turn segment spacing is 500 ms; speaker turns are separated by 5 seconds. The benchmark asserts 20 bubbles, 100 retained segments, five segments per bubble, and ten bubbles on each participant lane.
+
+**Deterministic result:** 100 segment rows → 20 conversation bubbles; 80% fewer bubble containers. This is structural compaction only, not a React performance, speech latency, translation quality, or user-study result.
+
+**Regression gate:** no merge across channel/participant boundaries; no merge across a pause greater than 4,000 ms; exact 4,000 ms boundary remains mergeable; source and translated segment content must remain present. Live partials remain displayed as active content and are not held for the grouping window.
+
+**Next experiment:** profile render/commit and scroll anchoring using a 10-minute synthetic stream on iOS Safari/PWA, Android Chrome/PWA, desktop Chrome and desktop Safari; then repeat with consented Chinese↔Arabic (MSA/Jordanian-Levantine) sessions. Record dropped updates, long tasks, scroll jumps, first-visible text, and stable-prefix latency separately.

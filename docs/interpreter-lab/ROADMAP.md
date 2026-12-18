@@ -64,3 +64,8 @@ The work is ordered by user-visible quality and risk. A candidate does not enter
 - Google Gemini 4 Live Translate currently recommends 100 ms audio chunks; OpenAI Realtime Translation currently documents 200 ms engine frames for WebSocket transport at 24 kHz PCM16. These are provider-specific transport contracts, not interchangeable defaults.
 - Deterministic 16 kHz PCM16 profile: 20/40/60/100 ms = 50/25/16.7/10 packets/s, 640/1,280/1,920/3,200 payload bytes, and 0/20/40/80 ms maximum added batching delay. These are calculated transport values, not live provider latency.
 - Decision remains unchanged: preserve 20 ms production behavior until same-recording provider A/B runs and real-device results show improved end-to-end latency without accuracy or stability regression.
+
+## Live conversation presentation benchmark (2026-12-17)
+- The chat presentation now groups consecutive segments only for the same participant/channel and a gap no greater than 4 seconds. Partial recognition remains visible immediately; the 4-second rule is a grouping boundary, not a display debounce.
+- Added a deterministic 100-segment synthetic conversation benchmark. Expected result: 20 participant turns rendered as 20 bubbles (80% fewer bubble containers), while retaining all 100 source segments and alternating left/right lanes.
+- Next: measure actual React render/commit time and scroll stability on iOS Safari/PWA, Android Chrome/PWA, desktop Chrome and Safari. Synthetic compaction is not a speech-latency or usability result.
