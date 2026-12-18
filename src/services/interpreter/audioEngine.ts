@@ -478,6 +478,7 @@ export class InterpreterAudioEngine {
   private pipelineVersion: PipelineVersion = 'v2';
   private translationTone: InterpreterTone = 'natural';
   private translationGlossary: InterpreterGlossaryEntry[] = [];
+  private translationContextSummary = '';
   private uplinkSeq = 0;
   private sessionStartMs = 0;
   private isBidirectional = true;
@@ -507,9 +508,13 @@ export class InterpreterAudioEngine {
   public updateTranslationPreferences(prefs: {
     tone?: InterpreterTone;
     glossary?: InterpreterGlossaryEntry[];
+    contextSummary?: string;
   }) {
     if (prefs.tone) this.translationTone = prefs.tone;
     if (Array.isArray(prefs.glossary)) this.translationGlossary = prefs.glossary;
+    if (typeof prefs.contextSummary === 'string') {
+      this.translationContextSummary = prefs.contextSummary.slice(0, 800);
+    }
     if (this.ws && this.ws.readyState === WebSocket.OPEN && this.sessionId) {
       try {
         this.ws.send(
@@ -519,6 +524,7 @@ export class InterpreterAudioEngine {
             channel: 'A',
             tone: this.translationTone,
             glossary: this.translationGlossary,
+            contextSummary: this.translationContextSummary,
           }),
         );
       } catch {}
@@ -1041,6 +1047,8 @@ export class InterpreterAudioEngine {
     bidirectional: boolean;
     preferProvider?: 'auto' | 'openai' | 'gemini' | 'fallback';
     pipelineVersion?: PipelineVersion;
+    engineMode?: string;
+    classroomTopic?: string;
     audioSource?: 'mic' | 'system';
     onAudioSourceNotice?: (notice: string, actualSource: 'mic' | 'system') => void;
     preAcquiredStream?: MediaStream | null;
@@ -1056,6 +1064,12 @@ export class InterpreterAudioEngine {
     if (opts.channelB) this.channelTargets.B = { ...opts.channelB };
     this.preferProvider = opts.preferProvider || 'auto';
     this.pipelineVersion = opts.pipelineVersion || 'v2';
+    if (opts.classroomTopic) {
+      this.translationContextSummary = [opts.classroomTopic, this.translationContextSummary]
+        .filter(Boolean)
+        .join(' | ')
+        .slice(0, 800);
+    }
     this.uplinkSeq = 0;
     this.clientLiveLatency = createClientLiveLatencyTracker();
     this.isBidirectional = opts.bidirectional;
@@ -1345,6 +1359,7 @@ export class InterpreterAudioEngine {
             pipelineVersion: this.pipelineVersion,
             tone: this.translationTone,
             glossary: this.translationGlossary,
+            contextSummary: this.translationContextSummary,
             binaryAudio: true,
           }),
         );
@@ -1363,6 +1378,7 @@ export class InterpreterAudioEngine {
               pipelineVersion: this.pipelineVersion,
             tone: this.translationTone,
             glossary: this.translationGlossary,
+            contextSummary: this.translationContextSummary,
             binaryAudio: true,
             }),
           );
@@ -1668,6 +1684,7 @@ export class InterpreterAudioEngine {
                     pipelineVersion: this.pipelineVersion,
             tone: this.translationTone,
             glossary: this.translationGlossary,
+            contextSummary: this.translationContextSummary,
             binaryAudio: true,
                   }),
                 );
@@ -1760,7 +1777,7 @@ export class InterpreterAudioEngine {
     now: number,
   ) {
     let frame: Uint8Array<ArrayBuffer>;
-    if (this.pipelineVersion === 'v2') {
+    if (this.pipelineVersion !== 'legacy') {
       const v2Ch =
         channelByte === BIN_UP_AUTO ? BIN_V2_UP_AUTO : channelByte === BIN_UP_B ? BIN_V2_UP_B : BIN_V2_UP_A;
       const seq = (++this.uplinkSeq) >>> 0;

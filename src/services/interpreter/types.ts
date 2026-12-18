@@ -210,7 +210,7 @@ export interface AudioControlState {
   bargeInEnabled?: boolean;
 }
 
-export type PipelineVersion = 'legacy' | 'v2';
+export type PipelineVersion = 'legacy' | 'v2' | 'v3';
 
 export type SegmentProcessingState = 'listening' | 'recognizing' | 'translating' | 'finalized';
 

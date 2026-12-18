@@ -132,6 +132,18 @@ export interface InterpreterDocumentRow {
   createdAt: string;
 }
 
+export type InterpreterBookmarkKind = 'highlight' | 'question' | 'action';
+
+export interface InterpreterBookmarkRow {
+  id: string;
+  sessionId: string;
+  segmentId: string | null;
+  kind: InterpreterBookmarkKind;
+  timestampMs: number;
+  note: string;
+  createdAt: string;
+}
+
 export interface InterpreterQualityReportRow {
   id: string;
   sessionId: string;
@@ -313,6 +325,7 @@ class InterpreterDatabase {
     { bundle: InterpreterRefinementBundleRow | null; segments: InterpreterRefinedSegmentRow[] }
   >();
   private guestDocuments = new Map<string, { row: InterpreterDocumentRow; buffer: Buffer }>();
+  private guestBookmarks = new Map<string, InterpreterBookmarkRow[]>();
 
   private dropGuestSession(sessionId: string): void {
     this.guestSessions.delete(sessionId);
@@ -320,6 +333,7 @@ class InterpreterDatabase {
     this.guestParticipants.delete(sessionId);
     this.guestSegments.delete(sessionId);
     this.guestRefinements.delete(sessionId);
+    this.guestBookmarks.delete(sessionId);
     for (const [docId, doc] of this.guestDocuments) {
       if (doc.row.sessionId === sessionId) this.guestDocuments.delete(docId);
     }
@@ -773,6 +787,17 @@ class InterpreterDatabase {
         value TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS interpreter_bookmarks (
+        id TEXT PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES interpreter_sessions(id) ON DELETE CASCADE,
+        segment_id TEXT,
+        kind TEXT NOT NULL DEFAULT 'highlight',
+        timestamp_ms INTEGER NOT NULL DEFAULT 0,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_interp_bookmarks_session ON interpreter_bookmarks(session_id, timestamp_ms ASC);
 
       CREATE TABLE IF NOT EXISTS interpreter_quality_reports (
         id TEXT PRIMARY KEY,
@@ -1394,6 +1419,60 @@ class InterpreterDatabase {
       provider: r.provider,
       confidence: r.confidence !== null && r.confidence !== undefined ? Number(r.confidence) : null,
       recordingId: r.recording_id || null,
+      createdAt: r.created_at,
+    }));
+  }
+
+  public addBookmark(input: {
+    sessionId: string;
+    segmentId?: string | null;
+    kind?: string;
+    timestampMs?: number;
+    note?: string;
+  }): InterpreterBookmarkRow {
+    const cleanSession = assertSafeId(input.sessionId, 'sessionId');
+    const kind: InterpreterBookmarkKind =
+      input.kind === 'question' || input.kind === 'action' ? input.kind : 'highlight';
+    const row: InterpreterBookmarkRow = {
+      id: `bm_${crypto.randomBytes(9).toString('hex')}`,
+      sessionId: cleanSession,
+      segmentId: input.segmentId ? String(input.segmentId).slice(0, 80) : null,
+      kind,
+      timestampMs: Math.max(0, Math.round(Number(input.timestampMs || 0))),
+      note: String(input.note || '').slice(0, 500),
+      createdAt: new Date().toISOString(),
+    };
+    // 游客书签只放内存，与游客会话/片段同口径。
+    if (this.guestSessions.has(cleanSession)) {
+      const list = this.guestBookmarks.get(cleanSession) || [];
+      list.push(row);
+      this.guestBookmarks.set(cleanSession, list.slice(-500));
+      return { ...row };
+    }
+    this.db
+      .prepare(
+        `INSERT INTO interpreter_bookmarks (id, session_id, segment_id, kind, timestamp_ms, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(row.id, row.sessionId, row.segmentId, row.kind, row.timestampMs, row.note, row.createdAt);
+    return { ...row };
+  }
+
+  public listBookmarks(sessionId: string): InterpreterBookmarkRow[] {
+    const clean = assertSafeId(sessionId, 'sessionId');
+    const mem = this.guestBookmarks.get(clean);
+    if (mem) return mem.map((b) => ({ ...b }));
+    if (this.guestSessions.has(clean)) return [];
+    const rows = this.db
+      .prepare(`SELECT * FROM interpreter_bookmarks WHERE session_id = ? ORDER BY timestamp_ms ASC, created_at ASC`)
+      .all(clean) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      sessionId: r.session_id,
+      segmentId: r.segment_id || null,
+      kind: r.kind === 'question' || r.kind === 'action' ? r.kind : 'highlight',
+      timestampMs: Number(r.timestamp_ms || 0),
+      note: String(r.note || ''),
       createdAt: r.created_at,
     }));
   }

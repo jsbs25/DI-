@@ -211,6 +211,7 @@ interface IncomingWsPacket {
   preferProvider?: 'auto' | 'openai' | 'gemini' | 'fallback';
   tone?: InterpreterTone;
   glossary?: InterpreterGlossaryEntry[];
+  contextSummary?: string;
   binaryAudio?: boolean;
   /** Base64 16kHz PCM16 mono little-endian audio (legacy JSON uplink) */
   audio?: string;
@@ -344,6 +345,7 @@ export function attachInterpreterWs(
     let speculativeSeq = 0;
     let sessionTone: InterpreterTone = 'natural';
     let sessionGlossary: InterpreterGlossaryEntry[] = [];
+    let sessionContextSummary = '';
     const recentTurns: Array<{ dir: 'A' | 'B'; sourceLanguage: string; targetLanguage: string; sourceText: string; translatedText: string }> = [];
     const recentFinalizedFingerprints: Array<{ norm: string; at: number }> = [];
     const recentEmittedOutputs: Array<{ text: string; at: number }> = [];
@@ -407,9 +409,10 @@ export function attachInterpreterWs(
     };
 
     const formatRecentContext = (): string =>
-      recentTurns
+      [sessionContextSummary ? `[Session context] ${sessionContextSummary}` : '', ...recentTurns
         .slice(-6)
-        .map((t) => `[${t.dir === 'A' ? 'Me' : 'Other'} ${t.sourceLanguage}->${t.targetLanguage}] ${t.sourceText} => ${t.translatedText}`)
+        .map((t) => `[${t.dir === 'A' ? 'Me' : 'Other'} ${t.sourceLanguage}->${t.targetLanguage}] ${t.sourceText} => ${t.translatedText}`)]
+        .filter(Boolean)
         .join('\n');
 
     const normalizeFingerprint = (s: string): string =>
@@ -2608,6 +2611,9 @@ export function attachInterpreterWs(
         if (Array.isArray(pkt.glossary)) {
           sessionGlossary = sanitizeGlossaryEntries(pkt.glossary);
         }
+        if (typeof pkt.contextSummary === 'string') {
+          sessionContextSummary = pkt.contextSummary.slice(0, 800);
+        }
         sessionOriginMs = Date.now();
         void openChannel(pkt);
         return;
@@ -2623,6 +2629,9 @@ export function attachInterpreterWs(
         }
         if (Array.isArray(pkt.glossary)) {
           sessionGlossary = sanitizeGlossaryEntries(pkt.glossary);
+        }
+        if (typeof pkt.contextSummary === 'string') {
+          sessionContextSummary = pkt.contextSummary.slice(0, 800);
         }
         const guidanceChanged = hasLiveTranslationGuidanceChanged(previousGuidance, {
           tone: sessionTone,

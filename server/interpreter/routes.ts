@@ -497,6 +497,27 @@ export function mountInterpreterRoutes(app: Express, deps: InterpreterRouteDeps)
     res.status(201).json({ segment: saved });
   });
 
+  // 8b. Rapid bookmark (划重点 / 记问答 / 记待办) — feeds the publication dossier
+  app.post('/api/interpreter/sessions/:id/bookmarks', (req, res) => {
+    if (!verifyMutationOrigin(req, res)) return;
+    const user = requireInterpreterGuest(req, res);
+    if (!user) return;
+    const session = requireOwnedSession(req, res, user);
+    if (!session) return;
+    if (!checkRateLimit(`bm:${user.id}`, 120)) {
+      return res.status(429).json({ error: 'Bookmark rate limit exceeded.' });
+    }
+    const b = req.body || {};
+    const bookmark = interpreterDb.addBookmark({
+      sessionId: session.id,
+      segmentId: typeof b.segmentId === 'string' ? b.segmentId.slice(0, 80) : null,
+      kind: typeof b.kind === 'string' ? b.kind : 'highlight',
+      timestampMs: Number(b.timestampMs || 0),
+      note: typeof b.note === 'string' ? b.note.slice(0, 500) : '',
+    });
+    res.status(201).json({ bookmark });
+  });
+
   // 9. Speaker attribution correction (Part 4.2 — never modifies raw text!)
   app.patch('/api/interpreter/sessions/:id/segments/:segId/speaker', (req, res) => {
     if (!verifyMutationOrigin(req, res)) return;
