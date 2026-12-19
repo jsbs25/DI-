@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { BookOpen, GraduationCap, Loader2, Microscope, Network, RefreshCw } from 'lucide-react';
+import { BookOpen, GraduationCap, Loader2, Microscope, Network, RefreshCw, Search } from 'lucide-react';
 import { LibraryIntelHome } from './LibraryIntelHome.tsx';
+import { LibraryFullTextSearch } from './LibraryFullTextSearch.tsx';
 import { KnowledgePanel } from './KnowledgePanel.tsx';
 import { ResearchRoom } from './ResearchRoom.tsx';
 import { StudyPanel } from './StudyPanel.tsx';
 
-type WorkspaceView = 'home' | 'research' | 'knowledge' | 'study';
+type WorkspaceView = 'home' | 'search' | 'research' | 'knowledge' | 'study';
 
 export interface LibraryIntelligenceWorkspaceProps {
   theme?: 'light' | 'dark';
@@ -15,6 +16,7 @@ export interface LibraryIntelligenceWorkspaceProps {
 
 const VIEWS: Array<{ id: WorkspaceView; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'home', label: '智能书库', icon: BookOpen },
+  { id: 'search', label: '全文检索', icon: Search },
   { id: 'research', label: '研究室', icon: Microscope },
   { id: 'knowledge', label: '知识图谱', icon: Network },
   { id: 'study', label: '学习复习', icon: GraduationCap },
@@ -115,6 +117,12 @@ export const LibraryIntelligenceWorkspace: React.FC<LibraryIntelligenceWorkspace
               onOpenResearch={() => setView('research')}
               onOpenKnowledge={() => setView('knowledge')}
               onOpenStudy={() => setView('study')}
+            />
+          )}
+          {view === 'search' && (
+            <LibraryFullTextSearch
+              theme={theme}
+              onOpenDoc={onOpenDoc}
             />
           )}
           {view === 'research' && (
