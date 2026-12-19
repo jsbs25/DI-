@@ -672,17 +672,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     let skipped = 0;
     let failed = 0;
     for (const book of candidates) {
-      const hasExtractedText = Array.isArray(book.chapters)
-        && book.chapters.some((chapter) => String(chapter.content || '').trim().length > 0);
-      if (!hasExtractedText) {
-        skipped += 1;
-        continue;
-      }
+      // Book-list APIs may intentionally strip chapter bodies; let the authenticated
+      // server read the canonical full text and decide whether it can be indexed.
       try {
         await libraryIntelApi.syncExistingShelfBook(book.id);
         indexed += 1;
-      } catch {
-        failed += 1;
+      } catch (err) {
+        const status = typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: unknown }).status)
+          : 0;
+        if (status === 422) skipped += 1;
+        else failed += 1;
       }
     }
     return { indexed, skipped, failed };
