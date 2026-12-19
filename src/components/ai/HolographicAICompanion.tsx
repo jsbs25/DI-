@@ -453,7 +453,7 @@ const GardenSpiritEmblem: React.FC<{
         stroke={innerRing}
         strokeWidth="1"
       />
-      {/* Crisp 4-point ONE star emblem echoing HomeBottomNav's ONE AI icon */}
+      {/* Crisp 4-point ONE star emblem ONE AI icon */}
       <path
         d="M20 7.8 C20.9 14.3 25.7 19.1 32.2 20 C25.7 20.9 20.9 25.7 20 32.2 C19.1 25.7 14.3 20.9 7.8 20 C14.3 19.1 19.1 14.3 20 7.8 Z"
         fill={`url(#${starGradId})`}
@@ -2535,7 +2535,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const endCoupleChatRef = useRef(endCoupleChat);
   endCoupleChatRef.current = endCoupleChat;
 
-  // 通知角标：主页中间 AI 上亮红点（HomeBottomNav 监听）
+  // 通知角标：主页中间 AI 上亮红点
   useEffect(() => {
     window.dispatchEvent(
       new CustomEvent('one-partner-notice-badge', { detail: { active: Boolean(partnerNotice || pendingShare) } })
@@ -3038,7 +3038,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   // 002 粉色范围定版：只有庭院主页是粉色，点进功能页后恢复原来的颜色；
   // 粉色跟账号走（妻子 002），不跟伴侣形象走
   const isPinkTheme = props.memberNumber === '00002' && isGardenHome;
-  // Home screen always uses deep frosted glass matching Navbar & HomeBottomNav (rose-pink for 00002, obsidian-sapphire otherwise)
+  // Home screen always uses deep frosted glass (rose-pink for 00002, obsidian-sapphire otherwise)
   const isDarkSurface = isGardenHome ? true : theme === 'dark';
   const launcherShellClass = isPinkTheme
     ? isGardenHome || isDarkSurface

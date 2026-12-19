@@ -17,7 +17,7 @@ export type DockItem = {
   group?: string;
 };
 
-// Unified 4 core pillars matching HomeBottomNav exactly (ONE AI · 通讯 · 语言中心 · 图书馆)
+// Unified 4 core pillars (ONE AI · 通讯 · 语言中心 · 图书馆)
 export const CORE_PILLAR_NAV: DockItem[] = [
   { id: 'aihub', tab: 'aihub', icon: Sparkles, labelZh: 'ONE AI', labelEn: 'ONE AI', labelAr: 'الذكاء', group: 'core' },
   { id: 'messages', tab: 'chat', icon: MessageCircle, labelZh: '通讯', labelEn: 'Connect', labelAr: 'التواصل', group: 'core' },
