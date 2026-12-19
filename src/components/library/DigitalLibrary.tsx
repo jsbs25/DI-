@@ -645,7 +645,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         ownerId: doc.ownerId,
       };
 
-      intelDocumentOwnersRef.current.set(doc.id, doc.ownerId);
+      // Progress/annotations are per active reader, including shared/public documents.
+      intelDocumentOwnersRef.current.set(doc.id, storageOwnerId);
       const remoteLocation = progress?.locator
         ? normalizeReaderLocationRecord({
             schemaVersion: 1,
