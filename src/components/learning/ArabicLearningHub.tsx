@@ -36,6 +36,7 @@ import { PronunciationLab } from './intel/PronunciationLab.tsx';
 import { ReadingTrainer } from './intel/ReadingTrainer.tsx';
 import { TodayReviewQueue } from './intel/TodayReviewQueue.tsx';
 import { LearningArchive } from './intel/LearningArchive.tsx';
+import { UnifiedLanguageBridgePanel } from './UnifiedLanguageBridgePanel.tsx';
 import type { LearningAgentAction } from '../../agent/agentClient.ts';
 
 const STORAGE_KEY = 'earth_one_arabic_learning_v1';
@@ -49,6 +50,7 @@ interface ArabicLearningHubProps {
 
 type MainTab =
   | 'arabic_live'
+  | 'roots_plan'
   | 'basics'
   | 'exam'
   | 'dictionary'
@@ -72,7 +74,7 @@ function readSavedProgress(): ArabicStudyState {
   }
 }
 
-export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quickAction, memberNumber }) => {
+export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, onOpenLibrary, quickAction, memberNumber }) => {
   const isZh = lang === 'zh';
   const isRtl = lang === 'ar';
 
@@ -143,6 +145,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
 
   const coreNav: NavItem[] = [
     { id: 'arabic_live', label: isZh ? '实时口语对话' : 'Live Speaking', icon: Mic },
+    { id: 'roots_plan', label: isZh ? '词根变位与计划' : 'Roots & Plan', icon: BookMarked },
     { id: 'basics', label: isZh ? '语言基础' : 'Basics', icon: BookOpen },
     { id: 'exam', label: isZh ? '模拟考试' : 'Exams', icon: ClipboardCheck },
   ];
@@ -219,7 +222,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
             <button
               type="button"
               onClick={() => setMainTab('flashcards')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white transition hover:bg-[#1D4ED8] cursor-pointer whitespace-nowrap"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[var(--qi-bronze)] px-3 text-xs font-medium text-white transition hover:bg-[var(--qi-bronze-hover)] cursor-pointer whitespace-nowrap"
             >
               <Layers className="h-3.5 w-3.5" />
               <span>{isZh ? '开始复习' : 'Review'}</span>
@@ -239,11 +242,11 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                 onClick={() => setMainTab(item.id)}
                 className={`inline-flex h-10 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-xs transition cursor-pointer whitespace-nowrap -mb-px ${
                   active
-                    ? 'border-[#2563EB] font-medium text-[color:var(--color-one-text)]'
+                    ? 'border-[var(--qi-bronze)] font-medium text-[color:var(--color-one-text)]'
                     : 'border-transparent font-normal text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
                 }`}
               >
-                <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#2563EB]' : ''}`} />
+                <Icon className={`h-3.5 w-3.5 ${active ? 'text-[var(--qi-bronze)]' : ''}`} />
                 <span>{item.label}</span>
               </button>
             );
@@ -275,7 +278,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                           : 'font-normal text-[color:var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)]/70 hover:text-[color:var(--color-one-text)]'
                       }`}
                     >
-                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#2563EB]' : ''}`} />
+                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--qi-bronze)]' : ''}`} />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -302,7 +305,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
                           : 'font-normal text-[color:var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)]/70 hover:text-[color:var(--color-one-text)]'
                       }`}
                     >
-                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#2563EB]' : ''}`} />
+                      <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[var(--qi-bronze)]' : ''}`} />
                       <span className="truncate">{item.label}</span>
                     </button>
                   );
@@ -314,6 +317,17 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({ lang, quic
           {/* Main Workspace Area */}
           <main className="min-w-0 flex-1 px-4 py-5 pb-16 sm:px-6 lg:px-8">
             {mainTab === 'arabic_live' && <RealtimeArabicVoiceTutor lang={lang} memberNumber={memberNumber} />}
+            {mainTab === 'roots_plan' && (
+              <UnifiedLanguageBridgePanel
+                lang={lang}
+                dueCount={srsStats.dueCount}
+                reviewedToday={srsStats.reviewedToday + practicedToday}
+                masteredCount={srsStats.masteredCount + masteredCount}
+                onStartReview={() => setMainTab('flashcards')}
+                onStartSpeaking={() => setMainTab('arabic_live')}
+                onOpenLibrary={onOpenLibrary}
+              />
+            )}
             {mainTab === 'basics' && <LanguageBasics lang={lang} />}
             {mainTab === 'exam' && <LanguageExamCenter lang={lang} memberNumber={memberNumber} />}
 

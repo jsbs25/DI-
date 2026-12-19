@@ -39,6 +39,7 @@ import { ArtifactCanvas, type ArtifactItem } from './ArtifactCanvas.tsx';
 import { LiveEmbeddedBrowser, type EmbeddedBrowserTab } from './LiveEmbeddedBrowser.tsx';
 import { TokenRefineryDrawer } from './TokenRefineryDrawer.tsx';
 import { AiCoreStudioDrawer } from './AiCoreStudioDrawer.tsx';
+import { AiTaskLifecycleBar } from './AiTaskLifecycleBar.tsx';
 
 interface AIHubProps {
   lang: Language;
@@ -1575,6 +1576,22 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             </button>
           </div>
         </header>
+
+        {(() => {
+          const lastAssistant = [...activeSession.messages].reverse().find((m) => m.role === 'assistant');
+          const failedStep = lastAssistant?.steps?.find((s) => s.status === 'error');
+          return (
+            <AiTaskLifecycleBar
+              lang={lang}
+              isStreaming={isStreaming}
+              latestSteps={lastAssistant?.steps}
+              latestModel={lastAssistant?.model}
+              latestDurationMs={lastAssistant?.durationMs}
+              lastError={failedStep?.detail || null}
+              onNavigateTab={onNavigateTab}
+            />
+          );
+        })()}
 
         {/* Empty State: Centered Greeting + Centered Capsule Composer */}
         {isEmptyState ? (

@@ -3395,67 +3395,207 @@ html:not(.pink-theme):not(.one-reader-active) .one-library-main { scroll-padding
 }
 
 
-/* 2026-12-15 ONE AI 中心 — 瑞士精密纸墨风格（与实时同传翻译台 100% 统一）
-   作用域严格限定在 .one-ai-center 内部，不影响图书馆、阅读器、002 粉色底或主站其他页面。 */
-html #root .one-ai-center,
-html.dark #root .one-ai-center,
-html:not(.dark) #root .one-ai-center {
-  --i2-bg: #FFFFFF;
-  --i2-surface: #FFFFFF;
-  --i2-surface-elevated: #F7F7F5;
-  --i2-fill-secondary: #F0F0EC;
-  --i2-fill-tertiary: #E8E8E4;
-  --i2-border: #E4E4E0;
-  --i2-border-strong: #111111;
-  --i2-text: #111111;
-  --i2-text-secondary: #6B6B68;
-  --i2-text-tertiary: #8A8A86;
-  --i2-brand: #FF4F00;
-  --i2-brand-soft: rgba(255, 79, 0, 0.08);
-  --i2-gray-900: #111111;
-  --i2-gray-800: #222226;
-  --i2-glass-bg: #FFFFFF;
+/* ============================================================================
+   ONE 3.0 — Quiet Intelligence Unified Visual System
+   Palette: Pure White (#FFFFFF) · Warm White (#FAF8F5) · Charcoal (#1C1B19)
+            Neutral Stone Gray (#5F5B55) · Restrained Bronze (#A66838)
+   Preserves: .pink-theme (002 couple home) & .one-reader-active (book reader)
+   ============================================================================ */
+html:not(.dark):not(.pink-theme) {
+  --qi-canvas: #FAF8F5;
+  --qi-surface: #FFFFFF;
+  --qi-surface-warm: #F5F2EC;
+  --qi-surface-hover: #EFEAE1;
+  --qi-ink: #1C1B19;
+  --qi-ink-secondary: #5F5B55;
+  --qi-ink-tertiary: #8A857D;
+  --qi-border: #E7E3DC;
+  --qi-border-strong: #CFC8BC;
+  --qi-accent: #A66838;
+  --qi-accent-hover: #8D542A;
+  --qi-accent-soft: rgba(166, 104, 56, 0.10);
+
+  /* Unified ONE + i2 + Ceramic token bridge */
+  --color-one-bg: var(--qi-canvas);
+  --color-one-bg-deep: var(--qi-surface-warm);
+  --color-one-surface: var(--qi-surface);
+  --color-one-surface-soft: var(--qi-surface-warm);
+  --color-one-surface-elevated: var(--qi-surface);
+  --color-one-text: var(--qi-ink);
+  --color-one-text-muted: var(--qi-ink-secondary);
+  --color-one-text-dim: var(--qi-ink-tertiary);
+  --color-one-accent: var(--qi-accent);
+  --color-one-accent-soft: var(--qi-accent-soft);
+  --color-one-gold: var(--qi-accent);
+  --color-one-gold-soft: var(--qi-accent-soft);
+  --color-one-border: var(--qi-border);
+  --color-one-border-strong: var(--qi-border-strong);
+
+  --i2-bg: var(--qi-canvas);
+  --i2-bg-secondary: var(--qi-surface);
+  --i2-bg-tertiary: var(--qi-surface-warm);
+  --i2-surface: var(--qi-surface);
+  --i2-surface-elevated: var(--qi-surface);
+  --i2-surface-sunken: var(--qi-surface-warm);
+  --i2-surface-grouped: var(--qi-surface-warm);
+  --i2-text: var(--qi-ink);
+  --i2-text-secondary: var(--qi-ink-secondary);
+  --i2-text-tertiary: var(--qi-ink-tertiary);
+  --i2-brand: var(--qi-accent);
+  --i2-brand-hover: var(--qi-accent-hover);
+  --i2-brand-soft: var(--qi-accent-soft);
+  --i2-seal: var(--qi-accent);
+  --i2-seal-soft: var(--qi-accent-soft);
+  --i2-border: var(--qi-border);
+  --i2-border-strong: var(--qi-border-strong);
+  --i2-separator: var(--qi-border);
+  --i2-fill: var(--qi-surface-hover);
+  --i2-fill-secondary: var(--qi-surface-warm);
+  --i2-glass-bg: rgba(255, 255, 255, 0.94);
   --i2-glass-bg-strong: #FFFFFF;
-  --i2-shadow-xs: none;
-  --i2-shadow-sm: none;
-  --i2-shadow-md: none;
-  --i2-shadow-lg: none;
-  color-scheme: light;
-  background: #FFFFFF !important;
-  background-color: #FFFFFF !important;
+  --i2-glass-border: var(--qi-border);
+
+  --cer-bg: var(--qi-canvas);
+  --cer-surface: var(--qi-surface);
+  --cer-surface-elev: var(--qi-surface-warm);
+  --cer-ink: var(--qi-ink);
+  --cer-muted: var(--qi-ink-secondary);
+  --cer-accent: var(--qi-accent);
+  --cer-border: var(--qi-border);
+  --cer-border-strong: var(--qi-border-strong);
+}
+
+html.dark:not(.pink-theme) {
+  --qi-canvas: #141312;
+  --qi-surface: #1C1B19;
+  --qi-surface-warm: #242220;
+  --qi-surface-hover: #2C2926;
+  --qi-ink: #F5F3EE;
+  --qi-ink-secondary: #A9A39A;
+  --qi-ink-tertiary: #7A746C;
+  --qi-border: #2D2B27;
+  --qi-border-strong: #423E38;
+  --qi-accent: #C7834E;
+  --qi-accent-hover: #D89661;
+  --qi-accent-soft: rgba(199, 131, 78, 0.14);
+
+  --color-one-bg: var(--qi-canvas);
+  --color-one-bg-deep: #0F0E0D;
+  --color-one-surface: var(--qi-surface);
+  --color-one-surface-soft: var(--qi-surface-warm);
+  --color-one-surface-elevated: var(--qi-surface-warm);
+  --color-one-text: var(--qi-ink);
+  --color-one-text-muted: var(--qi-ink-secondary);
+  --color-one-text-dim: var(--qi-ink-tertiary);
+  --color-one-accent: var(--qi-accent);
+  --color-one-accent-soft: var(--qi-accent-soft);
+  --color-one-gold: var(--qi-accent);
+  --color-one-gold-soft: var(--qi-accent-soft);
+  --color-one-border: var(--qi-border);
+  --color-one-border-strong: var(--qi-border-strong);
+
+  --i2-bg: var(--qi-canvas);
+  --i2-bg-secondary: var(--qi-surface);
+  --i2-bg-tertiary: var(--qi-surface-warm);
+  --i2-surface: var(--qi-surface);
+  --i2-surface-elevated: var(--qi-surface-warm);
+  --i2-surface-sunken: #100F0E;
+  --i2-surface-grouped: var(--qi-surface);
+  --i2-text: var(--qi-ink);
+  --i2-text-secondary: var(--qi-ink-secondary);
+  --i2-text-tertiary: var(--qi-ink-tertiary);
+  --i2-brand: var(--qi-accent);
+  --i2-brand-hover: var(--qi-accent-hover);
+  --i2-brand-soft: var(--qi-accent-soft);
+  --i2-seal: var(--qi-accent);
+  --i2-seal-soft: var(--qi-accent-soft);
+  --i2-border: var(--qi-border);
+  --i2-border-strong: var(--qi-border-strong);
+  --i2-separator: var(--qi-border);
+  --i2-fill: var(--qi-surface-hover);
+  --i2-fill-secondary: var(--qi-surface-warm);
+  --i2-glass-bg: rgba(28, 27, 25, 0.94);
+  --i2-glass-bg-strong: #1C1B19;
+  --i2-glass-border: var(--qi-border);
+
+  --cer-bg: var(--qi-canvas);
+  --cer-surface: var(--qi-surface);
+  --cer-surface-elev: var(--qi-surface-warm);
+  --cer-ink: var(--qi-ink);
+  --cer-muted: var(--qi-ink-secondary);
+  --cer-accent: var(--qi-accent);
+  --cer-border: var(--qi-border);
+  --cer-border-strong: var(--qi-border-strong);
+}
+
+/* Remove decorative background wallpaper clutter for Quiet Intelligence clarity */
+html:not(.pink-theme):not(.one-reader-active),
+html:not(.pink-theme):not(.one-reader-active) body,
+html:not(.pink-theme):not(.one-reader-active) #root {
+  background-color: var(--qi-canvas) !important;
+  color: var(--qi-ink);
+}
+
+html:not(.pink-theme):not(.one-reader-active) body::before,
+html:not(.pink-theme):not(.one-reader-active) body::after {
   background-image: none !important;
-  color: #111111 !important;
+  background: none !important;
+  display: none !important;
 }
 
-html #root .one-ai-center .one-ai-center-pane,
-html.dark #root .one-ai-center .one-ai-center-pane {
-  background: #FFFFFF !important;
-  background-color: #FFFFFF !important;
-  background-image: none !important;
+/* Clean flat hairline chrome — no heavy frosted glass or gradient haze */
+html:not(.pink-theme) .one-topbar,
+html:not(.pink-theme) aside.i2-glass {
+  background: var(--qi-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: var(--qi-border) !important;
+  box-shadow: none !important;
 }
 
-/* 防止全局深色/花纹透明规则污染 AI 中心内的纸白与浅灰卡片表面 */
-html.dark:not(.pink-theme) #root .one-ai-center [class*="bg-white"]:not([class*="dark:bg-white"]),
-html:not(.dark):not(.pink-theme) #root .one-ai-center [class*="bg-white"] {
-  background-color: #FFFFFF !important;
-}
-html.dark:not(.pink-theme) #root .one-ai-center [class*="bg-[#FFFFFF]"] {
-  background-color: #FFFFFF !important;
-}
-html.dark:not(.pink-theme) #root .one-ai-center [class*="bg-[#F7F7F5]"] {
-  background-color: #F7F7F5 !important;
-}
-html.dark:not(.pink-theme) #root .one-ai-center [class*="bg-[#F0F0EC]"] {
-  background-color: #F0F0EC !important;
-}
-html:not(.pink-theme):not(.one-reader-active) #root .one-ai-center div[class*="--i2-bg"] {
-  background-color: #FFFFFF !important;
+html:not(.pink-theme) .i2-glass-nav {
+  background: var(--qi-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1px solid var(--qi-border-strong) !important;
+  box-shadow: 0 8px 24px rgba(28, 27, 25, 0.08) !important;
 }
 
-/* 统一子表面（动态流 / 目标 / 空间 / 云端电脑 / 工作室抽屉）为无毛玻璃、无阴影的瑞士平纸质感 */
+html.dark:not(.pink-theme) .i2-glass-nav {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45) !important;
+}
+
+html:not(.pink-theme) .one-tabbar-pill {
+  background: var(--qi-accent-soft) !important;
+  border-radius: 999px !important;
+}
+
+/* AI Center harmonizes with Quiet Intelligence light & dark modes */
+html:not(.pink-theme) #root .one-ai-center {
+  --i2-bg: var(--qi-canvas);
+  --i2-surface: var(--qi-surface);
+  --i2-surface-elevated: var(--qi-surface-warm);
+  --i2-fill-secondary: var(--qi-surface-warm);
+  --i2-border: var(--qi-border);
+  --i2-border-strong: var(--qi-border-strong);
+  --i2-text: var(--qi-ink);
+  --i2-text-secondary: var(--qi-ink-secondary);
+  --i2-text-tertiary: var(--qi-ink-tertiary);
+  --i2-brand: var(--qi-accent);
+  --i2-brand-soft: var(--qi-accent-soft);
+  --i2-glass-bg: var(--qi-surface);
+  --i2-glass-bg-strong: var(--qi-surface);
+  background-color: var(--qi-canvas) !important;
+  color: var(--qi-ink) !important;
+}
+
+html:not(.pink-theme) #root .one-ai-center .one-ai-center-pane {
+  background-color: var(--qi-canvas) !important;
+}
+
 .one-ai-center .i2-glass,
 .one-ai-center .i2-glass-strong {
-  background: #FFFFFF !important;
+  background: var(--qi-surface) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   box-shadow: none !important;
@@ -3464,4 +3604,26 @@ html:not(.pink-theme):not(.one-reader-active) #root .one-ai-center div[class*="-
 .one-ai-center .one-composer-field {
   line-height: 24px;
 }
+
+/* Quiet Intelligence reusable flat surface & RTL helpers */
+.qi-card {
+  background-color: var(--qi-surface);
+  border: 1px solid var(--qi-border);
+  color: var(--qi-ink);
+}
+
+.qi-surface-warm {
+  background-color: var(--qi-surface-warm);
+  border: 1px solid var(--qi-border);
+  color: var(--qi-ink);
+}
+
+.qi-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+[dir="rtl"] .qi-flip-rtl {
+  transform: scaleX(-1);
+}
+
 

@@ -26,6 +26,7 @@ import type {
 } from '../../types/index.ts';
 import { apiUrl } from '../../apiBase.ts';
 import { CeramicInstrumentDials, type UnifiedGeoWeather } from './CeramicInstrumentDials.tsx';
+import { PersonalOsPanel } from './PersonalOsPanel.tsx';
 
 const HOME_PROVERBS: { ar: string; zh: string; en: string }[] = [
   { ar: 'مَنْ جَدَّ وَجَدَ، وَمَنْ زَرَعَ حَصَدَ', zh: '谁努力，谁就有收获；谁播种，谁就有收成。', en: 'Whoever strives will find, and whoever sows will reap.' },
@@ -502,6 +503,14 @@ export const OneHome: React.FC<Props> = ({
           </div>
         </div>
       </section>
+
+      {/* 2.5. ONE 3.0 PERSONAL OS: UNIFIED SEARCH, ALARMS, TASKS, SCHEDULE, HISTORY & DIRECT RESEARCH/MEDIA PORTALS */}
+      <PersonalOsPanel
+        lang={lang}
+        authenticated={Boolean(currentUser)}
+        onSelectTab={onSelectTab}
+        onOpenBook={onOpenBook}
+      />
 
       {/* 3. YOUR SPACE · MODULES (2x2 PRECISION GRID) */}
       <section aria-label={isEn ? 'Your Space Modules' : '你的空间模块'} className="space-y-2.5">

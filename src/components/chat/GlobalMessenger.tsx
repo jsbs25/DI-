@@ -3731,10 +3731,24 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 {activeConv?.type==='group' && <span className="text-[11px] font-normal text-[var(--color-one-text-dim)] shrink-0">· 群聊</span>}
               </h3>
               <p className="text-[11px] text-[var(--color-one-text-muted)] truncate">
-                {typingNames ? `${typingNames} 正在输入…` : (activeConv?.otherUser?.isOnline || activeConv?.isOnline ? '在线' : wsStatus === 'open' ? '实时连接' : '同步就绪')}
+                {typingNames ? `${typingNames} 正在输入…` : (activeConv?.otherUser?.isOnline || activeConv?.isOnline ? '在线' : wsStatus === 'open' ? '实时连接' : wsStatus === 'connecting' ? '正在恢复连接…' : '同步就绪')}
               </p>
             </div>
           </div>
+          {wsStatus === 'closed' && (
+            <button
+              type="button"
+              onClick={() => {
+                window.dispatchEvent(new Event('online'));
+                void onRefreshConversations?.();
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--qi-bronze)] bg-[var(--qi-bronze-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--qi-bronze)] hover:opacity-90 cursor-pointer shrink-0"
+              title={lang === 'ar' ? 'إعادة الاتصال' : lang === 'en' ? 'Reconnect' : '点击立即恢复实时连接'}
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>{lang === 'ar' ? 'إعادة اتصال' : lang === 'en' ? 'Reconnect' : '重连'}</span>
+            </button>
+          )}
           <div className="flex items-center gap-1 sm:gap-1.5 text-xs shrink-0">
             {canStartCallHere && (
               <>

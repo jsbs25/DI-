@@ -9,6 +9,7 @@ import {
   resolveModuleFromMode,
 } from '../oneAi/moduleAiConfig.ts';
 import { isOneAiSwitchOn } from './oneAiSwitches.ts';
+import { getOneCoreRuntime } from '../oneCore/masterEngine.ts';
 
 export interface UnifiedAiRequest {
   prompt: string;
@@ -254,6 +255,47 @@ export async function runUnifiedAiTurn(req: UnifiedAiRequest): Promise<UnifiedAi
   const maxOutputTokens =
     req.maxTokens ?? (req.speed === 'autonomous' ? 8192 : req.speed === 'deep' ? 6144 : 4096);
   const isFastOcr = req.mode === 'library-ocr';
+  const modeLower = String(req.mode || '').toLowerCase();
+
+  // Silent background ONE CORE routing for specialist coding / research / reasoning / translation turns
+  // (non-visual, non-OCR, non-JSON) — gives users automatic ONE GATE failover + ONE COUNCIL cross-review
+  // while keeping 100% fallback safety to all existing Gemini/oneAiRouter/aiGateway lanes below.
+  if (
+    !hasVisualInput &&
+    !isFastOcr &&
+    req.responseMimeType !== 'application/json' &&
+    (modeLower === 'code' || modeLower === 'research' || modeLower === 'reasoning' || modeLower === 'translate')
+  ) {
+    try {
+      const core = getOneCoreRuntime();
+      if (core.pool.getTierSummary().enabledCount > 0) {
+        const coreRes = await core.master.executeTask({
+          callerUserId: String(req.subjectKey || 'anonymous'),
+          prompt: req.prompt,
+          systemInstruction: req.systemInstruction,
+          history: (req.history || []).map((h) => ({
+            role: h.role === 'assistant' ? 'assistant' : 'user',
+            content: h.content,
+          })),
+          mode: modeLower,
+          maxTokens: maxOutputTokens,
+          stream: Boolean(req.onDelta),
+          signal: req.signal,
+          onDelta: req.onDelta,
+        });
+        if (coreRes.ok && coreRes.content.trim()) {
+          return {
+            success: true,
+            content: coreRes.content,
+            tokens: coreRes.tokensIn + coreRes.tokensOut,
+            modelLabel: 'ONE AI',
+          };
+        }
+      }
+    } catch {
+      // Seamless fallback to existing unifiedAiCore pipeline below
+    }
+  }
   const isDeepOrAuto = req.speed === 'deep' || req.speed === 'autonomous';
   // OCR timeouts (2026-11-30): dense scanned pages (e.g. Arabic fiqh at
   // ~1500 output tokens) legitimately exceed the old 10s idle / 24s hard

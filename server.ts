@@ -76,6 +76,8 @@ import {
   synthesizeGentleSpeechAudio,
 } from './server/ai/neuralGentleTts.ts';
 import { createAiCoreRouter } from './server/ai/coreRouter.ts';
+import { registerUnifiedCoreRoutes } from './server/unifiedCore/routes.ts';
+import { registerOneCoreRoutes } from './server/oneCore/routes.ts';
 import { registerAiSessionResolver } from './server/ai/gateway/auth.ts';
 import { attachAiCompanionWs } from './server/ai/rtc/wsCompanion.ts';
 import {
@@ -12843,6 +12845,15 @@ registerSovereignAiRoutes(app, {
       extractMemoryToken(req),
     );
   },
+  verifyMutationOrigin,
+});
+registerUnifiedCoreRoutes(app, {
+  store,
+  getSessionUser,
+  verifyMutationOrigin,
+});
+registerOneCoreRoutes(app, {
+  getSessionUser,
   verifyMutationOrigin,
 });
 

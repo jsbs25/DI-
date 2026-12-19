@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import { db, isCloudSqlConfigured } from '../../../src/db/index.ts';
 import { aiUsageLogs } from '../../../src/db/schema.ts';
+import { getOneCoreRuntime } from '../../oneCore/masterEngine.ts';
 
 export type ModelTier = 'fast' | 'strong' | 'local';
 
@@ -415,6 +416,55 @@ async function runOpenAiCompatibleEndpoint(
 
 export class ModelRouter {
   async streamChat(opts: RouterStreamOptions): Promise<RouterResult> {
+    // Route standard text streaming turns silently through ONE CORE (Master Engine -> ONE GATE + ONE COUNCIL)
+    // while preserving zero-regression fallback to the legacy candidate loop if no ONE CORE model succeeds.
+    if (!opts.imageBase64 && (!opts.tools || opts.tools.length === 0)) {
+      try {
+        const core = getOneCoreRuntime();
+        const lastUserMsg = [...opts.messages].reverse().find((m) => m.role === 'user');
+        if (lastUserMsg?.content && core.pool.getTierSummary().enabledCount > 0) {
+          let streamedOut = '';
+          const coreRes = await core.master.executeTask({
+            callerUserId: opts.userId,
+            prompt: lastUserMsg.content,
+            systemInstruction: opts.systemInstruction,
+            history: opts.messages.slice(0, -1),
+            preferLocal: opts.tier === 'local',
+            stream: true,
+            timeoutMs: opts.timeoutMs,
+            signal: opts.signal,
+            onDelta: (delta) => {
+              if (opts.signal?.aborted || (opts.isEpochCurrent && !opts.isEpochCurrent(opts.turnEpoch))) return;
+              streamedOut += delta;
+              opts.onDelta(delta);
+            },
+          });
+          if (coreRes.ok && (coreRes.content || streamedOut)) {
+            const finalText = coreRes.content || streamedOut;
+            void logAiUsage({
+              userId: opts.userId,
+              route: opts.route,
+              model: coreRes.selectedModelId,
+              tokensIn: coreRes.tokensIn,
+              tokensOut: coreRes.tokensOut,
+              status: 'ok',
+            });
+            return {
+              text: finalText,
+              model: coreRes.selectedModelId,
+              provider: coreRes.provider,
+              tokensIn: coreRes.tokensIn,
+              tokensOut: coreRes.tokensOut,
+              latencyMs: coreRes.totalMs,
+              abortedByEpoch: false,
+            };
+          }
+        }
+      } catch {
+        // Fall back seamlessly to legacy candidates below
+      }
+    }
+
     const candidates: Array<{
       id: string;
       run: () => Promise<RouterResult>;

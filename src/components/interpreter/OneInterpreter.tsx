@@ -2550,7 +2550,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
         otherLanguageLabel={displayLangName(otherLanguage)}
         myIsRtl={Boolean(langByCode.get(myLanguage)?.rtl)}
         otherIsRtl={Boolean(langByCode.get(otherLanguage)?.rtl)}
-        activeSpeakerDir={activeSpeakerDir}
+        activeSpeakerDir={activeSpeakerDir === 'B' ? 'B' : 'A'}
         onOpenMyLangModal={() => setLangModalTarget('my')}
         onOpenOtherLangModal={() => setLangModalTarget('other')}
         onSwapLanguages={handleSwapLanguages}

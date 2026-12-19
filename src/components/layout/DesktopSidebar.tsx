@@ -1,12 +1,14 @@
 import React from 'react';
 import {
   BookOpen,
+  Compass,
   Globe2,
   GraduationCap,
   Languages,
   MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
+  PlayCircle,
   Settings,
   Sparkles,
   UserRound,
@@ -49,11 +51,13 @@ const HOME_ITEM: NavItem = {
 
 const CORE_ITEMS: NavItem[] = [
   { id: 'aihub', tab: 'aihub', icon: Sparkles, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' } },
-  { id: 'browser', tab: 'one-web', icon: Globe2, label: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' } },
   { id: 'interpreter', tab: 'interpreter', icon: Languages, label: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' } },
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言中心', en: 'Language', ar: 'مركز اللغات' } },
   { id: 'library', tab: 'library', icon: BookOpen, label: { zh: '书库', en: 'Library', ar: 'المكتبة' } },
+  { id: 'research', tab: 'research', icon: Compass, label: { zh: '研究中心', en: 'Research', ar: 'البحث' } },
+  { id: 'media', tab: 'media', icon: PlayCircle, label: { zh: '媒体空间', en: 'Media', ar: 'الوسائط' } },
   { id: 'chat', tab: 'chat', icon: MessageCircle, label: { zh: '通讯中心', en: 'Messages', ar: 'مركز التواصل' } },
+  { id: 'browser', tab: 'one-web', icon: Globe2, label: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' } },
 ];
 
 // 阶段 3：侧栏底部补个人/设置入口（与手机导航同一套页签）

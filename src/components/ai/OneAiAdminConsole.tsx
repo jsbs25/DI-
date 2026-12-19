@@ -17,6 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { SelfDevStudio } from './SelfDevStudio.tsx';
+import { OneCoreGovernancePanel } from './OneCoreGovernancePanel.tsx';
 
 interface OneAiAdminConsoleProps {
   isZh: boolean;
@@ -25,7 +26,7 @@ interface OneAiAdminConsoleProps {
   initialTab?: AdminTab;
 }
 
-type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev' | 'evalsuite' | 'knowledge';
+type AdminTab = 'overview' | 'onecore' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev' | 'evalsuite' | 'knowledge';
 
 export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   isZh,
@@ -543,6 +544,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
         <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 dark:border-white/10 px-5 py-2 text-xs">
           {[
             { id: 'overview', label: isZh ? '运行概览与路由演练' : 'Overview', icon: Activity },
+            { id: 'onecore', label: isZh ? 'ONE CORE 引擎治理' : 'ONE CORE Engine', icon: Cpu },
             { id: 'providers', label: isZh ? '服务商与预算锁' : 'Providers & Caps', icon: KeyRound },
             { id: 'catalog', label: isZh ? '全球模型发现与审批' : 'Discovery & Approval', icon: Layers },
             { id: 'policies', label: isZh ? '15类任务调度矩阵' : 'Task Policies (A-O)', icon: Sliders },
@@ -584,6 +586,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-5">
+          {tab === 'onecore' && <OneCoreGovernancePanel isZh={isZh} />}
           {tab === 'overview' && metrics && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">

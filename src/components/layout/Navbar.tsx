@@ -21,6 +21,9 @@ import {
   BellRing,
   KeyRound,
   Crown,
+  Search,
+  Compass,
+  PlayCircle,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { SupportButton } from './SupportButton.tsx';
@@ -67,7 +70,9 @@ const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
   interpreter: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' },
   aihub: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' },
   chat: { zh: '通讯中心', en: 'Messages', ar: 'التواصل' },
-  venus: { zh: '音乐中心', en: 'Music', ar: 'الموسيقى' },
+  venus: { zh: '媒体空间', en: 'Media', ar: 'الوسائط' },
+  media: { zh: '媒体空间', en: 'Media', ar: 'الوسائط' },
+  research: { zh: '研究中心', en: 'Research', ar: 'البحث' },
   knowledge: { zh: '知识星图', en: 'Knowledge', ar: 'المعرفة' },
   browser: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' },
   'one-search': { zh: '搜索中心', en: 'Search', ar: 'البحث' },
@@ -102,6 +107,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenOnboarding,
   onToggleLocationPrivacy,
   onReplayIntro,
+  onOpenCommand,
 }) => {
   const isGardenHome = currentTab === 'globe';
   // 002 粉色范围定版：最上面顶栏（时间/温度/个人账号）不要粉色，恢复原来的颜色
@@ -255,13 +261,11 @@ export const Navbar: React.FC<NavbarProps> = ({
         className={`one-topbar eo-original-vars i2-vars-original fixed inset-x-0 top-0 z-[55] pointer-events-auto transition-colors duration-300 pt-[calc(var(--one-safe-top)+6px)] ${headerSurface}`}
       >
         <div className="mx-auto grid h-12 sm:h-[52px] lg:h-[56px] w-full max-w-[1440px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pl-[max(0.75rem,var(--one-safe-left))] pr-[max(0.75rem,var(--one-safe-right))] sm:pl-[max(1.25rem,var(--one-safe-left))] sm:pr-[max(1.25rem,var(--one-safe-right))] lg:pl-[max(2rem,var(--one-safe-left))] lg:pr-[max(2rem,var(--one-safe-right))]">
-          {/* Column 1 (Left): Brand Medallion on every page (Boss 2026-12-03: 通话页等子页面顶部与全站同一套，左上角不再空白；点击回庭院主页） */}
-          <div className="flex min-w-0 items-center justify-self-start">
+          {/* Column 1 (Left): Brand Medallion + Clear Back to ONE Home on Subpages */}
+          <div className="flex min-w-0 items-center gap-2 justify-self-start">
               <button
                 type="button"
                 onClick={() => {
-                  // 2026-12-11 全开放定版：点 logo 进私人空间（分流见 App.handleOpenPrivateSpace）；
-                  // 回庭院主页改由底部导航“庭院”与侧栏承担。
                   if (onOpenPrivateSpace) onOpenPrivateSpace();
                   else { onSelectTab('globe'); window.dispatchEvent(new Event('one-garden-reset-view')); }
                 }}
@@ -278,6 +282,41 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </span>
                 <span className="qh-sealmark hidden sm:inline-flex" aria-hidden="true">独一</span>
               </button>
+              {!isGardenHome && (
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('globe')}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${subtleBorderBtn}`}
+                  aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to ONE Home' : '返回 ONE 主页'}
+                >
+                  <ArrowLeft className="h-3.5 w-3.5 qi-flip-rtl shrink-0" />
+                  <span className="hidden xs:inline sm:inline">
+                    {lang === 'ar' ? 'الرئيسية ONE' : lang === 'en' ? 'ONE Home' : '返回 ONE'}
+                  </span>
+                </button>
+              )}
+              <nav aria-label={lang === 'en' ? 'Quick portals' : '快捷直达'} className="hidden xl:flex items-center gap-1 ms-1">
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('research')}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    currentTab === 'research' ? 'text-[var(--i2-brand)] bg-[var(--i2-brand-soft)]' : navItemHover
+                  }`}
+                >
+                  <Compass className="h-3.5 w-3.5 shrink-0" />
+                  <span>{lang === 'ar' ? 'البحث' : lang === 'en' ? 'Research' : '研究'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('media')}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    currentTab === 'media' || currentTab === 'venus' ? 'text-[var(--i2-brand)] bg-[var(--i2-brand-soft)]' : navItemHover
+                  }`}
+                >
+                  <PlayCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>{lang === 'ar' ? 'الوسائط' : lang === 'en' ? 'Media' : '媒体'}</span>
+                </button>
+              </nav>
           </div>
 
           {/* Column 2 (Center): Live Clock/Weather Slot on Home; Crisp Title inside Sub-Modules */}
@@ -296,7 +335,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       : lang === 'en'
                         ? SUBPAGE_TITLES[currentTab].en
                         : isWife002
-                          ? ({ library: '书库', 'arabic-learning': '语言中心', chat: '通讯中心', venus: '音乐中心', } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
+                          ? ({ library: '书库', 'arabic-learning': '语言中心', chat: '通讯中心', venus: '媒体空间', media: '媒体空间', research: '研究中心' } as Record<string, string>)[currentTab] || SUBPAGE_TITLES[currentTab].zh
                           : SUBPAGE_TITLES[currentTab].zh}
                   </h1>
                 )}
@@ -306,6 +345,21 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Column 3 (Right): Clean Integrated Utilities & Profile Avatar */}
           <div className="flex shrink-0 items-center justify-self-end gap-1 sm:gap-1.5">
+            {onOpenCommand && (
+              <button
+                type="button"
+                onClick={onOpenCommand}
+                title={lang === 'zh' ? '全站统一搜索 (⌘K)' : 'Unified Search (⌘K)'}
+                aria-label={lang === 'zh' ? '全站搜索' : 'Unified Search'}
+                className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium transition-colors cursor-pointer shrink-0 ${subtleBorderBtn}`}
+              >
+                <Search className="h-3.5 w-3.5 shrink-0" />
+                <span className="hidden md:inline whitespace-nowrap">
+                  {lang === 'ar' ? 'بحث' : lang === 'en' ? 'Search' : '搜索'}
+                </span>
+                <kbd className="hidden lg:inline font-mono text-[10px] opacity-65">⌘K</kbd>
+              </button>
+            )}
 
             {currentUser?.isBoss && onOpenBossKeys && (
               <button

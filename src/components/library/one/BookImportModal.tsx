@@ -19,6 +19,11 @@ import {
 import { buildLocalSegments } from './readerCore.ts';
 import { UploadRing, oneToast } from '../../ui/interactions.tsx';
 import { ownerScopedBookId, serverUploadBookBaseId } from '../../../utils/libraryBookIdentity.ts';
+import {
+  computeFileFingerprint,
+  findDuplicateBookFingerprint,
+  registerBookFingerprint,
+} from '../../../core/unifiedCache.ts';
 
 interface ImportQueueItem {
   key: string;
@@ -202,6 +207,16 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
             void saveOfflineBookCache(buildOfflineCachePayload(savedBook, outline, segments));
           }
           updateItem(key, { status: 'done', progress: 100, importedBook: savedBook, stage: t.done });
+          void computeFileFingerprint(parsed.file).then((hash) => {
+            registerBookFingerprint({
+              hash,
+              bookId: savedBook.id,
+              title: savedBook.title,
+              fileName: parsed.file.name,
+              fileSize: parsed.file.size,
+              importedAt: new Date().toISOString(),
+            });
+          }).catch(() => {});
           // Interactions 36 · 08 Toast：导入成功轻提示
           oneToast(locale === 'en' ? 'Added to your shelf' : locale === 'ar' ? 'أُضيف إلى رفّك' : '已加入书架');
           onBookImported(savedBook, selectedCollection || undefined);
@@ -283,8 +298,24 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
         return;
       }
 
-      updateItem(key, { status: 'parsing', progress: 10, stage: locale === 'en' ? 'Inspecting…' : locale === 'ar' ? 'جارٍ الفحص…' : '正在解析…' });
+      updateItem(key, { status: 'parsing', progress: 10, stage: locale === 'en' ? 'Checking fingerprint…' : locale === 'ar' ? 'جارٍ فحص البصمة…' : '正在校验文件指纹去重…' });
       try {
+        // Fast SHA-256 pre-parse deduplication (prevents redundant heavy PDF/EPUB extraction)
+        const fastHash = await computeFileFingerprint(file);
+        const fpMatch = findDuplicateBookFingerprint(fastHash);
+        if (fpMatch) {
+          const existingMatch = existingBooks.find((b) => b.id === fpMatch.bookId);
+          if (existingMatch) {
+            updateItem(key, {
+              status: 'duplicate',
+              progress: 100,
+              duplicateBook: existingMatch,
+              stage: '',
+            });
+            return;
+          }
+        }
+
         const parsed = await parseImportFile(file, (pct, stage) => {
           updateItem(key, { progress: Math.min(80, pct), stage });
         });

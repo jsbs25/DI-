@@ -20,6 +20,7 @@ import {
   Home,
   LayoutGrid,
   Library,
+  Link2,
   List,
   Menu,
   MoreHorizontal,
@@ -50,6 +51,7 @@ import { Bookshelf, type BookshelfBook } from './one/OneBookshelf.tsx';
 import { BookImportModal } from './one/BookImportModal.tsx';
 import { BookInspector } from './one/BookInspector.tsx';
 import { LibraryNotesHub, type HydratedLibraryNote } from './one/LibraryNotesHub.tsx';
+import { KnowledgeLinksDrawer } from './one/KnowledgeLinksDrawer.tsx';
 import { Skeleton } from '../ui/interactions.tsx';
 import {
   addDailyReadingSeconds,
@@ -275,6 +277,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     return () => { alive = false; window.clearInterval(timer); };
   }, []);
   const [shelfFilter, setShelfFilter] = useState<ShelfFilterKey>('all');
+  const [knowledgeLinksOpen, setKnowledgeLinksOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const initialPrefs = useMemo(() => loadLibraryViewPrefs(), []);
@@ -1676,6 +1679,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setKnowledgeLinksOpen(true)}
+              aria-label={locale === 'en' ? 'Knowledge links' : locale === 'ar' ? 'روابط المعرفة' : '知识关联'}
+              title={locale === 'en' ? 'Knowledge Links (Books · Vocab · Notes · Research)' : locale === 'ar' ? 'روابط المعرفة' : '知识关联（书籍 · 词汇 · 批注 · 研究）'}
+              className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center border border-[var(--qi-border)] bg-[var(--qi-surface)] text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] transition-all cursor-pointer"
+            >
+              <Link2 className="w-[18px] h-[18px]" />
+            </button>
+            <button
+              type="button"
               onClick={() => setImportModalOpen(true)}
               aria-label={locale === 'en' ? 'Import PDF or EPUB file' : locale === 'ar' ? 'استيراد ملف PDF أو EPUB' : '外部导入 PDF / EPUB 文件'}
               title={locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}
@@ -2871,6 +2883,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           void listOfflineCachedBookIds().then((ids) => setOfflineIds(new Set(ids)));
         }}
         onOpenExistingBook={(book) => openReader(book)}
+      />
+
+      <KnowledgeLinksDrawer
+        open={knowledgeLinksOpen}
+        locale={locale}
+        books={books}
+        focusBook={selectedBook}
+        onClose={() => setKnowledgeLinksOpen(false)}
+        onOpenBook={(bookId) => {
+          const found = books.find((b) => b.id === bookId);
+          if (found) openReader(found);
+        }}
       />
     </div>
   );

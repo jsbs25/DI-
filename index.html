@@ -29,22 +29,20 @@
           };
         }
         try {
-          // 定版：默认明亮底，深色只作手动切换。v2 键一次性迁移：旧键（含旧版自动写入的 dark）不再决定默认，手动切过的 v2 值才尊重。
-          var saved = localStorage.getItem('earth-one-theme-v2');
+          // ONE 3.0 Quiet Intelligence: default light (#FAF8F5 warm white / #FFFFFF pure white); dark mode available via manual toggle.
+          var saved = localStorage.getItem('earth-one-theme-v4');
           var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
-          localStorage.setItem('earth-one-theme-v2', theme);
+          localStorage.setItem('earth-one-theme-v4', theme);
           localStorage.setItem('earth-one-theme', theme);
           var isDark = theme === 'dark';
           var root = document.documentElement;
           root.classList.toggle('dark', isDark);
           root.style.colorScheme = theme;
-          var bg = isDark ? '#0D0E11' : '#F7F8FA';
+          var bg = isDark ? '#141312' : '#FAF8F5';
           root.style.backgroundColor = bg;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', bg);
           var statusBar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
-          // 状态栏样式跟主题走（PWA 顶部清晰修复）：浅色用 default（深色图标、状态栏区由系统按底色绘制，
-          // 不再白字压浅底、内容不再钻进状态栏区被水墨虚化层糊住）；深色用 black-translucent（白字压深底）。
           if (statusBar) statusBar.setAttribute('content', isDark ? 'black-translucent' : 'default');
         } catch (e) {}
       })();

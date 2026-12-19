@@ -77,6 +77,8 @@ const OneNetworkCenter = lazyWithRetry(() => import('./components/network/OneNet
 const BrandIdentitySystem = lazyWithRetry(() => import('./components/brand/BrandIdentitySystem.tsx').then(m => ({ default: m.BrandIdentitySystem })));
 const BossAdminPortal = lazyWithRetry(() => import('./components/boss/BossAdminPortal.tsx').then(m => ({ default: m.BossAdminPortal })));
 const OneInterpreter = lazyWithRetry(() => import('./components/interpreter/sovereign/SovereignInterpreter.tsx').then(m => ({ default: m.SovereignInterpreter })));
+const OneResearchStudio = lazyWithRetry(() => import('./components/research/OneResearchStudio.tsx').then(m => ({ default: m.OneResearchStudio })));
+const UnifiedMediaHub = lazyWithRetry(() => import('./components/media/UnifiedMediaHub.tsx').then(m => ({ default: m.UnifiedMediaHub })));
 // ONE SEARCH（2026-12-12）：独立搜索环境，懒加载；入口先只走 /search 直达，
 // 不进底部导航/庭院，等用户批准上线后再定入口位置。后端开关默认关时页面明示未开启。
 const OneSearchPage = lazyWithRetry(() => import('./features/search/pages/OneSearchPage.tsx').then(m => ({ default: m.OneSearchPage })));
@@ -152,7 +154,7 @@ const InterpreterWorkspaceFallback: React.FC<{ lang: Language; onBack: () => voi
 );
 
 // 页签顺序（转场方向判定：向后走滑入右、往回走滑入左）
-const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'interpreter', 'venus', 'chat', 'aihub', 'settings', 'profile', 'call'];
+const TAB_ORDER = ['globe', 'library', 'arabic-learning', 'interpreter', 'research', 'media', 'venus', 'chat', 'aihub', 'settings', 'profile', 'call'];
 
 class WorkspaceErrorBoundary extends React.Component<
   { resetKey: string; lang: Language; children: React.ReactNode; onBack?: () => void },
@@ -203,11 +205,11 @@ export default function App() {
   const [lang, setLang] = useState<Language>('zh');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
-      // 定版：默认明亮底，深色只作手动切换。只认 v2 键（手动切换写入），旧键不再决定默认——一次性迁移回浅色。
-      const saved = localStorage.getItem('earth-one-theme-v3');
+      // ONE 3.0 Quiet Intelligence: 默认纯白/暖白浅色主题，保留手动深色切换
+      const saved = localStorage.getItem('earth-one-theme-v4');
       if (saved === 'light' || saved === 'dark') return saved;
-      return 'dark';
-    } catch { return 'dark'; }
+      return 'light';
+    } catch { return 'light'; }
   });
   useEffect(() => {
     const root = document.documentElement;
@@ -222,19 +224,22 @@ export default function App() {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => killTransitions.remove());
     });
-    try { localStorage.setItem('earth-one-theme', theme); localStorage.setItem('earth-one-theme-v3', theme); } catch {}
+    try {
+      localStorage.setItem('earth-one-theme', theme);
+      localStorage.setItem('earth-one-theme-v4', theme);
+    } catch {}
   }, [theme]);
   const toggleTheme = () => setTheme(prev => (prev === 'dark' ? 'light' : 'dark'));
   // 背景选择（默认黄河水墨，六种可选）：刷新后恢复上次选择
   useEffect(() => { document.documentElement.removeAttribute('data-one-bg'); try { localStorage.removeItem('one-home-bg-v1'); } catch { /* ignore */ } }, []);
 
   const t = translations[lang] || translations.zh;
-  // 网站保留五大核心：AI中心、音乐、语言中心、图书馆、通讯中心（视频中心 2026-12-11 已下线，代码保留）。
-  // 其余模块代码保留在仓库里，但不再出现在网站上：导航一律回到主页。
-  const DISABLED_TABS = new Set(['feed', 'saturn', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'brand']);
+  // ONE 3.0 保留并打通八大核心系统：AI中心、实时翻译、语言中心、图书馆、研究中心、媒体空间、通讯中心、Personal OS。
+  // 其余旧实验模块代码保留在仓库里，导航回主页。
+  const DISABLED_TABS = new Set(['feed', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'brand']);
   const normalizeModule = (m: string | null | undefined): string => {
     const raw = (m || '').trim().toLowerCase();
-    const alias: Record<string, string> = { search: 'one-search', web: 'one-web', browser: 'one-web', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', 'one-web': 'one-web', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', music: 'globe', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', vpn: 'globe', proxy: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe' };
+    const alias: Record<string, string> = { search: 'one-search', web: 'one-web', browser: 'one-web', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', 'one-web': 'one-web', research: 'research', study: 'research', media: 'media', venus: 'media', music: 'media', saturn: 'media', video: 'media', movies: 'media', movie: 'media', drama: 'media', films: 'media', cinema: 'media', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', 'personal-os': 'globe', vpn: 'globe', proxy: 'globe' };
     const resolved = alias[raw] || raw || 'globe';
     return DISABLED_TABS.has(resolved) ? 'globe' : resolved;
   };
@@ -361,10 +366,10 @@ export default function App() {
     const bgColor = readerOn && readerSurface
       ? readerSurface.bg
       : currentTab === 'interpreter'
-        ? theme === 'dark' ? '#000000' : '#ffffff'
+        ? theme === 'dark' ? '#141312' : '#FAF8F5'
         : isWifePinkTheme
           ? theme === 'dark' ? '#260a18' : '#fff1f5'
-          : theme === 'dark' ? '#0C0B0F' : '#F1F2F3';
+          : theme === 'dark' ? '#141312' : '#FAF8F5';
     root.style.colorScheme = effectiveDark ? 'dark' : 'light';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
@@ -754,7 +759,7 @@ export default function App() {
   }, []);
 
   const isViewportWorkspace = ['chat', 'aihub', 'interpreter'].includes(currentTab);
-  const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'venus', 'library', 'arabic-learning', 'interpreter', 'settings', 'profile', 'call'].includes(currentTab);
+  const isSpaceExperience = isViewportWorkspace || ['globe', 'aihub', 'venus', 'media', 'research', 'library', 'arabic-learning', 'interpreter', 'settings', 'profile', 'call'].includes(currentTab);
   useEffect(() => { if (currentTab !== 'globe') setImmersive(false); }, [currentTab]);
 
   // AI中心/通讯中心工作区：锁文档滚动，防止 iOS 键盘弹起时窗口自动滚动把界面滚出可视区（界面消失只剩背景+键盘）
@@ -1248,7 +1253,7 @@ export default function App() {
 
   return (
     <PlayerProvider>
-    <div className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
+    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-[100dvh] w-full max-w-full bg-[var(--qi-bg)] text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
       {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
@@ -1361,7 +1366,21 @@ export default function App() {
 
       {paletteMounted && (
         <Suspense fallback={null}>
-          <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} lang={lang} onSelectTab={navigateToTab} onSearch={(q) => { setSearchQuery(q); }} wifeNames={currentUser?.memberNumber === '00002'} hideCommunication={!currentUser} />
+          <CommandPalette
+            open={commandOpen}
+            onOpenChange={setCommandOpen}
+            lang={lang}
+            onSelectTab={navigateToTab}
+            onOpenBook={(bookId) => {
+              setLibraryFocusBookId(bookId);
+              setLibraryFocusAutoRead(true);
+              setLibraryFocusSeq((s) => s + 1);
+              navigateToTab('library');
+            }}
+            onSearch={(q) => { setSearchQuery(q); }}
+            wifeNames={currentUser?.memberNumber === '00002'}
+            hideCommunication={!currentUser}
+          />
         </Suspense>
       )}
 
@@ -1406,8 +1425,34 @@ export default function App() {
         )}
         {currentTab === 'globe' && loveEdition && <Suspense fallback={null}><LoveHomeLayer edition={loveEdition} lang={lang} /></Suspense>}
 
+        {currentTab === 'research' && (
+          <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}>
+            <OneResearchStudio
+              lang={lang}
+              authenticated={Boolean(currentUser)}
+              onBack={goBack}
+              onOpenBook={(bookId) => {
+                setLibraryFocusBookId(bookId);
+                setLibraryFocusAutoRead(true);
+                setLibraryFocusSeq((s) => s + 1);
+                navigateToTab('library');
+              }}
+            />
+          </div>
+        )}
+        {(currentTab === 'media' || currentTab === 'venus') && (
+          <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}>
+            <UnifiedMediaHub
+              lang={lang}
+              authenticated={Boolean(currentUser)}
+              memberNumber={currentUser?.memberNumber}
+              venusQuickAction={venusQuickAction}
+              saturnQuickAction={saturnQuickAction}
+              onBack={goBack}
+            />
+          </div>
+        )}
         {false && currentTab === 'saturn' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><SaturnSpace lang={lang} onBack={goBack} quickAction={saturnQuickAction} /></div>}
-        {false && currentTab === 'venus' && <div className={`min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] ${pageEnterClass}`}><VenusMusicSpace lang={lang} onBack={goBack} quickAction={venusQuickAction} memberNumber={currentUser?.memberNumber} /></div>}
         {false && currentTab === 'mercury' && <div className="min-h-[100dvh] w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MercurySearch lang={lang} onBack={goBack} onOpenBook={bookId => { setLibraryFocusBookId(bookId); navigateToTab('library'); }} onOpenKnowledge={nodeId => { setKnowledgeFocusNodeId(nodeId); navigateToTab('knowledge'); }} onSelectTab={navigateToTab} /></div>}
         {false && currentTab === 'feed' && <div className="w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><GlobalFeed posts={posts} countries={countries} activeCountry={activeCountry} onSelectCountry={setActiveCountry} currentUser={currentUser} onLikePost={handleLikePost} onAddComment={handleAddComment} onCreatePost={handleCreatePost} onSelectUser={u => setProfileModalUser(u)} onFlyToCoordinates={(lat,lng) => { setFocusCoordinates({ lat, lng, timestamp: Date.now() }); navigateToTab('globe'); }} onOpenLibrary={() => navigateToTab('library')} lang={lang} /></div>}
         {currentUser && currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen && (
@@ -1639,7 +1684,7 @@ export default function App() {
         <GlobalMiniPlayer
           currentTab={currentTab}
           lang={lang}
-          onOpenMusic={() => navigateToTab('venus')}
+          onOpenMusic={() => navigateToTab('media')}
         />
       )}
       {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}

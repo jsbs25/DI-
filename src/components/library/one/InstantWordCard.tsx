@@ -26,6 +26,7 @@ import {
   setCachedWordLookup,
   wordLookupCacheKey,
 } from '../../../utils/wordLookup.ts';
+import { createKnowledgeLink, oneCoreBus, recordPerfMetric } from '../../../core/unifiedCore.ts';
 
 export interface WordLookupEntry {
   word: string;
@@ -113,8 +114,10 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         },
       );
     };
+    const lookupStartedAt = performance.now();
     const cachedHit = getCachedWordLookupWithBaseFallback<WordLookupEntry>(word, contextSentence, locale);
     if (cachedHit) {
+      recordPerfMetric('library.dict.lookup', Math.max(0.1, performance.now() - lookupStartedAt), true);
       setEntry(cachedHit.entry);
       setLoading(false);
       if (cachedHit.isExact) {
@@ -148,6 +151,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
         // 1. Primary: Ultra-Fast Single-Lane Dictionary + Contextual Meaning endpoint
         const { entry: firstEntry } = await fetchWordLookupEntry<WordLookupEntry>(payload);
         if (!cancelled && firstEntry && firstEntry.meaning) {
+          recordPerfMetric('library.dict.lookup', performance.now() - lookupStartedAt, false);
           setCachedWordLookup(cacheKey, firstEntry);
           setEntry(firstEntry);
           setLoading(false);
@@ -268,6 +272,23 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
       if (res.ok && data?.success) {
         setVocabSaved(true);
         oneToast(locale === 'en' ? 'Saved to vocabulary' : locale === 'ar' ? 'تم حفظ المفردة' : '已加入生词本');
+        oneCoreBus.emit('one:vocab:captured', {
+          word: entry?.lemma || word,
+          meaning: entry?.meaning || entry?.contextMeaning,
+          root: entry?.root,
+          sourceModule: 'library',
+          sourceId: book.id,
+        });
+        void createKnowledgeLink({
+          sourceType: 'book',
+          sourceId: book.id,
+          sourceLabel: book.title,
+          targetType: 'vocab',
+          targetId: `vocab_${entry?.lemma || word}`,
+          targetLabel: `${entry?.lemma || word}${entry?.meaning ? ` · ${entry.meaning.slice(0, 60)}` : ''}`,
+          relation: 'extracted_from',
+          note: contextSentence ? contextSentence.slice(0, 140) : undefined,
+        });
         void fetch('/api/learning-loop/reading-event', {
           method: 'POST',
           credentials: 'include',

@@ -17,8 +17,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowLeftRight,
+  BookmarkPlus,
   FileText,
   GraduationCap,
+  Headphones,
   History,
   Keyboard,
   Languages,
@@ -44,6 +46,7 @@ import {
 } from '../../../services/interpreter/audioEngine.ts';
 import { advanceLocalAgreement } from '../../../services/interpreter/localAgreement.ts';
 import { oneToast } from '../../ui/interactions.tsx';
+import { createKnowledgeLink, oneCoreBus, recordPerfMetric } from '../../../core/unifiedCore.ts';
 import {
   GLOBAL_LANGUAGES,
   TARGET_LANGUAGES,
@@ -109,6 +112,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
 
   // Dual-Speed Fusion & Audio Settings
   const [autoSpeak, setAutoSpeak] = useState<boolean>(true);
+  const [earbudMode, setEarbudMode] = useState<boolean>(false);
+  const [arabicDialect, setArabicDialect] = useState<'msa' | 'jordanian' | 'levantine'>('jordanian');
+  const [firstPartialMs, setFirstPartialMs] = useState<number | null>(null);
   const [playbackRate, setPlaybackRate] = useState<number>(1.08);
   const [tone, setTone] = useState<'natural' | 'formal' | 'casual'>('natural');
   const [noisyRoomMode, setNoisyRoomMode] = useState<boolean>(true);
@@ -516,9 +522,23 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               }
               return [...prev, item];
             });
+            oneCoreBus.emit('one:translation:segment', {
+              sourceText: item.sourceText,
+              translatedText: item.translatedText,
+              sourceLang: item.sourceLanguage,
+              targetLang: item.targetLanguage,
+              dialect: arabicDialect,
+              firstPartialMs: firstPartialMs ?? undefined,
+            });
           },
           onAudioLevel: (lvl) => setAudioLevel(lvl),
-          onLatencyMetric: () => {},
+          onLatencyMetric: (metric: any) => {
+            const ms = Number(metric?.firstPartialMs ?? metric?.latencyMs ?? metric?.ms ?? 0);
+            if (ms > 0 && Number.isFinite(ms)) {
+              setFirstPartialMs(Math.round(ms));
+              recordPerfMetric('interpreter.first_partial', ms, false, { dialect: arabicDialect });
+            }
+          },
           onError: (msg) => {
             setStatusMessage(msg);
             oneToast(msg);
@@ -531,10 +551,16 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         buildAudioControls(),
       );
 
+      const dialectInstruction =
+        arabicDialect === 'jordanian'
+          ? 'Arabic accent profile: Jordanian / Ammani colloquial & MSA mixed (preserve Jordanian idioms like هسّا / شو / بدي / يعطيك العافية).'
+          : arabicDialect === 'levantine'
+            ? 'Arabic accent profile: Levantine colloquial & MSA mixed (Syria/Lebanon/Jordan/Palestine natural speech).'
+            : 'Arabic accent profile: Modern Standard Arabic (MSA / الفصحى).';
       engine.updateTranslationPreferences({
         tone,
         glossary: glossary.slice(0, 24).map((g) => ({ source: g.source, target: g.target })),
-        contextSummary: [topicHint, rollingSummary].filter(Boolean).join(' | ').slice(0, 800),
+        contextSummary: [dialectInstruction, topicHint, rollingSummary].filter(Boolean).join(' | ').slice(0, 900),
       });
       engine.unlockAudio();
       engineRef.current = engine;
@@ -915,6 +941,27 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            onClick={() => {
+              const next = !earbudMode;
+              setEarbudMode(next);
+              if (next) setAutoSpeak(true);
+              oneToast(next ? '已开启耳机同传输出模式' : '已切换为扬声器模式');
+            }}
+            aria-label="耳机输出模式"
+            title="耳机输出模式"
+            className={`min-h-[40px] px-2.5 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+              earbudMode
+                ? 'bg-[var(--qi-bronze)] text-white'
+                : isDark
+                  ? 'hover:bg-white/8 text-[#D1D5DB]'
+                  : 'hover:bg-black/5 text-[#374151]'
+            }`}
+          >
+            <Headphones className="w-4 h-4" />
+            <span className="hidden md:inline">{earbudMode ? '耳机同传' : '耳机'}</span>
+          </button>
+          <button
+            type="button"
             onClick={openHistoryDrawer}
             aria-label="历史归档与 PDF 讲义"
             className={`min-h-[40px] px-2.5 sm:px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
@@ -936,6 +983,48 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           </button>
         </div>
       </header>
+
+      {/* ONE 3.0 Streaming Dialect & Real Latency Strip */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 px-3 sm:px-6 py-1.5 border-b text-[11px] shrink-0 ${
+          isDark
+            ? 'border-white/10 bg-[#141312] text-[#A8A29A]'
+            : 'border-[var(--qi-border)] bg-[var(--qi-surface-warm)] text-[var(--qi-ink-muted)]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-[var(--qi-ink)]">阿语口音</span>
+          {(
+            [
+              { id: 'msa', label: '标准阿语 MSA' },
+              { id: 'jordanian', label: '约旦口音' },
+              { id: 'levantine', label: '黎凡特口音' },
+            ] as const
+          ).map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              onClick={() => setArabicDialect(d.id)}
+              className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                arabicDialect === d.id
+                  ? 'bg-[var(--qi-bronze)] text-white'
+                  : 'hover:text-[var(--qi-ink)]'
+              }`}
+            >
+              {d.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2 qi-tabular font-mono">
+          <span>V3 VAD 流式分块</span>
+          {firstPartialMs !== null && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="text-[var(--qi-bronze)]">首词 {firstPartialMs}ms</span>
+            </>
+          )}
+        </div>
+      </div>
 
       {/* Main Content Stage (Strictly Mode-Specific) */}
       {coreMode === 'classroom' ? (
@@ -1010,14 +1099,43 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                           <span className="font-mono tabular-nums">{formatMmSs(seg.startMs)}</span>
                         </div>
                         {!isPartial && (
-                          <button
-                            type="button"
-                            onClick={() => handleSpeakSegment(seg)}
-                            className="p-1.5 rounded-md text-[#8C93A0] hover:text-[#1B1E23] dark:hover:text-white transition-colors"
-                            aria-label="播报该段译文"
-                          >
-                            <Volume2 className="w-4 h-4" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                oneCoreBus.emit('one:vocab:captured', {
+                                  word: seg.sourceText.slice(0, 80),
+                                  meaning: seg.translatedText.slice(0, 120),
+                                  dialect: arabicDialect,
+                                  sourceModule: 'interpreter',
+                                  sourceId: seg.id,
+                                });
+                                void createKnowledgeLink({
+                                  sourceType: 'translation',
+                                  sourceId: seg.id,
+                                  sourceLabel: seg.sourceText.slice(0, 80),
+                                  targetType: 'vocab',
+                                  targetId: `vocab_${seg.id}`,
+                                  targetLabel: seg.translatedText.slice(0, 80),
+                                  relation: 'translated_from',
+                                });
+                                oneToast('已同步到语言中心学习词库');
+                              }}
+                              className="p-1.5 rounded-md text-[#8C93A0] hover:text-[var(--qi-bronze)] transition-colors"
+                              aria-label="收入语言中心词库"
+                              title="收入语言中心词库"
+                            >
+                              <BookmarkPlus className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSpeakSegment(seg)}
+                              className="p-1.5 rounded-md text-[#8C93A0] hover:text-[#1B1E23] dark:hover:text-white transition-colors"
+                              aria-label="播报该段译文"
+                            >
+                              <Volume2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         )}
                       </div>
 
