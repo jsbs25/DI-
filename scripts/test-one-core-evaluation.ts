@@ -18,15 +18,21 @@ const evaluation: EvaluationRunRecord = {
   reportJson: '[]',
 };
 
-assert.equal(getTaskEvaluationScore(evaluation, 'D'), 92);
-assert.equal(getTaskEvaluationScore(evaluation, 'C'), 88);
-assert.equal(getTaskEvaluationScore(evaluation, 'M'), 88);
-assert.equal(getTaskEvaluationScore(evaluation, 'E'), 100);
-assert.equal(getTaskEvaluationScore(evaluation, 'F'), 100);
-assert.equal(getTaskEvaluationScore(evaluation, 'K'), 76);
-assert.equal(getTaskEvaluationScore(evaluation, 'A'), 84);
+assert.equal(getTaskEvaluationScore(evaluation, 'D'), null); // 5-case sample is display-only
+const qualifiedEvaluation: EvaluationRunRecord = {
+  ...evaluation,
+  passedCases: 10,
+  totalCases: 12,
+};
+assert.equal(getTaskEvaluationScore(qualifiedEvaluation, 'D'), 92);
+assert.equal(getTaskEvaluationScore(qualifiedEvaluation, 'C'), 88);
+assert.equal(getTaskEvaluationScore(qualifiedEvaluation, 'M'), 88);
+assert.equal(getTaskEvaluationScore(qualifiedEvaluation, 'E'), 100);
+assert.equal(getTaskEvaluationScore(qualifiedEvaluation, 'F'), 100);
+assert.equal(getTaskEvaluationScore(qualifiedEvaluation, 'K'), 76);
+assert.equal(getTaskEvaluationScore(qualifiedEvaluation, 'A'), 84);
 assert.equal(getCapabilityScore(evaluation, 'coding'), 92);
 assert.equal(getCapabilityScore(undefined, 'coding'), null);
 assert.equal(getTaskEvaluationScore(undefined, 'D'), null);
 
-console.log('ONE CORE capability-score mapping: 10 assertions passed.');
+console.log('ONE CORE capability-score mapping: 11 assertions passed.');

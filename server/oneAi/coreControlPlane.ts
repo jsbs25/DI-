@@ -151,6 +151,7 @@ export function buildOneCoreSnapshot() {
       enabled: endpoint.enabled,
       isFreeTier: endpoint.isFreeTier,
       routable,
+      routingQualified: Boolean(evaluation && evaluation.totalCases >= 12),
       latestEvaluation: evaluation ? {
         suiteVersion: evaluation.suiteVersion,
         overallScore: evaluation.overallScore,
@@ -184,6 +185,7 @@ export function buildOneCoreSnapshot() {
         avgTtftMs: evaluation?.avgTtftMs ?? endpoint.avgTtftMs,
         evaluatedAt: evaluation?.runAt || null,
         suiteVersion: evaluation?.suiteVersion || null,
+        routingQualified: Boolean(evaluation && evaluation.totalCases >= 12),
         routable: routableEndpointIds.has(endpoint.endpointId),
       }];
     }).sort((a, b) => b.score - a.score || a.avgTtftMs - b.avgTtftMs);
@@ -206,8 +208,9 @@ export function buildOneCoreSnapshot() {
     policy: {
       routingUsesSpecialistScores: true,
       specialistScoreBlend: 0.25,
-      noteZh: '专业分项目前来自现有 one-eval-v1.0 黄金基准；样本较少，仅以 25% 权重辅助路由，不自动停用或删除模型。',
-      noteEn: 'Specialist scores come from the existing one-eval-v1.0 suite and influence routing conservatively (25%); no endpoint is automatically disabled or deleted.',
+      minEvaluationCasesForRouting: 12,
+      noteZh: '专业榜单展示真实保存的评测成绩；当前 one-eval-v1.0 只有 5 题，少于 12 题不会影响生产路由。达到至少 12 题后，专业成绩才以 25% 权重辅助调度；不自动停用或删除模型。',
+      noteEn: 'Boards show saved benchmark results. The current one-eval-v1.0 suite has only 5 cases, so it does not affect production routing until an endpoint has at least 12 evaluated cases. Qualified specialist scores then influence routing at 25%; no endpoint is auto-disabled or deleted.',
     },
     metrics: {
       providers: providers.length,

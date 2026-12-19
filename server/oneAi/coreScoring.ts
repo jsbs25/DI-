@@ -10,7 +10,9 @@ export function getTaskEvaluationScore(
   evaluation: EvaluationRunRecord | null | undefined,
   taskType: AiTaskType
 ): number | null {
-  if (!evaluation) return null;
+  // The current endpoint baseline is only five cases. Show those results in the
+  // dashboard, but do not let such a small sample change production routing.
+  if (!evaluation || evaluation.totalCases < 12) return null;
 
   let value: number;
   switch (taskType) {
