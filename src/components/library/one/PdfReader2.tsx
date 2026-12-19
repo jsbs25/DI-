@@ -2091,6 +2091,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   // 翻页自动静默预查本页 Top 20 高频难词（双模式支持：排版阅读模式 + 原版 PDF 文字层）：
   // 自动跳过内置离线核心词库与已缓存词，把 20 词配额 100% 留给生僻/专业古籍难词，点词 0ms 瞬开！
   const prefetchedPagesRef = useRef<Set<string>>(new Set());
+  const prefetchingPagesRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const pageTxt =
       displayMode === 'reader'
@@ -2100,24 +2101,28 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     if (displayMode === 'reader' && readerLoadingPage === currentPage && !pageTextMap[currentPage]) return;
 
     const pageKey = `${book.id}:${currentPage}`;
-    if (prefetchedPagesRef.current.has(pageKey)) return;
-    prefetchedPagesRef.current.add(pageKey);
+    if (prefetchedPagesRef.current.has(pageKey) || prefetchingPagesRef.current.has(pageKey)) return;
 
     const topWords = extractWordPrefetchCandidates(pageTxt, 20);
-    if (topWords.length === 0) return;
+    if (topWords.length === 0) {
+      prefetchedPagesRef.current.add(pageKey);
+      return;
+    }
 
+    prefetchingPagesRef.current.add(pageKey);
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void prefetchWordsBatch(topWords, {
-        bookTitle: book.title,
-        lang: locale,
-        signal: controller.signal,
-      });
-    }, 180);
+    void prefetchWordsBatch(topWords, {
+      bookTitle: book.title,
+      lang: locale,
+      signal: controller.signal,
+    }).finally(() => {
+      prefetchingPagesRef.current.delete(pageKey);
+      if (!controller.signal.aborted) prefetchedPagesRef.current.add(pageKey);
+    });
 
     return () => {
-      window.clearTimeout(timer);
       controller.abort();
+      prefetchingPagesRef.current.delete(pageKey);
     };
   }, [activeReaderText, book.id, book.title, currentPage, displayMode, locale, pageTextMap, readerLoadingPage]);
 

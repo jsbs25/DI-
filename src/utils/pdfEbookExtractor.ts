@@ -251,7 +251,15 @@ export async function extractStructuredPdfPage(
   const lines: VisualLine[] = [];
   for (const it of rawItems) {
     const tol = Math.max(4, it.fontSize * 0.55);
-    const existing = lines.find((l) => Math.abs(l.y - it.y) <= tol);
+    let existing: VisualLine | undefined;
+    // rawItems are sorted by y: inspect only nearby rows instead of scanning
+    // every prior line. Assigning all matches preserves find()'s earliest-row tie-break.
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const candidate = lines[i];
+      const delta = it.y - candidate.y;
+      if (delta > tol) break;
+      if (Math.abs(delta) <= tol) existing = candidate;
+    }
     if (existing) {
       existing.items.push(it);
       existing.y = (existing.y * (existing.items.length - 1) + it.y) / existing.items.length;
@@ -666,57 +674,80 @@ export async function convertPdfDocumentToEbook(
   let enCharTotal = 0;
   let cleanPages = 0;
 
-  // Pass 1: High-speed parallel local geometry extraction across ALL pages (8 pages per batch)
+  // Pass 1: bounded sliding-window extraction. Completed pages immediately
+  // free a worker slot; a slow page can no longer stall an entire fixed batch.
   const BATCH_SIZE = 8;
-  for (let start = 1; start <= totalPages; start += BATCH_SIZE) {
-    if (options?.signal?.aborted) break;
-    const end = Math.min(totalPages, start + BATCH_SIZE - 1);
-    const batchNums: number[] = [];
-    for (let p = start; p <= end; p++) batchNums.push(p);
+  const EXTRACT_CONCURRENCY = 8;
+  let nextPage = 1;
+  let processedPages = 0;
 
-    const results = await Promise.all(
-      batchNums.map(async (p) => {
-        try {
-          const ep = await extractStructuredPdfPage(pdf, p);
-          return { p, ep };
-        } catch {
-          return { p, ep: null };
-        }
-      })
-    );
-
-    for (const { p, ep } of results) {
-      if (ep && !ep.isLikelyScanned && ep.plainText.trim().length >= 24) {
-        const formatted = sanitizeImportedBookText(
-          ep.blocks
-            .map((b) => sanitizeImportedBookText(b.text, { preserveBlankLines: true }))
-            .filter(Boolean)
-            .join('\n\n'),
-          { preserveBlankLines: true }
-        );
-        if (formatted) {
-          pageTexts.set(p, formatted);
-          cleanPages += 1;
-          arCharTotal += (formatted.match(/[\u0600-\u06FF]/g) || []).length;
-          zhCharTotal += (formatted.match(/[\u4E00-\u9FFF]/g) || []).length;
-          enCharTotal += (formatted.match(/[A-Za-z]/g) || []).length;
-        } else {
-          scannedOrGarbledPages.push(p);
-        }
-      } else {
-        scannedOrGarbledPages.push(p);
-      }
-    }
-
+  const publishExtractionProgress = () => {
     onProgress?.({
       stage: 'extracting',
-      currentPage: end,
+      currentPage: processedPages,
       totalPages,
       cleanPages,
       ocrPages: 0,
-      message: `正在极速解析全书文字：第 ${end} / ${totalPages} 页…`,
+      message: `正在极速解析全书文字：已处理 ${processedPages} / ${totalPages} 页…`,
     });
+
+    if (options?.onBatchReady && pageTexts.size > 0) {
+      const partialChapters = assemblePagesIntoChapters(pageTexts, toc, totalPages, bookTitle);
+      if (partialChapters.length > 0) {
+        options.onBatchReady(partialChapters, processedPages, totalPages);
+      }
+    }
+  };
+
+  const extractWorker = async (): Promise<void> => {
+    while (!options?.signal?.aborted) {
+      const pageNumber = nextPage;
+      if (pageNumber > totalPages) return;
+      nextPage += 1;
+
+      try {
+        const ep = await extractStructuredPdfPage(pdf, pageNumber);
+        if (ep && !ep.isLikelyScanned && ep.plainText.trim().length >= 24) {
+          const formatted = sanitizeImportedBookText(
+            ep.blocks
+              .map((b) => sanitizeImportedBookText(b.text, { preserveBlankLines: true }))
+              .filter(Boolean)
+              .join('\n\n'),
+            { preserveBlankLines: true }
+          );
+          if (formatted) {
+            pageTexts.set(pageNumber, formatted);
+            cleanPages += 1;
+            arCharTotal += (formatted.match(/[\u0600-\u06FF]/g) || []).length;
+            zhCharTotal += (formatted.match(/[\u4E00-\u9FFF]/g) || []).length;
+            enCharTotal += (formatted.match(/[A-Za-z]/g) || []).length;
+          } else {
+            scannedOrGarbledPages.push(pageNumber);
+          }
+        } else {
+          scannedOrGarbledPages.push(pageNumber);
+        }
+      } catch {
+        scannedOrGarbledPages.push(pageNumber);
+      }
+
+      processedPages += 1;
+      if (processedPages % BATCH_SIZE === 0 || processedPages === totalPages) {
+        publishExtractionProgress();
+      }
+    }
+  };
+
+  await Promise.all(
+    Array.from({ length: Math.min(EXTRACT_CONCURRENCY, totalPages) }, () => extractWorker())
+  );
+
+  // Keep the last partial update when a caller cancels during extraction.
+  if (processedPages > 0 && processedPages % BATCH_SIZE !== 0) {
+    publishExtractionProgress();
   }
+  // Parallel workers complete out of order; OCR and chapter assembly must not.
+  scannedOrGarbledPages.sort((a, b) => a - b);
 
   // Pass 2: Optional Vision OCR only when explicitly requested (maxAutoOcrPages > 0)
   let ocrPages = 0;
