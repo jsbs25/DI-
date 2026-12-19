@@ -25,7 +25,7 @@ interface OneAiAdminConsoleProps {
   initialTab?: AdminTab;
 }
 
-type AdminTab = 'overview' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev' | 'evalsuite' | 'knowledge';
+type AdminTab = 'core' | 'overview' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev' | 'evalsuite' | 'knowledge';
 
 export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   isZh,
@@ -47,6 +47,8 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   const [ledger, setLedger] = useState<any[]>([]);
   const [adminAudit, setAdminAudit] = useState<any[]>([]);
   const [providersGuide, setProvidersGuide] = useState<any[]>([]);
+  const [coreSnapshot, setCoreSnapshot] = useState<any | null>(null);
+  const [coreLoading, setCoreLoading] = useState(false);
 
   const [catalogFilter, setCatalogFilter] = useState<string>('all');
   const [discovering, setDiscovering] = useState(false);
@@ -121,6 +123,24 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const loadCoreSnapshot = useCallback(async () => {
+    setCoreLoading(true);
+    try {
+      const res = await fetch('/api/admin/ai/core/snapshot');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data?.error || `HTTP ${res.status}`);
+      setCoreSnapshot(data.snapshot || null);
+    } catch (err: any) {
+      setError(err?.message || '无法加载 ONE CORE 状态');
+    } finally {
+      setCoreLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'core') void loadCoreSnapshot();
+  }, [tab, loadCoreSnapshot]);
 
   const loadEvalSuite = useCallback(async () => {
     try {
@@ -542,6 +562,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
         {/* Navigation Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 dark:border-white/10 px-5 py-2 text-xs">
           {[
+            { id: 'core', label: isZh ? 'ONE CORE 总引擎' : 'ONE CORE', icon: Cpu },
             { id: 'overview', label: isZh ? '运行概览与路由演练' : 'Overview', icon: Activity },
             { id: 'providers', label: isZh ? '服务商与预算锁' : 'Providers & Caps', icon: KeyRound },
             { id: 'catalog', label: isZh ? '全球模型发现与审批' : 'Discovery & Approval', icon: Layers },
@@ -584,6 +605,157 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-5">
+          {tab === 'core' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-white/10 p-4">
+                <div>
+                  <h3 className="text-sm font-semibold">ONE CORE · {isZh ? '统一智能控制引擎' : 'Universal Intelligence Control Engine'}</h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {isZh
+                      ? '基于现有统一路由、模型目录与真实黄金基准构建。专业成绩辅助调度，不会仅凭一次评测自动封禁模型。'
+                      : 'Built on the existing gateway, catalog and saved benchmarks. Specialist scores inform routing; a single evaluation never auto-bans a model.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={coreLoading}
+                  onClick={() => void loadCoreSnapshot()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${coreLoading ? 'animate-spin' : ''}`} />
+                  {coreLoading ? (isZh ? '读取中…' : 'Loading…') : (isZh ? '刷新核心状态' : 'Refresh core')}
+                </button>
+              </div>
+
+              {coreSnapshot && (
+                <>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                    {[
+                      { label: isZh ? '服务商' : 'Providers', value: coreSnapshot.metrics?.providers ?? 0 },
+                      { label: isZh ? '模型端点' : 'Endpoints', value: coreSnapshot.metrics?.endpoints ?? 0 },
+                      { label: isZh ? '正式准入' : 'Approved', value: coreSnapshot.metrics?.approved ?? 0 },
+                      { label: isZh ? '当前可路由' : 'Routable now', value: coreSnapshot.metrics?.routable ?? 0 },
+                      { label: isZh ? '已有实测' : 'Benchmarked', value: coreSnapshot.metrics?.benchmarked ?? 0 },
+                      { label: isZh ? '尚未实测' : 'Unbenchmarked', value: coreSnapshot.metrics?.unbenchmarked ?? 0 },
+                    ].map((item) => (
+                      <div key={item.label} className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">{item.label}</div>
+                        <div className="mt-1 font-mono text-xl font-semibold">{item.value}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 dark:border-white/10 p-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold">{isZh ? '专业能力排行榜' : 'Specialist Capability Boards'}</h3>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          {isZh ? coreSnapshot.policy?.noteZh : coreSnapshot.policy?.noteEn}
+                        </p>
+                      </div>
+                      <span className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-1 text-[10px] text-slate-500">
+                        {isZh ? '只显示真实评测记录' : 'Measured results only'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                      {(coreSnapshot.capabilityBoards || []).map((board: any) => (
+                        <section key={board.key} className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] p-3">
+                          <div className="mb-2">
+                            <h4 className="text-xs font-semibold">{isZh ? board.titleZh : board.titleEn}</h4>
+                            <p className="mt-1 text-[10px] text-slate-500">{isZh ? board.descriptionZh : board.descriptionEn}</p>
+                          </div>
+                          {board.models?.length ? (
+                            <div className="space-y-2">
+                              {board.models.slice(0, 5).map((model: any, index: number) => (
+                                <div key={model.endpointId} className="flex items-center gap-3 border-t border-slate-200/70 dark:border-white/10 pt-2">
+                                  <span className="w-5 font-mono text-[11px] text-slate-400">{String(index + 1).padStart(2, '0')}</span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-xs font-medium">{model.modelName}</div>
+                                    <div className="truncate text-[10px] text-slate-500">{model.providerName} · {model.endpointId}</div>
+                                  </div>
+                                  <div className="text-right">
+                                    <div className="font-mono text-sm font-semibold">{model.score}<span className="text-[10px] text-slate-400">/100</span></div>
+                                    <div className="text-[10px] text-slate-500">{model.avgTtftMs}ms</div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="rounded-lg bg-slate-100 dark:bg-white/[0.03] px-3 py-4 text-center text-[11px] text-slate-500">
+                              {isZh ? '暂无真实评测成绩；不会虚构排名。' : 'No saved benchmark yet; no ranking is fabricated.'}
+                            </div>
+                          )}
+                        </section>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 dark:border-white/10">
+                    <div className="border-b border-slate-200 dark:border-white/10 px-4 py-3">
+                      <h3 className="text-sm font-semibold">{isZh ? '模型准入与评估建议' : 'Model Admission & Evaluation'}</h3>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {isZh ? '建议状态只供决策参考；当前版本不会自动退役、删除或改写模型准入状态。' : 'Recommendations are advisory; this version never auto-retires, deletes or changes endpoint approval.'}
+                      </p>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 dark:bg-white/[0.04] text-slate-500">
+                          <tr>
+                            <th className="px-3 py-2">{isZh ? '模型 / 服务商' : 'Model / Provider'}</th>
+                            <th className="px-3 py-2">{isZh ? '准入' : 'Approval'}</th>
+                            <th className="px-3 py-2">{isZh ? '健康' : 'Health'}</th>
+                            <th className="px-3 py-2">{isZh ? '最近总分' : 'Latest score'}</th>
+                            <th className="px-3 py-2">{isZh ? '建议' : 'Recommendation'}</th>
+                            <th className="px-3 py-2">{isZh ? '评测时间' : 'Evaluated'}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 dark:divide-white/10">
+                          {(coreSnapshot.models || []).map((model: any) => (
+                            <tr key={model.endpointId}>
+                              <td className="px-3 py-2">
+                                <div className="font-medium">{model.modelName}</div>
+                                <div className="font-mono text-[10px] text-slate-500">{model.providerName} · {model.endpointId}</div>
+                              </td>
+                              <td className="px-3 py-2">{model.approvalStatus}</td>
+                              <td className="px-3 py-2">{model.healthStatus}</td>
+                              <td className="px-3 py-2 font-mono">{model.latestEvaluation ? `${model.latestEvaluation.overallScore}/100` : '—'}</td>
+                              <td className="px-3 py-2">
+                                <span className={model.recommendation === 'primary_candidate' ? 'text-emerald-500' : model.recommendation === 'review' ? 'text-rose-500' : 'text-amber-500'}>
+                                  {model.recommendation === 'primary_candidate'
+                                    ? (isZh ? '主力候选' : 'Primary candidate')
+                                    : model.recommendation === 'watch'
+                                      ? (isZh ? '观察' : 'Watch')
+                                      : model.recommendation === 'not_routable'
+                                        ? (isZh ? '当前不可路由' : 'Not routable')
+                                        : model.recommendation === 'review'
+                                          ? (isZh ? '需要复核' : 'Review')
+                                          : (isZh ? '尚未实测' : 'Unbenchmarked')}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-slate-500">{model.latestEvaluation?.runAt ? new Date(model.latestEvaluation.runAt).toLocaleString() : '—'}</td>
+                            </tr>
+                          ))}
+                          {(!coreSnapshot.models || coreSnapshot.models.length === 0) && (
+                            <tr><td colSpan={6} className="px-3 py-4 text-center text-slate-500">{isZh ? '模型目录为空。' : 'No model endpoints registered.'}</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {isZh ? '快照生成时间：' : 'Snapshot generated: '}{new Date(coreSnapshot.generatedAt).toLocaleString()}
+                  </div>
+                </>
+              )}
+
+              {!coreSnapshot && !coreLoading && (
+                <div className="rounded-xl border border-slate-200 dark:border-white/10 px-4 py-8 text-center text-xs text-slate-500">
+                  {isZh ? '尚未取得引擎快照。请刷新后查看错误提示。' : 'No engine snapshot available. Refresh to retry.'}
+                </div>
+              )}
+            </div>
+          )}
+
           {tab === 'overview' && metrics && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
