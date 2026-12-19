@@ -261,13 +261,19 @@ test('Language Center vocabulary bridge maps Arabic/English/CJK safely to suppor
 });
 
 // 8. Existing Production Data Preservation Check
-test('Existing server_data.json user books and accounts are preserved intact', () => {
-  const dataFile = path.resolve(process.cwd(), 'server_data.json');
-  assert.ok(fs.existsSync(dataFile), 'server_data.json exists');
-  const data = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
-  assert.ok(Array.isArray(data.books) && data.books.length >= 25, `Expected >=25 preserved books, got ${data.books?.length}`);
-  assert.ok(Array.isArray(data.users) && data.users.length >= 1, 'Existing user accounts preserved');
-});
+// A GitHub CI checkout must never contain a copy of private production data.
+// On a trusted local production-data checkout, retain the original integrity assertions.
+if (process.env.ONE_LIBRARY_TEST_SKIP_PRODUCTION_DATA_CHECK === '1') {
+  console.log('  - SKIP production server_data.json integrity check (isolated CI has no private production dataset)');
+} else {
+  test('Existing server_data.json user books and accounts are preserved intact', () => {
+    const dataFile = path.resolve(process.cwd(), 'server_data.json');
+    assert.ok(fs.existsSync(dataFile), 'server_data.json exists');
+    const data = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
+    assert.ok(Array.isArray(data.books) && data.books.length >= 25, `Expected >=25 preserved books, got ${data.books?.length}`);
+    assert.ok(Array.isArray(data.users) && data.users.length >= 1, 'Existing user accounts preserved');
+  });
+}
 
 console.log(`\nONE Library 2.0 Test Results: ${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
