@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import type { Conversation, ChatMessage, User, Language, ChannelIntegration } from '../../types/index.ts';
 import {
-  Send, Languages, Sparkles, MessageCircle, Smile, Globe, Search, Plug, ShieldAlert,
+  Send, Languages, Cpu, MessageCircle, Smile, Globe, Search, Plug, ShieldAlert,
   Users, UserPlus, Check, X, ImagePlus, Paperclip, Reply, Trash2, Undo2,
   Wifi, WifiOff, RefreshCw, Info, Crown, Shield, LogOut, UserMinus,
   Download, ChevronLeft, ChevronRight, FileText, AlertTriangle, Eye, Copy,
@@ -3053,8 +3053,8 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
     return (
       <div className={isVisible ? (workspaceClassName || 'w-full h-full min-h-0 flex flex-col') : 'hidden'} aria-hidden={!isVisible}>
         <div className="w-full h-full min-h-0 p-3 sm:p-6 flex items-center justify-center">
-          <div className="w-full max-w-xl rounded-[28px] i2-glass-strong border border-[var(--i2-border)] p-6 sm:p-8 text-center space-y-3 shadow-lg">
-            <div className="mx-auto w-12 h-12 rounded-2xl border border-sky-200 dark:border-sky-400/25 bg-sky-50 dark:bg-sky-400/10 flex items-center justify-center"><MessageCircle className="w-5 h-5 text-sky-600 dark:text-sky-300" /></div>
+          <div className="w-full max-w-xl rounded-xl i2-glass-strong border border-[var(--i2-border)] p-6 sm:p-8 text-center space-y-3">
+            <div className="mx-auto w-12 h-12 rounded-lg border border-sky-200 dark:border-sky-400/25 bg-sky-50 dark:bg-sky-400/10 flex items-center justify-center"><MessageCircle className="w-5 h-5 text-sky-600 dark:text-sky-300" /></div>
             <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">ONE MESSENGER</h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">正在同步登录状态与会话上下文…</p>
           </div>
@@ -3066,7 +3066,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
   return (
     <div className={isVisible ? (workspaceClassName || 'w-full h-full min-h-0 flex flex-col') : 'hidden'} aria-hidden={!isVisible}>
     <div className={drawerMode ? 'i2-page i2-mod i2-vars-original w-full h-full min-h-0 p-0' : 'i2-page i2-mod i2-vars-original w-full h-full min-h-0 p-0 sm:p-4 lg:p-5'}>
-      <div className={drawerMode ? 'h-full min-h-0 bg-[var(--color-one-surface)] overflow-hidden flex flex-col text-[var(--color-one-text)]' : 'i2-card mx-auto h-full min-h-0 max-w-[1440px] rounded-none sm:rounded-2xl border-0 sm:border border-[var(--color-one-border)] bg-[var(--color-one-surface)] overflow-hidden flex flex-col lg:flex-row text-[var(--color-one-text)]'}>
+      <div className={drawerMode ? 'h-full min-h-0 bg-[var(--color-one-surface)] overflow-hidden flex flex-col text-[var(--color-one-text)]' : 'i2-card mx-auto h-full min-h-0 max-w-[1440px] rounded-none sm:rounded-lg border-0 sm:border border-[var(--color-one-border)] bg-[var(--color-one-surface)] overflow-hidden flex flex-col lg:flex-row text-[var(--color-one-text)]'}>
       {/* Left rail / Contacts & Conversations */}
       <aside className={drawerMode ? `w-full border-b-0 bg-[var(--color-one-bg)] p-3.5 flex-col min-h-0 ${mobileShowChat ? 'hidden' : 'flex flex-1'}` : `w-full lg:w-[360px] xl:w-[390px] border-b lg:border-b-0 lg:border-r border-[var(--color-one-border)] bg-[var(--color-one-bg)]/60 p-3.5 sm:p-4 flex-col min-h-0 ${mobileShowChat ? "hidden lg:flex lg:shrink-0" : "flex flex-1 lg:flex-initial lg:shrink-0"}`}>
         {/* Clean Single-Row Masthead */}
@@ -3092,7 +3092,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             <button
               type="button"
               onClick={() => { setTab('search'); setMobileShowChat(false); }}
-              className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 px-2.5 text-xs font-semibold text-[var(--i2-on-brand)] shadow-[var(--i2-shadow-sm)] transition cursor-pointer"
+              className="inline-flex h-8 items-center gap-1 rounded-xl bg-[var(--i2-brand)] hover:brightness-110 px-2.5 text-xs font-semibold text-[var(--i2-on-brand)] transition cursor-pointer"
               title="添加注册用户为好友"
             >
               <UserPlus className="w-3.5 h-3.5" />
@@ -3110,7 +3110,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               type="button"
               onClick={() => setTab(t => t === 'msgsearch' ? 'chats' : 'msgsearch')}
               title={lang==='ar'?'بحث الرسائل':lang==='en'?'Search messages':'搜索消息'}
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${tab==='msgsearch' ? 'bg-cyan-500/15 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${tab==='msgsearch' ? 'bg-blue-500/15 text-sky-600 dark:text-blue-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
             >
               <Search className="w-4 h-4" />
             </button>
@@ -3118,7 +3118,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               type="button"
               onClick={() => { setTab(t => t === 'privacy' ? 'chats' : 'privacy'); void loadPrivacy(); void loadBlocked(); }}
               title={lang==='ar'?'الخصوصية':lang==='en'?'Privacy':'隐私与安全'}
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${tab==='privacy' ? 'bg-cyan-500/15 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${tab==='privacy' ? 'bg-blue-500/15 text-sky-600 dark:text-blue-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
             >
               <Shield className="w-4 h-4" />
             </button>
@@ -3134,14 +3134,14 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               type="button"
               onClick={() => setShowIntegrations(v => !v)}
               title="官方接入"
-              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${showIntegrations ? 'bg-cyan-500/15 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition-colors cursor-pointer ${showIntegrations ? 'bg-blue-500/15 text-sky-600 dark:text-blue-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-text)]'}`}
             >
               <Plug className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {notice && <div className="mb-2.5 rounded-xl border border-cyan-400/30 bg-cyan-500/10 px-3 py-2 text-xs text-[var(--color-one-text)] backdrop-blur-lg flex items-center justify-between gap-2"><span className="min-w-0">{notice}</span><button onClick={()=>setNotice(null)} aria-label={lang==='ar'?'إغلاق':lang==='zh'?'关闭提示':'Dismiss'} className="opacity-70 hover:opacity-100 inline-flex h-9 w-9 items-center justify-center rounded-lg shrink-0 cursor-pointer">×</button></div>}
+        {notice && <div className="mb-2.5 rounded-xl border border-blue-400/30 bg-blue-500/10 px-3 py-2 text-xs text-[var(--color-one-text)] flex items-center justify-between gap-2"><span className="min-w-0">{notice}</span><button onClick={()=>setNotice(null)} aria-label={lang==='ar'?'إغلاق':lang==='zh'?'关闭提示':'Dismiss'} className="opacity-70 hover:opacity-100 inline-flex h-9 w-9 items-center justify-center rounded-lg shrink-0 cursor-pointer">×</button></div>}
 
         {/* Clean Underline Navigation Tabs */}
         <div className="flex items-center gap-4 border-b border-[var(--color-one-border)] mb-3 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -3167,7 +3167,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 }}
                 className={`relative pb-2.5 pt-1 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer inline-flex items-center gap-1 ${
                   active
-                    ? 'border-sky-500 text-[var(--color-one-text)] dark:border-cyan-300'
+                    ? 'border-sky-500 text-[var(--color-one-text)] dark:border-blue-300'
                     : 'border-transparent text-[var(--color-one-text-muted)] hover:text-[var(--color-one-text)]'
                 }`}
               >
@@ -3183,7 +3183,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         </div>
 
         {showIntegrations && (
-          <div className="mb-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] backdrop-blur-xl p-3 space-y-2">
+          <div className="mb-3 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-3 space-y-2">
             <p className="text-[11px] text-[var(--color-one-text-muted)] leading-relaxed">官方接口接入；不支持个人微信/WhatsApp 聊天同步或非官方自动化。</p>
             <div className="space-y-1.5 max-h-40 overflow-y-auto overscroll-contain">
               {integrations.map(it => (
@@ -3193,7 +3193,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     : it.id==='wechat' ? <button onClick={connectWechat} disabled={it.status!=='available'} className={`px-2.5 py-1 rounded-lg font-medium ${it.status==='available'?'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] cursor-pointer':'bg-[var(--color-one-surface-soft)] text-[var(--color-one-text-dim)]'}`}>{it.status==='available'?'微信登录':'未配置'}</button>
                     : <span className="text-[11px] text-[var(--color-one-text-dim)]">{it.status}</span>}
                   </div>
-                  {it.limitations?.[0] && <p className="mt-1 text-sky-600 dark:text-cyan-300/80 flex gap-1"><ShieldAlert className="w-3 h-3 mt-0.5 shrink-0"/>{it.limitations[0]}</p>}
+                  {it.limitations?.[0] && <p className="mt-1 text-sky-600 dark:text-blue-300/80 flex gap-1"><ShieldAlert className="w-3 h-3 mt-0.5 shrink-0"/>{it.limitations[0]}</p>}
                 </div>
               ))}
             </div>
@@ -3225,7 +3225,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     }`}
                   >
                     {conv.type==='global_channel' ? (
-                      <div className="w-10 h-10 rounded-full bg-sky-500/14 border border-sky-400/30 flex items-center justify-center text-sky-600 dark:text-cyan-300 shrink-0">
+                      <div className="w-10 h-10 rounded-full bg-sky-500/14 border border-sky-400/30 flex items-center justify-center text-sky-600 dark:text-blue-300 shrink-0">
                         <Globe className="w-4 h-4" />
                       </div>
                     ) : (
@@ -3253,7 +3253,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
-                        <span className={`text-sm truncate ${isSelected ? 'font-semibold text-sky-600 dark:text-cyan-300' : 'font-medium text-[var(--color-one-text)]'}`}>
+                        <span className={`text-sm truncate ${isSelected ? 'font-semibold text-sky-600 dark:text-blue-300' : 'font-medium text-[var(--color-one-text)]'}`}>
                           {conv.name}
                         </span>
                         {(conv.unreadCount||0)>0 && (
@@ -3348,7 +3348,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               </button>
             ))}</div>}
             {blocked.length>0 && <div className="pt-2.5 border-t border-[var(--color-one-border)]"><p className="text-xs text-[var(--color-one-text-muted)] mb-1.5">已屏蔽用户</p>{blocked.map(b => (
-              <div key={b.id} className="flex items-center justify-between p-2.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-xs"><span className="text-[var(--color-one-text)]">{b.displayName}</span><button onClick={()=>unblockUser(b.id)} className="text-sky-600 dark:text-cyan-300 px-2 py-1 cursor-pointer">解除屏蔽</button></div>
+              <div key={b.id} className="flex items-center justify-between p-2.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-xs"><span className="text-[var(--color-one-text)]">{b.displayName}</span><button onClick={()=>unblockUser(b.id)} className="text-sky-600 dark:text-blue-300 px-2 py-1 cursor-pointer">解除屏蔽</button></div>
             ))}</div>}
             {friends.length===0 && (
               <div className="text-xs text-[var(--color-one-text-muted)] text-center py-8 space-y-3">
@@ -3363,7 +3363,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           <div className="flex-1 overflow-y-auto overscroll-contain space-y-2.5 min-h-0 pr-0.5">
             <div className="flex items-center justify-between"><p className="text-xs text-slate-500 dark:text-slate-400">收到的好友申请 ({incomingReqs.length})</p><button onClick={()=>void loadRequests()} className="text-xs text-sky-600 dark:text-sky-300 px-2 py-1">刷新</button></div>
             {incomingReqs.map(r => (
-              <div key={r.id} className="p-3 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] space-y-2.5 shadow-2xs">
+              <div key={r.id} className="p-3 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] space-y-2.5">
                 <div className="flex items-center gap-3">
                   <button onClick={()=>r.fromUser?.id && void openProfile(r.fromUser.id)} className="shrink-0"><img src={r.fromUser?.avatar || ''} alt="" className="w-10 h-10 rounded-full object-cover border border-[var(--i2-border)]"/></button>
                   <div className="flex-1 min-w-0">
@@ -3425,7 +3425,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               const outgoing = outgoingReqs.some(r => r.toUserId === u.id);
               const incoming = incomingReqs.find(r => r.fromUserId === u.id);
               return (
-              <div key={u.id} className="p-3 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] space-y-2.5 shadow-2xs">
+              <div key={u.id} className="p-3 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] space-y-2.5">
                 <div className="flex items-center gap-3">
                   <button onClick={()=>void openProfile(u.id)} className="relative shrink-0">
                     <img src={u.avatar} alt="" className="w-11 h-11 rounded-full object-cover border border-[var(--i2-border)]"/>
@@ -3598,7 +3598,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   </div>
                 </Section>
 
-                <div className="sticky bottom-0 bg-[var(--i2-surface-elevated)] backdrop-blur-xl py-2 border-t border-[var(--i2-border)] flex items-center justify-between gap-2">
+                <div className="sticky bottom-0 bg-[var(--i2-surface-elevated)] py-2 border-t border-[var(--i2-border)] flex items-center justify-between gap-2">
                   <div className="text-[10px] min-h-[16px]">
                     {privacyStatus==='saving' && <span className="text-sky-600 dark:text-sky-300">{L('保存中…','Saving…','جارٍ الحفظ…')}</span>}
                     {privacyStatus==='saved' && <span className="text-emerald-600 dark:text-emerald-300">{L('已保存并同步','Saved & synced','تم الحفظ والمزامنة')}</span>}
@@ -3757,8 +3757,8 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               </>
             )}
             {activeConv?.type === 'group' && <button type="button" onClick={()=>{ setShowGroupPanel(v=>!v); if (!showGroupPanel) void loadGroupDetail(activeConv.id); }} className="min-h-[36px] min-w-[36px] rounded-xl text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)] inline-flex items-center justify-center cursor-pointer" title="群信息"><Info className="w-4 h-4"/></button>}
-            <button type="button" onClick={()=>{ setInChatSearchOpen(v=>!v); setInChatResults([]); }} className={`min-h-[36px] min-w-[36px] rounded-xl inline-flex items-center justify-center cursor-pointer ${inChatSearchOpen ? 'bg-sky-500/14 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'}`} title="会话内查找"><Search className="w-4 h-4"/></button>
-            <button type="button" onClick={()=>setShowTranslateBar(v=>!v)} className={`sm:hidden min-h-[36px] min-w-[36px] rounded-xl inline-flex items-center justify-center cursor-pointer ${autoTranslate ? 'bg-sky-500/14 text-sky-600 dark:text-cyan-300' : 'text-[var(--color-one-text-muted)]'}`} title="实时翻译"><Languages className="w-4 h-4"/></button>
+            <button type="button" onClick={()=>{ setInChatSearchOpen(v=>!v); setInChatResults([]); }} className={`min-h-[36px] min-w-[36px] rounded-xl inline-flex items-center justify-center cursor-pointer ${inChatSearchOpen ? 'bg-sky-500/14 text-sky-600 dark:text-blue-300' : 'text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]'}`} title="会话内查找"><Search className="w-4 h-4"/></button>
+            <button type="button" onClick={()=>setShowTranslateBar(v=>!v)} className={`sm:hidden min-h-[36px] min-w-[36px] rounded-xl inline-flex items-center justify-center cursor-pointer ${autoTranslate ? 'bg-sky-500/14 text-sky-600 dark:text-blue-300' : 'text-[var(--color-one-text-muted)]'}`} title="实时翻译"><Languages className="w-4 h-4"/></button>
             <div className="hidden sm:flex items-center gap-1.5 pl-1">
               <Languages className="w-3.5 h-3.5 text-[var(--color-one-text-dim)]" />
               <select value={targetTranslateLang} onChange={e=>setTargetTranslateLang(e.target.value)} className="bg-transparent border border-[var(--color-one-border)] rounded-lg px-2 py-1 text-[var(--color-one-text)] text-xs outline-none max-w-[148px]">
@@ -3790,7 +3790,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   type="button"
                   onClick={onOpenInterpreter}
                   title="进入面对面实时同声传译台"
-                  className="px-2 py-1 rounded-lg text-[11px] border border-[#C84630]/35 text-[#C84630] dark:text-[#E07A5F] hover:bg-[#C84630]/10 font-medium cursor-pointer whitespace-nowrap"
+                  className="px-2 py-1 rounded-lg text-[11px] border border-[#1D4ED8]/35 text-[#1D4ED8] dark:text-[#60A5FA] hover:bg-[#1D4ED8]/10 font-medium cursor-pointer whitespace-nowrap"
                 >
                   同声传译
                 </button>
@@ -3856,7 +3856,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             <div className="flex items-center gap-1.5">
               <button type="button" onClick={()=>setAutoTranslate(v=>!v)} className={`px-2.5 py-1 rounded-lg text-xs border font-medium ${autoTranslate?'bg-sky-600 text-white border-sky-600':'bg-slate-100 text-slate-500 border-slate-200 dark:bg-white/[0.06] dark:text-slate-400 dark:border-white/10'}`}>{autoTranslate?'自动翻译开':'已关闭'}</button>
               {onOpenInterpreter && (
-                <button type="button" onClick={onOpenInterpreter} className="px-2.5 py-1 rounded-lg text-xs border border-[#C84630]/40 text-[#C84630] dark:text-[#E07A5F] font-medium">同声传译</button>
+                <button type="button" onClick={onOpenInterpreter} className="px-2.5 py-1 rounded-lg text-xs border border-[#1D4ED8]/40 text-[#1D4ED8] dark:text-[#60A5FA] font-medium">同声传译</button>
               )}
             </div>
           </div>
@@ -3880,7 +3880,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                 <img src={msg.senderAvatar} alt="" className="w-8 h-8 rounded-full object-cover border border-[var(--i2-border)] mt-1"/>
                 <div className={`max-w-[min(42rem,88%)] sm:max-w-[min(42rem,85%)] ${isMe?'items-end':'items-start'}`}>
                   <div className={`flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 mb-1 ${isMe?'justify-end':''}`}><span className="font-semibold text-slate-700 dark:text-slate-300">{msg.senderName}</span><span>{new Date(msg.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span></div>
-                  <div className={`p-3 rounded-2xl text-sm leading-relaxed space-y-2 ${isMe ? 'border border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)] rounded-tr-sm shadow-[var(--i2-shadow-sm)]' : 'i2-glass text-[var(--i2-text)] rounded-tl-sm'}`}>
+                  <div className={`p-3 rounded-lg text-sm leading-relaxed space-y-2 ${isMe ? 'border border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)] rounded-tr-sm ' : 'i2-glass text-[var(--i2-text)] rounded-tl-sm'}`}>
                     {msg.replyToId && (
                       <button
                         type="button"
@@ -3960,7 +3960,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                         )}
                         <div className="mt-1 text-[10px] opacity-85 flex flex-wrap items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1">
-                            <Sparkles className="w-3 h-3"/>
+                            <Cpu className="w-3 h-3"/>
                             <span>{msg.translatedTo ? `译 · ${msg.translatedTo}` : '译文'}</span>
                           </span>
                           <div className="flex items-center gap-2">
@@ -4049,7 +4049,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                       {isMe && !msg.recalled && <button type="button" onClick={()=>void recallMessage(msg)} className="hover:underline inline-flex items-center gap-0.5"><Undo2 className="w-3 h-3"/>撤回</button>}
                       <button type="button" onClick={()=>void deleteForMe(msg)} className="hover:underline inline-flex items-center gap-0.5"><Trash2 className="w-3 h-3"/>删除</button>
                       {reactionPickerMsgId === msg.id && (
-                        <div className={`absolute bottom-full mb-1.5 z-20 flex items-center gap-1 i2-glass-strong rounded-xl px-2 py-1 shadow-[var(--i2-shadow-md)] ${isMe ? 'right-0' : 'left-0'}`}>
+                        <div className={`absolute bottom-full mb-1.5 z-20 flex items-center gap-1 i2-glass-strong rounded-xl px-2 py-1  ${isMe ? 'right-0' : 'left-0'}`}>
                           {QUICK_REACTIONS.map(em => (
                             <button key={em} type="button" aria-label={em} onClick={() => void toggleReaction(msg, em)} className="w-9 h-9 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 text-base flex items-center justify-center">
                               {em}
@@ -4100,10 +4100,10 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             </div>
           )}
           {isRecordingVoice ? (
-            <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-rose-300/80 dark:border-rose-500/40 bg-rose-50/90 dark:bg-rose-500/10 px-3.5 py-2.5">
+            <div className="flex items-center justify-between gap-2.5 rounded-lg border border-rose-300/80 dark:border-rose-500/40 bg-rose-50/90 dark:bg-rose-500/10 px-3.5 py-2.5">
               <div className="flex items-center gap-2.5 text-xs text-rose-700 dark:text-rose-200 min-w-0">
                 <span className="flex h-7 w-7 items-center justify-center rounded-full bg-rose-500/15 shrink-0">
-                  <Mic className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 animate-pulse" />
+                  <Mic className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
                 </span>
                 <span className="font-semibold tabular-nums shrink-0">{formatDuration(voiceSeconds)}</span>
                 <div className="flex items-center gap-[3px] h-5 shrink-0" aria-hidden="true">
@@ -4124,7 +4124,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             </div>
           ) : (
             <div className="one-composer-ring rounded-[29.5px] p-[1.5px]">{/* ONE 输入框方案 C 银环朱砂点（与 AI 中心同一套）：外层银环 + 内层玻璃 + 朱砂点 + 银面发送钮 */}
-            <div className="i2-glass-strong flex items-end gap-1.5 rounded-[28px] px-2.5 py-2">
+            <div className="i2-glass-strong flex items-end gap-1.5 rounded-xl px-2.5 py-2">
               <span aria-hidden="true" className="flex h-10 w-5 shrink-0 items-center justify-center">
                 <span className="one-composer-dot" />
               </span>
@@ -4181,7 +4181,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
       {selectedProfile && (
         <div className="fixed inset-0 z-[65] bg-slate-900/60 dark:bg-[rgba(20,17,12,0.78)] flex items-center justify-center p-4" onClick={()=>{ setSelectedProfile(null); setAvatarPreview(null); setProfileMode('view'); }}>
-          <div className="w-full max-w-md max-h-[85dvh] overflow-y-auto overscroll-contain rounded-2xl i2-glass-strong border border-[var(--i2-border)] p-5 space-y-4 shadow-xl" dir={lang==='ar'?'rtl':'ltr'} onClick={e=>e.stopPropagation()}>
+          <div className="w-full max-w-md max-h-[85dvh] overflow-y-auto overscroll-contain rounded-lg i2-glass-strong border border-[var(--i2-border)] p-5 space-y-4" dir={lang==='ar'?'rtl':'ltr'} onClick={e=>e.stopPropagation()}>
             {(() => {
               const u = selectedProfile.user || {};
               const isSelf = !!selectedProfile.isSelf || u.id === currentUser?.id;
@@ -4276,8 +4276,8 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
       {/* Create Group Modal */}
       {showCreateGroup && (
-        <div className="i2-modal-backdrop fixed inset-0 z-[75] bg-slate-900/50 dark:bg-[rgba(20,17,12,0.62)] backdrop-blur-sm flex items-center justify-center p-4" onClick={()=>setShowCreateGroup(false)}>
-          <div className="w-full max-w-md rounded-2xl i2-glass-strong border border-[var(--i2-border)] p-4 sm:p-5 space-y-4 max-h-[85vh] flex flex-col shadow-xl" onClick={e=>e.stopPropagation()}>
+        <div className="i2-modal-backdrop fixed inset-0 z-[75] bg-slate-900/50 dark:bg-[rgba(20,17,12,0.62)] flex items-center justify-center p-4" onClick={()=>setShowCreateGroup(false)}>
+          <div className="w-full max-w-md rounded-lg i2-glass-strong border border-[var(--i2-border)] p-4 sm:p-5 space-y-4 max-h-[85vh] flex flex-col" onClick={e=>e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">创建群聊</h3>
               <button onClick={()=>setShowCreateGroup(false)} className="p-1.5 rounded-lg border border-[var(--i2-border)] text-slate-500 dark:text-slate-300"><X className="w-4 h-4"/></button>
@@ -4307,8 +4307,8 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
 
       {/* Group Detail Modal */}
       {showGroupPanel && activeConv?.type === 'group' && (
-        <div className="i2-modal-backdrop fixed inset-0 z-[75] bg-slate-900/50 dark:bg-[rgba(20,17,12,0.62)] backdrop-blur-sm flex items-center justify-center p-4" onClick={()=>setShowGroupPanel(false)}>
-          <div className="w-full max-w-md rounded-2xl i2-glass-strong border border-[var(--i2-border)] p-4 sm:p-5 space-y-4 max-h-[85vh] overflow-y-auto overscroll-contain shadow-xl" onClick={e=>e.stopPropagation()}>
+        <div className="i2-modal-backdrop fixed inset-0 z-[75] bg-slate-900/50 dark:bg-[rgba(20,17,12,0.62)] flex items-center justify-center p-4" onClick={()=>setShowGroupPanel(false)}>
+          <div className="w-full max-w-md rounded-lg i2-glass-strong border border-[var(--i2-border)] p-4 sm:p-5 space-y-4 max-h-[85vh] overflow-y-auto overscroll-contain" onClick={e=>e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 truncate">{groupDetail?.name || activeConv.name}</h3>
               <button onClick={()=>setShowGroupPanel(false)} className="p-1.5 rounded-lg border border-[var(--i2-border)] text-slate-500 dark:text-slate-300"><X className="w-4 h-4"/></button>
@@ -4360,12 +4360,12 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
         const callerAvatar = callerUser?.avatar || '/earth-one-symbol.png?v=one3';
         const isVideoInvite = incomingCall.kind === 'video';
         return (
-          <div className="fixed inset-x-3 top-[calc(3.5rem+var(--one-safe-top))] sm:top-[calc(4.5rem+var(--one-safe-top))] sm:left-auto sm:right-6 sm:w-[400px] z-[85] rounded-2xl border i2-glass-strong p-4 shadow-[var(--i2-shadow-lg)] backdrop-blur-xl space-y-3">
+          <div className="fixed inset-x-3 top-[calc(3.5rem+var(--one-safe-top))] sm:top-[calc(4.5rem+var(--one-safe-top))] sm:left-auto sm:right-6 sm:w-[400px] z-[85] rounded-lg border i2-glass-strong p-4 space-y-3">
             <div className="flex items-center gap-3">
-              <img src={callerAvatar} alt={callerName} className="w-12 h-12 rounded-full object-cover ring-2 ring-cyan-400/50 shrink-0" />
+              <img src={callerAvatar} alt={callerName} className="w-12 h-12 rounded-full object-cover ring-2 ring-blue-400/50 shrink-0" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-white truncate">{callerName}</p>
-                <p className="text-xs text-cyan-200 flex items-center gap-1.5 mt-0.5">
+                <p className="text-xs text-blue-200 flex items-center gap-1.5 mt-0.5">
                   {isVideoInvite ? <Video className="w-3.5 h-3.5"/> : <Phone className="w-3.5 h-3.5"/>}
                   <span>{isVideoInvite ? '邀请你高清视频通话…' : '邀请你语音通话…'}</span>
                 </p>
@@ -4455,10 +4455,10 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               {persistentAudioRenderers}
               <div
                 onPointerDown={() => { void unlockCallAudioContext(); }}
-                className="fixed top-[calc(3.75rem+var(--one-safe-top))] right-3 sm:top-[calc(4.5rem+var(--one-safe-top))] sm:right-5 z-[90] rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)]/95 px-3 py-2 shadow-xl backdrop-blur-xl flex items-center gap-2.5"
+                className="fixed top-[calc(3.75rem+var(--one-safe-top))] right-3 sm:top-[calc(4.5rem+var(--one-safe-top))] sm:right-5 z-[90] rounded-lg border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)]/95 px-3 py-2 flex items-center gap-2.5"
               >
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shrink-0" />
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-[var(--color-one-text)] truncate max-w-[108px]">{displayTitle}</p>
                     <p className="text-[11px] text-[var(--color-one-accent)] tabular-nums">
@@ -4497,15 +4497,15 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
           <div
             ref={callStageContainerRef}
             onPointerDown={() => { void unlockCallAudioContext(); if (audioPlaybackBlocked || !mediaState.canPlaybackAudio) void startCallMediaPlayback(); }}
-            className={`fixed inset-0 ${isStageFullscreen ? 'md:inset-0 md:rounded-none' : 'md:inset-5 md:rounded-3xl md:border md:border-white/15 md:shadow-2xl'} z-[85] bg-[#14110c]/97 backdrop-blur-2xl flex flex-col justify-between overflow-hidden`}
+            className={`fixed inset-0 ${isStageFullscreen ? 'md:inset-0 md:rounded-none' : 'md:inset-5 md:rounded-xl md:border md:border-white/15 md:'} z-[85] bg-[#14110c]/97  flex flex-col justify-between overflow-hidden`}
           >
             {/* Top bar */}
             <div className="flex items-center justify-between gap-3 px-4 pt-[max(0.85rem,var(--one-safe-top))] pb-2.5 border-b border-white/10 bg-black/30 shrink-0">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  {showVideoStage ? <Video className="w-4 h-4 text-cyan-300 shrink-0"/> : <Phone className="w-4 h-4 text-emerald-400 shrink-0"/>}
+                  {showVideoStage ? <Video className="w-4 h-4 text-blue-300 shrink-0"/> : <Phone className="w-4 h-4 text-emerald-400 shrink-0"/>}
                   <span className="text-sm font-bold text-white truncate">{displayTitle}</span>
-                  <span className="text-[11px] font-medium text-cyan-200 tabular-nums shrink-0">
+                  <span className="text-[11px] font-medium text-blue-200 tabular-nums shrink-0">
                     {callElapsedSec > 0 ? formatDuration(callElapsedSec) : callStatusLabel(activeCall.status)}
                   </span>
                   {showVideoStage && (
@@ -4560,7 +4560,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               {showVideoStage ? (
                 <div className={`w-full h-full grid gap-3 ${tilesToRender.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
                   {isSwapped ? (
-                    <div className="relative w-full h-full min-h-[220px] rounded-2xl bg-[var(--i2-gray-950)] border border-white/10 overflow-hidden flex items-center justify-center">
+                    <div className="relative w-full h-full min-h-[220px] rounded-lg bg-[var(--i2-gray-950)] border border-white/10 overflow-hidden flex items-center justify-center">
                       <CallTrackView
                         track={localP.screenTrack || localP.videoTrack}
                         lkTrack={localP.screenLkTrack || localP.videoLkTrack}
@@ -4570,13 +4570,13 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                         mirror={!localP?.screenTrack && localMirror}
                         onVideoRef={handlePrimaryVideoRef}
                       />
-                      <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-[rgba(20,17,12,0.55)] backdrop-blur-md text-xs text-white flex items-center gap-1.5">
+                      <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-[rgba(20,17,12,0.55)] text-xs text-white flex items-center gap-1.5">
                         <span>{localP?.screenTrack ? '我的屏幕共享' : '我的高清画面'}</span>
                       </div>
                     </div>
                   ) : (
                     tilesToRender.map((p: any, tileIdx: number) => (
-                      <div key={p.identity} className="relative w-full h-full min-h-[220px] rounded-2xl bg-black/50 border border-white/10 overflow-hidden flex items-center justify-center">
+                      <div key={p.identity} className="relative w-full h-full min-h-[220px] rounded-lg bg-black/50 border border-white/10 overflow-hidden flex items-center justify-center">
                         {p.screenTrack ? (
                           <CallTrackView
                             track={p.screenTrack}
@@ -4595,14 +4595,14 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                           />
                         ) : (
                           <div className="flex flex-col items-center gap-3 text-center px-4">
-                            <img src={userInfoFor(p.identity)?.avatar || primaryPeerAvatar} alt={nameFor(p.identity)} className="w-24 h-24 rounded-full object-cover ring-2 ring-cyan-400/40" />
+                            <img src={userInfoFor(p.identity)?.avatar || primaryPeerAvatar} alt={nameFor(p.identity)} className="w-24 h-24 rounded-full object-cover ring-2 ring-blue-400/40" />
                             <div>
                               <p className="text-base font-semibold text-white">{nameFor(p.identity)}</p>
                               <p className="text-xs text-slate-400 mt-1">{activeCall.status === 'ringing' ? '正在等待对方接听…' : '对方未开启摄像头'}</p>
                             </div>
                           </div>
                         )}
-                        <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-[rgba(20,17,12,0.55)] backdrop-blur-md text-xs text-white flex items-center gap-1.5">
+                        <div className="absolute bottom-3 left-3 px-2.5 py-1 rounded-lg bg-[rgba(20,17,12,0.55)] text-xs text-white flex items-center gap-1.5">
                           <span>{nameFor(p.identity)}</span>
                           {!p.audioEnabled && <MicOff className="w-3.5 h-3.5 text-rose-400"/>}
                         </div>
@@ -4615,7 +4615,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     type="button"
                     onClick={() => { if (canSwapStage) setSwapStageView((v) => !v); }}
                     disabled={!canSwapStage}
-                    className={`group absolute top-4 right-4 sm:top-5 sm:right-5 w-28 h-40 sm:w-48 sm:h-32 rounded-2xl border border-white/25 bg-[rgba(12,18,28,0.82)] shadow-2xl overflow-hidden flex items-center justify-center ${canSwapStage ? 'cursor-pointer hover:border-cyan-300/70' : 'cursor-default'}`}
+                    className={`group absolute top-4 right-4 sm:top-5 sm:right-5 w-28 h-40 sm:w-48 sm:h-32 rounded-lg border border-white/25 bg-[rgba(12,18,28,0.82)]  overflow-hidden flex items-center justify-center ${canSwapStage ? 'cursor-pointer hover:border-blue-300/70' : 'cursor-default'}`}
                     title={canSwapStage ? '点击切换主画面与小窗' : undefined}
                   >
                     {isSwapped ? (
@@ -4654,18 +4654,18 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               ) : (
                 <div className="flex flex-col items-center justify-center text-center space-y-5 max-w-sm">
                   <div className="relative">
-                    <div className={`w-32 h-32 rounded-full p-1 ${activeCall.status === 'active' || mediaPhase === 'connected' ? 'ring-4 ring-emerald-400/35' : 'ring-4 ring-cyan-400/30 animate-pulse'}`}>
+                    <div className={`w-32 h-32 rounded-full p-1 ${activeCall.status === 'active' || mediaPhase === 'connected' ? 'ring-4 ring-emerald-400/35' : 'ring-4 ring-blue-400/30 '}`}>
                       <img src={primaryPeerAvatar} alt={displayTitle} className="w-full h-full rounded-full object-cover" />
                     </div>
                   </div>
                   <div className="space-y-1">
                     <h3 className="text-xl font-bold text-white">{displayTitle}</h3>
-                    <p className="text-sm text-cyan-200 tabular-nums">{callElapsedSec > 0 ? formatDuration(callElapsedSec) : callStatusLabel(activeCall.status)}</p>
+                    <p className="text-sm text-blue-200 tabular-nums">{callElapsedSec > 0 ? formatDuration(callElapsedSec) : callStatusLabel(activeCall.status)}</p>
                     <p className="text-xs text-slate-400">{mediaPhaseLabel}{stats?.usingRelay ? '（加密中继）' : ''}</p>
                   </div>
                   {stats && (
                     <div className="px-3 py-1.5 border-y border-white/10 text-[11px] text-slate-300 flex flex-wrap items-center justify-center gap-2 tabular-nums">
-                      <span className={`w-2 h-2 rounded-full ${stats.hasLocalAudio ? (stats.localLevel > 4 ? 'bg-emerald-400 animate-pulse' : 'bg-cyan-400') : 'bg-rose-400'}`} />
+                      <span className={`w-2 h-2 rounded-full ${stats.hasLocalAudio ? (stats.localLevel > 4 ? 'bg-emerald-400 ' : 'bg-blue-400') : 'bg-rose-400'}`} />
                       <span>{stats.hasLocalAudio ? (callDevices.micEnabled ? `麦克风 ${stats.localLevel}%` : '已静音') : '无麦克风'}</span>
                       <span className="text-white/25">·</span>
                       <span>{stats.usingRelay ? `中继 ${stats.remoteAudioFrames}` : `${stats.iceCandidateType || stats.iceState}${stats.transportProtocol ? `/${stats.transportProtocol.toUpperCase()}` : ''}`}</span>
@@ -4679,11 +4679,11 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               {showHdMenu && (
                 <div
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute bottom-3 left-1/2 -translate-x-1/2 w-[min(94vw,420px)] rounded-2xl border border-white/15 bg-[#1c1813]/95 backdrop-blur-2xl p-4 shadow-2xl space-y-3.5 text-slate-100 z-20"
+                  className="absolute bottom-3 left-1/2 -translate-x-1/2 w-[min(94vw,420px)] rounded-lg border border-white/15 bg-[#1c1813]/95 p-4 space-y-3.5 text-slate-100 z-20"
                 >
                   <div className="flex items-center justify-between border-b border-white/10 pb-2">
                     <span className="text-xs font-semibold flex items-center gap-1.5">
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-cyan-300" />
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-blue-300" />
                       <span>高清画质与设备控制</span>
                     </span>
                     <button type="button" onClick={() => setShowHdMenu(false)} className="min-h-[44px] min-w-[44px] rounded-lg hover:bg-white/10 inline-flex items-center justify-center text-slate-400 hover:text-white cursor-pointer">
@@ -4695,7 +4695,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-[11px] text-slate-400">
                       <span>清晰度挡位</span>
-                      <span className="tabular-nums text-cyan-300">{curQualityMeta.width}×{curQualityMeta.height}</span>
+                      <span className="tabular-nums text-blue-300">{curQualityMeta.width}×{curQualityMeta.height}</span>
                     </div>
                     <div className="grid grid-cols-4 gap-1.5">
                       {(['uhd4k', 'uhd2k', 'hd1080', 'hd720', 'sd480'] as CallVideoQuality[]).map((q) => (
@@ -4705,7 +4705,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                           onClick={() => void selectVideoQuality(q)}
                           className={`py-2 px-1.5 rounded-xl border text-[11px] font-semibold tabular-nums transition cursor-pointer ${
                             curQuality === q
-                              ? 'border-cyan-400 bg-cyan-500/20 text-white'
+                              ? 'border-blue-400 bg-blue-500/20 text-white'
                               : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10'
                           }`}
                         >
@@ -4845,14 +4845,14 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
             <div className="px-4 pt-2 pb-[max(1.2rem,env(safe-area-inset-bottom))] bg-black/40 border-t border-white/10 space-y-2.5 shrink-0">
               {showVideoStage && stats && (
                 <div className="mx-auto w-fit px-3 py-1 text-[11px] text-slate-300 flex flex-wrap items-center justify-center gap-2 tabular-nums">
-                  <span className={`w-2 h-2 rounded-full ${stats.hasLocalAudio ? (stats.localLevel > 4 ? 'bg-emerald-400 animate-pulse' : 'bg-cyan-400') : 'bg-rose-400'}`} />
+                  <span className={`w-2 h-2 rounded-full ${stats.hasLocalAudio ? (stats.localLevel > 4 ? 'bg-emerald-400 ' : 'bg-blue-400') : 'bg-rose-400'}`} />
                   <span>{stats.hasLocalAudio ? (callDevices.micEnabled ? `麦克风 ${stats.localLevel}%` : '已静音') : '无麦克风'}</span>
                   <span className="text-white/25">·</span>
                   <span>{stats.usingRelay ? `中继 ${stats.remoteAudioFrames}` : `${stats.iceCandidateType || stats.iceState}${stats.transportProtocol ? `/${stats.transportProtocol.toUpperCase()}` : ''}`}</span>
                   {stats.videoWidth && stats.videoHeight && (
                     <>
                       <span className="text-white/25">·</span>
-                      <span className="text-cyan-200 font-medium">
+                      <span className="text-blue-200 font-medium">
                         {stats.videoWidth}×{stats.videoHeight}
                         {typeof stats.videoFps === 'number' && stats.videoFps > 0 ? ` · ${stats.videoFps}fps` : ''}
                         {typeof stats.videoBitrateKbps === 'number' ? ` · ${stats.videoBitrateKbps}kbps` : ''}
@@ -4903,13 +4903,13 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
               <div className="flex flex-wrap items-center justify-center gap-2.5 sm:gap-3.5">
                 {['ringing','connecting','active','reconnecting'].includes(activeCall.status) && (
                   <>
-                    <button type="button" onClick={()=>void toggleCallDevice('cameraEnabled')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${callDevices.cameraEnabled ? 'border-white/15 bg-white/10 text-white' : 'border-rose-500/50 bg-rose-500/20 text-rose-200'}`}>
+                    <button type="button" onClick={()=>void toggleCallDevice('cameraEnabled')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-lg border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${callDevices.cameraEnabled ? 'border-white/15 bg-white/10 text-white' : 'border-rose-500/50 bg-rose-500/20 text-rose-200'}`}>
                       {callDevices.cameraEnabled ? <Video className="w-5 h-5"/> : <VideoOff className="w-5 h-5"/>}
                       <span>{callDevices.cameraEnabled ? '摄像头' : (activeCall.kind === 'audio' ? '开视频' : '关画面')}</span>
                     </button>
                     {showVideoStage && (
                       <>
-                        <button type="button" onClick={()=>void switchCallCamera()} disabled={!callDevices.cameraEnabled || !mediaSessionRef.current} className="min-h-[52px] min-w-[58px] px-3 py-2 rounded-2xl border border-white/15 bg-white/10 text-white flex flex-col items-center justify-center gap-1 text-[11px] font-medium disabled:opacity-40 cursor-pointer">
+                        <button type="button" onClick={()=>void switchCallCamera()} disabled={!callDevices.cameraEnabled || !mediaSessionRef.current} className="min-h-[52px] min-w-[58px] px-3 py-2 rounded-lg border border-white/15 bg-white/10 text-white flex flex-col items-center justify-center gap-1 text-[11px] font-medium disabled:opacity-40 cursor-pointer">
                           <RefreshCw className="w-5 h-5"/>
                           <span>翻转</span>
                         </button>
@@ -4917,7 +4917,7 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                     )}
                     {/* 共享屏幕入口已摘（2026-12-03 用户下令去掉）：只摘按钮渲染，底层发布/观看逻辑保留不删 */}
                     {false && (
-                    <button type="button" onClick={()=>void toggleCallDevice('screenSharing')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-2xl border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${!callDevices.screenSharing ? 'border-white/15 bg-white/10 text-white' : 'border-cyan-400/35 bg-cyan-400/12 text-cyan-200'}`}>
+                    <button type="button" onClick={()=>void toggleCallDevice('screenSharing')} className={`min-h-[52px] min-w-[60px] px-3 py-2 rounded-lg border flex flex-col items-center justify-center gap-1 text-[11px] font-medium cursor-pointer ${!callDevices.screenSharing ? 'border-white/15 bg-white/10 text-white' : 'border-blue-400/35 bg-blue-400/12 text-blue-200'}`}>
                       {callDevices.screenSharing ? <MonitorOff className="w-5 h-5"/> : <Monitor className="w-5 h-5"/>}
                       <span>{callDevices.screenSharing ? '停止共享' : '共享屏幕'}</span>
                     </button>
@@ -4925,10 +4925,10 @@ export const GlobalMessenger: React.FC<GlobalMessengerProps> = ({
                   </>
                 )}
                 {activeCall.scope === 'group' && ['connecting','active','reconnecting'].includes(activeCall.status) && (
-                  <button type="button" onClick={()=>void leaveActiveGroupCall()} disabled={!!callAction} className="min-h-[52px] px-4 rounded-2xl border border-white/15 bg-white/10 text-[var(--one-text,#f4f3ee)] text-xs font-semibold disabled:opacity-40 cursor-pointer">离开通话</button>
+                  <button type="button" onClick={()=>void leaveActiveGroupCall()} disabled={!!callAction} className="min-h-[52px] px-4 rounded-lg border border-white/15 bg-white/10 text-[var(--one-text,#f4f3ee)] text-xs font-semibold disabled:opacity-40 cursor-pointer">离开通话</button>
                 )}
                 {!isTerminal && (
-                  <button type="button" onClick={()=>void endOrCancelActiveCall()} disabled={!!callAction} className="h-[54px] px-7 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-sm font-bold inline-flex items-center justify-center gap-2 shadow-[var(--i2-shadow-md)] disabled:opacity-40 cursor-pointer">
+                  <button type="button" onClick={()=>void endOrCancelActiveCall()} disabled={!!callAction} className="h-[54px] px-7 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-40 cursor-pointer">
                     <PhoneOff className="w-5 h-5"/>
                     <span>{activeCall.status === 'ringing' && activeCall.initiatorId === currentUser?.id ? '取消' : '挂断'}</span>
                   </button>

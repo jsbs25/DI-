@@ -1,0 +1,68 @@
+name: ONE Library Integration Checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/components/library/**"
+      - "src/components/interpreter/**"
+      - "server/libraryIntel/**"
+      - "scripts/test-library-*.ts"
+      - "scripts/test-one-reader-core.ts"
+      - ".github/workflows/library-integration-checks.yml"
+  push:
+    branches: [feat/library-universal-reading-engine]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: one-library-integration-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  library:
+    name: Library regression and production build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Library UI and reader TypeScript
+        run: npx tsc --noEmit --project tsconfig.library-integration.json
+
+      - name: Full repository TypeScript check
+        run: npm run lint
+
+      - name: Existing bookshelf and privacy regression
+        env:
+          ONE_LIBRARY_TEST_SKIP_PRODUCTION_DATA_CHECK: "1"
+        run: npx tsx scripts/test-library-2.0.ts
+
+      - name: ONE reader pagination and location regression
+        run: npx tsx scripts/test-one-reader-core.ts
+
+      - name: PDF sliding-window extraction and instant dictionary cache regression
+        run: npx tsx scripts/test-library-instant-performance.ts
+
+      - name: Library Intelligence storage, indexing and owner isolation
+        run: npx tsx scripts/test-library-intel-core.ts
+
+      - name: Library Intelligence AI, research and learning regression
+        run: npx tsx scripts/test-library-intel-ai.ts
+
+      - name: Library route and reader-content regression
+        run: npx tsx scripts/test-batch4-library-routes.ts
+
+      - name: Production build
+        run: npm run build

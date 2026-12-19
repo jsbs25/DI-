@@ -292,7 +292,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
             aria-label={isEn ? 'Search library' : isAr ? 'بحث في المكتبة' : '搜索图书馆'}
             className={`w-full h-12 ${
               isAr ? 'pr-11 pl-10' : 'pl-11 pr-10'
-            } rounded-2xl text-[16px] bg-[#EFECE7] dark:bg-[#23211E] text-[#1C1B19] dark:text-[#F4F1EA] placeholder:text-[#8A857D] dark:placeholder:text-[#8E887E] border border-transparent focus:border-[#D4CFC6] dark:focus:border-white/[0.14] focus:bg-white dark:focus:bg-[#292723] outline-none transition-all duration-150`}
+            } rounded-lg text-[16px] bg-[#EFECE7] dark:bg-[#23211E] text-[#1C1B19] dark:text-[#F4F1EA] placeholder:text-[#8A857D] dark:placeholder:text-[#8E887E] border border-transparent focus:border-[#D4CFC6] dark:focus:border-white/[0.14] focus:bg-white dark:focus:bg-[#292723] outline-none transition-all duration-150`}
           />
           {query && (
             <button
@@ -358,7 +358,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
             {searchingCatalog && catalogResults.length === 0 ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
                 {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="space-y-2.5 animate-pulse">
+                  <div key={i} className="space-y-2.5">
                     <div className="w-full aspect-[2/3] rounded-[5px] bg-black/[0.06] dark:bg-white/[0.07]" />
                     <div className="h-3.5 w-3/4 rounded bg-black/[0.06] dark:bg-white/[0.07]" />
                     <div className="h-3 w-1/2 rounded bg-black/[0.05] dark:bg-white/[0.06]" />
@@ -441,7 +441,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
           {loadingBrowse ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
               {Array.from({ length: 8 }).map((_, i) => (
-                <div key={i} className="space-y-2.5 animate-pulse">
+                <div key={i} className="space-y-2.5">
                   <div className="w-full aspect-[2/3] rounded-[5px] bg-black/[0.06] dark:bg-white/[0.07]" />
                   <div className="h-3.5 w-3/4 rounded bg-black/[0.06] dark:bg-white/[0.07]" />
                 </div>
@@ -525,7 +525,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
                   key={cat.id}
                   type="button"
                   onClick={() => setActiveBrowseCat(cat)}
-                  className="group text-start rounded-2xl p-5 border border-black/[0.05] dark:border-white/[0.07] transition-all duration-150 hover:-translate-y-0.5 hover:border-black/[0.12] dark:hover:border-white/[0.16] bg-[#F3EFE7] dark:bg-[#22201C]"
+                  className="group text-start rounded-lg p-5 border border-black/[0.05] dark:border-white/[0.07] transition-all duration-150 hover:-translate-y-0.5 hover:border-black/[0.12] dark:hover:border-white/[0.16] bg-[#F3EFE7] dark:bg-[#22201C]"
                 >
                   <div className="text-[16px] font-semibold tracking-tight text-[#1C1B19] dark:text-[#F4F1EA]">
                     {cat.title[locale] || cat.title.zh}

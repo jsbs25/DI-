@@ -1215,7 +1215,7 @@ export const DuolingoImmersionPlatform: React.FC<{
                 <div className="space-y-5">
                   <div
                     dir={course.dir || 'ltr'}
-                    className="min-h-[68px] flex flex-wrap items-center gap-2 rounded-2xl border p-3.5"
+                    className="min-h-[68px] flex flex-wrap items-center gap-2 rounded-lg border p-3.5"
                     style={{
                       borderColor: 'var(--color-one-border-strong)',
                       background: 'var(--color-one-surface-soft)',
@@ -1232,7 +1232,7 @@ export const DuolingoImmersionPlatform: React.FC<{
                           type="button"
                           disabled={checkState !== 'idle'}
                           onClick={() => setBuiltTiles((prev) => prev.filter((x) => x.key !== tile.key))}
-                          className="rounded-xl border bg-[color:var(--color-one-surface)] px-3.5 py-2 text-sm font-medium text-[color:var(--color-one-text)] shadow-2xs transition hover:border-[var(--i2-danger)]"
+                          className="rounded-xl border bg-[color:var(--color-one-surface)] px-3.5 py-2 text-sm font-medium text-[color:var(--color-one-text)] transition hover:border-[var(--i2-danger)]"
                           style={{ borderColor: 'var(--color-one-border)' }}
                         >
                           {tile.label}
@@ -1313,7 +1313,7 @@ export const DuolingoImmersionPlatform: React.FC<{
 
               {currentChallenge.kind === 'speak-repeat' && (
                 <div
-                  className="rounded-2xl border p-5 text-center"
+                  className="rounded-lg border p-5 text-center"
                   style={{ borderColor: 'var(--color-one-border)', background: 'var(--color-one-surface-soft)' }}
                 >
                   <p dir={course.dir || 'ltr'} className="text-xl font-semibold text-[color:var(--color-one-text)]">
@@ -1486,7 +1486,7 @@ export const DuolingoImmersionPlatform: React.FC<{
               onClick={() => setPlatformMode('path')}
               className={`min-h-[36px] rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
                 platformMode === 'path'
-                  ? 'bg-[color:var(--color-one-surface)] text-[color:var(--color-one-text)] shadow-2xs'
+                  ? 'bg-[color:var(--color-one-surface)] text-[color:var(--color-one-text)] '
                   : 'text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
               }`}
             >
@@ -1497,7 +1497,7 @@ export const DuolingoImmersionPlatform: React.FC<{
               onClick={() => setPlatformMode('coach')}
               className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition whitespace-nowrap ${
                 platformMode === 'coach'
-                  ? 'bg-[color:var(--color-one-surface)] text-[color:var(--color-one-accent)] shadow-2xs'
+                  ? 'bg-[color:var(--color-one-surface)] text-[color:var(--color-one-accent)] '
                   : 'text-[color:var(--color-one-text-muted)] hover:text-[color:var(--color-one-text)]'
               }`}
             >
@@ -1637,7 +1637,7 @@ export const DuolingoImmersionPlatform: React.FC<{
               return (
                 <div key={msg.id} className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}>
                   <div
-                    className={`max-w-[86%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                    className={`max-w-[86%] rounded-lg px-4 py-3 text-sm leading-relaxed ${
                       isUser
                         ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
                         : 'border bg-[color:var(--color-one-surface-soft)] text-[color:var(--color-one-text)]'

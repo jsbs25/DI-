@@ -8,7 +8,7 @@ import {
   Gamepad2,
   Trophy,
   RotateCcw,
-  Sparkles,
+  Cpu,
   Zap,
   Orbit,
   Swords,
@@ -201,7 +201,7 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
     { id: 'flight' as const, icon: Rocket, label: lang === 'zh' ? '3D 太空穿梭' : 'Space Flight' },
     { id: 'gravity' as const, icon: Orbit, label: lang === 'zh' ? '天体引力沙盒' : 'Gravity Sandbox' },
     { id: 'chess' as const, icon: Swords, label: lang === 'zh' ? '星际国际象棋' : 'Space Chess' },
-    { id: 'gomoku' as const, icon: Sparkles, label: t.playGomoku },
+    { id: 'gomoku' as const, icon: Cpu, label: t.playGomoku },
     { id: 'trivia' as const, icon: Globe, label: t.globalTrivia }
   ];
 
@@ -219,7 +219,7 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 rounded-[22px] border border-[var(--color-one-border)] bg-white/[0.03] p-1.5 shadow-[var(--shadow-one-sm)]">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-white/[0.03] p-1.5">
           {gameTabs.map(tab => {
             const Icon = tab.icon;
             const active = activeGame === tab.id;
@@ -227,7 +227,7 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
               <button
                 key={tab.id}
                 onClick={() => setActiveGame(tab.id)}
-                className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${active ? 'bg-[var(--color-one-accent)] text-[#071018] shadow-[var(--shadow-one-sm)]' : 'text-[var(--color-one-text-muted)] hover:bg-white/[0.05] hover:text-white'}`}
+                className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${active ? 'bg-[var(--color-one-accent)] text-[#071018] ' : 'text-[var(--color-one-text-muted)] hover:bg-white/[0.05] hover:text-white'}`}
               >
                 <Icon className="h-3.5 w-3.5" />
                 <span>{tab.label}</span>
@@ -250,7 +250,7 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
 
       {/* GAME 4: GOMOKU */}
       {activeGame === 'gomoku' && (
-        <div className="flex flex-col items-center space-y-6 rounded-[28px] border border-[var(--color-one-border)] bg-white/[0.03] p-6 shadow-[var(--shadow-one-sm)]">
+        <div className="flex flex-col items-center space-y-6 rounded-xl border border-[var(--color-one-border)] bg-white/[0.03] p-6">
           <div className="flex w-full flex-wrap items-center justify-between gap-3">
             <div className="flex items-center space-x-3">
               <span className="text-sm font-semibold text-white">{t.playGomoku}</span>
@@ -258,15 +258,15 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
             </div>
 
             {/* Scoreboard */}
-            <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-[var(--color-one-border)] bg-[rgba(10,14,22,0.55)] px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-4 rounded-lg border border-[var(--color-one-border)] bg-[rgba(10,14,22,0.55)] px-4 py-2 text-xs">
               <div className="flex items-center space-x-2">
-                <div className="w-3.5 h-3.5 rounded-full bg-slate-900 border border-slate-500 shadow-sm" />
+                <div className="w-3.5 h-3.5 rounded-full bg-slate-900 border border-slate-500" />
                 <span className="font-medium text-[var(--color-one-text)]">You (Black):</span>
                 <span className="font-mono font-semibold text-[var(--color-one-accent-soft)]">{score.player}</span>
               </div>
               <span className="text-slate-600">|</span>
               <div className="flex items-center space-x-2">
-                <div className="w-3.5 h-3.5 rounded-full bg-white border border-slate-300 shadow-sm" />
+                <div className="w-3.5 h-3.5 rounded-full bg-white border border-slate-300" />
                 <span className="font-medium text-[var(--color-one-text)]">Global AI (White):</span>
                 <span className="font-mono font-semibold text-[var(--color-one-accent-soft)]">{score.ai}</span>
               </div>
@@ -298,7 +298,7 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
           </div>
 
           {/* Interactive Gomoku Board */}
-          <div className="max-w-full overflow-x-auto rounded-2xl border-4 border-[#8c5a2c] bg-[#bf8d5e]/90 p-3 shadow-[var(--shadow-one-md)] sm:p-5">
+          <div className="max-w-full overflow-x-auto rounded-lg border-4 border-[#8c5a2c] bg-[#bf8d5e]/90 p-3 sm:p-5">
             <div
               className="grid gap-0"
               style={{
@@ -316,10 +316,10 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
                   >
                     <div className="absolute w-1 h-1 rounded-full bg-[#6b421a]/50" />
                     {cell === 'black' && (
-                      <div className="w-[80%] h-[80%] rounded-full bg-gradient-to-tr from-slate-950 via-slate-900 to-slate-700 shadow-md ring-1 ring-slate-800" />
+                      <div className="w-[80%] h-[80%] rounded-full bg-gradient-to-tr from-slate-950 via-slate-900 to-slate-700 ring-1 ring-slate-800" />
                     )}
                     {cell === 'white' && (
-                      <div className="w-[80%] h-[80%] rounded-full bg-gradient-to-tr from-slate-300 via-white to-slate-100 shadow-md ring-1 ring-slate-200" />
+                      <div className="w-[80%] h-[80%] rounded-full bg-gradient-to-tr from-slate-300 via-white to-slate-100 ring-1 ring-slate-200" />
                     )}
                   </div>
                 ))
@@ -331,7 +331,7 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
 
       {/* GAME 5: GLOBAL TRIVIA QUIZ */}
       {activeGame === 'trivia' && (
-        <div className="mx-auto w-full max-w-2xl space-y-6 rounded-[28px] border border-[var(--color-one-border)] bg-white/[0.03] p-6 shadow-[var(--shadow-one-sm)] sm:p-8">
+        <div className="mx-auto w-full max-w-2xl space-y-6 rounded-xl border border-[var(--color-one-border)] bg-white/[0.03] p-6 sm:p-8">
           {!showTriviaResult ? (
             <div className="space-y-6">
               <div className="flex items-center justify-between border-b border-[var(--color-one-border)] pb-3 text-xs">
@@ -385,7 +385,7 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
                 <div className="flex justify-end pt-2">
                   <button
                     onClick={nextTrivia}
-                    className="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-[var(--color-one-accent)] px-5 py-2 text-xs font-semibold text-[#071018] shadow-[var(--shadow-one-sm)] hover:brightness-110"
+                    className="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-[var(--color-one-accent)] px-5 py-2 text-xs font-semibold text-[#071018] hover:brightness-110"
                   >
                     {currentTriviaIndex < triviaQuestions.length - 1 ? 'Next Question →' : 'See Final Score'}
                   </button>
@@ -397,11 +397,11 @@ export const GameCenter: React.FC<GameCenterProps> = ({ currentUser, lang }) => 
               <Trophy className="w-14 h-14 text-amber-400 mx-auto" />
               <h2 className="text-2xl font-semibold text-white">Quiz Completed!</h2>
               <p className="text-sm text-[var(--color-one-text-muted)]">
-                You earned <span className="font-mono font-bold text-cyan-400 text-lg">{triviaScore}</span> points across planetary trivia!
+                You earned <span className="font-mono font-bold text-blue-400 text-lg">{triviaScore}</span> points across planetary trivia!
               </p>
               <button
                 onClick={resetTrivia}
-                className="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-[var(--color-one-accent)] px-5 py-2.5 text-xs font-semibold text-[#071018] shadow-[var(--shadow-one-sm)] hover:brightness-110"
+                className="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-[var(--color-one-accent)] px-5 py-2.5 text-xs font-semibold text-[#071018] hover:brightness-110"
               >
                 Play Again
               </button>

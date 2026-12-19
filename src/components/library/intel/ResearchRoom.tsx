@@ -232,9 +232,9 @@ export const ResearchRoom: React.FC<ResearchRoomProps> = ({ researchId, onClose,
           )}
         </header>
 
-        {error && <p className="mb-4 rounded-2xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{error}</p>}
+        {error && <p className="mb-4 rounded-lg border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{error}</p>}
         {notice && (
-          <p className="mb-4 flex items-center justify-between rounded-2xl border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
+          <p className="mb-4 flex items-center justify-between rounded-lg border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
             {notice}
             <button type="button" aria-label="关闭提示" onClick={() => setNotice(null)}>
               <X className="h-4 w-4" />

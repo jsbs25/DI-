@@ -8,7 +8,7 @@ import {
   Music,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
+  Cpu,
   XCircle,
 } from 'lucide-react';
 import { authFetch } from '../../lib/firebase.ts';
@@ -42,7 +42,7 @@ interface MediaJobCardProps {
 const KIND_OPTIONS: Array<{ id: MediaKind; labelZh: string; labelEn: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'image', labelZh: '图像', labelEn: 'Image', icon: ImageIcon },
   { id: 'audio', labelZh: '语音音频', labelEn: 'Audio', icon: Music },
-  { id: 'gif', labelZh: '动图', labelEn: 'GIF', icon: Sparkles },
+  { id: 'gif', labelZh: '动图', labelEn: 'GIF', icon: Cpu },
   { id: 'video', labelZh: '视频分镜', labelEn: 'Video', icon: Film },
 ];
 
@@ -208,7 +208,7 @@ export const MediaJobCard: React.FC<MediaJobCardProps> = ({
           jobs.map((job) => (
             <div
               key={job.id}
-              className="rounded-2xl border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 dark:border-[#27272A] dark:bg-[#141519]"
+              className="rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-3.5 dark:border-[#27272A] dark:bg-[#141519]"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">

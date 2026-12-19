@@ -327,7 +327,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
       onClick={(e) => e.stopPropagation()}
-      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+58px)] sm:bottom-6 left-1/2 -translate-x-1/2 z-[215] w-[calc(100%-24px)] max-w-[460px] max-h-[62dvh] flex flex-col rounded-2xl border shadow-[0_14px_44px_rgba(0,0,0,0.24)] backdrop-blur-md overflow-hidden ${surface}`}
+      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+58px)] sm:bottom-6 left-1/2 -translate-x-1/2 z-[215] w-[calc(100%-24px)] max-w-[460px] max-h-[62dvh] flex flex-col rounded-lg border   overflow-hidden ${surface}`}
     >
       {/* Header: Word + Reading + Audio + Close */}
       <div className="px-4 pt-3.5 pb-2.5 border-b border-current/10 flex items-start justify-between gap-3 shrink-0">

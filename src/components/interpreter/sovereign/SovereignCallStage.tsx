@@ -275,12 +275,12 @@ export const SovereignCallStage: React.FC<SovereignCallStageProps> = ({
       {/* Remote Companion Call Room QR Modal */}
       {inviteOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
           role="dialog"
           aria-modal="true"
         >
           <div
-            className={`w-full max-w-sm rounded-2xl border p-5 space-y-4 ${
+            className={`w-full max-w-sm rounded-lg border p-5 space-y-4 ${
               isDark ? 'bg-[#14161B] border-white/12 text-white' : 'bg-white border-[#DFDAD0] text-[#1B1E23]'
             }`}
           >

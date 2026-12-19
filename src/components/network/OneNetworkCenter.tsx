@@ -295,7 +295,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
     <div className="min-h-[100dvh] w-full max-w-full pt-[calc(3.5rem+var(--one-safe-top))] md:pt-[calc(4rem+var(--one-safe-top))] md:pl-[5.5rem] pb-[max(1.5rem,var(--one-safe-bottom))] md:pb-10 px-4 sm:px-6 overflow-x-hidden">
       <div className="mx-auto max-w-6xl space-y-6 py-4">
         {/* Header */}
-        <div className="flex flex-col gap-4 rounded-3xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#162238] p-5 sm:p-6 shadow-sm">
+        <div className="flex flex-col gap-4 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#141619] p-5 sm:p-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-300">
@@ -347,7 +347,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
         {/* Mode A vs Mode B Comparison Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Mode A Card */}
-          <section className="rounded-3xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#162238] p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-sm">
+          <section className="rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#141619] p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -379,7 +379,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
                     : 'Scoped strictly to ONE Electron WebContentsView browser tabs; never alters host OS settings or ONE calls.')}
               </p>
 
-              <div className="rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3.5 text-xs text-slate-600 dark:text-slate-300 space-y-1">
+              <div className="rounded-lg border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-3.5 text-xs text-slate-600 dark:text-slate-300 space-y-1">
                 <div className="flex items-center justify-between">
                   <span>{zh ? '支持协议' : 'Protocols'}</span>
                   <span className="font-mono text-slate-800 dark:text-slate-100">HTTP · HTTPS · SOCKS5 (Remote DNS)</span>
@@ -408,7 +408,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
           </section>
 
           {/* Mode B Card */}
-          <section className="rounded-3xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#162238] p-5 sm:p-6 flex flex-col justify-between gap-4 shadow-sm">
+          <section className="rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#141619] p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -485,7 +485,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
         </div>
 
         {/* WireGuard Nodes List */}
-        <section className="rounded-3xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#162238] p-5 sm:p-6 space-y-4 shadow-sm">
+        <section className="rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#141619] p-5 sm:p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -501,7 +501,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
           </div>
 
           {!loading && nodes.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-white/20 bg-slate-50/70 dark:bg-white/[0.02] p-6 text-center space-y-2">
+            <div className="rounded-lg border border-dashed border-slate-300 dark:border-white/20 bg-slate-50/70 dark:bg-white/[0.02] p-6 text-center space-y-2">
               <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">
                 {zh ? '当前未接入任何 WireGuard 网关节点' : 'No WireGuard nodes configured'}
               </p>
@@ -516,7 +516,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
               {nodes.map((node) => (
                 <div
                   key={node.id}
-                  className={`rounded-2xl border p-4 transition-colors ${
+                  className={`rounded-lg border p-4 transition-colors ${
                     selectedNodeId === node.id
                       ? 'border-sky-400 dark:border-sky-400/60 bg-sky-50/50 dark:bg-sky-500/10'
                       : 'border-slate-200 dark:border-white/10 bg-slate-50/50 dark:bg-white/[0.03]'
@@ -566,7 +566,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
                       disabled={probingNodeId === node.id}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.06] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/10 disabled:opacity-50"
                     >
-                      <Activity className={`w-3.5 h-3.5 ${probingNodeId === node.id ? 'animate-pulse text-sky-500' : ''}`} />
+                      <Activity className={`w-3.5 h-3.5 ${probingNodeId === node.id ? ' text-sky-500' : ''}`} />
                       <span>{probingNodeId === node.id ? (zh ? '探测中...' : 'Probing...') : (zh ? '探测节点' : 'Probe')}</span>
                     </button>
                   </div>
@@ -581,7 +581,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
           {/* Register Form */}
           <form
             onSubmit={handleRegisterDevice}
-            className="lg:col-span-2 rounded-3xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#162238] p-5 sm:p-6 space-y-4 shadow-sm"
+            className="lg:col-span-2 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#141619] p-5 sm:p-6 space-y-4"
           >
             <div>
               <h2 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -682,7 +682,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
           </form>
 
           {/* Registered Devices Table */}
-          <div className="lg:col-span-3 rounded-3xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#162238] p-5 sm:p-6 space-y-4 shadow-sm">
+          <div className="lg:col-span-3 rounded-xl border border-slate-200 dark:border-white/12 bg-white dark:bg-[#141619] p-5 sm:p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-slate-900 dark:text-white">
                 {zh ? '已登记 VPN 设备' : 'Registered Devices'}
@@ -693,7 +693,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
             </div>
 
             {devices.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-200 dark:border-white/15 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              <div className="rounded-lg border border-dashed border-slate-200 dark:border-white/15 p-8 text-center text-xs text-slate-500 dark:text-slate-400">
                 {zh
                   ? '暂无已登记的 WireGuard 设备。可在左侧登记你的手机或电脑公钥。'
                   : 'No registered WireGuard devices yet.'}
@@ -703,7 +703,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
                 {devices.map((dev) => (
                   <div
                     key={dev.id}
-                    className="rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    className="rounded-lg border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
@@ -750,7 +750,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
 
         {/* Config Preview Panel */}
         {activeProfile && (
-          <section className="rounded-3xl border border-sky-300 dark:border-sky-500/40 bg-slate-900 text-slate-100 p-5 sm:p-6 space-y-3 shadow-lg">
+          <section className="rounded-xl border border-sky-300 dark:border-sky-500/40 bg-slate-900 text-slate-100 p-5 sm:p-6 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-white">
@@ -793,7 +793,7 @@ export const OneNetworkCenter: React.FC<OneNetworkCenterProps> = ({
                 </button>
               </div>
             </div>
-            <pre className="overflow-x-auto rounded-2xl bg-black/40 p-4 text-xs font-mono text-emerald-300 leading-relaxed">
+            <pre className="overflow-x-auto rounded-lg bg-black/40 p-4 text-xs font-mono text-emerald-300 leading-relaxed">
               {resolvedConfigText}
             </pre>
           </section>

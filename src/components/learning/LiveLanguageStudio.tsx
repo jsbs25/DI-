@@ -731,10 +731,10 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
 
   const shellCls =
     variant === 'embedded'
-      ? 'i2-glass w-full rounded-2xl text-[var(--i2-text)]'
+      ? 'i2-glass w-full rounded-lg text-[var(--i2-text)]'
       : isDay
-        ? 'border-[rgba(33,29,23,0.14)] bg-[#f7f8fa]/80 backdrop-blur-2xl text-[#211d17] shadow-[0_18px_48px_rgba(110,90,55,0.18)]'
-        : 'border-[rgba(255,255,255,0.22)] bg-[#14110c]/78 backdrop-blur-2xl text-[#f5f3ee] shadow-[0_20px_54px_rgba(0,0,0,0.55)]';
+        ? 'border-[rgba(33,29,23,0.14)] bg-[#f7f8fa]/80  text-[#211d17] '
+        : 'border-[rgba(255,255,255,0.22)] bg-[#14110c]/78  text-[#f5f3ee] ';
 
   const cardCls =
     variant === 'embedded'
@@ -752,14 +752,14 @@ export const LiveLanguageStudio: React.FC<LiveLanguageStudioProps> = ({
 
   const activePillCls =
     variant === 'embedded'
-      ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-[var(--i2-shadow-sm)]'
+      ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] '
       : isDay
-        ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-[var(--i2-shadow-sm)]'
-        : 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-[var(--i2-shadow-sm)]';
+        ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] '
+        : 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] ';
 
   const wrapperClass =
     variant === 'garden-drawer'
-      ? `pointer-events-auto fixed right-3 top-[calc(3.85rem+env(safe-area-inset-top))] bottom-[calc(4.6rem+env(safe-area-inset-bottom))] z-30 flex w-[min(94vw,430px)] flex-col overflow-hidden rounded-2xl border ${shellCls}`
+      ? `pointer-events-auto fixed right-3 top-[calc(3.85rem+env(safe-area-inset-top))] bottom-[calc(4.6rem+env(safe-area-inset-bottom))] z-30 flex w-[min(94vw,430px)] flex-col overflow-hidden rounded-lg border ${shellCls}`
       : `flex flex-col overflow-hidden ${shellCls}`;
 
   return (

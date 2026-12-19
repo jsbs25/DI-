@@ -455,7 +455,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 onClick={() => setTab('preview')}
                 className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                   effectiveTab === 'preview'
-                    ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                    ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] '
                     : 'text-[#6B7280] dark:text-[#9CA3AF]'
                 }`}
               >
@@ -467,7 +467,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 onClick={() => setTab('code')}
                 className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium transition-colors ${
                   effectiveTab === 'code'
-                    ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                    ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] '
                     : 'text-[#6B7280] dark:text-[#9CA3AF]'
                 }`}
               >
@@ -484,7 +484,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 onClick={() => setViewport('desktop')}
                 className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
                   viewport === 'desktop'
-                    ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                    ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] '
                     : 'text-[#6B7280] dark:text-[#9CA3AF]'
                 }`}
                 title={isZh ? '桌面视口' : 'Desktop viewport'}
@@ -496,7 +496,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 onClick={() => setViewport('mobile')}
                 className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
                   viewport === 'mobile'
-                    ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                    ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] '
                     : 'text-[#6B7280] dark:text-[#9CA3AF]'
                 }`}
                 title={isZh ? '移动端视口 (390px)' : 'Mobile viewport (390px)'}
@@ -611,7 +611,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
               sandbox="allow-scripts"
               className={
                 viewport === 'mobile'
-                  ? 'h-[700px] max-h-full w-[390px] max-w-full rounded-2xl border border-[#E5E7EB] dark:border-[#27272A] bg-white shadow-sm'
+                  ? 'h-[700px] max-h-full w-[390px] max-w-full rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-white '
                   : 'h-full min-h-[420px] w-full border-0 bg-white'
               }
             />

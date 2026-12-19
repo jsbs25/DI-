@@ -721,7 +721,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
   return (
     <aside
       dir={uiRtl ? 'rtl' : 'ltr'}
-      className={`fixed inset-y-0 ${uiRtl ? 'left-0 border-r' : 'right-0 border-l'} z-[225] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] w-full sm:w-[416px] flex flex-col shadow-2xl ${surface}`}
+      className={`fixed inset-y-0 ${uiRtl ? 'left-0 border-r' : 'right-0 border-l'} z-[225] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] w-full sm:w-[416px] flex flex-col  ${surface}`}
     >
       {/* Editorial Header */}
       <div className="px-5 py-4 border-b border-current/10 flex items-center justify-between gap-2 shrink-0">
@@ -796,7 +796,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
                 <MoreHorizontal className="w-4 h-4" />
               </button>
               {moreActionsOpen && (
-                <div className="absolute right-0 top-9 z-30 w-40 rounded-xl border border-current/12 bg-[var(--i2-bg)] p-1 shadow-lg">
+                <div className="absolute right-0 top-9 z-30 w-40 rounded-xl border border-current/12 bg-[var(--i2-bg)] p-1">
                   {secondaryActions.map((act) => (
                     <button
                       key={act.id}
@@ -1047,7 +1047,7 @@ export const AiReadingAssistant: React.FC<AiReadingAssistantProps> = ({
               {streaming && (
                 <span
                   aria-hidden
-                  className="inline-block w-1.5 h-4 ms-1 align-middle bg-[var(--i2-seal)]/75 animate-pulse rounded-xs"
+                  className="inline-block w-1.5 h-4 ms-1 align-middle bg-[var(--i2-seal)]/75 rounded-xs"
                 />
               )}
             </div>

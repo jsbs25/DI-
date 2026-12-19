@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, BookOpen, Brain, Landmark, Languages, Library, MapPin, Network, Search, Sparkles, User, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Brain, Landmark, Languages, Library, MapPin, Network, Search, Cpu, User, X } from 'lucide-react';
 import { Language, KnowledgeNode, Book } from '../../types/index.ts';
 import { translations } from '../../i18n/translations.ts';
 
@@ -23,7 +23,7 @@ const CATEGORIES: { id: string; label: Record<'zh' | 'en', string>; icon: React.
   { id: 'place', label: { zh: '地点', en: 'Places' }, icon: <MapPin className="h-3.5 w-3.5" /> },
   { id: 'language', label: { zh: '语言', en: 'Languages' }, icon: <Languages className="h-3.5 w-3.5" /> },
   { id: 'scientific_concept', label: { zh: '科学概念', en: 'Science' }, icon: <Brain className="h-3.5 w-3.5" /> },
-  { id: 'thought', label: { zh: '思想', en: 'Ideas' }, icon: <Sparkles className="h-3.5 w-3.5" /> },
+  { id: 'thought', label: { zh: '思想', en: 'Ideas' }, icon: <Cpu className="h-3.5 w-3.5" /> },
   { id: 'book', label: { zh: '文献', en: 'Works' }, icon: <BookOpen className="h-3.5 w-3.5" /> }
 ];
 
@@ -102,7 +102,7 @@ export const KnowledgeUniverse: React.FC<KnowledgeUniverseProps> = ({ lang, onOp
           {isZh ? '沿着文明、人物、地点、语言与思想之间的真实联系，探索人类知识网络。' : 'Explore the human knowledge network through real connections between civilizations, people, places, languages, and ideas.'}
         </p>
 
-        <div className="mt-6 flex items-center rounded-[22px] border border-[var(--color-one-border)] bg-white/[0.03] px-4 py-3 shadow-[var(--shadow-one-sm)] transition focus-within:border-[rgba(78,161,255,0.45)] focus-within:ring-2 focus-within:ring-[rgba(78,161,255,0.12)]">
+        <div className="mt-6 flex items-center rounded-xl border border-[var(--color-one-border)] bg-white/[0.03] px-4 py-3 transition focus-within:border-[rgba(78,161,255,0.45)] focus-within:ring-2 focus-within:ring-[rgba(78,161,255,0.12)]">
           <Search className="h-4 w-4 shrink-0 text-[var(--color-one-text-dim)]" />
           <input
             value={query}
@@ -140,9 +140,9 @@ export const KnowledgeUniverse: React.FC<KnowledgeUniverseProps> = ({ lang, onOp
           {isZh ? '正在探索知识网络…' : 'Exploring knowledge network…'}
         </div>
       )}
-      {!isLoading && error && <p className="rounded-2xl border border-red-500/20 bg-red-500/10 py-6 text-center text-sm text-red-200">{error}</p>}
+      {!isLoading && error && <p className="rounded-lg border border-red-500/20 bg-red-500/10 py-6 text-center text-sm text-red-200">{error}</p>}
       {!isLoading && !error && nodes.length === 0 && (
-        <p className="rounded-[28px] border border-dashed border-[var(--color-one-border-strong)] bg-white/[0.02] py-12 text-center text-sm text-[var(--color-one-text-muted)]">{t.noResults}</p>
+        <p className="rounded-xl border border-dashed border-[var(--color-one-border-strong)] bg-white/[0.02] py-12 text-center text-sm text-[var(--color-one-text-muted)]">{t.noResults}</p>
       )}
 
       {!isLoading && nodes.length > 0 && (
@@ -151,7 +151,7 @@ export const KnowledgeUniverse: React.FC<KnowledgeUniverseProps> = ({ lang, onOp
             <button
               key={node.id}
               onClick={() => openNode(node.id)}
-              className="group cursor-pointer rounded-[24px] border border-[var(--color-one-border)] bg-white/[0.03] p-5 text-left transition hover:-translate-y-0.5 hover:border-[var(--color-one-border-strong)] hover:bg-white/[0.05]"
+              className="group cursor-pointer rounded-xl border border-[var(--color-one-border)] bg-white/[0.03] p-5 text-left transition hover:-translate-y-0.5 hover:border-[var(--color-one-border-strong)] hover:bg-white/[0.05]"
             >
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-one-accent-soft)]">{nodeTypeLabel(node.type)}</span>
@@ -169,8 +169,8 @@ export const KnowledgeUniverse: React.FC<KnowledgeUniverseProps> = ({ lang, onOp
       )}
 
       {detail && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-xl sm:p-8">
-          <div className="my-8 w-full max-w-2xl overflow-hidden rounded-[28px] border border-[var(--color-one-border-strong)] bg-[color:var(--color-one-bg-elevated)] shadow-[var(--shadow-one-lg)]">
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 sm:p-8">
+          <div className="my-8 w-full max-w-2xl overflow-hidden rounded-xl border border-[var(--color-one-border-strong)] bg-[color:var(--color-one-bg-elevated)]">
             <div className="border-b border-[var(--color-one-border)] p-6 sm:p-8">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
@@ -195,7 +195,7 @@ export const KnowledgeUniverse: React.FC<KnowledgeUniverseProps> = ({ lang, onOp
                 <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold text-white"><Network className="h-4 w-4 text-[var(--color-one-accent)]" /><span>{t.relatedConnections}</span></h3>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {detail.related.map(n => (
-                    <button key={n.id} onClick={() => openNode(n.id)} className="cursor-pointer rounded-2xl border border-[var(--color-one-border)] bg-white/[0.02] p-3 text-left transition hover:border-[var(--color-one-border-strong)] hover:bg-white/[0.05]">
+                    <button key={n.id} onClick={() => openNode(n.id)} className="cursor-pointer rounded-lg border border-[var(--color-one-border)] bg-white/[0.02] p-3 text-left transition hover:border-[var(--color-one-border-strong)] hover:bg-white/[0.05]">
                       <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--color-one-accent-soft)]">{nodeTypeLabel(n.type)}</span>
                       <h4 className="mt-0.5 text-sm font-semibold text-white">{n.title}</h4>
                     </button>
@@ -209,7 +209,7 @@ export const KnowledgeUniverse: React.FC<KnowledgeUniverseProps> = ({ lang, onOp
                 <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold text-white"><Library className="h-4 w-4 text-[var(--color-one-accent)]" /><span>{t.relatedBooks}</span></h3>
                 <div className="space-y-3">
                   {detail.relatedBooks.map(book => (
-                    <div key={book.id} className="flex items-center gap-3 rounded-2xl border border-[var(--color-one-border)] bg-white/[0.02] p-3">
+                    <div key={book.id} className="flex items-center gap-3 rounded-lg border border-[var(--color-one-border)] bg-white/[0.02] p-3">
                       {book.coverImage && <img src={book.coverImage} alt={book.title} className="h-14 w-10 shrink-0 rounded-lg object-cover" />}
                       <div className="min-w-0 flex-1">
                         <h4 className="line-clamp-1 text-sm font-semibold text-white">{book.title}</h4>
@@ -224,7 +224,7 @@ export const KnowledgeUniverse: React.FC<KnowledgeUniverseProps> = ({ lang, onOp
 
             {onOpenLibrary && (
               <div className="px-6 pb-8 sm:px-8">
-                <button onClick={onOpenLibrary} className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-[var(--color-one-border)] bg-white/[0.02] py-3 text-sm font-medium text-[var(--color-one-text-muted)] transition hover:border-[var(--color-one-border-strong)] hover:bg-white/[0.05] hover:text-white">
+                <button onClick={onOpenLibrary} className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[var(--color-one-border)] bg-white/[0.02] py-3 text-sm font-medium text-[var(--color-one-text-muted)] transition hover:border-[var(--color-one-border-strong)] hover:bg-white/[0.05] hover:text-white">
                   <BookOpen className="h-4 w-4" /><span>{t.digitalLibrary}</span><ArrowRight className="h-4 w-4" />
                 </button>
               </div>

@@ -159,7 +159,7 @@ const PDF_THEME_TOKENS: Record<
     ink: '#1D1D1F',
     muted: '#736E66',
     border: 'rgba(30,29,27,0.10)',
-    chrome: 'bg-[#FCFBF9]/82 backdrop-blur-2xl border-[#E8E4DC]/80 text-[#1E1D1B]',
+    chrome: 'bg-[#FCFBF9]/82  border-[#E8E4DC]/80 text-[#1E1D1B]',
   },
   paper: {
     bg: '#FAF6EE',
@@ -167,7 +167,7 @@ const PDF_THEME_TOKENS: Record<
     ink: '#2B2623',
     muted: '#756857',
     border: 'rgba(33,28,22,0.10)',
-    chrome: 'bg-[#FAF6EE]/82 backdrop-blur-2xl border-[#E5DEC9]/80 text-[#211C16]',
+    chrome: 'bg-[#FAF6EE]/82  border-[#E5DEC9]/80 text-[#211C16]',
   },
   night: {
     bg: '#080809',
@@ -175,7 +175,7 @@ const PDF_THEME_TOKENS: Record<
     ink: '#E5E5EA',
     muted: '#9898A0',
     border: 'rgba(229,229,234,0.14)',
-    chrome: 'bg-[#141416]/88 backdrop-blur-2xl border-white/10 text-[#E5E5EA]',
+    chrome: 'bg-[#141416]/88  border-white/10 text-[#E5E5EA]',
   },
 };
 
@@ -661,7 +661,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
       <div
         onMouseUp={handleMouseUp}
         onTouchEnd={handleMouseUp}
-        className="relative mx-auto my-1.5 sm:my-3 select-text overflow-hidden rounded-[4px] bg-white shadow-[0_2px_16px_rgba(0,0,0,0.10)]"
+        className="relative mx-auto my-1.5 sm:my-3 select-text overflow-hidden rounded-[4px] bg-white"
         style={{
           width: `${Math.round(dimensions.w)}px`,
           height: `${Math.round(dimensions.h)}px`,
@@ -2091,6 +2091,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   // 翻页自动静默预查本页 Top 20 高频难词（双模式支持：排版阅读模式 + 原版 PDF 文字层）：
   // 自动跳过内置离线核心词库与已缓存词，把 20 词配额 100% 留给生僻/专业古籍难词，点词 0ms 瞬开！
   const prefetchedPagesRef = useRef<Set<string>>(new Set());
+  const prefetchingPagesRef = useRef<Set<string>>(new Set());
   useEffect(() => {
     const pageTxt =
       displayMode === 'reader'
@@ -2100,24 +2101,28 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     if (displayMode === 'reader' && readerLoadingPage === currentPage && !pageTextMap[currentPage]) return;
 
     const pageKey = `${book.id}:${currentPage}`;
-    if (prefetchedPagesRef.current.has(pageKey)) return;
-    prefetchedPagesRef.current.add(pageKey);
+    if (prefetchedPagesRef.current.has(pageKey) || prefetchingPagesRef.current.has(pageKey)) return;
 
     const topWords = extractWordPrefetchCandidates(pageTxt, 20);
-    if (topWords.length === 0) return;
+    if (topWords.length === 0) {
+      prefetchedPagesRef.current.add(pageKey);
+      return;
+    }
 
+    prefetchingPagesRef.current.add(pageKey);
     const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void prefetchWordsBatch(topWords, {
-        bookTitle: book.title,
-        lang: locale,
-        signal: controller.signal,
-      });
-    }, 180);
+    void prefetchWordsBatch(topWords, {
+      bookTitle: book.title,
+      lang: locale,
+      signal: controller.signal,
+    }).finally(() => {
+      prefetchingPagesRef.current.delete(pageKey);
+      if (!controller.signal.aborted) prefetchedPagesRef.current.add(pageKey);
+    });
 
     return () => {
-      window.clearTimeout(timer);
       controller.abort();
+      prefetchingPagesRef.current.delete(pageKey);
     };
   }, [activeReaderText, book.id, book.title, currentPage, displayMode, locale, pageTextMap, readerLoadingPage]);
 
@@ -2246,7 +2251,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       {/* Typography, Layout & Appearance Popover (anchored near bottom-right glass button) */}
       {showReaderSettings && (
         <div
-          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-[min(340px,92vw)] max-h-[75dvh] overflow-y-auto rounded-[24px] border p-4 shadow-[0_24px_60px_rgba(0,0,0,0.22)] backdrop-blur-2xl`}
+          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-[min(340px,92vw)] max-h-[75dvh] overflow-y-auto rounded-xl border p-4  `}
           style={{
             backgroundColor: glassSurfaceBg,
             borderColor: glassBorder,
@@ -2418,7 +2423,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           <aside
             className={`fixed top-[max(60px,calc(var(--one-safe-top)+52px))] bottom-[max(4rem,calc(var(--one-safe-bottom)+3rem))] ${
               uiRtl ? 'right-3.5 sm:right-6' : 'left-3.5 sm:left-6'
-            } w-80 max-w-[88vw] rounded-[24px] border backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.18)] flex flex-col z-[125] overflow-hidden`}
+            } w-80 max-w-[88vw] rounded-xl border   flex flex-col z-[125] overflow-hidden`}
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder, color: tStyle.ink }}
           >
             <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: glassBorder }}>
@@ -2986,7 +2991,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                     <img
                       src={activePagePreview}
                       alt={`${book.title} P.${currentPage}`}
-                      className="w-full max-w-[520px] max-h-[64dvh] object-contain rounded-lg shadow-[0_4px_20px_rgba(0,0,0,0.12)] bg-white"
+                      className="w-full max-w-[520px] max-h-[64dvh] object-contain rounded-lg bg-white"
                     />
                   )}
                   {readerPageError && (
@@ -3078,7 +3083,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
 
         {/* Contextual multi-word selection bar (Highlight / Instant Sentence Translate / Deep Explain) */}
         {selectedSnippet && !tappedWord && !fastTranslateTarget && (
-          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1E1D1B] text-[#FAF8F4] shadow-xl">
+          <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#1E1D1B] text-[#FAF8F4]">
             {onSaveHighlight && (
               <button
                 type="button"

@@ -291,15 +291,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   const cardSurface = isBossMode
     ? isLight
-      ? 'border-amber-300 bg-white text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.18)]'
-      : 'border-amber-500/40 bg-[#090C12] text-slate-100 shadow-2xl'
+      ? 'border-amber-300 bg-white text-slate-900 '
+      : 'border-amber-500/40 bg-[#090C12] text-slate-100 '
     : isCoupleMode
       ? isLight
-        ? 'border-pink-200 bg-[#fff5f8] text-[#4a102a] shadow-[0_24px_60px_rgba(236,72,153,0.18)]'
-        : 'border-pink-300/32 bg-[#2c0c1d] text-pink-50 shadow-2xl'
+        ? 'border-slate-200 bg-[#fff5f8] text-[#4a102a] '
+        : 'border-slate-300/32 bg-[#2c0c1d] text-slate-50 '
       : isLight
-        ? 'border-sky-200 bg-white text-slate-900 shadow-[0_24px_60px_rgba(15,23,42,0.16)]'
-        : 'border-sky-300/24 bg-[#071224] text-white shadow-2xl';
+        ? 'border-sky-200 bg-white text-slate-900 '
+        : 'border-sky-300/24 bg-[#071224] text-white ';
 
   const inputBase = isBossMode
     ? isLight
@@ -307,21 +307,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       : 'border-amber-500/45 bg-[#06080D] text-amber-200 focus:border-amber-400'
     : isCoupleMode
       ? isLight
-        ? 'border-pink-200 bg-white text-[#4a102a] focus:border-pink-400'
-        : 'border-pink-300/30 bg-[#200814] text-pink-50 focus:border-pink-400'
+        ? 'border-slate-200 bg-white text-[#4a102a] focus:border-slate-400'
+        : 'border-slate-300/30 bg-[#200814] text-slate-50 focus:border-slate-400'
       : isLight
         ? 'border-sky-200 bg-slate-50 text-slate-900 focus:border-sky-500'
         : 'border-sky-300/24 bg-slate-950/70 text-white focus:border-sky-400';
 
   return (
     <div
-      className={`fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-md ${
+      className={`fixed inset-0 z-[70] flex items-center justify-center p-4  ${
         coupleMember === '00002' ? 'pink-theme ' : ''
       }${
         isLight ? 'bg-slate-900/40' : 'bg-black/75'
       }`}
     >
-      <div className={`relative w-full max-w-md rounded-2xl border p-6 transition-colors duration-200 ${cardSurface}`}>
+      <div className={`relative w-full max-w-md rounded-lg border p-6 transition-colors duration-200 ${cardSurface}`}>
         <button
           type="button"
           onClick={onClose}
@@ -418,7 +418,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 className={`rounded-md py-1.5 font-medium cursor-pointer ${
                   resetMethod === 'email_otp'
                     ? isLight
-                      ? 'bg-white text-slate-900 shadow-xs'
+                      ? 'bg-white text-slate-900 '
                       : 'bg-slate-800 text-amber-300'
                     : isLight
                       ? 'text-slate-600'
@@ -436,7 +436,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 className={`rounded-md py-1.5 font-medium cursor-pointer ${
                   resetMethod === 'recovery_key'
                     ? isLight
-                      ? 'bg-white text-slate-900 shadow-xs'
+                      ? 'bg-white text-slate-900 '
                       : 'bg-slate-800 text-amber-300'
                     : isLight
                       ? 'text-slate-600'
@@ -659,9 +659,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             {(isCoupleMode || needFixedPassword) && !isBossMode && (
               <label className="block space-y-1.5">
-                <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-[#4a102a]' : 'text-pink-100'}`}>
+                <span className={`text-xs font-medium flex items-center justify-between ${isLight ? 'text-[#4a102a]' : 'text-slate-100'}`}>
                   <span className="inline-flex items-center gap-1.5">
-                    <Heart className="w-3.5 h-3.5 fill-pink-400 text-pink-400" />
+                    <Heart className="w-3.5 h-3.5 fill-slate-400 text-slate-400" />
                     <span>{isZh ? `夫妻专属私密口令 (${coupleMember || '001/002'})` : 'Couple Fixed Password'}</span>
                   </span>
                 </span>
@@ -686,7 +686,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     ? 'bg-amber-600 text-white hover:bg-amber-500'
                     : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                   : isCoupleMode
-                    ? 'bg-gradient-to-r from-pink-500 to-rose-400 text-white hover:brightness-110'
+                    ? 'bg-gradient-to-r from-slate-500 to-rose-400 text-white hover:brightness-110'
                     : isLight
                       ? 'bg-sky-600 text-white hover:bg-sky-500'
                       : 'bg-sky-400 text-slate-950 hover:bg-sky-300'

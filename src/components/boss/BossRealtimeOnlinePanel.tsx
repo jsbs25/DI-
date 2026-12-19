@@ -57,11 +57,11 @@ export const BossRealtimeOnlinePanel: React.FC<Props> = ({ isZh, isLight }) => {
   }, [load]);
 
   const card = isLight
-    ? 'rounded-xl border border-[var(--i2-card-border)] bg-[var(--i2-surface-elevated)] shadow-[var(--i2-shadow-xs)]'
+    ? 'rounded-xl border border-[var(--i2-card-border)] bg-[var(--i2-surface-elevated)] '
     : 'rounded-xl border border-slate-800 bg-[#0D111A]';
   const heading = isLight ? 'text-[var(--i2-text)]' : 'text-slate-100';
   const muted = isLight ? 'text-[var(--i2-text-muted)]' : 'text-slate-400';
-  const accentText = isLight ? 'text-[#B8381F]' : 'text-[#E0785A]';
+  const accentText = isLight ? 'text-[#1D4ED8]' : 'text-[#E0785A]';
   const subCard = isLight
     ? 'border border-[var(--i2-card-border)] bg-[var(--i2-fill-secondary)]'
     : 'border border-slate-800 bg-[#090C12]';
@@ -196,7 +196,7 @@ export const BossRealtimeOnlinePanel: React.FC<Props> = ({ isZh, isLight }) => {
                     <span className={`w-36 shrink-0 text-xs ${muted}`}>{g.label}</span>
                     <span className={`h-2.5 flex-1 overflow-hidden rounded-full ${subCard}`}>
                       <span
-                        className="block h-full rounded-full bg-[#B8381F]"
+                        className="block h-full rounded-full bg-[#1D4ED8]"
                         style={{ width: `${Math.max(4, Math.round((g.count / Math.max(1, ...data.guestLocations.map((x) => x.count))) * 100))}%` }}
                       />
                     </span>
@@ -226,7 +226,7 @@ export const BossRealtimeOnlinePanel: React.FC<Props> = ({ isZh, isLight }) => {
                     <span className={`w-20 shrink-0 text-xs ${muted}`}>{isZh ? f.labelZh : f.labelEn}</span>
                     <span className={`h-2.5 flex-1 overflow-hidden rounded-full ${subCard}`}>
                       <span
-                        className="block h-full rounded-full bg-[#B8381F]"
+                        className="block h-full rounded-full bg-[#1D4ED8]"
                         style={{ width: `${Math.max(4, Math.round((f.count / maxFeature) * 100))}%` }}
                       />
                     </span>
@@ -249,7 +249,7 @@ export const BossRealtimeOnlinePanel: React.FC<Props> = ({ isZh, isLight }) => {
                 <div key={t.minute} className="flex flex-1 flex-col items-center gap-1">
                   <span className={`font-mono text-[10px] tabular-nums ${muted}`}>{t.total > 0 ? t.total : ''}</span>
                   <div
-                    className="w-full rounded-t bg-[#B8381F] opacity-80"
+                    className="w-full rounded-t bg-[#1D4ED8] opacity-80"
                     style={{ height: `${Math.max(t.total > 0 ? 6 : 2, Math.round((t.total / maxTrend) * 88))}px` }}
                     title={`${t.minute} · ${t.total} (${t.guests} ${isZh ? '游客' : 'guests'} / ${t.members} ${isZh ? '登录' : 'members'})`}
                   />

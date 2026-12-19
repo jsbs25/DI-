@@ -372,7 +372,7 @@ function flashAgentHighlight(el: HTMLElement) {
   const prevOffset = el.style.outlineOffset;
   const prevTransition = el.style.transition;
   el.style.transition = 'outline 180ms ease';
-  el.style.outline = '2px solid #E5C17D';
+  el.style.outline = '2px solid #60A5FA';
   el.style.outlineOffset = '3px';
   setTimeout(() => {
     el.style.outline = prevOutline;

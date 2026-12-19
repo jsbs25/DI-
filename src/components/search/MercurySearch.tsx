@@ -9,7 +9,7 @@ import {
   Network,
   PenTool,
   Search,
-  Sparkles,
+  Cpu,
   Trash2,
   User as UserIcon,
   Users2,
@@ -236,7 +236,7 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
           </p>
 
           <form ref={searchFormRef} onSubmit={onSubmit} className="relative mt-6">
-            <div className="flex flex-col gap-2 rounded-2xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-bg)] p-2 shadow-xs sm:flex-row sm:items-center sm:px-3.5 sm:py-2">
+            <div className="flex flex-col gap-2 rounded-lg border border-[var(--color-one-border-strong)] bg-[var(--color-one-bg)] p-2 sm:flex-row sm:items-center sm:px-3.5 sm:py-2">
               <div className="flex min-w-0 flex-1 items-center gap-3">
                 <Search className="h-4.5 w-4.5 shrink-0 text-[var(--color-one-text-dim)]" />
                 <input
@@ -334,7 +334,7 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
           <section className="i2-card p-5 sm:p-6">
             <div className="mb-3 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-one-accent)]">
-                <Sparkles className="h-4 w-4" />
+                <Cpu className="h-4 w-4" />
                 <span>{isZh ? 'ONE AI 检索综述' : 'ONE AI Synthesis'}</span>
               </div>
               <span className="text-[11px] text-[var(--color-one-text-dim)]">{submittedQuery}</span>
@@ -353,14 +353,14 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
         )}
 
         {searching && (
-          <div className="rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-10 text-center text-xs text-[var(--color-one-text-muted)]">
+          <div className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-10 text-center text-xs text-[var(--color-one-text-muted)]">
             <Loader2 className="mx-auto mb-2.5 h-6 w-6 animate-spin text-[var(--color-one-accent)]" />
             {isZh ? '正在检索馆藏与站内内容…' : 'Searching across ONE…'}
           </div>
         )}
 
         {!searching && submittedQuery && results && totalCount === 0 && !aiAnswer && (
-          <div className="rounded-[24px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] p-10 text-center text-sm text-[var(--color-one-text-muted)]">
+          <div className="rounded-xl border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] p-10 text-center text-sm text-[var(--color-one-text-muted)]">
             {isZh ? `未找到与「${submittedQuery}」相关的站内内容。` : `No matching items for "${submittedQuery}".`}
           </div>
         )}
@@ -462,7 +462,7 @@ export const MercurySearch: React.FC<MercurySearchProps> = ({
         )}
 
         {!searching && !submittedQuery && (
-          <div className="rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-10 text-center text-sm text-[var(--color-one-text-muted)]">
+          <div className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-10 text-center text-sm text-[var(--color-one-text-muted)]">
             {isZh ? '输入关键词或问题，由统一 ONE AI 实时解答并同步检索站内馆藏。' : 'Type a question or keyword for unified ONE AI synthesis and instant catalog search.'}
           </div>
         )}

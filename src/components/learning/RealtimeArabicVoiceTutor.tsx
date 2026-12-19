@@ -2261,11 +2261,11 @@ export const RealtimeArabicVoiceTutor: React.FC<{ lang: Language; memberNumber?:
 
   const statusDotClass =
     status === 'speaking'
-      ? 'bg-[#2563EB] animate-pulse'
+      ? 'bg-[#2563EB] '
       : status === 'listening'
-        ? 'bg-emerald-500 animate-pulse'
+        ? 'bg-emerald-500 '
         : status === 'connecting' || status === 'thinking'
-          ? 'bg-amber-500 animate-pulse'
+          ? 'bg-amber-500 '
           : 'bg-[var(--color-one-text-dim)]/50';
 
   return (

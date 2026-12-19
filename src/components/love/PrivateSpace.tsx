@@ -35,7 +35,7 @@ export const PrivateSpace: React.FC<PrivateSpaceProps> = ({
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-4 py-3.5 text-left transition active:scale-[0.99] cursor-pointer"
+      className="flex w-full items-center gap-3 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-4 py-3.5 text-left transition active:scale-[0.99] cursor-pointer"
     >
       <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${accent ? 'bg-[var(--color-one-accent)] text-white' : 'bg-[var(--color-one-surface)] text-[var(--color-one-text)]'}`}>{icon}</span>
       <span className="min-w-0 flex-1">
@@ -64,7 +64,7 @@ export const PrivateSpace: React.FC<PrivateSpaceProps> = ({
           </button>
         </div>
 
-        <div className="mt-5 rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+        <div className="mt-5 rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
           <p className="text-sm font-semibold text-[var(--color-one-text)]">{currentUser.displayName}</p>
           <p className="mt-0.5 text-xs text-[var(--color-one-text-muted)]">
             {isZh ? `成员编号 ${memberLabel} · ${permanent ? '永久有效' : `有效期至 ${expires ? new Date(expires).toLocaleDateString() : ''}`}` : `Member ${memberLabel}`}

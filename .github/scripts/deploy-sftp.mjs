@@ -158,7 +158,10 @@ async function main() {
     console.log(`Uploading ${allFiles.length} application files (protected data paths strictly untouched)...`);
 
     // Upload files with bounded concurrency
-    const concurrency = 6;
+    // Keep the SSH/SFTP request budget bounded while allowing enough independent file transfers
+    // to avoid serializing tens of thousands of small production dependency files.
+    const concurrency = 24;
+    const fastPutOptions = { concurrency: 16, chunkSize: 64 * 1024 };
     let uploaded = 0;
     let cursor = 0;
 
@@ -172,7 +175,7 @@ async function main() {
         const remoteFile = joinRemote(REMOTE_BASE, item.rel);
         const remoteParent = path.posix.dirname(remoteFile);
         await ensureRemoteDir(sftp, remoteParent, createdDirs);
-        await sftp.fastPut(item.abs, remoteFile);
+        await sftp.fastPut(item.abs, remoteFile, fastPutOptions);
         uploaded += 1;
         if (uploaded % 100 === 0 || uploaded === allFiles.length) {
           console.log(`Progress: ${uploaded}/${allFiles.length} files uploaded`);

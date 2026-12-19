@@ -260,7 +260,7 @@ export function ExternalRecordCard({
 
   const arabic = isArabicText(record.title) || record.language === 'ar';
   return (
-    <article className="rounded-[20px] border border-[rgba(70,76,84,.22)] dark:border-[var(--i2-border)] bg-white/60 dark:bg-[var(--i2-surface-elevated)] backdrop-blur-md p-3 flex gap-3 shadow-[0_1px_2px_rgba(38,41,46,.04),0_10px_28px_-16px_rgba(38,41,46,.16)]">
+    <article className="rounded-xl border border-[rgba(70,76,84,.22)] dark:border-[var(--i2-border)] bg-white/60 dark:bg-[var(--i2-surface-elevated)] p-3 flex gap-3">
       {record.coverImage ? (
         <img
           src={record.coverImage}
@@ -319,7 +319,7 @@ export function ExternalRecordCard({
               type="button"
               disabled={importing}
               onClick={() => void handleImport()}
-              className="rounded-lg bg-[var(--i2-seal)] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1 shadow-[0_1px_2px_rgba(184,56,31,.25)] transition-transform duration-150 active:scale-[0.96]"
+              className="rounded-lg bg-[var(--i2-seal)] text-white ps-2.5 pe-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 flex items-center gap-1 transition-transform duration-150 active:scale-[0.96]"
             >
               {importing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               {importing ? t.importing : t.importBtn}
@@ -452,7 +452,7 @@ export function ExternalBookSearch({
       </div>
 
       {sharedQuery === undefined && (<form
-        className="sticky top-2 z-20 flex gap-2 rounded-3xl bg-[var(--i2-surface-elevated)]/85 backdrop-blur-xl p-1.5 -m-1.5 shadow-[0_10px_30px_-14px_rgba(38,41,46,.28)]"
+        className="sticky top-2 z-20 flex gap-2 rounded-xl bg-[var(--i2-surface-elevated)]/85 p-1.5 -m-1.5"
         onSubmit={e => {
           e.preventDefault();
           void runSearch();
@@ -467,13 +467,13 @@ export function ExternalBookSearch({
             onChange={e => handleQueryChange(e.target.value)}
             placeholder={t.placeholder}
             style={isArabicText(query) ? { fontFamily: ARABIC_FONT } : undefined}
-            className="w-full min-h-[50px] rounded-2xl border-2 border-[rgba(70,76,84,.35)] dark:border-[var(--i2-border)] bg-white dark:bg-[var(--i2-surface-elevated)] ps-11 pe-3.5 py-3 text-[16px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] dark:placeholder:text-[var(--i2-text-tertiary)] outline-none shadow-[0_1px_2px_rgba(38,41,46,.06),0_8px_24px_-12px_rgba(38,41,46,.18)] transition-[border-color,box-shadow] duration-150 focus:border-[var(--i2-seal)] focus:shadow-[0_0_0_3px_rgba(184,56,31,.16),0_8px_24px_-12px_rgba(38,41,46,.18)]"
+            className="w-full min-h-[50px] rounded-lg border-2 border-[rgba(70,76,84,.35)] dark:border-[var(--i2-border)] bg-white dark:bg-[var(--i2-surface-elevated)] ps-11 pe-3.5 py-3 text-[16px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] dark:placeholder:text-[var(--i2-text-tertiary)] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[var(--i2-seal)] focus:"
           />
         </div>
         <button
           type="submit"
           disabled={loading || !query.trim()}
-          className="shrink-0 rounded-2xl bg-[var(--i2-seal)] text-white ps-3.5 pe-4 py-3 text-[13.5px] font-medium disabled:opacity-50 flex items-center gap-1.5 shadow-[0_1px_2px_rgba(184,56,31,.25),0_8px_20px_-8px_rgba(184,56,31,.45)] transition-transform duration-150 active:scale-[0.96]"
+          className="shrink-0 rounded-lg bg-[var(--i2-seal)] text-white ps-3.5 pe-4 py-3 text-[13.5px] font-medium disabled:opacity-50 flex items-center gap-1.5 transition-transform duration-150 active:scale-[0.96]"
         >
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
           {t.search}

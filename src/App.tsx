@@ -3,9 +3,8 @@ import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, Creator
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
 // 入场动画已撤（2026-12-13 用户下令「入场动画不要」）：组件代码保留在 components/home/EntranceSplash.tsx，不再渲染入口，打开直接进庭院。
-import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
-import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
+import { getCompanionEdition } from './components/ai/companionEditions.ts';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 // 悬浮 AI 已下线（2026-12-01 用户定版）：组件代码保留在 components/ai/HolographicAICompanion.tsx，不再渲染入口。
 import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
@@ -335,17 +334,6 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   // 001/002 专属：拥有爱情的主界面（普通会员没有）
   const loveEdition = getCompanionEdition(currentUser?.memberNumber);
-  // 底部导航正中间的活 AI 形象（与原主页 OneHome 同一解析逻辑，阶段 3 提升到 App 常驻挂载）
-  const navCompanionEdition = useMemo(() => {
-    const exclusive = getCompanionEdition(currentUser?.memberNumber);
-    if (exclusive) return exclusive;
-    let gender: MemberCompanionGender | null = null;
-    try {
-      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
-      if (saved === 'boy' || saved === 'girl') gender = saved;
-    } catch { /* ignore */ }
-    return getMemberCompanionEdition(gender);
-  }, [currentUser?.memberNumber]);
   // 002 粉色范围定版：只有庭院主页（globe）的文字/界面是粉色；
   // 建筑原色、顶栏原色、点进功能页后全部恢复原来的颜色。
   // 粉色跟账号走（妻子 002），不跟伴侣形象走。
@@ -1246,15 +1234,11 @@ export default function App() {
   // 平板/电脑端左侧导航所有页常驻（2026-12-15 用户定版：实时翻译/AI 中心也不许消失）；
   // 仅 Boss 会话、沉浸模式、阅读器沉浸阅读时隐藏。
   const showDesktopSidebar = !isBossSession && !immersive && !libraryReaderActive;
-  // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
-  // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
-  // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
-  const showMobileNav = !isBossSession && !immersive; // 底导航全页常驻含 AI 中心/同传（2026-12-15 定版）
 
   return (
     <PlayerProvider>
-    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-[100dvh] w-full max-w-full bg-[var(--qi-bg)] text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
-      {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] backdrop-blur-[var(--i2-blur-lg)] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
+    <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-[100dvh] w-full max-w-full text-[var(--color-one-text)] font-sans overflow-x-clip transition-colors">
+      {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-glass-bg-strong)] text-[var(--i2-text)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--i2-text-secondary)]" /><span>{welcomeToast}</span></div>}
 
       <Suspense fallback={null}>
       <DesktopSidebar
@@ -1308,7 +1292,7 @@ export default function App() {
           {incomingBanners.map((b) => (
             <div
               key={b.id}
-              className="pointer-events-auto flex items-start gap-2.5 rounded-2xl border border-sky-300/35 bg-[#081529]/90 px-3 py-2.5 text-slate-100 shadow-[0_14px_38px_rgba(2,10,24,0.58)] backdrop-blur-2xl transition-transform duration-200"
+              className="pointer-events-auto flex items-start gap-2.5 rounded-lg border border-sky-300/35 bg-[#081529]/90 px-3 py-2.5 text-slate-100 transition-transform duration-200"
             >
               <button
                 type="button"
@@ -1477,7 +1461,7 @@ export default function App() {
           drawerMode={currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen}
           workspaceClassName={
             currentTab !== 'chat' && currentTab !== 'interpreter' && agentSnap.commDrawerOpen
-              ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] shadow-2xl border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
+              ? 'fixed top-[var(--one-vv-top,0px)] h-[var(--one-vvh,100dvh)] right-0 z-[78] w-full max-w-[420px] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)]  border-l border-[var(--color-one-border)] bg-[var(--color-one-bg)] flex flex-col min-h-0'
               : 'h-full w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex flex-col min-h-0'
           }
           quickAction={messengerQuickAction}
@@ -1617,7 +1601,7 @@ export default function App() {
         {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}
         {currentTab === 'settings' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
+            <div className="i2-card i2-vars-original max-w-lg w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
               <div className="flex flex-wrap gap-2">
@@ -1629,7 +1613,7 @@ export default function App() {
         )}
         {currentTab === 'profile' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
+            <div className="i2-card i2-vars-original max-w-lg w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'个人主页':'Profile'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
               <div className="flex flex-wrap gap-2">
@@ -1642,7 +1626,7 @@ export default function App() {
         )}
         {currentTab === 'call' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="i2-card i2-vars-original max-w-lg w-full rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4 shadow-sm">
+            <div className="i2-card i2-vars-original max-w-lg w-full rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-6 sm:p-8 space-y-4">
               <h1 className="i2-section-title text-xl font-semibold text-[var(--color-one-text)]">{lang==='zh'?'通话':'Calls'}</h1>
               <p className="text-sm text-[var(--color-one-text-muted)] leading-relaxed">{lang==='zh'?'你可以在通讯中心或右下角悬浮通信入口发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications or the floating communication dock without leaving your current page.'}</p>
               <div className="flex flex-wrap gap-2">
@@ -1670,13 +1654,13 @@ export default function App() {
 
 
       {!isSpaceExperience && (
-        <footer className="w-full border-t border-sky-400/18 bg-white/65 dark:bg-[#061122]/78 backdrop-blur-xl py-5 px-4 text-xs text-[var(--color-one-text-muted)]">
+        <footer className="w-full border-t border-sky-400/18 bg-white/65 dark:bg-[#061122]/78 py-5 px-4 text-xs text-[var(--color-one-text-muted)]">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <ParadiseBrandEmblem variant="medallion" size={24} surface={theme === 'dark' ? 'dark' : 'light'} />
               <span className="font-semibold text-[var(--color-one-text)] tracking-[0.14em]">EARTH ONE</span>
             </div>
-            <div className="flex items-center gap-3 text-[11px] text-[var(--color-one-text-muted)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-sky-600 dark:text-cyan-300"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
+            <div className="flex items-center gap-3 text-[11px] text-[var(--color-one-text-muted)]"><span>{t.motto}</span><span className="flex items-center gap-1 text-sky-600 dark:text-blue-300"><ShieldCheck className="w-3.5 h-3.5" /><span>{t.locationPrivate}</span></span></div>
           </div>
         </footer>
       )}
@@ -1697,27 +1681,10 @@ export default function App() {
           type="button"
           onClick={() => { window.dispatchEvent(new Event('one-close-live-companion')); navigateToTab('globe'); }}
           aria-label={lang === 'zh' ? '返回主页' : 'Back to home'}
-          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/85 text-white shadow-lg backdrop-blur transition active:scale-[0.96]"
+          className="fixed left-3 top-[calc(env(safe-area-inset-top,0px)+64px)] z-[90] flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/85 text-white transition active:scale-[0.96]"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
         </button>
-      )}
-      {/* 阶段 3：手机底部悬浮导航常驻（正中间活 AI）。002 粉色只在主页，专属叫法全站一致；功能页恢复原色 */}
-      {showMobileNav && !libraryReaderActive && (
-        <HomeBottomNav
-          lang={lang}
-          currentTab={currentTab}
-          onSelectTab={navigateToTab}
-          unreadCommCount={Math.max(
-            conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
-            unreadSummary.totalBadge
-          )}
-          pinkTheme={currentUser?.memberNumber === '00002' && currentTab === 'globe'}
-          wifeNames={currentUser?.memberNumber === '00002'}
-          hideCommunication={!currentUser}
-          companionEdition={navCompanionEdition}
-          onOpenAiChat={() => navigateToTab('aihub')}
-        />
       )}
     </div>
     </PlayerProvider>

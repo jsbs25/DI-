@@ -223,7 +223,7 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
           else onSelect();
         }
       }}
-      className={`group flex flex-col text-left cursor-pointer rounded-2xl p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
+      className={`group flex flex-col text-left cursor-pointer rounded-lg p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
         isSelected
           ? 'bg-black/[0.04] dark:bg-white/[0.07]'
           : 'hover:bg-black/[0.025] dark:hover:bg-white/[0.04]'
@@ -244,7 +244,7 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
             type="button"
             onClick={onToggleFavorite}
             aria-label={isFavorite ? 'Remove favorite' : 'Add favorite'}
-            className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center backdrop-blur-md transition-opacity ${
+            className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center  transition-opacity ${
               isFavorite
                 ? 'opacity-100 bg-black/50 text-[#F5C04F]'
                 : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-black/40 text-white/90 hover:bg-black/60'
@@ -378,7 +378,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
           onOpen();
         }
       }}
-      className={`group flex flex-col text-left cursor-pointer rounded-2xl p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 hover:bg-black/[0.025] dark:hover:bg-white/[0.04] ${
+      className={`group flex flex-col text-left cursor-pointer rounded-lg p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 hover:bg-black/[0.025] dark:hover:bg-white/[0.04] ${
         isOpening ? 'opacity-80 pointer-events-none' : ''
       }`}
     >
@@ -392,7 +392,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
           className="!w-full !h-full !rounded-[5px] transition-transform duration-200 group-hover:-translate-y-1"
         />
         {isOpening && (
-          <div className="absolute inset-0 rounded-[5px] bg-black/45 backdrop-blur-[2px] flex flex-col items-center justify-center gap-1.5 text-white">
+          <div className="absolute inset-0 rounded-[5px] bg-black/45 -[2px] flex flex-col items-center justify-center gap-1.5 text-white">
             <Loader2 className="w-5 h-5 animate-spin" />
             <span className="text-[11px] font-medium">
               {locale === 'en' ? 'Opening full book…' : locale === 'ar' ? 'جارٍ فتح الكتاب…' : '正在导入全本…'}

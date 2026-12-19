@@ -14112,6 +14112,76 @@ async function startServer() {
   } catch (err) {
     console.warn('[ONE Library Intelligence] 挂载失败（不影响主服务）:', err);
   }
+
+  // 将现有个人书架的正文显式加入私有知识索引。只复制可见且确实在当前用户书架中的书，
+  // 不修改原书、不触碰原始文件；所有索引均按当前 session user.id 写入 owner_id。
+  app.post('/api/library-intel/sync-existing-book/:bookId', async (req, res) => {
+    if (!libraryIntelHandles?.isEnabled || !libraryIntelHandles.db) {
+      return res.status(404).json({ success: false, error: '图书智能索引当前未启用。' });
+    }
+    const user = requireSessionUser(req, res);
+    if (!user) return;
+    if (!verifyMutationOrigin(req, res)) return;
+
+    const book = requireVisibleBook(req, res, String(req.params.bookId || ''));
+    if (!book) return;
+    const isSavedToCurrentShelf = store.getBookShelf(user.id).some((item) => item.bookId === book.id);
+    if (!isSavedToCurrentShelf) {
+      return res.status(404).json({ success: false, error: '这本书不在当前账号的个人书架中。' });
+    }
+
+    const sourceChapters = Array.isArray(book.chapters) ? book.chapters : [];
+    const readableChapters = sourceChapters
+      .map((chapter) => ({
+        title: String(chapter.title || '').trim(),
+        content: String(chapter.content || '').trim(),
+      }))
+      .filter((chapter) => chapter.content.length > 0);
+    if (readableChapters.length === 0) {
+      return res.status(422).json({
+        success: false,
+        code: 'NO_EXTRACTED_TEXT',
+        error: '这本书目前没有可建立索引的正文。扫描 PDF 请先完成 OCR，外部书籍请先取得可用全文。',
+      });
+    }
+
+    const text = readableChapters
+      .map((chapter) => [chapter.title, chapter.content].filter(Boolean).join('\n'))
+      .join('\n\n');
+    const byteLength = Buffer.byteLength(text, 'utf8');
+    if (byteLength > 64 * 1024 * 1024) {
+      return res.status(413).json({ success: false, error: '正文超过 64MB 索引上限，请拆分后再索引。' });
+    }
+
+    try {
+      const { ingestDocument } = await import('./server/libraryIntel/ingest.ts');
+      const result = await ingestDocument(libraryIntelHandles.db, {
+        userId: user.id,
+        title: book.title,
+        author: book.author || undefined,
+        source: 'one-library-shelf',
+        visibility: 'private',
+        fileName: 'one-library-shelf-book.txt',
+        buffer: Buffer.from(text, 'utf8'),
+      });
+      return res.status(result.deduped ? 200 : 201).json({
+        success: true,
+        docId: result.docId,
+        status: result.status,
+        deduplicated: result.deduped,
+        notice: result.deduped
+          ? '这本书的知识索引已经存在，无需重复建立。'
+          : '已为当前账号建立独立的全文检索索引；原书与书架数据保持不变。',
+      });
+    } catch (err) {
+      console.error('[ONE Library Intelligence] Existing shelf indexing failed:', err);
+      return res.status(422).json({
+        success: false,
+        error: err instanceof Error ? err.message.slice(0, 240) : '建立索引失败。',
+      });
+    }
+  });
+
   // ONE LANGUAGE INTELLIGENCE：语言智能挂载（ONE_LANGUAGE_INTEL 开关控制；
   // 关时直接 return 不挂载任何路由零行为变化；必须在 vite 中间件/SPA fallback 之前）。
   try {

@@ -8,7 +8,7 @@ import {
   XCircle,
   HelpCircle,
   RotateCcw,
-  Sparkles,
+  Cpu,
   ArrowRight,
   Globe2
 } from 'lucide-react';
@@ -221,9 +221,9 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
   return (
     <div className="w-full max-w-3xl mx-auto space-y-6">
       {/* Header Info */}
-      <div className="flex items-center justify-between p-4 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs shadow-lg">
+      <div className="flex items-center justify-between p-4 rounded-lg bg-slate-900/90 border border-slate-800 text-xs">
         <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-1.5 text-cyan-400 font-mono font-bold">
+          <div className="flex items-center space-x-1.5 text-blue-400 font-mono font-bold">
             <Compass className="w-4 h-4" />
             <span>PLANET GEOGUESSR</span>
           </div>
@@ -239,7 +239,7 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
             <span>Score: {score}</span>
           </div>
           {streak > 1 && (
-            <div className="px-2 py-0.5 rounded-full bg-cyan-950 border border-cyan-500/40 text-cyan-300 font-mono text-[10px] font-bold animate-pulse">
+            <div className="px-2 py-0.5 rounded-full bg-blue-950 border border-blue-500/40 text-blue-300 font-mono text-[10px] font-bold">
               {streak}x STREAK 🔥
             </div>
           )}
@@ -247,9 +247,9 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
       </div>
 
       {!quizFinished ? (
-        <div className="rounded-3xl bg-slate-900/80 border border-slate-800 overflow-hidden shadow-2xl p-6 space-y-6">
+        <div className="rounded-xl bg-slate-900/80 border border-slate-800 overflow-hidden p-6 space-y-6">
           {/* Landmark Satellite / Photographic Viewport */}
-          <div className="relative rounded-2xl overflow-hidden aspect-video bg-slate-950 border border-slate-800 shadow-inner group">
+          <div className="relative rounded-lg overflow-hidden aspect-video bg-slate-950 border border-slate-800 group">
             <img
               src={currentLandmark.image}
               alt="Global Landmark"
@@ -257,8 +257,8 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
             />
             <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-transparent to-transparent opacity-80" />
 
-            <div className="absolute top-3 left-3 px-3 py-1 rounded-xl bg-slate-950/80 border border-slate-800 backdrop-blur-md text-[11px] font-mono text-cyan-400 flex items-center space-x-1.5">
-              <MapPin className="w-3 h-3 text-cyan-400" />
+            <div className="absolute top-3 left-3 px-3 py-1 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] font-mono text-blue-400 flex items-center space-x-1.5">
+              <MapPin className="w-3 h-3 text-blue-400" />
               <span>
                 Coordinates: {currentLandmark.coordinates.lat.toFixed(2)}°, {currentLandmark.coordinates.lng.toFixed(2)}°
               </span>
@@ -267,7 +267,7 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
             {selectedOption !== null && onFlyTo && (
               <button
                 onClick={() => onFlyTo(currentLandmark.coordinates)}
-                className="absolute top-3 right-3 px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold shadow-lg flex items-center space-x-1.5 cursor-pointer transition-all"
+                className="absolute top-3 right-3 px-3 py-1.5 rounded-xl bg-blue-500 hover:bg-blue-400 text-slate-950 text-xs font-bold flex items-center space-x-1.5 cursor-pointer transition-all"
               >
                 <Globe2 className="w-3.5 h-3.5" />
                 <span>Fly Here on 3D Earth</span>
@@ -285,13 +285,13 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="text-slate-400 font-medium flex items-center space-x-1.5">
-                <HelpCircle className="w-3.5 h-3.5 text-cyan-400" />
+                <HelpCircle className="w-3.5 h-3.5 text-blue-400" />
                 <span>Planetary Intelligence Clues:</span>
               </span>
               {revealedClues < currentLandmark.clues.length && selectedOption === null && (
                 <button
                   onClick={() => setRevealedClues(r => r + 1)}
-                  className="text-[11px] text-cyan-400 hover:text-cyan-300 underline cursor-pointer"
+                  className="text-[11px] text-blue-400 hover:text-blue-300 underline cursor-pointer"
                 >
                   Reveal Hint (-25 pts)
                 </button>
@@ -302,7 +302,7 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
               {currentLandmark.clues.slice(0, revealedClues).map((clue, idx) => (
                 <div
                   key={idx}
-                  className="px-3.5 py-2 rounded-xl bg-cyan-950/30 border border-cyan-800/40 text-cyan-200 text-xs animate-in fade-in"
+                  className="px-3.5 py-2 rounded-xl bg-blue-950/30 border border-blue-800/40 text-blue-200 text-xs animate-in fade-in"
                 >
                   💡 Clue #{idx + 1}: {clue}
                 </div>
@@ -333,7 +333,7 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
                   key={idx}
                   onClick={() => handleSelectOption(idx)}
                   disabled={hasAnswered}
-                  className={`p-3.5 rounded-2xl border text-left text-xs sm:text-sm font-medium transition-all flex items-center justify-between cursor-pointer ${btnStyle}`}
+                  className={`p-3.5 rounded-lg border text-left text-xs sm:text-sm font-medium transition-all flex items-center justify-between cursor-pointer ${btnStyle}`}
                 >
                   <div>
                     <div className="font-bold text-slate-100">{opt.name}</div>
@@ -348,9 +348,9 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
 
           {/* Answer Educational Fact Card */}
           {selectedOption !== null && (
-            <div className="p-4 rounded-2xl bg-cyan-950/40 border border-cyan-600/40 space-y-2 animate-in fade-in">
-              <div className="flex items-center space-x-2 text-cyan-300 font-bold text-xs">
-                <Sparkles className="w-4 h-4 text-cyan-400" />
+            <div className="p-4 rounded-lg bg-blue-950/40 border border-blue-600/40 space-y-2 animate-in fade-in">
+              <div className="flex items-center space-x-2 text-blue-300 font-bold text-xs">
+                <Cpu className="w-4 h-4 text-blue-400" />
                 <span>Geographic & Historical Intelligence:</span>
               </div>
               <p className="text-xs text-slate-300 leading-relaxed">{currentLandmark.fact}</p>
@@ -358,7 +358,7 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
               <div className="flex justify-end pt-2">
                 <button
                   onClick={handleNext}
-                  className="px-5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs shadow-md flex items-center space-x-1.5 cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-blue-500 hover:bg-blue-400 text-slate-950 font-bold text-xs flex items-center space-x-1.5 cursor-pointer"
                 >
                   <span>{currentIndex < LANDMARKS.length - 1 ? 'Next Landmark' : 'View Expedition Results'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -368,12 +368,12 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
           )}
         </div>
       ) : (
-        <div className="p-8 rounded-3xl bg-slate-900/80 border border-slate-800 text-center space-y-4 shadow-2xl">
+        <div className="p-8 rounded-xl bg-slate-900/80 border border-slate-800 text-center space-y-4">
           <Trophy className="w-16 h-16 text-amber-400 mx-auto" />
           <h2 className="text-2xl font-bold text-slate-100">Expedition Completed!</h2>
           <p className="text-sm text-slate-300">
             You achieved an expedition score of{' '}
-            <span className="font-mono font-bold text-cyan-400 text-lg">{score}</span> points!
+            <span className="font-mono font-bold text-blue-400 text-lg">{score}</span> points!
           </p>
           <div className="text-xs text-slate-400">
             {score > 600 ? '🎖️ Planetary Master Navigator' : '🌍 Experienced Global Explorer'}
@@ -382,7 +382,7 @@ export const GeoGuesserGame: React.FC<{ lang?: string; onFlyTo?: (coords: { lat:
           <div className="pt-2">
             <button
               onClick={handleReset}
-              className="px-6 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs shadow-lg cursor-pointer flex items-center space-x-2 mx-auto"
+              className="px-6 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-400 text-slate-950 font-bold text-xs cursor-pointer flex items-center space-x-2 mx-auto"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Explore Again</span>

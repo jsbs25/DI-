@@ -521,7 +521,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
         {/* On-Demand Generative UI Space Builder */}
         <form
           onSubmit={(e) => void handleBuildNewSpace(e)}
-          className="space-y-3 rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] p-5 shadow-[var(--i2-shadow-xs)]"
+          className="space-y-3 rounded-lg border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] p-5"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="text-[14px] font-semibold text-[var(--i2-text)]">
@@ -603,7 +603,7 @@ export const MuseSpacesSurface: React.FC<MuseSpacesSurfaceProps> = ({
               return (
                 <div
                   key={sp.id}
-                  className="group flex flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 transition-all hover:border-[var(--i2-border-strong)]"
+                  className="group flex flex-col justify-between rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 transition-all hover:border-[var(--i2-border-strong)]"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">

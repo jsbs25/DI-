@@ -924,7 +924,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   active
                     ? isDark
                       ? 'bg-[#D94221] text-white'
-                      : 'bg-white text-[#1B1E23] shadow-xs'
+                      : 'bg-white text-[#1B1E23] '
                     : isDark
                       ? 'text-[#9CA3AF] hover:text-white'
                       : 'text-[#5C6370] hover:text-[#1B1E23]'
@@ -1372,7 +1372,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
       {/* Slide-Over Engine & Voice Preferences Drawer */}
       {settingsOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end bg-black/45"
           onClick={() => setSettingsOpen(false)}
         >
           <div
@@ -1493,7 +1493,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
       {/* Slide-Over History Archive Drawer */}
       {historyOpen && (
         <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex justify-end bg-black/45"
           onClick={() => setHistoryOpen(false)}
         >
           <div

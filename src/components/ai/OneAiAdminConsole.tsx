@@ -26,7 +26,7 @@ interface OneAiAdminConsoleProps {
   initialTab?: AdminTab;
 }
 
-type AdminTab = 'overview' | 'onecore' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev' | 'evalsuite' | 'knowledge';
+type AdminTab = 'core' | 'onecore' | 'overview' | 'providers' | 'catalog' | 'policies' | 'audit' | 'selfdev' | 'evalsuite' | 'knowledge';
 
 export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   isZh,
@@ -48,6 +48,8 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   const [ledger, setLedger] = useState<any[]>([]);
   const [adminAudit, setAdminAudit] = useState<any[]>([]);
   const [providersGuide, setProvidersGuide] = useState<any[]>([]);
+  const [coreSnapshot, setCoreSnapshot] = useState<any | null>(null);
+  const [coreLoading, setCoreLoading] = useState(false);
 
   const [catalogFilter, setCatalogFilter] = useState<string>('all');
   const [discovering, setDiscovering] = useState(false);
@@ -122,6 +124,24 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  const loadCoreSnapshot = useCallback(async () => {
+    setCoreLoading(true);
+    try {
+      const res = await fetch('/api/admin/ai/core/snapshot');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) throw new Error(data?.error || `HTTP ${res.status}`);
+      setCoreSnapshot(data.snapshot || null);
+    } catch (err: any) {
+      setError(err?.message || '无法加载 ONE CORE 状态');
+    } finally {
+      setCoreLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === 'core') void loadCoreSnapshot();
+  }, [tab, loadCoreSnapshot]);
 
   const loadEvalSuite = useCallback(async () => {
     try {
@@ -497,7 +517,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
       className={
         embedded
           ? 'flex w-full flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d121c] text-slate-900 dark:text-slate-100'
-          : 'flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1322] text-slate-900 dark:text-slate-100 shadow-2xl'
+          : 'flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1322] text-slate-900 dark:text-slate-100 '
       }
     >
       {/* Top Bar */}
@@ -543,6 +563,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
         {/* Navigation Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto border-b border-slate-200 dark:border-white/10 px-5 py-2 text-xs">
           {[
+            { id: 'core', label: isZh ? 'ONE CORE 总引擎' : 'ONE CORE', icon: Cpu },
             { id: 'overview', label: isZh ? '运行概览与路由演练' : 'Overview', icon: Activity },
             { id: 'onecore', label: isZh ? 'ONE CORE 引擎治理' : 'ONE CORE Engine', icon: Cpu },
             { id: 'providers', label: isZh ? '服务商与预算锁' : 'Providers & Caps', icon: KeyRound },
@@ -587,6 +608,212 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
         {/* Body */}
         <div className="flex-1 overflow-y-auto overscroll-contain p-5">
           {tab === 'onecore' && <OneCoreGovernancePanel isZh={isZh} />}
+          {tab === 'core' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-white/10 p-4">
+                <div>
+                  <h3 className="text-sm font-semibold">ONE CORE · {isZh ? '统一智能控制引擎' : 'Universal Intelligence Control Engine'}</h3>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {isZh
+                      ? '基于现有统一路由、模型目录与真实黄金基准构建。专业成绩辅助调度，不会仅凭一次评测自动封禁模型。'
+                      : 'Built on the existing gateway, catalog and saved benchmarks. Specialist scores inform routing; a single evaluation never auto-bans a model.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={coreLoading}
+                  onClick={() => void loadCoreSnapshot()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-xs font-medium text-white disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${coreLoading ? 'animate-spin' : ''}`} />
+                  {coreLoading ? (isZh ? '读取中…' : 'Loading…') : (isZh ? '刷新核心状态' : 'Refresh core')}
+                </button>
+              </div>
+
+              {coreSnapshot && (
+                <>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                    {[
+                      { label: isZh ? '服务商' : 'Providers', value: coreSnapshot.metrics?.providers ?? 0 },
+                      { label: isZh ? '模型端点' : 'Endpoints', value: coreSnapshot.metrics?.endpoints ?? 0 },
+                      { label: isZh ? '正式准入' : 'Approved', value: coreSnapshot.metrics?.approved ?? 0 },
+                      { label: isZh ? '基础可用模型' : 'Ready endpoints', value: coreSnapshot.metrics?.routable ?? 0 },
+                      { label: isZh ? '已有实测' : 'Benchmarked', value: coreSnapshot.metrics?.benchmarked ?? 0 },
+                      { label: isZh ? '尚未实测' : 'Unbenchmarked', value: coreSnapshot.metrics?.unbenchmarked ?? 0 },
+                    ].map((item) => (
+                      <div key={item.label} className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/[0.03] p-3">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">{item.label}</div>
+                        <div className="mt-1 font-mono text-xl font-semibold">{item.value}</div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 dark:border-white/10 p-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold">{isZh ? '模型模态能力覆盖' : 'Model Modality Coverage'}</h3>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          {isZh ? '统计来自模型目录的明确能力声明；实际调度仍会逐项检查任务、隐私、用户等级和预算。' : 'Counts use explicit catalog metadata; actual routing still checks task, privacy, user tier and budget.'}
+                        </p>
+                      </div>
+                      <span className="text-[10px] text-slate-500">{isZh ? '目录声明 · 非实时探针' : 'Catalog declarations · not live probes'}</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+                      {[
+                        { key: 'images', label: isZh ? '图像' : 'Vision' },
+                        { key: 'audio', label: isZh ? '音频' : 'Audio' },
+                        { key: 'video', label: isZh ? '视频' : 'Video' },
+                        { key: 'streaming', label: isZh ? '流式' : 'Streaming' },
+                        { key: 'tools', label: isZh ? '工具' : 'Tools' },
+                        { key: 'structuredOutput', label: isZh ? '结构化' : 'JSON' },
+                        { key: 'code', label: isZh ? '代码' : 'Code' },
+                      ].map((item) => (
+                        <div key={item.key} className="rounded-lg bg-slate-50 dark:bg-white/[0.03] px-2 py-2">
+                          <div className="text-[10px] text-slate-500">{item.label}</div>
+                          <div className="mt-1 font-mono text-lg font-semibold">{coreSnapshot.metrics?.modalityCoverage?.[item.key] ?? 0}</div>
+                          <div className="text-[9px] text-slate-400">{isZh ? '个端点' : 'endpoints'}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 dark:border-white/10 p-4">
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-semibold">{isZh ? '专业能力排行榜' : 'Specialist Capability Boards'}</h3>
+                        <p className="mt-1 text-[11px] text-slate-500">
+                          {isZh ? coreSnapshot.policy?.noteZh : coreSnapshot.policy?.noteEn}
+                        </p>
+                      </div>
+                      <span className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-1 text-[10px] text-slate-500">
+                        {isZh ? '只显示真实评测记录' : 'Measured results only'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                      {(coreSnapshot.capabilityBoards || []).map((board: any) => (
+                        <section key={board.key} className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] p-3">
+                          <div className="mb-2">
+                            <h4 className="text-xs font-semibold">{isZh ? board.titleZh : board.titleEn}</h4>
+                            <p className="mt-1 text-[10px] text-slate-500">{isZh ? board.descriptionZh : board.descriptionEn}</p>
+                          </div>
+                          {board.models?.length ? (
+                            <div className="space-y-2">
+                              {board.models.slice(0, 5).map((model: any, index: number) => (
+                                <div key={model.endpointId} className="flex items-center gap-3 border-t border-slate-200/70 dark:border-white/10 pt-2">
+                                  <span className="w-5 font-mono text-[11px] text-slate-400">{String(index + 1).padStart(2, '0')}</span>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate text-xs font-medium">{model.modelName}</div>
+                                    <div className="truncate text-[10px] text-slate-500">{model.providerName} · {model.endpointId}</div>
+                                  </div>
+                                  <div className="text-right">
+                                    <div className="font-mono text-sm font-semibold">{model.score}<span className="text-[10px] text-slate-400">/100</span></div>
+                                    <div className="text-[10px] text-slate-500">{model.avgTtftMs}ms</div>
+                                    <div className={`text-[9px] ${model.routingQualified ? 'text-emerald-500' : 'text-amber-500'}`}>
+                                      {model.routingQualified
+                                        ? (isZh ? '已满足调度证据门槛' : 'Routing evidence qualified')
+                                        : (isZh ? '初测成绩 · 暂不影响调度' : 'Preliminary · routing unaffected')}
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="rounded-lg bg-slate-100 dark:bg-white/[0.03] px-3 py-4 text-center text-[11px] text-slate-500">
+                              {isZh ? '暂无真实评测成绩；不会虚构排名。' : 'No saved benchmark yet; no ranking is fabricated.'}
+                            </div>
+                          )}
+                        </section>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-slate-200 dark:border-white/10">
+                    <div className="border-b border-slate-200 dark:border-white/10 px-4 py-3">
+                      <h3 className="text-sm font-semibold">{isZh ? '模型准入与评估建议' : 'Model Admission & Evaluation'}</h3>
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        {isZh ? '建议状态只供决策参考；当前版本不会自动退役、删除或改写模型准入状态。' : 'Recommendations are advisory; this version never auto-retires, deletes or changes endpoint approval.'}
+                      </p>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 dark:bg-white/[0.04] text-slate-500">
+                          <tr>
+                            <th className="px-3 py-2">{isZh ? '模型 / 服务商' : 'Model / Provider'}</th>
+                            <th className="px-3 py-2">{isZh ? '模态能力' : 'Capabilities'}</th>
+                            <th className="px-3 py-2">{isZh ? '准入' : 'Approval'}</th>
+                            <th className="px-3 py-2">{isZh ? '健康' : 'Health'}</th>
+                            <th className="px-3 py-2">{isZh ? '最近总分' : 'Latest score'}</th>
+                            <th className="px-3 py-2">{isZh ? '建议' : 'Recommendation'}</th>
+                            <th className="px-3 py-2">{isZh ? '评测时间' : 'Evaluated'}</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-200 dark:divide-white/10">
+                          {(coreSnapshot.models || []).map((model: any) => (
+                            <tr key={model.endpointId}>
+                              <td className="px-3 py-2">
+                                <div className="font-medium">{model.modelName}</div>
+                                <div className="font-mono text-[10px] text-slate-500">{model.providerName} · {model.endpointId}</div>
+                              </td>
+                              <td className="px-3 py-2">
+                                <div className="flex max-w-[240px] flex-wrap gap-1">
+                                  {[
+                                    ['images', isZh ? '图像' : 'Vision'],
+                                    ['audio', isZh ? '音频' : 'Audio'],
+                                    ['video', isZh ? '视频' : 'Video'],
+                                    ['tools', isZh ? '工具' : 'Tools'],
+                                    ['structuredOutput', 'JSON'],
+                                    ['streaming', isZh ? '流式' : 'Stream'],
+                                    ['code', isZh ? '代码' : 'Code'],
+                                  ].filter(([key]) => model.capabilities?.[key as string]).map(([key, label]) => (
+                                    <span key={key as string} className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] text-sky-600 dark:text-sky-400">{label as string}</span>
+                                  ))}
+                                  {!Object.values(model.capabilities || {}).some((value: any) => value === true) && (
+                                    <span className="text-[10px] text-slate-400">{isZh ? '目录未标注' : 'Not declared'}</span>
+                                  )}
+                                </div>
+                                <div className="mt-1 text-[9px] text-slate-400">{model.capabilities?.contextLength ? `${(model.capabilities.contextLength / 1000).toFixed(0)}K context` : ''}</div>
+                              </td>
+                              <td className="px-3 py-2">{model.approvalStatus}</td>
+                              <td className="px-3 py-2">{model.healthStatus}</td>
+                              <td className="px-3 py-2 font-mono">{model.latestEvaluation ? `${model.latestEvaluation.overallScore}/100` : '—'}</td>
+                              <td className="px-3 py-2">
+                                <span className={model.recommendation === 'primary_candidate' ? 'text-emerald-500' : model.recommendation === 'review' ? 'text-rose-500' : 'text-amber-500'}>
+                                  {model.recommendation === 'primary_candidate'
+                                    ? (isZh ? '主力候选' : 'Primary candidate')
+                                    : model.recommendation === 'watch'
+                                      ? (isZh ? '观察' : 'Watch')
+                                      : model.recommendation === 'not_routable'
+                                        ? (isZh ? '当前不可路由' : 'Not routable')
+                                        : model.recommendation === 'review'
+                                          ? (isZh ? '需要复核' : 'Review')
+                                          : model.recommendation === 'insufficient_evidence'
+                                            ? (isZh ? '初测证据不足' : 'Insufficient evidence')
+                                            : (isZh ? '尚未实测' : 'Unbenchmarked')}
+                                </span>
+                              </td>
+                              <td className="px-3 py-2 text-slate-500">{model.latestEvaluation?.runAt ? new Date(model.latestEvaluation.runAt).toLocaleString() : '—'}</td>
+                            </tr>
+                          ))}
+                          {(!coreSnapshot.models || coreSnapshot.models.length === 0) && (
+                            <tr><td colSpan={7} className="px-3 py-4 text-center text-slate-500">{isZh ? '模型目录为空。' : 'No model endpoints registered.'}</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    {isZh ? '快照生成时间：' : 'Snapshot generated: '}{new Date(coreSnapshot.generatedAt).toLocaleString()}
+                  </div>
+                </>
+              )}
+
+              {!coreSnapshot && !coreLoading && (
+                <div className="rounded-xl border border-slate-200 dark:border-white/10 px-4 py-8 text-center text-xs text-slate-500">
+                  {isZh ? '尚未取得引擎快照。请刷新后查看错误提示。' : 'No engine snapshot available. Refresh to retry.'}
+                </div>
+              )}
+            </div>
+          )}
           {tab === 'overview' && metrics && (
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -619,7 +846,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                     type="text"
                     value={simPrompt}
                     onChange={(e) => setSimPrompt(e.target.value)}
-                    className="h-10 flex-1 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-3 text-sm outline-none"
+                    className="h-10 flex-1 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-3 text-sm outline-none"
                     placeholder={isZh ? '输入测试提示词...' : 'Enter test prompt...'}
                   />
                   <button
@@ -701,7 +928,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                   onClick={() => void handleAutoActivate()}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                 >
-                  <Activity className={`h-3.5 w-3.5 ${autoActivating ? 'animate-pulse' : ''}`} />
+                  <Activity className={`h-3.5 w-3.5 ${autoActivating ? '' : ''}`} />
                   {autoActivating
                     ? isZh ? '正在真实探针并激活...' : 'Probing & Activating...'
                     : isZh ? '一键探测并激活全部就绪引擎' : 'Auto-Probe & Activate All'}
@@ -737,7 +964,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                           onClick={() => void handleProbeProvider(p)}
                           className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg border border-emerald-600/40 bg-emerald-600/10 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600/20 disabled:opacity-50"
                         >
-                          <Activity className={`h-3 w-3 ${busyProviderId === p.id ? 'animate-pulse' : ''}`} />
+                          <Activity className={`h-3 w-3 ${busyProviderId === p.id ? '' : ''}`} />
                           {busyProviderId === p.id
                             ? isZh ? '实测中...' : 'Probing...'
                             : isZh ? '一键实测激活' : 'Probe & Activate'}
@@ -805,7 +1032,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         value={provKeyInput}
                         onChange={(e) => setProvKeyInput(e.target.value)}
                         placeholder={editingProvider.apiKeyMask}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2.5 text-xs"
                       />
                     </label>
                     {editingProvider.id === 'workers_ai' && (
@@ -816,7 +1043,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                           value={provAccountId}
                           onChange={(e) => setProvAccountId(e.target.value)}
                           placeholder="在 Cloudflare 控制台右侧栏复制"
-                          className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                          className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2.5 text-xs"
                         />
                       </label>
                     )}
@@ -825,7 +1052,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                       <select
                         value={provBillingMode}
                         onChange={(e) => setProvBillingMode(e.target.value as any)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2 text-xs"
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2 text-xs"
                       >
                         <option value="free_only">free_only（严禁付费调用）</option>
                         <option value="capped_prepaid">capped_prepaid（受预算硬上限保护）</option>
@@ -836,7 +1063,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                       <select
                         value={provStatus}
                         onChange={(e) => setProvStatus(e.target.value as any)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2 text-xs"
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2 text-xs"
                       >
                         <option value="active">active（启用）</option>
                         <option value="paused">paused（暂停）</option>
@@ -849,7 +1076,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         step="0.1"
                         value={provDailyCap}
                         onChange={(e) => setProvDailyCap(e.target.value)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2.5 text-xs"
                       />
                     </label>
                     <label className="block space-y-1 text-xs">
@@ -859,7 +1086,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         step="1"
                         value={provMonthlyCap}
                         onChange={(e) => setProvMonthlyCap(e.target.value)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2.5 text-xs"
                       />
                     </label>
                     <label className="flex items-center gap-2 pt-5 text-xs">
@@ -891,7 +1118,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                   </div>
                   <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                     {providersGuide.map((g) => (
-                      <div key={g.id} className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0f1829] p-3 text-xs space-y-1.5">
+                      <div key={g.id} className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#141619] p-3 text-xs space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold">{g.name}</span>
                           <span
@@ -961,7 +1188,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                     onClick={() => void handleAutoActivate()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                   >
-                    <Activity className={`h-3.5 w-3.5 ${autoActivating ? 'animate-pulse' : ''}`} />
+                    <Activity className={`h-3.5 w-3.5 ${autoActivating ? '' : ''}`} />
                     {autoActivating
                       ? isZh ? '正在真实探针并激活...' : 'Activating...'
                       : isZh ? '一键探测并激活全部就绪引擎' : 'Auto-Probe & Activate'}
@@ -997,7 +1224,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
 
                     <div className="space-y-2">
                       {group.endpoints.map((ep) => (
-                        <div key={ep.endpointId} className="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0f1829] p-2.5 text-xs lg:flex-row lg:items-center lg:justify-between">
+                        <div key={ep.endpointId} className="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#141619] p-2.5 text-xs lg:flex-row lg:items-center lg:justify-between">
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-mono font-semibold text-sky-400">[{ep.providerId}]</span>
@@ -1108,7 +1335,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         <select
                           value={pol.defaultPrivacyMode}
                           onChange={(e) => void handleUpdatePolicy(pol.taskType, { defaultPrivacyMode: e.target.value })}
-                          className="rounded border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-1.5 py-1 text-xs"
+                          className="rounded border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-1.5 py-1 text-xs"
                         >
                           <option value="strict_zdr">strict_zdr</option>
                           <option value="no_training">no_training</option>
@@ -1326,7 +1553,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                       value={knowledgeQuery}
                       onChange={(e) => setKnowledgeQuery(e.target.value)}
                       placeholder={isZh ? '搜主题/问题/答案…' : 'Search…'}
-                      className="h-9 w-48 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-3 text-xs outline-none"
+                      className="h-9 w-48 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-3 text-xs outline-none"
                     />
                     <button
                       type="button"
@@ -1410,7 +1637,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
 
   if (embedded) return innerContent;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-md sm:p-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 sm:p-6">
       {innerContent}
     </div>
   );

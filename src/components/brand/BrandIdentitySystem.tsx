@@ -629,7 +629,7 @@ export const BrandIdentitySystem: React.FC<BrandIdentitySystemProps> = ({ lang, 
                 <div className="text-xs font-mono text-[#A7ADB6]">02 · 手机 App 图标（纯图形不硬塞文字）</div>
                 <div className="rounded-lg bg-[#1A1D22] border border-white/10 p-5 h-44 flex items-center justify-center gap-6">
                   <div className="flex flex-col items-center gap-1.5">
-                    <div className="w-20 h-20 rounded-[22px] bg-[#0B0C0E] border border-white/15 flex items-center justify-center shadow-lg">
+                    <div className="w-20 h-20 rounded-xl bg-[#0B0C0E] border border-white/15 flex items-center justify-center">
                       <BrandMark concept={comparisonConcept} mode="dark" lockup="symbol" size={52} />
                     </div>
                     <span className="text-[10px] text-[#A7ADB6]">独一 ONE</span>
@@ -647,9 +647,9 @@ export const BrandIdentitySystem: React.FC<BrandIdentitySystemProps> = ({ lang, 
               <div className="rounded-xl border border-white/10 bg-[#14161A] p-5 space-y-3">
                 <div className="text-xs font-mono text-[#A7ADB6]">03 · 桌面软件 Dock 图标</div>
                 <div className="rounded-lg bg-[#0E1117] border border-white/10 p-5 h-44 flex flex-col items-center justify-end">
-                  <div className="px-4 py-2.5 rounded-2xl bg-white/[0.06] border border-white/10 flex items-center gap-3">
+                  <div className="px-4 py-2.5 rounded-lg bg-white/[0.06] border border-white/10 flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-white/[0.08]" />
-                    <div className="w-12 h-12 rounded-xl bg-[#0B0C0E] border border-[#C4A876]/40 flex items-center justify-center -translate-y-1 shadow-xl">
+                    <div className="w-12 h-12 rounded-xl bg-[#0B0C0E] border border-[#C4A876]/40 flex items-center justify-center -translate-y-1">
                       <BrandMark concept={comparisonConcept} mode="dark" lockup="symbol" size={34} />
                     </div>
                     <div className="w-10 h-10 rounded-xl bg-white/[0.08]" />
@@ -780,7 +780,7 @@ export const BrandIdentitySystem: React.FC<BrandIdentitySystemProps> = ({ lang, 
               <div className="rounded-xl border border-white/10 bg-[#14161A] p-5 space-y-3">
                 <div className="text-xs font-mono text-[#A7ADB6]">12 · 实体名片与数字身份卡</div>
                 <div className="rounded-lg bg-[#1A1D22] border border-white/10 p-5 h-44 flex items-center justify-center">
-                  <div className="w-60 h-32 rounded-md bg-[#0B0C0E] border border-[#C4A876]/35 p-4 flex flex-col justify-between shadow-xl">
+                  <div className="w-60 h-32 rounded-md bg-[#0B0C0E] border border-[#C4A876]/35 p-4 flex flex-col justify-between">
                     <div className="flex items-center justify-between">
                       <BrandMark concept={comparisonConcept} mode="dark" lockup="symbol" size={24} />
                       <span className="text-[9px] font-mono text-[#C4A876]">CITIZEN PASS</span>

@@ -28,7 +28,7 @@ export const AiCoreStudioDrawer: React.FC<AiCoreStudioDrawerProps> = ({
             onClick={() => setTab('chat')}
             className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors ${
               tab === 'chat'
-                ? 'bg-white text-[#111827] shadow-xs dark:bg-[#23252C] dark:text-[#F3F4F6]'
+                ? 'bg-white text-[#111827]  dark:bg-[#23252C] dark:text-[#F3F4F6]'
                 : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF]'
             }`}
           >
@@ -41,7 +41,7 @@ export const AiCoreStudioDrawer: React.FC<AiCoreStudioDrawerProps> = ({
             onClick={() => setTab('media')}
             className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors ${
               tab === 'media'
-                ? 'bg-white text-[#111827] shadow-xs dark:bg-[#23252C] dark:text-[#F3F4F6]'
+                ? 'bg-white text-[#111827]  dark:bg-[#23252C] dark:text-[#F3F4F6]'
                 : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF]'
             }`}
           >
@@ -54,7 +54,7 @@ export const AiCoreStudioDrawer: React.FC<AiCoreStudioDrawerProps> = ({
             onClick={() => setTab('companion')}
             className={`inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-xs font-medium transition-colors ${
               tab === 'companion'
-                ? 'bg-white text-[#111827] shadow-xs dark:bg-[#23252C] dark:text-[#F3F4F6]'
+                ? 'bg-white text-[#111827]  dark:bg-[#23252C] dark:text-[#F3F4F6]'
                 : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF]'
             }`}
           >

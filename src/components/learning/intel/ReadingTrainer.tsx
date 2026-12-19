@@ -251,7 +251,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
 
           {/* 分析弹层 */}
           {(analyzing || analysis) && (
-            <section className="rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '词句分析' : 'Analysis'}>
+            <section className="rounded-lg border border-[var(--i2-border-strong)] bg-[var(--color-one-surface)] p-5" aria-label={zh ? '词句分析' : 'Analysis'}>
               <div className="flex items-start justify-between gap-3">
                 <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '分析' : 'Analysis'}</h3>
                 <button
@@ -389,7 +389,7 @@ export const ReadingTrainer: React.FC<ReadingTrainerProps> = ({ lang, targetLang
                 <button
                   type="button"
                   onClick={() => setGraded(true)}
-                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer sm:w-auto"
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer sm:w-auto"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   {zh ? '看答案' : 'Check answers'}

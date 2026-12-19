@@ -22,7 +22,7 @@ import {
   PanelRightOpen,
   Plus,
   Send,
-  Sparkles,
+  Cpu,
   Users,
   Volume2,
 } from 'lucide-react';
@@ -166,7 +166,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                 subMode === 'classroom'
                   ? isDark
                     ? 'bg-[#232732] text-white'
-                    : 'bg-white text-[#1B1E23] shadow-xs'
+                    : 'bg-white text-[#1B1E23] '
                   : 'text-[#6B7280] dark:text-[#9CA3AF]'
               }`}
             >
@@ -180,7 +180,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
                 subMode === 'meeting'
                   ? isDark
                     ? 'bg-[#232732] text-white'
-                    : 'bg-white text-[#1B1E23] shadow-xs'
+                    : 'bg-white text-[#1B1E23] '
                   : 'text-[#6B7280] dark:text-[#9CA3AF]'
               }`}
             >
@@ -457,7 +457,7 @@ export const SovereignClassroomStage: React.FC<SovereignClassroomStageProps> = (
           >
             <div className="p-2.5 border-b border-[#E8E4DC] dark:border-white/10 flex items-center gap-1">
               {[
-                { id: 'outline' as const, label: '实时大纲', icon: Sparkles },
+                { id: 'outline' as const, label: '实时大纲', icon: Cpu },
                 { id: 'glossary' as const, label: `术语 (${glossary.length})`, icon: BookOpen },
                 { id: 'ask' as const, label: '向本场提问', icon: MessageSquare },
               ].map((tab) => {

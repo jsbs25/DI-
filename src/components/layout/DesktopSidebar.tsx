@@ -10,7 +10,7 @@ import {
   PanelLeftOpen,
   PlayCircle,
   Settings,
-  Sparkles,
+  Cpu,
   UserRound,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
@@ -50,7 +50,7 @@ const HOME_ITEM: NavItem = {
 };
 
 const CORE_ITEMS: NavItem[] = [
-  { id: 'aihub', tab: 'aihub', icon: Sparkles, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' } },
+  { id: 'aihub', tab: 'aihub', icon: Cpu, label: { zh: 'ONE AI', en: 'ONE AI', ar: 'الذكاء' } },
   { id: 'interpreter', tab: 'interpreter', icon: Languages, label: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' } },
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言中心', en: 'Language', ar: 'مركز اللغات' } },
   { id: 'library', tab: 'library', icon: BookOpen, label: { zh: '书库', en: 'Library', ar: 'المكتبة' } },
@@ -113,7 +113,7 @@ export const DesktopSidebar: React.FC<Props> = ({
         {collapsed && (
           <span
             role="tooltip"
-            className="pointer-events-none absolute left-full ml-2.5 z-50 whitespace-nowrap rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1 text-xs font-medium text-[var(--i2-text)] shadow-md opacity-0 translate-x-[-4px] transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0"
+            className="pointer-events-none absolute left-full ml-2.5 z-50 whitespace-nowrap rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-2.5 py-1 text-xs font-medium text-[var(--i2-text)] opacity-0 translate-x-[-4px] transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0 group-focus-visible:opacity-100 group-focus-visible:translate-x-0"
           >
             {label}
           </span>

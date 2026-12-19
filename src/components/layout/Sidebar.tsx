@@ -2,7 +2,7 @@ import React from 'react';
 import {
   Home,
   Orbit,
-  Sparkles,
+  Cpu,
   BookOpen,
   GraduationCap,
   Compass,
@@ -48,7 +48,7 @@ const NAV_ITEMS: NavItem[] = [
   { tab: 'saturn', icon: Film, label: { zh: '影视中心', en: 'CINEMA' } },
   { tab: 'library', icon: BookOpen, label: { zh: '书库', en: "LIBRARY" } },
   { tab: 'moon', icon: Moon, label: { zh: '天文观测', en: 'OBSERVATORY' } },
-  { tab: 'aihub', icon: Sparkles, label: { zh: '人工智能中枢', en: 'AI HUB' } },
+  { tab: 'aihub', icon: Cpu, label: { zh: '人工智能中枢', en: 'AI HUB' } },
   { tab: 'creator', icon: PenTool, label: { zh: '创作者中心', en: 'CREATOR' } },
   { tab: 'crawler', icon: Radar, label: { zh: '采集网络中枢', en: 'CRAWLER HUB' } },
   { tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言学习中心', en: 'LANGUAGE CENTER' } },
@@ -65,7 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, lang,
 
   return (
     <aside
-      className={`hidden lg:flex flex-col shrink-0 h-screen sticky top-0 border-r border-slate-800/70 bg-[#02050f]/90 backdrop-blur-xl transition-[width] duration-200 ${
+      className={`hidden lg:flex flex-col shrink-0 h-screen sticky top-0 border-r border-slate-800/70 bg-[#0D0E10]/90  transition-[width] duration-200 ${
         collapsed ? 'w-[68px]' : 'w-[232px]'
       }`}
     >
@@ -73,11 +73,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, lang,
       <div className={`flex items-center ${collapsed ? 'justify-center' : 'justify-between'} h-16 px-4 border-b border-slate-800/70 shrink-0`}>
         {!collapsed && (
           <div className="flex items-center space-x-2">
-            <Globe2 className="w-5 h-5 text-cyan-400" />
+            <Globe2 className="w-5 h-5 text-blue-400" />
             <span className="font-bold tracking-wider text-white text-sm">{lang === 'zh' ? 'ONE' : 'ONE'}</span>
           </div>
         )}
-        {collapsed && <Globe2 className="w-5 h-5 text-cyan-400" />}
+        {collapsed && <Globe2 className="w-5 h-5 text-blue-400" />}
         <button
           onClick={onToggleCollapsed}
           title={collapsed ? '展开导航' : '收起导航'}
@@ -103,7 +103,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, lang,
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/70'
               }`}
             >
-              <Icon className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-cyan-400' : 'text-slate-500'}`} />
+              <Icon className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-blue-400' : 'text-slate-500'}`} />
               {!collapsed && <span className="truncate">{label(item)}</span>}
             </button>
           );

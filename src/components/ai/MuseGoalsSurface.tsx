@@ -383,13 +383,13 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
         </div>
 
         {actionMsg && (
-          <div className="rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] px-4 py-3 text-[13px] text-[var(--i2-text)]">
+          <div className="rounded-lg border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] px-4 py-3 text-[13px] text-[var(--i2-text)]">
             {actionMsg}
           </div>
         )}
 
         {authNeeded && (
-          <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 text-[13px] text-[var(--i2-text-secondary)]">
+          <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 text-[13px] text-[var(--i2-text-secondary)]">
             {isZh
               ? '请先登录账号，以启用云端后台目标队列、Cron 定时计划和多智能体协作记录的个人隔离存储。'
               : 'Please sign in to create and persist cloud background goals, schedules, and multi-agent runs.'}
@@ -401,7 +401,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
           <div className="space-y-5">
             <form
               onSubmit={(e) => void handleCreateGoal(e)}
-              className="space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4"
+              className="space-y-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4"
             >
               <div className="text-[13px] font-semibold text-[var(--i2-text)]">
                 {isZh ? '下达一个新的云端后台目标' : 'Launch a Background Cloud Goal'}
@@ -437,7 +437,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
 
             <div className="space-y-2.5">
               {tasks.length === 0 && !loading ? (
-                <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-6 text-center text-[13px] text-[var(--i2-text-secondary)]">
+                <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-6 text-center text-[13px] text-[var(--i2-text-secondary)]">
                   {isZh ? '暂无后台目标。上面输入任意任务即可让 ONE AI 在云端自主完成。' : 'No background goals yet.'}
                 </div>
               ) : (
@@ -452,7 +452,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
                   return (
                     <div
                       key={t.id}
-                      className="overflow-hidden rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)]"
+                      className="overflow-hidden rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)]"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3 p-4">
                         <button
@@ -592,7 +592,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
           <div className="space-y-5">
             <form
               onSubmit={(e) => void handleRunOrchestrator(e)}
-              className="space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4"
+              className="space-y-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4"
             >
               <div>
                 <div className="text-[13.5px] font-semibold text-[var(--i2-text)]">
@@ -639,7 +639,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
             </form>
 
             {selectedOrchRun && (
-              <div className="space-y-4 rounded-2xl border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] p-5">
+              <div className="space-y-4 rounded-lg border border-[var(--i2-border-strong)] bg-[var(--i2-surface)] p-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="text-[11px] font-medium text-[var(--i2-brand)]">
@@ -719,7 +719,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
                     key={r.id}
                     type="button"
                     onClick={() => void handleInspectOrchRun(String(r.id))}
-                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3 text-left transition-colors hover:border-[var(--i2-border-strong)] cursor-pointer"
+                    className="flex w-full items-center justify-between gap-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3 text-left transition-colors hover:border-[var(--i2-border-strong)] cursor-pointer"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[13.5px] font-medium text-[var(--i2-text)]">{r.goal}</div>
@@ -742,7 +742,7 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
           <div className="space-y-5">
             <form
               onSubmit={(e) => void handleCreateSchedule(e)}
-              className="space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4"
+              className="space-y-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4"
             >
               <div className="text-[13px] font-semibold text-[var(--i2-text)]">
                 {isZh ? '新建云端定时托管计划（支持间隔与 Cron）' : 'New Cloud Schedule (Interval or Cron)'}
@@ -798,14 +798,14 @@ export const MuseGoalsSurface: React.FC<MuseGoalsSurfaceProps> = ({
 
             <div className="space-y-2.5">
               {schedules.length === 0 ? (
-                <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-6 text-center text-[13px] text-[var(--i2-text-secondary)]">
+                <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-6 text-center text-[13px] text-[var(--i2-text-secondary)]">
                   {isZh ? '还没有定时计划。添加一个每日简报或监控任务，让 ONE AI 按时主动向你汇报。' : 'No recurring schedules yet.'}
                 </div>
               ) : (
                 schedules.map((sc) => (
                   <div
                     key={sc.id}
-                    className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3.5"
+                    className="flex items-start justify-between gap-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3.5"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">

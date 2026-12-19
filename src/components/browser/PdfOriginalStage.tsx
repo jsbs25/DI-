@@ -12,7 +12,7 @@ import {
   Minus,
   Plus,
   RotateCw,
-  Sparkles,
+  Cpu,
   Trash2,
   X,
 } from 'lucide-react';
@@ -340,7 +340,7 @@ const PdfThumbnailTile: React.FC<{
       }}
       className={`group flex shrink-0 flex-col items-center gap-1.5 rounded-xl p-1.5 transition cursor-pointer ${
         active
-          ? 'bg-[var(--i2-brand-soft)] ring-1 ring-[var(--i2-brand)] shadow-[var(--i2-shadow-sm)]'
+          ? 'bg-[var(--i2-brand-soft)] ring-1 ring-[var(--i2-brand)] '
           : isDark
             ? 'hover:bg-[var(--i2-fill)]'
             : 'hover:bg-[var(--i2-brand-soft)]'
@@ -369,7 +369,7 @@ const PdfThumbnailTile: React.FC<{
       </div>
       <span
         className={`text-[10px] tabular-nums font-medium ${
-          active ? 'text-cyan-400' : isDark ? 'text-slate-300/80' : 'text-slate-600'
+          active ? 'text-blue-400' : isDark ? 'text-slate-300/80' : 'text-slate-600'
         }`}
       >
         {pageNumber}
@@ -758,7 +758,7 @@ const PdfOriginalPageTile: React.FC<{
 
     return (
       <div
-        className={`relative shrink-0 overflow-hidden rounded-[8px] shadow-[var(--i2-shadow-md)] border transition-shadow ${
+        className={`relative shrink-0 overflow-hidden rounded-[8px]  border transition-shadow ${
           highlightToolActive ? 'cursor-crosshair select-none' : 'select-text'
         }`}
         style={{
@@ -901,7 +901,7 @@ const PdfOriginalPageTile: React.FC<{
         )}
         {renderError && (
           <div
-            className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-xs backdrop-blur-md"
+            className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-xs"
             style={{ color: mutedColor }}
           >
             <span>{isZh ? `第 ${pageNumber} 页渲染中断` : `Page ${pageNumber} failed to render`}</span>
@@ -1521,7 +1521,7 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
       {/* Floating Precision PDF Studio Toolbar (Zoom, Fit, Smart Crop, Paper Filters, Scan Enhance, Highlight, Ruler, Thumbnails) */}
       <div
         data-reader-floating-bar="true"
-        className={`sticky top-3 z-20 mx-auto w-fit max-w-[96vw] flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full border px-2.5 py-1 text-[11px] shadow-[var(--i2-shadow-sm)] backdrop-blur-2xl transition-opacity duration-200 ${
+        className={`sticky top-3 z-20 mx-auto w-fit max-w-[96vw] flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rounded-full border px-2.5 py-1 text-[11px]   transition-opacity duration-200 ${
           chromeVisible ? 'opacity-100' : 'opacity-0 pointer-events-none'
         }`}
         style={glassPillStyle}
@@ -1606,7 +1606,7 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
           }}
           title={isZh ? '扫描版字体对比度锐化增强' : 'Enhance Faint Scan Clarity'}
         >
-          <Sparkles className="h-3 w-3" />
+          <Cpu className="h-3 w-3" />
           <span className="hidden md:inline">{isZh ? '锐化' : 'Crisp'}</span>
         </button>
 
@@ -1731,7 +1731,7 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
       {highlightToolActive && (
         <div
           data-reader-floating-bar="true"
-          className="sticky top-13 z-20 mx-auto mt-1.5 w-fit rounded-full border px-3 py-1 text-[11px] backdrop-blur-xl shadow"
+          className="sticky top-13 z-20 mx-auto mt-1.5 w-fit rounded-full border px-3 py-1 text-[11px] shadow"
           style={glassPillStyle}
         >
           <span>
@@ -1753,7 +1753,7 @@ export const PdfOriginalStage: React.FC<PdfOriginalStageProps> = ({
       {thumbnailsOpen && (
         <div
           data-reader-floating-bar="true"
-          className="sticky top-14 z-20 mx-auto mt-2 w-[min(94vw,880px)] rounded-2xl border p-3 shadow-[var(--i2-shadow-md)] backdrop-blur-2xl"
+          className="sticky top-14 z-20 mx-auto mt-2 w-[min(94vw,880px)] rounded-lg border p-3"
           style={glassPillStyle}
         >
           <div className="mb-2 flex items-center justify-between px-1">

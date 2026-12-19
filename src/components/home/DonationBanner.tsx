@@ -47,7 +47,7 @@ export function DonationBanner() {
             width: '8px',
             height: '8px',
             borderRadius: '50%',
-            background: '#B8381F',
+            background: '#1D4ED8',
           }}
         />
         <button
@@ -88,13 +88,13 @@ export function DonationBanner() {
           style={{
             flexShrink: 0,
             background: 'transparent',
-            border: '1px solid #B8381F',
+            border: '1px solid #1D4ED8',
             borderRadius: '999px',
             padding: '0.2rem 0.6rem',
             fontSize: '0.75rem',
             lineHeight: 1.5,
             fontWeight: 600,
-            color: '#B8381F',
+            color: '#1D4ED8',
             cursor: 'pointer',
           }}
         >

@@ -181,8 +181,8 @@ export const AdminLibrary: React.FC<AdminLibraryProps> = ({ onBack }) => {
 
       {/* Edit modal */}
       {editing && (
-        <div className="fixed inset-0 z-50 bg-[rgba(33,29,23,0.45)] backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="i2-glass-strong w-full max-w-2xl rounded-2xl p-6 shadow-[var(--i2-shadow-lg)] max-h-[90vh] overflow-y-auto overscroll-contain">
+        <div className="fixed inset-0 z-50 bg-[rgba(33,29,23,0.45)] flex items-center justify-center p-4">
+          <div className="i2-glass-strong w-full max-w-2xl rounded-lg p-6 max-h-[90vh] overflow-y-auto overscroll-contain">
             <div className="flex items-center justify-between mb-5">
               <h3 className="qh-serif text-base font-semibold text-[var(--i2-text)] flex items-center space-x-2">
                 <Pencil className="w-4 h-4 text-[var(--i2-brand)]" />

@@ -311,7 +311,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
     return (
       <article className="group py-3">
         {isEditing ? (
-          <div className="ml-auto max-w-[85%] rounded-[22px] border border-[var(--obs-border-strong)] bg-[var(--obs-surface)] p-4 backdrop-blur-md">
+          <div className="ml-auto max-w-[85%] rounded-xl border border-[var(--obs-border-strong)] bg-[var(--obs-surface)] p-4">
             <textarea
               ref={editRef}
               value={editDraft}
@@ -364,7 +364,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
         ) : (
           <div className="flex flex-col items-end">
             <div
-              className="max-w-[84%] rounded-[22px] border px-5 py-3.5 text-[15.5px] leading-[1.68] text-[var(--obs-text)] backdrop-blur-md sm:max-w-[76%]"
+              className="max-w-[84%] rounded-xl border px-5 py-3.5 text-[15.5px] leading-[1.68] text-[var(--obs-text)] sm:max-w-[76%]"
               style={{
                 backgroundColor: 'var(--obs-user-bubble-bg)',
                 borderColor: 'var(--obs-user-bubble-border)',
@@ -517,7 +517,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
       <div className="min-w-0 flex-1">
         {/* 1. Collapsible Reasoning Trace Hairline Strip */}
         {showThinkingBar && (
-          <div className="mb-3 overflow-hidden rounded-2xl border border-[var(--obs-border)] bg-[var(--obs-surface)]">
+          <div className="mb-3 overflow-hidden rounded-lg border border-[var(--obs-border)] bg-[var(--obs-surface)]">
             <button
               type="button"
               disabled={!canExpandThought}
@@ -553,7 +553,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
             (s) => s.status === 'completed' || s.status === 'done'
           ).length;
           return (
-            <div className="mb-4 overflow-hidden rounded-2xl border border-[var(--obs-border)] bg-[var(--obs-surface)]">
+            <div className="mb-4 overflow-hidden rounded-lg border border-[var(--obs-border)] bg-[var(--obs-surface)]">
               <button
                 type="button"
                 onClick={() => setOrchExpanded((v) => !v)}
@@ -618,7 +618,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
           {isStreaming && hasAnswer && (
             <span
               aria-hidden="true"
-              className="ml-0.5 inline-block h-[15px] w-[2px] translate-y-[2px] animate-pulse"
+              className="ml-0.5 inline-block h-[15px] w-[2px] translate-y-[2px]"
               style={{ backgroundColor: 'var(--obs-accent)' }}
             />
           )}
@@ -631,7 +631,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
                 key={i}
                 src={resolveAssetUrl(src)}
                 alt={isZh ? '生成的图片' : 'Generated image'}
-                className="max-h-72 w-auto max-w-full rounded-2xl border border-[var(--obs-border)] object-contain"
+                className="max-h-72 w-auto max-w-full rounded-lg border border-[var(--obs-border)] object-contain"
                 loading="lazy"
               />
             ))}
@@ -640,7 +640,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
 
         {/* Created File Row */}
         {activeCreatedFile && (
-          <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-[var(--obs-border)] bg-[var(--obs-surface)] px-4 py-3 text-xs">
+          <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-[var(--obs-border)] bg-[var(--obs-surface)] px-4 py-3 text-xs">
             <div className="flex min-w-0 items-center gap-2">
               <FileCode2 className="h-4 w-4 shrink-0 text-[var(--obs-accent)]" />
               <span className="truncate font-mono font-medium text-[var(--obs-text)]">
@@ -729,7 +729,7 @@ export const AiChatMessageRow: React.FC<AiChatMessageRowProps> = memo(({
                   type="button"
                   onClick={() => onOpenUrl(src.url)}
                   title={src.title || src.url}
-                  className="group/src flex w-[196px] shrink-0 flex-col justify-between gap-1.5 rounded-2xl border border-[var(--obs-border)] bg-[var(--obs-surface)] px-3 py-2.5 text-left transition-colors hover:border-[var(--obs-border-strong)] cursor-pointer"
+                  className="group/src flex w-[196px] shrink-0 flex-col justify-between gap-1.5 rounded-lg border border-[var(--obs-border)] bg-[var(--obs-surface)] px-3 py-2.5 text-left transition-colors hover:border-[var(--obs-border-strong)] cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="inline-flex items-center gap-1.5 truncate font-mono text-[10.5px] text-[var(--obs-text-muted)] tabular-nums">

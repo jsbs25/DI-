@@ -27,7 +27,7 @@ export const BreathRings: React.FC<{ className?: string; children: React.ReactNo
 );
 
 /** 04 Breath Orb 呼吸球 */
-export const BreathOrb: React.FC<{ size?: number; color?: string; className?: string }> = ({ size = 10, color = '#B8381F', className = '' }) => (
+export const BreathOrb: React.FC<{ size?: number; color?: string; className?: string }> = ({ size = 10, color = '#1D4ED8', className = '' }) => (
   <span className={`one-breath-orb inline-block ${className}`} style={{ width: size, height: size, background: color }} aria-hidden="true" />
 );
 
@@ -182,7 +182,7 @@ export const SwipeRow: React.FC<{
     <div className={`one-swipe-row ${className}`}>
       <div className="one-swipe-actions" aria-hidden={!open}>
         {actions.map((a) => (
-          <button key={a.label} type="button" style={{ background: a.color ?? '#B8381F' }} onClick={() => { setOpen(false); a.onClick(); }}>{a.label}</button>
+          <button key={a.label} type="button" style={{ background: a.color ?? '#1D4ED8' }} onClick={() => { setOpen(false); a.onClick(); }}>{a.label}</button>
         ))}
       </div>
       <div className="one-swipe-body" style={{ transform: open ? `translateX(-${width}px)` : undefined }}
@@ -232,7 +232,7 @@ export const LikeButton: React.FC<{ liked: boolean; onToggle: () => void; classN
     <button type="button" aria-pressed={liked} className={className}
       onClick={() => { onToggle(); setPop(true); window.setTimeout(() => setPop(false), 340); }}
       style={{ border: 0, background: 'none', cursor: 'pointer', padding: 4, lineHeight: 0 }}>
-      <svg className={pop ? 'one-like-pop' : ''} width="20" height="20" viewBox="0 0 24 24" fill={liked ? '#B8381F' : 'none'} stroke={liked ? '#B8381F' : 'currentColor'} strokeWidth="1.8" aria-hidden="true">
+      <svg className={pop ? 'one-like-pop' : ''} width="20" height="20" viewBox="0 0 24 24" fill={liked ? '#1D4ED8' : 'none'} stroke={liked ? '#1D4ED8' : 'currentColor'} strokeWidth="1.8" aria-hidden="true">
         <path d="M12 20.5C7 16.5 3.5 13.2 3.5 9.3 3.5 6.4 5.7 4.5 8.2 4.5c1.5 0 3 .8 3.8 2 .8-1.2 2.3-2 3.8-2 2.5 0 4.7 1.9 4.7 4.8 0 3.9-3.5 7.2-8.5 11.2z" />
       </svg>
     </button>
@@ -244,7 +244,7 @@ export const StarRating: React.FC<{ value: number; onChange?: (v: number) => voi
   <span className={`one-stars ${className}`} role={onChange ? 'radiogroup' : undefined}>
     {[1, 2, 3, 4, 5].map((n) => (
       <button key={n} type="button" disabled={!onChange} aria-label={`${n}`} onClick={() => onChange?.(n)}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill={n <= value ? '#B8381F' : 'none'} stroke={n <= value ? '#B8381F' : 'currentColor'} strokeWidth="1.6" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill={n <= value ? '#1D4ED8' : 'none'} stroke={n <= value ? '#1D4ED8' : 'currentColor'} strokeWidth="1.6" aria-hidden="true">
           <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z" strokeLinejoin="round" />
         </svg>
       </button>
@@ -258,7 +258,7 @@ export const UploadRing: React.FC<{ progress: number; size?: number; className?:
   return (
     <svg className={`one-upload-ring ${className}`} width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
       <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(20,18,16,.12)" strokeWidth="2.5" />
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#B8381F" strokeWidth="2.5" strokeLinecap="round"
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="#1D4ED8" strokeWidth="2.5" strokeLinecap="round"
         strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(1, Math.max(0, progress)))} />
     </svg>
   );

@@ -298,7 +298,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
 
   return (
     <div className="mx-auto w-full max-w-7xl px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pt-6 lg:px-8">
-      <section className="i2-glass relative overflow-hidden rounded-[28px] text-[var(--i2-text)] shadow-[var(--i2-shadow-md)]">
+      <section className="i2-glass relative overflow-hidden rounded-xl text-[var(--i2-text)]">
         <div className="pointer-events-none absolute inset-0 opacity-[0.05] [background-image:radial-gradient(circle_at_1px_1px,var(--i2-brand)_1px,transparent_0)] [background-size:22px_22px] dark:opacity-[0.08]" />
         <div className="relative p-4 sm:p-6 lg:p-8">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -307,7 +307,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
                 <button
                   type="button"
                   onClick={onBack}
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 text-sm font-medium text-[var(--i2-text)] backdrop-blur-xl transition hover:bg-[var(--i2-surface-elevated)]"
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 text-sm font-medium text-[var(--i2-text)] transition hover:bg-[var(--i2-surface-elevated)]"
                 >
                   <ArrowLeft className="h-4 w-4" />
                   <span>返回书架</span>
@@ -315,7 +315,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
                 <button
                   type="button"
                   onClick={onGoToShelf}
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--i2-brand)]/30 bg-[var(--i2-brand-soft)] px-4 text-sm font-semibold text-[var(--i2-brand)] backdrop-blur-xl transition hover:bg-[var(--i2-brand-soft)]"
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--i2-brand)]/30 bg-[var(--i2-brand-soft)] px-4 text-sm font-semibold text-[var(--i2-brand)] transition hover:bg-[var(--i2-brand-soft)]"
                 >
                   <BookMarked className="h-4 w-4" />
                   <span>我的书架</span>
@@ -336,15 +336,15 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
             </div>
 
             <div className="grid grid-cols-2 gap-2 sm:w-auto sm:grid-cols-3 lg:w-[320px]">
-              <div className="i2-card-grouped rounded-2xl px-3 py-3">
+              <div className="i2-card-grouped rounded-lg px-3 py-3">
                 <div className="text-[11px] text-[var(--i2-text-tertiary)]">当前来源</div>
                 <div className="mt-1 text-sm font-semibold">全球开放文献联合库</div>
               </div>
-              <div className="i2-card-grouped rounded-2xl px-3 py-3">
+              <div className="i2-card-grouped rounded-lg px-3 py-3">
                 <div className="text-[11px] text-[var(--i2-text-tertiary)]">阅读模式</div>
                 <div className="mt-1 text-sm font-semibold">原版页优先</div>
               </div>
-              <div className="i2-card-grouped col-span-2 rounded-2xl px-3 py-3 sm:col-span-1">
+              <div className="i2-card-grouped col-span-2 rounded-lg px-3 py-3 sm:col-span-1">
                 <div className="text-[11px] text-[var(--i2-brand)]">适配</div>
                 <div className="mt-1 text-sm font-semibold text-[var(--i2-text)]">手机 / 平板</div>
               </div>
@@ -360,12 +360,12 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
                 onChange={(e) => setSearchInput(e.target.value)}
                 dir={containsArabic(searchInput) ? 'rtl' : 'auto'}
                 placeholder="搜索全球书名、作者、主题… 如: مقدمة ابن خلدون、道德经"
-                className={`min-h-12 w-full rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] py-3 pl-11 pr-4 text-[15px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)] shadow-inner backdrop-blur-xl focus:border-[var(--i2-brand)]/50 focus:outline-none ${containsArabic(searchInput) ? 'font-arabic-ui' : ''}`}
+                className={`min-h-12 w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] py-3 pl-11 pr-4 text-[15px] text-[var(--i2-text)] placeholder:text-[var(--i2-text-tertiary)]   focus:border-[var(--i2-brand)]/50 focus:outline-none ${containsArabic(searchInput) ? 'font-arabic-ui' : ''}`}
               />
             </div>
             <button
               type="submit"
-              className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-6 text-sm font-semibold text-[var(--i2-on-brand)] shadow-[var(--i2-shadow-sm)] transition hover:bg-[var(--i2-brand-hover)]"
+              className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[var(--i2-brand)] px-6 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)]"
             >
               <Search className="h-4 w-4" />
               搜索图书
@@ -383,7 +383,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
                     onClick={() => { setSelectedLang(tab.id); setPage(1); }}
                     className={`min-h-10 shrink-0 cursor-pointer rounded-full px-4 text-sm font-medium transition ${
                       active
-                        ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-[var(--i2-shadow-sm)]'
+                        ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)] '
                         : 'border border-[var(--i2-border)] bg-[var(--i2-surface)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-surface-elevated)]'
                     }`}
                   >
@@ -398,7 +398,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={uploading}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3.5 text-xs font-medium text-[var(--i2-text)] backdrop-blur-xl transition hover:bg-[var(--i2-surface-elevated)] disabled:opacity-50"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3.5 text-xs font-medium text-[var(--i2-text)] transition hover:bg-[var(--i2-surface-elevated)] disabled:opacity-50"
               >
                 {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
                 <span>{uploading ? '导入中…' : '导入书籍'}</span>
@@ -406,12 +406,12 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
               <button
                 type="button"
                 onClick={() => setShowUrlImport((v) => !v)}
-                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3.5 text-xs font-medium text-[var(--i2-text)] backdrop-blur-xl transition hover:bg-[var(--i2-surface-elevated)]"
+                className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3.5 text-xs font-medium text-[var(--i2-text)] transition hover:bg-[var(--i2-surface-elevated)]"
               >
                 <Link2 className="h-3.5 w-3.5" />
                 <span>链接</span>
               </button>
-              <a href={noorBookSearchUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3.5 text-xs font-medium text-[var(--i2-text)] backdrop-blur-xl transition hover:bg-[var(--i2-surface-elevated)]">
+              <a href={noorBookSearchUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3.5 text-xs font-medium text-[var(--i2-text)] transition hover:bg-[var(--i2-surface-elevated)]">
                 <ExternalLink className="h-3.5 w-3.5" />
                 <span>Noor</span>
               </a>
@@ -419,7 +419,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
           </div>
 
           {showUrlImport && (
-            <form onSubmit={handleOpenDirectUrl} className="i2-card-grouped mt-3 grid grid-cols-1 gap-2 rounded-2xl p-3 sm:grid-cols-[1.5fr_1fr_auto]">
+            <form onSubmit={handleOpenDirectUrl} className="i2-card-grouped mt-3 grid grid-cols-1 gap-2 rounded-lg p-3 sm:grid-cols-[1.5fr_1fr_auto]">
               <input type="url" value={directPdfUrl} onChange={(e) => setDirectPdfUrl(e.target.value)} placeholder="粘贴 https://...pdf 直链" className="min-h-11 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 text-sm text-[var(--i2-text)] focus:border-[var(--i2-brand)]/50 focus:outline-none" />
               <input type="text" value={directPdfTitle} onChange={(e) => setDirectPdfTitle(e.target.value)} placeholder="书名（可选）" className="min-h-11 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] px-3 text-sm text-[var(--i2-text)] focus:border-[var(--i2-brand)]/50 focus:outline-none" />
               <button type="submit" className="min-h-11 cursor-pointer rounded-xl bg-[var(--i2-brand)] px-4 text-sm font-semibold text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)]">打开</button>
@@ -436,7 +436,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
                   dir={topicIsAr ? 'rtl' : 'auto'}
                   lang={topicIsAr ? 'ar' : undefined}
                   onClick={() => { setSelectedLang(topic.lang); setSearchInput(topic.q); setPage(1); setActiveQuery(topic.q); }}
-                  className={`inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-[13px] text-[var(--i2-text-secondary)] backdrop-blur-lg transition hover:border-[var(--i2-brand)]/40 hover:bg-[var(--i2-surface-elevated)] ${topicIsAr ? 'font-arabic-ui' : ''}`}
+                  className={`inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 text-[13px] text-[var(--i2-text-secondary)]  transition hover:border-[var(--i2-brand)]/40 hover:bg-[var(--i2-surface-elevated)] ${topicIsAr ? 'font-arabic-ui' : ''}`}
                 >
                   {topic.label}
                 </button>
@@ -468,7 +468,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
       )}
 
       {error && (
-        <div className="mt-4 rounded-2xl border border-[var(--i2-danger)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-sm text-[var(--i2-danger)] backdrop-blur-xl">
+        <div className="mt-4 rounded-lg border border-[var(--i2-danger)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-sm text-[var(--i2-danger)]">
           {error}
         </div>
       )}
@@ -477,17 +477,17 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
         {loading ? (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {Array.from({ length: 10 }).map((_, idx) => (
-              <div key={idx} className="overflow-hidden rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] backdrop-blur-xl">
-                <div className="aspect-[3/4.2] animate-pulse bg-[var(--color-one-surface-soft)]" />
+              <div key={idx} className="overflow-hidden rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)]">
+                <div className="aspect-[3/4.2] bg-[var(--color-one-surface-soft)]" />
                 <div className="space-y-2 p-3">
-                  <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--color-one-surface-soft)]" />
-                  <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--color-one-surface-soft)]" />
+                  <div className="h-3 w-3/4 rounded bg-[var(--color-one-surface-soft)]" />
+                  <div className="h-3 w-1/2 rounded bg-[var(--color-one-surface-soft)]" />
                 </div>
               </div>
             ))}
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-[28px] border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-6 py-14 text-center backdrop-blur-xl">
+          <div className="rounded-xl border border-dashed border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-6 py-14 text-center">
             <FileText className="mx-auto mb-3 h-9 w-9 text-[var(--color-one-text-dim)]" />
             <p className="text-base font-semibold text-[var(--color-one-text)]">未找到匹配书籍</p>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--color-one-text-muted)]">
@@ -516,7 +516,7 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
                 return (
                   <article
                     key={item.id}
-                    className="i2-card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:border-[var(--i2-brand)]/35 hover:shadow-[var(--i2-shadow-md)]"
+                    className="i2-card group flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:border-[var(--i2-brand)]/35 hover:"
                   >
                     <button
                       type="button"
@@ -529,15 +529,15 @@ export const NoorIslamicPdfPortal: React.FC<NoorIslamicPdfPortalProps> = ({
                       ) : null}
                       <div className={`absolute inset-0 flex flex-col justify-between p-3 ${cover ? 'bg-gradient-to-t from-black/55 via-black/0 to-black/0 opacity-0 transition group-hover:opacity-100' : ''}`}>
                         <div className="flex items-start justify-between gap-2">
-                          <span className="rounded-full bg-[rgba(33,29,23,0.6)] px-2 py-0.5 text-[10px] font-medium text-[#F5F3EE] backdrop-blur-md">{isOnShelf ? '已在书架' : pdfAtt ? 'PDF' : '原文'}</span>
-                          {item.language && <span className="rounded-full bg-[var(--i2-surface-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--i2-text)] backdrop-blur-md">{item.language.toUpperCase()}</span>}
+                          <span className="rounded-full bg-[rgba(33,29,23,0.6)] px-2 py-0.5 text-[10px] font-medium text-[#F5F3EE]">{isOnShelf ? '已在书架' : pdfAtt ? 'PDF' : '原文'}</span>
+                          {item.language && <span className="rounded-full bg-[var(--i2-surface-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--i2-text)]">{item.language.toUpperCase()}</span>}
                         </div>
                         {!cover && (
                           <div dir={isArabic ? 'rtl' : 'auto'} lang={item.language} className={`line-clamp-5 ${isArabic ? 'font-arabic-book text-right text-[17px] leading-[1.8] text-[var(--i2-text)]' : 'text-sm font-semibold leading-snug text-[var(--i2-text)]'}`}>
                             {item.title}
                           </div>
                         )}
-                        <div className="inline-flex items-center gap-1 self-start rounded-full bg-[var(--i2-surface-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--i2-text)] backdrop-blur-md">
+                        <div className="inline-flex items-center gap-1 self-start rounded-full bg-[var(--i2-surface-elevated)] px-2.5 py-1 text-[11px] font-medium text-[var(--i2-text)]">
                           <BookOpen className="h-3 w-3" /> 阅读
                         </div>
                       </div>

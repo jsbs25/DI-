@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pause, Play, RefreshCw, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { Pause, Play, RefreshCw, Cpu, Volume2, VolumeX } from 'lucide-react';
 import { WaveBars, MorphPlayIcon, BulgeVolume } from '../components/ui/interactions.tsx';
 import { Language } from '../types/index.ts';
 import {
@@ -141,11 +141,11 @@ export const GenerativeMusicPlayer: React.FC<GenerativeMusicPlayerProps> = ({
   const activeMeta = GENERATIVE_STYLES.find((s) => s.id === style);
 
   return (
-    <div className="i2-card mb-4 rounded-2xl p-3.5 sm:p-4">
+    <div className="i2-card mb-4 rounded-lg p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]">
-            <Sparkles className="h-4 w-4" />
+            <Cpu className="h-4 w-4" />
           </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
@@ -169,7 +169,7 @@ export const GenerativeMusicPlayer: React.FC<GenerativeMusicPlayerProps> = ({
             onClick={() => void handleTogglePlay()}
             disabled={starting}
             title={playing ? (isZh ? '暂停' : 'Pause') : isZh ? '播放' : 'Play'}
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--i2-brand)] text-[var(--i2-on-brand)] shadow-xs transition-[background-color,scale] duration-150 ease-out hover:bg-[var(--i2-brand-hover)] enabled:active:scale-[0.96] disabled:opacity-50"
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--i2-brand)] text-[var(--i2-on-brand)] transition-[background-color,scale] duration-150 ease-out hover:bg-[var(--i2-brand-hover)] enabled:active:scale-[0.96] disabled:opacity-50"
           >
             {/* Interactions 36 · 25 Morph：播放/暂停形变图标 */}
             <MorphPlayIcon playing={playing} />

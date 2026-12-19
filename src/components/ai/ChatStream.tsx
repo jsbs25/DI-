@@ -416,7 +416,7 @@ export const ChatStream: React.FC<ChatStreamProps> = ({
           messages.map((msg) => (
             <div key={msg.id} className={`flex flex-col ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
               <div
-                className={`max-w-[92%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                className={`max-w-[92%] rounded-lg px-3.5 py-2.5 text-sm leading-relaxed ${
                   msg.role === 'user'
                     ? 'bg-[#111827] text-white dark:bg-[#F3F4F6] dark:text-[#111827]'
                     : 'border border-[#E5E7EB] bg-[#F9FAFB] text-[#111827] dark:border-[#27272A] dark:bg-[#141519] dark:text-[#F3F4F6]'

@@ -60,7 +60,7 @@ interface FormParams {
   dim: number;
 }
 
-const CINNABAR = '#B8381F';
+const CINNABAR = '#1D4ED8';
 const CINNABAR_LIGHT = '#D94F30';
 
 function mulberry32(seed: number) {

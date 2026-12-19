@@ -11,7 +11,7 @@ import {
   Moon,
   RefreshCw,
   Search,
-  Sparkles,
+  Cpu,
   Sun,
   Volume2,
 } from 'lucide-react';
@@ -336,7 +336,7 @@ export const OneHome: React.FC<Props> = ({
         tab: 'aihub',
         title: isEn ? 'AI Center' : 'AI 中心',
         desc: isEn ? 'Research · Reason · Create' : '研究 · 思考 · 创造',
-        Icon: Sparkles,
+        Icon: Cpu,
       },
       {
         code: '03 · LANG',
@@ -666,7 +666,7 @@ export const OneHome: React.FC<Props> = ({
                 onClick={() => onSelectTab('aihub')}
                 className="inline-flex items-center gap-1.5 rounded-full border border-[var(--cer-border)] bg-[var(--cer-surface-elev)] px-3.5 py-1.5 font-sans text-[12px] font-medium tracking-[0.01em] text-[var(--cer-ink)] transition-colors hover:border-[var(--cer-border-strong)] cursor-pointer whitespace-nowrap"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[var(--cer-accent)] shrink-0" />
+                <Cpu className="h-3.5 w-3.5 text-[var(--cer-accent)] shrink-0" />
                 <span>{isEn ? 'Open AI Center' : '进入 AI 中心'}</span>
               </button>
             </div>

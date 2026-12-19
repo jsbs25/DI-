@@ -25,7 +25,7 @@ import {
   PanelRight,
   Paperclip,
   SlidersHorizontal,
-  Sparkles,
+  Compass,
   Square,
   Sun,
   X,
@@ -929,7 +929,7 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
             } flex items-center justify-between gap-2 text-[12px]`}
           >
             <div className="flex items-center gap-2 min-w-0">
-              <Sparkles className="w-3.5 h-3.5 text-[#E04A22] shrink-0" />
+              <Compass className="w-3.5 h-3.5 text-[#E04A22] shrink-0" />
               <span className="truncate">{evolutionBanner}</span>
             </div>
             <button
@@ -1031,7 +1031,7 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
               <div
                 className={`absolute bottom-full left-0 right-0 mb-2 rounded-xl border ${borderCol} ${
                   isDark ? 'bg-[#161921]' : 'bg-white'
-                } shadow-lg overflow-hidden z-20`}
+                }  overflow-hidden z-20`}
               >
                 <div className={`px-3 py-1.5 text-[11px] font-mono border-b ${borderCol} ${textMuted}`}>
                   个人自主技能（按 Enter 或点击插入）
@@ -1065,7 +1065,7 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
                   <div
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-[#E04A22]/40 bg-[#E04A22]/10 text-[12px]`}
                   >
-                    <Sparkles className="w-3.5 h-3.5 text-[#E04A22]" />
+                    <Compass className="w-3.5 h-3.5 text-[#E04A22]" />
                     <span>正在迭代：{iteratingArtifact.title} (v{iteratingArtifact.version})</span>
                     <button type="button" onClick={() => setIteratingArtifact(null)}>
                       <X className="w-3.5 h-3.5" />
@@ -1091,7 +1091,7 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
 
             {/* Composer Box */}
             <div
-              className={`rounded-2xl border transition-colors ${
+              className={`rounded-lg border transition-colors ${
                 isDark
                   ? 'bg-[#15171D] border-white/[0.11] focus-within:border-[#E04A22]/60'
                   : 'bg-[#FAF9F6] border-[#DFDDD4] focus-within:border-[#E04A22]/70'
@@ -1259,9 +1259,9 @@ export const SovereignAIHub: React.FC<SovereignAIHubProps> = ({
 
       {/* Boss Own-Model & Router Management Modal */}
       {isBoss && adminOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60">
           <div
-            className={`w-full max-w-[1040px] h-[86vh] rounded-2xl border overflow-hidden flex flex-col ${
+            className={`w-full max-w-[1040px] h-[86vh] rounded-lg border overflow-hidden flex flex-col ${
               isDark ? 'bg-[#121419] border-white/[0.12]' : 'bg-white border-[#E6E4DD]'
             }`}
           >

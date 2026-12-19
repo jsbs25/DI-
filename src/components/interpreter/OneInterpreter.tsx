@@ -2803,7 +2803,7 @@ export const OneInterpreter: React.FC<OneInterpreterProps> = ({ lang = 'zh', pin
           onClick={() => setQrShareModal(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 shadow-xl"
+            className="w-full max-w-md rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 border-b border-[var(--i2-separator)] pb-3">

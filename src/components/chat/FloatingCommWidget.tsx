@@ -161,7 +161,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
     <div
       role="dialog"
       aria-label={isZh ? '快捷通信' : 'Quick Communication'}
-      className={`pointer-events-auto w-[min(88vw,312px)] overflow-hidden rounded-2xl i2-glass-strong text-[var(--i2-text)] shadow-[var(--i2-shadow-lg)] ${
+      className={`pointer-events-auto w-[min(88vw,312px)] overflow-hidden rounded-lg i2-glass-strong text-[var(--i2-text)]  ${
         isTopAnchored ? 'absolute right-0 top-full z-[78] mt-2' : 'mb-2.5'
       }`}
     >
@@ -345,7 +345,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
           {totalUnread > 0 && (
             <span
               data-testid={variant === 'navbar' ? 'navbar-unread-badge' : 'library-comm-unread-badge'}
-              className="absolute -right-0.5 -top-0.5 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white tabular-nums shadow-[var(--i2-shadow-sm)]"
+              className="absolute -right-0.5 -top-0.5 inline-flex min-w-[16px] h-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white tabular-nums"
             >
               {totalUnread > 99 ? '99+' : totalUnread}
             </span>
@@ -369,7 +369,7 @@ export const FloatingCommWidget: React.FC<FloatingCommWidgetProps> = ({
         onClick={() => setOpen((v) => !v)}
         aria-label={isZh ? '悬浮通信入口' : 'Quick Communication'}
         aria-expanded={open}
-        className="pointer-events-auto relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full i2-glass text-[var(--i2-text)] shadow-[var(--i2-shadow-md)] transition hover:scale-[1.03] hover:border-[var(--color-one-accent)] active:scale-[0.96]"
+        className="pointer-events-auto relative inline-flex h-11 w-11 cursor-pointer items-center justify-center rounded-full i2-glass text-[var(--i2-text)] transition hover:scale-[1.03] hover:border-[var(--color-one-accent)] active:scale-[0.96]"
         title={isZh ? '悬浮通信（联系人 / 语音通话）' : 'Floating Communication'}
       >
         {open ? (

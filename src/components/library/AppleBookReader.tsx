@@ -3579,7 +3579,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           {/* End-of-book return banner in single-page mode on final page of final chapter */}
           {effectiveLayout === 'single' && chapterIndex >= chapters.length - 1 && page.index >= pages.length - 1 && (
             <div
-              className="mt-8 rounded-2xl p-5 text-center select-none"
+              className="mt-8 rounded-lg p-5 text-center select-none"
               style={{ backgroundColor: theme.bg, border: `1px solid ${theme.border}` }}
               onClick={(e) => e.stopPropagation()}
             >
@@ -3632,7 +3632,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       {/* APPLE BOOKS TOP NAVIGATION BAR (Frosted Glass · Auto-hides)       */}
       {/* ================================================================= */}
       <header
-        className={`absolute inset-x-0 top-0 z-30 flex min-h-[56px] items-center justify-between gap-2 px-3 sm:px-6 backdrop-blur-2xl select-none transition-[opacity,transform] duration-200 ${
+        className={`absolute inset-x-0 top-0 z-30 flex min-h-[56px] items-center justify-between gap-2 px-3 sm:px-6  select-none transition-[opacity,transform] duration-200 ${
           chromeVisible || appearanceOpen || drawerOpen || searchOpen || aiOpen
             ? 'translate-y-0 opacity-100'
             : '-translate-y-full opacity-0 pointer-events-none'
@@ -3729,7 +3729,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 void handleExplainCurrentPage();
               }
             }}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--i2-brand)] px-3 text-xs font-semibold text-[var(--i2-on-brand)] shadow-sm transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--i2-brand)] px-3 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
             title={isZh ? 'AI 分析本页大意与讲解思路' : 'AI explain current page'}
           >
             <BookOpen className="h-3.5 w-3.5" />
@@ -3832,7 +3832,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         {/* =============================================================== */}
         {appearanceOpen && (
           <div
-            className="absolute right-3 sm:right-6 top-16 z-50 max-h-[82vh] w-[min(92vw,364px)] overflow-y-auto rounded-2xl p-4 shadow-2xl backdrop-blur-2xl"
+            className="absolute right-3 sm:right-6 top-16 z-50 max-h-[82vh] w-[min(92vw,364px)] overflow-y-auto rounded-lg p-4"
             style={{
               backgroundColor: theme.popoverBg,
               border: `1px solid ${theme.border}`,
@@ -4231,7 +4231,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         {/* =============================================================== */}
         {searchOpen && (
           <div
-            className="absolute right-3 sm:right-6 top-16 z-50 w-[min(92vw,348px)] rounded-2xl p-3.5 shadow-2xl backdrop-blur-2xl"
+            className="absolute right-3 sm:right-6 top-16 z-50 w-[min(92vw,348px)] rounded-lg p-3.5"
             style={{
               backgroundColor: theme.popoverBg,
               border: `1px solid ${theme.border}`,
@@ -4301,7 +4301,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         {/* Slide-Over Left Contents / Bookmarks / Highlights Drawer */}
         {drawerOpen && (
           <aside
-            className="absolute inset-y-0 left-0 z-40 flex w-[min(86vw,328px)] flex-col shadow-2xl backdrop-blur-2xl"
+            className="absolute inset-y-0 left-0 z-40 flex w-[min(86vw,328px)] flex-col"
             style={{
               backgroundColor: theme.popoverBg,
               borderRight: `1px solid ${theme.border}`,
@@ -4314,7 +4314,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 <img
                   src={book.coverImage}
                   alt={book.title}
-                  className="h-14 w-10 shrink-0 rounded-md object-cover shadow-sm"
+                  className="h-14 w-10 shrink-0 rounded-md object-cover"
                 />
               ) : (
                 <div
@@ -4562,7 +4562,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 if (autoScrolling) setAutoScrolling(false);
               }}
               className={`h-full w-full overflow-y-auto overflow-x-hidden py-8 sm:py-12 ${
-                theme.isGlass ? 'backdrop-blur-2xl' : ''
+                theme.isGlass ? '' : ''
               }`}
               style={{
                 backgroundColor: theme.pageBg,
@@ -4611,7 +4611,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                           className="py-4"
                           style={{ paddingBottom: `${prefs.paragraphSpacing}px` }}
                         >
-                          <div className="space-y-2.5 animate-pulse opacity-40">
+                          <div className="space-y-2.5 opacity-40">
                             <div className="h-4 w-11/12 rounded" style={{ backgroundColor: theme.border }} />
                             <div className="h-4 w-4/5 rounded" style={{ backgroundColor: theme.border }} />
                             <div className="h-4 w-3/4 rounded" style={{ backgroundColor: theme.border }} />
@@ -4722,7 +4722,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
                 dir={effectiveLayout === 'spread' && rtl ? 'rtl' : 'ltr'}
                 className={`reader-curl-scene relative flex h-full w-full overflow-hidden transition-colors duration-300 ${
                   effectiveLayout === 'spread' ? 'grid grid-cols-2' : 'flex-col'
-                } ${theme.isGlass ? 'backdrop-blur-2xl' : ''} ${curl ? 'select-none' : ''} ${
+                } ${theme.isGlass ? '' : ''} ${curl ? 'select-none' : ''} ${
                   !curl && pageTurnAnim.seq > 0
                     ? pageTurnAnim.dir > 0
                       ? 'apple-page-enter-next'
@@ -4893,7 +4893,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
 
           {/* Scroll Mode Side Precision Translation Panel */}
           {precisionTranslateActive && effectiveLayout === 'scroll' && (
-            <div className="fixed inset-y-14 right-0 z-30 w-[min(92vw,440px)] shadow-2xl">
+            <div className="fixed inset-y-14 right-0 z-30 w-[min(92vw,440px)]">
               <PrecisionTranslationPanel
                 title={book.title}
                 pageLabel={activeChapter.title || (isZh ? `第 ${chapterIndex + 1} 章` : `Ch. ${chapterIndex + 1}`)}
@@ -4925,7 +4925,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           {/* =============================================================== */}
           {selectedText && (
             <div
-              className="absolute bottom-5 left-1/2 z-40 w-[min(94vw,510px)] -translate-x-1/2 rounded-2xl p-3 shadow-2xl backdrop-blur-2xl"
+              className="absolute bottom-5 left-1/2 z-40 w-[min(94vw,510px)] -translate-x-1/2 rounded-lg p-3"
               style={{
                 backgroundColor: theme.popoverBg,
                 border: `1px solid ${theme.border}`,
@@ -5127,7 +5127,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           {/* 陪读伙伴独立面板：点书页上的伙伴分析/提问时，结果在这里直接显示（不依赖选中文字） */}
           {aiOpen && !selectedText && (
             <div
-              className="absolute bottom-5 left-1/2 z-40 w-[min(94vw,510px)] -translate-x-1/2 rounded-2xl p-3 shadow-2xl backdrop-blur-2xl"
+              className="absolute bottom-5 left-1/2 z-40 w-[min(94vw,510px)] -translate-x-1/2 rounded-lg p-3"
               style={{
                 backgroundColor: theme.popoverBg,
                 border: `1px solid ${theme.border}`,
@@ -5211,7 +5211,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
             <div
               role="dialog"
               aria-label="AI 查词卡"
-              className="absolute bottom-5 left-4 right-4 z-50 mx-auto max-w-md rounded-2xl p-4 shadow-2xl backdrop-blur-2xl sm:left-6 sm:right-auto sm:mx-0 sm:w-[376px]"
+              className="absolute bottom-5 left-4 right-4 z-50 mx-auto max-w-md rounded-lg p-4 sm:left-6 sm:right-auto sm:mx-0 sm:w-[376px]"
               style={{
                 backgroundColor: theme.popoverBg,
                 border: `1px solid ${theme.border}`,
@@ -5357,7 +5357,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           {/* Apple Books Jump-Back History Pill */}
           {jumpBackPoint && !selectedText && !lookupWord && (
             <div
-              className="absolute bottom-4 left-4 z-30 flex items-center gap-1 rounded-full px-3 py-1.5 text-xs shadow-xl backdrop-blur-2xl"
+              className="absolute bottom-4 left-4 z-30 flex items-center gap-1 rounded-full px-3 py-1.5 text-xs"
               style={{
                 backgroundColor: theme.popoverBg,
                 border: `1px solid ${theme.border}`,
@@ -5388,7 +5388,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
           {/* Subtle Frosted Toast */}
           {statusToast && (
             <div
-              className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full border border-[var(--i2-brand)]/30 px-4 py-1.5 text-xs font-medium text-[var(--i2-text)] shadow-xl backdrop-blur-2xl"
+              className="pointer-events-none absolute top-4 left-1/2 z-50 -translate-x-1/2 rounded-full border border-[var(--i2-brand)]/30 px-4 py-1.5 text-xs font-medium text-[var(--i2-text)]"
               style={{
                 backgroundColor: 'rgba(28, 24, 18, 0.9)',
               }}
@@ -5423,7 +5423,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
 
           return (
             <aside
-              className="absolute inset-y-0 right-0 z-40 flex w-[min(94vw,420px)] flex-col shadow-2xl backdrop-blur-2xl lg:static lg:w-[408px] lg:shadow-none"
+              className="absolute inset-y-0 right-0 z-40 flex w-[min(94vw,420px)] flex-col lg:static lg:w-[408px] lg:shadow-none"
               style={{
                 backgroundColor: theme.popoverBg,
                 borderLeft: `1px solid ${theme.border}`,
@@ -5835,7 +5835,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
       {/* APPLE BOOKS BOTTOM SCRUBBER & PROGRESS BAR (Frosted Glass)        */}
       {/* ================================================================= */}
       <footer
-        className={`absolute inset-x-0 bottom-0 z-30 select-none px-4 py-2.5 sm:px-8 backdrop-blur-2xl transition-[opacity,transform] duration-200 ${
+        className={`absolute inset-x-0 bottom-0 z-30 select-none px-4 py-2.5 sm:px-8  transition-[opacity,transform] duration-200 ${
           chromeVisible || appearanceOpen || drawerOpen || searchOpen || aiOpen
             ? 'translate-y-0 opacity-100'
             : 'translate-y-full opacity-0 pointer-events-none'
@@ -5849,7 +5849,7 @@ export const AppleBookReader: React.FC<AppleBookReaderProps> = ({
         {/* Interactive Scrubber Live Preview Capsule */}
         {scrubberPreview?.active && (
           <div
-            className="pointer-events-none absolute -top-14 left-1/2 z-40 -translate-x-1/2 rounded-2xl px-4 py-2 text-center shadow-2xl backdrop-blur-2xl"
+            className="pointer-events-none absolute -top-14 left-1/2 z-40 -translate-x-1/2 rounded-lg px-4 py-2 text-center"
             style={{
               backgroundColor: theme.popoverBg,
               border: `1px solid ${theme.border}`,

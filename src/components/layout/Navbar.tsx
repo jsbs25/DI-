@@ -10,7 +10,7 @@ import {
   EyeOff,
   LogOut,
   ChevronDown,
-  Sparkles,
+  Cpu,
   Sun,
   Moon,
   BatteryCharging,
@@ -238,21 +238,21 @@ export const Navbar: React.FC<NavbarProps> = ({
   // 顶部清晰靠状态栏跟主题+安全区统一解决，不靠改实色；顶栏恢复 i2-glass 玻璃，
   // 朱砂融合由 .one-topbar 的朱砂微洗+朱砂发丝边实现（见 index.css）。粉色分支不变。
   const headerSurface = pinkTheme
-    ? 'border-b border-pink-300/35 bg-[#5c1f3d]/95 text-pink-50'
+    ? 'border-b border-slate-300/35 bg-[#5c1f3d]/95 text-slate-50'
     : 'i2-glass border-b text-[var(--i2-text)]';
 
   const navItemHover = pinkTheme
-    ? 'hover:bg-pink-300/[0.18] text-pink-50'
+    ? 'hover:bg-slate-300/[0.18] text-slate-50'
     : 'hover:bg-[var(--i2-fill-secondary)] text-[var(--i2-text)]';
 
   const subtleBorderBtn = pinkTheme
-    ? 'border-pink-300/35 bg-pink-400/18 text-pink-50 hover:bg-pink-400/28'
+    ? 'border-slate-300/35 bg-slate-400/18 text-slate-50 hover:bg-slate-400/28'
     : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] hover:bg-[var(--i2-fill)]';
 
   return (
     <>
       {pushToast && (
-        <div className="i2-glass-strong fixed top-[calc(var(--one-topbar-h)+0.25rem+var(--one-safe-top))] right-4 z-[70] max-w-xs rounded-2xl border px-3.5 py-2.5 text-xs text-[var(--i2-text)]">
+        <div className="i2-glass-strong fixed top-[calc(var(--one-topbar-h)+0.25rem+var(--one-safe-top))] right-4 z-[70] max-w-xs rounded-lg border px-3.5 py-2.5 text-xs text-[var(--i2-text)]">
           {pushToast}
         </div>
       )}
@@ -421,7 +421,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <ChevronDown className="h-3 w-3 opacity-70" />
               </button>
               {langMenuOpen && (
-                <div role="menu" className="i2-glass-strong absolute right-0 z-[60] mt-2 w-40 rounded-2xl border py-1.5 text-[var(--i2-text)]">
+                <div role="menu" className="i2-glass-strong absolute right-0 z-[60] mt-2 w-40 rounded-lg border py-1.5 text-[var(--i2-text)]">
                   {languages.map(l => (
                     <button
                       key={l.code}
@@ -463,7 +463,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <ChevronDown className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} h-3 w-3 opacity-65`} />
                 </button>
                 {userDropdownOpen && (
-                  <div role="menu" className="i2-glass-strong absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-2xl border py-2 text-xs text-[var(--i2-text)]">
+                  <div role="menu" className="i2-glass-strong absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-lg border py-2 text-xs text-[var(--i2-text)]">
                     <div className="mb-1 flex items-center gap-2.5 border-b border-[var(--i2-separator)] px-3.5 py-2.5">
                       {companionEdition && !customAvatar ? (
                         <CompanionAvatar edition={companionEdition} size={36} phase="idle" />

@@ -11,7 +11,7 @@ import {
   Moon,
   Plus,
   QrCode,
-  Sparkles,
+  Cpu,
   Sun,
   Trash2,
   Volume2,
@@ -112,7 +112,7 @@ const ToggleSwitch: React.FC<{ checked: boolean; onChange: (next: boolean) => vo
     }`}
   >
     <span
-      className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform ${
+      className={`inline-block h-3.5 w-3.5 rounded-full bg-white  transition-transform ${
         checked ? 'translate-x-[18px]' : 'translate-x-[3px]'
       }`}
     />
@@ -260,13 +260,13 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-black/35 -[1px]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="flex h-full w-full max-w-md flex-col border-l border-[var(--i2-border)] bg-[var(--i2-bg)] shadow-2xl"
+        className="flex h-full w-full max-w-md flex-col border-l border-[var(--i2-border)] bg-[var(--i2-bg)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -296,7 +296,7 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                 onClick={() => onSelectAudioSource('mic')}
                 className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition cursor-pointer ${
                   audioSource === 'mic'
-                    ? 'bg-[var(--i2-bg)] text-[var(--i2-text)] shadow-xs'
+                    ? 'bg-[var(--i2-bg)] text-[var(--i2-text)] '
                     : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                 }`}
               >
@@ -309,7 +309,7 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                 onClick={() => onSelectAudioSource('system')}
                 className={`flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition cursor-pointer disabled:opacity-40 ${
                   audioSource === 'system'
-                    ? 'bg-[var(--i2-bg)] text-[var(--i2-text)] shadow-xs'
+                    ? 'bg-[var(--i2-bg)] text-[var(--i2-text)] '
                     : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                 }`}
               >
@@ -639,7 +639,7 @@ export const InterpreterSettingsDrawer: React.FC<InterpreterSettingsDrawerProps>
                     {extractingGlossary ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
                     ) : (
-                      <Sparkles className="h-3 w-3" />
+                      <Cpu className="h-3 w-3" />
                     )}
                     <span>{extractingGlossary ? '提取中…' : 'AI 提取语境与术语'}</span>
                   </button>

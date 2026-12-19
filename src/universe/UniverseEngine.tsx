@@ -33,7 +33,7 @@ import {
   Layers,
   Compass,
   Orbit,
-  Sparkles
+  Cpu
 } from 'lucide-react';
 
 interface UniverseEngineProps {
@@ -613,7 +613,7 @@ export const UniverseEngine: React.FC<UniverseEngineProps> = ({
     return (
       <div className="flex h-full min-h-[60vh] items-center justify-center p-6" style={{ background: 'var(--color-one-bg)' }}>
         <div className="one-surface-elevated max-w-md p-6 text-center">
-          <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl border" style={{ borderColor: 'rgba(227,179,65,0.3)', background: 'rgba(227,179,65,0.1)', color: 'var(--color-one-warning)' }}>
+          <div className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-lg border" style={{ borderColor: 'rgba(227,179,65,0.3)', background: 'rgba(227,179,65,0.1)', color: 'var(--color-one-warning)' }}>
             <Orbit className="h-6 w-6" />
           </div>
           <h3 className="text-lg font-semibold text-[color:var(--color-one-text)]">需要 WebGL 支持</h3>
@@ -643,7 +643,7 @@ export const UniverseEngine: React.FC<UniverseEngineProps> = ({
             ONE UNIVERSE
           </span>
         </div>
-        <div className="pointer-events-auto rounded-2xl border px-3.5 py-3" style={{ borderColor: 'var(--color-one-border)', background: 'rgba(14,19,27,0.62)', backdropFilter: 'blur(12px)' }}>
+        <div className="pointer-events-auto rounded-lg border px-3.5 py-3" style={{ borderColor: 'var(--color-one-border)', background: 'rgba(14,19,27,0.62)', backdropFilter: 'blur(12px)' }}>
           <p className="text-sm font-medium tracking-[0.08em] text-[color:var(--color-one-text)]">One World. Infinite Possibilities.</p>
           <p className="mt-1 text-xs leading-5 text-[color:var(--color-one-text-muted)]">
             真实 3D 太阳系与空间入口。拖拽旋转视角，滚轮缩放，点选天体查看真实信息与可用空间。
@@ -653,7 +653,7 @@ export const UniverseEngine: React.FC<UniverseEngineProps> = ({
 
       {/* Space selector (desktop) */}
       <div
-        className="absolute right-4 top-4 z-20 hidden max-w-[46vw] flex-wrap justify-end gap-1.5 rounded-2xl border p-2 md:flex"
+        className="absolute right-4 top-4 z-20 hidden max-w-[46vw] flex-wrap justify-end gap-1.5 rounded-lg border p-2 md:flex"
         style={{ borderColor: 'var(--color-one-border)', background: 'rgba(14,19,27,0.66)', backdropFilter: 'blur(14px)' }}
       >
         {CELESTIAL_BODIES.map((body) => {
@@ -689,7 +689,7 @@ export const UniverseEngine: React.FC<UniverseEngineProps> = ({
       {/* Mobile quick selector */}
       <div className="absolute inset-x-3 top-[7.5rem] z-20 md:hidden">
         <div
-          className="flex gap-1.5 overflow-x-auto rounded-2xl border p-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className="flex gap-1.5 overflow-x-auto rounded-lg border p-2 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           style={{ borderColor: 'var(--color-one-border)', background: 'rgba(14,19,27,0.66)', backdropFilter: 'blur(14px)' }}
         >
           {CELESTIAL_BODIES.map((body) => {
@@ -718,14 +718,14 @@ export const UniverseEngine: React.FC<UniverseEngineProps> = ({
       {selectedPlanet && selectedEco && (
         <div className="pointer-events-none absolute left-4 top-[10.8rem] z-20 hidden max-w-sm sm:left-5 md:top-[5.5rem] md:block lg:top-24">
           <div
-            className="pointer-events-auto flex items-start gap-3 rounded-2xl border px-3.5 py-3"
+            className="pointer-events-auto flex items-start gap-3 rounded-lg border px-3.5 py-3"
             style={{ borderColor: 'var(--color-one-border)', background: 'rgba(14,19,27,0.6)', backdropFilter: 'blur(12px)' }}
           >
             <span
               className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border"
               style={{ borderColor: 'rgba(244,243,238,0.18)', background: 'rgba(244,243,238,0.04)', color: 'var(--color-one-text)' }}
             >
-              <Sparkles className="h-4 w-4" />
+              <Cpu className="h-4 w-4" />
             </span>
             <div className="min-w-0">
               <p className="text-xs text-[color:var(--color-one-text-dim)]">{selectedPlanet.chineseName} · {selectedPlanet.name}</p>
@@ -738,7 +738,7 @@ export const UniverseEngine: React.FC<UniverseEngineProps> = ({
 
       {/* Control dock */}
       <div
-        className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-1/2 z-30 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-2xl border px-2.5 py-2 md:bottom-5 md:gap-2 md:px-3"
+        className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-1/2 z-30 flex max-w-[calc(100vw-1rem)] -translate-x-1/2 items-center gap-1.5 overflow-x-auto rounded-lg border px-2.5 py-2 md:bottom-5 md:gap-2 md:px-3"
         style={{ borderColor: 'var(--color-one-border-strong)', background: 'rgba(14,19,27,0.78)', backdropFilter: 'blur(16px)', boxShadow: '0 12px 40px rgba(0,0,0,0.45)' }}
       >
         <button onClick={onSwitchToEarthWorld} className="one-btn one-btn-sm one-btn-primary shrink-0 whitespace-nowrap">

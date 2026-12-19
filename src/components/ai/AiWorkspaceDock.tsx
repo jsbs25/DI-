@@ -37,7 +37,7 @@ import {
   Save,
   Search,
   Smartphone,
-  Sparkles,
+  Cpu,
   Star,
   Terminal,
   Trash2,
@@ -2045,7 +2045,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
   const canForward = browserHistoryIdx >= 0 && browserHistoryIdx < browserHistory.length - 1;
 
   return (
-    <aside className={`flex h-full min-h-0 flex-col text-[var(--color-one-text)] ${compact ? 'bg-black' : 'border-l border-[var(--color-one-border)] bg-[var(--color-one-surface)] backdrop-blur-xl'}`}>
+    <aside className={`flex h-full min-h-0 flex-col text-[var(--color-one-text)] ${compact ? 'bg-black' : 'border-l border-[var(--color-one-border)] bg-[var(--color-one-surface)] '}`}>
       {/* Top Workspace Tabs */}
       <div className={`${compact ? 'hidden' : 'flex'} shrink-0 items-center justify-between gap-2 border-b border-[var(--color-one-border)] px-3 py-2`}>
         <div className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none]">
@@ -2269,7 +2269,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 const top = items.slice(0, 6);
                 if (!top.length) return null;
                 return (
-                  <div className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] shadow-lg">
+                  <div className="absolute inset-x-0 top-full z-30 mt-1 overflow-hidden rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)]">
                     {top.map((it) => (
                       <button
                         key={it.url}
@@ -2358,7 +2358,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
             {/* Slim top loading bar */}
             {iframeLoading && (
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] overflow-hidden bg-transparent">
-                <div className="h-full w-2/5 animate-pulse bg-[var(--color-one-accent)]" />
+                <div className="h-full w-2/5 bg-[var(--color-one-accent)]" />
               </div>
             )}
           </div>
@@ -2458,7 +2458,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   className="inline-flex h-6 items-center gap-1 rounded-md bg-[var(--color-one-accent-soft)] px-2 font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer"
                   title={isZh ? '让 AI 读取并总结当前网页' : 'AI summarize page'}
                 >
-                  {readingPage ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                  {readingPage ? <Loader2 className="h-3 w-3 animate-spin" /> : <Cpu className="h-3 w-3" />}
                   <span>{isZh ? '读这页' : 'Read'}</span>
                 </button>
                 <button
@@ -2698,7 +2698,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     </div>
                   </div>
                   {iframeLoading && (
-                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-[var(--i2-glass-bg-strong)] px-3 py-2 text-xs text-[var(--i2-text)] backdrop-blur-md">
+                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-[var(--i2-glass-bg-strong)] px-3 py-2 text-xs text-[var(--i2-text)]">
                       <WorkingDots className="text-[var(--i2-brand)]" />
                       <span className="truncate">{isZh ? '正在打开视频…' : 'Opening video…'}</span>
                     </div>
@@ -2724,7 +2724,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                     </div>
                   </div>
                   {iframeLoading && (
-                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-[var(--i2-glass-bg-strong)] px-3 py-2 text-xs text-[var(--i2-text)] backdrop-blur-md">
+                    <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-center gap-2 bg-[var(--i2-glass-bg-strong)] px-3 py-2 text-xs text-[var(--i2-text)]">
                       <WorkingDots className="text-[var(--i2-brand)]" />
                       <span className="truncate">{isZh ? '正在打开视频…' : 'Opening video…'}</span>
                     </div>
@@ -2871,7 +2871,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                         disabled={readingPage}
                         className="inline-flex items-center gap-1 rounded-full bg-[var(--color-one-accent)] px-3 py-1.5 text-[11.5px] font-semibold text-white cursor-pointer"
                       >
-                        {readingPage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                        {readingPage ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cpu className="h-3.5 w-3.5" />}
                         {isZh ? '让 AI 提炼要点' : 'AI summary'}
                       </button>
                       <button
@@ -2995,7 +2995,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                   <>
                     {/* 骨架屏：页面正文到达前先出框架（标题条+正文行），体感更快；正文一到立刻消失 */}
                     <div className="pointer-events-none absolute inset-0 z-[5] bg-[var(--color-one-surface)] px-5 pt-14" aria-hidden="true">
-                      <div className="mx-auto max-w-[640px] animate-pulse">
+                      <div className="mx-auto max-w-[640px]">
                         <div className="h-3 w-24 rounded bg-[var(--color-one-surface-soft)]" />
                         <div className="mt-3 h-6 w-4/5 rounded bg-[var(--color-one-surface-soft)]" />
                         <div className="mt-2 h-6 w-3/5 rounded bg-[var(--color-one-surface-soft)]" />
@@ -3009,7 +3009,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                         </div>
                       </div>
                     </div>
-                    <div className="pointer-events-none absolute inset-x-0 top-0 z-[6] flex items-center justify-center gap-2 bg-[var(--i2-glass-bg-strong)] px-3 py-2 text-xs text-[var(--i2-text)] backdrop-blur-md">
+                    <div className="pointer-events-none absolute inset-x-0 top-0 z-[6] flex items-center justify-center gap-2 bg-[var(--i2-glass-bg-strong)] px-3 py-2 text-xs text-[var(--i2-text)]">
                       <WorkingDots className="text-[var(--i2-brand)]" />
                       <span className="truncate">{isZh ? `正在打开 ${shortHostLabel(browserUrl)} …` : `Opening ${shortHostLabel(browserUrl)}…`}</span>
                     </div>
@@ -3017,11 +3017,11 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                 )}
                 {browserNotice && (
                   <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center px-3">
-                    <span className="rounded-full bg-black/75 px-3 py-1.5 text-[11.5px] font-medium text-white shadow-lg">{browserNotice}</span>
+                    <span className="rounded-full bg-black/75 px-3 py-1.5 text-[11.5px] font-medium text-white">{browserNotice}</span>
                   </div>
                 )}
                 {showBlankHint && !iframeLoading && !compact && (
-                  <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/95 px-3 py-2 text-[11.5px] text-[var(--color-one-text)] shadow-lg backdrop-blur-sm">
+                  <div className="absolute inset-x-2 bottom-2 flex items-center justify-between gap-2 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]/95 px-3 py-2 text-[11.5px] text-[var(--color-one-text)]">
                     <span className="min-w-0 truncate">
                       {isZh ? '这个页面还没打开。可以点上方刷新重试，或切换「手机版」再试。' : 'This page has not loaded yet. Tap reload to retry, or try Mobile view.'}
                     </span>
@@ -3099,7 +3099,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
             ) : (
               <div className="mx-auto max-w-[680px] space-y-5 p-4 sm:p-5">
                 {/* Flagship Start Page Search Box */}
-                <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
+                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-semibold text-[var(--color-one-text)]">
@@ -3502,7 +3502,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
                       }}
                       className="inline-flex items-center gap-1 rounded-md bg-[var(--color-one-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--color-one-accent)] hover:brightness-105 cursor-pointer"
                     >
-                      <Sparkles className="h-3 w-3" />
+                      <Cpu className="h-3 w-3" />
                       <span>{isZh ? '改一改' : 'AI Edit'}</span>
                     </button>
                     <button
@@ -3626,7 +3626,7 @@ export const AiWorkspaceDock: React.FC<AiWorkspaceDockProps> = ({
               </>
             ) : (
               <div className="flex h-full flex-col items-center justify-center p-6 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-accent)]">
+                <div className="flex h-11 w-11 items-center justify-center rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] text-[var(--color-one-accent)]">
                   <FolderOpen className="h-5 w-5" />
                 </div>
                 <h3 className="qh-serif mt-3 text-sm font-semibold text-[var(--color-one-text)]">

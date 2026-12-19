@@ -516,7 +516,7 @@ export const TokenRefineryDrawer: React.FC<TokenRefineryDrawerProps> = ({
             {[1, 2, 3, 4].map((i) => (
               <div
                 key={i}
-                className="h-12 rounded-lg bg-[#F3F4F6] animate-pulse dark:bg-[#17181C]"
+                className="h-12 rounded-lg bg-[#F3F4F6] dark:bg-[#17181C]"
               />
             ))}
           </div>

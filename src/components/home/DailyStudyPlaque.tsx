@@ -4,7 +4,7 @@ import {
   BookOpen,
   Loader2,
   RefreshCw,
-  Sparkles,
+  Cpu,
   Volume2,
   VolumeX,
   X,
@@ -86,7 +86,7 @@ const PlaqueChat: React.FC<{ isZh: boolean; companionName?: string; onClose: () 
     >
       <section
         onClick={(e) => e.stopPropagation()}
-        className="i2-glass-strong relative flex max-h-[min(86dvh,760px)] w-full max-w-[680px] flex-col overflow-hidden rounded-[26px] border text-[var(--i2-text)]"
+        className="i2-glass-strong relative flex max-h-[min(86dvh,760px)] w-full max-w-[680px] flex-col overflow-hidden rounded-xl border text-[var(--i2-text)]"
       >
         <div className="relative flex items-center justify-between gap-3 border-b border-[var(--i2-border)] px-6 py-4">
           <div className={`text-sm font-semibold text-[var(--color-one-gold)] ${HALO_SOFT}`}>
@@ -104,14 +104,14 @@ const PlaqueChat: React.FC<{ isZh: boolean; companionName?: string; onClose: () 
           )}
           {messages.map((m, i) => (
             <div key={i} className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[82%] whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-sm leading-[1.8] ${m.role === 'user' ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]' : 'bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] border border-[var(--i2-border)]'}`}>
+              <div className={`max-w-[82%] whitespace-pre-wrap rounded-lg px-3.5 py-2.5 text-sm leading-[1.8] ${m.role === 'user' ? 'bg-[var(--i2-brand)] text-[var(--i2-on-brand)]' : 'bg-[var(--i2-fill-secondary)] text-[var(--i2-text)] border border-[var(--i2-border)]'}`}>
                 {m.content}
               </div>
             </div>
           ))}
           {sending && (
             <div className="flex justify-start">
-              <div className="flex items-center gap-2 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3.5 py-2.5 text-sm text-[var(--i2-text-secondary)]">
+              <div className="flex items-center gap-2 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3.5 py-2.5 text-sm text-[var(--i2-text-secondary)]">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 {isZh ? '正在想…' : 'Thinking…'}
               </div>
@@ -416,7 +416,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
       >
         {/* Ultra-Transparent Crystal Holographic Projection Plane */}
         <section
-          className="i2-glass-strong relative flex max-h-[min(86dvh,760px)] w-full flex-col overflow-hidden rounded-[26px] border text-[var(--i2-text)]"
+          className="i2-glass-strong relative flex max-h-[min(86dvh,760px)] w-full flex-col overflow-hidden rounded-xl border text-[var(--i2-text)]"
         >
           {/* Pointer-Tracked Optical Crystal Specular Sheen */}
           <div
@@ -709,7 +709,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 return (
                   <div
                     key={rec.bookKey}
-                    className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4 transition hover:border-[var(--i2-border-strong)] hover:bg-[var(--i2-fill)]"
+                    className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4 transition hover:border-[var(--i2-border-strong)] hover:bg-[var(--i2-fill)]"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -728,7 +728,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                         onClick={() => void handleQuickSummarizeHistory(rec)}
                         className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--color-one-gold)] px-3.5 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:opacity-90 disabled:opacity-50"
                       >
-                        {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                        {isBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cpu className="h-3.5 w-3.5" />}
                         <span>{isBusy ? (isZh ? '总结中' : 'Saving') : (isZh ? '生成总结' : 'Summarize')}</span>
                       </button>
                     </div>
@@ -757,7 +757,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 return (
                   <article
                     key={item.id}
-                    className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4 transition hover:border-[var(--i2-border-strong)] hover:bg-[var(--i2-fill)]"
+                    className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4 transition hover:border-[var(--i2-border-strong)] hover:bg-[var(--i2-fill)]"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <button
@@ -856,7 +856,7 @@ export const DailyStudyPlaque: React.FC<DailyStudyPlaqueProps> = ({
                 );
               })
             ) : todayHistoryWithoutSummary.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-6 py-9 text-center">
+              <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-6 py-9 text-center">
                 <p className={`font-serif text-[16px] font-semibold text-[var(--i2-text)] ${HALO}`}>
                   {isZh ? '今日尚未记录书籍总结' : 'No reading summary yet today'}
                 </p>

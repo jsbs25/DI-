@@ -126,14 +126,14 @@ export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[8vh] backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[8vh] -[2px]"
       onClick={onClose}
       dir={isAr ? 'rtl' : 'ltr'}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="flex max-h-[78vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)] shadow-2xl"
+        className="flex max-h-[78vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-[var(--i2-border)] bg-[var(--i2-bg)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Command Palette Search Header */}

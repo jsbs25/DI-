@@ -20,7 +20,7 @@ import {
   Layers,
   Loader2,
   RefreshCw,
-  Sparkles,
+  Cpu,
   X,
 } from 'lucide-react';
 import {
@@ -281,13 +281,13 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-sm p-3 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-6"
       role="dialog"
       aria-modal="true"
       aria-label="出版级知识讲义 PDF 合成台"
     >
       <div
-        className={`w-full max-w-6xl h-[90dvh] rounded-2xl border overflow-hidden flex flex-col ${
+        className={`w-full max-w-6xl h-[90dvh] rounded-lg border overflow-hidden flex flex-col ${
           isDark
             ? 'bg-[#0E0F12] border-white/12 text-[#F2F3F5]'
             : 'bg-[#F6F5F1] border-[#DFDAD0] text-[#1B1E23]'
@@ -463,7 +463,7 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
               </div>
             ) : !dossier ? (
               <div className="h-full min-h-[320px] flex flex-col items-center justify-center text-center gap-3">
-                <Sparkles className="w-7 h-7 text-[#D94221]" />
+                <Cpu className="w-7 h-7 text-[#D94221]" />
                 <div className="text-sm font-medium">点击下方按钮立即将本场记录重构为出版级讲义</div>
                 <button
                   type="button"
@@ -485,7 +485,7 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                         activeTab === 'monograph'
                           ? isDark
                             ? 'bg-[#222630] text-white'
-                            : 'bg-white text-[#1B1E23] shadow-xs'
+                            : 'bg-white text-[#1B1E23] '
                           : 'text-[#6B7280] dark:text-[#9CA3AF]'
                       }`}
                     >
@@ -498,7 +498,7 @@ export const SovereignDossierModal: React.FC<SovereignDossierModalProps> = ({
                         activeTab === 'cornell'
                           ? isDark
                             ? 'bg-[#222630] text-white'
-                            : 'bg-white text-[#1B1E23] shadow-xs'
+                            : 'bg-white text-[#1B1E23] '
                           : 'text-[#6B7280] dark:text-[#9CA3AF]'
                       }`}
                     >

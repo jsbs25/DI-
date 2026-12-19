@@ -36,7 +36,7 @@ export const FixedCompanionPicker: React.FC<FixedCompanionPickerProps> = ({
   return (
     <div className="relative inline-flex flex-col items-center">
       {variant === 'pill' ? (
-        <span className="relative z-20 inline-flex items-center gap-1.5 rounded-full bg-[var(--i2-glass-bg-strong)] px-4 py-1 text-[15px] font-semibold tracking-tight text-[var(--i2-text)] shadow-[0_6px_20px_rgba(38,41,46,0.10)] ring-1 ring-black/[0.05] whitespace-nowrap">
+        <span className="relative z-20 inline-flex items-center gap-1.5 rounded-full bg-[var(--i2-glass-bg-strong)] px-4 py-1 text-[15px] font-semibold tracking-tight text-[var(--i2-text)] ring-1 ring-black/[0.05] whitespace-nowrap">
           {liveDotColor && (
             <span
               className={`h-2 w-2 rounded-full ${
