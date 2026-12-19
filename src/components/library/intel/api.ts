@@ -344,6 +344,21 @@ export const libraryIntelApi = {
     const r = await get<{ document?: unknown }>(`/documents/${encodeURIComponent(docId)}`);
     return camelizeRow<LibDocument>(r.document);
   },
+  /** 将当前用户书架里已有正文建立为私有检索索引；原书、原文件与原书架不变。 */
+  syncExistingShelfBook: async (bookId: string): Promise<{ docId: string; status: string; deduplicated: boolean; notice?: string }> => {
+    const r = await post<{
+      docId?: string;
+      status?: string;
+      deduplicated?: boolean;
+      notice?: string;
+    }>(`/sync-existing-book/${encodeURIComponent(bookId)}`, {});
+    return {
+      docId: String(r.docId || ''),
+      status: String(r.status || 'pending'),
+      deduplicated: Boolean(r.deduplicated),
+      notice: r.notice,
+    };
+  },
   listChapters: async (docId: string): Promise<{ items: LibChapter[] }> => {
     const r = await get<{ chapters?: unknown[] }>(`/documents/${encodeURIComponent(docId)}/chapters`);
     return { items: camelizeList<LibChapter>(r.chapters) };
