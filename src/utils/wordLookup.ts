@@ -249,6 +249,21 @@ export async function fetchWordLookupEntry<TEntry extends { partial?: boolean }>
   payload: WordLookupPayload,
   timeoutMs = 8000,
 ): Promise<WordLookupResult<TEntry>> {
+  // Return complete exact-context cache hits before any request is created.
+  // Context-specific queries still revalidate a base-only entry.
+  const cachedHit = getCachedWordLookupWithBaseFallback<TEntry>(
+    payload.word,
+    payload.contextSentence || '',
+    payload.lang || 'zh',
+  );
+  if (
+    cachedHit &&
+    !cachedHit.entry.partial &&
+    (cachedHit.isExact || !payload.contextSentence?.trim())
+  ) {
+    return { entry: cachedHit.entry, error: '' };
+  }
+
   const dedupKey = `${wordLookupCacheKey(payload.word, payload.contextSentence || '', payload.lang || 'zh')}::${payload.bookTitle || ''}`;
   const existing = inFlightRequests.get(dedupKey);
   if (existing) {
@@ -257,7 +272,7 @@ export async function fetchWordLookupEntry<TEntry extends { partial?: boolean }>
 
   const promise = (async (): Promise<WordLookupResult<TEntry>> => {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch('/api/library/ai/lookup-word', {
         method: 'POST',
@@ -274,7 +289,7 @@ export async function fetchWordLookupEntry<TEntry extends { partial?: boolean }>
     } catch {
       return { entry: null, error: '' };
     } finally {
-      window.clearTimeout(timer);
+      globalThis.clearTimeout(timer);
       inFlightRequests.delete(dedupKey);
     }
   })();

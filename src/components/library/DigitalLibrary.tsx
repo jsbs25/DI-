@@ -41,7 +41,9 @@ import {
   saveBookProgress,
 } from '../../utils/readerPreferences.ts';
 import { OneBookReader, type ReadingProgressDetail } from './one/OneBookReader.tsx';
-import { fromLegacyShelfProgress } from './one/engine/location.ts';
+import { fromLegacyShelfProgress, normalizeReaderLocationRecord } from './one/engine/location.ts';
+import { libraryIntelApi } from './intel/api.ts';
+import { LibraryIntelligenceWorkspace } from './intel/LibraryIntelligenceWorkspace.tsx';
 import type { ReaderFormat } from './one/engine/types.ts';
 import { importExternalRecord, type ExternalRecord } from './ExternalBookSearch.tsx';
 import { AppleSearchView } from './one/AppleSearchView.tsx';
@@ -327,6 +329,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     initialReaderLocation?: BookReadingLocation | null;
   } | null>(null);
 
+  const intelDocumentOwnersRef = useRef<Map<string, string>>(new Map());
+  const intelReaderLocationsRef = useRef<Map<string, BookReadingLocation>>(new Map());
   const searchInputRef = useRef<HTMLInputElement>(null);
   const resizingRef = useRef<boolean>(false);
   const libraryLoadEpochRef = useRef(0);
@@ -569,7 +573,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       const format: ReaderFormat = isPdfBook(book) ? 'pdf' : isEpubBook(book) ? 'epub' : 'text';
       const legacyLocation = shelf ? fromLegacyShelfProgress(book.id, format, shelf) : null;
       const localLocation = await loadBookReaderLocation(book.id, storageOwnerId);
-      const locationCandidates = [shelf?.readerLocation, legacyLocation, localLocation]
+      const intelLocation = intelDocumentOwnersRef.current.get(book.id) === storageOwnerId
+        ? intelReaderLocationsRef.current.get(book.id)
+        : null;
+      const locationCandidates = [shelf?.readerLocation, legacyLocation, intelLocation, localLocation]
         .filter((value): value is BookReadingLocation => Boolean(value))
         .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
       const initialReaderLocation = locationCandidates[0] || null;
@@ -600,6 +607,87 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     },
     [shelfByBookId, storageOwnerId]
   );
+
+  // 智能书库文档通过现有 ONE 阅读器打开；这里只使用已提取正文，绝不替换 PDF/EPUB 原生阅读引擎。
+  const openIntelDocument = useCallback(async (docId: string) => {
+    try {
+      const [content, progress] = await Promise.all([
+        libraryIntelApi.getReaderContent(docId),
+        libraryIntelApi.getProgress(docId),
+      ]);
+      const doc = content.document;
+      const chapters = content.chapters
+        .filter((chapter) => chapter.text.trim())
+        .map((chapter, index) => ({
+          id: chapter.id || `intel_${docId}_ch_${index + 1}`,
+          title: chapter.title || `正文 ${index + 1}`,
+          content: chapter.text,
+        }));
+      if (chapters.length === 0) {
+        throw new Error('这本书还没有可阅读的文本。若它是扫描 PDF，请先在智能书库中完成文字识别。');
+      }
+
+      const book: Book = {
+        id: doc.id,
+        title: doc.title || '未命名文档',
+        author: doc.author || '',
+        category: 'literature',
+        language: doc.language || 'und',
+        source: 'ONE 书库',
+        description: '',
+        readProgress: Math.max(0, Math.min(100, Math.round((progress?.percent ?? doc.progressPercent ?? 0) * (progress?.percent !== undefined ? 100 : 1)))),
+        chapters,
+        // Intelligence ingestion supplies extracted text, not the original PDF/EPUB binary.
+        // Render that text in ONE Core while the original native format engines remain unchanged.
+        formatType: 'text',
+        textAvailability: 'full_text',
+        totalChars: chapters.reduce((sum, chapter) => sum + chapter.content.length, 0),
+        ownerId: doc.ownerId,
+      };
+
+      // Progress/annotations are per active reader, including shared/public documents.
+      intelDocumentOwnersRef.current.set(doc.id, storageOwnerId);
+      const remoteLocation = progress?.locator
+        ? normalizeReaderLocationRecord({
+            schemaVersion: 1,
+            bookId: doc.id,
+            format: 'text',
+            locator: progress.locator,
+            updatedAt: progress.updatedAt || doc.updatedAt || new Date().toISOString(),
+          }, doc.id)
+        : null;
+      if (remoteLocation) intelReaderLocationsRef.current.set(doc.id, remoteLocation);
+      await openReader(book);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '暂时无法打开这份文档。';
+      window.alert(message);
+    }
+  }, [openReader]);
+
+  // 明确由用户触发：将当前账号书架里已具备正文的书加入该账号的私有 FTS/知识索引。
+  // 后端还会二次校验 session、书籍可见性与个人书架归属；无正文的扫描件不会伪造成功。
+  const syncExistingShelfBooks = useCallback(async () => {
+    const shelfBookIds = new Set(shelfItems.map((item) => item.bookId));
+    const candidates = books.filter((book) => shelfBookIds.has(book.id));
+    let indexed = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const book of candidates) {
+      // Book-list APIs may intentionally strip chapter bodies; let the authenticated
+      // server read the canonical full text and decide whether it can be indexed.
+      try {
+        await libraryIntelApi.syncExistingShelfBook(book.id);
+        indexed += 1;
+      } catch (err) {
+        const status = typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: unknown }).status)
+          : 0;
+        if (status === 422) skipped += 1;
+        else failed += 1;
+      }
+    }
+    return { indexed, skipped, failed };
+  }, [books, shelfItems]);
 
   // 点书直接进书库、用自己的阅读器打开（Boss 2026-12-14）：先导入书架再开阅读器，不嵌页不跳外站。
   const openExternalInReader = useCallback(async (record: ExternalRecord) => {
@@ -1085,6 +1173,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       detail?: ReadingProgressDetail
     ) => {
       const now = new Date().toISOString();
+      if (intelDocumentOwnersRef.current.get(book.id) === storageOwnerId) {
+        const currentLocation = detail?.readerLocation || intelReaderLocationsRef.current.get(book.id);
+        if (currentLocation) intelReaderLocationsRef.current.set(book.id, currentLocation);
+        void libraryIntelApi.saveProgress(
+          book.id,
+          Math.max(0, Math.min(1, pct / 100)),
+          currentLocation?.locator as unknown as Record<string, unknown> | undefined,
+        ).catch(() => {});
+      }
+
       saveBookProgress({
         bookKey: book.id,
         accountId: storageOwnerId,
@@ -1458,6 +1556,21 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               {hydratedNotes.length}
             </span>
           )}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setNavSection('intelligence');
+            setTabletSidebarOpen(false);
+          }}
+          className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13.5px] transition-colors ${
+            navSection === 'intelligence'
+              ? 'bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] font-medium'
+              : 'text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)]'
+          }`}
+        >
+          <BookOpen className="w-4 h-4 opacity-80 shrink-0" />
+          <span className="truncate flex-1 text-start">{locale === 'en' ? 'Intelligence' : locale === 'ar' ? 'الذكاء المعرفي' : '智能研究'}</span>
         </button>
         <button
           type="button"
@@ -2413,6 +2526,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             )}
 
             {/* ---- VIEW 3.5: ALL-BOOKS NOTES & HIGHLIGHTS HUB ---- */}
+            {navSection === 'intelligence' && (
+              <LibraryIntelligenceWorkspace
+                theme={theme}
+                onOpenDoc={(docId) => void openIntelDocument(docId)}
+                onSyncExistingShelf={currentUser?.id ? syncExistingShelfBooks : undefined}
+              />
+            )}
+
             {navSection === 'notes' && (
               <LibraryNotesHub
                 entries={hydratedNotes}
@@ -2449,7 +2570,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             )}
 
             {/* ---- BOOK COLLECTION RENDERER (Grid / List / History Timeline) ---- */}
-            {navSection === 'search' || navSection === 'external' || navSection === 'notes' ? null : loading ? (
+            {navSection === 'search' || navSection === 'external' || navSection === 'notes' || navSection === 'intelligence' ? null : loading ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-3 sm:gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2.5">
