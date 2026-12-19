@@ -38,7 +38,6 @@ export const LibraryFullTextSearch: React.FC<LibraryFullTextSearchProps> = ({
     }
 
     let cancelled = false;
-    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
       setLoading(true);
       setError(null);
@@ -60,7 +59,6 @@ export const LibraryFullTextSearch: React.FC<LibraryFullTextSearchProps> = ({
 
     return () => {
       cancelled = true;
-      controller.abort();
       window.clearTimeout(timer);
     };
   }, [query]);
