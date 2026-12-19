@@ -1117,7 +1117,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
         <div ref={containerRef} className="absolute inset-0 w-full h-full" />
       )}
 
-      {/* Subtle Cinema Vignette Scrims (solid alpha gradients only — no backdrop-blur over WebGL) */}
+      {/* Subtle Cinema Vignette Scrims (solid alpha gradients only — no  over WebGL) */}
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#14110C]/42 via-transparent to-[#14110C]/52" />
 
       {/* Top Precision Sunrise Hairline Bar (compositor scaleX) */}
@@ -1151,7 +1151,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
             className="pointer-events-none absolute h-[98px] w-[98px] rounded-full border border-[#E6CE9E]/30 transition-transform duration-700 ease-out"
             style={{ transform: `scale(${0.88 + 0.12 * brandOpacity})` }}
           />
-          <div className="relative drop-shadow-[0_14px_38px_rgba(0,0,0,0.48)]">
+          <div className="relative drop-">
             <ParadiseBrandEmblem
               surface="garden-night"
               variant="medallion"
@@ -1160,7 +1160,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
           </div>
         </div>
 
-        <h1 className="text-[clamp(2rem,4.4vw,3.35rem)] font-semibold tracking-[0.3em] text-[#F7F5F0] drop-shadow-[0_4px_24px_rgba(0,0,0,0.58)] pl-[0.3em]">
+        <h1 className="text-[clamp(2rem,4.4vw,3.35rem)] font-semibold tracking-[0.3em] text-[#F7F5F0] drop- pl-[0.3em]">
           ONE
         </h1>
 
@@ -1172,7 +1172,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
           }}
         />
 
-        <p className="max-w-md text-balance text-xs sm:text-sm font-normal tracking-[0.2em] text-[#EAE4D7]/92 drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)]">
+        <p className="max-w-md text-balance text-xs sm:text-sm font-normal tracking-[0.2em] text-[#EAE4D7]/92 drop-">
           {isZh ? '同一个世界，无限可能' : 'One World, Infinite Possibilities'}
         </p>
 
@@ -1184,7 +1184,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
             transform: `translate3d(0, ${(1 - welcomeOpacity) * 6}px, 0)`,
           }}
         >
-          <p className="text-sm sm:text-base font-medium tracking-[0.08em] text-[#FBF5E8] drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)]">
+          <p className="text-sm sm:text-base font-medium tracking-[0.08em] text-[#FBF5E8] drop-">
             {userDisplay
               ? isZh
                 ? `欢迎来到 ONE，${userDisplay}`
@@ -1199,7 +1199,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
       {/* Synchronized Voice Over Subtitle (shown unobtrusively only when audio is active) */}
       {soundEnabled && activeCaption && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[74px] z-20 flex justify-center px-6">
-          <p className="max-w-lg text-balance text-center text-xs sm:text-sm font-normal tracking-wide text-[#f7f4ec]/88 drop-shadow-[0_2px_10px_rgba(0,0,0,0.8)]">
+          <p className="max-w-lg text-balance text-center text-xs sm:text-sm font-normal tracking-wide text-[#f7f4ec]/88 drop-">
             {activeCaption}
           </p>
         </div>
@@ -1239,7 +1239,7 @@ export const CinematicIntro: React.FC<CinematicIntroProps> = ({
             e.stopPropagation();
             finishCeremony();
           }}
-          className="pointer-events-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#d6b77f]/55 bg-[#f7f3eb]/92 px-4.5 text-xs sm:text-sm font-semibold text-[#1e2d26] hover:bg-[#ffffff] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_8px_24px_rgba(20,17,12,0.35)]"
+          className="pointer-events-auto inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[#d6b77f]/55 bg-[#f7f3eb]/92 px-4.5 text-xs sm:text-sm font-semibold text-[#1e2d26] hover:bg-[#ffffff] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
           <span>{isZh ? '进入 ONE' : 'Enter ONE'}</span>
           <ArrowRight className="h-3.5 w-3.5" />

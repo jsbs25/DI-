@@ -18,7 +18,7 @@ import {
   QrCode,
   Search,
   Send,
-  Sparkles,
+  Cpu,
   Trash2,
   Volume2,
   X,
@@ -511,7 +511,7 @@ export const LiveTranslatorCanvas: React.FC<LiveTranslatorCanvasProps> = ({
                 <button
                   type="button"
                   onClick={onStartLive}
-                  className="mt-5 inline-flex h-9 items-center gap-2 rounded-lg bg-[#2563EB] px-4 text-xs font-medium text-white shadow-xs transition hover:bg-[#1D4ED8] cursor-pointer"
+                  className="mt-5 inline-flex h-9 items-center gap-2 rounded-lg bg-[#2563EB] px-4 text-xs font-medium text-white transition hover:bg-[#1D4ED8] cursor-pointer"
                 >
                   <Mic className="h-3.5 w-3.5" />
                   <span>开始实时同传</span>
@@ -1191,7 +1191,7 @@ export const ArchiveWorkspaceView: React.FC<ArchiveWorkspaceViewProps> = ({
                     {autoCategorizingId === activeSession.id ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
-                      <Sparkles className="h-3.5 w-3.5" />
+                      <Cpu className="h-3.5 w-3.5" />
                     )}
                     <span>AI 自动归类</span>
                   </button>
@@ -1528,7 +1528,7 @@ export const CompanionNotesView: React.FC<CompanionNotesViewProps> = ({
               onClick={onTriggerRefine}
               className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-xs font-medium text-white hover:bg-[#1D4ED8] disabled:opacity-45 cursor-pointer"
             >
-              {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+              {refining ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Cpu className="h-3.5 w-3.5" />}
               <span>{refining ? '正在生成精校…' : '生成精校笔记'}</span>
             </button>
           </div>

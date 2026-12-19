@@ -485,7 +485,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
                   }}
                   className={`min-h-[34px] rounded-lg px-2.5 text-xs font-medium transition whitespace-nowrap ${
                     regionMode === m.id
-                      ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] shadow-2xs'
+                      ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] '
                       : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                   }`}
                 >
@@ -500,7 +500,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
                 onClick={() => setView('discover')}
                 className={`min-h-[34px] rounded-lg px-3 text-xs font-medium transition whitespace-nowrap ${
                   view === 'discover'
-                    ? 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] shadow-2xs'
+                    ? 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] '
                     : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                 }`}
               >
@@ -511,7 +511,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
                 onClick={() => setView('queue')}
                 className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition whitespace-nowrap tabular-nums ${
                   view === 'queue'
-                    ? 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] shadow-2xs'
+                    ? 'bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] '
                     : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                 }`}
               >
@@ -546,12 +546,12 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
         {/* Balanced 2-Column Studio Layout */}
         <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)]">
           {/* Unified Responsive Player Deck (hosts #venus-stage-slot across all viewports) */}
-          <section className="w-full min-w-0 i2-glass rounded-2xl p-4 sm:p-5 lg:sticky lg:top-20">
-            <div className="i2-card-elevated relative w-full overflow-hidden rounded-2xl bg-black shadow-sm">
+          <section className="w-full min-w-0 i2-glass rounded-lg p-4 sm:p-5 lg:sticky lg:top-20">
+            <div className="i2-card-elevated relative w-full overflow-hidden rounded-lg bg-black">
               {hasEmbed && showEmbedStage && !player.userStopped ? (
                 <div
                   id="venus-stage-slot"
-                  className="relative aspect-video w-full overflow-hidden rounded-2xl bg-black"
+                  className="relative aspect-video w-full overflow-hidden rounded-lg bg-black"
                 >
                   {currentTrack?.coverUrl && (
                     <img
@@ -590,7 +590,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
                 <button
                   type="button"
                   onClick={() => setShowEmbedStage((s) => !s)}
-                  className="absolute right-2.5 top-2.5 z-30 inline-flex items-center gap-1 rounded-lg bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-md transition hover:bg-black/75"
+                  className="absolute right-2.5 top-2.5 z-30 inline-flex items-center gap-1 rounded-lg bg-black/60 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-black/75"
                 >
                   {showEmbedStage ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
                   <span>{showEmbedStage ? (isZh ? '切回封面' : 'Cover') : (isZh ? '显示画面' : 'Video')}</span>
@@ -653,7 +653,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
                   type="button"
                   onClick={togglePlay}
                   title={isPlaying ? (isZh ? '暂停' : 'Pause') : (isZh ? '播放' : 'Play')}
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--i2-play)] text-white shadow-[0_10px_24px_rgba(90,100,118,0.35)] transition hover:brightness-105"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--i2-play)] text-white transition hover:brightness-105"
                 >
                   {isPlaying ? <Pause className="h-4.5 w-4.5 fill-current" /> : <Play className="ml-0.5 h-4.5 w-4.5 fill-current" />}
                 </button>
@@ -689,7 +689,7 @@ export const VenusMusicSpace: React.FC<VenusMusicSpaceProps> = ({ lang, onBack, 
           </section>
 
           {/* Right Clean Library / Queue (Strictly YouTube & Bilibili) */}
-          <section className="w-full min-w-0 i2-glass rounded-2xl p-4 sm:p-5">
+          <section className="w-full min-w-0 i2-glass rounded-lg p-4 sm:p-5">
             {view === 'discover' ? (
               <>
                 <GenerativeMusicPlayer

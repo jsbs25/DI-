@@ -1963,7 +1963,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       {/* Typography & Reading Mode Popover (anchored cleanly near bottom-right glass button) */}
       {showAppearance && (
         <div
-          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-80 max-w-[92vw] max-h-[75dvh] overflow-y-auto rounded-[24px] p-4 shadow-[0_24px_60px_rgba(0,0,0,0.22)] border backdrop-blur-2xl space-y-4`}
+          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'} z-[130] w-80 max-w-[92vw] max-h-[75dvh] overflow-y-auto rounded-xl p-4  border  space-y-4`}
           style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
         >
           {/* Apple Books 6 Curated Themes */}
@@ -1980,7 +1980,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                     key={opt.id}
                     type="button"
                     onClick={() => setThemeKey(opt.id)}
-                    className={`flex flex-col items-center justify-center py-2.5 px-1.5 rounded-2xl border transition-all ${
+                    className={`flex flex-col items-center justify-center py-2.5 px-1.5 rounded-lg border transition-all ${
                       active ? 'ring-2 ring-[#9B5B2E] scale-[1.02]' : 'hover:opacity-90'
                     }`}
                     style={{
@@ -2048,7 +2048,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                       setLayoutMode(mode.id === 'scroll' ? 'scroll' : 'paged');
                     }}
                     className={`py-1.5 rounded-lg text-[11px] font-medium transition-colors ${
-                      active ? 'bg-[#9B5B2E] text-white shadow-sm' : 'opacity-75 hover:opacity-100'
+                      active ? 'bg-[#9B5B2E] text-white ' : 'opacity-75 hover:opacity-100'
                     }`}
                   >
                     {locale === 'en' ? mode.en : locale === 'ar' ? mode.ar : mode.zh}
@@ -2228,7 +2228,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           <aside
             className={`fixed top-[max(60px,calc(var(--one-safe-top)+52px))] bottom-[max(4rem,calc(var(--one-safe-bottom)+3rem))] ${
               uiRtl ? 'right-3.5 sm:right-6' : 'left-3.5 sm:left-6'
-            } w-80 max-w-[88vw] rounded-[24px] border backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.18)] flex flex-col z-[125] overflow-hidden`}
+            } w-80 max-w-[88vw] rounded-xl border   flex flex-col z-[125] overflow-hidden`}
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             <div className="px-3.5 pt-3 pb-2.5 border-b flex items-center justify-between gap-2" style={{ borderColor: glassBorder }}>
@@ -2877,7 +2877,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
           {/* Contextual Selection Toolbar (Highlight / Note / ONE AI) */}
           {selectionState && (
-            <div className="absolute bottom-[calc(var(--one-reader-safe-bottom)_+_4.5rem)] left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-[#1E1D1B] text-[#FAF8F4] shadow-2xl">
+            <div className="absolute bottom-[calc(var(--one-reader-safe-bottom)_+_4.5rem)] left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#1E1D1B] text-[#FAF8F4]">
               {(['yellow', 'green', 'blue', 'pink'] as const).map((color) => (
                 <button
                   key={color}
@@ -2998,7 +2998,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           className="fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.75rem)] inset-x-0 z-40 flex justify-center px-3 pointer-events-none"
         >
           <div
-            className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-full backdrop-blur-2xl border shadow-[0_14px_38px_rgba(0,0,0,0.20)] max-w-full"
+            className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 px-3 py-2 rounded-full border max-w-full"
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             <button
@@ -3014,7 +3014,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               type="button"
               onClick={toggleReadAloud}
               aria-label={ttsLoading ? 'Preparing audio' : ttsPlaying ? 'Pause' : 'Play'}
-              className="w-9 h-9 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white shadow-sm active:scale-95 transition-transform"
+              className="w-9 h-9 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white active:scale-95 transition-transform"
             >
               {ttsLoading
                 ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -3081,7 +3081,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl p-4 shadow-2xl border space-y-3"
+            className="w-full max-w-md rounded-lg p-4 border space-y-3"
             style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border }}
           >
             <div className="flex items-center justify-between">
@@ -3143,7 +3143,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           }`}
         >
           <div
-            className="inline-flex items-center gap-1.5 h-8 ps-3 pe-1.5 rounded-full backdrop-blur-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.14)] text-[12px]"
+            className="inline-flex items-center gap-1.5 h-8 ps-3 pe-1.5 rounded-full border text-[12px]"
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             <button

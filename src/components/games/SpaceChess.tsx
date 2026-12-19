@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Language } from '../../types/index.ts';
-import { Trophy, RotateCcw, Swords, Sparkles, Shield, Cpu } from 'lucide-react';
+import { Trophy, RotateCcw, Swords, Compass, Shield, Cpu } from 'lucide-react';
 
 type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
 type PieceColor = 'w' | 'b';
@@ -274,11 +274,11 @@ export const SpaceChess: React.FC<SpaceChessProps> = ({ lang }) => {
   };
 
   return (
-    <div className="w-full rounded-3xl overflow-hidden bg-slate-950 border border-slate-800 shadow-2xl p-6 flex flex-col space-y-6">
+    <div className="w-full rounded-xl overflow-hidden bg-slate-950 border border-slate-800 p-6 flex flex-col space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>
-          <div className="flex items-center space-x-2 text-xs font-mono text-cyan-400">
+          <div className="flex items-center space-x-2 text-xs font-mono text-blue-400">
             <Cpu className="w-4 h-4" />
             <span>DEEP SPACE STRATEGIC CHESS ARENA</span>
           </div>
@@ -291,7 +291,7 @@ export const SpaceChess: React.FC<SpaceChessProps> = ({ lang }) => {
         <div className="flex items-center space-x-3">
           <div className="flex items-center space-x-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono">
             <span className="text-slate-400">TURN:</span>
-            <span className={`font-bold ${turn === 'w' ? 'text-cyan-400' : 'text-purple-400'}`}>
+            <span className={`font-bold ${turn === 'w' ? 'text-blue-400' : 'text-slate-400'}`}>
               {turn === 'w' ? 'White (You)' : 'Black (AI Thinking...)'}
             </span>
           </div>
@@ -308,7 +308,7 @@ export const SpaceChess: React.FC<SpaceChessProps> = ({ lang }) => {
 
       {/* Winner Banner */}
       {winner && (
-        <div className="p-4 rounded-2xl bg-cyan-950/80 border border-cyan-500/50 text-cyan-200 flex items-center space-x-3 text-sm">
+        <div className="p-4 rounded-lg bg-blue-950/80 border border-blue-500/50 text-blue-200 flex items-center space-x-3 text-sm">
           <Trophy className="w-5 h-5 text-amber-400 shrink-0" />
           <span className="font-bold">Victory Announcement: {winner} won the cosmic match!</span>
         </div>
@@ -317,7 +317,7 @@ export const SpaceChess: React.FC<SpaceChessProps> = ({ lang }) => {
       {/* Center Layout: Board & Side info */}
       <div className="flex flex-col lg:flex-row items-center justify-center gap-8">
         {/* Captured Tray: Black pieces captured by White */}
-        <div className="flex lg:flex-col items-center gap-1.5 p-3 rounded-2xl bg-slate-900/60 border border-slate-800/80 min-w-[70px]">
+        <div className="flex lg:flex-col items-center gap-1.5 p-3 rounded-lg bg-slate-900/60 border border-slate-800/80 min-w-[70px]">
           <span className="text-[10px] text-slate-400 font-mono">Captured</span>
           <div className="flex lg:flex-col flex-wrap gap-1 text-lg text-slate-300">
             {capturedBlack.map((p, idx) => (
@@ -327,7 +327,7 @@ export const SpaceChess: React.FC<SpaceChessProps> = ({ lang }) => {
         </div>
 
         {/* 8x8 Chess Board */}
-        <div className="p-3 sm:p-4 rounded-3xl bg-[#0f172a] border-4 border-slate-800 shadow-2xl">
+        <div className="p-3 sm:p-4 rounded-xl bg-[#141619] border-4 border-slate-800">
           <div className="grid grid-cols-8 gap-0 border border-slate-700/60 rounded-xl overflow-hidden">
             {board.map((row, r) =>
               row.map((cell, c) => {
@@ -336,8 +336,8 @@ export const SpaceChess: React.FC<SpaceChessProps> = ({ lang }) => {
                 const isValidMove = validMoves.some(([vr, vc]) => vr === r && vc === c);
 
                 let bgClass = isBlackSquare ? 'bg-[#1e293b]' : 'bg-[#334155]';
-                if (isSelected) bgClass = 'bg-cyan-600/80 ring-2 ring-cyan-300 z-10';
-                else if (isValidMove) bgClass = isBlackSquare ? 'bg-cyan-950/80' : 'bg-cyan-900/80';
+                if (isSelected) bgClass = 'bg-blue-600/80 ring-2 ring-blue-300 z-10';
+                else if (isValidMove) bgClass = isBlackSquare ? 'bg-blue-950/80' : 'bg-blue-900/80';
 
                 return (
                   <button
@@ -347,17 +347,17 @@ export const SpaceChess: React.FC<SpaceChessProps> = ({ lang }) => {
                   >
                     {/* Valid Move Dot / Ring */}
                     {isValidMove && !cell && (
-                      <div className="w-3 h-3 rounded-full bg-cyan-400/80 shadow-md shadow-cyan-400" />
+                      <div className="w-3 h-3 rounded-full bg-blue-400/80" />
                     )}
                     {isValidMove && cell && (
-                      <div className="absolute inset-1 rounded-lg border-2 border-rose-500 animate-pulse pointer-events-none" />
+                      <div className="absolute inset-1 rounded-lg border-2 border-rose-500 pointer-events-none" />
                     )}
 
                     {/* Piece Display */}
                     {cell && (
                       <span
-                        className={`transition-transform hover:scale-110 drop-shadow-md ${
-                          cell.color === 'w' ? 'text-white font-serif' : 'text-purple-300 font-serif'
+                        className={`transition-transform hover:scale-110 drop- ${
+                          cell.color === 'w' ? 'text-white font-serif' : 'text-slate-300 font-serif'
                         }`}
                       >
                         {symbols[cell.color][cell.type]}
@@ -371,7 +371,7 @@ export const SpaceChess: React.FC<SpaceChessProps> = ({ lang }) => {
         </div>
 
         {/* Captured Tray: White pieces captured by Black */}
-        <div className="flex lg:flex-col items-center gap-1.5 p-3 rounded-2xl bg-slate-900/60 border border-slate-800/80 min-w-[70px]">
+        <div className="flex lg:flex-col items-center gap-1.5 p-3 rounded-lg bg-slate-900/60 border border-slate-800/80 min-w-[70px]">
           <span className="text-[10px] text-slate-400 font-mono">Lost</span>
           <div className="flex lg:flex-col flex-wrap gap-1 text-lg text-slate-400">
             {capturedWhite.map((p, idx) => (

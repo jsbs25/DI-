@@ -78,7 +78,7 @@ export const TrendingTopicsWidget: React.FC<TrendingTopicsWidgetProps> = ({ onSe
 
   return (
     <div className="space-y-4">
-      <div className="overflow-hidden rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] shadow-[var(--shadow-one-sm)]">
+      <div className="overflow-hidden rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)]">
         <div className="border-b border-[var(--color-one-border)] p-4 sm:p-5">
           <div className="mb-2 flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -95,7 +95,7 @@ export const TrendingTopicsWidget: React.FC<TrendingTopicsWidgetProps> = ({ onSe
 
           <div className="mt-3 flex items-center justify-between rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] p-2 text-[11px]">
             <div className="flex min-w-0 items-center gap-2">
-              <span className="relative flex h-2 w-2 shrink-0">{isLiveStreaming && <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--color-one-accent)] opacity-60" />}<span className={`relative inline-flex h-2 w-2 rounded-full ${isLiveStreaming ? 'bg-[var(--color-one-accent)]' : 'bg-slate-400'}`} /></span>
+              <span className="relative flex h-2 w-2 shrink-0">{isLiveStreaming && <span className="absolute inline-flex h-full w-full rounded-full bg-[var(--color-one-accent)] opacity-60" />}<span className={`relative inline-flex h-2 w-2 rounded-full ${isLiveStreaming ? 'bg-[var(--color-one-accent)]' : 'bg-slate-400'}`} /></span>
               <span className="truncate font-mono text-[10px] font-medium tracking-wide text-sky-700 dark:text-sky-300">{isZh ? '[实时遥测模拟流]' : '[LIVE SIMULATION DATA]'}</span>
             </div>
             <button type="button" onClick={() => setShowExplanation(!showExplanation)} className="ml-2 inline-flex shrink-0 cursor-pointer items-center gap-0.5 text-[10px] text-[var(--color-one-text-muted)] hover:text-slate-900 dark:hover:text-white"><Info className="h-3 w-3" /><span>{showExplanation ? (isZh ? '收起' : 'Hide') : (isZh ? '说明' : 'Audit')}</span></button>
@@ -160,9 +160,9 @@ export const TrendingTopicsWidget: React.FC<TrendingTopicsWidgetProps> = ({ onSe
         )}
       </div>
 
-      <div className="space-y-3.5 rounded-[24px] border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 shadow-[var(--shadow-one-sm)] sm:p-5">
+      <div className="space-y-3.5 rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] p-4 sm:p-5">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2"><Radio className="h-4 w-4 animate-pulse text-emerald-600 dark:text-emerald-300" /><h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-one-text-muted)]">{isZh ? '全球遥测脉搏' : 'Telemetry Pulse'}</h4></div>
+          <div className="flex items-center gap-2"><Radio className="h-4 w-4 text-emerald-600 dark:text-emerald-300" /><h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-one-text-muted)]">{isZh ? '全球遥测脉搏' : 'Telemetry Pulse'}</h4></div>
           <span className="font-mono text-[10px] text-[var(--color-one-text-dim)]">{isZh ? '模拟流' : 'Simulated'}</span>
         </div>
         <div className="grid grid-cols-2 gap-2 text-xs">

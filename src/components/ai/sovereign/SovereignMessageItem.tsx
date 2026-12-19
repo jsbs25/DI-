@@ -21,7 +21,7 @@ import {
   Plus,
   RotateCcw,
   ShieldAlert,
-  Sparkles,
+  Cpu,
   Trash2,
   Volume2,
 } from 'lucide-react';
@@ -214,7 +214,7 @@ export const SovereignMessageItem: React.FC<SovereignMessageItemProps> = ({
     return (
       <div className="flex justify-end py-3">
         <div
-          className={`max-w-[82%] px-4 py-2.5 rounded-2xl text-[14.5px] leading-[1.6] whitespace-pre-wrap break-words ${
+          className={`max-w-[82%] px-4 py-2.5 rounded-lg text-[14.5px] leading-[1.6] whitespace-pre-wrap break-words ${
             isDark
               ? 'bg-[#1D2028] text-[#F3F2EC] border border-white/[0.08]'
               : 'bg-[#F2F0E9] text-[#141413] border border-[#E6E4DD]'
@@ -632,7 +632,7 @@ export const SovereignMessageItem: React.FC<SovereignMessageItemProps> = ({
                 onClick={onOpenTrace}
                 className="inline-flex items-center gap-1 text-[#E04A22] hover:underline whitespace-nowrap"
               >
-                <Sparkles className="w-3.5 h-3.5" />
+                <Cpu className="w-3.5 h-3.5" />
                 <span>{message.sources.length} 处来源</span>
               </button>
             ) : null}

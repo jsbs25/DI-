@@ -113,7 +113,7 @@ export const ReadingCompanion: React.FC<{
           <button
             type="button"
             onClick={tap}
-            className="pointer-events-auto ml-1 mt-2 max-w-[170px] rounded-2xl rounded-bl-sm border px-3 py-2 text-left text-[12px] font-medium leading-snug shadow-[0_8px_24px_rgba(60,50,35,0.25)] backdrop-blur-md transition hover:brightness-110 cursor-pointer"
+            className="pointer-events-auto ml-1 mt-2 max-w-[170px] rounded-lg rounded-bl-sm border px-3 py-2 text-left text-[12px] font-medium leading-snug transition hover:brightness-110 cursor-pointer"
             style={{
               WebkitBackdropFilter: 'blur(12px)',
               background: `linear-gradient(135deg, ${edition.theme.from}E6, ${edition.theme.to}E6)`,
@@ -135,7 +135,7 @@ export const ReadingCompanion: React.FC<{
       </div>
       {menuOpen && menuItems.length > 0 && (
         <div
-          className="pointer-events-auto mt-1.5 flex flex-col gap-1 rounded-2xl border p-1.5 shadow-[0_12px_32px_rgba(60,50,35,0.32)] backdrop-blur-md"
+          className="pointer-events-auto mt-1.5 flex flex-col gap-1 rounded-lg border p-1.5"
           style={{
             WebkitBackdropFilter: 'blur(12px)',
             background: `linear-gradient(160deg, ${edition.theme.from}F2, ${edition.theme.to}F2)`,

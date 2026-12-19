@@ -338,7 +338,7 @@ export const LiveCompanionCore: React.FC<LiveCompanionCoreProps> = ({
       </div>
 
       {/* Camera Viewport + Privacy Mask + Coordinate Highlight Overlay */}
-      <div className="relative mx-4 mt-3 overflow-hidden rounded-2xl border border-[#E5E7EB] bg-[#0F1115] dark:border-[#27272A]">
+      <div className="relative mx-4 mt-3 overflow-hidden rounded-lg border border-[#E5E7EB] bg-[#0F1115] dark:border-[#27272A]">
         <div className="relative aspect-video w-full">
           {cameraEnabled ? (
             <>

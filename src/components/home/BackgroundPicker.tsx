@@ -36,7 +36,7 @@ export const BackgroundPicker: React.FC<{ lang?: string }> = ({ lang }) => {
                 alt=""
                 loading="lazy"
                 className={`h-[76px] w-[54px] rounded-[14px] object-cover ${
-                  on ? 'ring-2 ring-[#B8381F] ring-offset-2 ring-offset-transparent' : 'ring-1 ring-black/10'
+                  on ? 'ring-2 ring-[#1D4ED8] ring-offset-2 ring-offset-transparent' : 'ring-1 ring-black/10'
                 }`}
               />
               <span className={`mt-1.5 block text-[11.5px] leading-none ${on ? 'font-semibold text-[color:var(--color-one-text)]' : 'text-[color:var(--color-one-text-muted)]'}`}>

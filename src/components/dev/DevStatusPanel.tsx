@@ -26,9 +26,9 @@ export const DevStatusPanel: React.FC<{ wsStatus?: string }> = ({ wsStatus = 'of
   );
 
   return (
-    <div className="fixed bottom-3 right-3 z-[70] w-[360px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-cyan-800/50 bg-slate-950/95 backdrop-blur shadow-2xl text-slate-200 overflow-hidden">
+    <div className="fixed bottom-3 right-3 z-[70] w-[360px] max-w-[calc(100vw-1.5rem)] rounded-xl border border-blue-800/50 bg-slate-950/95 text-slate-200 overflow-hidden">
       <button onClick={() => setOpen(v => !v)} className="w-full flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-800 bg-slate-900/70">
-        <span className="flex items-center gap-2 text-xs font-semibold"><Activity className="w-4 h-4 text-cyan-400"/>开发状态面板 / Dev Status</span>
+        <span className="flex items-center gap-2 text-xs font-semibold"><Activity className="w-4 h-4 text-blue-400"/>开发状态面板 / Dev Status</span>
         <span className="flex items-center gap-2 text-slate-400">{loading ? <RefreshCw className="w-3.5 h-3.5 animate-spin"/> : null}{open ? <ChevronDown className="w-4 h-4"/> : <ChevronUp className="w-4 h-4"/>}</span>
       </button>
       {open && (
@@ -61,7 +61,7 @@ export const DevStatusPanel: React.FC<{ wsStatus?: string }> = ({ wsStatus = 'of
             <p className="text-slate-400">模块状态（来自服务端开发状态）</p>
             <div className="space-y-1">
               <div className="rounded-lg border border-emerald-900/40 bg-emerald-950/20 p-2"><p className="text-emerald-300 mb-1">已完成</p><ul className="list-disc pl-4 space-y-0.5 text-slate-300">{(data?.modules?.completed||[]).map((m:string,i:number)=><li key={i}>{m}</li>)}</ul></div>
-              <div className="rounded-lg border border-cyan-900/40 bg-cyan-950/20 p-2"><p className="text-cyan-300 mb-1">进行中</p><ul className="list-disc pl-4 space-y-0.5 text-slate-300">{(data?.modules?.inProgress||[]).map((m:string,i:number)=><li key={i}>{m}</li>)}</ul></div>
+              <div className="rounded-lg border border-blue-900/40 bg-blue-950/20 p-2"><p className="text-blue-300 mb-1">进行中</p><ul className="list-disc pl-4 space-y-0.5 text-slate-300">{(data?.modules?.inProgress||[]).map((m:string,i:number)=><li key={i}>{m}</li>)}</ul></div>
               <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-2"><p className="text-slate-300 mb-1">待完成</p><ul className="list-disc pl-4 space-y-0.5 text-slate-400">{(data?.modules?.pending||[]).map((m:string,i:number)=><li key={i}>{m}</li>)}</ul></div>
             </div>
           </div>

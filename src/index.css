@@ -28,8 +28,8 @@
   --color-hud-surface: rgba(255, 255, 255, 0.06);
   --color-hud-surface-strong: rgba(255, 255, 255, 0.1);
   --color-hud-border: rgba(255, 255, 255, 0.16);
-  --color-accent: #e0684a;
-  --color-accent-soft: #c2a36b;
+  --color-accent: #1d4ed8;
+  --color-accent-soft: #60a5fa;
   --color-text-primary: rgba(245, 243, 238, 0.98);
   --color-text-secondary: rgba(245, 243, 238, 0.72);
   --color-status-ok: #7fa372;
@@ -48,14 +48,14 @@
   --color-teal-50: #f2f5ee; --color-teal-100: #e2ead8; --color-teal-200: #c4d4b2; --color-teal-300: #a3bc8c; --color-teal-400: #7fa372; --color-teal-500: #62855a; --color-teal-600: #4a6741; --color-teal-700: #3b5234; --color-teal-800: #2e4029; --color-teal-900: #212e1e; --color-teal-950: #121a10;
   --color-emerald-50: #f2f5ee; --color-emerald-100: #e2ead8; --color-emerald-200: #c4d4b2; --color-emerald-300: #a3bc8c; --color-emerald-400: #7fa372; --color-emerald-500: #62855a; --color-emerald-600: #4a6741; --color-emerald-700: #3b5234; --color-emerald-800: #2e4029; --color-emerald-900: #212e1e; --color-emerald-950: #121a10;
 
-  --radius-one-sm: 12px;
-  --radius-one-md: 18px;
-  --radius-one-lg: 24px;
-  --radius-one-xl: 30px;
+  --radius-one-sm: 6px;
+  --radius-one-md: 8px;
+  --radius-one-lg: 10px;
+  --radius-one-xl: 12px;
 
-  --shadow-one-sm: 0 2px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --shadow-one-md: 0 14px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  --shadow-one-lg: 0 24px 68px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  --shadow-one-sm: none;
+  --shadow-one-md: none;
+  --shadow-one-lg: none;
 
   --ease-one: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-one-fast: 150ms;
@@ -232,9 +232,9 @@
     --color-accent-soft: #C8563F;
     --color-text-primary: rgba(38, 41, 46, 0.96);
     --color-text-secondary: rgba(79, 85, 94, 0.92);
-    --shadow-one-sm: 0 4px 16px rgba(70, 76, 84, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-    --shadow-one-md: 0 14px 36px rgba(70, 76, 84, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.95);
-    --shadow-one-lg: 0 24px 58px rgba(70, 76, 84, 0.17), inset 0 1px 0 rgba(255, 255, 255, 1);
+    --shadow-one-sm: none;
+    --shadow-one-md: none;
+    --shadow-one-lg: none;
 
     --one-bg: var(--color-one-bg);
     --one-surface: var(--color-one-surface);
@@ -504,15 +504,15 @@ html.dark {
   --color-hud-surface: rgba(255, 255, 255, 0.06);
   --color-hud-surface-strong: rgba(255, 255, 255, 0.1);
   --color-hud-border: rgba(255, 255, 255, 0.16);
-  --color-accent: #e0684a;
-  --color-accent-soft: #c2a36b;
+  --color-accent: #1d4ed8;
+  --color-accent-soft: #60a5fa;
   --color-text-primary: rgba(245, 243, 238, 0.98);
   --color-text-secondary: rgba(245, 243, 238, 0.72);
   --color-status-ok: #7fa372;
 
-  --shadow-one-sm: 0 2px 12px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  --shadow-one-md: 0 14px 40px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.16);
-  --shadow-one-lg: 0 24px 68px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  --shadow-one-sm: none;
+  --shadow-one-md: none;
+  --shadow-one-lg: none;
 
   /* ONE Quiet Heritage × Clear Glass — dark overrides */
   --i2-bg: #0c0b0f;
@@ -599,9 +599,9 @@ html.dark {
   --color-text-secondary: rgba(136, 50, 86, 0.88);
   --color-status-ok: #e39bb4;
 
-  --shadow-one-sm: 0 4px 16px rgba(190, 80, 120, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-  --shadow-one-md: 0 14px 36px rgba(190, 80, 120, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --shadow-one-lg: 0 24px 58px rgba(190, 80, 120, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-one-sm: none;
+  --shadow-one-md: none;
+  --shadow-one-lg: none;
 
   --one-bg: var(--color-one-bg);
   --one-surface: var(--color-one-surface);
@@ -674,9 +674,9 @@ html.dark.pink-theme {
   --color-text-secondary: rgba(249, 180, 207, 0.9);
   --color-status-ok: #f472b6;
 
-  --shadow-one-sm: 0 2px 12px rgba(32, 4, 18, 0.42), inset 0 1px 0 rgba(251, 207, 232, 0.16);
-  --shadow-one-md: 0 14px 40px rgba(32, 4, 18, 0.54), inset 0 1px 0 rgba(251, 207, 232, 0.22);
-  --shadow-one-lg: 0 24px 68px rgba(24, 2, 14, 0.68), inset 0 1px 0 rgba(251, 207, 232, 0.26);
+  --shadow-one-sm: none;
+  --shadow-one-md: none;
+  --shadow-one-lg: none;
 
   /* One Interface 2.0 — 002 pink group, dark (Stage 1 tokens only) */
   --i2-pink: #f472b6;
@@ -753,8 +753,8 @@ html.dark .eo-original-vars {
   --color-hud-surface: rgba(255, 255, 255, 0.06);
   --color-hud-surface-strong: rgba(255, 255, 255, 0.1);
   --color-hud-border: rgba(255, 255, 255, 0.16);
-  --color-accent: #e0684a;
-  --color-accent-soft: #c2a36b;
+  --color-accent: #1d4ed8;
+  --color-accent-soft: #60a5fa;
   --color-text-primary: rgba(245, 243, 238, 0.98);
   --color-text-secondary: rgba(245, 243, 238, 0.72);
   --color-status-ok: #7fa372;
@@ -3465,3 +3465,71 @@ html:not(.pink-theme):not(.one-reader-active) #root .one-ai-center div[class*="-
   line-height: 24px;
 }
 
+
+/* ── Apple × Linear Calm Flat Precision Override (Zero Nested Cards · Hairline Only) ── */
+:root {
+  --color-one-bg: #ffffff;
+  --color-one-surface-soft: #f6f7f8;
+  --color-one-surface-elevated: #ffffff;
+  --color-one-text: #0f172a;
+  --color-one-text-muted: #475569;
+  --color-one-text-dim: #64748b;
+  --color-one-accent: #1d4ed8;
+  --color-one-accent-hover: #1e40af;
+  --color-one-border: rgba(17, 24, 39, 0.08);
+  --i2-bg: #ffffff;
+  --i2-bg-secondary: #f6f7f8;
+  --i2-bg-tertiary: #f1f3f5;
+  --i2-surface: #ffffff;
+  --i2-surface-elevated: #ffffff;
+  --i2-surface-sunken: #f6f7f8;
+  --i2-surface-grouped: #f6f7f8;
+  --i2-border: rgba(17, 24, 39, 0.08);
+}
+html.dark {
+  --color-one-bg: #0d0e10;
+  --color-one-surface-soft: #141619;
+  --color-one-surface-elevated: #181a1f;
+  --color-one-text: #f4f4f5;
+  --color-one-text-muted: #a1a1aa;
+  --color-one-text-dim: #71717a;
+  --color-one-accent: #60a5fa;
+  --color-one-accent-hover: #93c5fd;
+  --color-one-border: rgba(255, 255, 255, 0.08);
+  --i2-bg: #0d0e10;
+  --i2-bg-secondary: #141619;
+  --i2-bg-tertiary: #181a1f;
+  --i2-surface: #141619;
+  --i2-surface-elevated: #181a1f;
+  --i2-surface-sunken: #0d0e10;
+  --i2-surface-grouped: #141619;
+  --i2-border: rgba(255, 255, 255, 0.08);
+}
+html, body {
+  background-color: var(--color-one-bg) !important;
+  background-image: none !important;
+  color: var(--color-one-text);
+}
+.eo-glass, .eo-glass-strong, .one-surface, .one-surface-elevated, .one-surface-subtle {
+  background: var(--color-one-surface-soft) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  border: 1px solid var(--color-one-border) !important;
+  border-radius: 8px !important;
+}
+.one-row {
+  border-bottom: 1px solid var(--color-one-border);
+  background: transparent;
+}
+.one-btn, .one-btn-primary, .one-btn-secondary, .one-btn-ghost {
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+.one-badge, .one-badge-neutral, .one-badge-accent, .one-badge-gold {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}

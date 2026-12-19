@@ -128,42 +128,42 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang, pinkTheme = 
 
   const cardCls = pinkTheme
     ? isDay
-      ? 'border-pink-200/80 bg-[#fff2f7]/88 backdrop-blur-2xl text-rose-950 shadow-[0_14px_38px_rgba(244,114,182,0.22)]'
-      : 'border-pink-300/35 bg-[#3a0f25]/86 backdrop-blur-2xl text-pink-50 shadow-[0_16px_42px_rgba(157,23,77,0.52)]'
+      ? 'border-slate-200/80 bg-[#fff2f7]/88  text-rose-950 '
+      : 'border-slate-300/35 bg-[#3a0f25]/86  text-slate-50 '
     : isDay
-      ? 'border-sky-900/15 bg-[#f4f9ff]/80 backdrop-blur-2xl text-slate-900 shadow-[0_14px_38px_rgba(10,30,64,0.16)]'
-      : 'border-sky-300/22 bg-[#071326]/78 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,23,0.52)]';
+      ? 'border-sky-900/15 bg-[#f4f9ff]/80  text-slate-900 '
+      : 'border-sky-300/22 bg-[#071326]/78  text-sky-50 ';
 
   const subtleBtnCls = pinkTheme
     ? isDay
-      ? 'text-rose-700 hover:bg-pink-500/10 hover:text-rose-950'
-      : 'text-pink-100/80 hover:bg-pink-400/20 hover:text-white'
+      ? 'text-rose-700 hover:bg-slate-500/10 hover:text-rose-950'
+      : 'text-slate-100/80 hover:bg-slate-400/20 hover:text-white'
     : isDay
       ? 'text-slate-600 hover:bg-sky-500/10 hover:text-slate-900'
       : 'text-sky-100/80 hover:bg-sky-400/15 hover:text-white';
 
   const userBubbleCls = pinkTheme
     ? isDay
-      ? 'bg-pink-500/14 border border-pink-400/30 text-rose-950'
-      : 'bg-pink-400/20 border border-pink-300/25 text-pink-50'
+      ? 'bg-slate-500/14 border border-slate-400/30 text-rose-950'
+      : 'bg-slate-400/20 border border-slate-300/25 text-slate-50'
     : isDay
       ? 'bg-sky-500/14 border border-sky-500/20 text-slate-900'
       : 'bg-sky-400/18 border border-sky-300/20 text-sky-50';
 
   const aiBubbleCls = pinkTheme
     ? isDay
-      ? 'bg-white/75 border border-pink-200/70 text-rose-900'
-      : 'bg-white/[0.07] border border-pink-300/20 text-pink-50'
+      ? 'bg-white/75 border border-slate-200/70 text-rose-900'
+      : 'bg-white/[0.07] border border-slate-300/20 text-slate-50'
     : isDay
       ? 'bg-white/70 border border-sky-900/10 text-slate-800'
       : 'bg-white/[0.06] border border-sky-300/14 text-slate-100';
 
   return (
     <div
-      className={`pointer-events-auto fixed left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:right-3.5 top-[calc(6.55rem+var(--one-safe-top))] lg:top-[calc(3.85rem+var(--one-safe-top))] z-30 w-[min(92vw,328px)] max-h-[calc(100dvh-13.5rem)] overflow-y-auto overscroll-contain rounded-2xl border p-3 transition-colors ${cardCls}`}
+      className={`pointer-events-auto fixed left-1/2 -translate-x-1/2 lg:left-auto lg:translate-x-0 lg:right-3.5 top-[calc(6.55rem+var(--one-safe-top))] lg:top-[calc(3.85rem+var(--one-safe-top))] z-30 w-[min(92vw,328px)] max-h-[calc(100dvh-13.5rem)] overflow-y-auto overscroll-contain rounded-lg border p-3 transition-colors ${cardCls}`}
       data-testid="pavilion-ai-hud"
     >
-      <div className={`flex items-center justify-between gap-1.5 border-b pb-2 ${pinkTheme ? (isDay ? 'border-pink-200/70' : 'border-pink-300/20') : isDay ? 'border-sky-900/10' : 'border-sky-300/14'}`}>
+      <div className={`flex items-center justify-between gap-1.5 border-b pb-2 ${pinkTheme ? (isDay ? 'border-slate-200/70' : 'border-slate-300/20') : isDay ? 'border-sky-900/10' : 'border-sky-300/14'}`}>
         <div className="flex items-center gap-1.5 min-w-0">
           {editingName ? (
             <div className="flex items-center gap-1">
@@ -291,7 +291,7 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang, pinkTheme = 
               }}
               className={`rounded-lg px-2 py-1 text-left text-[10px] font-medium transition-colors cursor-pointer truncate ${
                 snap.voiceName === v.id
-                  ? 'bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 font-semibold'
+                  ? 'bg-gradient-to-r from-sky-500 to-blue-400 text-slate-950 font-semibold'
                   : subtleBtnCls
               }`}
             >
@@ -391,7 +391,7 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang, pinkTheme = 
           <button
             type="button"
             onClick={() => dispatchAgentClientActions(task.clientActions || [])}
-            className="inline-flex h-7 items-center gap-1 rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 px-2.5 text-[11px] font-semibold text-slate-950 transition hover:brightness-110 cursor-pointer"
+            className="inline-flex h-7 items-center gap-1 rounded-full bg-gradient-to-r from-sky-500 to-blue-400 px-2.5 text-[11px] font-semibold text-slate-950 transition hover:brightness-110 cursor-pointer"
           >
             <Check className="h-3 w-3" />
             <span>{isZh ? '打开对应界面' : 'Open View'}</span>
@@ -415,7 +415,7 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang, pinkTheme = 
           <button
             type="submit"
             disabled={!quickInput.trim() || sendingQuick}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 text-slate-950 hover:brightness-110 transition cursor-pointer disabled:opacity-40"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-r from-sky-500 to-blue-400 text-slate-950 hover:brightness-110 transition cursor-pointer disabled:opacity-40"
             title={isZh ? '发送' : 'Send'}
           >
             <Send className="h-3 w-3" />
@@ -463,7 +463,7 @@ export const PavilionAiHud: React.FC<PavilionAiHudProps> = ({ lang, pinkTheme = 
               type="button"
               disabled={confirmBusy}
               onClick={() => void handleConfirm('confirm')}
-              className="inline-flex h-7 items-center gap-1 rounded-full bg-gradient-to-r from-sky-500 to-cyan-400 px-2.5 text-[11px] font-semibold text-slate-950 hover:brightness-110 cursor-pointer disabled:opacity-50"
+              className="inline-flex h-7 items-center gap-1 rounded-full bg-gradient-to-r from-sky-500 to-blue-400 px-2.5 text-[11px] font-semibold text-slate-950 hover:brightness-110 cursor-pointer disabled:opacity-50"
             >
               <Send className="h-3 w-3" />
               <span>{confirmBusy ? (isZh ? '执行中' : 'Busy') : isZh ? '确认' : 'Confirm'}</span>

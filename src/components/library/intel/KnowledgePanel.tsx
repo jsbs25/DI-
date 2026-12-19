@@ -230,9 +230,9 @@ export const KnowledgePanel: React.FC<KnowledgePanelProps> = ({ docId, onClose, 
           </div>
         </header>
 
-        {error && <p className="mb-4 rounded-2xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{error}</p>}
+        {error && <p className="mb-4 rounded-lg border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">{error}</p>}
         {notice && (
-          <p className="mb-4 flex items-center justify-between rounded-2xl border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
+          <p className="mb-4 flex items-center justify-between rounded-lg border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
             {notice}
             <button type="button" aria-label="关闭提示" onClick={() => setNotice(null)}>
               <X className="h-4 w-4" />
@@ -279,7 +279,7 @@ export const KnowledgePanel: React.FC<KnowledgePanelProps> = ({ docId, onClose, 
             <ul className="space-y-2.5">
               {items.map((item) => (
                 <li key={item.id}>
-                  <button type="button" onClick={() => setSelectedId(item.id)} className={`${card} w-full p-3.5 text-left transition hover:shadow-md ${selectedId === item.id ? 'ring-1 ring-[var(--i2-brand)]/40' : ''}`}>
+                  <button type="button" onClick={() => setSelectedId(item.id)} className={`${card} w-full p-3.5 text-left transition hover: ${selectedId === item.id ? 'ring-1 ring-[var(--i2-brand)]/40' : ''}`}>
                     <span className="flex items-center gap-2">
                       <span className="rounded-full bg-[var(--i2-brand-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--i2-brand)] dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">{KIND_LABEL[item.kind]}</span>
                       {item.verified ? (

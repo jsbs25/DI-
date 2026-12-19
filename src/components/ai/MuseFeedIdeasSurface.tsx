@@ -247,7 +247,7 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
           <button
             type="button"
             onClick={() => onOpenSurface('goals')}
-            className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 text-left transition-colors hover:border-[var(--i2-border-strong)] cursor-pointer"
+            className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 text-left transition-colors hover:border-[var(--i2-border-strong)] cursor-pointer"
           >
             <div className="text-[11.5px] text-[var(--i2-text-tertiary)]">{isZh ? '进行中后台目标' : 'Active Goals'}</div>
             <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums text-[var(--i2-text)]">
@@ -257,7 +257,7 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
           <button
             type="button"
             onClick={() => onOpenSurface('goals')}
-            className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 text-left transition-colors hover:border-[var(--i2-border-strong)] cursor-pointer"
+            className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 text-left transition-colors hover:border-[var(--i2-border-strong)] cursor-pointer"
           >
             <div className="text-[11.5px] text-[var(--i2-text-tertiary)]">{isZh ? '定时托管任务' : 'Active Schedules'}</div>
             <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums text-[var(--i2-text)]">
@@ -267,7 +267,7 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
           <button
             type="button"
             onClick={() => onOpenSurface('vm')}
-            className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 text-left transition-colors hover:border-[var(--i2-border-strong)] cursor-pointer"
+            className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 text-left transition-colors hover:border-[var(--i2-border-strong)] cursor-pointer"
           >
             <div className="text-[11.5px] text-[var(--i2-text-tertiary)]">{isZh ? '已记住的长期记忆' : 'Active Memories'}</div>
             <div className="mt-1 font-mono text-[22px] font-semibold tabular-nums text-[var(--i2-text)]">
@@ -299,7 +299,7 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
             {ideas.map((idea) => (
               <div
                 key={idea.id}
-                className="group flex flex-col justify-between rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 transition-all hover:border-[var(--i2-border-strong)] hover:shadow-[var(--i2-shadow-xs)]"
+                className="group flex flex-col justify-between rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 transition-all hover:border-[var(--i2-border-strong)] hover:"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -369,18 +369,18 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
           </div>
 
           {loading ? (
-            <div className="flex items-center gap-2 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-6 text-[13px] text-[var(--i2-text-secondary)]">
+            <div className="flex items-center gap-2 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-6 text-[13px] text-[var(--i2-text-secondary)]">
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>{isZh ? '正在汇总云端后台与多智能体动态…' : 'Loading cloud activity feed…'}</span>
             </div>
           ) : authNeeded ? (
-            <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 text-[13px] text-[var(--i2-text-secondary)]">
+            <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 text-[13px] text-[var(--i2-text-secondary)]">
               {isZh
                 ? '登录后即可在动态流中查看你的云端后台任务、定时汇报与多智能体执行结果。你现在依然可以在「对话」和「专属空间」里直接与 ONE AI 协作。'
                 : 'Sign in to view your persistent background tasks, scheduled reports, and multi-agent runs. Chat and Spaces work right away.'}
             </div>
           ) : notifications.length === 0 && tasks.length === 0 && orchRuns.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-6 text-center">
+            <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-6 text-center">
               <Clock className="mx-auto h-5 w-5 text-[var(--i2-text-tertiary)]" />
               <div className="mt-2 text-[13.5px] font-medium text-[var(--i2-text)]">
                 {isZh ? '还没有后台动态' : 'Your feed is clear'}
@@ -398,7 +398,7 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
                 return (
                   <div
                     key={`notif_${n.id}`}
-                    className={`flex items-start justify-between gap-3 rounded-2xl border px-4 py-3.5 ${
+                    className={`flex items-start justify-between gap-3 rounded-lg border px-4 py-3.5 ${
                       isRead
                         ? 'border-[var(--i2-border)] bg-[var(--i2-surface)]'
                         : 'border-[var(--i2-border-strong)] bg-[var(--i2-surface)]'
@@ -440,7 +440,7 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
                 return (
                   <div
                     key={`task_${t.id}`}
-                    className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3.5"
+                    className="flex items-start justify-between gap-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3.5"
                   >
                     <div className="flex min-w-0 items-start gap-3">
                       {status === 'succeeded' || status === 'completed' || status === 'done' ? (
@@ -480,7 +480,7 @@ export const MuseFeedIdeasSurface: React.FC<MuseFeedIdeasSurfaceProps> = ({
               {orchRuns.slice(0, 4).map((r) => (
                 <div
                   key={`orch_${r.id}`}
-                  className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3.5"
+                  className="flex items-start justify-between gap-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3.5"
                 >
                   <div className="flex min-w-0 items-start gap-3">
                     <Bot className="mt-0.5 h-4 w-4 shrink-0 text-[var(--i2-brand)]" />

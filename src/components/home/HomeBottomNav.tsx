@@ -114,9 +114,9 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
         onClick={() => onSelectTab(item.tab)}
         aria-current={active ? 'page' : undefined}
         title={label}
-        className={`group relative flex min-h-[46px] sm:min-h-[48px] flex-col items-center justify-center gap-1.5 rounded-2xl px-1.5 py-1.5 transition-[color,background-color,scale] duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
+        className={`group relative flex min-h-[46px] sm:min-h-[48px] flex-col items-center justify-center gap-1.5 rounded-lg px-1.5 py-1.5 transition-[color,background-color,scale] duration-150 ease-out cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
           active
-            ? pinkTheme ? 'bg-pink-100/80 text-rose-500' : 'text-white'
+            ? pinkTheme ? 'bg-slate-100/80 text-rose-500' : 'text-white'
             : pinkTheme ? 'text-rose-400/80 hover:text-rose-500 active:scale-[0.96]' : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)] active:scale-[0.96]'
         }`}
       >
@@ -148,7 +148,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
         ref={navBoxRef}
         className={`pointer-events-auto relative mx-auto grid w-full max-w-[440px] md:max-w-[480px] lg:max-w-[480px] grid-cols-5 items-center rounded-full border px-1.5 py-1 ${
           pinkTheme
-            ? 'border-pink-200/80 bg-white/88 text-rose-500 shadow-[var(--i2-pink-shadow-md)] backdrop-blur-2xl'
+            ? 'border-slate-200/80 bg-white/88 text-rose-500  '
             : 'i2-glass-nav text-[var(--i2-text)]'
         }`}
       >
@@ -162,7 +162,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
           onClick={() => onOpenAiChat?.()}
           aria-label={lang === 'zh' ? '和 ONE AI 聊天' : 'Chat with ONE AI'}
           title={lang === 'zh' ? '和 ONE AI 聊天' : 'Chat with ONE AI'}
-          className="group relative flex min-h-[50px] sm:min-h-[52px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-transform duration-150 ease-out cursor-pointer active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
+          className="group relative flex min-h-[50px] sm:min-h-[52px] flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 transition-transform duration-150 ease-out cursor-pointer active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)]"
         >
           <span
             className={`relative block rounded-full transition-transform duration-200 group-hover:scale-[1.06] ${
@@ -179,7 +179,7 @@ export const HomeBottomNav: React.FC<HomeBottomNavProps> = ({
                 aria-hidden="true"
                 className="absolute -right-1 -top-1 flex h-3.5 w-3.5 items-center justify-center"
               >
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--i2-brand)] opacity-70" />
+                <span className="absolute inline-flex h-full w-full rounded-full bg-[var(--i2-brand)] opacity-70" />
                 <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[var(--i2-brand)] ring-2 ring-[var(--i2-bg-secondary)]" />
               </span>
             )}

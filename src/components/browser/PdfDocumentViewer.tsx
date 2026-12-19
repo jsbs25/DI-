@@ -33,7 +33,7 @@ import {
   Search,
   Send,
   SlidersHorizontal,
-  Sparkles,
+  Cpu,
   Trash2,
   Upload,
   Volume2,
@@ -2232,7 +2232,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             title={isCurrentPageBookmarked ? '移除书签' : '添加书签'}
           >
             {isCurrentPageBookmarked ? (
-              <BookmarkCheck className="h-4 w-4 text-sky-500 dark:text-cyan-400" />
+              <BookmarkCheck className="h-4 w-4 text-sky-500 dark:text-blue-400" />
             ) : (
               <Bookmark className="h-4 w-4" />
             )}
@@ -2276,7 +2276,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             }}
             title={isZh ? 'ONE AI 伴读' : 'ONE AI Reading'}
           >
-            <Sparkles className="h-3.5 w-3.5" />
+            <Cpu className="h-3.5 w-3.5" />
             <span className="hidden lg:inline">AI</span>
           </button>
 
@@ -2297,7 +2297,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* TOC & Bookmarks Slide-over (Left) */}
         {tocOpen && (
           <aside
-            className="absolute inset-y-0 left-0 z-30 w-[min(86vw,310px)] border-r flex flex-col shadow-2xl backdrop-blur-2xl"
+            className="absolute inset-y-0 left-0 z-30 w-[min(86vw,310px)] border-r flex flex-col"
             style={{
               backgroundColor: palette.isDark ? 'rgba(20, 17, 12, 0.8)' : 'rgba(253, 251, 246, 0.84)',
               borderColor: palette.isDark ? 'rgba(194,163,107, 0.2)' : 'rgba(178,58,38, 0.2)',
@@ -2427,7 +2427,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* In-PDF Full-Text Search Popover */}
         {searchOpen && (
           <div
-            className="absolute right-3 top-3 z-30 w-[min(92vw,360px)] max-h-[76vh] flex flex-col rounded-2xl border p-3.5 shadow-2xl backdrop-blur-2xl"
+            className="absolute right-3 top-3 z-30 w-[min(92vw,360px)] max-h-[76vh] flex flex-col rounded-lg border p-3.5"
             style={{
               backgroundColor: palette.isDark ? 'rgba(20, 17, 12, 0.82)' : 'rgba(253, 251, 246, 0.86)',
               borderColor: palette.isDark ? 'rgba(194,163,107, 0.22)' : 'rgba(178,58,38, 0.22)',
@@ -2533,7 +2533,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* Unified Reading Settings Popover */}
         {settingsOpen && (
           <div
-            className="absolute right-3 top-3 z-30 w-[min(92vw,350px)] max-h-[82vh] overflow-y-auto rounded-2xl border p-4 shadow-2xl backdrop-blur-2xl space-y-4"
+            className="absolute right-3 top-3 z-30 w-[min(92vw,350px)] max-h-[82vh] overflow-y-auto rounded-lg border p-4 space-y-4"
             style={{
               backgroundColor: palette.isDark ? 'rgba(20, 17, 12, 0.82)' : 'rgba(253, 251, 246, 0.86)',
               borderColor: palette.isDark ? 'rgba(194,163,107, 0.22)' : 'rgba(178,58,38, 0.22)',
@@ -2969,7 +2969,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
             <div className="mx-auto w-full px-2 sm:px-6 py-3 sm:py-8 pb-[calc(7rem+env(safe-area-inset-bottom))]">
               {convertingEbook && (
                 <div
-                  className="mx-auto mb-4 max-w-[740px] rounded-2xl border px-4 py-3 text-xs space-y-2 backdrop-blur-xl"
+                  className="mx-auto mb-4 max-w-[740px] rounded-lg border px-4 py-3 text-xs space-y-2"
                   style={{ borderColor: palette.border, backgroundColor: palette.surface }}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -3002,7 +3002,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                 </div>
               )}
               <article
-                className="mx-auto w-full rounded-[16px] py-9 sm:py-12 transition-[max-width,padding,background-color,border-color,box-shadow]"
+                className="mx-auto w-full rounded-lg py-9 sm:py-12 transition-[max-width,padding,background-color,border-color,box-shadow]"
                 style={{
                   maxWidth: colMaxWidth,
                   paddingLeft: horizPad,
@@ -3219,12 +3219,12 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                           </div>
                           {/* Calm editorial line skeleton while Vision OCR completes */}
                           <div className="space-y-3 opacity-35">
-                            <div className="h-4 w-2/5 rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
-                            <div className="h-3.5 w-full rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
-                            <div className="h-3.5 w-[94%] rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
-                            <div className="h-3.5 w-[88%] rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
-                            <div className="h-3.5 w-[96%] rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
-                            <div className="h-3.5 w-3/4 rounded-md animate-pulse" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-4 w-2/5 rounded-md" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-3.5 w-full rounded-md" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-3.5 w-[94%] rounded-md" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-3.5 w-[88%] rounded-md" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-3.5 w-[96%] rounded-md" style={{ backgroundColor: palette.muted }} />
+                            <div className="h-3.5 w-3/4 rounded-md" style={{ backgroundColor: palette.muted }} />
                           </div>
                         </div>
                       ) : ep.isLikelyScanned && pageOcrError ? (
@@ -3401,7 +3401,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                                   onClick={() => void handleDeepExplain(block.text)}
                                   className="inline-flex items-center gap-1 hover:opacity-100 cursor-pointer"
                                 >
-                                  <Sparkles className="h-3 w-3" />
+                                  <Cpu className="h-3 w-3" />
                                   <span>{isZh ? '精讲' : 'Explain'}</span>
                                 </button>
                               </div>
@@ -3552,7 +3552,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               {/* End-of-Book Completion Card with Return Button */}
               {isLastPage && onClose && (
                 <div
-                  className="mt-10 rounded-2xl border p-6 text-center space-y-3"
+                  className="mt-10 rounded-lg border p-6 text-center space-y-3"
                   style={{ borderColor: palette.border, backgroundColor: palette.surface }}
                 >
                   <CheckCircle2 className="mx-auto h-7 w-7 text-[#2B2B2E] dark:text-[var(--i2-brand)]" />
@@ -3564,7 +3564,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-xl border px-4 py-2 text-xs font-medium cursor-pointer"
                       style={{ borderColor: palette.border }}
                     >
-                      <Sparkles className="h-3.5 w-3.5" />
+                      <Cpu className="h-3.5 w-3.5" />
                       <span>{isZh ? 'AI 生成全书总结' : 'Summarize Book'}</span>
                     </button>
                     <button
@@ -3611,7 +3611,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
 
         {/* Precision Split-View Page Translation Panel (Right Side — synced 1:1 to current PDF page) */}
         {precisionPanelOpen && !error && pdfProxy && (
-          <div className="fixed inset-y-[52px] right-0 z-30 w-[min(92vw,440px)] shadow-2xl lg:static lg:inset-auto lg:z-10 lg:w-[440px] xl:w-[480px] lg:shrink-0 lg:shadow-none">
+          <div className="fixed inset-y-[52px] right-0 z-30 w-[min(92vw,440px)] lg:static lg:inset-auto lg:z-10 lg:w-[440px] xl:w-[480px] lg:shrink-0 lg:shadow-none">
             <PrecisionTranslationPanel
               title={title}
               pageLabel={isZh ? `原书第 ${pageNumber} / ${pageCount || 1} 页` : `Page ${pageNumber} / ${pageCount || 1}`}
@@ -3630,7 +3630,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* Floating Selection Action Bar (Copy / Lookup / Translate / Deep Explain / Summarize) */}
         {selectionAction && (
           <div
-            className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full border px-2 py-1.5 shadow-xl"
+            className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 rounded-full border px-2 py-1.5"
             style={{
               backgroundColor: palette.isDark ? '#241f18' : '#ffffff',
               borderColor: palette.border,
@@ -3696,7 +3696,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
               onClick={() => void handleDeepExplain(selectionAction.text)}
               className="inline-flex items-center gap-1 rounded-full bg-[#2B2B2E] px-3 py-1 text-xs font-medium text-white cursor-pointer"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Cpu className="h-3.5 w-3.5" />
               <span>{isZh ? 'AI 精讲' : 'Deep Explain'}</span>
             </button>
             <button
@@ -3723,7 +3723,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* Lightweight Floating Word Annotation Card (Tap any word) */}
         {wordCard && (
           <div
-            className="fixed bottom-16 right-4 z-40 w-[min(92vw,380px)] rounded-2xl border p-4 shadow-2xl"
+            className="fixed bottom-16 right-4 z-40 w-[min(92vw,380px)] rounded-lg border p-4"
             style={{ backgroundColor: palette.paper, borderColor: palette.border, color: palette.ink }}
           >
             <div className="flex items-start justify-between gap-2">
@@ -3845,7 +3845,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
         {/* Lightweight Non-Blocking ONE AI Reading Side Sheet */}
         {aiDrawerOpen && (
           <aside
-            className="w-[min(92vw,370px)] shrink-0 border-l flex flex-col z-30 absolute inset-y-0 right-0 md:static shadow-2xl md:shadow-none backdrop-blur-2xl"
+            className="w-[min(92vw,370px)] shrink-0 border-l flex flex-col z-30 absolute inset-y-0 right-0 md:static md:shadow-none"
             style={{
               backgroundColor: palette.isDark ? 'rgba(20, 17, 12, 0.8)' : 'rgba(253, 251, 246, 0.84)',
               borderColor: palette.isDark ? 'rgba(194,163,107, 0.2)' : 'rgba(178,58,38, 0.2)',
@@ -3853,7 +3853,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
           >
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: palette.border }}>
               <div className="flex items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 text-[#2B2B2E]" />
+                <Cpu className="h-3.5 w-3.5 text-[#2B2B2E]" />
                 <span className="text-xs font-semibold">ONE AI {isZh ? '伴读' : 'Reading'}</span>
               </div>
               <button type="button" onClick={() => setAiDrawerOpen(false)} className="p-1 opacity-70 hover:opacity-100 cursor-pointer">
@@ -3954,7 +3954,7 @@ export const PdfDocumentViewer: React.FC<PdfDocumentViewerProps> = ({
                   {qaHistory.map((m, i) => (
                     <div
                       key={i}
-                      className={`rounded-2xl px-3.5 py-2.5 leading-relaxed ${m.role === 'user' ? 'ml-6 bg-[#2B2B2E] text-white' : 'mr-2 border'}`}
+                      className={`rounded-lg px-3.5 py-2.5 leading-relaxed ${m.role === 'user' ? 'ml-6 bg-[#2B2B2E] text-white' : 'mr-2 border'}`}
                       style={m.role === 'assistant' ? { borderColor: palette.border, backgroundColor: palette.surface } : undefined}
                     >
                       {m.role === 'assistant' ? (

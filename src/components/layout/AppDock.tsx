@@ -34,7 +34,7 @@ export const AppDock: React.FC<Props> = ({
       }`}
     >
       <div
-        className="i2-glass-nav pointer-events-auto mx-auto grid w-full max-w-[460px] grid-cols-5 items-center rounded-[22px] border px-1.5 py-1 text-[var(--i2-text)]"
+        className="i2-glass-nav pointer-events-auto mx-auto grid w-full max-w-[460px] grid-cols-5 items-center rounded-xl border px-1.5 py-1 text-[var(--i2-text)]"
       >
         {DOCK_ITEMS.map((it) => {
           const Icon = it.icon;
@@ -47,7 +47,7 @@ export const AppDock: React.FC<Props> = ({
               onClick={() => onSelectTab(it.tab)}
               title={text}
               aria-current={active ? 'page' : undefined}
-              className={`relative flex min-h-[48px] min-w-[44px] flex-col items-center justify-center gap-1 rounded-2xl px-1 py-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
+              className={`relative flex min-h-[48px] min-w-[44px] flex-col items-center justify-center gap-1 rounded-lg px-1 py-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--i2-brand)] ${
                 active
                   ? 'bg-[var(--i2-brand-soft)] text-[var(--i2-text)]'
                   : 'text-[var(--i2-text-secondary)] active:scale-[0.96]'

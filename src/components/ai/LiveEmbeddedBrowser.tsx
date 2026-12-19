@@ -10,7 +10,7 @@ import {
   Minimize2,
   RotateCw,
   Search,
-  Sparkles,
+  Cpu,
   X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
@@ -265,7 +265,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
   return (
     <div
       className={`flex flex-col overflow-hidden bg-[#FFFFFF] dark:bg-[#141518] text-[#111827] dark:text-[#F3F4F6] ${
-        compact ? 'rounded-2xl border border-[#E5E7EB] dark:border-[#27272A]' : 'h-full'
+        compact ? 'rounded-lg border border-[#E5E7EB] dark:border-[#27272A]' : 'h-full'
       }`}
     >
       <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E5E7EB] dark:border-[#27272A] bg-[#F9FAFB] dark:bg-[#111215] px-3 py-2">
@@ -318,7 +318,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
               onClick={() => setViewMode('live')}
               className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                 viewMode === 'live'
-                  ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                  ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] '
                   : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#111827] dark:hover:text-[#F3F4F6]'
               }`}
             >
@@ -330,7 +330,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
               onClick={() => setViewMode('reader')}
               className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
                 viewMode === 'reader'
-                  ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                  ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] '
                   : 'text-[#6B7280] dark:text-[#9CA3AF] hover:text-[#111827] dark:hover:text-[#F3F4F6]'
               }`}
             >
@@ -355,7 +355,7 @@ export const LiveEmbeddedBrowser: React.FC<LiveEmbeddedBrowserProps> = ({
               className="hidden h-8 items-center gap-1 rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] px-2.5 text-[11px] font-medium text-[#111827] dark:text-[#F3F4F6] hover:bg-[#F3F4F6] dark:hover:bg-[#27272A] sm:inline-flex whitespace-nowrap shrink-0 transition-colors"
               title={isZh ? '引用当前网页继续向 AI 提问' : 'Ask AI about this page'}
             >
-              <Sparkles className="h-3 w-3 text-[#2563EB]" />
+              <Cpu className="h-3 w-3 text-[#2563EB]" />
               <span>{isZh ? '问 AI' : 'Ask AI'}</span>
             </button>
           )}

@@ -1084,7 +1084,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       {plusMenuOpen && (
         <div
           role="menu"
-          className="absolute bottom-full left-0 z-30 mb-2 w-48 rounded-2xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] p-1.5 shadow-[0_12px_36px_rgba(0,0,0,0.12)]"
+          className="absolute bottom-full left-0 z-30 mb-2 w-48 rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] p-1.5"
         >
           <button
             type="button"
@@ -1151,14 +1151,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       )}
 
       {/* Minimalist Floating Capsule Composer */}
-      <div className="rounded-[26px] border border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] px-3 py-2.5 shadow-[0_6px_28px_rgba(0,0,0,0.06)] transition-shadow focus-within:border-[#D1D5DB] dark:focus-within:border-[#3F3F46] focus-within:shadow-[0_10px_36px_rgba(0,0,0,0.09)]">
+      <div className="rounded-xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#FFFFFF] dark:bg-[#17181C] px-3 py-2.5 transition-shadow focus-within:border-[#D1D5DB] dark:focus-within:border-[#3F3F46] focus-within:">
         {/* Pending Photo / Video / File Preview Row */}
         {composerMedia.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2 px-1 pt-0.5">
             {composerMedia.map((item) => (
               <div
                 key={item.id}
-                className="group relative flex items-center gap-2 rounded-2xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#202227] overflow-hidden"
+                className="group relative flex items-center gap-2 rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#202227] overflow-hidden"
               >
                 {item.kind === 'image' && item.previewUrl ? (
                   <img
@@ -1292,7 +1292,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             type="button"
             aria-label="Close session drawer"
             onClick={() => setHistoryOpen(false)}
-            className="fixed inset-0 z-30 bg-black/25 backdrop-blur-[1px]"
+            className="fixed inset-0 z-30 bg-black/25 -[1px]"
           />
           <aside className="fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#131417]">
             <div className="flex h-12 items-center justify-between px-4">
@@ -1302,7 +1302,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                   onClick={() => setDrawerTab('chats')}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                     drawerTab === 'chats'
-                      ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                      ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] '
                       : 'text-[#6B7280] dark:text-[#9CA3AF]'
                   }`}
                 >
@@ -1313,7 +1313,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                   onClick={() => setDrawerTab('memories')}
                   className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                     drawerTab === 'memories'
-                      ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] shadow-xs'
+                      ? 'bg-[#FFFFFF] dark:bg-[#27272A] text-[#111827] dark:text-[#F3F4F6] '
                       : 'text-[#6B7280] dark:text-[#9CA3AF]'
                   }`}
                 >
@@ -1604,19 +1604,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                   key={aIdx}
                                   src={att.previewUrl}
                                   alt={att.name}
-                                  className="h-28 w-28 rounded-2xl border border-[#E5E7EB] dark:border-[#27272A] object-cover"
+                                  className="h-28 w-28 rounded-lg border border-[#E5E7EB] dark:border-[#27272A] object-cover"
                                 />
                               ) : att.kind === 'video' && att.previewUrl ? (
                                 <video
                                   key={aIdx}
                                   src={att.previewUrl}
                                   controls
-                                  className="max-h-44 max-w-[260px] rounded-2xl border border-[#E5E7EB] dark:border-[#27272A] bg-black"
+                                  className="max-h-44 max-w-[260px] rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-black"
                                 />
                               ) : (
                                 <div
                                   key={aIdx}
-                                  className="inline-flex items-center gap-2 rounded-2xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#17181C] px-3 py-1.5 text-xs text-[#374151] dark:text-[#D1D5DB]"
+                                  className="inline-flex items-center gap-2 rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#17181C] px-3 py-1.5 text-xs text-[#374151] dark:text-[#D1D5DB]"
                                 >
                                   {att.kind === 'image' ? (
                                     <ImageIcon className="h-3.5 w-3.5 text-[#6B7280]" />
@@ -1633,7 +1633,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                         )}
 
                         {msg.content && (
-                          <div className="max-w-[85%] rounded-3xl bg-[#F3F4F6] dark:bg-[#1E2025] px-4 py-2.5 text-[15px] leading-[1.6] text-[#111827] dark:text-[#F3F4F6] whitespace-pre-wrap">
+                          <div className="max-w-[85%] rounded-xl bg-[#F3F4F6] dark:bg-[#1E2025] px-4 py-2.5 text-[15px] leading-[1.6] text-[#111827] dark:text-[#F3F4F6] whitespace-pre-wrap">
                             {msg.content}
                           </div>
                         )}
@@ -1688,7 +1688,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
 
                       {/* Calm Loading Skeleton While AI Image Is Rendering */}
                       {isDrawingImage && (
-                        <div className="flex aspect-[4/3] w-full max-w-[460px] flex-col items-center justify-center gap-2.5 rounded-[20px] border border-[#E5E7EB] dark:border-[#27272A] bg-[#F3F4F6] dark:bg-[#17181C] animate-pulse">
+                        <div className="flex aspect-[4/3] w-full max-w-[460px] flex-col items-center justify-center gap-2.5 rounded-xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#F3F4F6] dark:bg-[#17181C]">
                           <ImageIcon className="h-6 w-6 text-[#9CA3AF]" />
                           <span className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
                             {isZh ? '正在绘制…' : 'Rendering…'}
@@ -1705,7 +1705,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                             return (
                               <figure
                                 key={img.id}
-                                className="group/img relative w-full max-w-[480px] overflow-hidden rounded-[20px] border border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#17181C]"
+                                className="group/img relative w-full max-w-[480px] overflow-hidden rounded-xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#F7F7F8] dark:bg-[#17181C]"
                               >
                                 {hasFailed ? (
                                   <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 px-4 text-center text-xs text-[#6B7280] dark:text-[#9CA3AF]">
@@ -1730,7 +1730,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                         onClick={() => setLightboxImage(img)}
                                         aria-label={isZh ? '放大查看' : 'Zoom image'}
                                         title={isZh ? '放大查看' : 'Zoom image'}
-                                        className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-xs transition hover:bg-black/80"
+                                        className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/80"
                                       >
                                         <Maximize2 className="h-3.5 w-3.5" />
                                       </button>
@@ -1740,7 +1740,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                         onClick={(e) => e.stopPropagation()}
                                         aria-label={isZh ? '下载图片' : 'Download image'}
                                         title={isZh ? '下载图片' : 'Download image'}
-                                        className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-xs transition hover:bg-black/80"
+                                        className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white transition hover:bg-black/80"
                                       >
                                         <Download className="h-3.5 w-3.5" />
                                       </a>
@@ -1873,7 +1873,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                     onClick={() => setRightPane('browser')}
                     className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                       rightPane === 'browser'
-                        ? 'bg-[#FFFFFF] text-[#111827] shadow-xs dark:bg-[#1E2025] dark:text-[#F3F4F6]'
+                        ? 'bg-[#FFFFFF] text-[#111827]  dark:bg-[#1E2025] dark:text-[#F3F4F6]'
                         : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF]'
                     }`}
                   >
@@ -1887,7 +1887,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                     onClick={() => setRightPane('artifact')}
                     className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors ${
                       rightPane === 'artifact'
-                        ? 'bg-[#FFFFFF] text-[#111827] shadow-xs dark:bg-[#1E2025] dark:text-[#F3F4F6]'
+                        ? 'bg-[#FFFFFF] text-[#111827]  dark:bg-[#1E2025] dark:text-[#F3F4F6]'
                         : 'text-[#6B7280] hover:text-[#111827] dark:text-[#9CA3AF]'
                     }`}
                   >
@@ -1971,7 +1971,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           role="dialog"
           aria-modal="true"
           onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4 backdrop-blur-xs sm:p-8"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/85 p-4 sm:p-8"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1999,7 +1999,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               src={lightboxImage.url.startsWith("/api/") ? apiUrl(lightboxImage.url) : lightboxImage.url}
               alt={lightboxImage.caption || lightboxImage.prompt || 'Generated artwork preview'}
               referrerPolicy="no-referrer"
-              className="max-h-[80dvh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
+              className="max-h-[80dvh] max-w-[92vw] rounded-lg object-contain"
             />
             {lightboxImage.caption && (
               <p className="max-w-[680px] text-center text-xs leading-5 text-white/80">
@@ -2047,14 +2047,14 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               <span
                 className={`absolute inset-0 rounded-full bg-[#111827]/8 dark:bg-[#F3F4F6]/10 transition-transform duration-500 ${
                   voiceChatPhase === 'listening'
-                    ? 'scale-110 animate-pulse'
+                    ? 'scale-110 '
                     : voiceChatPhase === 'speaking'
-                      ? 'scale-125 animate-pulse'
+                      ? 'scale-125 '
                       : 'scale-95'
                 }`}
               />
               <span
-                className={`relative flex h-32 w-32 items-center justify-center rounded-full bg-[#111827] text-[#FFFFFF] shadow-[0_18px_50px_rgba(17,24,39,0.18)] transition-transform duration-300 dark:bg-[#F3F4F6] dark:text-[#0D0E10] ${
+                className={`relative flex h-32 w-32 items-center justify-center rounded-full bg-[#111827] text-[#FFFFFF]  transition-transform duration-300 dark:bg-[#F3F4F6] dark:text-[#0D0E10] ${
                   voiceChatPhase === 'thinking'
                     ? 'scale-95 opacity-80'
                     : voiceChatPhase === 'muted'
@@ -2199,7 +2199,7 @@ function EditorialResponseRenderer({
         seg.type === 'code' ? (
           <div
             key={sIdx}
-            className="overflow-hidden rounded-2xl border border-[#E5E7EB] dark:border-[#27272A] bg-[#111215]"
+            className="overflow-hidden rounded-lg border border-[#E5E7EB] dark:border-[#27272A] bg-[#111215]"
           >
             <div className="flex items-center justify-between border-b border-[#27272A] px-3.5 py-2 font-tabular text-[11px] text-[#9CA3AF]">
               <span>{seg.lang || 'code'}</span>

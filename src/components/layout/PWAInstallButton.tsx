@@ -99,8 +99,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           title={buttonLabel}
           className={
             compact
-              ? 'inline-flex h-8 sm:h-9 items-center gap-1 rounded-xl border border-sky-500/30 dark:border-sky-300/25 bg-white/70 dark:bg-[#081326]/70 backdrop-blur-xl px-2 sm:px-2.5 text-[11px] font-medium text-slate-900 dark:text-sky-50 shadow-sm transition-colors hover:border-sky-500/60 dark:hover:border-sky-300/55 hover:bg-white/85 dark:hover:bg-[#0d1c36]/85 shrink-0'
-              : 'inline-flex items-center gap-2 rounded-xl border border-sky-300/30 bg-[#081326]/78 backdrop-blur-xl px-3.5 py-2 text-xs font-medium text-sky-50 shadow-md transition-colors hover:border-sky-300/60 hover:bg-[#0d1d38]/85'
+              ? 'inline-flex h-8 sm:h-9 items-center gap-1 rounded-xl border border-sky-500/30 dark:border-sky-300/25 bg-white/70 dark:bg-[#081326]/70  px-2 sm:px-2.5 text-[11px] font-medium text-slate-900 dark:text-sky-50  transition-colors hover:border-sky-500/60 dark:hover:border-sky-300/55 hover:bg-white/85 dark:hover:bg-[#0d1c36]/85 shrink-0'
+              : 'inline-flex items-center gap-2 rounded-xl border border-sky-300/30 bg-[#081326]/78  px-3.5 py-2 text-xs font-medium text-sky-50  transition-colors hover:border-sky-300/60 hover:bg-[#0d1d38]/85'
           }
         >
           <IconComp className="h-3.5 w-3.5 text-sky-600 dark:text-sky-300 shrink-0" />
@@ -110,11 +110,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {showGuide && (
         <div
-          className="fixed inset-0 z-[120] flex items-center justify-center bg-[#030916]/72 p-4 backdrop-blur-xl"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-[#030916]/72 p-4"
           onClick={() => setShowGuide(false)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-sky-300/22 bg-[#081326]/86 backdrop-blur-2xl p-5 sm:p-6 text-sky-50 shadow-2xl"
+            className="w-full max-w-md rounded-lg border border-sky-300/22 bg-[#081326]/86 p-5 sm:p-6 text-sky-50"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -122,7 +122,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 <img
                   src="/apple-touch-icon.png"
                   alt="ONE App Icon"
-                  className="h-12 w-12 rounded-[13px] border border-white/15 shadow-lg shrink-0"
+                  className="h-12 w-12 rounded-[13px] border border-white/15 shrink-0"
                 />
                 <div>
                   <h3 className="text-base font-semibold text-white">
@@ -187,7 +187,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     </span>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
+                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
                     <span>
                       {L(
                         '2. 在系统浏览器打开后，点击本按钮或浏览器菜单中的「添加到主屏幕」即可。',
@@ -219,7 +219,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     </span>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
+                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
                     <span>
                       {L(
                         '2. 在弹出面板中向下滑动，点击「添加到主屏幕」，再点右上角「添加」即可像原生 App 一样独立全屏启动。',
@@ -249,7 +249,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     </span>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" />
+                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
                     <span>
                       {L(
                         '2. 点击菜单「⋮」或「≡」→ 选择「安装应用」或「添加到主屏幕」，即可生成独立图标全屏运行，无需每次输入网址。',

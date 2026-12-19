@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Award, BookOpen, ChevronDown, ChevronUp, Cloud, CloudRain, Compass, Download, GraduationCap, Headphones, Loader2, LocateFixed, MessageCircle, Moon, Radio, RotateCcw, Search, SlidersHorizontal, Sparkles, Sun, SunMedium, Wind, X } from 'lucide-react';
+import { Award, BookOpen, ChevronDown, ChevronUp, Cloud, CloudRain, Compass, Download, GraduationCap, Headphones, Loader2, LocateFixed, MessageCircle, Moon, Radio, RotateCcw, Search, SlidersHorizontal, Cpu, Sun, SunMedium, Wind, X } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { uiStateManager, useAgentUiState } from '../../agent/uiStateManager.ts';
 import {
@@ -1506,24 +1506,24 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
   // Pink sakura frosted glass shell for 00002 vs obsidian-sapphire glassmorphic shells
   const dockShellCls = pinkTheme
     ? isDayUi
-      ? 'border-pink-200/65 bg-[#46112d]/76 backdrop-blur-2xl text-pink-50 shadow-[0_14px_38px_rgba(190,24,93,0.34)]'
-      : 'border-pink-300/35 bg-[#330b20]/84 backdrop-blur-2xl text-pink-50 shadow-[0_16px_42px_rgba(131,24,67,0.48)]'
+      ? 'border-slate-200/65 bg-[#46112d]/76  text-slate-50 '
+      : 'border-slate-300/35 bg-[#330b20]/84  text-slate-50 '
     : isDayUi
-      ? 'border-sky-300/24 bg-[#071426]/66 backdrop-blur-2xl text-sky-50 shadow-[0_14px_38px_rgba(3,10,24,0.38)]'
-      : 'border-sky-300/20 bg-[#060f1e]/76 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,20,0.58)]';
-  const dockBorderCls = pinkTheme ? 'border-pink-200/25' : 'border-sky-200/16';
+      ? 'border-sky-300/24 bg-[#071426]/66  text-sky-50 '
+      : 'border-sky-300/20 bg-[#060f1e]/76  text-sky-50 ';
+  const dockBorderCls = pinkTheme ? 'border-slate-200/25' : 'border-sky-200/16';
   const dockPillCls = pinkTheme
-    ? 'bg-pink-200/[0.12] text-pink-50 hover:bg-pink-300/[0.24]'
+    ? 'bg-slate-200/[0.12] text-slate-50 hover:bg-slate-300/[0.24]'
     : 'bg-sky-200/[0.08] text-sky-100 hover:bg-sky-300/[0.18]';
   const dockActiveCls = pinkTheme
-    ? 'bg-gradient-to-r from-pink-400 to-rose-300 text-rose-950 font-semibold shadow-[0_0_16px_rgba(244,114,182,0.42)]'
-    : 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(200,90,60,0.35)]';
+    ? 'bg-gradient-to-r from-slate-400 to-rose-300 text-rose-950 font-semibold '
+    : 'bg-gradient-to-r from-sky-400 to-blue-300 text-slate-950 font-semibold ';
   // 002 粉色范围定版：最上面顶栏（定位/温度那一层）不要粉色，恢复原来的颜色
   const topBarShellCls = isDayUi
-    ? 'border-sky-300/24 bg-[#071426]/66 backdrop-blur-2xl text-sky-50 shadow-[0_14px_38px_rgba(3,10,24,0.38)]'
-    : 'border-sky-300/20 bg-[#060f1e]/76 backdrop-blur-2xl text-sky-50 shadow-[0_16px_42px_rgba(2,8,20,0.58)]';
+    ? 'border-sky-300/24 bg-[#071426]/66  text-sky-50 '
+    : 'border-sky-300/20 bg-[#060f1e]/76  text-sky-50 ';
   const topBarHoverCls = 'text-sky-50 hover:bg-sky-200/[0.12]';
-  const topBarActiveCls = 'bg-gradient-to-r from-sky-400 to-cyan-300 text-slate-950 font-semibold shadow-[0_0_16px_rgba(200,90,60,0.35)]';
+  const topBarActiveCls = 'bg-gradient-to-r from-sky-400 to-blue-300 text-slate-950 font-semibold ';
 
   const handleSpatialAnchorClick = (anchor: SpatialAnchorDef) => {
     const el = stageRef.current;
@@ -1641,13 +1641,13 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       case 'library':
         return <BookOpen className="h-3.5 w-3.5 shrink-0 text-sky-300" />;
       case 'venus':
-        return <Headphones className="h-3.5 w-3.5 shrink-0 text-cyan-300" />;
+        return <Headphones className="h-3.5 w-3.5 shrink-0 text-blue-300" />;
       case 'arabic-learning':
         return <GraduationCap className="h-3.5 w-3.5 shrink-0 text-teal-300" />;
       case 'aihub':
-        return <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-200" />;
+        return <Cpu className="h-3.5 w-3.5 shrink-0 text-blue-200" />;
       default:
-        return <MessageCircle className="h-3.5 w-3.5 shrink-0 text-indigo-300" />;
+        return <MessageCircle className="h-3.5 w-3.5 shrink-0 text-blue-300" />;
     }
   };
 
@@ -1679,12 +1679,12 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       {webglReady && !contextLost && !firstFrameReady && (
         <div
           className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 ${
-            pinkTheme ? 'bg-[#2a0c1c] text-pink-100' : 'bg-[#0e1928] text-sky-100'
+            pinkTheme ? 'bg-[#2a0c1c] text-slate-100' : 'bg-[#0e1928] text-sky-100'
           }`}
           aria-label={isZh ? '庭院加载中' : 'Garden loading'}
         >
-          <Loader2 className={`h-6 w-6 animate-spin ${pinkTheme ? 'text-pink-300' : 'text-sky-300'}`} />
-          <p className={`text-xs font-medium tracking-wide ${pinkTheme ? 'text-pink-100/85' : 'text-sky-100/85'}`}>
+          <Loader2 className={`h-6 w-6 animate-spin ${pinkTheme ? 'text-slate-300' : 'text-sky-300'}`} />
+          <p className={`text-xs font-medium tracking-wide ${pinkTheme ? 'text-slate-100/85' : 'text-sky-100/85'}`}>
             {isZh ? '正在进入庭院…' : 'Entering the garden…'}
           </p>
         </div>
@@ -1713,10 +1713,10 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                 }}
                 className={`pointer-events-none absolute left-0 top-0 inline-flex min-h-[34px] items-center gap-1.5 rounded-[7px] border-2 px-3 py-1.5 text-[12.5px] font-semibold tracking-[0.06em] transition-[opacity,background-color,border-color] duration-200 active:scale-[0.96] cursor-pointer whitespace-nowrap ${
                   pinkTheme
-                    ? 'border-pink-300/80 bg-[linear-gradient(180deg,#fff5f9,#ffe4ef)] text-rose-600 shadow-[0_6px_18px_rgba(244,114,182,0.3),inset_0_1px_0_rgba(255,255,255,0.8)] hover:border-pink-400'
+                    ? 'border-slate-300/80 bg-[linear-gradient(180deg,#fff5f9,#ffe4ef)] text-rose-600  hover:border-slate-400'
                     : isStudyBoard
-                      ? 'border-[#e6c786]/70 bg-[linear-gradient(180deg,#3a2a16,#241708)] text-[#f8e6bd] shadow-[0_6px_18px_rgba(3,10,24,0.55),inset_0_1px_0_rgba(230,199,134,0.35),inset_0_-2px_0_rgba(0,0,0,0.45)] hover:border-[#e6c786]'
-                      : 'border-[#b98a4a]/75 bg-[linear-gradient(180deg,#4a3319,#2c1c0b)] text-[#f5e3bd] shadow-[0_6px_18px_rgba(3,10,24,0.55),inset_0_1px_0_rgba(255,220,160,0.3),inset_0_-2px_0_rgba(0,0,0,0.45)] hover:border-[#d9a85e]'
+                      ? 'border-[#e6c786]/70 bg-[linear-gradient(180deg,#3a2a16,#241708)] text-[#f8e6bd]  hover:border-[#e6c786]'
+                      : 'border-[#b98a4a]/75 bg-[linear-gradient(180deg,#4a3319,#2c1c0b)] text-[#f5e3bd]  hover:border-[#d9a85e]'
                 }`}
               >
                 {renderAnchorIcon(anchor.id)}
@@ -1737,7 +1737,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
           onClick={() => uiStateManager.setImageLightbox(null)}
         >
           <div
-            className="relative max-h-[90vh] max-w-[92vw] overflow-hidden rounded-2xl border border-white/15 bg-[#121a26] shadow-2xl"
+            className="relative max-h-[90vh] max-w-[92vw] overflow-hidden rounded-lg border border-white/15 bg-[#121a26]"
             onClick={(e) => e.stopPropagation()}
           >
             <img
@@ -1756,7 +1756,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
                 <button
                   type="button"
                   onClick={() => agentSnap.imageLightbox && triggerImageDownload(agentSnap.imageLightbox)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-sky-400 to-cyan-300 px-3 py-1.5 font-semibold text-slate-950 cursor-pointer hover:brightness-110"
+                  className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-sky-400 to-blue-300 px-3 py-1.5 font-semibold text-slate-950 cursor-pointer hover:brightness-110"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>{isZh ? '下载图片' : 'Download'}</span>
@@ -1786,7 +1786,7 @@ export const ParadiseWorld3D: React.FC<ParadiseWorld3DProps> = ({
       {/* Environment / Weather / Camera Preset Dropdown anchored cleanly below floating top glass bar */}
       {controlsOpen && (
         <div
-          className={`fixed left-1/2 -translate-x-1/2 z-[58] pointer-events-auto w-[min(92vw,372px)] max-h-[calc(100dvh-10.5rem)] overflow-y-auto overscroll-contain rounded-2xl border p-3.5 text-xs transition-colors ${
+          className={`fixed left-1/2 -translate-x-1/2 z-[58] pointer-events-auto w-[min(92vw,372px)] max-h-[calc(100dvh-10.5rem)] overflow-y-auto overscroll-contain rounded-lg border p-3.5 text-xs transition-colors ${
             immersive
               ? 'top-[calc(3.2rem+var(--one-safe-top))]'
               : 'top-[calc(3.55rem+var(--one-safe-top))] sm:top-[calc(3.8rem+var(--one-safe-top))]'

@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 // 主页时钟小组件（Boss 2026-12-15 定版）：苹果式白方圆角卡，四周 60 格刻度，
 // 秒针 = 朱砂红格子每秒一格绕表盘；中间大数字 HH:MM（无秒数），
 // 上方日期、下方天气（接主页现有 /api/environment/weather 数据，取不到不显示天气行）。
-// 红格用品牌朱砂 #B8381F（F 朱砂印），深色下提亮一档保证可见。
+// 红格用品牌朱砂 #1D4ED8（F 朱砂印），深色下提亮一档保证可见。
 // prefers-reduced-motion 时秒格停走，只按分钟更新。
 
 type Props = {

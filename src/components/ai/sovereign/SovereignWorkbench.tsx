@@ -19,7 +19,7 @@ import {
   FileText,
   Maximize2,
   Minimize2,
-  Sparkles,
+  Cpu,
   Terminal,
   Volume2,
   X,
@@ -490,7 +490,7 @@ export const SovereignWorkbench: React.FC<SovereignWorkbenchProps> = ({
                     className="inline-flex items-center gap-1 px-2 py-1 rounded text-[12px] bg-[#E04A22] text-white font-medium whitespace-nowrap"
                     title="带回输入框继续迭代修改"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <Cpu className="w-3.5 h-3.5" />
                     <span>继续迭代</span>
                   </button>
 

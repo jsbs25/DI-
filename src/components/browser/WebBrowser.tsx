@@ -9,7 +9,7 @@ import {
   Star,
   Bookmark,
   BookOpen,
-  Sparkles,
+  Orbit,
   ExternalLink,
   X,
   Shield,
@@ -1888,7 +1888,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       >
 
       {/* 2. Omnibox Toolbar */}
-      <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3 py-2.5 backdrop-blur-xl sm:px-4">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3 py-2.5 sm:px-4">
         <div className="flex shrink-0 items-center gap-0.5 rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-1 text-[var(--i2-text-tertiary)]">
           <button
             onClick={goBack}
@@ -1913,7 +1913,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
           <button
             onClick={() => browserEngine ? void browserEngine.reload(activeTabId) : void handleNavigate(inputUrl)}
             className={`flex h-9 w-9 items-center justify-center rounded-lg transition-colors hover:bg-[var(--i2-fill)] hover:text-[var(--i2-text)] ${
-              isLoading ? 'animate-spin text-cyan-400' : ''
+              isLoading ? 'animate-spin text-blue-400' : ''
             }`}
             aria-label="重新加载"
             title="重新加载 (Ctrl+R / F5)"
@@ -1935,7 +1935,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
             e.preventDefault();
             handleNavigate(inputUrl);
           }}
-          className="flex min-h-11 min-w-0 w-full sm:w-auto sm:min-w-[220px] flex-1 items-center rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] px-3 sm:px-4 transition-[border-color,box-shadow] focus-within:border-[var(--i2-brand)] focus-within:ring-2 focus-within:ring-[var(--i2-brand-soft)] hover:border-[var(--i2-border-strong)]"
+          className="flex min-h-11 min-w-0 w-full sm:w-auto sm:min-w-[220px] flex-1 items-center rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] px-3 sm:px-4 transition-[border-color,box-shadow] focus-within:border-[var(--i2-brand)] focus-within:ring-2 focus-within:ring-[var(--i2-brand-soft)] hover:border-[var(--i2-border-strong)]"
         >
           {browserEngine && !activeTab?.readerMode ? (
             <span
@@ -1946,7 +1946,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               data-status={connectionStatus}
               className={`mr-2 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[10px] font-medium leading-none ${
                 connectionStatus === 'encrypted'
-                  ? 'bg-cyan-300/[0.08] text-[var(--i2-brand)]'
+                  ? 'bg-blue-300/[0.08] text-[var(--i2-brand)]'
                   : connectionStatus === 'unencrypted'
                     ? 'bg-amber-300/[0.08] text-amber-200'
                     : connectionStatus === 'certificate-error'
@@ -2272,15 +2272,15 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
             title="打开 ONE AI 网页研究伴侣"
             className={`inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-[background-color,border-color,color,box-shadow] ${
               isAiPanelOpen
-                ? 'border-[#B8381F]/40 bg-[#B8381F]/10 text-[#f5f3ee] shadow-sm shadow-black/30'
+                ? 'border-[#1D4ED8]/40 bg-[#1D4ED8]/10 text-[#f5f3ee]  '
                 : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill)]'
             }`}
           >
             <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
             </span>
-            <Sparkles className="w-3.5 h-3.5 text-[#B8381F]" />
+            <Orbit className="w-3.5 h-3.5 text-[#1D4ED8]" />
             <span className="hidden sm:inline">Ollama AI</span>
           </button>
 
@@ -2297,7 +2297,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       </div>
 
       {isFindOpen && browserEngine && (
-        <div data-browser-find-bar className="flex min-w-0 flex-wrap items-center gap-2 border-b border-cyan-300/10 i2-glass px-3 py-2 sm:px-5">
+        <div data-browser-find-bar className="flex min-w-0 flex-wrap items-center gap-2 border-b border-blue-300/10 i2-glass px-3 py-2 sm:px-5">
           <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
           <input
             ref={findInputRef}
@@ -2408,7 +2408,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       )}
 
       {browserPrintMessage && (
-        <div role="status" aria-live="polite" data-browser-print-status className="border-b border-cyan-300/15 bg-cyan-950/30 px-4 py-2 text-xs text-[var(--i2-brand)]">
+        <div role="status" aria-live="polite" data-browser-print-status className="border-b border-blue-300/15 bg-blue-950/30 px-4 py-2 text-xs text-[var(--i2-brand)]">
           {browserPrintMessage}
         </div>
       )}
@@ -2423,7 +2423,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
         <div
           role={sessionRestoreNotice.kind === 'failed' ? 'alert' : 'status'}
           data-browser-session-restore-notice={sessionRestoreNotice.kind}
-          className={`border-b px-4 py-2 text-xs ${sessionRestoreNotice.kind === 'failed' ? 'border-rose-300/15 bg-rose-950/40 text-[var(--i2-text)]' : 'border-cyan-300/15 bg-cyan-950/30 text-[var(--i2-brand)]'}`}
+          className={`border-b px-4 py-2 text-xs ${sessionRestoreNotice.kind === 'failed' ? 'border-rose-300/15 bg-rose-950/40 text-[var(--i2-text)]' : 'border-blue-300/15 bg-blue-950/30 text-[var(--i2-brand)]'}`}
         >
           {sessionRestoreNotice.kind === 'restoring'
             ? `正在恢复上次打开的 ${sessionRestoreNotice.restoredCount} 个标签…`
@@ -2453,8 +2453,8 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
             <div className="mx-auto w-full max-w-4xl">
               <div className="mb-6">
                 <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-[var(--i2-text-tertiary)]">
-                  <span className="rounded-full border border-cyan-300/20 bg-cyan-300/[0.08] px-2.5 py-1 font-semibold tracking-[0.18em] text-[var(--i2-brand)]">JUPITER SEARCH</span>
-                  <span className={`rounded-full border px-2.5 py-1 font-medium ${searchCategory !== 'all' ? 'border-[#B8381F]/30 bg-[#B8381F]/[0.08] text-[#f5f3ee]' : searchEngine === 'github' ? 'border-slate-600 bg-[var(--i2-surface-sunken)] text-[var(--i2-text)]' : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]'}`}>
+                  <span className="rounded-full border border-blue-300/20 bg-blue-300/[0.08] px-2.5 py-1 font-semibold tracking-[0.18em] text-[var(--i2-brand)]">JUPITER SEARCH</span>
+                  <span className={`rounded-full border px-2.5 py-1 font-medium ${searchCategory !== 'all' ? 'border-[#1D4ED8]/30 bg-[#1D4ED8]/[0.08] text-[#f5f3ee]' : searchEngine === 'github' ? 'border-slate-600 bg-[var(--i2-surface-sunken)] text-[var(--i2-text)]' : 'border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] text-[var(--i2-text-secondary)]'}`}>
                     {searchCategory !== 'all' ? `${JUPITER_SEARCH_CATEGORY_LABELS[searchCategory]}搜索` : searchEngine === 'github' ? 'GitHub 公共仓库' : '真实互联网搜索'}
                   </span>
                   {!isSearching && <span>{searchResults.length} 条结果</span>}
@@ -2497,13 +2497,13 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               ) : (
                 <div className="space-y-3">
                   {visibleSearchResults.map((result, idx) => result.source === 'github' ? (
-                    <div key={idx} className="group w-full rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-5 text-left transition-[border-color,background-color] hover:border-[var(--i2-brand)] hover:bg-[var(--i2-fill-secondary)] sm:p-6">
+                    <div key={idx} className="group w-full rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-5 text-left transition-[border-color,background-color] hover:border-[var(--i2-brand)] hover:bg-[var(--i2-fill-secondary)] sm:p-6">
                       <div className="flex items-start justify-between gap-4">
                         <button onClick={() => openJupiterResult(result)} className="min-w-0 text-left">
                           <div className="flex min-w-0 items-center gap-2 truncate font-mono text-[11px] text-[var(--i2-brand)]/80"><Code2 className="h-3.5 w-3.5 shrink-0" /><span className="truncate">github.com/{result.repository}</span></div>
                           <h2 className="mt-2 text-base font-semibold leading-snug text-[var(--i2-text)] transition-colors group-hover:text-[var(--i2-brand-hover)] sm:text-lg">{result.title}</h2>
                         </button>
-                        <button onClick={() => handleAddGitHubToWorkspace(result)} disabled={!result.repository || workspaceRepos.includes(result.repository)} className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-cyan-300 px-3 py-2 text-[11px] font-semibold text-slate-950 transition hover:bg-cyan-200 disabled:bg-emerald-900/60 disabled:text-emerald-200">
+                        <button onClick={() => handleAddGitHubToWorkspace(result)} disabled={!result.repository || workspaceRepos.includes(result.repository)} className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-blue-300 px-3 py-2 text-[11px] font-semibold text-slate-950 transition hover:bg-blue-200 disabled:bg-emerald-900/60 disabled:text-emerald-200">
                           {workspaceRepos.includes(result.repository || '') ? <Check className="h-3.5 w-3.5" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
                           <span className="hidden sm:inline">{workspaceRepos.includes(result.repository || '') ? '已加入' : '加入工作区'}</span>
                         </button>
@@ -2518,7 +2518,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       </div>
                     </div>
                   ) : (
-                    <button key={idx} onClick={() => openJupiterResult(result)} className="group w-full cursor-pointer rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-5 text-left transition-[border-color,background-color] hover:border-[var(--i2-brand)] hover:bg-[var(--i2-fill-secondary)] sm:p-6">
+                    <button key={idx} onClick={() => openJupiterResult(result)} className="group w-full cursor-pointer rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-5 text-left transition-[border-color,background-color] hover:border-[var(--i2-brand)] hover:bg-[var(--i2-fill-secondary)] sm:p-6">
                       {(result.category === 'images' || result.category === 'videos') && result.thumbnailUrl && (
                         <div className="mb-4 flex max-h-72 items-center justify-center overflow-hidden rounded-xl bg-[var(--i2-surface-sunken)]">
                           <img
@@ -2620,7 +2620,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   </Suspense>
                 </div>
               ) : (
-              <article className="mx-auto w-full max-w-4xl rounded-[28px] border border-[var(--i2-border)] i2-card backdrop-blur-xl p-5 shadow-[var(--i2-shadow-md)] sm:p-10">
+              <article className="mx-auto w-full max-w-4xl rounded-xl border border-[var(--i2-border)] i2-card p-5 sm:p-10">
                 {isJupiterContentLoading ? (
                   <div className="py-20 text-center text-sm text-[var(--i2-text-tertiary)]" role="status">正在从 EARTH 内容索引加载…</div>
                 ) : jupiterContentError ? (
@@ -2639,7 +2639,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     </div>
                     {jupiterContent.kind === 'video' && jupiterContent.mediaUrl && isHttpUrl(jupiterContent.mediaUrl) ? (
                       <video
-                        className="mb-8 max-h-[70vh] w-full rounded-2xl bg-[var(--i2-gray-950)]"
+                        className="mb-8 max-h-[70vh] w-full rounded-lg bg-[var(--i2-gray-950)]"
                         src={jupiterContent.mediaUrl}
                         poster={jupiterContent.thumbnailUrl && isHttpUrl(jupiterContent.thumbnailUrl) ? jupiterContent.thumbnailUrl : undefined}
                         controls
@@ -2650,8 +2650,8 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     ) : null}
                     {jupiterContent.kind === 'post' && jupiterContent.mediaUrl && isHttpUrl(jupiterContent.mediaUrl) ? (
                       jupiterContent.mediaType === 'video'
-                        ? <video className="mb-8 max-h-[70vh] w-full rounded-2xl bg-[var(--i2-gray-950)]" src={jupiterContent.mediaUrl} controls playsInline preload="metadata" aria-label={jupiterContent.title} />
-                        : <img className="mb-8 max-h-[70vh] w-full rounded-2xl object-contain" src={jupiterContent.mediaUrl} alt={jupiterContent.title} loading="lazy" />
+                        ? <video className="mb-8 max-h-[70vh] w-full rounded-lg bg-[var(--i2-gray-950)]" src={jupiterContent.mediaUrl} controls playsInline preload="metadata" aria-label={jupiterContent.title} />
+                        : <img className="mb-8 max-h-[70vh] w-full rounded-lg object-contain" src={jupiterContent.mediaUrl} alt={jupiterContent.title} loading="lazy" />
                     ) : null}
                     {jupiterContent.kind === 'book' && jupiterContent.chapters?.length ? (
                       <div className="space-y-8">
@@ -2674,7 +2674,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
             ) : activeTab.url === JUPITER_HOME_URL ? (
               <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col items-center justify-center px-4 py-16 text-center sm:py-24">
                 <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] px-3 py-1.5 text-[11px] tracking-[0.18em] text-[var(--i2-text-secondary)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-cyan-300/80" aria-hidden="true" />
+                  <span className="h-1.5 w-1.5 rounded-full bg-blue-300/80" aria-hidden="true" />
                   ONE BROWSER
                 </div>
                 <h1 className="text-balance text-3xl font-semibold tracking-tight text-[var(--i2-text)] sm:text-5xl">Explore Beyond Boundaries.</h1>
@@ -2684,7 +2684,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     event.preventDefault();
                     void handleNavigate(inputUrl);
                   }}
-                  className="mt-8 w-full max-w-2xl flex items-center gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] px-4 py-3.5 transition-[border-color,box-shadow] hover:border-[var(--i2-border-strong)] focus-within:border-[var(--i2-brand)] focus-within:ring-2 focus-within:ring-[var(--i2-brand-soft)]"
+                  className="mt-8 w-full max-w-2xl flex items-center gap-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] px-4 py-3.5 transition-[border-color,box-shadow] hover:border-[var(--i2-border-strong)] focus-within:border-[var(--i2-brand)] focus-within:ring-2 focus-within:ring-[var(--i2-brand-soft)]"
                 >
                   <Search className="h-5 w-5 shrink-0 text-[var(--i2-text-tertiary)]" />
                   <input
@@ -2695,7 +2695,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     className="min-w-0 flex-1 bg-transparent py-1 text-sm text-[var(--i2-text)] outline-none placeholder:text-[var(--i2-text-tertiary)] sm:text-base"
                     autoComplete="off"
                   />
-                  <button type="submit" className="shrink-0 rounded-xl bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300">搜索</button>
+                  <button type="submit" className="shrink-0 rounded-xl bg-blue-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-blue-300">搜索</button>
                 </form>
                 <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
                   {[
@@ -2709,18 +2709,18 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   ))}
                 </div>
                 <div className="mt-10 grid w-full max-w-2xl grid-cols-1 gap-3 text-left sm:grid-cols-3">
-                  <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4"><p className="text-xs font-medium text-[var(--i2-text)]">真实搜索</p><p className="mt-1 text-[11px] leading-relaxed text-[var(--i2-text-tertiary)]">聚合 EARTH 索引与公开搜索源；部分垂类依赖服务端配置。</p></div>
-                  <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4"><p className="text-xs font-medium text-[var(--i2-text)]">沉浸阅读与查看</p><p className="mt-1 text-[11px] leading-relaxed text-[var(--i2-text-tertiary)]">网页提取阅读、PDF/图片/音频/视频查看器与可嵌入媒体播放。</p></div>
-                  <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4"><p className="text-xs font-medium text-[var(--i2-text)]">诚实边界</p><p className="mt-1 text-[11px] leading-relaxed text-[var(--i2-text-tertiary)]">网页预览不等于原生浏览器；受站点策略、CSP 与 iframe 限制。</p></div>
+                  <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4"><p className="text-xs font-medium text-[var(--i2-text)]">真实搜索</p><p className="mt-1 text-[11px] leading-relaxed text-[var(--i2-text-tertiary)]">聚合 EARTH 索引与公开搜索源；部分垂类依赖服务端配置。</p></div>
+                  <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4"><p className="text-xs font-medium text-[var(--i2-text)]">沉浸阅读与查看</p><p className="mt-1 text-[11px] leading-relaxed text-[var(--i2-text-tertiary)]">网页提取阅读、PDF/图片/音频/视频查看器与可嵌入媒体播放。</p></div>
+                  <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4"><p className="text-xs font-medium text-[var(--i2-text)]">诚实边界</p><p className="mt-1 text-[11px] leading-relaxed text-[var(--i2-text-tertiary)]">网页预览不等于原生浏览器；受站点策略、CSP 与 iframe 限制。</p></div>
                 </div>
               </div>
             ) : activeTab.crawlerView ? (
-              <div className="mx-auto max-w-4xl rounded-[28px] border border-[var(--i2-border)] i2-card backdrop-blur-xl p-6 shadow-[var(--i2-shadow-md)] sm:p-10">
+              <div className="mx-auto max-w-4xl rounded-xl border border-[var(--i2-border)] i2-card p-6 sm:p-10">
                 {/* Crawler Inspector Header */}
                 <div className="border-b border-[var(--i2-border)] pb-6 mb-6">
                   <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
                     <div className="flex items-center space-x-2 text-xs">
-                      <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-3 py-1 font-medium text-[var(--i2-brand)] flex items-center gap-1.5">
+                      <span className="rounded-full border border-blue-300/20 bg-blue-300/10 px-3 py-1 font-medium text-[var(--i2-brand)] flex items-center gap-1.5">
                         <Compass className="w-3.5 h-3.5 text-amber-300" />
                         <span>网页结构解析</span>
                       </span>
@@ -2741,7 +2741,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     {activeTab.title}
                   </h1>
 
-                  <div className="mt-3 flex items-center space-x-2 text-xs text-cyan-400 font-mono">
+                  <div className="mt-3 flex items-center space-x-2 text-xs text-blue-400 font-mono">
                     <ExternalLink className="w-3.5 h-3.5" />
                     <a href={activeTab.url} target="_blank" rel="noreferrer" className="hover:underline truncate max-w-2xl">
                       {activeTab.url}
@@ -2753,12 +2753,12 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     <button
                       onClick={handleDeepCrawlerExtract}
                       disabled={isCrawlerExtracting}
-                      className="inline-flex min-h-9 items-center gap-2 rounded-full bg-amber-300 px-4 py-2 text-xs font-bold text-slate-950 shadow-md shadow-amber-950/30 transition hover:brightness-110 disabled:opacity-50"
+                      className="inline-flex min-h-9 items-center gap-2 rounded-full bg-amber-300 px-4 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
                     >
                       {isCrawlerExtracting ? (
                         <RotateCw className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-slate-950" />
+                        <Orbit className="w-3.5 h-3.5 text-slate-950" />
                       )}
                       <span>用本地模型整理这个页面</span>
                     </button>
@@ -2773,7 +2773,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
 
                     <button
                       onClick={handleSaveToLibrary}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-cyan-300/30 bg-cyan-400/10 px-4 py-2 text-xs font-semibold text-[var(--i2-brand)] transition hover:bg-cyan-400/20"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-blue-300/30 bg-blue-400/10 px-4 py-2 text-xs font-semibold text-[var(--i2-brand)] transition hover:bg-blue-400/20"
                     >
                       <Database className="w-3.5 h-3.5 text-[var(--i2-brand)]" />
                       <span>存入全球图书馆</span>
@@ -2795,7 +2795,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                 <div className="space-y-6">
                   {/* Headings Hierarchy */}
                   {activeTab.crawlerData?.headings && activeTab.crawlerData.headings.length > 0 && (
-                    <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4">
+                    <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4">
                       <div className="flex items-center gap-2 text-xs font-semibold text-amber-200 mb-3">
                         <Layers className="w-4 h-4 text-amber-400" />
                         <span>DOM 结构化大纲与标题树 ({activeTab.crawlerData.headings.length} 个节选)</span>
@@ -2813,9 +2813,9 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
 
                   {/* Discovered Links */}
                   {activeTab.crawlerData?.links && activeTab.crawlerData.links.length > 0 && (
-                    <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4">
+                    <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4">
                       <div className="flex items-center gap-2 text-xs font-semibold text-[var(--i2-brand)] mb-3">
-                        <Globe className="w-4 h-4 text-cyan-400" />
+                        <Globe className="w-4 h-4 text-blue-400" />
                         <span>页面发现出站链接 ({activeTab.crawlerData.links.length} 条) · 点击直接爬取</span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2825,7 +2825,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                             onClick={() => handleNavigate(link)}
                             className="flex items-center gap-2 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-2 text-left text-xs text-[var(--i2-text-secondary)] hover:border-[var(--i2-brand)] hover:bg-[var(--i2-brand-soft)] hover:text-[var(--i2-brand)] transition truncate"
                           >
-                            <Compass className="w-3 h-3 text-cyan-400 shrink-0" />
+                            <Compass className="w-3 h-3 text-blue-400 shrink-0" />
                             <span className="truncate">{link}</span>
                           </button>
                         ))}
@@ -2835,9 +2835,9 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
 
                   {/* Discovered Media */}
                   {activeTab.crawlerData?.images && activeTab.crawlerData.images.length > 0 && (
-                    <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4">
+                    <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface-sunken)] p-4">
                       <div className="flex items-center gap-2 text-xs font-semibold text-[var(--i2-text)] mb-3">
-                        <Sparkles className="w-4 h-4 text-[#B8381F]" />
+                        <Orbit className="w-4 h-4 text-[#1D4ED8]" />
                         <span>捕获页面图像资源 ({activeTab.crawlerData.images.length} 张)</span>
                       </div>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2869,10 +2869,10 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                 </div>
               </div>
             ) : activeTab.readerMode ? (
-              <div className="mx-auto max-w-3xl rounded-[28px] border border-[var(--i2-border)] i2-card backdrop-blur-xl p-6 shadow-[var(--i2-shadow-md)] sm:p-10">
+              <div className="mx-auto max-w-3xl rounded-xl border border-[var(--i2-border)] i2-card p-6 sm:p-10">
                 <div className="border-b border-[var(--i2-border)] pb-6 mb-6">
                   <div className="flex items-center space-x-3 mb-3 text-xs text-[var(--i2-text-tertiary)]">
-                    <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-2.5 py-1 font-medium text-[var(--i2-brand)]">阅读模式 · 服务端提取正文</span>
+                    <span className="rounded-full border border-blue-300/20 bg-blue-300/10 px-2.5 py-1 font-medium text-[var(--i2-brand)]">阅读模式 · 服务端提取正文</span>
                     <span>{activeTab.author || 'ONE Knowledge Archive'}</span>
                     <span>·</span>
                     <span>{activeTab.readTime || '3 min read'}</span>
@@ -2880,7 +2880,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   <h1 className="text-2xl font-semibold tracking-tight text-[var(--i2-text)] leading-snug sm:text-4xl">
                     {activeTab.title}
                   </h1>
-                  <div className="mt-3 flex items-center space-x-2 text-xs text-cyan-400/80 font-mono">
+                  <div className="mt-3 flex items-center space-x-2 text-xs text-blue-400/80 font-mono">
                     <ExternalLink className="w-3.5 h-3.5" />
                     <a href={activeTab.url} target="_blank" rel="noreferrer" className="hover:underline truncate">
                       {activeTab.url}
@@ -2891,7 +2891,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       href={activeTab.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-cyan-300 px-4 py-2 text-xs font-semibold text-slate-950 shadow-sm shadow-cyan-950/30 transition hover:bg-cyan-200"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-blue-300 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-blue-200"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
                       <span>在新窗口打开</span>
@@ -2904,14 +2904,14 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       {isTranslating ? (
                         <RotateCw className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-[#B8381F]" />
+                        <Orbit className="w-3.5 h-3.5 text-[#1D4ED8]" />
                       )}
                       <span>翻译为{targetLanguageName[browserLang]}</span>
                     </button>
                     {showTranslation && translatedContent && (
                       <button
                         onClick={() => setShowTranslation(false)}
-                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#B8381F]/25 bg-[#B8381F]/[0.08] px-4 py-2 text-xs font-semibold text-[#f5f3ee] transition hover:bg-[#B8381F]/15"
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#1D4ED8]/25 bg-[#1D4ED8]/[0.08] px-4 py-2 text-xs font-semibold text-[#f5f3ee] transition hover:bg-[#1D4ED8]/15"
                       >
                         <span>显示原文</span>
                       </button>
@@ -2922,7 +2922,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                 <div className="prose prose-invert max-w-none space-y-5 font-serif text-base leading-relaxed text-[var(--i2-text)] sm:text-lg">
                   {isLoading ? (
                     <div className="flex flex-col items-center justify-center py-12 text-[var(--i2-text-tertiary)] space-y-3">
-                      <RotateCw className="w-6 h-6 animate-spin text-cyan-400" />
+                      <RotateCw className="w-6 h-6 animate-spin text-blue-400" />
                       <span>正在加载页面内容...</span>
                     </div>
                   ) : (showTranslation && translatedContent) ? (
@@ -2952,23 +2952,23 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   <div className="flex items-center space-x-2">
                     <button
                       onClick={handleSaveToLibrary}
-                      className="flex min-h-10 items-center gap-2 rounded-full bg-cyan-300 px-4 py-2 text-xs font-semibold text-slate-950 shadow-sm shadow-cyan-950/30 transition hover:bg-cyan-200"
+                      className="flex min-h-10 items-center gap-2 rounded-full bg-blue-300 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-blue-200"
                     >
                       <Database className="w-4 h-4" />
                       <span>保存至全球数字图书馆</span>
                     </button>
                     <button
                       onClick={() => handleRunAiAnalysis('summary')}
-                      className="flex min-h-10 items-center gap-2 rounded-full border border-[#B8381F]/25 bg-[#B8381F]/[0.12] px-4 py-2 text-xs font-semibold text-[#f5f3ee] transition hover:bg-[#B8381F]/20"
+                      className="flex min-h-10 items-center gap-2 rounded-full border border-[#1D4ED8]/25 bg-[#1D4ED8]/[0.12] px-4 py-2 text-xs font-semibold text-[#f5f3ee] transition hover:bg-[#1D4ED8]/20"
                     >
-                      <Sparkles className="w-4 h-4" />
+                      <Orbit className="w-4 h-4" />
                       <span>AI 总结当前文章</span>
                     </button>
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="relative flex h-full min-h-[480px] w-full flex-col overflow-hidden rounded-[24px] border border-[var(--i2-border)] bg-[var(--i2-gray-950)] shadow-[var(--i2-shadow-md)]">
+              <div className="relative flex h-full min-h-[480px] w-full flex-col overflow-hidden rounded-xl border border-[var(--i2-border)] bg-[var(--i2-gray-950)]">
                 {!browserEngine && !lightShot && isHttpUrl(activeTab.url) && (
                   <div data-browser-preview-notice className="border-b border-amber-300/10 bg-amber-300/[0.04] px-4 py-2 text-[11px] leading-relaxed text-[var(--i2-text-secondary)]">
                     网页预览模式：通过服务端抓取/代理展示页面内容，受目标站点策略、脚本与动态行为限制，不等同于原生 Chromium 浏览器。需要完整交互请使用桌面版或“外部打开”。
@@ -3017,7 +3017,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                           placeholder="先点网页里的输入框，再在这里打字"
                           className="min-h-10 flex-1 rounded-full border border-white/15 bg-white/5 px-3 text-xs text-[#f5f3ee] outline-none placeholder:text-white/40"
                         />
-                        <button type="button" onClick={() => { if (lightTypeText) { void lightAct([{ type: 'typeText', text: lightTypeText }]); setLightTypeText(''); } }} className="min-h-10 rounded-full bg-[#B8381F] px-3 text-xs font-semibold text-white">输入</button>
+                        <button type="button" onClick={() => { if (lightTypeText) { void lightAct([{ type: 'typeText', text: lightTypeText }]); setLightTypeText(''); } }} className="min-h-10 rounded-full bg-[#1D4ED8] px-3 text-xs font-semibold text-white">输入</button>
                         <button type="button" onClick={() => void lightAct([{ type: 'press', key: 'Enter' }])} className="min-h-10 rounded-full px-3 text-xs text-[#f5f3ee] hover:bg-white/10">回车</button>
                       </div>
                     </div>
@@ -3056,11 +3056,11 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               onClick={() => setIsAiPanelOpen(false)}
               className="absolute inset-0 z-20 cursor-default bg-[rgba(20,17,12,0.55)] md:hidden"
             />
-            <aside className="absolute inset-x-3 bottom-3 top-3 z-30 flex select-none flex-col overflow-hidden rounded-[24px] border border-[var(--i2-border)] i2-glass-strong shadow-2xl md:relative md:inset-auto md:z-0 md:w-[360px] md:shrink-0 md:rounded-none md:border-y-0 md:border-r-0 md:border-l md:border-[var(--i2-border)] md:shadow-none">
+            <aside className="absolute inset-x-3 bottom-3 top-3 z-30 flex select-none flex-col overflow-hidden rounded-xl border border-[var(--i2-border)] i2-glass-strong md:relative md:inset-auto md:z-0 md:w-[360px] md:shrink-0 md:rounded-none md:border-y-0 md:border-r-0 md:border-l md:border-[var(--i2-border)] md:shadow-none">
             <div className="border-b border-[var(--i2-border)] bg-[var(--i2-fill-secondary)] p-4">
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center space-x-2">
-                  <Sparkles className="w-4 h-4 text-[var(--i2-brand)]" />
+                  <Orbit className="w-4 h-4 text-[var(--i2-brand)]" />
                   <div>
                     <span className="block font-semibold text-sm text-[var(--i2-text)]">ONE AI 网页研究伴侣</span>
                     <span className="block text-[10px] text-[var(--i2-text-tertiary)]">基于当前页面内容的分析、翻译与抽取</span>
@@ -3145,7 +3145,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                 <button
                   onClick={() => handleRunAiAnalysis('qa')}
                   disabled={!aiQuestion.trim() || isAiLoading}
-                  className="px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 disabled:opacity-50 text-slate-950 text-xs font-semibold cursor-pointer transition"
+                  className="px-3 py-2 rounded-xl bg-blue-400 hover:bg-blue-300 disabled:opacity-50 text-slate-950 text-xs font-semibold cursor-pointer transition"
                 >
                   提问
                 </button>
@@ -3159,12 +3159,12 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                   <span className="text-center">正在请求可用的 AI/Ollama 服务进行分析…</span>
                 </div>
               ) : aiOutput ? (
-                <div className="bg-[var(--i2-fill-secondary)] border border-[var(--i2-border)] rounded-2xl p-4 whitespace-pre-line leading-relaxed">
+                <div className="bg-[var(--i2-fill-secondary)] border border-[var(--i2-border)] rounded-lg p-4 whitespace-pre-line leading-relaxed">
                   {aiOutput}
                 </div>
               ) : (
                 <div className="h-full flex flex-col items-center justify-center text-center text-[var(--i2-text-tertiary)] space-y-3 p-6">
-                  <Sparkles className="w-8 h-8 text-[var(--i2-text-tertiary)]" />
+                  <Orbit className="w-8 h-8 text-[var(--i2-text-tertiary)]" />
                   <p>选择操作后，将基于当前页面已获取的内容生成总结、实体或问答；深度抽取与任务派发依赖对应后端/本地服务可用性。</p>
                 </div>
               )}
@@ -3180,7 +3180,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
               </button>
               <button
                 onClick={handleSaveToLibrary}
-                className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-semibold transition cursor-pointer"
+                className="flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-blue-400 hover:bg-blue-300 text-slate-950 text-xs font-semibold transition cursor-pointer"
               >
                 <Bookmark className="w-3.5 h-3.5" />
                 <span>存入数字图书馆</span>
@@ -3195,8 +3195,8 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
 
       {/* Custom Shortcut Add Modal */}
       {showAddShortcutModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(20,17,12,0.55)] p-4 backdrop-blur-md">
-          <div className="w-full max-w-md rounded-[24px] border border-[var(--i2-border)] i2-glass-strong p-6 shadow-[var(--i2-shadow-lg)]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(20,17,12,0.55)] p-4">
+          <div className="w-full max-w-md rounded-xl border border-[var(--i2-border)] i2-glass-strong p-6">
             <div className="flex items-center justify-between pb-4 border-b border-[var(--i2-border)] mb-4">
               <h3 className="text-base font-semibold text-[var(--i2-text)]">添加快捷方式</h3>
               <button onClick={() => setShowAddShortcutModal(false)} className="text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]">
@@ -3250,7 +3250,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       setNewShortcutUrl('');
                     }
                   }}
-                  className="rounded-xl bg-cyan-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-cyan-300"
+                  className="rounded-xl bg-blue-400 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-blue-300"
                 >
                   添加
                 </button>
@@ -3264,10 +3264,10 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
         const request = browserPermissionState.pending[0];
         const capability = request.permission === 'notifications' ? '通知' : '位置信息';
         return (
-          <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[rgba(20,17,12,0.55)] p-4 backdrop-blur-md" role="alertdialog" aria-modal="true" aria-labelledby="browser-permission-title" data-browser-permission-prompt data-permission={request.permission} data-origin={request.origin}>
-            <section className="w-full max-w-md rounded-[24px] border border-[var(--i2-border)] i2-glass-strong p-5 shadow-[var(--i2-shadow-lg)] sm:p-6">
+          <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[rgba(20,17,12,0.55)] p-4" role="alertdialog" aria-modal="true" aria-labelledby="browser-permission-title" data-browser-permission-prompt data-permission={request.permission} data-origin={request.origin}>
+            <section className="w-full max-w-md rounded-xl border border-[var(--i2-border)] i2-glass-strong p-5 sm:p-6">
               <div className="flex items-start gap-3">
-                <div className="rounded-xl border border-cyan-200/15 bg-cyan-200/[0.06] p-2 text-[var(--i2-brand)]">
+                <div className="rounded-xl border border-blue-200/15 bg-blue-200/[0.06] p-2 text-[var(--i2-brand)]">
                   {request.permission === 'notifications' ? <Bell className="h-5 w-5" /> : <MapPin className="h-5 w-5" />}
                 </div>
                 <div className="min-w-0 flex-1">
@@ -3288,9 +3288,9 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       })()}
 
       {isPermissionsOpen && browserEngine && (
-        <div className="fixed inset-0 z-[60] flex justify-end bg-[rgba(20,17,12,0.55)] backdrop-blur-md" role="dialog" aria-modal="true" aria-label="会话站点权限" data-browser-permissions-panel>
+        <div className="fixed inset-0 z-[60] flex justify-end bg-[rgba(20,17,12,0.55)]" role="dialog" aria-modal="true" aria-label="会话站点权限" data-browser-permissions-panel>
           <button type="button" aria-label="关闭会话站点权限背景" onClick={() => setIsPermissionsOpen(false)} className="absolute inset-0 cursor-default" />
-          <section className="relative flex h-full w-full max-w-xl flex-col border-l border-[var(--i2-border)] i2-glass-strong p-5 shadow-[var(--i2-shadow-lg)] sm:p-6">
+          <section className="relative flex h-full w-full max-w-xl flex-col border-l border-[var(--i2-border)] i2-glass-strong p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4 border-b border-[var(--i2-border)] pb-4">
               <div>
                 <div className="flex items-center gap-2 text-emerald-200">
@@ -3336,8 +3336,8 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       )}
 
       {isBrowserDataOpen && (
-        <div className="fixed inset-0 z-[60] flex justify-end bg-[rgba(20,17,12,0.55)] backdrop-blur-md" role="dialog" aria-modal="true" aria-label="本地浏览数据">
-          <div className="flex h-full w-full max-w-xl flex-col border-l border-[var(--i2-border)] i2-glass-strong p-5 shadow-[var(--i2-shadow-lg)] sm:p-6">
+        <div className="fixed inset-0 z-[60] flex justify-end bg-[rgba(20,17,12,0.55)]" role="dialog" aria-modal="true" aria-label="本地浏览数据">
+          <div className="flex h-full w-full max-w-xl flex-col border-l border-[var(--i2-border)] i2-glass-strong p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4 border-b border-[var(--i2-border)] pb-4">
               <div>
                 <div className="flex items-center gap-2 text-[var(--i2-brand)]">
@@ -3408,9 +3408,9 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       )}
 
       {isDownloadsOpen && browserEngine && (
-        <div className="fixed inset-0 z-[60] flex justify-end bg-[rgba(20,17,12,0.55)] backdrop-blur-md" role="dialog" aria-modal="true" aria-label="下载管理器" data-browser-download-manager>
+        <div className="fixed inset-0 z-[60] flex justify-end bg-[rgba(20,17,12,0.55)]" role="dialog" aria-modal="true" aria-label="下载管理器" data-browser-download-manager>
           <button type="button" aria-label="关闭下载管理器背景" onClick={() => setIsDownloadsOpen(false)} className="absolute inset-0 cursor-default" />
-          <section className="relative flex h-full w-full max-w-xl flex-col border-l border-[var(--i2-border)] i2-glass-strong p-5 shadow-[var(--i2-shadow-lg)] sm:p-6">
+          <section className="relative flex h-full w-full max-w-xl flex-col border-l border-[var(--i2-border)] i2-glass-strong p-5 sm:p-6">
             <div className="flex items-start justify-between gap-4 border-b border-[var(--i2-border)] pb-4">
               <div>
                 <div className="flex items-center gap-2 text-[var(--i2-brand)]">
@@ -3470,7 +3470,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                         </div>
                         {download.state === 'progressing' && download.progress !== null && (
                           <div role="progressbar" aria-label={`${download.filename} 下载进度`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={download.progress} className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--i2-fill)]">
-                            <div className="h-full rounded-full bg-cyan-300 transition-[width]" style={{ width: `${download.progress}%` }} />
+                            <div className="h-full rounded-full bg-blue-300 transition-[width]" style={{ width: `${download.progress}%` }} />
                           </div>
                         )}
                         {download.savePath && download.fileAvailable && <p className="mt-2 break-all text-[11px] text-[var(--i2-text-tertiary)]">保存位置：{download.savePath}</p>}
@@ -3479,7 +3479,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                       {download.fileAvailable && (
                         <button type="button" onClick={() => { void browserEngine.showDownloadInFolder(download.id).then(result => {
                           if (!result.success) browserEngine.getDownloads().then(setDownloads).catch(() => {});
-                        }); }} aria-label={`在文件夹中显示 ${download.filename}`} title="在文件夹中显示；不会打开文件" className="shrink-0 rounded-lg p-2 text-[var(--i2-text-tertiary)] transition hover:bg-cyan-300/[0.08] hover:text-[var(--i2-brand-hover)]">
+                        }); }} aria-label={`在文件夹中显示 ${download.filename}`} title="在文件夹中显示；不会打开文件" className="shrink-0 rounded-lg p-2 text-[var(--i2-text-tertiary)] transition hover:bg-blue-300/[0.08] hover:text-[var(--i2-brand-hover)]">
                           <FolderOpen className="h-4 w-4" />
                         </button>
                       )}
@@ -3505,11 +3505,11 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
       )}
 
       {isSavedDrawerOpen && (
-        <div className="fixed inset-0 z-50 bg-[rgba(20,17,12,0.55)] backdrop-blur-md flex justify-end">
-          <div className="w-full max-w-md i2-glass-strong border-l border-[var(--i2-border)] h-full flex flex-col p-6 shadow-[var(--i2-shadow-lg)]">
+        <div className="fixed inset-0 z-50 bg-[rgba(20,17,12,0.55)] flex justify-end">
+          <div className="w-full max-w-md i2-glass-strong border-l border-[var(--i2-border)] h-full flex flex-col p-6">
             <div className="flex items-center justify-between pb-4 border-b border-slate-800">
               <div className="flex items-center space-x-2">
-                <Database className="w-5 h-5 text-cyan-400" />
+                <Database className="w-5 h-5 text-blue-400" />
                 <h3 className="text-base font-semibold text-[var(--i2-text)]">已归档网页知识库</h3>
               </div>
               <button onClick={() => setIsSavedDrawerOpen(false)} aria-label="关闭已归档网页知识库" className="text-[var(--i2-text-tertiary)] hover:text-[var(--i2-text)]">
@@ -3526,7 +3526,7 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                 savedArticles.map(art => (
                   <div
                     key={art.id}
-                    className="p-3.5 rounded-xl bg-[var(--i2-surface-sunken)]/80 border border-slate-800 hover:border-cyan-500/50 transition-[border-color] space-y-2"
+                    className="p-3.5 rounded-xl bg-[var(--i2-surface-sunken)]/80 border border-slate-800 hover:border-blue-500/50 transition-[border-color] space-y-2"
                   >
                     <div className="flex items-start justify-between">
                       <h4 className="text-xs font-semibold text-[var(--i2-text)] line-clamp-1">{art.title}</h4>
@@ -3536,13 +3536,13 @@ export const WebBrowser: React.FC<WebBrowserProps> = ({ lang, initialQuery, quic
                     </div>
                     <p className="text-[11px] text-[var(--i2-text-tertiary)] line-clamp-2">{art.aiSummary}</p>
                     <div className="flex items-center justify-between pt-1 text-[11px]">
-                      <span className="text-cyan-400 font-mono truncate max-w-[200px]">{art.url}</span>
+                      <span className="text-blue-400 font-mono truncate max-w-[200px]">{art.url}</span>
                       <button
                         onClick={() => {
                           setIsSavedDrawerOpen(false);
                           handleNavigate(art.url);
                         }}
-                        className="text-[#B8381F] hover:underline flex items-center space-x-1"
+                        className="text-[#1D4ED8] hover:underline flex items-center space-x-1"
                       >
                         <span>阅读</span>
                         <ChevronRight className="w-3 h-3" />

@@ -65,9 +65,9 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
       style={{ top: 'calc(var(--one-safe-top, 0px) + 10px)' }}
       role="alert"
     >
-      <div className="i2-glass-strong rounded-3xl px-3.5 py-3 shadow-[var(--i2-shadow-lg)]">
+      <div className="i2-glass-strong rounded-xl px-3.5 py-3">
         {showVideo && (
-          <div className="relative mb-2.5 overflow-hidden rounded-2xl bg-black aspect-[16/9]">
+          <div className="relative mb-2.5 overflow-hidden rounded-lg bg-black aspect-[16/9]">
             {remoteVideoOn ? (
               <video ref={remoteVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
             ) : (
@@ -102,14 +102,14 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
               <button
                 type="button"
                 onClick={() => void call.answerCall()}
-                className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-emerald-600 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-3.5 py-2 text-[13px] font-semibold text-white transition hover:bg-emerald-600 cursor-pointer"
               >
                 <Phone className="h-4 w-4" /> {isZh ? '接' : 'Answer'}
               </button>
               <button
                 type="button"
                 onClick={call.declineCall}
-                className="inline-flex items-center gap-1 rounded-full bg-rose-500 px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm transition hover:bg-rose-600 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-full bg-rose-500 px-3.5 py-2 text-[13px] font-semibold text-white transition hover:bg-rose-600 cursor-pointer"
               >
                 <PhoneOff className="h-4 w-4" /> {isZh ? '不接' : 'Decline'}
               </button>
@@ -139,7 +139,7 @@ export const CoupleCallOverlay: React.FC<{ memberNumber?: string; lang?: string 
               <button
                 type="button"
                 onClick={call.hangup}
-                className="inline-flex items-center gap-1 rounded-full bg-rose-500 px-3 py-2 text-[12.5px] font-semibold text-white shadow-sm transition hover:bg-rose-600 cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-full bg-rose-500 px-3 py-2 text-[12.5px] font-semibold text-white transition hover:bg-rose-600 cursor-pointer"
               >
                 <PhoneOff className="h-4 w-4" /> {isZh ? '挂断' : 'Hang up'}
               </button>

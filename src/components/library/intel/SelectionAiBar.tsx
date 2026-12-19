@@ -395,7 +395,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
     <>
       {/* 选区工具条：仅在有选区时出现 */}
       {selection && (
-        <div style={barStyle} className={`flex max-w-[96vw] flex-wrap items-center justify-center gap-0.5 rounded-full border p-1 shadow-[var(--i2-shadow-md)] backdrop-blur-md ${chrome}`} role="toolbar" aria-label="选区工具">
+        <div style={barStyle} className={`flex max-w-[96vw] flex-wrap items-center justify-center gap-0.5 rounded-full border p-1   ${chrome}`} role="toolbar" aria-label="选区工具">
           {reEnabled && isWordSelection(selection.text) ? (
             <>
               {/* 选词菜单（§4）：翻译 / 讲解 / 发音 / 词典 / 保存 */}
@@ -454,7 +454,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
               <Bookmark className="h-3.5 w-3.5" /> 高亮
             </button>
             {colorOpen && (
-              <div className={`absolute bottom-full left-1/2 mb-2 flex -translate-x-1/2 gap-1.5 rounded-full border p-1.5 shadow-lg ${chrome}`}>
+              <div className={`absolute bottom-full left-1/2 mb-2 flex -translate-x-1/2 gap-1.5 rounded-full border p-1.5  ${chrome}`}>
                 {HIGHLIGHT_COLORS.map((c) => (
                   <button key={c.id} type="button" aria-label={c.label} onClick={() => void saveHighlight(c.id)} className="h-6 w-6 rounded-full border border-black/10 transition hover:scale-110" style={{ background: c.dot }} />
                 ))}
@@ -475,7 +475,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
 
       {/* 笔记输入：紧贴工具条上方的小卡片 */}
       {selection && noteOpen && (
-        <div className={`fixed bottom-[calc(env(safe-area-inset-bottom)+140px)] left-1/2 z-[61] w-[min(92vw,420px)] -translate-x-1/2 rounded-2xl border p-3 shadow-xl backdrop-blur-md ${chrome}`}>
+        <div className={`fixed bottom-[calc(env(safe-area-inset-bottom)+140px)] left-1/2 z-[61] w-[min(92vw,420px)] -translate-x-1/2 rounded-lg border p-3   ${chrome}`}>
           <p dir={selRtl ? 'rtl' : 'ltr'} className={`line-clamp-2 text-[12px] text-[var(--i2-text-tertiary)] dark:text-[var(--i2-text-tertiary)] ${selRtl ? ARABIC_TEXT_CLASS : ''}`}>
             「{selection.text}」
           </p>
@@ -500,9 +500,9 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
       {/* AI 侧边抽屉：按需出现，移动端为底部抽屉 */}
       {drawerOpen && (
         <div className="fixed inset-0 z-[70]" role="dialog" aria-label="AI 伴读">
-          <button type="button" aria-label="关闭" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-[rgba(33,29,23,0.32)] backdrop-blur-[2px]" />
+          <button type="button" aria-label="关闭" onClick={() => setDrawerOpen(false)} className="absolute inset-0 bg-[rgba(33,29,23,0.32)] -[2px]" />
           <aside
-            className={`absolute bottom-0 left-0 right-0 max-h-[82vh] overflow-y-auto overscroll-contain rounded-t-3xl border-t p-4 pb-[calc(env(safe-area-inset-bottom)+16px)] shadow-2xl sm:left-auto sm:top-0 sm:h-full sm:max-h-none sm:w-[400px] sm:rounded-none sm:border-l sm:border-t-0 ${chrome}`}
+            className={`absolute bottom-0 left-0 right-0 max-h-[82vh] overflow-y-auto overscroll-contain rounded-t-3xl border-t p-4 pb-[calc(env(safe-area-inset-bottom)+16px)]  sm:left-auto sm:top-0 sm:h-full sm:max-h-none sm:w-[400px] sm:rounded-none sm:border-l sm:border-t-0 ${chrome}`}
           >
             <div className="mb-3 flex items-center justify-between">
               <h3 className="flex items-center gap-1.5 text-[15px] font-semibold">
@@ -735,7 +735,7 @@ export const SelectionAiBar: React.FC<SelectionAiBarProps> = ({ selection, ancho
       )}
 
       {toast && (
-        <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+24px)] left-1/2 z-[80] -translate-x-1/2 rounded-full bg-[var(--i2-text)] px-4 py-2 text-[13px] text-[var(--i2-bg)] shadow-lg" role="status">
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+24px)] left-1/2 z-[80] -translate-x-1/2 rounded-full bg-[var(--i2-text)] px-4 py-2 text-[13px] text-[var(--i2-bg)]" role="status">
           {toast}
         </div>
       )}

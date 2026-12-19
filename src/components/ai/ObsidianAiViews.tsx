@@ -152,7 +152,7 @@ export const ObsidianPromptStudioView: React.FC<{
               key={tpl.id}
               type="button"
               onClick={() => onSelectTemplate(tpl)}
-              className="group flex flex-col justify-between rounded-[24px] border border-[var(--obs-border)] bg-[var(--obs-surface)] p-6 text-left backdrop-blur-xl transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--obs-border-strong)] hover:bg-[var(--obs-surface-hover)] cursor-pointer"
+              className="group flex flex-col justify-between rounded-xl border border-[var(--obs-border)] bg-[var(--obs-surface)] p-6 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-[var(--obs-border-strong)] hover:bg-[var(--obs-surface-hover)] cursor-pointer"
             >
               <div>
                 {/* Clean Unboxed Metadata Line (Zero-Pill Discipline) */}
@@ -262,7 +262,7 @@ export const ObsidianSessionArchiveView: React.FC<{
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={isZh ? '搜索会话…' : 'Search sessions…'}
-              className="h-11 w-full rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] pl-11 pr-4 text-[14px] text-[var(--obs-text)] placeholder:text-[var(--obs-text-muted)] backdrop-blur-md outline-none transition-colors focus:border-[var(--obs-border-strong)]"
+              className="h-11 w-full rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] pl-11 pr-4 text-[14px] text-[var(--obs-text)] placeholder:text-[var(--obs-text-muted)] outline-none transition-colors focus:border-[var(--obs-border-strong)]"
             />
           </div>
           <button
@@ -281,7 +281,7 @@ export const ObsidianSessionArchiveView: React.FC<{
 
         {/* Session Cards */}
         {filteredThreads.length === 0 ? (
-          <div className="rounded-[24px] border border-[var(--obs-border)] bg-[var(--obs-surface)] px-6 py-12 text-center backdrop-blur-xl">
+          <div className="rounded-xl border border-[var(--obs-border)] bg-[var(--obs-surface)] px-6 py-12 text-center">
             <p className="text-[14.5px] text-[var(--obs-text-secondary)]">
               {searchQuery.trim()
                 ? isZh
@@ -307,7 +307,7 @@ export const ObsidianSessionArchiveView: React.FC<{
                   onClick={() => {
                     if (!isEditing) onSelectThread(thread.id);
                   }}
-                  className="group flex items-center justify-between gap-4 rounded-[22px] border px-5 py-4 backdrop-blur-xl transition-all duration-200 cursor-pointer"
+                  className="group flex items-center justify-between gap-4 rounded-xl border px-5 py-4 transition-all duration-200 cursor-pointer"
                   style={{
                     backgroundColor: 'var(--obs-surface)',
                     borderColor: isCurrent ? 'var(--obs-accent)' : 'var(--obs-border)',
@@ -467,10 +467,10 @@ export const ObsidianAiPowerDrawer: React.FC<{
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
         onClick={onClose}
-        className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+        className="absolute inset-0 bg-black/50"
       />
       <aside
-        className="relative z-10 flex h-full w-full max-w-[330px] flex-col border-l border-[var(--obs-border)] bg-[var(--obs-bg-elevated)] p-5 shadow-2xl"
+        className="relative z-10 flex h-full w-full max-w-[330px] flex-col border-l border-[var(--obs-border)] bg-[var(--obs-bg-elevated)] p-5"
         style={{ paddingTop: 'calc(var(--one-safe-top, 0px) + 1.25rem)' }}
       >
         <div className="mb-5 flex items-center justify-between">
@@ -503,7 +503,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onOpenSpaces)}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <Code2 className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -514,7 +514,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onOpenGoals)}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <Bot className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -530,7 +530,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onOpenFeed)}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <Search className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -546,7 +546,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onOpenBrowser)}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <Globe className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -557,7 +557,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onOpenComputer)}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <Laptop className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -573,7 +573,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onOpenVm)}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <Terminal className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -589,7 +589,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onOpenMemoryLedger)}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <Brain className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -605,7 +605,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onToggleLiveVoice)}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <Mic className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -616,7 +616,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onOpenViewport)}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <Laptop className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -627,7 +627,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onOpenStudioTools)}
-            className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <SlidersHorizontal className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -638,7 +638,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
           <button
             type="button"
             onClick={() => runAndClose(onToggleSidebar)}
-            className="hidden min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] lg:flex cursor-pointer"
+            className="hidden min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] lg:flex cursor-pointer"
           >
             <span className="flex items-center gap-3">
               <PanelLeftOpen className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -650,7 +650,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
             <button
               type="button"
               onClick={() => runAndClose(onExportMarkdown)}
-              className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+              className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
             >
               <span className="flex items-center gap-3">
                 <Download className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -663,7 +663,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
             <button
               type="button"
               onClick={() => runAndClose(onOpenAdmin)}
-              className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+              className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
             >
               <span className="flex items-center gap-3">
                 <Shield className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -678,7 +678,7 @@ export const ObsidianAiPowerDrawer: React.FC<{
               <button
                 type="button"
                 onClick={onToggleTheme}
-                className="flex min-h-[44px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+                className="flex min-h-[44px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
               >
                 <span className="flex items-center gap-3">
                   {isDark ? (

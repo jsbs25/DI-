@@ -183,7 +183,7 @@ export const EpubFigureLightbox: React.FC<EpubFigureLightboxProps> = ({
         if (scale <= 1.02) onClose();
       }}
       onWheel={handleWheel}
-      className="fixed inset-0 z-[290] flex flex-col bg-black/94 backdrop-blur-md text-white select-none animate-fadeIn"
+      className="fixed inset-0 z-[290] flex flex-col bg-black/94 text-white select-none animate-fadeIn"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -257,7 +257,7 @@ export const EpubFigureLightbox: React.FC<EpubFigureLightboxProps> = ({
             transition: dragRef.current.active || pinchRef.current.active ? 'none' : 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)',
             cursor: scale > 1.02 ? 'grab' : 'zoom-in',
           }}
-          className="max-w-[96vw] max-h-[80vh] object-contain rounded-lg shadow-2xl"
+          className="max-w-[96vw] max-h-[80vh] object-contain rounded-lg"
         />
       </div>
 

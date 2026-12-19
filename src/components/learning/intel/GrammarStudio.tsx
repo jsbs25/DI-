@@ -283,7 +283,7 @@ export const GrammarStudio: React.FC<GrammarStudioProps> = ({ lang, targetLang =
                 type="button"
                 disabled={grading}
                 onClick={() => void gradeExercise()}
-                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
               >
                 {grading ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 {grading ? (zh ? '批改中…' : 'Grading…') : zh ? '交卷批改' : 'Grade'}

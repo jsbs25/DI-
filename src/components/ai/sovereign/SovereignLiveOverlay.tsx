@@ -155,9 +155,9 @@ export const SovereignLiveOverlay: React.FC<SovereignLiveOverlayProps> = ({
   const scale = 1 + Math.min(0.28, (energy.input + energy.output) * 0.45);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55">
       <div
-        className={`w-full max-w-[440px] rounded-2xl border p-6 flex flex-col items-center gap-5 ${
+        className={`w-full max-w-[440px] rounded-lg border p-6 flex flex-col items-center gap-5 ${
           isDark
             ? 'bg-[#121419] border-white/[0.12] text-[#F3F2EC]'
             : 'bg-[#FFFFFF] border-[#E6E4DD] text-[#141413]'

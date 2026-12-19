@@ -178,7 +178,7 @@ export const SentenceTranslatePopover: React.FC<SentenceTranslatePopoverProps> =
     <div
       dir={uiRtl ? 'rtl' : 'ltr'}
       onClick={(e) => e.stopPropagation()}
-      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+58px)] sm:bottom-6 left-1/2 -translate-x-1/2 z-[214] w-[calc(100%-24px)] max-w-[520px] max-h-[58dvh] flex flex-col rounded-2xl border shadow-[0_14px_44px_rgba(0,0,0,0.22)] backdrop-blur-md overflow-hidden transition-all duration-150 ${surface}`}
+      className={`fixed bottom-[calc(env(safe-area-inset-bottom)+58px)] sm:bottom-6 left-1/2 -translate-x-1/2 z-[214] w-[calc(100%-24px)] max-w-[520px] max-h-[58dvh] flex flex-col rounded-lg border   overflow-hidden transition-all duration-150 ${surface}`}
     >
       {/* Header: Source Snippet + Close */}
       <div className="px-4 pt-3 pb-2.5 border-b border-current/10 flex items-start justify-between gap-2.5 shrink-0">
@@ -236,7 +236,7 @@ export const SentenceTranslatePopover: React.FC<SentenceTranslatePopoverProps> =
           <p className="whitespace-pre-wrap text-pretty font-normal">
             {translation}
             {streaming && (
-              <span className="inline-block w-1.5 h-4 ms-1 align-middle bg-[#9B5B2E]/65 animate-pulse rounded-sm" />
+              <span className="inline-block w-1.5 h-4 ms-1 align-middle bg-[#9B5B2E]/65 rounded-sm" />
             )}
           </p>
         )}

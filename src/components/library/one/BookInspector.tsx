@@ -226,7 +226,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
               language={book.language}
               size={mode === 'sheet' ? 'hero' : 'lg'}
               progress={progress}
-              className="shadow-[0_14px_34px_rgba(24,20,14,0.22)]"
+              className=""
             />
             <h2
               dir={bookRtl ? 'rtl' : 'ltr'}
@@ -270,7 +270,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
             <button
               type="button"
               onClick={() => onStartReading(book)}
-              className="mt-4 w-full max-w-[244px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-[14px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity min-h-[42px] shadow-sm"
+              className="mt-4 w-full max-w-[244px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full text-[14px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity min-h-[42px]"
             >
               <BookOpen className="w-4 h-4" />
               {progress > 0 ? t.continueBtn : t.startReading}
@@ -294,7 +294,7 @@ export const BookInspector: React.FC<BookInspectorProps> = ({
                       onClick={() => onChangeShelfStatus(book, st.id)}
                       className={`py-1 rounded-full text-[11.5px] font-medium transition-all ${
                         active
-                          ? 'bg-white dark:bg-[#2E2C28] text-[var(--i2-text)] shadow-sm'
+                          ? 'bg-white dark:bg-[#2E2C28] text-[var(--i2-text)] '
                           : 'text-[var(--i2-text-secondary)] hover:text-[var(--i2-text)]'
                       }`}
                     >

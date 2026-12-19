@@ -23,7 +23,7 @@ import {
   SkipBack,
   SkipForward,
   SlidersHorizontal,
-  Sparkles,
+  Cpu,
   Square,
   Volume2,
   VolumeX,
@@ -223,70 +223,70 @@ const EMOTION_META: Record<
     en: 'Serene',
     hex: 0x8ecfff,
     cssAccent: '#C4B998',
-    ringClass: 'border-slate-400/50 shadow-[var(--i2-shadow-sm)]',
+    ringClass: 'border-slate-400/50 ',
   },
   happy: {
     zh: '愉悦开心',
     en: 'Happy',
     hex: 0xf5c451,
     cssAccent: '#F5C451',
-    ringClass: 'border-amber-400/70 shadow-[var(--i2-shadow-sm)]',
+    ringClass: 'border-amber-400/70 ',
   },
   excited: {
     zh: '兴奋雀跃',
     en: 'Excited',
     hex: 0xfb923c,
     cssAccent: '#FB923C',
-    ringClass: 'border-orange-400/75 shadow-[var(--i2-shadow-sm)]',
+    ringClass: 'border-orange-400/75 ',
   },
   curious: {
     zh: '充满好奇',
     en: 'Curious',
     hex: 0x34d399,
     cssAccent: '#7FA372',
-    ringClass: 'border-emerald-400/70 shadow-[var(--i2-shadow-sm)]',
+    ringClass: 'border-emerald-400/70 ',
   },
   concerned: {
     zh: '关切在意',
     en: 'Concerned',
     hex: 0xf87171,
     cssAccent: '#F87171',
-    ringClass: 'border-rose-400/75 shadow-[var(--i2-shadow-sm)]',
+    ringClass: 'border-rose-400/75 ',
   },
   empathetic: {
     zh: '温柔共情',
     en: 'Empathetic',
     hex: 0xf472b6,
     cssAccent: '#F472B6',
-    ringClass: 'border-pink-400/70 shadow-[var(--i2-shadow-sm)]',
+    ringClass: 'border-slate-400/70 ',
   },
   playful: {
     zh: '俏皮轻快',
     en: 'Playful',
     hex: 0x2dd4bf,
     cssAccent: '#A3BC8C',
-    ringClass: 'border-teal-400/70 shadow-[var(--i2-shadow-sm)]',
+    ringClass: 'border-teal-400/70 ',
   },
   coquettish: {
     zh: '撒娇俏皮',
     en: 'Coy & Sweet',
     hex: 0xf472b6,
     cssAccent: '#F472B6',
-    ringClass: 'border-pink-400/70 shadow-[var(--i2-shadow-sm)]',
+    ringClass: 'border-slate-400/70 ',
   },
   focused: {
     zh: '专注执行',
     en: 'Focused',
     hex: 0x60a5fa,
     cssAccent: '#8A8172',
-    ringClass: 'border-blue-400/75 shadow-[var(--i2-shadow-sm)]',
+    ringClass: 'border-blue-400/75 ',
   },
   thinking: {
     zh: '深度思考',
     en: 'Thinking',
     hex: 0xa78bfa,
     cssAccent: '#C4B998',
-    ringClass: 'border-slate-400/70 shadow-[var(--i2-shadow-sm)]',
+    ringClass: 'border-slate-400/70 ',
   },
 };
 
@@ -320,14 +320,14 @@ function EmotionIcon({ emotion }: { emotion: CompanionEmotion }) {
     case 'excited':
       return <Flame className={`${cls} text-orange-400`} />;
     case 'happy':
-      return <Sparkles className={`${cls} text-amber-400`} />;
+      return <Cpu className={`${cls} text-amber-400`} />;
     case 'curious':
       return <HelpCircle className={`${cls} text-emerald-400`} />;
     case 'concerned':
       return <AlertCircle className={`${cls} text-rose-400`} />;
     case 'empathetic':
     case 'coquettish':
-      return <Heart className={`${cls} text-pink-400`} />;
+      return <Heart className={`${cls} text-slate-400`} />;
     case 'playful':
       return <Zap className={`${cls} text-teal-400`} />;
     case 'focused':
@@ -3043,24 +3043,24 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
   const launcherShellClass = isPinkTheme
     ? isGardenHome || isDarkSurface
       ? voiceActive || phase === 'thinking'
-        ? 'border-pink-300/65 bg-[#46112d]/86 text-pink-50 shadow-[0_14px_38px_rgba(190,24,93,0.48),inset_0_1px_0_rgba(255,228,240,0.28)]'
-        : 'border-pink-300/40 bg-[#46112d]/76 text-pink-50 shadow-[0_14px_36px_rgba(157,23,77,0.42),inset_0_1px_0_rgba(255,228,240,0.2)] hover:border-pink-200/65'
-      : 'border-pink-300/75 bg-pink-50/92 text-rose-950 shadow-[0_10px_28px_rgba(244,114,182,0.22)] hover:border-pink-400'
+        ? 'border-slate-300/65 bg-[#46112d]/86 text-slate-50 '
+        : 'border-slate-300/40 bg-[#46112d]/76 text-slate-50  hover:border-slate-200/65'
+      : 'border-slate-300/75 bg-slate-50/92 text-rose-950  hover:border-slate-400'
     : isGardenHome
       ? voiceActive || phase === 'thinking'
-        ? 'border-slate-300/55 bg-[#14110c]/82 text-[#f5f3ee] shadow-[0_14px_38px_rgba(20,17,12,0.62),inset_0_1px_0_rgba(255,255,255,0.22)]'
-        : 'border-slate-300/26 bg-[#14110c]/74 text-[#f5f3ee] shadow-[0_14px_36px_rgba(20,17,12,0.56),inset_0_1px_0_rgba(255,255,255,0.16)] hover:border-slate-300/48'
+        ? 'border-slate-300/55 bg-[#14110c]/82 text-[#f5f3ee] '
+        : 'border-slate-300/26 bg-[#14110c]/74 text-[#f5f3ee]  hover:border-slate-300/48'
       : isDarkSurface
         ? voiceActive || phase === 'thinking'
-          ? 'border-slate-300/50 bg-[#1c1913]/90 text-[#f5f3ee] shadow-[0_14px_34px_rgba(20,17,12,0.58)]'
-          : 'border-slate-300/22 bg-[#1c1913]/86 text-[#f5f3ee] shadow-[0_10px_28px_rgba(20,17,12,0.48)] hover:border-slate-300/42'
+          ? 'border-slate-300/50 bg-[#1c1913]/90 text-[#f5f3ee] '
+          : 'border-slate-300/22 bg-[#1c1913]/86 text-[#f5f3ee]  hover:border-slate-300/42'
         : voiceActive || phase === 'thinking'
-          ? 'border-slate-500/45 bg-white/92 text-[#211d17] shadow-[0_12px_30px_rgba(110,90,55,0.20)]'
-          : 'border-slate-900/14 bg-white/88 text-[#211d17] shadow-[0_8px_24px_rgba(110,90,55,0.12)] hover:border-slate-500/35';
+          ? 'border-slate-500/45 bg-white/92 text-[#211d17] '
+          : 'border-slate-900/14 bg-white/88 text-[#211d17]  hover:border-slate-500/35';
   const musicCtrlBtnClass = isPinkTheme
     ? isDarkSurface
-      ? 'bg-pink-300/[0.16] text-pink-50 hover:bg-pink-300/[0.28]'
-      : 'bg-pink-500/[0.10] text-rose-900 hover:bg-pink-500/[0.18]'
+      ? 'bg-slate-300/[0.16] text-slate-50 hover:bg-slate-300/[0.28]'
+      : 'bg-slate-500/[0.10] text-rose-900 hover:bg-slate-500/[0.18]'
     : isDarkSurface
       ? 'bg-slate-300/[0.12] text-[#f5f3ee] hover:bg-slate-300/[0.22]'
       : 'bg-slate-900/[0.06] text-[#211d17] hover:bg-slate-900/[0.12]';
@@ -3105,7 +3105,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
 
   const renderMusicPopover = () =>
     isOnVenus && canRunAudioSession && musicPopoverOpen ? (
-      <div className="i2-glass-strong mb-3 w-[min(88vw,288px)] rounded-2xl p-3.5">
+      <div className="i2-glass-strong mb-3 w-[min(88vw,288px)] rounded-lg p-3.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-slate-900 dark:text-white">{trackTitle}</div>
@@ -3221,7 +3221,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   zIndex: 0,
                 }
           }
-          className={stageRect ? 'overflow-hidden rounded-2xl bg-slate-950' : 'overflow-hidden'}
+          className={stageRect ? 'overflow-hidden rounded-lg bg-slate-950' : 'overflow-hidden'}
         >
           <iframe
             ref={embedIframeRef}
@@ -3327,7 +3327,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             {renderMusicPopover()}
             {hubVoiceActive && !voiceActive && (
               <div
-                className="pointer-events-none mb-2 whitespace-nowrap rounded-full border border-white/20 bg-[#14110c]/78 px-3 py-1 text-[11px] font-medium text-[#f7f3ea] shadow-[var(--i2-shadow-md)] backdrop-blur-md"
+                className="pointer-events-none mb-2 whitespace-nowrap rounded-full border border-white/20 bg-[#14110c]/78 px-3 py-1 text-[11px] font-medium text-[#f7f3ea]"
                 style={{ WebkitBackdropFilter: 'blur(12px)' }}
               >
                 {isZh ? '语音进行中 · 点我回 AI 中心' : 'Voice on · tap to return'}
@@ -3418,7 +3418,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             {renderMusicPopover()}
             {cheerBubble && companionEdition && !hudOpen && pendingShare && (
               <div
-                className="mb-2 max-w-[260px] rounded-2xl rounded-br-sm border px-3 py-2.5 text-left text-[12.5px] font-medium leading-snug shadow-[var(--i2-shadow-md)] backdrop-blur-md"
+                className="mb-2 max-w-[260px] rounded-lg rounded-br-sm border px-3 py-2.5 text-left text-[12.5px] font-medium leading-snug"
                 style={{
                   WebkitBackdropFilter: 'blur(12px)',
                   background: `linear-gradient(135deg, ${companionEdition.theme.from}E6, ${companionEdition.theme.to}E6)`,
@@ -3431,7 +3431,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   <button
                     type="button"
                     onClick={() => acceptPartnerShareRef.current()}
-                    className="rounded-full bg-white/85 px-3.5 py-1 text-[12px] font-semibold text-slate-900 shadow-sm transition hover:bg-white cursor-pointer"
+                    className="rounded-full bg-white/85 px-3.5 py-1 text-[12px] font-semibold text-slate-900 transition hover:bg-white cursor-pointer"
                   >
                     {isZh ? '接受' : 'Accept'}
                   </button>
@@ -3449,7 +3449,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               <button
                 type="button"
                 onClick={() => { setCheerBubble(null); handleLauncherClick(); }}
-                className="mb-2 max-w-[240px] rounded-2xl rounded-br-sm border px-3 py-2 text-left text-[12px] font-medium leading-snug shadow-[var(--i2-shadow-md)] backdrop-blur-md transition hover:brightness-110 cursor-pointer"
+                className="mb-2 max-w-[240px] rounded-lg rounded-br-sm border px-3 py-2 text-left text-[12px] font-medium leading-snug transition hover:brightness-110 cursor-pointer"
                 style={{
                   WebkitBackdropFilter: 'blur(12px)',
                   background: `linear-gradient(135deg, ${companionEdition.theme.from}E6, ${companionEdition.theme.to}E6)`,
@@ -3462,7 +3462,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             )}
             {fabHintVisible && !voiceActive && (
               <div
-                className="pointer-events-none mb-2 whitespace-nowrap rounded-full border border-white/20 bg-[#14110c]/78 px-3 py-1 text-[11px] font-medium text-[#f7f3ea] shadow-[var(--i2-shadow-md)] backdrop-blur-md transition-opacity duration-300"
+                className="pointer-events-none mb-2 whitespace-nowrap rounded-full border border-white/20 bg-[#14110c]/78 px-3 py-1 text-[11px] font-medium text-[#f7f3ea] transition-opacity duration-300"
                 style={{ WebkitBackdropFilter: 'blur(12px)' }}
               >
                 {isZh ? '点击唤醒 ONE AI 语音' : 'Tap to wake ONE AI'}
@@ -3470,14 +3470,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
             )}
             {hubVoiceActive && !voiceActive && (
               <div
-                className="pointer-events-none mb-2 whitespace-nowrap rounded-full border border-white/20 bg-[#14110c]/78 px-3 py-1 text-[11px] font-medium text-[#f7f3ea] shadow-[var(--i2-shadow-md)] backdrop-blur-md"
+                className="pointer-events-none mb-2 whitespace-nowrap rounded-full border border-white/20 bg-[#14110c]/78 px-3 py-1 text-[11px] font-medium text-[#f7f3ea]"
                 style={{ WebkitBackdropFilter: 'blur(12px)' }}
               >
                 {isZh ? '语音进行中 · 点我回 AI 中心' : 'Voice on · tap to return'}
               </div>
             )}
             <div
-              className={`relative inline-flex items-center gap-1 rounded-full border p-1 transition-[background-color,border-color] duration-300 backdrop-blur-2xl ${activeBorderClass}`}
+              className={`relative inline-flex items-center gap-1 rounded-full border p-1 transition-[background-color,border-color] duration-300  ${activeBorderClass}`}
               style={{ WebkitBackdropFilter: 'blur(20px)' }}
             >
               <button
@@ -3585,7 +3585,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           style={{ bottom: 'calc(5.4rem + env(safe-area-inset-bottom, 0px))' }}
         >
           <div
-            className="rounded-3xl rounded-b-md border px-3.5 py-3 shadow-[var(--i2-shadow-lg)] backdrop-blur-md"
+            className="rounded-xl rounded-b-md border px-3.5 py-3"
             style={{
               WebkitBackdropFilter: 'blur(12px)',
               background: `linear-gradient(135deg, ${companionEdition.theme.from}F2, ${companionEdition.theme.to}F2)`,
@@ -3616,7 +3616,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 <button
                   type="button"
                   onClick={() => acceptPartnerShareRef.current()}
-                  className="rounded-full bg-white/90 px-4 py-1.5 text-[12.5px] font-semibold text-slate-900 shadow-sm transition hover:bg-white cursor-pointer"
+                  className="rounded-full bg-white/90 px-4 py-1.5 text-[12.5px] font-semibold text-slate-900 transition hover:bg-white cursor-pointer"
                 >
                   {isZh ? '接受' : 'Accept'}
                 </button>
@@ -3635,7 +3635,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   setPartnerNotice(null);
                   window.dispatchEvent(new CustomEvent('one-open-ai-chat'));
                 }}
-                className="mt-2 ml-[44px] rounded-full bg-white/85 px-3.5 py-1 text-[12px] font-semibold text-slate-900 shadow-sm transition hover:bg-white cursor-pointer"
+                className="mt-2 ml-[44px] rounded-full bg-white/85 px-3.5 py-1 text-[12px] font-semibold text-slate-900 transition hover:bg-white cursor-pointer"
               >
                 {isZh ? '去看看' : 'Open'}
               </button>
@@ -3650,14 +3650,14 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
           id="one-ai-hud"
           aria-label={`${aiName} Living AI Companion`}
           style={{ WebkitBackdropFilter: 'blur(24px)' }}
-          className={`fixed z-[65] flex flex-col overflow-hidden rounded-[22px] border backdrop-blur-2xl transition-[background-color,border-color,color,box-shadow] duration-200 ${
+          className={`fixed z-[65] flex flex-col overflow-hidden rounded-xl border  transition-[background-color,border-color,color,box-shadow] duration-200 ${
             isPinkTheme
               ? isDarkSurface
-                ? 'border-pink-300/40 bg-[#3a0f25]/88 text-pink-50 shadow-[0_22px_58px_rgba(157,23,77,0.56),inset_0_1px_0_rgba(255,224,238,0.22)]'
-                : 'border-pink-300/75 bg-pink-50/94 text-rose-950 shadow-[0_18px_50px_rgba(244,114,182,0.25)]'
+                ? 'border-slate-300/40 bg-[#3a0f25]/88 text-slate-50 '
+                : 'border-slate-300/75 bg-slate-50/94 text-rose-950 '
               : isDarkSurface
-                ? 'border-slate-300/24 bg-[#14110c]/84 text-[#f5f3ee] shadow-[0_22px_58px_rgba(20,17,12,0.68),inset_0_1px_0_rgba(255,255,255,0.16)]'
-                : 'border-[var(--i2-glass-border)] bg-[var(--i2-glass-bg-strong)] text-[var(--i2-text)] shadow-[var(--i2-shadow-lg)]'
+                ? 'border-slate-300/24 bg-[#14110c]/84 text-[#f5f3ee] '
+                : 'border-[var(--i2-glass-border)] bg-[var(--i2-glass-bg-strong)] text-[var(--i2-text)] '
           } ${
             fullscreenChat
               ? 'inset-0 h-[100dvh] w-full max-w-none max-h-none rounded-none border-0 md:px-[max(0px,calc((100vw-920px)/2))] xl:px-[max(0px,calc((100vw-1020px)/2))]'
@@ -3692,7 +3692,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                       style={{
                         // 头像框静止定版（第 3 批）：去掉随电平呼吸缩放的光环，
                         // 框安静不动，动的是角色本身（眨眼/口型/头部小动作）
-                        boxShadow: 'var(--i2-shadow-sm), inset 0 0 0 1px var(--i2-border)',
+                        boxShadow: 'var(--i2-), inset 0 0 0 1px var(--i2-border)',
                       }}
                       aria-label={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
                       title={isZh ? (voiceActive ? '点我结束语音' : '点我开始说话') : (voiceActive ? 'Tap to end voice' : 'Tap to talk')}
@@ -3721,7 +3721,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                 <div
                   className={`relative h-8 w-8 shrink-0 rounded-full flex items-center justify-center border ${
                     isDarkSurface
-                      ? 'border-slate-300/35 bg-gradient-to-br from-slate-400/25 via-cyan-500/15 to-[#241f16]/90'
+                      ? 'border-slate-300/35 bg-gradient-to-br from-slate-400/25 via-blue-500/15 to-[#241f16]/90'
                       : 'border-slate-500/25 bg-slate-500/10'
                   }`}
                 >
@@ -3948,7 +3948,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
                   return (
                     <div key={item.id} className="space-y-1.5">
                       <div
-                        className={`flex items-center gap-1.5 text-[11px] px-1 ${isDarkSurface ? 'text-cyan-300' : 'text-slate-600'}`}
+                        className={`flex items-center gap-1.5 text-[11px] px-1 ${isDarkSurface ? 'text-blue-300' : 'text-slate-600'}`}
                       >
                         <Zap className="h-3 w-3 shrink-0" />
                         <span>{item.text}</span>
@@ -4167,7 +4167,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               <button
                 type="button"
                 onClick={() => acceptPartnerShareRef.current()}
-                className="shrink-0 rounded-full bg-[var(--i2-brand)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--i2-on-brand)] shadow-sm transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
+                className="shrink-0 rounded-full bg-[var(--i2-brand)] px-3.5 py-1.5 text-[12px] font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
               >
                 {isZh ? '接受' : 'Accept'}
               </button>
@@ -4197,7 +4197,7 @@ export const HolographicAICompanion: React.FC<HolographicAICompanionProps> = (pr
               <button
                 type="button"
                 onClick={() => endCoupleChat(true)}
-                className="shrink-0 rounded-full bg-rose-500 px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-sm transition hover:bg-rose-400 cursor-pointer"
+                className="shrink-0 rounded-full bg-rose-500 px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:bg-rose-400 cursor-pointer"
               >
                 {isZh ? '结束聊天' : 'End chat'}
               </button>

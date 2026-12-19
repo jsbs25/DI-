@@ -346,7 +346,7 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
               return (
                 <div
                   key={`${active.id}-${i}`}
-                  className={`rounded-2xl border p-4 transition ${
+                  className={`rounded-lg border p-4 transition ${
                     isSelected ? 'border-[var(--i2-brand)]/60 bg-[var(--color-one-surface)]' : 'border-[var(--color-one-border)] bg-[var(--color-one-surface)]'
                   }`}
                 >
@@ -396,7 +396,7 @@ export const ListeningCenter: React.FC<ListeningCenterProps> = ({ lang, targetLa
             type="button"
             disabled={submitting}
             onClick={() => void submitDictation()}
-            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
           >
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
             {submitting ? (zh ? '批改中…' : 'Grading…') : zh ? '交听写看评分' : 'Submit dictation'}

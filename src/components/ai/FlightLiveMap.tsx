@@ -235,7 +235,7 @@ export const FlightLiveMap: React.FC<{
   };
 
   return (
-    <div className="w-full max-w-[560px] shrink-0 overflow-hidden rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-bg)] shadow-[var(--i2-shadow-sm)]">
+    <div className="w-full max-w-[560px] shrink-0 overflow-hidden rounded-lg border border-[var(--i2-border)] bg-[var(--i2-bg)]">
       <div className="flex items-center gap-2 border-b border-[var(--i2-border)] bg-[var(--i2-surface)] px-3 py-2">
         <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--i2-text)]">
           {isZh ? '实时航班地图' : 'Live flight map'} · {label}
@@ -307,7 +307,7 @@ export const FlightLiveMap: React.FC<{
                 viewBox="0 0 24 24"
                 className="h-5 w-5 drop-shadow"
                 style={{ transform: `rotate(${typeof f.headingDeg === 'number' ? f.headingDeg : 0}deg)` }}
-                fill={isSel ? '#B8381F' : '#2f3a45'}
+                fill={isSel ? '#1D4ED8' : '#2f3a45'}
               >
                 <path d="M12 1.5 L13.8 9.2 L21.5 13.4 L21.5 15.4 L13.8 13.4 L13.8 19.2 L16.8 21.2 L16.8 22.5 L12 21.6 L7.2 22.5 L7.2 21.2 L10.2 19.2 L10.2 13.4 L2.5 15.4 L2.5 13.4 L10.2 9.2 Z" />
               </svg>
@@ -316,7 +316,7 @@ export const FlightLiveMap: React.FC<{
         })}
 
         {selected && (
-          <div className="absolute left-2 top-2 z-20 max-w-[240px] rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]/95 px-3 py-2 text-[12px] leading-relaxed text-[var(--i2-text)] shadow-[var(--i2-shadow-sm)]">
+          <div className="absolute left-2 top-2 z-20 max-w-[240px] rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)]/95 px-3 py-2 text-[12px] leading-relaxed text-[var(--i2-text)]">
             <div className="font-semibold">{selected.callsign || selected.registration || (isZh ? '飞机' : 'Aircraft')}</div>
             {selected.aircraftType && <div>{isZh ? '机型' : 'Type'}：{selected.aircraftType}</div>}
             <div>
@@ -341,7 +341,7 @@ export const FlightLiveMap: React.FC<{
           </div>
         )}
 
-        <div className="absolute bottom-2 right-2 z-20 flex flex-col overflow-hidden rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)]/95 shadow-[var(--i2-shadow-sm)]">
+        <div className="absolute bottom-2 right-2 z-20 flex flex-col overflow-hidden rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)]/95">
           <button
             type="button"
             aria-label={isZh ? '放大地图' : 'Zoom in'}

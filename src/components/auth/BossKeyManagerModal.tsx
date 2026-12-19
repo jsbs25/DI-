@@ -209,15 +209,15 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[70] bg-[#020712]/78 backdrop-blur-lg flex items-center justify-center p-3 sm:p-5">
+    <div className="fixed inset-0 z-[70] bg-[#020712]/78 flex items-center justify-center p-3 sm:p-5">
       <div
-        className="w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-[28px] border border-sky-300/24 bg-[#071326]/92 text-slate-100 shadow-[0_28px_90px_rgba(1,6,18,0.8)] backdrop-blur-2xl overflow-hidden"
+        className="w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-xl border border-sky-300/24 bg-[#071326]/92 text-slate-100 overflow-hidden"
         style={{ WebkitBackdropFilter: 'blur(24px)' }}
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 border-b border-sky-300/14 bg-slate-950/40 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-10 w-10 rounded-2xl bg-amber-400/10 border border-amber-300/35 flex items-center justify-center shrink-0">
+            <div className="h-10 w-10 rounded-lg bg-amber-400/10 border border-amber-300/35 flex items-center justify-center shrink-0">
               <Crown className="w-5 h-5 text-amber-300" />
             </div>
             <div className="min-w-0">
@@ -267,7 +267,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
           {/* Generator Card */}
           <form
             onSubmit={handleGenerate}
-            className="rounded-2xl border border-sky-300/20 bg-slate-950/55 p-4 sm:p-5 space-y-4"
+            className="rounded-lg border border-sky-300/20 bg-slate-950/55 p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -398,7 +398,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
                 <span>{L('正在加载钥匙码…', 'Loading keys…')}</span>
               </div>
             ) : filteredKeys.length === 0 ? (
-              <div className="py-10 text-center rounded-2xl border border-dashed border-sky-300/16 bg-slate-950/35 text-xs text-sky-200/65">
+              <div className="py-10 text-center rounded-lg border border-dashed border-sky-300/16 bg-slate-950/35 text-xs text-sky-200/65">
                 {L('暂无符合条件的钥匙码，可在上方选择时长生成。', 'No access keys yet. Generate one above.')}
               </div>
             ) : (
@@ -417,7 +417,7 @@ export const BossKeyManagerModal: React.FC<BossKeyManagerModalProps> = ({ isOpen
                 return (
                   <div
                     key={item.id}
-                    className={`rounded-2xl border p-3.5 sm:p-4 transition ${
+                    className={`rounded-lg border p-3.5 sm:p-4 transition ${
                       isRevoked || isExpired
                         ? 'border-slate-700/60 bg-slate-950/40 opacity-75'
                         : 'border-sky-300/18 bg-slate-950/60'

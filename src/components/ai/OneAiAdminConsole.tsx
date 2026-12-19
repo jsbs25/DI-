@@ -516,7 +516,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
       className={
         embedded
           ? 'flex w-full flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0d121c] text-slate-900 dark:text-slate-100'
-          : 'flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1322] text-slate-900 dark:text-slate-100 shadow-2xl'
+          : 'flex h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0b1322] text-slate-900 dark:text-slate-100 '
       }
     >
       {/* Top Bar */}
@@ -844,7 +844,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                     type="text"
                     value={simPrompt}
                     onChange={(e) => setSimPrompt(e.target.value)}
-                    className="h-10 flex-1 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-3 text-sm outline-none"
+                    className="h-10 flex-1 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-3 text-sm outline-none"
                     placeholder={isZh ? '输入测试提示词...' : 'Enter test prompt...'}
                   />
                   <button
@@ -926,7 +926,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                   onClick={() => void handleAutoActivate()}
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                 >
-                  <Activity className={`h-3.5 w-3.5 ${autoActivating ? 'animate-pulse' : ''}`} />
+                  <Activity className={`h-3.5 w-3.5 ${autoActivating ? '' : ''}`} />
                   {autoActivating
                     ? isZh ? '正在真实探针并激活...' : 'Probing & Activating...'
                     : isZh ? '一键探测并激活全部就绪引擎' : 'Auto-Probe & Activate All'}
@@ -962,7 +962,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                           onClick={() => void handleProbeProvider(p)}
                           className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-1 rounded-lg border border-emerald-600/40 bg-emerald-600/10 px-3 py-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-300 hover:bg-emerald-600/20 disabled:opacity-50"
                         >
-                          <Activity className={`h-3 w-3 ${busyProviderId === p.id ? 'animate-pulse' : ''}`} />
+                          <Activity className={`h-3 w-3 ${busyProviderId === p.id ? '' : ''}`} />
                           {busyProviderId === p.id
                             ? isZh ? '实测中...' : 'Probing...'
                             : isZh ? '一键实测激活' : 'Probe & Activate'}
@@ -1030,7 +1030,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         value={provKeyInput}
                         onChange={(e) => setProvKeyInput(e.target.value)}
                         placeholder={editingProvider.apiKeyMask}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2.5 text-xs"
                       />
                     </label>
                     {editingProvider.id === 'workers_ai' && (
@@ -1041,7 +1041,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                           value={provAccountId}
                           onChange={(e) => setProvAccountId(e.target.value)}
                           placeholder="在 Cloudflare 控制台右侧栏复制"
-                          className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                          className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2.5 text-xs"
                         />
                       </label>
                     )}
@@ -1050,7 +1050,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                       <select
                         value={provBillingMode}
                         onChange={(e) => setProvBillingMode(e.target.value as any)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2 text-xs"
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2 text-xs"
                       >
                         <option value="free_only">free_only（严禁付费调用）</option>
                         <option value="capped_prepaid">capped_prepaid（受预算硬上限保护）</option>
@@ -1061,7 +1061,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                       <select
                         value={provStatus}
                         onChange={(e) => setProvStatus(e.target.value as any)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2 text-xs"
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2 text-xs"
                       >
                         <option value="active">active（启用）</option>
                         <option value="paused">paused（暂停）</option>
@@ -1074,7 +1074,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         step="0.1"
                         value={provDailyCap}
                         onChange={(e) => setProvDailyCap(e.target.value)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2.5 text-xs"
                       />
                     </label>
                     <label className="block space-y-1 text-xs">
@@ -1084,7 +1084,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         step="1"
                         value={provMonthlyCap}
                         onChange={(e) => setProvMonthlyCap(e.target.value)}
-                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-2.5 text-xs"
+                        className="h-9 w-full rounded-lg border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-2.5 text-xs"
                       />
                     </label>
                     <label className="flex items-center gap-2 pt-5 text-xs">
@@ -1116,7 +1116,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                   </div>
                   <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                     {providersGuide.map((g) => (
-                      <div key={g.id} className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0f1829] p-3 text-xs space-y-1.5">
+                      <div key={g.id} className="rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#141619] p-3 text-xs space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold">{g.name}</span>
                           <span
@@ -1186,7 +1186,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                     onClick={() => void handleAutoActivate()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
                   >
-                    <Activity className={`h-3.5 w-3.5 ${autoActivating ? 'animate-pulse' : ''}`} />
+                    <Activity className={`h-3.5 w-3.5 ${autoActivating ? '' : ''}`} />
                     {autoActivating
                       ? isZh ? '正在真实探针并激活...' : 'Activating...'
                       : isZh ? '一键探测并激活全部就绪引擎' : 'Auto-Probe & Activate'}
@@ -1222,7 +1222,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
 
                     <div className="space-y-2">
                       {group.endpoints.map((ep) => (
-                        <div key={ep.endpointId} className="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0f1829] p-2.5 text-xs lg:flex-row lg:items-center lg:justify-between">
+                        <div key={ep.endpointId} className="flex flex-col gap-2 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#141619] p-2.5 text-xs lg:flex-row lg:items-center lg:justify-between">
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-mono font-semibold text-sky-400">[{ep.providerId}]</span>
@@ -1333,7 +1333,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                         <select
                           value={pol.defaultPrivacyMode}
                           onChange={(e) => void handleUpdatePolicy(pol.taskType, { defaultPrivacyMode: e.target.value })}
-                          className="rounded border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-1.5 py-1 text-xs"
+                          className="rounded border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-1.5 py-1 text-xs"
                         >
                           <option value="strict_zdr">strict_zdr</option>
                           <option value="no_training">no_training</option>
@@ -1551,7 +1551,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                       value={knowledgeQuery}
                       onChange={(e) => setKnowledgeQuery(e.target.value)}
                       placeholder={isZh ? '搜主题/问题/答案…' : 'Search…'}
-                      className="h-9 w-48 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#0f1829] px-3 text-xs outline-none"
+                      className="h-9 w-48 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-[#141619] px-3 text-xs outline-none"
                     />
                     <button
                       type="button"
@@ -1635,7 +1635,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
 
   if (embedded) return innerContent;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 backdrop-blur-md sm:p-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-3 sm:p-6">
       {innerContent}
     </div>
   );

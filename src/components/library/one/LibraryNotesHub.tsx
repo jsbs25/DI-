@@ -8,7 +8,7 @@ import {
   Printer,
   Highlighter,
   Search,
-  Sparkles,
+  Cpu,
   StickyNote,
   Trash2,
   X,
@@ -444,13 +444,13 @@ export const LibraryNotesHub: React.FC<LibraryNotesHubProps> = ({
             return (
               <article
                 key={`${ann.bookId}:${ann.id}`}
-                className="group rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] p-4 flex flex-col gap-3 hover:border-[var(--i2-seal)]/40 transition-colors"
+                className="group rounded-lg bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] p-4 flex flex-col gap-3 hover:border-[var(--i2-seal)]/40 transition-colors"
               >
                 {/* Book & Type Header */}
                 <div className="flex items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2.5 min-w-0">
                     {resolvedBook ? (
-                      <div className="w-7 h-10 shrink-0 overflow-hidden rounded shadow-xs">
+                      <div className="w-7 h-10 shrink-0 overflow-hidden rounded">
                         <BookCover
                           src={resolvedBook.coverImage}
                           title={resolvedBook.title}
@@ -479,7 +479,7 @@ export const LibraryNotesHub: React.FC<LibraryNotesHubProps> = ({
                           {ann.kind === 'bookmark' ? (
                             <Bookmark className="w-3 h-3" />
                           ) : ann.aiExplanation ? (
-                            <Sparkles className="w-3 h-3 text-[#9B5B2E]" />
+                            <Cpu className="w-3 h-3 text-[#9B5B2E]" />
                           ) : ann.note ? (
                             <StickyNote className="w-3 h-3" />
                           ) : (
@@ -549,7 +549,7 @@ export const LibraryNotesHub: React.FC<LibraryNotesHubProps> = ({
                 {ann.aiExplanation?.trim() && (
                   <div className="text-[12.5px] leading-relaxed text-[var(--i2-text-secondary)] border border-[var(--i2-border)] rounded-xl px-3 py-2 bg-[var(--i2-surface)]">
                     <div className="flex items-center gap-1 text-[11px] font-medium text-[#9B5B2E] mb-1">
-                      <Sparkles className="w-3 h-3" />
+                      <Cpu className="w-3 h-3" />
                       <span>{isEn ? 'AI Reading Companion' : 'AI 伴读精讲'}</span>
                     </div>
                     <p className="line-clamp-4 whitespace-pre-wrap">{ann.aiExplanation.trim()}</p>

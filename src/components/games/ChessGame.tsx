@@ -6,7 +6,7 @@ import {
   Swords,
   ChevronRight,
   Shield,
-  Sparkles,
+  Cpu,
   Users
 } from 'lucide-react';
 
@@ -361,9 +361,9 @@ export const ChessGame: React.FC<{ lang?: string }> = () => {
   return (
     <div className="w-full max-w-2xl mx-auto flex flex-col items-center space-y-4">
       {/* Header Info */}
-      <div className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-slate-900/90 border border-slate-800 text-xs shadow-lg">
+      <div className="w-full flex items-center justify-between p-3.5 rounded-lg bg-slate-900/90 border border-slate-800 text-xs">
         <div className="flex items-center space-x-3">
-          <div className="flex items-center space-x-1.5 text-cyan-400 font-mono font-bold">
+          <div className="flex items-center space-x-1.5 text-blue-400 font-mono font-bold">
             <Swords className="w-4 h-4" />
             <span>GALACTIC CHESS</span>
           </div>
@@ -400,9 +400,9 @@ export const ChessGame: React.FC<{ lang?: string }> = () => {
       </div>
 
       {/* 8x8 Chess Board */}
-      <div className="p-3 sm:p-4 rounded-3xl bg-slate-900 border-4 border-slate-800 shadow-2xl">
+      <div className="p-3 sm:p-4 rounded-xl bg-slate-900 border-4 border-slate-800">
         <div
-          className="grid grid-cols-8 grid-rows-8 border-2 border-slate-700 shadow-inner"
+          className="grid grid-cols-8 grid-rows-8 border-2 border-slate-700"
           style={{ width: 'min(420px, 85vw)', height: 'min(420px, 85vw)' }}
         >
           {board.map((row, r) =>
@@ -412,7 +412,7 @@ export const ChessGame: React.FC<{ lang?: string }> = () => {
               const isValidMove = validMoves.some(m => m.r === r && m.c === c);
 
               let bg = isDark ? 'bg-slate-800' : 'bg-slate-700/60';
-              if (isSelected) bg = 'bg-cyan-600/80 ring-2 ring-cyan-300';
+              if (isSelected) bg = 'bg-blue-600/80 ring-2 ring-blue-300';
               else if (isValidMove) bg = isDark ? 'bg-emerald-900/60' : 'bg-emerald-800/50';
 
               return (
@@ -423,7 +423,7 @@ export const ChessGame: React.FC<{ lang?: string }> = () => {
                 >
                   {/* Valid move target dot */}
                   {isValidMove && !piece && (
-                    <div className="w-3 h-3 rounded-full bg-emerald-400/70 shadow-sm" />
+                    <div className="w-3 h-3 rounded-full bg-emerald-400/70" />
                   )}
 
                   {/* Piece */}
@@ -431,8 +431,8 @@ export const ChessGame: React.FC<{ lang?: string }> = () => {
                     <span
                       className={`text-2xl sm:text-3xl leading-none font-serif ${
                         piece.color === 'w'
-                          ? 'text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]'
-                          : 'text-amber-500 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]'
+                          ? 'text-white drop-'
+                          : 'text-amber-500 drop-'
                       }`}
                     >
                       {PIECE_SYMBOLS[piece.color][piece.type]}

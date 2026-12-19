@@ -12,7 +12,7 @@ import {
   BookOpen,
   Terminal,
   Globe2,
-  Sparkles,
+  Cpu,
   Search,
   Activity,
   Rss,
@@ -65,7 +65,7 @@ const PLANET_LABELS: Record<string, { label: string; icon: string; color: string
   neptune: { label: '世界图书馆', icon: '', color: 'from-stone-500 to-stone-700' },
   venus: { label: '音乐艺术', icon: '', color: 'from-rose-500 to-rose-700' },
   mercury: { label: '即时资讯', icon: '', color: 'from-teal-600 to-emerald-600' },
-  uranus: { label: '开源科研', icon: '', color: 'from-[#B8381F] to-[#8f2c18]' }
+  uranus: { label: '开源科研', icon: '', color: 'from-[#1D4ED8] to-[#8f2c18]' }
 };
 
 export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
@@ -256,8 +256,8 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
   return (
     <div className="flex min-h-[calc(100vh-4rem)] flex-1 flex-col bg-[var(--color-one-bg)] p-4 text-[var(--color-one-text)] sm:p-8">
       {actionNotice && (
-        <div className="fixed left-1/2 top-20 z-50 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-[var(--color-one-border-strong)] bg-[color:var(--color-one-bg-elevated)] px-5 py-3 text-xs font-medium text-white shadow-[var(--shadow-one-lg)] backdrop-blur-md">
-          <Sparkles className="h-4 w-4 shrink-0 text-[var(--color-one-accent)]" />
+        <div className="fixed left-1/2 top-20 z-50 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-[var(--color-one-border-strong)] bg-[color:var(--color-one-bg-elevated)] px-5 py-3 text-xs font-medium text-white">
+          <Cpu className="h-4 w-4 shrink-0 text-[var(--color-one-accent)]" />
           <span>{actionNotice}</span>
         </div>
       )}
@@ -286,7 +286,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
           <button onClick={loadData} disabled={isLoading} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-border)] bg-white/[0.02] px-3 py-2 text-xs font-medium text-[var(--color-one-text-muted)] transition hover:bg-white/[0.05] hover:text-white disabled:opacity-50">
             <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin text-[var(--color-one-accent)]' : ''}`} /><span>刷新</span>
           </button>
-          <button onClick={() => setIsAddResourceModalOpen(true)} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-xs font-semibold text-[#071018] shadow-[var(--shadow-one-sm)] transition hover:brightness-110">
+          <button onClick={() => setIsAddResourceModalOpen(true)} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-[var(--color-one-accent)] px-4 py-2 text-xs font-semibold text-[#071018] transition hover:brightness-110">
             <Plus className="h-4 w-4" /><span>录入新资源</span>
           </button>
         </div>
@@ -294,22 +294,22 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
 
       {/* Stats */}
       <div className="mx-auto mb-8 grid w-full max-w-7xl grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-        <div className="rounded-[22px] border border-[var(--color-one-border)] bg-white/[0.03] p-4 shadow-[var(--shadow-one-sm)]">
+        <div className="rounded-xl border border-[var(--color-one-border)] bg-white/[0.03] p-4">
           <span className="mb-1 block text-[11px] text-[var(--color-one-text-muted)]">统一资源总库</span>
           <span className="text-2xl font-semibold tabular-nums text-white">{discoveryStats?.total ?? discoveryResources.length}</span>
           <span className="ml-1 text-xs text-[var(--color-one-text-dim)]">条</span>
         </div>
-        <div className="rounded-[22px] border border-[var(--color-one-border)] bg-white/[0.03] p-4 shadow-[var(--shadow-one-sm)]">
+        <div className="rounded-xl border border-[var(--color-one-border)] bg-white/[0.03] p-4">
           <span className="mb-1 block text-[11px] text-[var(--color-one-text-muted)]">活跃数据源</span>
           <span className="text-2xl font-semibold tabular-nums text-white">{discoveryStats?.sourcesCount ?? 3}</span>
           <span className="ml-1 text-xs text-[var(--color-one-text-dim)]">个</span>
         </div>
-        <div className="rounded-[22px] border border-[var(--color-one-border)] bg-white/[0.03] p-4 shadow-[var(--shadow-one-sm)]">
+        <div className="rounded-xl border border-[var(--color-one-border)] bg-white/[0.03] p-4">
           <span className="mb-1 block text-[11px] text-[var(--color-one-text-muted)]">待审网页入库</span>
           <span className="text-2xl font-semibold tabular-nums text-amber-200">{pendingPages.length}</span>
           <span className="ml-1 text-xs text-[var(--color-one-text-dim)]">页</span>
         </div>
-        <div className="flex items-center justify-between rounded-[22px] border border-[var(--color-one-border)] bg-white/[0.03] p-4 shadow-[var(--shadow-one-sm)]">
+        <div className="flex items-center justify-between rounded-xl border border-[var(--color-one-border)] bg-white/[0.03] p-4">
           <div>
             <span className="mb-1 block text-[11px] text-[var(--color-one-text-muted)]">去重与指纹</span>
             <span className="text-sm font-semibold text-emerald-200">Canonical SHA-256</span>
@@ -384,7 +384,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
             {filteredResources.map(res => (
               <div
                 key={res.id}
-                className="group flex flex-col justify-between rounded-[24px] border border-[var(--color-one-border)] bg-white/[0.03] p-5 shadow-[var(--shadow-one-sm)] transition hover:border-[var(--color-one-border-strong)] hover:bg-white/[0.04]"
+                className="group flex flex-col justify-between rounded-xl border border-[var(--color-one-border)] bg-white/[0.03] p-5 transition hover:border-[var(--color-one-border-strong)] hover:bg-white/[0.04]"
               >
                 <div>
                   <div className="flex items-start justify-between gap-2 mb-2.5">
@@ -446,7 +446,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
           </div>
 
           {filteredResources.length === 0 && (
-            <div className="rounded-[28px] border border-dashed border-[var(--color-one-border-strong)] bg-white/[0.02] py-16 text-center text-xs text-[var(--color-one-text-muted)]">
+            <div className="rounded-xl border border-dashed border-[var(--color-one-border-strong)] bg-white/[0.02] py-16 text-center text-xs text-[var(--color-one-text-muted)]">
               该筛选条件下暂无资源，可点击右上角「录入新资源」或使用「同步 RSS」抓取。
             </div>
           )}
@@ -459,18 +459,18 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
           {tasks.map(task => (
             <div
               key={task.id}
-              className="p-5 rounded-2xl border border-[var(--color-one-border)] bg-white/[0.03] hover:border-[var(--color-one-border-strong)] transition-all flex flex-col justify-between"
+              className="p-5 rounded-lg border border-[var(--color-one-border)] bg-white/[0.03] hover:border-[var(--color-one-border-strong)] transition-all flex flex-col justify-between"
             >
               <div>
                 <div className="flex items-start justify-between mb-3">
                   <div className="flex-1 pr-2">
                     <h3 className="font-semibold text-white text-sm line-clamp-1">{task.name}</h3>
-                    <span className="text-[11px] text-cyan-400 font-mono">{task.targetDomain}</span>
+                    <span className="text-[11px] text-blue-400 font-mono">{task.targetDomain}</span>
                   </div>
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
                       task.status === 'running'
-                        ? 'bg-blue-950 text-blue-300 border border-blue-500 animate-pulse'
+                        ? 'bg-blue-950 text-blue-300 border border-blue-500 '
                         : task.status === 'completed'
                         ? 'bg-emerald-950 text-emerald-300 border border-emerald-500'
                         : task.status === 'error'
@@ -498,7 +498,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
                 <span className="font-mono text-[10px] text-[var(--color-one-text-dim)]">{task.lastRunAt || '就绪'}</span>
                 <button
                   onClick={() => handleTriggerHealthCheck()}
-                  className="px-3 py-1.5 rounded-xl bg-blue-600/20 text-cyan-300 hover:bg-blue-600 hover:text-white text-xs font-medium transition-all"
+                  className="px-3 py-1.5 rounded-xl bg-blue-600/20 text-blue-300 hover:bg-blue-600 hover:text-white text-xs font-medium transition-all"
                 >
                   运行任务
                 </button>
@@ -524,7 +524,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
                   <button
                     onClick={() => handleDeepExtract(page)}
                     disabled={isAiExtracting}
-                    className="px-3 py-1.5 rounded-lg bg-[#B8381F] text-white text-xs font-semibold"
+                    className="px-3 py-1.5 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold"
                   >
                     AI 深度抽取
                   </button>
@@ -537,10 +537,10 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
 
       {/* 7. Tab 3: System Logs */}
       {activeTab === 'logs' && (
-        <div className="max-w-7xl mx-auto w-full bg-slate-950 p-5 rounded-2xl border border-slate-800 font-mono text-xs text-slate-300 space-y-2 max-h-[500px] overflow-y-auto">
+        <div className="max-w-7xl mx-auto w-full bg-slate-950 p-5 rounded-lg border border-slate-800 font-mono text-xs text-slate-300 space-y-2 max-h-[500px] overflow-y-auto">
           {logs.map((l, i) => (
             <div key={i} className="leading-relaxed">
-              <span className="text-cyan-400 font-bold">&gt;</span> {l}
+              <span className="text-blue-400 font-bold">&gt;</span> {l}
             </div>
           ))}
         </div>
@@ -548,11 +548,11 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
 
       {/* Manual Resource Addition Modal */}
       {isAddResourceModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-lg p-6 rounded-2xl border border-[var(--color-one-border)] bg-white/[0.02] shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 animate-in fade-in">
+          <div className="w-full max-w-lg p-6 rounded-lg border border-[var(--color-one-border)] bg-white/[0.02]">
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-800">
               <h3 className="font-bold text-white text-base flex items-center gap-2">
-                <Plus className="w-4 h-4 text-cyan-400" />
+                <Plus className="w-4 h-4 text-blue-400" />
                 <span>录入全球互联网资源</span>
               </h3>
               <button onClick={() => setIsAddResourceModalOpen(false)} className="text-slate-400 hover:text-white">
@@ -569,7 +569,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
                   value={addUrl}
                   onChange={e => setAddUrl(e.target.value)}
                   placeholder="https://example.com/tool?ref=social"
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-cyan-500 font-mono"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-blue-500 font-mono"
                 />
                 <span className="text-[10px] text-[var(--color-one-text-dim)] mt-1 block">
                   系统将自动剥离 utm_* 等营销参数，生成全局唯一 Canonical 索引指纹。
@@ -583,7 +583,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
                   value={addName}
                   onChange={e => setAddName(e.target.value)}
                   placeholder="例如: Linux Kernel Official"
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-cyan-500"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-blue-500"
                 />
               </div>
 
@@ -593,7 +593,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
                   <select
                     value={addPlanet}
                     onChange={e => setAddPlanet(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-cyan-500"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-blue-500"
                   >
                     <option value="sun">☀️ 太阳 (AI与智能工具)</option>
                     <option value="earth">🌍 地球 (现实生活服务)</option>
@@ -615,7 +615,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
                     value={addCategory}
                     onChange={e => setAddCategory(e.target.value)}
                     placeholder="如: open_source, ai_tool"
-                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-cyan-500"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-blue-500"
                   />
                 </div>
               </div>
@@ -627,7 +627,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
                   onChange={e => setAddDescription(e.target.value)}
                   rows={2}
                   placeholder="简述该资源的特点与用途..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-cyan-500 resize-none"
+                  className="w-full px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-800 text-xs text-white focus:outline-none focus:border-blue-500 resize-none"
                 />
               </div>
 
@@ -642,7 +642,7 @@ export const CrawlerDashboard: React.FC<CrawlerDashboardProps> = ({ lang }) => {
                 <button
                   type="submit"
                   disabled={isSubmittingResource}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-lg shadow-blue-500/30 transition-all cursor-pointer"
+                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold transition-all cursor-pointer"
                 >
                   {isSubmittingResource ? '正在校验入库...' : '确认收录'}
                 </button>

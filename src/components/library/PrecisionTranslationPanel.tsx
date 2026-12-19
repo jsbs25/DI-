@@ -231,10 +231,10 @@ export const PrecisionTranslationPanel: React.FC<PrecisionTranslationPanelProps>
               </span>
             </div>
             <div className="space-y-2.5 opacity-30">
-              <div className="h-3.5 w-3/4 rounded animate-pulse" style={{ backgroundColor: palette.muted }} />
-              <div className="h-3.5 w-full rounded animate-pulse" style={{ backgroundColor: palette.muted }} />
-              <div className="h-3.5 w-11/12 rounded animate-pulse" style={{ backgroundColor: palette.muted }} />
-              <div className="h-3.5 w-5/6 rounded animate-pulse" style={{ backgroundColor: palette.muted }} />
+              <div className="h-3.5 w-3/4 rounded" style={{ backgroundColor: palette.muted }} />
+              <div className="h-3.5 w-full rounded" style={{ backgroundColor: palette.muted }} />
+              <div className="h-3.5 w-11/12 rounded" style={{ backgroundColor: palette.muted }} />
+              <div className="h-3.5 w-5/6 rounded" style={{ backgroundColor: palette.muted }} />
             </div>
           </div>
         ) : state.error ? (

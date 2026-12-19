@@ -2056,7 +2056,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
           <aside
             id="epub-reader-toc"
             aria-label={isZh ? '目录与标注' : 'Contents & Annotations'}
-            className="absolute inset-y-0 left-0 z-30 w-[min(86vw,320px)] border-r flex flex-col shadow-2xl"
+            className="absolute inset-y-0 left-0 z-30 w-[min(86vw,320px)] border-r flex flex-col"
             style={{ backgroundColor: palette.bg, borderColor: palette.border }}
           >
             <div className="flex items-center justify-between px-3 py-2.5 border-b" style={{ borderColor: palette.border }}>
@@ -2223,7 +2223,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         {/* Full-Text Search Popover */}
         {searchOpen && (
           <div
-            className="absolute right-3 top-3 z-30 w-[min(92vw,360px)] max-h-[76vh] flex flex-col rounded-2xl border p-3.5 shadow-2xl"
+            className="absolute right-3 top-3 z-30 w-[min(92vw,360px)] max-h-[76vh] flex flex-col rounded-lg border p-3.5"
             style={{ backgroundColor: palette.bg, borderColor: palette.border, color: palette.ink }}
           >
             <div className="flex items-center justify-between mb-2.5">
@@ -2317,7 +2317,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         {/* Unified Reading Settings Popover */}
         {settingsOpen && (
           <div
-            className="absolute right-3 top-3 z-30 w-[min(92vw,356px)] max-h-[82vh] overflow-y-auto rounded-2xl border p-4 shadow-2xl space-y-4"
+            className="absolute right-3 top-3 z-30 w-[min(92vw,356px)] max-h-[82vh] overflow-y-auto rounded-lg border p-4 space-y-4"
             style={{ backgroundColor: palette.bg, borderColor: palette.border, color: palette.ink }}
           >
             <div className="flex items-center justify-between">
@@ -2707,7 +2707,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                 type="button"
                 onClick={handleLeftEdgeAction}
                 aria-label={isRtl ? '下一页' : '上一页'}
-                className={`hidden md:flex absolute left-3 z-20 h-11 w-11 items-center justify-center rounded-full border shadow-sm transition-[opacity] cursor-pointer ${
+                className={`hidden md:flex absolute left-3 z-20 h-11 w-11 items-center justify-center rounded-full border  transition-[opacity] cursor-pointer ${
                   showChrome ? 'opacity-75 hover:opacity-100' : 'opacity-0 hover:opacity-75'
                 }`}
                 style={{ backgroundColor: palette.paper, borderColor: palette.border, color: palette.ink }}
@@ -2718,7 +2718,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
                 type="button"
                 onClick={handleRightEdgeAction}
                 aria-label={isRtl ? '上一页' : '下一页'}
-                className={`hidden md:flex absolute right-3 z-20 h-11 w-11 items-center justify-center rounded-full border shadow-sm transition-[opacity] cursor-pointer ${
+                className={`hidden md:flex absolute right-3 z-20 h-11 w-11 items-center justify-center rounded-full border  transition-[opacity] cursor-pointer ${
                   showChrome ? 'opacity-75 hover:opacity-100' : 'opacity-0 hover:opacity-75'
                 }`}
                 style={{ backgroundColor: palette.paper, borderColor: palette.border, color: palette.ink }}
@@ -2772,7 +2772,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
           {/* Jump-Back History Pill */}
           {jumpBackLoc && !loading && !error && (
-            <div className="absolute bottom-4 left-4 z-20 flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-medium shadow-lg backdrop-blur-xl"
+            <div className="absolute bottom-4 left-4 z-20 flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-medium"
               style={{
                 backgroundColor: palette.isDark ? 'rgba(24,21,15,0.88)' : 'rgba(253,251,246,0.9)',
                 borderColor: palette.border,
@@ -2803,7 +2803,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
 
         {/* Precision Split-View Page Translation Panel for EPUB */}
         {precisionPanelOpen && !loading && !error && (
-          <div className="fixed inset-y-[52px] right-0 z-30 w-[min(92vw,440px)] shadow-2xl lg:static lg:inset-auto lg:z-10 lg:w-[440px] xl:w-[480px] lg:shrink-0 lg:shadow-none">
+          <div className="fixed inset-y-[52px] right-0 z-30 w-[min(92vw,440px)] lg:static lg:inset-auto lg:z-10 lg:w-[440px] xl:w-[480px] lg:shrink-0 lg:shadow-none">
             <PrecisionTranslationPanel
               title={book.title}
               pageLabel={
@@ -2826,7 +2826,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         {/* Floating Selection Bar: 5-Color Highlights, Reading Note & Copy */}
         {selectionPopup && (
           <div
-            className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,400px)] rounded-2xl border p-3 shadow-2xl backdrop-blur-xl space-y-2.5"
+            className="fixed bottom-16 left-1/2 -translate-x-1/2 z-40 w-[min(94vw,400px)] rounded-lg border p-3 space-y-2.5"
             style={{
               backgroundColor: palette.isDark ? 'rgba(30,26,19,0.97)' : 'rgba(253,251,246,0.97)',
               borderColor: palette.border,
@@ -2992,7 +2992,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         {/* Right-Side Unified ONE AI Side Sheet for EPUB */}
         {aiDrawerOpen && (
           <aside
-            className="absolute inset-y-0 right-0 z-40 flex w-[min(94vw,390px)] flex-col border-l shadow-2xl lg:static lg:shadow-none"
+            className="absolute inset-y-0 right-0 z-40 flex w-[min(94vw,390px)] flex-col border-l lg:static lg:shadow-none"
             style={{
               backgroundColor: palette.bg,
               borderColor: palette.border,
@@ -3304,7 +3304,7 @@ export const EpubReader: React.FC<EpubReaderProps> = ({
         <div className="relative flex flex-1 max-w-md items-center gap-2.5">
           {scrubPreviewPct !== null && (
             <div
-              className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-[11px] font-medium shadow-lg backdrop-blur-xl tabular-nums"
+              className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-2.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-[11px] font-medium tabular-nums"
               style={{
                 backgroundColor: palette.isDark ? 'rgba(24,21,15,0.94)' : 'rgba(253,251,246,0.94)',
                 borderColor: palette.border,

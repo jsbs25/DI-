@@ -563,7 +563,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
         {tab === 'vm' && (
           <div className="space-y-5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+              <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
                 <div className="text-[11.5px] text-[var(--i2-text-tertiary)]">{isZh ? '隔离工作区文件' : 'Workspace Files'}</div>
                 <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums text-[var(--i2-text)]">
                   {files.length}
@@ -572,7 +572,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
                   {usageInfo ? `${isZh ? '已用 ' : 'Used '}${formatBytes(usageInfo.usedBytes ?? usageInfo.bytes)}` : isZh ? '按账号严格隔离' : 'Per-user isolated storage'}
                 </div>
               </div>
-              <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+              <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
                 <div className="text-[11.5px] text-[var(--i2-text-tertiary)]">{isZh ? '沙盒命令记录' : 'Sandbox Runs'}</div>
                 <div className="mt-1 font-mono text-[20px] font-semibold tabular-nums text-[var(--i2-text)]">
                   {jobs.length}
@@ -585,7 +585,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
                   {isZh ? '展开小电脑画布 →' : 'Open Mini Computer →'}
                 </button>
               </div>
-              <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+              <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
                 <div className="text-[11.5px] text-[var(--i2-text-tertiary)]">{isZh ? '受控命令白名单' : 'Sandboxed Exec'}</div>
                 <div className="mt-1 text-[14.5px] font-semibold text-[var(--i2-text)]">
                   node · npm · git · ls
@@ -603,7 +603,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
             )}
 
             {authNeeded ? (
-              <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 text-[13px] text-[var(--i2-text-secondary)]">
+              <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5 text-[13px] text-[var(--i2-text-secondary)]">
                 {isZh
                   ? '登录后即可读写你的云端隔离工作区文件，并在受控终端中直接运行 Node.js 脚本与检查命令。'
                   : 'Sign in to read/write isolated Cloud VM files and execute sandboxed commands.'}
@@ -612,7 +612,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
               <>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   {/* File Explorer + Create */}
-                  <div className="space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+                  <div className="space-y-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
                     <div className="flex items-center justify-between">
                       <span className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[var(--i2-text)]">
                         <FolderOpen className="h-4 w-4 text-[var(--i2-brand)]" />
@@ -689,7 +689,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
                   </div>
 
                   {/* Live Editable File Editor + 1-Click Sandbox Run */}
-                  <div className="flex flex-col space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+                  <div className="flex flex-col space-y-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="inline-flex min-w-0 items-center gap-1.5 text-[13px] font-semibold text-[var(--i2-text)]">
                         <FileCode2 className="h-4 w-4 shrink-0 text-[var(--i2-brand)]" />
@@ -746,7 +746,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
                 </div>
 
                 {/* Real Interactive Sandboxed Terminal */}
-                <div className="space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[#15171A] p-4 text-[#F1F2F3]">
+                <div className="space-y-3 rounded-lg border border-[var(--i2-border)] bg-[#15171A] p-4 text-[#F1F2F3]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-mono text-[12.5px] font-semibold">
                       <Terminal className="h-4 w-4 text-emerald-400" />
@@ -820,7 +820,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
           <div className="space-y-5">
             <form
               onSubmit={(e) => void handleCaptureScreenshot(e)}
-              className="space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4"
+              className="space-y-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -882,7 +882,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
             {Array.isArray(browserCaps?.capabilities) && (
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 {browserCaps.capabilities.map((c: any) => (
-                  <div key={c.name} className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-3.5">
+                  <div key={c.name} className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-3.5">
                     <div className="flex items-center justify-between text-[12.5px] font-semibold text-[var(--i2-text)]">
                       <span className="font-mono">{c.name}</span>
                       <span className={c.available ? 'text-emerald-600' : 'text-amber-600'}>
@@ -895,7 +895,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
               </div>
             )}
 
-            <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+            <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
               <div className="mb-2.5 text-[13px] font-semibold text-[var(--i2-text)]">
                 {isZh ? '浏览器执行回执 · Browser Task Receipts' : 'Browser Task Receipts'}
               </div>
@@ -930,7 +930,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
         {/* TAB 3: Sentinel Security Supervisor & Action Audit Log */}
         {tab === 'sentinel' && (
           <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-5">
               <div className="flex items-start gap-3">
                 <ShieldCheck
                   className={`mt-0.5 h-5 w-5 shrink-0 ${
@@ -980,7 +980,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
                 {(Array.isArray(secMatrix.tiers) ? secMatrix.tiers : Object.values(secMatrix.tiers))
                   .slice(0, 3)
                   .map((tier: any, idx: number) => (
-                    <div key={tier.id || idx} className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-3.5">
+                    <div key={tier.id || idx} className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-3.5">
                       <div className="text-[12.5px] font-semibold text-[var(--i2-text)]">
                         {tier.labelZh || tier.name || tier.id}
                       </div>
@@ -992,7 +992,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
               </div>
             )}
 
-            <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+            <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-[13.5px] font-semibold text-[var(--i2-text)]">
                   {isZh ? '操作审计日志 · Sentinel Audit Log' : 'Sentinel Action Audit Log'}
@@ -1042,7 +1042,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
             {/* Add New Memory Bar */}
             <form
               onSubmit={(e) => void handleAddMemory(e)}
-              className="flex flex-col gap-2 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 sm:flex-row"
+              className="flex flex-col gap-2 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4 sm:flex-row"
             >
               <select
                 value={newMemCategory}
@@ -1073,7 +1073,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
             </form>
 
             {/* Search + Category Filter + Hygiene Actions */}
-            <div className="space-y-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
+            <div className="space-y-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative min-w-[200px] flex-1">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--i2-text-tertiary)]" />
@@ -1137,7 +1137,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
             )}
 
             {effectiveMemories.length === 0 ? (
-              <div className="rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-6 text-center text-[13px] text-[var(--i2-text-secondary)]">
+              <div className="rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] p-6 text-center text-[13px] text-[var(--i2-text-secondary)]">
                 {isZh
                   ? '暂无匹配的长期记忆。可在上方直接添加，或在对话里说「记住…」。'
                   : 'No matching memories yet.'}
@@ -1149,7 +1149,7 @@ export const MuseCloudVmSurface: React.FC<MuseCloudVmSurfaceProps> = ({
                   return (
                     <div
                       key={m.id}
-                      className="flex items-start justify-between gap-3 rounded-2xl border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3"
+                      className="flex items-start justify-between gap-3 rounded-lg border border-[var(--i2-border)] bg-[var(--i2-surface)] px-4 py-3"
                     >
                       <div className="min-w-0 flex-1">
                         <span className="mr-2 rounded-md bg-[var(--i2-fill-secondary)] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--i2-text-secondary)]">

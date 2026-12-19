@@ -15,7 +15,7 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
+  Compass,
   Trash2,
   X,
 } from 'lucide-react';
@@ -140,7 +140,7 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
     { id: 'threads', label: '对话', icon: <MessageSquare className="w-3.5 h-3.5" /> },
     { id: 'vault', label: '产物', icon: <FileCode2 className="w-3.5 h-3.5" /> },
     { id: 'memory', label: '记忆', icon: <Brain className="w-3.5 h-3.5" /> },
-    { id: 'skills', label: '技能', icon: <Sparkles className="w-3.5 h-3.5" />, alertCount: proposedSkillsCount },
+    { id: 'skills', label: '技能', icon: <Compass className="w-3.5 h-3.5" />, alertCount: proposedSkillsCount },
     { id: 'mcp', label: '引擎', icon: <Plug className="w-3.5 h-3.5" /> },
   ];
 
@@ -266,7 +266,7 @@ export const SovereignSidebar: React.FC<SovereignSidebarProps> = ({
                 active
                   ? isDark
                     ? 'bg-white/[0.1] text-[#F3F2EC]'
-                    : 'bg-white text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.04)]'
+                    : 'bg-white text-[#141413] '
                   : `${textMuted} ${hoverItem}`
               }`}
             >

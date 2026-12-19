@@ -346,13 +346,13 @@ export const BookImportModal: React.FC<BookImportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 -[2px] p-0 sm:p-4"
       onClick={onClose}
     >
       <div
         dir={rtl ? 'rtl' : 'ltr'}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-xl max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] border border-[var(--i2-border)] shadow-2xl overflow-hidden"
+        className="w-full sm:max-w-xl max-h-[88vh] flex flex-col rounded-t-2xl sm:rounded-lg bg-[var(--i2-surface-elevated)] text-[var(--i2-text)] border border-[var(--i2-border)] overflow-hidden"
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-4 border-b border-[var(--i2-border)]">
           <div>

@@ -340,12 +340,12 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
         </header>
 
         {error && (
-          <div className="mb-4 rounded-2xl border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">
+          <div className="mb-4 rounded-lg border border-[var(--i2-warning)]/30 bg-[rgba(176,122,46,0.08)] px-4 py-3 text-[13px] text-[var(--i2-warning)] dark:border-[var(--i2-warning)]/30 dark:bg-[rgba(176,122,46,0.08)]0/10 dark:text-[var(--i2-warning)]">
             {error}
           </div>
         )}
         {notice && (
-          <div className="mb-4 flex items-center justify-between rounded-2xl border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
+          <div className="mb-4 flex items-center justify-between rounded-lg border border-[var(--i2-brand)]/25 bg-[var(--i2-brand-soft)] px-4 py-3 text-[13px] text-[var(--i2-brand)] dark:border-[var(--i2-brand)]/20 dark:bg-[rgba(224,104,74,0.12)] dark:text-[#C6CCD5]">
             <span>{notice}</span>
             <button type="button" aria-label="关闭提示" onClick={() => setNotice(null)}>
               <X className="h-4 w-4" />
@@ -389,7 +389,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
                   key={doc.id}
                   type="button"
                   onClick={() => onOpenDoc?.(doc.id)}
-                  className={`${card} w-[240px] shrink-0 p-4 text-left transition hover:shadow-md`}
+                  className={`${card} w-[240px] shrink-0 p-4 text-left transition hover:`}
                 >
                   <DocTitle doc={doc} className="block truncate text-[15px] font-medium" />
                   <p className={`mt-1 truncate text-[12px] ${muted}`}>{doc.author || '佚名'}</p>
@@ -438,7 +438,7 @@ export const LibraryIntelHome: React.FC<LibraryIntelHomeProps> = ({
               <p className={`mt-2 text-[13px] ${muted}`}>暂无计划，去学习页新建。</p>
             )}
           </div>
-          <button type="button" onClick={() => onOpenResearch?.()} className={`${card} p-4 text-left transition hover:shadow-md`}>
+          <button type="button" onClick={() => onOpenResearch?.()} className={`${card} p-4 text-left transition hover:`}>
             <p className="flex items-center gap-1.5 text-[13px] font-medium">
               <Microscope className="h-4 w-4 text-[var(--i2-brand)]" /> 最近研究
             </p>

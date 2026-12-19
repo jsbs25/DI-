@@ -443,7 +443,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
       <div className="relative flex-1 min-h-0 flex overflow-hidden pt-[calc(var(--one-reader-safe-top)_+_3.5rem)] pb-[calc(var(--one-reader-safe-bottom)_+_3rem)]">
         {showToc && (
           <aside
-            className="fixed top-[max(62px,calc(var(--one-safe-top)+52px))] bottom-[max(5rem,calc(var(--one-safe-bottom)+4rem))] start-3.5 sm:start-6 z-40 w-80 max-w-[86vw] rounded-3xl p-4 overflow-y-auto backdrop-blur-2xl border shadow-[0_20px_50px_rgba(0,0,0,0.16)]"
+            className="fixed top-[max(62px,calc(var(--one-safe-top)+52px))] bottom-[max(5rem,calc(var(--one-safe-bottom)+4rem))] start-3.5 sm:start-6 z-40 w-80 max-w-[86vw] rounded-xl p-4 overflow-y-auto border"
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             <div className="flex items-center justify-between mb-3 px-1">
@@ -513,7 +513,7 @@ export const EpubNativeFallback: React.FC<EpubNativeFallbackProps> = ({
               onClick={(e) => e.stopPropagation()}
               className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${
                 uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
-              } w-72 max-w-[88vw] rounded-3xl backdrop-blur-2xl border p-4 shadow-[0_20px_50px_rgba(0,0,0,0.18)] z-40 space-y-3`}
+              } w-72 max-w-[88vw] rounded-xl  border p-4  z-40 space-y-3`}
               style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
             >
               <div className="flex items-center justify-between">

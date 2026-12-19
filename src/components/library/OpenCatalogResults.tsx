@@ -105,7 +105,7 @@ export function OpenCatalogResults({
   return (
     <section aria-label={HEADING[locale]} className="space-y-3 pt-2">
       <div className="flex items-center gap-2">
-        <Globe className="w-4 h-4 text-[#B8381F]" />
+        <Globe className="w-4 h-4 text-[#1D4ED8]" />
         <h2 className="text-[17px] font-semibold tracking-tight text-[#26292E] dark:text-[#F0ECE5]">
           {HEADING[locale]}
         </h2>
@@ -117,11 +117,11 @@ export function OpenCatalogResults({
 
       {loading && (
         <p className="flex items-center gap-2 text-[13px] text-[#4F555E] dark:text-[#9A958C]">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#B8381F]" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D4ED8]" />
           {t.searching}
         </p>
       )}
-      {error && <p className="text-[13px] text-[#B8381F]">{error}</p>}
+      {error && <p className="text-[13px] text-[#1D4ED8]">{error}</p>}
 
       {searched && !loading && !error && results.length === 0 && (
         <p className="text-[13.5px] text-[#4F555E] dark:text-[#9A958C] py-4">{t.noResults}</p>

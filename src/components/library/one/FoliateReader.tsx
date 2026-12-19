@@ -14,7 +14,7 @@ import {
   Sun,
   Search,
   Rows3,
-  Sparkles,
+  Cpu,
   StickyNote,
   Trash2,
   Type,
@@ -891,7 +891,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           {
             id: 'assistant',
             label: isEn ? 'ONE reading assistant' : isAr ? 'مساعد القراءة ONE' : 'ONE AI 伴读',
-            icon: Sparkles,
+            icon: Cpu,
             onSelect: () => openAiWithText('summarize'),
           },
           {
@@ -911,7 +911,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         {showToc && (
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="fixed top-[max(62px,calc(var(--one-safe-top)+52px))] bottom-[max(5rem,calc(var(--one-safe-bottom)+4rem))] start-3.5 sm:start-6 z-40 w-84 max-w-[88vw] rounded-3xl p-3.5 flex flex-col backdrop-blur-2xl border shadow-[0_20px_50px_rgba(0,0,0,0.16)]"
+            className="fixed top-[max(62px,calc(var(--one-safe-top)+52px))] bottom-[max(5rem,calc(var(--one-safe-bottom)+4rem))] start-3.5 sm:start-6 z-40 w-84 max-w-[88vw] rounded-xl p-3.5 flex flex-col border"
             style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
           >
             <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
@@ -977,7 +977,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                   annotations.map((ann) => (
                     <div
                       key={ann.id}
-                      className="group rounded-2xl p-2.5 border hover:border-[#9B5B2E]/50 transition-colors"
+                      className="group rounded-lg p-2.5 border hover:border-[#9B5B2E]/50 transition-colors"
                       style={{ borderColor: glassBorder }}
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -1062,7 +1062,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                         void viewRef.current?.goTo?.(hit.cfi);
                         setShowToc(false);
                       }}
-                      className="w-full text-start p-2.5 rounded-2xl border hover:border-[#9B5B2E]/50 transition-colors"
+                      className="w-full text-start p-2.5 rounded-lg border hover:border-[#9B5B2E]/50 transition-colors"
                       style={{ borderColor: glassBorder }}
                     >
                       {hit.sectionLabel && (
@@ -1117,7 +1117,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
               onClick={(e) => e.stopPropagation()}
               className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5.5rem)] ${
                 uiRtl ? 'left-4 sm:left-6' : 'right-4 sm:right-6'
-              } w-72 max-w-[88vw] max-h-[74vh] overflow-y-auto rounded-3xl backdrop-blur-2xl border p-4 shadow-[0_20px_50px_rgba(0,0,0,0.18)] z-40`}
+              } w-72 max-w-[88vw] max-h-[74vh] overflow-y-auto rounded-xl  border p-4  z-40`}
               style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder }}
             >
               <div className="flex items-center justify-between mb-2">

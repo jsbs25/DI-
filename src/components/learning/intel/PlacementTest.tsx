@@ -134,7 +134,7 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
           type="button"
           disabled={phase === 'loading'}
           onClick={() => void start()}
-          className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
+          className="mt-5 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer sm:w-auto"
         >
           {phase === 'loading' ? <Loader2 className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5" />}
           {phase === 'loading' ? (zh ? '正在出题…' : 'Preparing…') : zh ? '开始测试' : 'Start test'}
@@ -184,7 +184,7 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
             <button
               type="button"
               onClick={onDone}
-              className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
+              className="inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[var(--i2-brand)] px-5 text-sm font-semibold text-[var(--i2-on-brand)] transition hover:bg-[var(--i2-brand-hover)] cursor-pointer"
             >
               <CheckCircle2 className="h-4 w-4" />
               {zh ? '去学习首页' : 'Go to learning home'}
@@ -284,7 +284,7 @@ export const PlacementTest: React.FC<PlacementTestProps> = ({ lang, targetLang =
         type="button"
         disabled={phase === 'submitting'}
         onClick={() => void submit()}
-        className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
+        className="inline-flex min-h-[52px] w-full items-center justify-center gap-2 rounded-lg bg-[var(--i2-brand)] px-5 text-base font-semibold text-[var(--i2-on-brand)] hover:bg-[var(--i2-brand-hover)] disabled:opacity-60 cursor-pointer"
       >
         {phase === 'submitting' ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowRight className="h-5 w-5" />}
         {phase === 'submitting' ? (zh ? '正在评分…' : 'Scoring…') : zh ? '交卷看结果' : 'Submit & see result'}

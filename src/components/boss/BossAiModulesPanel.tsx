@@ -7,7 +7,7 @@ import {
   Play,
   RefreshCw,
   Save,
-  Sparkles,
+  Cpu,
   Volume2,
   Waves,
   AlertCircle,
@@ -219,7 +219,7 @@ export const BossAiModulesPanel: React.FC<BossAiModulesPanelProps> = ({
   };
 
   const cardClass = isLight
-    ? 'rounded-xl border border-slate-200 bg-white shadow-xs'
+    ? 'rounded-xl border border-slate-200 bg-white '
     : 'rounded-xl border border-slate-800 bg-slate-900/75';
   const subCardClass = isLight
     ? 'rounded-lg border border-slate-200/80 bg-slate-50/90'
@@ -277,7 +277,7 @@ export const BossAiModulesPanel: React.FC<BossAiModulesPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <Sparkles className={`h-4 w-4 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
+              <Cpu className={`h-4 w-4 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
               <h2 className={`text-base font-semibold ${headingClass}`}>
                 {L('全域核心 AI 引擎总览与实时调度', 'Core AI Modules & Expressive Voice Control')}
               </h2>
@@ -662,7 +662,7 @@ export const BossAiModulesPanel: React.FC<BossAiModulesPanelProps> = ({
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className={`flex h-9 w-9 items-center justify-center rounded-lg ${isLight ? 'bg-violet-50 text-violet-700 border border-violet-200' : 'bg-violet-500/15 text-violet-300 border border-violet-400/25'}`}>
+                <div className={`flex h-9 w-9 items-center justify-center rounded-lg ${isLight ? 'bg-slate-50 text-slate-700 border border-slate-200' : 'bg-slate-500/15 text-slate-300 border border-slate-400/25'}`}>
                   <Waves className="h-4 w-4" />
                 </div>
                 <div>

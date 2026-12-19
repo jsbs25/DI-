@@ -1754,12 +1754,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* TABLET (768px–1023px): Collapsible Sidebar Drawer */}
       {tabletSidebarOpen && (
         <div
-          className="fixed inset-0 z-40 lg:hidden bg-black/35 backdrop-blur-[1px]"
+          className="fixed inset-0 z-40 lg:hidden bg-black/35 -[1px]"
           onClick={() => setTabletSidebarOpen(false)}
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="one-library-drawer w-64 h-full bg-white/90 dark:bg-black/90 backdrop-blur-xl border-e border-[#E5E3DF] dark:border-white/[0.08] shadow-2xl"
+            className="one-library-drawer w-64 h-full bg-white/90 dark:bg-black/90 border-e border-[#E5E3DF] dark:border-white/[0.08]"
           >
             {renderSidebarContent()}
           </aside>
@@ -1782,7 +1782,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             <button
               type="button"
               onClick={() => setNavSection('search')}
-              className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-2xl flex items-center gap-2.5 text-[15px] text-[var(--i2-text-tertiary)] bg-[#EFECE7] dark:bg-[var(--i2-fill-secondary)] text-start"
+              className="flex-1 min-w-0 min-h-[44px] px-3.5 rounded-lg flex items-center gap-2.5 text-[15px] text-[var(--i2-text-tertiary)] bg-[#EFECE7] dark:bg-[var(--i2-fill-secondary)] text-start"
             >
               <Search className="w-[17px] h-[17px] text-[#868179] shrink-0" />
               <span className="truncate">{searchQuery || t.searchPlaceholder}</span>
@@ -1792,7 +1792,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               onClick={() => setImportModalOpen(true)}
               aria-label={locale === 'en' ? 'Import PDF or EPUB file' : locale === 'ar' ? 'استيراد ملف PDF أو EPUB' : '外部导入 PDF / EPUB 文件'}
               title={locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}
-              className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white shadow-sm hover:opacity-95 active:scale-95 transition-all"
+              className="shrink-0 w-11 h-11 rounded-full flex items-center justify-center bg-[#9B5B2E] text-white hover:opacity-95 active:scale-95 transition-all"
             >
               <Upload className="w-[18px] h-[18px]" />
             </button>
@@ -1887,7 +1887,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                 openReader(book);
                               }
                             }}
-                            className="snap-start shrink-0 w-[260px] sm:w-[276px] cursor-pointer rounded-2xl bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] p-3 flex items-center gap-3.5 shadow-[0_2px_10px_rgba(24,20,14,0.05)] hover:border-[var(--i2-border-strong)] transition-all"
+                            className="snap-start shrink-0 w-[260px] sm:w-[276px] cursor-pointer rounded-lg bg-[var(--i2-surface-elevated)] border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] p-3 flex items-center gap-3.5 hover:border-[var(--i2-border-strong)] transition-all"
                           >
                             <BookCover
                               src={book.coverImage}
@@ -1956,7 +1956,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                           {/* Reading Now Spotlight Hero Card */}
                           {primaryBook && (
                             <div
-                              className={`relative overflow-hidden rounded-[26px] border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/85 dark:bg-[var(--i2-surface-elevated)] backdrop-blur-xl p-5 sm:p-6 shadow-[0_8px_30px_rgba(33,28,22,0.05)] flex flex-col sm:flex-row items-center sm:items-stretch gap-5 ${
+                              className={`relative overflow-hidden rounded-xl border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/85 dark:bg-[var(--i2-surface-elevated)]  p-5 sm:p-6  flex flex-col sm:flex-row items-center sm:items-stretch gap-5 ${
                                 goalCollapsed ? '' : 'lg:col-span-7'
                               }`}
                             >
@@ -1979,7 +1979,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                   language={primaryBook.language}
                                   size="lg"
                                   progress={primaryPct}
-                                  className="shadow-[0_14px_32px_rgba(24,20,14,0.20)] transition-transform duration-300 group-hover:-translate-y-1"
+                                  className="transition-transform duration-300 group-hover:-translate-y-1"
                                 />
                               </button>
                               <div dir={primaryRtl ? 'rtl' : 'ltr'} className="relative z-10 flex-1 min-w-0 flex flex-col justify-between text-center sm:text-start">
@@ -2026,7 +2026,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => openReader(primaryBook)}
-                                      className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-full text-[13px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity shadow-sm"
+                                      className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-full text-[13px] font-medium bg-[#1E1D1B] text-white dark:bg-[#F2ECE0] dark:text-[#181715] hover:opacity-90 transition-opacity"
                                     >
                                       <BookOpen className="w-3.5 h-3.5" />
                                       {primaryPct > 0 ? t.continueBtn : t.startReading}
@@ -2049,7 +2049,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
                           {/* Collapsible Daily Reading Goal Ring Card */}
                           {goalCollapsed ? (
-                            <div className="rounded-2xl border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/75 dark:bg-[var(--i2-surface-elevated)] backdrop-blur-xl px-4 py-2.5 flex items-center justify-between gap-3">
+                            <div className="rounded-lg border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/75 dark:bg-[var(--i2-surface-elevated)] px-4 py-2.5 flex items-center justify-between gap-3">
                               <div className="flex items-center gap-3 min-w-0">
                                 <svg className="w-8 h-8 -rotate-90 shrink-0" viewBox="0 0 36 36">
                                   <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" strokeOpacity="0.10" strokeWidth="3.2" />
@@ -2088,7 +2088,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                             </div>
                           ) : (
                             <div
-                              className={`relative rounded-[26px] border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/85 dark:bg-[var(--i2-surface-elevated)] backdrop-blur-xl px-5 py-5 flex flex-col justify-between shadow-[0_8px_30px_rgba(33,28,22,0.05)] ${
+                              className={`relative rounded-xl border border-[#E7E1D6] dark:border-[var(--i2-border)] bg-white/85 dark:bg-[var(--i2-surface-elevated)]  px-5 py-5 flex flex-col justify-between  ${
                                 primaryBook ? 'lg:col-span-5' : 'lg:col-span-12'
                               }`}
                             >
@@ -2469,7 +2469,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                       {booklists.map((bl) => (
                         <div
                           key={bl.id}
-                          className="rounded-2xl border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] p-4 space-y-2.5"
+                          className="rounded-lg border border-[var(--i2-card-border)] dark:border-[var(--i2-border)] bg-[var(--i2-surface-elevated)] p-4 space-y-2.5"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
@@ -2920,12 +2920,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* TABLET & MOBILE (<1280px): Slide-Over / Full Book Detail Sheet */}
       {mobileInspectorOpen && selectedBook && (
         <div
-          className="fixed inset-0 z-40 xl:hidden bg-black/40 backdrop-blur-[1px] flex justify-end"
+          className="fixed inset-0 z-40 xl:hidden bg-black/40 -[1px] flex justify-end"
           onClick={() => setMobileInspectorOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:w-[380px] h-full shadow-2xl"
+            className="w-full sm:w-[380px] h-full"
           >
             <BookInspector
               book={selectedBook}
@@ -2961,8 +2961,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       {/* Drag-and-drop PDF / EPUB overlay across the library */}
       {libraryDropActive && (
-        <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center bg-black/35 backdrop-blur-sm p-6">
-          <div className="rounded-3xl border-2 border-dashed border-[#9B5B2E] bg-[var(--i2-surface-elevated)]/95 px-10 py-8 text-center shadow-2xl">
+        <div className="fixed inset-0 z-50 pointer-events-none flex items-center justify-center bg-black/35 p-6">
+          <div className="rounded-xl border-2 border-dashed border-[#9B5B2E] bg-[var(--i2-surface-elevated)]/95 px-10 py-8 text-center">
             <Upload className="w-8 h-8 mx-auto text-[#9B5B2E]" />
             <p className="mt-3 text-[16px] font-semibold text-[var(--i2-text)]">
               {locale === 'en'

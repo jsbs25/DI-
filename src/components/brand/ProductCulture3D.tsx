@@ -609,7 +609,7 @@ export const ProductCulture3D: React.FC<ProductCulture3DProps> = ({
 
       {/* Discreet Apple-style spatial control capsule tucked out of the center AI zone */}
       <div className="pointer-events-none fixed top-[calc(3.95rem+env(safe-area-inset-top))] right-3 md:top-auto md:right-auto md:bottom-7 md:left-[5.5rem] z-20">
-        <div className="pointer-events-auto inline-flex items-center rounded-full border border-white/14 bg-[#070B16]/72 backdrop-blur-2xl divide-x divide-white/10 shadow-lg overflow-hidden">
+        <div className="pointer-events-auto inline-flex items-center rounded-full border border-white/14 bg-[#141619]/72 divide-x divide-white/10 overflow-hidden">
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
@@ -648,7 +648,7 @@ export const ProductCulture3D: React.FC<ProductCulture3DProps> = ({
       {/* Minimal Top Hint when Inspecting Fullscreen */}
       {immersive && (
         <div className="pointer-events-none absolute inset-x-0 top-[calc(4rem+env(safe-area-inset-top))] z-20 mx-auto flex max-w-[1360px] items-center justify-between px-4 sm:px-8 md:pl-[5.5rem]">
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/14 bg-[#070B16]/78 backdrop-blur-2xl px-3.5 py-2 text-xs">
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/14 bg-[#141619]/78 px-3.5 py-2 text-xs">
             <Compass className="h-3.5 w-3.5 text-[#8ECFFF]" />
             <span className="font-medium text-[#F7F5F0]">
               {conceptMeta.name} · {conceptMeta.zhName}
@@ -657,7 +657,7 @@ export const ProductCulture3D: React.FC<ProductCulture3DProps> = ({
           <button
             type="button"
             onClick={() => setExpanded((e) => !e)}
-            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#070B16]/78 backdrop-blur-2xl px-3.5 py-2 text-xs text-[#F7F5F0] hover:border-[#8ECFFF] cursor-pointer"
+            className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-[#141619]/78 px-3.5 py-2 text-xs text-[#F7F5F0] hover:border-[#8ECFFF] cursor-pointer"
           >
             <Maximize2 className="h-3.5 w-3.5 text-[#8ECFFF]" />
             <span>{expanded ? (isZh ? '合拢' : 'Assemble') : (isZh ? '展开' : 'Explode')}</span>

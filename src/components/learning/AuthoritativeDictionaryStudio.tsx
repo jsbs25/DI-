@@ -256,7 +256,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
           </div>
 
           {showSuggestions && suggestions.length > 0 && (
-            <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] p-1.5 shadow-xl">
+            <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] p-1.5">
               {suggestions.map((sug) => (
                 <button
                   key={sug}
@@ -312,7 +312,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
 
       {/* Error / Loading / Rich Dictionary Entry */}
       {error && (
-        <div className="rounded-2xl border border-[var(--i2-danger)]/30 bg-[var(--i2-danger)]/10 px-4 py-3 text-xs text-[var(--i2-danger)]">
+        <div className="rounded-lg border border-[var(--i2-danger)]/30 bg-[var(--i2-danger)]/10 px-4 py-3 text-xs text-[var(--i2-danger)]">
           {error}
         </div>
       )}
@@ -424,7 +424,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                   {entry.senses.map((sense, idx) => (
                     <li
                       key={idx}
-                      className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4"
+                      className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4"
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[var(--color-one-accent)]/15 text-[11px] font-bold text-[var(--color-one-accent)]">
@@ -504,7 +504,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
             {/* Right: Collocations, Usage Note, Etymology, Synonyms/Antonyms */}
             <div className="space-y-4">
               {entry.collocations.length > 0 && (
-                <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4">
+                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4">
                   <h4 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-one-accent)]">
                     {isZh ? '高频搭配 Collocations' : 'Collocations'}
                   </h4>
@@ -520,7 +520,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
               )}
 
               {entry.usageNote && (
-                <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4">
+                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4">
                   <h4 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-one-text)]">
                     <BookOpen className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
                     <span>{isZh ? '用法与语域辨析' : 'Usage Note'}</span>
@@ -532,7 +532,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
               )}
 
               {entry.etymology && (
-                <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4">
+                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4">
                   <h4 className="text-xs font-semibold text-[var(--color-one-text)]">
                     {isZh ? '词源解析 Etymology' : 'Etymology'}
                   </h4>
@@ -543,7 +543,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
               )}
 
               {(entry.synonyms.length > 0 || entry.antonyms.length > 0 || entry.related.length > 0) && (
-                <div className="rounded-2xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4 space-y-3">
+                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4 space-y-3">
                   {entry.synonyms.length > 0 && (
                     <div>
                       <p className="text-[11px] font-semibold text-[var(--color-one-text-dim)]">

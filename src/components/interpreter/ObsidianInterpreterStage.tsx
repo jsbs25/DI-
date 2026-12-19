@@ -288,7 +288,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
             <button
               type="button"
               onClick={workspaceTab !== 'live' ? onBackToLive : undefined}
-              className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] px-3.5 backdrop-blur-md transition-colors hover:border-[var(--obs-border-strong)] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex h-10 items-center gap-2 rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] px-3.5 transition-colors hover:border-[var(--obs-border-strong)] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span
                 className="flex h-4 w-4 items-center justify-center rounded-full border"
@@ -312,7 +312,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
           {workspaceTab === 'live' ? (
             <nav
               aria-label={isZh ? '同传视图模式' : 'Interpreter view mode'}
-              className="flex shrink-0 items-center rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] p-1 backdrop-blur-md"
+              className="flex shrink-0 items-center rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] p-1"
             >
               {(
                 [
@@ -343,7 +343,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
             <button
               type="button"
               onClick={onBackToLive}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] px-4 text-[12.5px] font-medium text-[var(--obs-text)] backdrop-blur-md transition-colors hover:border-[var(--obs-border-strong)] whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] px-4 text-[12.5px] font-medium text-[var(--obs-text)] transition-colors hover:border-[var(--obs-border-strong)] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>{isZh ? '返回同传画布' : 'Back to Live'}</span>
@@ -356,7 +356,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label={isZh ? '打开历史与高级菜单' : 'Open history and tools'}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] text-[var(--obs-text-secondary)] backdrop-blur-md transition-colors hover:border-[var(--obs-border-strong)] hover:text-[var(--obs-text)] cursor-pointer"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] text-[var(--obs-text-secondary)] transition-colors hover:border-[var(--obs-border-strong)] hover:text-[var(--obs-text)] cursor-pointer"
             >
               <MoreHorizontal className="h-4 w-4" />
             </button>
@@ -417,7 +417,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                 <button
                   type="button"
                   onClick={() => onToggleListen('A')}
-                  className="inline-flex min-h-[44px] items-center gap-2.5 rounded-full border px-6 py-2.5 text-[13.5px] font-medium backdrop-blur-md transition-all duration-200 active:scale-[0.98] whitespace-nowrap cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center gap-2.5 rounded-full border px-6 py-2.5 text-[13.5px] font-medium transition-all duration-200 active:scale-[0.98] whitespace-nowrap cursor-pointer"
                   style={{
                     borderColor: isListening ? 'var(--obs-accent)' : 'var(--obs-border-strong)',
                     backgroundColor: isListening ? 'var(--obs-accent-soft)' : 'var(--obs-surface)',
@@ -441,7 +441,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                 <button
                   type="button"
                   onClick={() => onChangeViewMode('compare')}
-                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] px-6 py-2.5 text-[13.5px] font-medium text-[var(--obs-text-secondary)] backdrop-blur-md transition-colors hover:border-[var(--obs-border-strong)] hover:text-[var(--obs-text)] whitespace-nowrap cursor-pointer"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] px-6 py-2.5 text-[13.5px] font-medium text-[var(--obs-text-secondary)] transition-colors hover:border-[var(--obs-border-strong)] hover:text-[var(--obs-text)] whitespace-nowrap cursor-pointer"
                 >
                   <span>{isZh ? '退出沉浸' : 'Exit Immersive'}</span>
                 </button>
@@ -479,7 +479,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                 <div
                   role="group"
                   aria-label={isZh ? '译文语风' : 'Translation tone'}
-                  className="flex shrink-0 items-center rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] p-0.5 backdrop-blur-md"
+                  className="flex shrink-0 items-center rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface)] p-0.5"
                 >
                   {(
                     [
@@ -515,7 +515,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
               >
                 {/* TOP / LEFT CARD: Source Language (rotates 180° smoothly in Face-to-Face mode) */}
                 <section
-                  className="flex min-h-[250px] flex-1 flex-col justify-between rounded-[26px] border border-[var(--obs-border)] bg-[var(--obs-surface)] p-5 backdrop-blur-xl transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:min-h-[300px] sm:p-6"
+                  className="flex min-h-[250px] flex-1 flex-col justify-between rounded-xl border border-[var(--obs-border)] bg-[var(--obs-surface)] p-5 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:min-h-[300px] sm:p-6"
                   style={{
                     transform: isFaceToFace ? 'rotate(180deg)' : 'rotate(0deg)',
                   }}
@@ -670,7 +670,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                     type="button"
                     onClick={handleSwapClick}
                     aria-label={isZh ? '互换语言' : 'Swap languages'}
-                    className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--obs-border-strong)] bg-[var(--obs-bg-elevated)] text-[var(--obs-text-secondary)] shadow-sm transition-all duration-200 hover:border-[var(--obs-accent)] hover:text-[var(--obs-text)] active:scale-95 cursor-pointer"
+                    className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--obs-border-strong)] bg-[var(--obs-bg-elevated)] text-[var(--obs-text-secondary)] transition-all duration-200 hover:border-[var(--obs-accent)] hover:text-[var(--obs-text)] active:scale-95 cursor-pointer"
                     style={{
                       transform: swapSpin ? 'rotate(180deg)' : 'rotate(0deg)',
                     }}
@@ -680,7 +680,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                 </div>
 
                 {/* BOTTOM / RIGHT CARD: Target Translation */}
-                <section className="flex min-h-[250px] flex-1 flex-col justify-between rounded-[26px] border border-[var(--obs-border)] bg-[var(--obs-surface)] p-5 backdrop-blur-xl sm:min-h-[300px] sm:p-6">
+                <section className="flex min-h-[250px] flex-1 flex-col justify-between rounded-xl border border-[var(--obs-border)] bg-[var(--obs-surface)] p-5 sm:min-h-[300px] sm:p-6">
                   {/* Card Top Bar */}
                   <div className="flex items-center justify-between gap-3">
                     <button
@@ -758,7 +758,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                         className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--obs-border)] bg-[var(--obs-surface-inset)] text-[var(--obs-text-secondary)] transition-colors hover:border-[var(--obs-border-strong)] hover:text-[var(--obs-text)] disabled:opacity-35 cursor-pointer"
                       >
                         <Volume2
-                          className={`h-4 w-4 ${replayingSegId && latestCard?.segment?.id === replayingSegId ? 'animate-pulse' : ''}`}
+                          className={`h-4 w-4 ${replayingSegId && latestCard?.segment?.id === replayingSegId ? '' : ''}`}
                         />
                       </button>
 
@@ -810,7 +810,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
 
               {/* Collapsible Recent Transcript Strip (keeps main stage serene while making full session turns accessible) */}
               {historyPeekOpen && finalizedCards.length > 0 && (
-                <div className="mt-4 rounded-[22px] border border-[var(--obs-border)] bg-[var(--obs-surface)] p-4 backdrop-blur-xl">
+                <div className="mt-4 rounded-xl border border-[var(--obs-border)] bg-[var(--obs-surface)] p-4">
                   <div className="mb-3 flex items-center justify-between">
                     <span className="text-[12px] font-medium text-[var(--obs-text-secondary)]">
                       {isZh ? '本次会话记录' : 'Session Transcript'}
@@ -877,10 +877,10 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
         <div className="fixed inset-0 z-50 flex justify-end">
           <div
             onClick={() => setDrawerOpen(false)}
-            className="absolute inset-0 bg-black/50 backdrop-blur-xs"
+            className="absolute inset-0 bg-black/50"
           />
           <aside
-            className="relative z-10 flex h-full w-full max-w-[320px] flex-col border-l border-[var(--obs-border)] bg-[var(--obs-bg-elevated)] p-5 shadow-2xl"
+            className="relative z-10 flex h-full w-full max-w-[320px] flex-col border-l border-[var(--obs-border)] bg-[var(--obs-bg-elevated)] p-5"
             style={{ paddingTop: 'calc(var(--one-safe-top, 0px) + 1.25rem)' }}
           >
             <div className="mb-5 flex items-center justify-between">
@@ -912,7 +912,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                   setDrawerOpen(false);
                   onOpenArchive();
                 }}
-                className="flex min-h-[46px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+                className="flex min-h-[46px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
               >
                 <span className="flex items-center gap-3">
                   <History className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -926,7 +926,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                   setDrawerOpen(false);
                   onOpenNotes();
                 }}
-                className="flex min-h-[46px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+                className="flex min-h-[46px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
               >
                 <span className="flex items-center gap-3">
                   <FileText className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -940,7 +940,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                   setDrawerOpen(false);
                   onOpenQrShare();
                 }}
-                className="flex min-h-[46px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+                className="flex min-h-[46px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
               >
                 <span className="flex items-center gap-3">
                   <QrCode className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -958,7 +958,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                 onClick={() => {
                   onToggleEarbudMode();
                 }}
-                className="flex min-h-[46px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+                className="flex min-h-[46px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
               >
                 <span className="flex items-center gap-3">
                   <Headphones className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -975,7 +975,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                   setDrawerOpen(false);
                   onOpenSettings();
                 }}
-                className="flex min-h-[46px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+                className="flex min-h-[46px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
               >
                 <span className="flex items-center gap-3">
                   <SlidersHorizontal className="h-4 w-4 text-[var(--obs-accent)]" />
@@ -989,7 +989,7 @@ export const ObsidianInterpreterStage: React.FC<ObsidianInterpreterStageProps> =
                   <button
                     type="button"
                     onClick={onToggleTheme}
-                    className="flex min-h-[46px] w-full items-center justify-between rounded-2xl px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
+                    className="flex min-h-[46px] w-full items-center justify-between rounded-lg px-3.5 text-left text-[13.5px] text-[var(--obs-text)] transition-colors hover:bg-[var(--obs-pill-bg)] cursor-pointer"
                   >
                     <span className="flex items-center gap-3">
                       {isDark ? (
