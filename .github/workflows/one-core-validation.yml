@@ -36,7 +36,7 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci --legacy-peer-deps --include=dev --no-audit --no-fund
+        run: npm install --legacy-peer-deps --include=dev --no-audit --no-fund
 
       - name: ONE CORE capability score regression
         run: npm run test:one-core
