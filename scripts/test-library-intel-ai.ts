@@ -528,7 +528,7 @@ async function main(): Promise<void> {
       check(
         '游客清单不泄露私密书，只包含共享书',
         !guestList.documents?.some((d) => d.id === book1.docId) &&
-          guestList.documents?.some((d) => d.id === book3.docId),
+          Boolean(guestList.documents?.some((d) => d.id === book3.docId)),
       );
       const bGetDoc = await fetch(`${base}/api/library-intel/documents/${book1.docId}`, {
         headers: { 'x-test-user': userB },
