@@ -3,9 +3,8 @@ import type { User, Post, GlobeUserNode, GlobeCountryStat, Conversation, Creator
 import { translations } from './i18n/translations.ts';
 import { Navbar } from './components/layout/Navbar.tsx';
 // 入场动画已撤（2026-12-13 用户下令「入场动画不要」）：组件代码保留在 components/home/EntranceSplash.tsx，不再渲染入口，打开直接进庭院。
-import { HomeBottomNav } from './components/home/HomeBottomNav.tsx';
 import { OneHome } from './components/home/OneHome.tsx';
-import { getCompanionEdition, getMemberCompanionEdition, type MemberCompanionGender } from './components/ai/companionEditions.ts';
+import { getCompanionEdition } from './components/ai/companionEditions.ts';
 import { GlobalMessenger, type MessengerQuickAction, type IncomingMessengerAlert, type MessengerUnreadSummary } from './components/chat/GlobalMessenger.tsx';
 // 悬浮 AI 已下线（2026-12-01 用户定版）：组件代码保留在 components/ai/HolographicAICompanion.tsx，不再渲染入口。
 import { CoupleCallOverlay } from './components/ai/CoupleCallOverlay.tsx';
@@ -330,17 +329,6 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   // 001/002 专属：拥有爱情的主界面（普通会员没有）
   const loveEdition = getCompanionEdition(currentUser?.memberNumber);
-  // 底部导航正中间的活 AI 形象（与原主页 OneHome 同一解析逻辑，阶段 3 提升到 App 常驻挂载）
-  const navCompanionEdition = useMemo(() => {
-    const exclusive = getCompanionEdition(currentUser?.memberNumber);
-    if (exclusive) return exclusive;
-    let gender: MemberCompanionGender | null = null;
-    try {
-      const saved = localStorage.getItem('eo-member-companion-gender') ?? localStorage.getItem('eo_companion_gender');
-      if (saved === 'boy' || saved === 'girl') gender = saved;
-    } catch { /* ignore */ }
-    return getMemberCompanionEdition(gender);
-  }, [currentUser?.memberNumber]);
   // 002 粉色范围定版：只有庭院主页（globe）的文字/界面是粉色；
   // 建筑原色、顶栏原色、点进功能页后全部恢复原来的颜色。
   // 粉色跟账号走（妻子 002），不跟伴侣形象走。
@@ -1241,10 +1229,6 @@ export default function App() {
   // 平板/电脑端左侧导航所有页常驻（2026-12-15 用户定版：实时翻译/AI 中心也不许消失）；
   // 仅 Boss 会话、沉浸模式、阅读器沉浸阅读时隐藏。
   const showDesktopSidebar = !isBossSession && !immersive && !libraryReaderActive;
-  // 阶段 3：手机底部悬浮导航常驻（HomeBottomNav，正中间活 AI）。悬浮式 + 内容区底部留足间距（各页签 wrapper 的 pb），不遮挡内容；
-  // aihub 是视口锁定全屏工作区（底部有输入框），隐藏导航防遮挡，靠左上角返回键与桌面侧栏切换。
-  // chat（通话/通讯中心）Boss 2026-12-03 点名恢复底部导航：内容区 pb 已留导航高度（见下方 workspaceClassName），不挡输入框。
-  const showMobileNav = !isBossSession && !immersive; // 底导航全页常驻含 AI 中心/同传（2026-12-15 定版）
 
   return (
     <PlayerProvider>
@@ -1656,23 +1640,6 @@ export default function App() {
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
         </button>
-      )}
-      {/* 阶段 3：手机底部悬浮导航常驻（正中间活 AI）。002 粉色只在主页，专属叫法全站一致；功能页恢复原色 */}
-      {showMobileNav && !libraryReaderActive && (
-        <HomeBottomNav
-          lang={lang}
-          currentTab={currentTab}
-          onSelectTab={navigateToTab}
-          unreadCommCount={Math.max(
-            conversations.reduce((s, c) => s + Number(c.unreadCount || 0), 0),
-            unreadSummary.totalBadge
-          )}
-          pinkTheme={currentUser?.memberNumber === '00002' && currentTab === 'globe'}
-          wifeNames={currentUser?.memberNumber === '00002'}
-          hideCommunication={!currentUser}
-          companionEdition={navCompanionEdition}
-          onOpenAiChat={() => navigateToTab('aihub')}
-        />
       )}
     </div>
     </PlayerProvider>
