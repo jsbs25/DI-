@@ -1,0 +1,22 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [],
+  "files": [
+    "src/types/pdfjs-worker.d.ts",
+    "src/types/index.ts",
+    "src/components/library/DigitalLibrary.tsx",
+    "src/components/library/intel/LibraryIntelligenceWorkspace.tsx",
+    "src/components/library/intel/LibraryIntelHome.tsx",
+    "src/components/library/intel/KnowledgePanel.tsx",
+    "src/components/library/intel/StudyPanel.tsx",
+    "src/components/library/intel/ResearchRoom.tsx",
+    "src/components/library/intel/api.ts",
+    "src/components/library/one/libraryTypes.ts",
+    "src/components/library/one/OneBookReader.tsx",
+    "src/components/library/one/PdfReader2.tsx",
+    "src/components/browser/PdfDocumentViewer.tsx",
+    "src/utils/pdfEbookExtractor.ts",
+    "src/utils/wordLookup.ts",
+    "scripts/test-library-instant-performance.ts"
+  ]
+}
