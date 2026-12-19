@@ -13,6 +13,7 @@ import {
   type EvalSuiteResult,
 } from './evalSuite.ts';
 import { oneAiRouter } from './router.ts';
+import { buildOneCoreSnapshot } from './coreControlPlane.ts';
 import { createSelfDevRouter } from './selfDevRoutes.ts';
 import { distillFromEvalResult, isTeacherDistillEnabled } from '../ai/teacherDistill.ts';
 import { aiMemoryStore } from '../ai/memoryStore.ts';
@@ -57,6 +58,11 @@ export function createOneAiAdminRouter(resolveSessionUser: (req: express.Request
     if (!admin) return;
     (req as any).__oneAiAdmin = admin;
     next();
+  });
+
+  // ONE CORE snapshot is read-only: it exposes measured capability and routing readiness, never provider secrets.
+  router.get('/core/snapshot', (_req, res) => {
+    res.json({ success: true, snapshot: buildOneCoreSnapshot() });
   });
 
   router.get('/overview', (_req, res) => {
