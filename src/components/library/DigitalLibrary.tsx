@@ -1173,10 +1173,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     ) => {
       const now = new Date().toISOString();
       if (intelDocumentOwnersRef.current.get(book.id) === storageOwnerId) {
+        const currentLocation = detail?.readerLocation || intelReaderLocationsRef.current.get(book.id);
+        if (currentLocation) intelReaderLocationsRef.current.set(book.id, currentLocation);
         void libraryIntelApi.saveProgress(
           book.id,
           Math.max(0, Math.min(1, pct / 100)),
-          detail?.readerLocation?.locator as unknown as Record<string, unknown> | undefined,
+          currentLocation?.locator as unknown as Record<string, unknown> | undefined,
         ).catch(() => {});
       }
 
@@ -2527,7 +2529,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               <LibraryIntelligenceWorkspace
                 theme={theme}
                 onOpenDoc={(docId) => void openIntelDocument(docId)}
-                onSyncExistingShelf={syncExistingShelfBooks}
+                onSyncExistingShelf={currentUser?.id ? syncExistingShelfBooks : undefined}
               />
             )}
 
