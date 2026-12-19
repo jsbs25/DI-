@@ -14135,8 +14135,8 @@ async function startServer() {
     }
 
     const text = readableChapters
-      .map((chapter) => [chapter.title, chapter.content].filter(Boolean).join('\\n'))
-      .join('\\n\\n');
+      .map((chapter) => [chapter.title, chapter.content].filter(Boolean).join('\n'))
+      .join('\n\n');
     const byteLength = Buffer.byteLength(text, 'utf8');
     if (byteLength > 64 * 1024 * 1024) {
       return res.status(413).json({ success: false, error: '正文超过 64MB 索引上限，请拆分后再索引。' });
