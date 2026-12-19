@@ -419,7 +419,10 @@ export const libraryIntelApi = {
       chunkId: String(h.chunkId ?? ''),
       docId: String(h.docId ?? ''),
       docTitle: String(h.docTitle ?? ''),
+      chapterTitle: String(h.chapterTitle ?? ''),
+      page: typeof h.page === 'number' ? h.page : undefined,
       text: String(h.text ?? ''),
+      snippet: String(h.snippet ?? h.quote ?? ''),
       score: Number(h.score ?? 0),
       citation: {
         docId: String(h.docId ?? ''),
