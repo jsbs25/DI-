@@ -5,7 +5,7 @@ import type {
   ProviderRecord,
 } from './types.ts';
 import { oneAiDb } from './db.ts';
-import { getCapabilityScore, getTaskEvaluationScore, type CoreCapabilityKey } from './coreScoring.ts';
+import { getCapabilityScore, getTaskEvaluationScore, hasSufficientTaskEvidence, type CoreCapabilityKey } from './coreScoring.ts';
 import { isOneAiSwitchOn } from '../ai/oneAiSwitches.ts';
 
 const EVALUATION_CACHE_TTL_MS = 15_000;
@@ -151,7 +151,6 @@ export function buildOneCoreSnapshot() {
       enabled: endpoint.enabled,
       isFreeTier: endpoint.isFreeTier,
       routable,
-      routingQualified: Boolean(evaluation && evaluation.totalCases >= 12),
       latestEvaluation: evaluation ? {
         suiteVersion: evaluation.suiteVersion,
         overallScore: evaluation.overallScore,
@@ -185,7 +184,7 @@ export function buildOneCoreSnapshot() {
         avgTtftMs: evaluation?.avgTtftMs ?? endpoint.avgTtftMs,
         evaluatedAt: evaluation?.runAt || null,
         suiteVersion: evaluation?.suiteVersion || null,
-        routingQualified: Boolean(evaluation && evaluation.totalCases >= 12),
+        routingQualified: hasSufficientTaskEvidence(evaluation, definition.taskType),
         routable: routableEndpointIds.has(endpoint.endpointId),
       }];
     }).sort((a, b) => b.score - a.score || a.avgTtftMs - b.avgTtftMs);
@@ -209,8 +208,9 @@ export function buildOneCoreSnapshot() {
       routingUsesSpecialistScores: true,
       specialistScoreBlend: 0.25,
       minEvaluationCasesForRouting: 12,
-      noteZh: '专业榜单展示真实保存的评测成绩；当前 one-eval-v1.0 只有 5 题，少于 12 题不会影响生产路由。达到至少 12 题后，专业成绩才以 25% 权重辅助调度；不自动停用或删除模型。',
-      noteEn: 'Boards show saved benchmark results. The current one-eval-v1.0 suite has only 5 cases, so it does not affect production routing until an endpoint has at least 12 evaluated cases. Qualified specialist scores then influence routing at 25%; no endpoint is auto-disabled or deleted.',
+      minDimensionCasesForRouting: 3,
+      noteZh: '专业榜单展示真实保存的评测成绩；生产路由要求至少 12 道总题，且对应专业维度至少 3 题。当前 5 题基准只用于初步展示，不会左右正式调度。达到样本门槛后，专业成绩才以 25% 权重辅助路由；不自动停用或删除模型。',
+      noteEn: 'Boards show saved benchmark results. Production routing requires at least 12 total cases and at least 3 cases in the matching capability dimension. The current 5-case baseline is display-only. Qualified specialist scores then influence routing at 25%; no endpoint is auto-disabled or deleted.',
     },
     metrics: {
       providers: providers.length,

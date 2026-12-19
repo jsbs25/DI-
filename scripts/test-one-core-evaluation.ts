@@ -23,6 +23,7 @@ const qualifiedEvaluation: EvaluationRunRecord = {
   ...evaluation,
   passedCases: 10,
   totalCases: 12,
+  reportJson: "[{\"dimension\":\"reasoning\",\"passed\":true},{\"dimension\":\"reasoning\",\"passed\":true},{\"dimension\":\"reasoning\",\"passed\":true},{\"dimension\":\"coding\",\"passed\":true},{\"dimension\":\"coding\",\"passed\":true},{\"dimension\":\"coding\",\"passed\":true},{\"dimension\":\"multilingual\",\"passed\":true},{\"dimension\":\"multilingual\",\"passed\":true},{\"dimension\":\"multilingual\",\"passed\":true},{\"dimension\":\"json\",\"passed\":true},{\"dimension\":\"json\",\"passed\":true},{\"dimension\":\"json\",\"passed\":true}]",
 };
 assert.equal(getTaskEvaluationScore(qualifiedEvaluation, 'D'), 92);
 assert.equal(getTaskEvaluationScore(qualifiedEvaluation, 'C'), 88);
@@ -34,5 +35,6 @@ assert.equal(getTaskEvaluationScore(qualifiedEvaluation, 'A'), 84);
 assert.equal(getCapabilityScore(evaluation, 'coding'), 92);
 assert.equal(getCapabilityScore(undefined, 'coding'), null);
 assert.equal(getTaskEvaluationScore(undefined, 'D'), null);
+assert.equal(getTaskEvaluationScore({ ...qualifiedEvaluation, reportJson: '[]' }, 'D'), null);
 
-console.log('ONE CORE capability-score mapping: 11 assertions passed.');
+console.log('ONE CORE capability-score mapping: 12 assertions passed.');

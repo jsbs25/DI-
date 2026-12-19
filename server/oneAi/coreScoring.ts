@@ -6,13 +6,36 @@ export type CoreCapabilityKey = 'reasoning' | 'coding' | 'multilingual' | 'struc
  * Maps an actual endpoint evaluation to the task family it can inform.
  * A missing evaluation is null (never a fabricated zero score).
  */
+export function hasSufficientTaskEvidence(
+  evaluation: EvaluationRunRecord | null | undefined,
+  taskType: AiTaskType
+): boolean {
+  if (!evaluation || evaluation.totalCases < 12) return false;
+  const requiredDimension = taskType === 'C' || taskType === 'M'
+    ? 'reasoning'
+    : taskType === 'D'
+      ? 'coding'
+      : taskType === 'E' || taskType === 'F'
+        ? 'multilingual'
+        : taskType === 'K'
+          ? 'json'
+          : null;
+  if (!requiredDimension) return true;
+  try {
+    const report = JSON.parse(evaluation.reportJson) as Array<{ dimension?: string }>;
+    return Array.isArray(report) && report.filter((item) => item?.dimension === requiredDimension).length >= 3;
+  } catch {
+    return false;
+  }
+}
+
 export function getTaskEvaluationScore(
   evaluation: EvaluationRunRecord | null | undefined,
   taskType: AiTaskType
 ): number | null {
-  // The current endpoint baseline is only five cases. Show those results in the
-  // dashboard, but do not let such a small sample change production routing.
-  if (!evaluation || evaluation.totalCases < 12) return null;
+  // Require at least 12 total cases and at least 3 cases for the task's own
+  // benchmark dimension. Small or malformed samples never affect production routing.
+  if (!hasSufficientTaskEvidence(evaluation, taskType)) return null;
 
   let value: number;
   switch (taskType) {
