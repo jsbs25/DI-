@@ -37,6 +37,9 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
+      - name: Library UI and reader TypeScript
+        run: npx tsc --noEmit --project tsconfig.library-integration.json
+
       - name: Existing bookshelf and privacy regression
         env:
           ONE_LIBRARY_TEST_SKIP_PRODUCTION_DATA_CHECK: "1"
