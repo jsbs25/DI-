@@ -634,7 +634,7 @@ export const OneAiAdminConsole: React.FC<OneAiAdminConsoleProps> = ({
                       { label: isZh ? '服务商' : 'Providers', value: coreSnapshot.metrics?.providers ?? 0 },
                       { label: isZh ? '模型端点' : 'Endpoints', value: coreSnapshot.metrics?.endpoints ?? 0 },
                       { label: isZh ? '正式准入' : 'Approved', value: coreSnapshot.metrics?.approved ?? 0 },
-                      { label: isZh ? '当前可路由' : 'Routable now', value: coreSnapshot.metrics?.routable ?? 0 },
+                      { label: isZh ? '基础可用模型' : 'Ready endpoints', value: coreSnapshot.metrics?.routable ?? 0 },
                       { label: isZh ? '已有实测' : 'Benchmarked', value: coreSnapshot.metrics?.benchmarked ?? 0 },
                       { label: isZh ? '尚未实测' : 'Unbenchmarked', value: coreSnapshot.metrics?.unbenchmarked ?? 0 },
                     ].map((item) => (

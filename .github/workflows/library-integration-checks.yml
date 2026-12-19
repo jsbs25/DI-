@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "src/components/library/**"
+      - "src/components/interpreter/**"
       - "server/libraryIntel/**"
       - "scripts/test-library-*.ts"
       - "scripts/test-one-reader-core.ts"
@@ -39,6 +40,9 @@ jobs:
 
       - name: Library UI and reader TypeScript
         run: npx tsc --noEmit --project tsconfig.library-integration.json
+
+      - name: Full repository TypeScript check
+        run: npm run lint
 
       - name: Existing bookshelf and privacy regression
         env:

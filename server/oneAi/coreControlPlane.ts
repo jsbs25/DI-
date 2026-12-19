@@ -210,8 +210,8 @@ export function buildOneCoreSnapshot() {
       specialistScoreBlend: 0.25,
       minEvaluationCasesForRouting: 12,
       minDimensionCasesForRouting: 3,
-      noteZh: '专业榜单展示真实保存的评测成绩；生产路由要求至少 12 道总题，且对应专业维度至少 3 题。当前 5 题基准只用于初步展示，不会左右正式调度。达到样本门槛后，专业成绩才以 25% 权重辅助路由；不自动停用或删除模型。',
-      noteEn: 'Boards show saved benchmark results. Production routing requires at least 12 total cases and at least 3 cases in the matching capability dimension. The current 5-case baseline is display-only. Qualified specialist scores then influence routing at 25%; no endpoint is auto-disabled or deleted.',
+      noteZh: '专业榜单展示真实保存的评测成绩；生产路由要求至少 12 道总题，且对应专业维度至少 3 题。当前 5 题基准只用于初步展示，不会左右正式调度。达到样本门槛后，专业成绩才以 25% 权重辅助路由；实际选模仍受用户等级、任务策略、模态能力与预算锁限制；不自动停用或删除模型。',
+      noteEn: 'Boards show saved benchmark results. Production routing requires at least 12 total cases and at least 3 cases in the matching capability dimension. The current 5-case baseline is display-only. Qualified specialist scores then influence routing at 25%; actual selection still respects user tier, task policy, modality support and budget locks. No endpoint is auto-disabled or deleted.',
     },
     metrics: {
       providers: providers.length,

@@ -33,8 +33,8 @@ export function getTaskEvaluationScore(
   evaluation: EvaluationRunRecord | null | undefined,
   taskType: AiTaskType
 ): number | null {
-  // Require at least 12 total cases and at least 3 cases for the task's own
-  // benchmark dimension. Small or malformed samples never affect production routing.
+  // Narrow nullable records explicitly, then require sufficient evidence in this task dimension.
+  if (!evaluation) return null;
   if (!hasSufficientTaskEvidence(evaluation, taskType)) return null;
 
   let value: number;
