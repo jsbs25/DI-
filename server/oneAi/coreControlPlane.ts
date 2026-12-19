@@ -103,9 +103,9 @@ export function buildOneCoreSnapshot() {
   const canonicalModels = oneAiDb.listCanonicalModels();
   const latestByEndpoint = latestEvaluationsByEndpoint();
 
-  const providerById = new Map<string, ProviderRecord>(providers.map((provider) => [provider.id, provider]));
+  const providerById = new Map<string, ProviderRecord>(providers.map((provider) => [provider.id, provider] as const));
   const canonicalById = new Map<string, CanonicalModelRecord>(
-    canonicalModels.map((canonical) => [canonical.canonicalId, canonical])
+    canonicalModels.map((canonical) => [canonical.canonicalId, canonical] as const)
   );
   const now = Date.now();
 

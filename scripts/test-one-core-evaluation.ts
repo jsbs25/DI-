@@ -29,4 +29,4 @@ assert.equal(getCapabilityScore(evaluation, 'coding'), 92);
 assert.equal(getCapabilityScore(undefined, 'coding'), null);
 assert.equal(getTaskEvaluationScore(undefined, 'D'), null);
 
-console.log('ONE CORE capability-score mapping: 9 assertions passed.');
+console.log('ONE CORE capability-score mapping: 10 assertions passed.');
